@@ -340,6 +340,7 @@ export class Lookups {
   private measured = 0;
   private readonly squares = new Map<string, Row[]>();
   private readonly places = new Map<number, Known>();
+  private readonly offs = new Map<number, number>();
   private readonly neighbours = new Map<AskNearby, Map<number, Neighbour>>();
   private readonly checked = new Map<AskStop, Map<number, AskCheck[]>>();
 
@@ -363,6 +364,11 @@ export class Lookups {
       p.row,
       look,
     );
+
+  off(p: Row, where: Where): number | undefined {
+    const m = once(this.offs, p.row, () => where.distance(p.lon, p.lat) ?? -1);
+    return m < 0 ? undefined : m;
+  }
 
   /** The places of these kinds around another one; undefined if that is too much work. */
   around(find: string[], { id, lon, lat }: Place, within: number) {
@@ -537,9 +543,9 @@ export class Engine {
       ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
     );
     const look = new Lookups(this.store);
+    const along = line && request.route && corridor(line, request.route.withinM, area);
     const stops = query.stops.map((stop): AskStopAnswer => {
-      if (line?.length && request.route)
-        return this.stop(stop, request, clock, look, corridor(line, request.route.withinM));
+      if (along) return this.stop(stop, request, clock, look, along);
       const asked = request.radiusM;
       const rings = asked ? [asked, asked * 3] : [2000, 5000, 15_000];
       let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
@@ -573,7 +579,7 @@ export class Engine {
     }> = [];
     let looked = 0;
     for (const p of this.store.find(kinds, where.box)) {
-      const off = where.distance(p.lon, p.lat);
+      const off = where.along ? look.off(p, where) : where.distance(p.lon, p.lat);
       if (off === undefined || outOfSeason(p.tags, clock.now)) continue;
       if (
         name !== undefined &&
@@ -639,6 +645,8 @@ function toPlace(p: Place, kinds: string[], distance: number, checks: AskCheck[]
 interface Where {
   box: Box;
   along?: true;
+  /** How many parts of a way each distance looks at. */
+  bends?: number;
   distance: (lon: number, lat: number) => number | undefined;
 }
 
@@ -650,33 +658,59 @@ const circle = (lon: number, lat: number, radius: number): Where => ({
   },
 });
 
-/** Both sides of a way; the distance is the one off it. */
-export function corridor(line: Array<[number, number]>, within: number): Where {
-  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of line) {
-    w = Math.min(w, x);
-    e = Math.max(e, x);
-    s = Math.min(s, y);
-    n = Math.max(n, y);
+/** Bends closer together than this don't change what is on the way. */
+const BEND_M = 20;
+/** So many are measured for every place. A real way through a region has a few hundred. */
+const BENDS = 3000;
+
+/** The parts of a way in the area, both sides of it; the distance is the one off it. */
+export function corridor(line: Array<[number, number]>, within: number, area: Box): Where {
+  const [w0, s0] = box(area[0], area[1], within);
+  const [, , e0, n0] = box(area[2], area[3], within);
+  let parts: Array<[ax: number, ay: number, bx: number, by: number]> = [];
+  for (let bend = BEND_M; ; bend *= 2) {
+    parts = [];
+    let [ax, ay] = line[0] ?? [0, 0];
+    for (const [i, [x, y]] of line.entries()) {
+      if (i < line.length - 1 && distanceLonLatM(ax, ay, x, y) < bend) continue;
+      if (
+        Math.max(ax, x) >= w0 &&
+        Math.min(ax, x) <= e0 &&
+        Math.max(ay, y) >= s0 &&
+        Math.min(ay, y) <= n0
+      )
+        parts.push([ax, ay, x, y]);
+      [ax, ay] = [x, y];
+    }
+    if (parts.length <= BENDS || bend > within) break;
+  }
+  parts = parts.slice(0, BENDS);
+  let [w, s, e, n] = [e0, n0, w0, s0];
+  for (const [ax, ay, bx, by] of parts) {
+    w = Math.min(w, ax, bx);
+    e = Math.max(e, ax, bx);
+    s = Math.min(s, ay, by);
+    n = Math.max(n, ay, by);
   }
   const [w2, s2] = box(w, s, within);
   const [, , e2, n2] = box(e, n, within);
   return {
     box: [w2, s2, e2, n2],
     along: true,
+    bends: parts.length,
     distance: (x, y) => {
       const kx = Math.cos((y * Math.PI) / 180) * 111_195;
       const ky = 111_195;
       let best = Infinity;
-      for (let i = 1; i < line.length; i++) {
-        const [ax, ay] = line[i - 1] as [number, number];
-        const [bx, by] = line[i] as [number, number];
+      for (const [ax, ay, bx, by] of parts) {
         const [px, py] = [(x - ax) * kx, (y - ay) * ky];
         const [dx, dy] = [(bx - ax) * kx, (by - ay) * ky];
         const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
-        best = Math.min(best, Math.hypot(px - t * dx, py - t * dy));
+        const [ox, oy] = [px - t * dx, py - t * dy];
+        best = Math.min(best, ox * ox + oy * oy);
       }
-      return best <= within ? best : undefined;
+      const m = Math.sqrt(best);
+      return m <= within ? m : undefined;
     },
   };
 }

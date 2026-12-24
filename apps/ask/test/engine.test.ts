@@ -2,7 +2,7 @@ import type { AskAnswerRequest, AskQuery, AskStop } from "@openwebmap/shared/ask
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterAll, describe, expect, it } from "vitest";
-import { type Clock, Engine, Lookups } from "../src/engine.ts";
+import { type Clock, corridor, Engine, Lookups } from "../src/engine.ts";
 import type { Dish, Fact } from "../src/facts.ts";
 import { Reader } from "../src/model/reader.ts";
 import { createApp } from "../src/server.ts";
@@ -269,6 +269,17 @@ describe("answers come from stored facts only", () => {
     ];
     const { fits } = ask({}, { route: { polyline: encodePolyline(line, 6), withinM: 250 } });
     expect(fits).toEqual(["Linde", "Krone"]);
+  });
+
+  it("measures a way with thousands of bends only in the area, and only so many", () => {
+    const zigzag = Array.from({ length: 20_000 }, (_, i): [number, number] => [
+      9.95 + (i % 2) / 10,
+      48.4,
+    ]);
+    const far = zigzag.map(([x, y]): [number, number] => [x + 5, y]);
+    const where = corridor([...far, ...zigzag], 300, [9.9, 48.3, 10.1, 48.5]);
+    expect(where.bends).toBe(3000);
+    expect(where.distance(10, 48.402)).toBeCloseTo(222, 0);
   });
 
   it("says when it has no facts for a place at all", () => {

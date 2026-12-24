@@ -100,6 +100,21 @@ describe("reading a question by word lists", () => {
     expect(read("and with a terrace?", odd).query?.notUnderstood).toEqual(["kosher"]);
   });
 
+  it("never takes a wish for its opposite, even if a menu says 'nicht'", () => {
+    for (const [question, not] of [
+      ["Café nicht vegan", "nicht"],
+      ["Restaurant in Ulm, nicht italienisch", "nicht"],
+      ["Café in Ulm ohne Hunde", "ohne"],
+      ["Restaurant mit keinen Hunden", "keinen"],
+      ["a café without dogs", "without"],
+    ] as const) {
+      const { left, query } = parseRules(question, undefined, { isDish: (w) => w === "nicht" });
+      expect(left, question).toContain(not);
+      expect(query?.stops[0]?.dish, question).toBeUndefined();
+      if (question.includes("Ulm")) expect(query?.where).toEqual({ kind: "place", text: "Ulm" });
+    }
+  });
+
   it("writes no query that the service refuses", () => {
     const words = read(`restaurant ${"flurbel grompf und ".repeat(12)}`).query;
     expect(words?.notUnderstood.join(" ")).toContain("grompf");

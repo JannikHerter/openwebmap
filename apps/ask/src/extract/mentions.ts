@@ -1,7 +1,9 @@
 import type { Doc } from "../crawl/site.ts";
-import type { Dish } from "../facts.ts";
+import { type Dish, quote, type Source } from "../facts.ts";
 import { fold } from "./match.ts";
 import { outdated } from "./menu.ts";
+import { shown } from "./site.ts";
+import { NEGATED, sentences } from "./traits.ts";
 
 /**
  * Dishes a page names without a price ("Hausgemachte Maultaschen, Zwiebelrostbraten"). Which
@@ -28,10 +30,45 @@ export function dishWords(menus: Dish[][]): Set<string> {
   return new Set([...seen].filter(([, n]) => n > 1).map(([w]) => w));
 }
 
-/** The dish words on a place's pages, each with the first page that has it. */
-export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, Doc> {
-  const out = new Map<string, Doc>();
+/** How often a word stands on the websites of places to eat, and of all others. */
+export interface Spread {
+  eating: number;
+  others: number;
+}
+
+/**
+ * Words like "nicht", "direkt" or "buchen" are on menus too. What tells them from food: museums,
+ * hairdressers and shops use them half as often as restaurants do, or more.
+ */
+export function everyday(words: Map<string, Spread>, places: Spread): Set<string> {
+  const share = (n: number, of: number) => n / Math.max(1, of);
+  return new Set(
+    [...words]
+      .filter(
+        ([, n]) =>
+          n.others >= 5 && share(n.others, places.others) >= share(n.eating, places.eating) / 2,
+      )
+      .map(([w]) => w),
+  );
+}
+
+/** The dish words on a place's pages, each with the first sentence that has it and no "no". */
+export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, Source> {
+  const out = new Map<string, Source>();
   for (const doc of docs.filter((d) => !outdated(d)))
-    for (const w of wordsOf(doc.text)) if (known.has(w) && !out.has(w)) out.set(w, doc);
+    for (const s of sentences(doc.text)) {
+      let no: boolean | undefined;
+      for (const m of s.matchAll(/\p{L}+/gu)) {
+        const w = fold(m[0]);
+        if (!known.has(w) || out.has(w)) continue;
+        no ??= NEGATED.test(s);
+        if (no) break;
+        out.set(w, {
+          url: doc.url,
+          quote: shown(doc, quote(s, m.index, m.index + m[0].length)),
+          seen: doc.fetchedAt.slice(0, 10),
+        });
+      }
+    }
   return out;
 }

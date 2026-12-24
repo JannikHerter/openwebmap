@@ -259,6 +259,17 @@ describe("rules first, then the model", () => {
     expect(query?.where).toEqual(where);
   });
 
+  it("gives back no query that the service itself would refuse", async () => {
+    const link = `https://example.org/${"x".repeat(150)}`;
+    const place = reader(() => reply({ ...QUERY, where: { kind: "place", text: "[link 1]" } }));
+    expect(await place.r.read({ question: `kosher near ${link}`, model: true }, "a")).toMatchObject(
+      { model: "unrelated" },
+    );
+    const rest = reader(() => reply({ ...QUERY, notUnderstood: ["[link 1]"] }));
+    const { query } = await rest.r.read({ question: `kosher ${link}`, model: true }, "a");
+    expect(readQuery(query)).toEqual(query);
+  });
+
   it("asks the same question only once, and never writes it down", async () => {
     const { r, sent, file, log } = reader();
     await r.read({ question: hard, model: true }, "a");

@@ -83,9 +83,10 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     no: /kein(e|en)? wickel/i,
   },
   wheelchair: {
-    yes: /(rollstuhlgerecht|rollstuhlg[äa]ngig|barrierefreie[rnms]? (zugang|eingang|zug[äa]nge|erreich|r[äa]um|restaurant|zimmer|ausstattung|geb[äa]ude)|barrierefrei (zug[äa]nglich|erreichbar|gestaltet|ausgestattet)|stufenlos|ebenerdig(er|e)? (zugang|eingang|zug[äa]ng|erreich)|(ist|sind|komplett|vollst[äa]ndig) barrierefrei|wheelchair[- ](accessible|access)|step-free|rolstoeltoegankelijk|accessible (en|aux) fauteuil)/i,
+    yes: /(rollstuhlgerecht(?!e[rnms]? (\S+ )?(toilette|wc))|rollstuhlg[äa]ngig|barrierefreie[rnms]? (zugang|eingang|zug[äa]nge|erreich|r[äa]um|restaurant|zimmer|ausstattung|geb[äa]ude)|barrierefrei (zug[äa]nglich|erreichbar|gestaltet|ausgestattet)|stufenlos|ebenerdig(er|e)? (zugang|eingang|zug[äa]ng|erreich)|(ist|sind|komplett|vollst[äa]ndig) barrierefrei|wheelchair[- ](accessible|access)|step-free|rolstoeltoegankelijk|accessible (en|aux) fauteuil)/i,
     no: /(nicht|leider nicht|nur (eingeschr[äa]nkt|teilweise|bedingt)|kein) (\S+ )?(barrierefrei|rollstuhlgerecht|stufenlos)|not wheelchair|niet rolstoel/i,
-    not: WEBSITE,
+    // (one room or a parking space says nothing about the door)
+    not: new RegExp(`${WEBSITE.source}|zimmer|apartment|wohnung|suite|parkpl|stellpl|parking`, "i"),
   },
   wheelchairToilet: {
     yes: /(barrierefreie|behindertengerechte|rollstuhlgerechte)[rnms]? (\S+ )?(toilette|wc)|behinderten-?(wc|toilette)|accessible toilet|invalidentoilet/i,
@@ -148,16 +149,22 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
   free: {
     yes: /eintritt (ist )?(frei|kostenlos)|freier eintritt|kostenloser eintritt|free (admission|entry)|admission (is )?free|gratis (toegang|entree)|entr[ée]e (libre|gratuite)/i,
-    not: /kinder|unter \d|bis \d+ jahre|am ersten|jeden ersten|mitglieder|begleit|ab \d+ uhr/i,
+    not: /kinder|unter \d|bis \d+ jahre|am ersten|jede[nrs]? |\d\. |mitglieder|begleit|ab \d+ uhr|(mon|diens|donners|frei|sams|sonn|feier)tag|mittwoch|heiligabend|weihnacht|silvester|neujahr|ostern|(mon|tues|wednes|thurs|fri|satur|sun)day/i,
   },
 };
 
 /** "Kreditkarten werden nicht akzeptiert", "Only guide dogs welcome": no praise, whatever else it says. */
-const NEGATED =
-  /(?<!\p{L})(kein(e|en|em|er|es)?|nicht(?! nur)|nichts|nie|niemals|weder|ohne|leider|unmöglich|no|not(?! only)|none|never|neither|without|cannot|unfortunately|geen|niet(?! alleen)|nooit|zonder|helaas|pas(?! seulement)|aucune?|jamais|sans|malheureusement)(?!\p{L})|n['’]t(?!\p{L})/iu;
+export const NEGATED =
+  /(?<!\p{L})(nein|nee|non|kein(e|en|em|er|es)?|nicht(?! nur)|nichts|nie|niemals|weder|ohne|leider|unmöglich|no|not(?! only)|none|never|neither|without|cannot|unfortunately|geen|niet(?! alleen)|nooit|zonder|helaas|pas(?! seulement)|aucune?|jamais|sans|malheureusement)(?!\p{L})|n['’]t(?!\p{L})/iu;
 /** What comes after these can be the opposite of what came before. */
 const TURN =
   /[;:]|\s[–-]\s|(?<!\p{L})(?:aber|sondern|jedoch|dafür|but|however|maar|mais)(?!\p{L})/giu;
+
+/** "Rollstuhlgerecht: nein", or the no in the table's next cell. */
+const THEN_NO =
+  /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?)(?!\p{L})/iu;
+const ONLY_NO =
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌x–-])$/iu;
 
 /** The first thing said in the affirmative. */
 function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
@@ -167,11 +174,9 @@ function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
     if (!m) return null;
     m.index += from;
     const end = m.index + m[0].length;
-    const part = s.slice(
-      turns.findLast((t) => t < m.index) ?? 0,
-      turns.find((t) => t >= end),
-    );
-    if (!NEGATED.test(part)) return m;
+    const turn = turns.find((t) => t >= end) ?? s.length;
+    const part = s.slice(turns.findLast((t) => t < m.index) ?? 0, turn);
+    if (!NEGATED.test(part) && !THEN_NO.test(s.slice(turn))) return m;
     from = end;
   }
   return null;
@@ -184,26 +189,22 @@ const IS_THERE =
   /^\P{L}*(gibt es|gibt's|habt ihr|haben sie|bietet|bieten|hat |ist .* (möglich|erlaubt|vorhanden)|sind .* (möglich|erlaubt|vorhanden|willkommen)|d(ü|u)rfen|darf|kann|akzeptier|nehm|is there|are there|do you (have|offer|accept|take)|are .* (allowed|welcome)|zijn er|is er|hebben|mogen|y a-t-il|avez-vous)/iu;
 const NO = /^(nein|leider nein|leider nicht|no|nee|non)\b/i;
 
-/** Lines cut into sentences, each with the one before it (an FAQ's question). */
-function* sentences(text: string): Generator<{ s: string; before: string }> {
-  let before = "";
-  for (const line of text.split("\n")) {
-    // (not after "Mo.", "ca.", "z. B.": a sentence starts with a capital after two letters)
-    for (const s of line.split(/(?<=\p{L}{3}[.!?])\s+(?=[\p{Lu}„"])/u)) {
-      yield { s, before };
-      before = s;
-    }
-  }
-}
+/** Lines cut into sentences. */
+export const sentences = (text: string): string[] =>
+  // (not after "Mo.", "ca.", "z. B.": a sentence starts with a capital after two letters)
+  text.split("\n").flatMap((line) => line.split(/(?<=\p{L}{3}[.!?])\s+(?=[\p{Lu}„"])/u));
 
 /** Reviews quoted on a page, job offers, news of one evening. */
 const NOT_THE_PLACE =
-  /stellenangebot|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
+  /(einigen|ausgew[äa]hlten|teilnehmenden) (standorten|filialen|restaurants|h[äa]usern)|(some|selected|participating) (locations|restaurants|branches)|stellenangebot|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
 
 /** `menu`: words that a dish's name brings along don't describe the place. */
 export function extractTraits(doc: Doc): Fact[] {
   const out = new Map<TraitId, Fact>();
-  for (const { s, before } of sentences(doc.text)) {
+  const all = sentences(doc.text);
+  for (const [i, s] of all.entries()) {
+    // (an FAQ's question)
+    const before = all[i - 1] ?? "";
     if (s.length > 600 || s.length < 4 || NOT_THE_PLACE.test(s)) continue;
     for (const [id, rule] of Object.entries(RULES) as Array<[TraitId, Rule]>) {
       const known = out.get(id);
@@ -215,7 +216,7 @@ export function extractTraits(doc: Doc): Fact[] {
       let m = rule.no?.exec(s);
       if (m) value = false;
       else {
-        m = affirmed(rule.yes, s);
+        m = ONLY_NO.test(all[i + 1] ?? "") ? null : affirmed(rule.yes, s);
         if (m) value = QUESTION.test(s) ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"
         else if (QUESTION.test(before) && before.length < 160 && (YES.test(s) || NO.test(s))) {

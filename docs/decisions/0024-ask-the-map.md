@@ -48,7 +48,7 @@ Options looked at:
 - **Off by default.** The service has a compose profile of its own (`ask`). Without it the app shows no sign of it.
 
 ## Consequences
-- Every reason on screen can be checked with one tap on its source. All 98 website proofs that the test questions
+- Every reason on screen can be checked with one tap on its source. All 96 website proofs that the test questions
   show were read once: every one stands on its page, one stretches it (a step-free parking space and seats, shown as "wheelchair
   access"). The round before had found ten misread ones, now fixed.
 - What nobody wrote down stays *unknown*. "Quiet" is on 5 % of the sites, a changing table on almost none. More facts have

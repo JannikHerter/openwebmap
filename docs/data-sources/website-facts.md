@@ -43,6 +43,9 @@ why a contradiction is shown as "unknown" instead of picking one.
 - Two pages with different hours: no hours. A menu whose address says that it is more than 550 days old
   (`/uploads/2023/05/karte.pdf`): no prices.
 - "Vegan" needs the dish's own words. By the heading above it, half of 477 dishes were wrong.
+- A sentence with a "no" in it ("Kreditkarten werden nicht akzeptiert", "Rollstuhlgerecht: nein") is never a yes.
+- `mentions.ts` finds dishes named without a price. Which words are dishes, the menus we read say. A word that museums
+  and shops use at least half as often as restaurants ("nicht", "buchen") is none.
 - `model.ts` is the alternative: a language model reads the page, and our code keeps only what stands on it word for word.
   Not in use, not measured yet.
 
@@ -55,7 +58,7 @@ node apps/ask/scripts/build-store.ts 9.90,48.34,10.07,48.45 osm.geojsonl overtur
 pnpm dev:ask                                        # :8097
 OWM_ASK=http://127.0.0.1:8097 pnpm dev:web          # the web app with it
 ```
-Building the database for Ulm takes about 30 s (16,636 places, 17,700 facts, 6,900 dishes). Its files aren't in the
+Building the database for Ulm takes about 30 s (16,636 places, 11,900 facts, 6,900 dishes). Its files aren't in the
 repository: they hold other people's words.
 
 **After a change** to the rules, run the evals ([apps/ask/eval](../../apps/ask/eval/README.md)): the answers may not get worse, and

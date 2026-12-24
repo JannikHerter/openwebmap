@@ -25,7 +25,8 @@ export const byRules: ReadPage = (doc) => ({
 /** People aren't facts about a place: a line that may name one isn't shown. */
 const PERSON =
   /\b(herrn?|frau|inhaber(in)?|gesch[äa]ftsf[üu]hr\S*|chefin|k[üu]chenchef\S*|familie|owner|manager|mrs?|eigenaar)\b\.?\s+\p{Lu}|@|\b0\d{2,5}[ /-]?\d{3,}/iu;
-const shown = (doc: Doc, quote: string) => (doc.noSnippet || PERSON.test(quote) ? "" : quote);
+export const shown = (doc: Doc, quote: string) =>
+  doc.noSnippet || PERSON.test(quote) ? "" : quote;
 
 /**
  * `others`: places that link the same website. A page that names their address, or several

@@ -36,6 +36,7 @@ type Meaning =
         | "between"
         | "then"
         | "stop"
+        | "not"
         | "ideally";
     };
 
@@ -76,6 +77,7 @@ learn(W.IDEALLY, { is: "ideally" });
 learn(W.LOC, { is: "loc" });
 learn(W.BESIDE, { is: "beside" });
 learn(W.STOP, { is: "stop" });
+learn(W.NOT, { is: "not" });
 const GO_ON = new Set(W.GO_ON.split("|").map((p) => foldWords(p).join(" ")));
 
 /** German, Dutch and French endings: "vegane", "ruhiges", "barrierefreien". */
@@ -239,6 +241,7 @@ const speaks = (p: Piece) =>
       "then",
       "route",
       "nearMe",
+      "not",
     ].includes(m.is),
   );
 
@@ -410,6 +413,10 @@ function readStop(
     }
     if (has(p, "open")) {
       open = true;
+      continue;
+    }
+    if (has(p, "not")) {
+      left.push(rawOf([p]));
       continue;
     }
     if (has(p, "stop") || has(p, "loc") || has(p, "beside") || has(p, "then")) continue;

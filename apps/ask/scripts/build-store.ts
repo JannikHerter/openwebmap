@@ -10,12 +10,15 @@ import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
 import type { Site } from "../src/crawl/site.ts";
-import { dishWords, mentions } from "../src/extract/mentions.ts";
+import { dishWords, everyday, mentions, type Spread } from "../src/extract/mentions.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { byRules, type Read, type ReadPage, readSite, withinMs } from "../src/extract/site.ts";
 import type { Place } from "../src/facts.ts";
-import { notInOsm, osmPlace, overturePlace, websiteOf } from "../src/places.ts";
+import { kindsOf, notInOsm, osmPlace, overturePlace, websiteOf } from "../src/places.ts";
 import { Store } from "../src/store.ts";
+
+const FOOD =
+  /^(amenity=(restaurant|fast_food|cafe|bar|pub|biergarten|food_court|ice_cream)|shop=(bakery|pastry|confectionery|butcher))$/;
 
 const [area, osmFile, overtureFile, crawlFile, out, pagesFile, mode = "both"] =
   process.argv.slice(2);
@@ -105,15 +108,24 @@ for await (const site of lines(crawlFile) as AsyncIterable<Site>) {
 }
 
 const dishes = dishWords([...read.values()].map((r) => r.dishes));
-for (const r of read.values())
-  for (const [value, doc] of mentions(r.pages, dishes))
-    r.facts.push({
-      type: "mention",
-      value,
-      url: doc.url,
-      quote: "",
-      seen: doc.fetchedAt.slice(0, 10),
-    });
+const named = new Map([...read].map(([id, r]) => [id, mentions(r.pages, dishes)]));
+const spread = new Map<string, Spread>();
+const sites: Spread = { eating: 0, others: 0 };
+for (const p of places) {
+  const words = named.get(p.id);
+  if (!words) continue;
+  const who = kindsOf(p.tags).some((k) => FOOD.test(k)) ? "eating" : "others";
+  sites[who]++;
+  for (const w of words.keys()) {
+    const n = spread.get(w) ?? { eating: 0, others: 0 };
+    n[who]++;
+    spread.set(w, n);
+  }
+}
+const common = everyday(spread, sites);
+for (const [id, words] of named)
+  for (const [value, source] of words)
+    if (!common.has(value)) read.get(id)?.facts.push({ type: "mention", value, ...source });
 
 const temporary = `${out}.new`;
 rmSync(temporary, { force: true });

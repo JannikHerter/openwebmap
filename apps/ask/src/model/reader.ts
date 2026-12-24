@@ -3,6 +3,7 @@ import type { AskParseRequest, AskParseResponse, AskQuery } from "@openwebmap/sh
 import type { RateLimiter } from "@openwebmap/shared/limits";
 import type { Lexicon } from "../parse/rules.ts";
 import { parseRules } from "../parse/rules.ts";
+import { readQuery, shorten } from "../query.ts";
 import type { Budget } from "./budget.ts";
 import { redact, redactAll, restore } from "./redact.ts";
 
@@ -70,9 +71,14 @@ export class Reader {
     const { text, taken } = redact(question);
     // (what the question before was about can hold an address too)
     const before = previous && redactAll(previous, taken);
+    const whole = (read: AskQuery) => {
+      const back = restore(read, taken);
+      // (a long link in the place of a name makes it no query any more)
+      const query = readQuery({ ...back, notUnderstood: shorten(back.notUnderstood) });
+      return query ? { query, by: "model" as const } : without("unrelated");
+    };
     const known = this.kept.get(this.key(text, before));
-    if (known !== undefined)
-      return known ? { query: restore(known, taken), by: "model" } : without("unrelated");
+    if (known !== undefined) return known ? whole(known) : without("unrelated");
     if (this.running >= AT_ONCE) return without("failed");
     if (visitors && !visitors.take(visitor)) return without("visitor");
     const most = model.most(text, before);
@@ -93,9 +99,7 @@ export class Reader {
       return without("failed");
     }
     this.keep(this.key(text, before), reading.query);
-    return reading.query
-      ? { query: restore(reading.query, taken), by: "model" }
-      : without("unrelated");
+    return reading.query ? whole(reading.query) : without("unrelated");
   }
 
   private key(text: string, previous?: AskQuery): string {

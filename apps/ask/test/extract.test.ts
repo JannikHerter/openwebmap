@@ -3,6 +3,7 @@ import type { Doc } from "../src/crawl/site.ts";
 import { extractHours } from "../src/extract/hours.ts";
 import { extractJsonLd } from "../src/extract/jsonld.ts";
 import { postcodes, signs, speaksOf, trust } from "../src/extract/match.ts";
+import { everyday, mentions } from "../src/extract/mentions.ts";
 import { extractMenu, mains, outdated } from "../src/extract/menu.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { readSite, withinMs } from "../src/extract/site.ts";
@@ -234,6 +235,14 @@ describe("traits", () => {
       "We don't have high chairs.",
       "Wij hebben helaas geen kinderstoel.",
       "Nous n'avons pas de chaise haute.",
+      "Rollstuhlgerecht: Nein",
+      "Rollstuhlgerecht\nNein",
+      "Wickeltisch\n✗",
+      "Barrierefreier Zugang – leider nicht",
+      "Wickeltisch: nicht vorhanden",
+      "Hochstühle: keine",
+      "Kartenzahlung möglich: nein",
+      "Dogs allowed: no",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
     expect(traits("Ein Wickeltisch ist leider nicht vorhanden.")).toEqual({});
@@ -241,6 +250,22 @@ describe("traits", () => {
     expect(traits("Wir haben keinen Parkplatz, aber Hochstühle.")).toEqual({ highchair: true });
     expect(traits("Nicht nur vegane Gäste sind willkommen.")).toEqual({ vegan: true });
     expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
+  });
+
+  it("tells a room, one day or another branch from the place", () => {
+    for (const s of [
+      "Wir haben auch barrierefreie Zimmer und Apartments.",
+      "Gibt es rollstuhlgerechte Parkplätze?\nJa, zwei.",
+      "Barrierefreie Toilette im Erdgeschoss",
+      "An einigen Standorten gibt es Hochstühle.",
+      "Mittwochs freier Eintritt",
+      "Heiligabend - Eintritt frei!",
+      "Jeden 1. Freitag im Monat freier Eintritt",
+    ])
+      expect(traits(s), s).not.toMatchObject({ wheelchair: true });
+    expect(traits("Mittwochs freier Eintritt")).toEqual({});
+    expect(traits("Heiligabend - Eintritt frei!")).toEqual({});
+    expect(traits("An einigen Standorten gibt es Hochstühle.")).toEqual({});
   });
 
   it("reads a question with its answer", () => {
@@ -382,5 +407,25 @@ describe("a page read by a language model", () => {
     const value = "Tu-Fr 11:30-14:00,17:00-22:00";
     expect(read({ hours: { value, words } }).facts).toMatchObject([{ type: "hours", value }]);
     expect(read({ hours: { value: "whenever 11:30", words } }).facts).toEqual([]);
+  });
+});
+
+describe("dishes a page names", () => {
+  it("shows the sentence, and leaves out one that says no", () => {
+    const pages = [
+      doc("Bei uns gibt es keine Schnitzel.\nHausgemachte Maultaschen und Rostbraten"),
+    ];
+    const found = mentions(pages, new Set(["schnitzel", "maultaschen"]));
+    expect([...found.keys()]).toEqual(["maultaschen"]);
+    expect(found.get("maultaschen")?.quote).toBe("Hausgemachte Maultaschen und Rostbraten");
+  });
+
+  it("tells food from words that every website has", () => {
+    const words = new Map([
+      ["nicht", { eating: 146, others: 113 }],
+      ["kaffee", { eating: 92, others: 25 }],
+      ["dorade", { eating: 4, others: 3 }],
+    ]);
+    expect([...everyday(words, { eating: 268, others: 153 })]).toEqual(["nicht"]);
   });
 });
