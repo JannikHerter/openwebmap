@@ -431,13 +431,14 @@ function Question({ asked }: { asked: Asked }) {
             heading.current?.focus({ preventScroll: true });
             update((asked) => withQuery(asked, next));
           }}
-          onPick={(words, place) =>
+          onPick={(words, place) => {
+            heading.current?.focus({ preventScroll: true });
             update(({ at: _at, ...asked }) => ({
               ...asked,
               picked: { ...asked.picked, [words]: place },
               moved: true,
-            }))
-          }
+            }));
+          }}
           missing={missing}
         />
       ) : null}
@@ -471,8 +472,20 @@ function Question({ asked }: { asked: Asked }) {
       ) : null}
       <p className="muted" role="status">
         {busy ? t(busy === true ? "askLooking" : busy) : null}
+        {answer?.outside ? t("askOutside") : null}
+        {answer && !answer.outside && query ? (
+          // the lists below show it; who listens hears that they are there
+          <span className="visually-hidden">
+            {answer.stops
+              .map(({ fits }, i) => {
+                const found = t("askFound", { n: fits.length });
+                return answer.stops.length > 1 ? `${stopTitle(query, i)}: ${found}` : found;
+              })
+              .join(". ")}
+          </span>
+        ) : null}
       </p>
-      {answer && query ? (
+      {answer && !answer.outside && query ? (
         <Answers asked={asked} query={query} answer={answer} onOpen={open} onHover={hover} />
       ) : null}
       {answer?.outside ? <div className="ask-note">{searchInstead}</div> : null}
@@ -639,6 +652,7 @@ function Understood({
           key={picking}
           words={picking}
           among={missing?.need === "place" ? missing.among : []}
+          wanted={picking === changing}
           onPick={(place) => {
             setChanging(undefined);
             onPick(picking, place);
@@ -687,17 +701,22 @@ function Chips({
 function PickPlace({
   words,
   among,
+  wanted,
   onPick,
 }: {
   words: string;
   among: SavedPlace[];
+  /** The user asked for it: its button is gone, and the focus goes on here. */
+  wanted: boolean;
   onPick: (place: Place) => void;
 }) {
   const [saved] = useState(() => readStored<SavedPlace[]>("saved", []));
   const title = words === START ? t("askWhichStart") : t("askWhichPlace", { words });
   return (
     <div className="ask-pick">
-      <p dir="auto">{title}</p>
+      <p dir="auto" role={wanted ? undefined : "alert"}>
+        {title}
+      </p>
       {among.length ? (
         <ul className="place-list">
           {among.map((place) => (
@@ -722,6 +741,7 @@ function PickPlace({
         placeholder={t("searchPlaceholder")}
         suggestions={saved}
         allowMyLocation={words === START}
+        quietFocus={wanted}
         floating
         onChange={(place) => {
           if (place) onPick(place);
@@ -845,6 +865,9 @@ function usePins(
   );
 }
 
+const stopTitle = (query: AskQuery, i: number) =>
+  `${i + 1}. ${kindsLabel(query.stops[i]?.find ?? [])}`;
+
 /** The places per stop, what fits first. For an outing or a way they can go into a trip. */
 function Answers({
   asked,
@@ -860,7 +883,6 @@ function Answers({
   onHover: (id: string | undefined) => void;
 }) {
   const dispatch = useDispatch();
-  if (answer.outside) return <p>{t("askOutside")}</p>;
   const { at, taken } = asked;
   const { where } = query;
   const several = answer.stops.length > 1;
@@ -900,6 +922,7 @@ function Answers({
                     <label className="ask-choose">
                       <input
                         type="radio"
+                        aria-label={`${t("askTake")}: ${placeOf(place).name}`}
                         name={`ask-stop-${i}`}
                         checked={chosen[i]?.id === place.id}
                         onChange={() =>
@@ -921,25 +944,28 @@ function Answers({
             ))}
           </ul>
         );
-        const title = `${i + 1}. ${kindsLabel(query.stops[i]?.find ?? [])}`;
+        const title = stopTitle(query, i);
+        const Group = several ? "h4" : "h3";
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: a stop is known by its place in the row
           <section key={i} className="ask-stop" aria-label={several ? title : t("askTheMap")}>
             {several ? <h3>{title}</h3> : null}
-            {fits.length ? (
-              <>
-                <h4>{t("askFits")}</h4>
-                {rows(fits, false)}
-              </>
-            ) : (
-              <p>{t(closest.length ? "askNoneFits" : "askNothing")}</p>
-            )}
-            {closest.length ? (
-              <>
-                <h4>{t("askClosest")}</h4>
-                {rows(closest, true)}
-              </>
-            ) : null}
+            <div {...(trip ? { role: "radiogroup", "aria-label": title } : {})}>
+              {fits.length ? (
+                <>
+                  <Group className="ask-group">{t("askFits")}</Group>
+                  {rows(fits, false)}
+                </>
+              ) : (
+                <p>{t(closest.length ? "askNoneFits" : "askNothing")}</p>
+              )}
+              {closest.length ? (
+                <>
+                  <Group className="ask-group">{t("askClosest")}</Group>
+                  {rows(closest, true)}
+                </>
+              ) : null}
+            </div>
             <p className="muted small">{t("askLookedAt", { n: looked })}</p>
           </section>
         );

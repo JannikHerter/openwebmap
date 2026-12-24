@@ -25,7 +25,7 @@ const HOLIDAY = "feiertags?|feiertagen?|public holidays?|holidays|feestdagen|jou
 const TO = "\\s*(?:-|–|—|bis|to|until|till|tot|t/m|à|au)\\s*";
 const AND = "\\s*(?:&|\\+|und|and|en|et|,|/|sowie)\\s*";
 const TIME =
-  "(2[0-4]|[01]?\\d)(?!\\d)(?:\\s?[:.]\\s?([0-5]\\d))?(?:\\s*h([0-5]\\d)?)?\\s*(?:uhr|h|am|pm|u)?\\.?";
+  "(2[0-4]|[01]?\\d)(?!\\d)(?:\\s?[:.]\\s?([0-5]\\d))?(?:\\s*h([0-5]\\d)?)?\\s*(?:uhr|h|am(?!\\s+(?:abend|nach|vor|wochen|feier|mo|di|mi|do|fr|sa|so))|pm|u)?\\.?";
 
 const TOKENS = new RegExp(
   [
@@ -48,6 +48,27 @@ const HEADING =
 /** Not this week's ordinary table. */
 const SPECIAL =
   /weihnacht|silvester|neujahr|heilig|advent|oster|pfingst|urlaub|ferien|betriebsruhe|sommer|winter|saison|abweichend|sonder|feiertags-|christmas|new year|\b\d{1,2}\.\s?(\d{1,2}\.|januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)/i;
+/** "täglich außer Montag": the day behind it is the one that is not meant. */
+const EXCEPT =
+  /(?<!\p{L})(au(ß|ss)er|ausgenommen|except|excluding|sauf|behalve|uitgezonderd|nicht)(?!\p{L})(?! (an |auf |on |op |les )?(gesetzlichen? |public |bank )?(feiertag|holiday|feestdag|jours f))/iu;
+/** "Jeden 1. Sonntag im Monat", "alle 14 Tage": not every week. */
+const NOT_WEEKLY =
+  /(im|des) monats?(?!\p{L})|of (the|each|every) month|van de maand|du mois|alle (14|vierzehn|zwei) (tage|wochen)|every (other|second)|(jede[nrs]?|every) (ersten?|zweiten?|dritten?|vierten?|letzten?|first|second|third|last|\d\.)(?!\p{L})|(un)?gerade[nr]? (wochen|kw)/iu;
+/** A table for some months: the other months have one of their own, or none. */
+const MONTHS =
+  "januar|februar|märz|maerz|april|juni|juli|august|september|oktober|november|dezember|january|february|march|june|july|october|december|januari|februari|maart|augustus|janvier|février|avril|juin|juillet|août|septembre|octobre|novembre|décembre";
+const SEASON = new RegExp(
+  `(?<!\\p{L})(${MONTHS})(?!\\p{L})|(?<!\\p{L})(mai|may|mei|mars) ?(-|–|bis|to|until|till|tot|à|au) |(-|–|bis|to|until|till|tot|à|au) ?(mai|may|mei|mars)(?!\\p{L})|hochsaison|nebensaison|high season|low season`,
+  "iu",
+);
+/** "Neue Öffnungszeiten ab Januar 2026" are for good, and hold once that month is there. */
+const SINCE = new RegExp(
+  `(?<!\\p{L})(?:ab|seit|from|since|as of|vanaf|sinds|dès|depuis)(?: dem)? (?:\\d{1,2}\\. ?)?(?:${MONTHS}|mai|may|mei|mars) (20\\d\\d)(?! ?(?:-|–|bis|to|until|till|tot|à|au) )`,
+  "giu",
+);
+/** The text without when its hours began; `year`: when it was read. */
+const byNow = (text: string, year: number) =>
+  text.replace(SINCE, (all, since) => (Number(since) <= year ? "" : all));
 /** Hours of something else than the place. */
 const OTHER =
   /telefon|hotline|b[üu]ro|rezeption|check-?in|sprechzeit|reservierung|liefer|abhol|happy|mittag(stisch|smen|skarte)|lunch|fr[üu]hst[üu]ck|brunch|kasse|einlass|training|kurs|personal|studenten|erreichbar|\btel\b/i;
@@ -71,11 +92,20 @@ function minutes(h: string | undefined, m: string | undefined, m2: string | unde
 function times(text: string): number[] {
   const out: number[] = [];
   const re = new RegExp(TIME, "giu");
+  const halves: Array<"am" | "pm" | undefined> = [];
   for (const m of text.matchAll(re)) {
     let t = minutes(m[1], m[2], m[3]);
-    if (/pm/i.test(m[0]) && t < 720) t += 720;
-    if (/am/i.test(m[0]) && t >= 720) t -= 720;
+    const half = /pm/i.test(m[0]) ? "pm" : /am/i.test(m[0]) ? "am" : undefined;
+    if (half === "pm" && t < 720) t += 720;
+    if (half === "am" && t >= 720) t -= 720;
     out.push(t);
+    halves.push(half);
+  }
+  const [a, b] = out;
+  if (a !== undefined && b !== undefined) {
+    // "5-11pm" begins in the afternoon, too, and "9am-5" ends there
+    if (!halves[0] && halves[1] === "pm" && a < 720 && a + 720 < b) out[0] = a + 720;
+    if (halves[0] === "am" && !halves[1] && b <= a) out[1] = b + 720;
   }
   return out;
 }
@@ -90,6 +120,8 @@ interface Block {
 export function readBlock(lines: string[]): Block | undefined {
   const open: Week = Array(8).fill(undefined);
   const kitchen: Week = Array(8).fill(undefined);
+  /** With how many others a day got its hours. */
+  const together: number[] = Array(8).fill(0);
   let days: number[] = [];
   let joined = false;
   let timed = false;
@@ -111,6 +143,7 @@ export function readBlock(lines: string[]): Block | undefined {
       if (any) break;
       continue;
     }
+    if (EXCEPT.test(line) || NOT_WEEKLY.test(line)) return undefined;
     misses = 0;
     // "Küchenzeiten:" stands above its times
     inKitchen = kitchenAbove;
@@ -164,6 +197,9 @@ export function readBlock(lines: string[]): Block | undefined {
           const [a, b] = times(m[0].replace(/^(von|from|ab|vanaf|dès)\s+/i, ""));
           if (g.range && a !== undefined && b !== undefined) {
             if (a === b) return undefined;
+            // "9 to 5" ends in the afternoon, and nobody is open for twenty hours
+            const bare = !/[:.h]\s?\d|uhr|\d\s*(h|u|am|pm)(?!\p{L})/iu.test(m[0]);
+            if (b <= a && ((bare && a < 720) || b + 1440 - a > 19 * 60)) return undefined;
             span = [[a, b <= a ? b + 1440 : b]];
           } else if (g.open && a !== undefined) span = [[a, "+"]];
           else if (g.until && inKitchen && a !== undefined) {
@@ -183,10 +219,15 @@ export function readBlock(lines: string[]): Block | undefined {
         }
         // a day with these times already: a second table (another area, another season); lunch
         // for Tuesday to Friday and dinner for Tuesday to Saturday are one
-        if (!timed && target.some((d) => overlap(week[d], span))) break table;
+        const again = !timed && target.some((d) => overlap(week[d], span));
+        // ("Täglich 10-22 Uhr", then "Dienstag Ruhetag": the one day is the exception)
+        const except =
+          again && g.off && target.every((d) => week[d]?.length && (together[d] ?? 0) > 1);
+        if (again && !except) break table;
+        if (!timed) for (const d of target) together[d] = target.length;
         for (const d of target) {
           const old = week[d];
-          week[d] = span.length && old?.length ? [...old, ...span] : span;
+          week[d] = span?.length && old?.length ? [...old, ...span] : span;
         }
         any = true;
         if (!timed) rows++;
@@ -258,14 +299,24 @@ function sane(week: Week): boolean {
 
 export function extractHours(doc: Doc): Fact[] {
   const lines = doc.text.split("\n");
+  const year = Number(doc.fetchedAt.slice(0, 4));
   const found: Block[] = [];
   let kitchenOnly: { value: string; text: string } | undefined;
   lines.forEach((line, i) => {
     if (!HEADING.test(line) || line.length > 160) return;
-    const around = lines.slice(Math.max(0, i - 1), i + 2).join(" ");
-    if (SPECIAL.test(around) || (OTHER.test(line) && !/k[üu]che/i.test(line))) return;
+    const around = byNow(lines.slice(Math.max(0, i - 1), i + 2).join(" "), year);
+    if (
+      SPECIAL.test(around) ||
+      SEASON.test(around) ||
+      (OTHER.test(line) && !/k[üu]che/i.test(line))
+    )
+      return;
     const block = readBlock(lines.slice(i, i + 24));
     if (!block) return;
+    // (the months may stand in a line of their own, above a table or between two)
+    const end = lines.findIndex((l, k) => k >= i && block.text.endsWith(l));
+    const table = byNow(lines.slice(i, end + 2).join("\n"), year);
+    if (SEASON.test(table) || NOT_WEEKLY.test(table)) return;
     if (
       /k[üu]chenzeiten|warme k[üu]che/i.test(line) &&
       !/\d/.test(line) &&
@@ -276,7 +327,7 @@ export function extractHours(doc: Doc): Fact[] {
       if (value) kitchenOnly ??= { value, text: block.text };
       return;
     }
-    if (SPECIAL.test(block.text) || !sane(block.open)) return;
+    if (SPECIAL.test(byNow(block.text, year)) || !sane(block.open)) return;
     found.push(block);
   });
   // the fullest table of the page; a second one that says something else makes both doubtful

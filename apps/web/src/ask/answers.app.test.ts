@@ -74,8 +74,10 @@ test("what fits, what comes closest, and who says so", async () => {
   expect(checksOf(adler)).toEqual(["Quiet: not known", "Vegan: no"]);
   expect(within(adler).getByText("Doesn't fit: Vegan")).toBeTruthy();
   expect(within(adler).getByText("Not known: Quiet")).toBeTruthy();
-  const headings = app.$$(".ask-stop h4").map((h) => h.textContent);
+  // (right below the question: no level is left out)
+  const headings = app.$$(".ask-stop h3").map((h) => h.textContent);
   expect(headings).toEqual(["Fits", "Comes closest"]);
+  expect(app.$(".ask [role=status]")?.textContent).toBe("Places that fit: 1");
   expect(screen.getByText("No source tells us: romantic")).toBeTruthy();
 
   // the question itself stays out of the address and the title (server logs, synced history)
@@ -370,6 +372,27 @@ test("a mother who isn't saved: the user picks the place", async () => {
   expect(decodePolyline(request?.route?.polyline ?? "", 6).at(-1)).toEqual([9.78, 48.41]);
 });
 
+test("another place for the same words: the focus goes to the field, and back to the question", async () => {
+  const app = await ask(
+    "A quiet place on the way to my mother",
+    { ...straightRoutes(), ...service(byRules(toMother)) },
+    {
+      stored: { saved: [MOTHER, { ...MOTHER, id: "R9", name: "Aunt" }] },
+      position: [10, 48.4],
+    },
+  );
+  await result("Linde");
+  await click(button("Choose another place"));
+  const field = screen.getByRole("combobox", {
+    name: "Which place do you mean by “my mother”?",
+  });
+  expect(document.activeElement).toBe(field);
+  await click(field);
+  await click(await option(/^Aunt/));
+  expect(document.activeElement).toBe(app.$(".ask h2"));
+  expect(await screen.findByText(/“my mother”: Aunt/)).toBeTruthy();
+});
+
 test("near me asks the device, and says so if it doesn't tell", async () => {
   const app = await ask(
     "Something quiet near me please",
@@ -427,6 +450,15 @@ test("an outing: a list per stop, and the chosen ones become a trip", async () =
     { position: [10, 48.4] },
   );
   await result("Blau");
+  expect(app.$(".ask [role=status]")?.textContent).toBe(
+    "1. Café: Places that fit: 2. 2. Playground: Places that fit: 0",
+  );
+  // each choice says of what, and which place it is
+  const cafes = within(screen.getByRole("radiogroup", { name: "1. Café" }));
+  expect(cafes.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual([
+    "Take this one: Blau",
+    "Take this one: Rot",
+  ]);
   expect(app.$$(".ask-stop h3").map((h) => h.textContent)).toEqual(["1. Café", "2. Playground"]);
   await click(within(await result("Rot")).getByRole("radio"));
   await click(button("Directions with the chosen places"));

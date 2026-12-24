@@ -1179,6 +1179,7 @@
   "askNoneFits": "Nous n'avons trouvé aucun lieu qui corresponde à tout avec certitude.",
   "askNothing": "Nous n'avons trouvé aucun lieu de ce type ici.",
   "askOutside": "Nous ne pouvons pas encore répondre aux questions sur cette zone.",
+  "askFound": "Lieux qui correspondent : {n}",
   "askLookedAt": "Lieux examinés : {n}",
   "askMisses": "Ne correspond pas : {wishes}",
   "askNotKnown": "Non connu : {wishes}",

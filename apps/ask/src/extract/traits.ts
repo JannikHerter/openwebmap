@@ -281,6 +281,12 @@ export const sentences = (text: string): string[] =>
 const NOT_THE_PLACE =
   /(einigen|ausgew[äa]hlten|teilnehmenden) (standorten|filialen|restaurants|h[äa]usern)|(some|selected|participating) (locations|restaurants|branches)|heilig ?abend|silvester|feiertag|stellenangebot|m\/w\/d|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
 
+/** What was, will be, or is for some only is nothing that a guest finds there. */
+const NOT_NOW =
+  /(?<!\p{L})(ehemalig\p{L}*|vormalig\p{L}*|einstig\p{L}*|früher(e[rnms]?)?|eingestellt|vorübergehend|bis auf weiteres|geschlossen|nicht mehr|in planung|geplant|demnächst|in kürze|bald|coming soon|soon|former(ly)?|temporarily|(currently|permanently) closed|no longer|used to|binnenkort|voormalige?|tijdelijk|niet meer|bientôt|ancien(ne)?|temporairement|ne plus)(?!\p{L})/iu;
+const FOR_SOME =
+  /(nur|ausschlie(ß|ss)lich|exklusiv|only|alleen|uniquement|réservé\p{L}*) (\S+ ){0,2}(für|for|voor|pour|aux?) (\S+ ){0,3}(haus|hotel|übernachtungs|pensions)?-?(gäste|guests|gasten|clients|mitglieder|members|bewohner)|(haus|hotel|pensions|übernachtungs|overnight|resident)[- ]?(gäste|guests|gasten)|(guests|members|residents) only/iu;
+
 /** `menu`: words that a dish's name brings along don't describe the place. */
 export function extractTraits(doc: Doc): Fact[] {
   const out = new Map<TraitId, Fact>();
@@ -328,14 +334,15 @@ export function extractTraits(doc: Doc): Fact[] {
           // a form: "Hunde erlaubt: ☐ ja ☒ nein"
           form;
         m = no ? null : affirmed(rule.yes, s);
-        if (m) value = QUESTION.test(s) ? undefined : true;
+        const apart = NOT_NOW.test(s) || FOR_SOME.test(s);
+        if (m) value = QUESTION.test(s) || apart ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"
         else if (QUESTION.test(before) && before.length < 160 && (YES.test(s) || NO.test(s))) {
           m = rule.yes.exec(before);
           if (m && !rule.not?.test(before)) {
             const yes = YES.test(s);
             // ("Kostet das WLAN etwas? Nein": a no to that isn't a no to the thing itself)
-            if (yes ? !NEGATED.test(s) : IS_THERE.test(before)) value = yes;
+            if (yes ? !NEGATED.test(s) && !apart : IS_THERE.test(before)) value = yes;
             words = `${before} ${s}`;
           }
         }

@@ -42,6 +42,11 @@ why a contradiction is shown as "unknown" instead of picking one.
   something else, and keeps the sentence as the proof (120 characters at most, none if it names a person).
 - Two pages with different hours: no hours. A menu whose address says that it is more than 550 days old
   (`/uploads/2023/05/karte.pdf`): no prices.
+- Only a table for every week counts. A season ("April bis Oktober"), a rhythm ("jeden 1. Sonntag im Monat"), an exception
+  ("täglich außer Montag") or an unclear half of the day ("9 to 5") means no hours: we'd rather know less than say "open" at a
+  closed door. "Täglich 10–22 Uhr" and "Dienstag Ruhetag" below it are read together. What a page keeps elsewhere (a picture,
+  a notice about next week) we can't see.
+- What is gone, planned or for hotel guests only ("ehemaliger Biergarten", "nur für Hausgäste") is no trait.
 - "Vegan" needs the dish's own words. By the heading above it, half of 477 dishes were wrong.
 - A sentence with a "no" in it ("Kreditkarten werden nicht akzeptiert", "Rollstuhlgerecht: nein") is never a yes.
 - `mentions.ts` finds dishes named without a price. Which words are dishes, the menus we read say. A word that museums

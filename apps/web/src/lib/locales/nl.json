@@ -1179,6 +1179,7 @@
   "askNoneFits": "We hebben geen plaats gevonden die zeker aan alles voldoet.",
   "askNothing": "We hebben hier geen zulke plaats gevonden.",
   "askOutside": "Vragen over dit gebied kunnen we nog niet beantwoorden.",
+  "askFound": "Passende plaatsen: {n}",
   "askLookedAt": "Bekeken plaatsen: {n}",
   "askMisses": "Past niet: {wishes}",
   "askNotKnown": "Niet bekend: {wishes}",

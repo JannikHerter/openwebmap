@@ -278,6 +278,8 @@ export interface AskCheck {
     hours?: string;
     dish?: string;
     price?: number;
+    /** The money of `price`: that of the place. */
+    currency?: AskCurrency;
     place?: { name?: string; id: string; lat: number; lon: number; distanceM: number };
     /** Why it isn't quiet: so close to a big road or a railway. */
     traffic?: { by: "road" | "rail"; distanceM: number };

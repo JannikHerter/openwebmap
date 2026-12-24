@@ -362,3 +362,77 @@ it("adds a wish after a then that names nowhere to go", () => {
       expect(query?.stops, `${then} ${wish}`).toMatchObject([{ traits: [{ id }] }]);
     }
 });
+
+it("eats at the baker's, and not near one", () => {
+  const eaten = [
+    ["Frühstück", "breakfast"],
+    ["Brunch", "brunch"],
+  ];
+  const houses = ["Bäcker", "Café", "Hotel", "Restaurant"];
+  for (const [meal, id] of eaten)
+    for (const house of houses) {
+      const question = `${meal} beim ${house}`;
+      const stop = sure(question);
+      expect(stop, question).toMatchObject({ find: sure(house)?.find, nearby: [] });
+      expect(stop?.traits, question).toEqual([{ id }]);
+      // near one stays near one
+      for (const near of ["in der Nähe von einem", "neben einem"])
+        expect(sure(`${meal} ${near} ${house}`)?.nearby, near).toHaveLength(1);
+    }
+  expect(sure("Restaurant beim Museum")).toMatchObject({
+    nearby: [{ find: ["tourism=museum"] }],
+  });
+});
+
+it("adds a where to the question before, or hands it back, and never starts anew", () => {
+  const wheres = [
+    ...[
+      "am See",
+      "an einem See",
+      "am Strand",
+      "im Park",
+      "an einem Spielplatz",
+      "neben einem Park",
+    ],
+    ...["in der Nähe vom Museum", "in der Nähe der Kirche", "beim Museum", "by the lake"],
+    ...["close to the park", "at the beach", "in the park", "in de buurt van het museum"],
+  ];
+  for (const before of ["Restaurant", "Hotel", "Café", "Pizza", "Museum"]) {
+    const previous = parseRules(before, undefined, lexicon).query;
+    for (const where of wheres)
+      for (const lead of ["", "und ", "aber "]) {
+        const question = `${before} > ${lead}${where}`;
+        const { query, left } = parseRules(`${lead}${where}`, previous, lexicon);
+        expect(query?.stops, question).toHaveLength(1);
+        const { nearby, ...stop } = query?.stops[0] ?? {};
+        const { nearby: _, ...old } = previous?.stops[0] ?? {};
+        expect(stop, question).toEqual(old);
+        expect((nearby?.length ?? 0) + left.length, question).toBeGreaterThan(0);
+      }
+  }
+});
+
+it("wants the side dish as well, and hands both back", () => {
+  for (const join of ["und", "mit", "und mit", "and", "with", "en", "et"])
+    expect(sure(`${join} Pommes`, "Schnitzel"), join).toBeUndefined();
+  for (const join of ["und was ist mit", "oder", "lieber"])
+    expect(sure(`${join} Pizza`, "Schnitzel")?.dish, join).toContain("Pizza");
+});
+
+it("reads a word with its accent the other way round, and the Swiss without an ß", () => {
+  for (const [typed, ours] of [
+    ["Crèpes", "Crêpes"],
+    ["Crèperie", "Crêperie"],
+    ["Restaurant mit Aussenplätzen", "Restaurant mit Außenplätzen"],
+    ["Restaurant mit Aussenbereich", "Restaurant mit Außenbereich"],
+  ] as const) {
+    const [a, b] = [sure(typed), sure(ours)];
+    expect(b, ours).toBeDefined();
+    expect([a?.find, a?.traits, a?.cuisine], typed).toEqual([b?.find, b?.traits, b?.cuisine]);
+  }
+});
+
+it("takes no food and no town for a kind of place", () => {
+  for (const word of ["Chai", "Chai Latte", "Grill", "Plaza", "Bay", "Restaurant in Regen"])
+    expect(sure(word), word).toBeUndefined();
+});

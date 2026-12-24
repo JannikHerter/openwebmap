@@ -63,6 +63,7 @@ const spelled = (word: string) =>
     .toLowerCase()
     .normalize("NFC")
     // (but not "quelle" and "neue")
+    .replace(/ß/g, "ss")
     .replace(/(?<![aeoqu])([aou])e/g, (_, vowel: string) => `${vowel}\u0308`.normalize("NFC"));
 /** Our phrases as they are spelled, by what `LEXICON` has them under. */
 const SPELLED = new Map<string, string[][]>();
@@ -157,7 +158,10 @@ function lookUp(words: string[], raws?: string[]): Meaning[] | undefined {
   const ways = SPELLED.get(key);
   if (!known || !raws || !ways) return known;
   const typed = raws.map(spelled);
-  const same = typed.every((word, i) => !marked(word) || ways.some((way) => way[i] === word));
+  // ("Crèpes" is still a crêpe)
+  const same = typed.every(
+    (word, i) => !marked(word) || ways.some((way) => way[i] === word || marked(way[i] ?? "")),
+  );
   return same ? known : undefined;
 }
 
@@ -501,6 +505,11 @@ const isTown = (q: Piece | undefined, next?: Piece) =>
     // "Au", "Nahe"
     q.meanings.every((m) => ["stop", "loc", "beside", "not"].includes(m.is)));
 
+/** "am See", "an einem Spielplatz", "at the beach": beside it, if it is outside. */
+const ON = /^(am|an|an dem|an der|by the|at the|at|by|aan)$/;
+const bareLoc = (p: Piece) =>
+  /^(in|near|nahe|bei|around|à|rond|bij|dans|vlakbij)$/i.test(rawOf([p]));
+
 const isName = (q: Piece) => !!q.words[0]?.capital && !speaks(q);
 
 /** An end of a way: "Essen" is a town too, "zwischen Zoo und Bahnhof" is one, "between meals" isn't. */
@@ -764,6 +773,8 @@ function readStop(
     nearHas = to === target;
     return to;
   };
+  /** The question before was about something to eat, wherever. */
+  const ate = before.join() === W.EATING.join();
   /** "ideally" holds for what follows, up to here. */
   let idealUntil = 0;
   for (let i = 0; i < parts.length; i++) {
@@ -893,17 +904,31 @@ function readStop(
       i += chain.size - 1;
       continue;
     }
+    const close = kindNext === undefined ? undefined : has(parts[kindNext], "kind")?.find;
+    const said =
+      !!stop.cuisine || !!stop.dish || stop.traits.some((t) => EATEN.has(t.id)) || (goesOn && ate);
+    // "Frühstück beim Bäcker" is at the baker's, not near one
+    const at =
+      /^(bei|beim|bij)( |$)/.test(word) &&
+      !stop.find.length &&
+      said &&
+      !!close &&
+      (cooks(close) || close.some((f) => STAYS.test(f)));
     // two things close to each other: "playground near a café", "Café mit Spielplatz"
     const beside =
-      has(p, "beside") ||
-      // "am See", "an einem See"
-      (/^(am|an|an dem|by the|at the|aan)$/.test(word) &&
-        kindNext !== undefined &&
-        has(parts[kindNext], "kind")?.find.join() === "water=lake");
+      (has(p, "beside") && !at) ||
+      // "am See", "an einem Spielplatz", "at the beach"
+      (ON.test(word) && !!close?.every((f) => OUTSIDE.test(f)));
+    // "Pizza" and then "im Park?": in it, no query can say
+    if (goesOn && !stop.find.length && has(p, "loc") && !beside && close && kindNext && !at)
+      if (!(ate && cooks(close)) && !(bareLoc(p) && isTown(parts[kindNext], parts[kindNext + 1]))) {
+        left.push(rawOf(parts.slice(i, kindNext + 1)));
+        i = kindNext;
+        continue;
+      }
     // "Frühstück am See", "Döner neben dem Park" and "am See frühstücken" are about somewhere to eat
-    const close = kindNext === undefined ? undefined : has(parts[kindNext], "kind")?.find;
     const fare = () => {
-      if (stop.cuisine || stop.dish || stop.traits.some((t) => EATEN.has(t.id))) return true;
+      if (said) return true;
       const after = parts.findIndex((q, j) => j > (kindNext ?? i) && speaks(q));
       if (after < 0 || !close || cooks(close) || close.some((f) => STAYS.test(f))) return false;
       const next = parts[after] as Piece;
@@ -1036,6 +1061,11 @@ function readStop(
       continue;
     }
     if (trait) {
+      // "in Regen" is a town, "im Regen" isn't
+      if (p.words[0]?.raw === "Regen" && parts[i - 1]?.words.at(-1)?.text === "in") {
+        left.push(rawOf([p]));
+        continue;
+      }
       // "ohne Fleisch oder Fisch" is one phrase and a second thing nobody wants
       const without =
         p.words.length > 1 && meaningsOf([p.words[0]?.text ?? ""])?.some((m) => m.is === "not");
@@ -1206,7 +1236,7 @@ function readStop(
     }
     // "in Ulm", "am Münster": a name follows (known words are none, "in the evening")
     // ("à" is one, the English "a" isn't)
-    const bare = /^(in|near|nahe|bei|around|à|rond|bij|dans|vlakbij)$/i.test(rawOf([p]));
+    const bare = bareLoc(p);
     if (
       has(p, "loc") &&
       p.words[0]?.raw !== "a" &&
@@ -1673,7 +1703,16 @@ function addsOn(all: Piece[]): boolean {
   const what = all.some((p) => has(p, "kind") || has(p, "cuisine"));
   if (!what && WITH.test(all[0]?.words[0]?.text ?? "")) return true;
   const next = all.slice(1).find((q) => !ARTICLE.test(q.words[0]?.text ?? ""));
-  return !!has(all[0], "beside") && !!has(next, "kind");
+  if (!has(next, "kind")) return false;
+  if (has(all[0], "beside")) return true;
+  const on = ON.test(all[0]?.words.map((w) => w.text).join(" ") ?? "");
+  // "am See", "im Park", but "am See ein Hotel"
+  const [front] = all as [Piece];
+  const more = all.some(
+    (p) => p !== next && (has(p, "kind") || has(p, "cuisine") || has(p, "dish") || has(p, "warm")),
+  );
+  const eats = all.some((p) => EATEN.has(has(p, "trait")?.id as TraitId));
+  return (on || !!has(front, "loc")) && !more && !eats && !(bareLoc(front) && isTown(next, all[2]));
 }
 
 const saysDay = (p: Piece) => !!has(p, "day") || !!has(p, "now") || !!has(p, "part")?.today;
@@ -1736,9 +1775,13 @@ function merge(
   const either = !too || isEither(old, more, same);
   // (nor is there an Italian cinema)
   const eats = !more.cuisine && !more.dish;
-  // ("Schnitzel", "mit Pommes": both)
+  // ("Schnitzel", "mit Pommes" or "und Pommes": both. But "und was ist mit Pommes?")
   const side =
-    old.dish && more.dish && /^((und|and|en|et) )?(mit|with|met|avec) /.test(fold(words));
+    old.dish &&
+    more.dish &&
+    /^(und|and|en|et|mit|with|met|avec) (?!was |what |lieber |rather |liever |plutot )/.test(
+      fold(words),
+    );
   if (!either || side || (same && !eats && !cooks(old.find))) left.push(words);
   // what was wished of a restaurant, nobody wishes of a cinema
   const apart = !same && !too && cooks(old.find) !== cooks(more.find);

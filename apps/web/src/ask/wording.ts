@@ -366,11 +366,11 @@ export function checkDetails(
 ): string[] {
   // without a source they would read like an answer
   if (verdictOf(check) === "unknown" || !check.detail) return [];
-  const { hours, dish, price, place, traffic } = check.detail;
+  const { hours, dish, price, currency: paidIn, place, traffic } = check.detail;
   const said = check.wish.type === "price" ? check.wish.price.currency : undefined;
   return [
     hours,
-    [dish, price === undefined ? undefined : money(price, said ?? currency)]
+    [dish, price === undefined ? undefined : money(price, paidIn ?? said ?? currency)]
       .filter(Boolean)
       .join(" "),
     place && `${place.name ?? kindsLabel(nearbyKinds(check))} (${distance(place.distanceM)})`,

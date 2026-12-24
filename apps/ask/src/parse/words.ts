@@ -494,7 +494,7 @@ export const LOC =
   "näher am|näher an|näher an der|näher beim|closer to|closer to the|dichter bij|dichter bij het|dichter bij de|plus près de|plus près du|plus près de la|in|bei|beim|am|an der|an dem|im|rund um|nahe|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|near|near the|around|around the|close to|close to the|next to|by the|at the|at|bij|bij het|bij de|rond|vlakbij|in de buurt van|in de buurt van het|in de buurt van de|à|au|près de|près du|près de la|autour de|autour du|dans|vers";
 /** Two things close to each other. */
 export const BESIDE =
-  "neben|direkt neben|gleich neben|in der nähe von|in der nähe|nahe|bei|beim|nebenan|daneben|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près de la|près du|près des|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
+  "neben|direkt neben|gleich neben|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|close to the|in de buurt van het|in de buurt van de|bij het|bij de|in der nähe|nahe|bei|beim|nebenan|daneben|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près de la|près du|près des|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
 export const ROUTE_TO =
   "auf dem weg zu|auf dem weg zum|auf dem weg zur|auf dem weg nach|auf dem weg in|unterwegs nach|unterwegs zu|on the way to|on my way to|en route to|along the way to|onderweg naar|op weg naar|sur le chemin de|sur la route de|sur le trajet vers|en allant à|en allant chez";
 export const BETWEEN = "zwischen|between|tussen|entre";

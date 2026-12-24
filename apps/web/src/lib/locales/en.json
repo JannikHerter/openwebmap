@@ -1179,6 +1179,7 @@
   "askNoneFits": "We found no place that surely fits everything.",
   "askNothing": "We found no such place here.",
   "askOutside": "We can't answer questions about this area yet.",
+  "askFound": "Places that fit: {n}",
   "askLookedAt": "Places looked at: {n}",
   "askMisses": "Doesn't fit: {wishes}",
   "askNotKnown": "Not known: {wishes}",

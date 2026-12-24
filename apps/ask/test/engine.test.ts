@@ -698,6 +698,26 @@ describe("answers come from stored facts only", () => {
     expect(fits([14.42, 50.087], { max: 15, currency: "EUR" })).toEqual(["n1"]);
     expect(fits([9.175, 47.66], { max: 15 })).toEqual(["n3"]);
     expect(fits([9.175, 47.66], { max: 15, currency: "CHF" })).toEqual(["n4"]);
+    // and each stop's prices are told in the money of where it is, not of the first one's
+    const entry = {
+      ...{ find: ["tourism=museum"], traits: [], nearby: [] },
+      price: { of: "entry" as const, max: 200 },
+    };
+    const query: AskQuery = { stops: [entry, entry], where: { kind: "map" }, notUnderstood: [] };
+    const around: [number, number] = [9.175, 47.66];
+    const looks = [
+      { around, radiusM: 1000 },
+      { around: [9.17, 47.64] as const, radiusM: 1000 },
+    ];
+    const { currency, stops } = new Engine(db).answer(
+      { query, around, radiusM: 1000, looks: looks as AskAnswerRequest["looks"] },
+      clock,
+    );
+    expect(currency).toBe("EUR");
+    expect(stops.map((s) => s.fits.map((p) => [p.id, p.checks[0]?.detail]))).toEqual([
+      [["n3", { price: 8, currency: "EUR" }]],
+      [["n4", { price: 8, currency: "CHF" }]],
+    ]);
     db.close();
   });
 
@@ -784,6 +804,10 @@ it("is still open after the stop before, if that has an hour", () => {
   expect(fits("Kino heute um 20 Uhr, danach eine Bar")).toEqual(["n3"]);
   expect(fits("Kino heute Abend, danach eine Bar")).toEqual(["n3", "n4"]);
   expect(fits("Kino heute, danach eine Bar")).toEqual(["n2", "n3", "n4"]);
+  // (an end that somebody gives is the end, without an hour on top)
+  expect(fits("Kino heute von 17:00 bis 20:00, danach eine Bar")).toEqual(["n3", "n4"]);
+  expect(fits("Kino heute von 19:00 bis 20:30, danach eine Bar")).toEqual(["n3"]);
+  expect(fits("Kino heute von 14:00 bis 19:30, danach eine Bar")).toEqual(["n2", "n3", "n4"]);
   // (another day has nothing to do with it)
   const other: AskQuery = {
     stops: [

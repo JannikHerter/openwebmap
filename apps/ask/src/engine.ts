@@ -2,6 +2,7 @@ import type {
   AskAnswer,
   AskAnswerRequest,
   AskCheck,
+  AskCurrency,
   AskEvidence,
   AskLook,
   AskNearby,
@@ -23,7 +24,7 @@ import type { Dish, Place, Source } from "./facts.ts";
 import { EDGE_M, kindsOf, NAMESAKES } from "./places.ts";
 import { type Box, type Known, type Row, type Spot, SQUARE, type Store } from "./store.ts";
 import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
-import { closedForNow, type Holidays, openThen } from "./time.ts";
+import { type After, closedForNow, type Holidays, openThen } from "./time.ts";
 import { TRAFFIC } from "./traffic-noise.ts";
 
 /**
@@ -34,8 +35,8 @@ import { TRAFFIC } from "./traffic-noise.ts";
 export interface Clock {
   now: Date;
   holidays: (lon: number, lat: number) => Holidays;
-  /** When the stop before begins that day: this one comes later. */
-  after?: string;
+  /** The stop before, on the same day: this one comes later. */
+  after?: After;
 }
 
 type Verdict = AskCheck["verdict"];
@@ -170,11 +171,12 @@ function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean):
   return { verdict: "unknown" };
 }
 
-/** When the last stop before this one that has an hour begins, on the same day. */
-function beginsBefore(stops: AskStop[], i: number): string | undefined {
+/** The last stop before this one that has an hour, on the same day. */
+function stopBefore(stops: AskStop[], i: number): After | undefined {
   const day = stops[i]?.time?.day;
   const timed = stops.slice(0, i).findLast((s) => s.time?.at ?? s.time?.until)?.time;
-  return timed?.day === day ? (timed?.at ?? timed?.until) : undefined;
+  if (!timed || timed.day !== day) return undefined;
+  return timed.until ? { ends: timed.until } : timed.at ? { begins: timed.at } : undefined;
 }
 
 const OUTSIDE =
@@ -198,7 +200,7 @@ const speaks = (text: string, word: string) => {
  * is one.
  */
 const LOOKALIKE =
-  /\p{L}*(bürger|küche)\p{L}*|(?<!\p{L})(?!(ham|cheese|käse|chicken|hähnchen|pollo|beef|rinds?|rinder|lamm|wild|hirsch|fisch|fish|lachs|bacon|chili|bbq|veggie|vegan|gemüse|halloumi|falafel|tofu|linsen|bohnen|schnitzel|maultaschen|spätzle|smash|doppel|double|mini|kinder|kids|jumbo|mega|big|haus)burgers?(?!\p{L}))\p{L}+burgers?(?!\p{L})/giu;
+  /\p{L}*(bürger|küche)\p{L}*|(?<!\p{L})(?!(ham|cheese|käse|chicken|hähnchen|pollo|beef|rinds?|rinder|lamm|wild|hirsch|fisch|fish|lachs|bacon|chili|bbq|veggie|vegan|gemüse|pilz|champignon|trüffel|zwiebel|avocado|garnelen|steak|kartoffel|süßkartoffel|ziegenkäse|entrecote|wagyu|angus|beyond|black|halloumi|falafel|tofu|linsen|bohnen|schnitzel|maultaschen|spätzle|smash|doppel|double|mini|kinder|kids|jumbo|mega|big|haus)burgers?(?!\p{L}))\p{L}+burgers?(?!\p{L})/giu;
 /** Something else that has the dish in its name: "Pizzabrot", "Currywurst", "Mango-Curry-Dip". */
 const MADE_WITH =
   /(?<!\p{L})(pizza|curry|burger|kebab|döner|steak|salat|suppen|nudel)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
@@ -262,16 +264,18 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
     const [, charge, unit] =
       /^(\d+(?:[.,]\d+)?)\s?(€|EUR|CHF|CZK|Kč|DKK)?$/i.exec(place.tags.charge ?? "") ?? [];
     if (!charge) return { verdict: "unknown" };
-    const paidIn = unit
-      ? ({ "€": "EUR", KČ: "CZK" }[unit.toUpperCase()] ?? unit.toUpperCase())
-      : currencyAt(place.lon, place.lat);
+    const paidIn = (
+      unit
+        ? ({ "€": "EUR", KČ: "CZK" }[unit.toUpperCase()] ?? unit.toUpperCase())
+        : currencyAt(place.lon, place.lat)
+    ) as AskCurrency;
     // nobody here knows what a crown is worth today
     if (price.currency && paidIn !== price.currency) return { verdict: "unknown" };
     const paid = Number(charge.replace(",", "."));
     return {
       verdict: paid <= price.max ? "yes" : "no",
       evidence: fromTag(place, `charge=${place.tags.charge}`),
-      detail: { price: paid },
+      detail: { price: paid, currency: paidIn },
     };
   }
   if (price.currency && currencyAt(place.lon, place.lat) !== price.currency)
@@ -770,6 +774,9 @@ export class Engine {
         wish: { type: "nearby", nearby },
         ...this.nearby(place, nearby, clock, look, stop.time),
       });
+    // (what a dish costs in Kreuzlingen is in francs, whoever asks in Konstanz)
+    for (const { detail } of out)
+      if (detail?.price !== undefined) detail.currency ??= currencyAt(place.lon, place.lat);
     return out;
   }
 
@@ -791,7 +798,7 @@ export class Engine {
     let inside = false;
     const stops = asked.map((stop, i): AskStopAnswer => {
       const at = request.looks?.[i] ?? request;
-      const after = beginsBefore(query.stops, i);
+      const after = stopBefore(query.stops, i);
       const clock: Clock = { now, holidays, ...(after ? { after } : {}) };
       // (compared is the last stop, with the place that was there before)
       const last = i === asked.length - 1;

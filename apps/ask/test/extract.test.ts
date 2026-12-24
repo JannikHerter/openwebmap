@@ -79,6 +79,54 @@ describe("opening hours", () => {
     expect(hours("Wir waren am Montag von 10 bis 12 Uhr beim Markt.")).toEqual({});
   });
 
+  it("takes no table that isn't every week's, or not every day's", () => {
+    const daily = ["Täglich 10-22 Uhr", "Dienstag bis Sonntag 10-22 Uhr", "Daily 10:00-22:00"];
+    for (const table of daily) {
+      expect(hours(`Öffnungszeiten\n${table}`), table).not.toEqual({});
+      for (const but of [
+        ...["außer Montag", "ausser montags", "except Monday", "behalve maandag", "sauf lundi"],
+        ...["(nicht am Dienstag)", "April bis Oktober", "von Mai bis September", "May to October"],
+        ...["jeden 1. Sonntag im Monat", "alle 14 Tage", "nur in geraden Wochen", "Hochsaison"],
+      ])
+        for (const text of [`${table} ${but}`, `${table}\n${but}`, `${but}\n${table}`])
+          expect(hours(`Öffnungszeiten\n${text}`), text).toEqual({});
+    }
+    // what only the holidays are kept from, or what began long ago, is every week's
+    for (const but of ["(außer Feiertage)", "außer an Feiertagen", "except public holidays"])
+      expect(hours(`Öffnungszeiten\nMo-So 10:00-22:00 ${but}`).hours, but).toMatch(
+        /^Mo-Su 10:00-22/,
+      );
+    for (const since of ["ab Januar 2026", "seit dem 1. Mai 2025", "from March 2026"])
+      expect(hours(`Neue Öffnungszeiten ${since}\nMo-So 10:00-22:00`), since).toEqual({
+        hours: "Mo-Su 10:00-22:00",
+      });
+    for (const later of ["ab Januar 2027", "ab April", "ab April 2026 bis Oktober"])
+      expect(hours(`Neue Öffnungszeiten ${later}\nMo-So 10:00-22:00`), later).toEqual({});
+  });
+
+  it("takes one closed day under a table for the days as the exception", () => {
+    for (const all of ["Täglich", "Montag bis Sonntag", "Mo-So"])
+      expect(hours(`Öffnungszeiten\n${all} 10-22 Uhr\nDienstag Ruhetag`), all).toEqual({
+        hours: "Mo 10:00-22:00; Tu off; We-Su 10:00-22:00",
+      });
+  });
+
+  it("knows which half of the day an hour is in, or takes none", () => {
+    for (const [span, value] of [
+      ["5-11pm", "17:00-23:00"],
+      ["11-3pm", "11:00-15:00"],
+      ["11am-3pm", "11:00-15:00"],
+      ["9am-5", "09:00-17:00"],
+      ["9am to 5pm", "09:00-17:00"],
+      ["9-17", "09:00-17:00"],
+      ["17-23", "17:00-23:00"],
+      ["18-2 Uhr", "18:00-02:00"],
+    ])
+      expect(hours(`Opening hours\nMon-Sun ${span}`), span).toEqual({ hours: `Mo-Su ${value}` });
+    for (const span of ["9 to 5", "9-5", "10 - 6", "11:00-10:00"])
+      expect(hours(`Opening hours\nMon-Sun ${span}`), span).toEqual({});
+  });
+
   it("reads 'including Sunday' written in one word", () => {
     expect(hours("Öffnungszeiten\nMo bis einschl.Sonntag 10-18 Uhr")).toEqual({
       hours: "Mo-Su 10:00-18:00",
@@ -197,6 +245,27 @@ Gutschein 50,00 €`,
 });
 
 describe("traits", () => {
+  it("takes nothing that is gone, still to come, or for some only", () => {
+    const things = ["Sonnenterrasse", "Kinderspielplatz", "Biergarten", "kostenloses WLAN"];
+    for (const thing of things) {
+      expect(Object.values(traits(`Unser ${thing}`)), thing).toContain(true);
+      for (const text of [
+        `Unser ehemaliger ${thing} ist jetzt ein Parkplatz`,
+        `${thing} ist zurzeit geschlossen`,
+        `${thing} ist in Planung`,
+        `Bald haben wir auch ${thing}`,
+        `Früher hatten wir ${thing}`,
+        `${thing} nur für Hausgäste`,
+        `${thing} (ausschließlich für unsere Hotelgäste)`,
+        `${thing} only for hotel guests`,
+      ])
+        expect(Object.values(traits(text)), text).not.toContain(true);
+    }
+    expect(traits("Sind Hunde erlaubt?\nJa, gerne")).toEqual({ dogs: true });
+    for (const answer of ["Ja, bald", "Ja, aber nur für Hausgäste", "Yes, for hotel guests only"])
+      expect(traits(`Sind Hunde erlaubt?\n${answer}`), answer).toEqual({});
+  });
+
   const traits = (text: string) =>
     Object.fromEntries(
       extractTraits(doc(text)).map((f) => [f.type === "trait" ? f.trait : "", f.value]),

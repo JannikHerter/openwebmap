@@ -260,6 +260,18 @@ test("what must not be, may be, and what an answer is compared with", () => {
   expect(chipsOf(query, metres).whole).toHaveLength(2);
 });
 
+test("a price is told in the money of the place, not of the map's middle", () => {
+  const paid = (currency?: "CHF"): AskCheck => ({
+    wish: { type: "price", price: { max: 20, of: "main" } },
+    verdict: "yes",
+    detail: { dish: "Rösti", price: 18, ...(currency ? { currency } : {}) },
+  });
+  expect(checkDetails(paid("CHF"), metres, "EUR")).toEqual([
+    expect.stringMatching(/^Rösti CHF\s18$/),
+  ]);
+  expect(checkDetails(paid(), metres, "EUR")).toEqual([expect.stringMatching(/^Rösti €18$/)]);
+});
+
 test("a wish turned round is told as the fact itself", () => {
   const dogs = (verdict: AskCheck["verdict"]): AskCheck => ({
     wish: { type: "trait", id: "dogs", not: true },

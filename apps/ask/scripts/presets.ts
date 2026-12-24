@@ -23,9 +23,9 @@ const LEFT_OUT = new RegExp(
     "funeral_hall|studio|gambling|courthouse|exhibition_centre|lavoir|apartment|information|artwork|company|newspaper|" +
     "foundation|ngo|surveyor|bag|bed|psychic|esoteric|radiotechnics|rental|video|wigs|money_lender|anime|gas)$",
 );
-/** Words of everyday language, and the town of Liège. */
+/** Words of everyday language, food on menus ("Chai" is a French winery), and the town of Liège. */
 const EVERYDAY = new Set(
-  "water top tour tours spring source medium expert radio solar sad kort vand tal ton bade market delo rev gran col bahn envoi liege kunst fyr vez vik koy kir spa bad rost usni optimist general office shop store platz place point spot center centre zentrum".split(
+  "water top tour tours spring source medium expert radio solar sad kort vand tal ton bade market delo rev gran col bahn envoi liege kunst fyr vez vik koy kir spa bad rost usni optimist general office shop store platz place point spot center centre zentrum chai grill gril plaza bay".split(
     " ",
   ),
 );

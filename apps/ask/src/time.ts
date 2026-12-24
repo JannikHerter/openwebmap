@@ -25,14 +25,16 @@ const plusDays = (day: Date, n: number) =>
 const later = (a: Date, b: Date) => (a.getTime() < b.getTime() ? b : a);
 const plusMinutes = (d: Date, n: number) => new Date(d.getTime() + n * 60_000);
 
-/** Nobody is done with the stop before in less than that. */
+/** Nobody is done with the stop before in less than that, if nobody says when it ends. */
 const STAY_MIN = 60;
+/** The stop before this one: when it begins, or when it ends. */
+export type After = { begins: string } | { ends: string };
 
 /**
- * The spans a question's time can mean; open in one of them is enough. `after`: when the stop
- * before begins ("the cinema at eight, then a bar"), for a stop that names no hour of its own.
+ * The spans a question's time can mean; open in one of them is enough. `after`: the stop before
+ * ("the cinema at eight, then a bar"), for a stop that names no hour of its own.
  */
-export function spansOf(time: AskTime, now: Date, after?: string): Span[] {
+export function spansOf(time: AskTime, now: Date, after?: After): Span[] {
   // before five in the morning "today" is still the evening that began yesterday
   const today = plusDays(now, now.getHours() < DAY_ENDS_H ? -1 : 0);
   const days: Date[] = [];
@@ -65,9 +67,13 @@ export function spansOf(time: AskTime, now: Date, after?: string): Span[] {
       return { from: plusMinutes(to, -30), to, all: true };
     }
     const from = at(day, `0${DAY_ENDS_H}:00`);
-    const before = after === undefined ? undefined : after === "now" ? now : clock(after);
+    const free = () => {
+      if (!after) return from;
+      if ("ends" in after) return clock(after.ends);
+      return plusMinutes(after.begins === "now" ? now : clock(after.begins), STAY_MIN);
+    };
     return {
-      from: later(before ? plusMinutes(before, STAY_MIN) : from, now),
+      from: later(free(), now),
       to: at(plusDays(day, 1), `0${DAY_ENDS_H}:00`),
       all: false,
     };
@@ -193,7 +199,7 @@ export function openThen(
   now: Date,
   place: { lon: number; lat: number },
   holidays: Holidays,
-  after?: string,
+  after?: After,
 ): OpenThen {
   const said = openIn(value, time, now, place, holidays, after);
   // 1 November is a holiday in half of Germany: where that changes the answer and nobody told us
@@ -216,7 +222,7 @@ function openIn(
   now: Date,
   place: { lon: number; lat: number },
   holidays: Holidays,
-  after?: string,
+  after?: After,
 ): OpenThen {
   const oh = parse(value, place.lon, place.lat, holidays);
   if (!oh) return { verdict: "unknown" };

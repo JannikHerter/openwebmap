@@ -1179,6 +1179,7 @@
   "askNoneFits": "Wir haben keinen Ort gefunden, der sicher in allem passt.",
   "askNothing": "Wir haben hier keinen solchen Ort gefunden.",
   "askOutside": "Fragen zu dieser Gegend können wir noch nicht beantworten.",
+  "askFound": "Passende Orte: {n}",
   "askLookedAt": "Angesehene Orte: {n}",
   "askMisses": "Passt nicht: {wishes}",
   "askNotKnown": "Nicht bekannt: {wishes}",

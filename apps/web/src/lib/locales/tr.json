@@ -1179,6 +1179,7 @@
   "askNoneFits": "Her şeye kesin olarak uyan bir yer bulamadık.",
   "askNothing": "Burada böyle bir yer bulamadık.",
   "askOutside": "Bu bölgeyle ilgili soruları henüz yanıtlayamıyoruz.",
+  "askFound": "Uyan yerler: {n}",
   "askLookedAt": "Bakılan yerler: {n}",
   "askMisses": "Uymuyor: {wishes}",
   "askNotKnown": "Bilinmiyor: {wishes}",
