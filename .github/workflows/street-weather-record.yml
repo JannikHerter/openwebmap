@@ -6,8 +6,9 @@ name: Street weather recorder
 # forecast later. Twice a day is enough to miss nothing.
 #
 # The days are artifacts (street-weather-<run>), kept for 90 days: DWD open data and
-# Digitraffic / Fintraffic, both CC BY 4.0. A run starts from the last good one's artifact, so it
-# only asks for what is new; without it, it fetches the last one to two days again. (Not the
+# Digitraffic / Fintraffic, both CC BY 4.0. A run starts from the last one's artifact, also when
+# that one failed or ran out of time (DWD's server is slow on some evenings): a row is there completely
+# or not at all. So it only asks for what is new; without it, it fetches the last one to two days again. (Not the
 # cache: that is full, and entries are gone before twelve hours are over.)
 
 on:
@@ -40,7 +41,7 @@ jobs:
         run: |
           mkdir -p recordings
           # not from a pull request: a fork's branch can be called main as well
-          last=$(gh run list --workflow street-weather-record.yml --branch main --status success --limit 20 \
+          last=$(gh run list --workflow street-weather-record.yml --branch main --status completed --limit 20 \
             --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId // empty') || true
           if [[ -n "$last" ]]; then
             gh run download "$last" --dir last && mv last/*/* recordings/ || echo "::warning::no recordings of run $last"
@@ -49,9 +50,10 @@ jobs:
       - name: Leave out the days that earlier artifacts have
         run: |
           for file in recordings/*-20??-??-??.sqlite; do
-            [[ "${file: -17:10}" > "$(date -u -d '4 days ago' +%F)" ]] || rm -f "$file"
+            [[ "${file: -17:10}" > "$(date -u -d '4 days ago' +%F)" ]] || rm -f "$file"*  # (a cut run leaves -wal and -shm files)
           done
-      - run: python scripts/research/street-weather/recorder.py recordings --once
+      # ended before the job's limit, which would upload files that are still being written
+      - run: timeout 75m python scripts/research/street-weather/recorder.py recordings --once
       - run: ls -l recordings
         if: always()
       - uses: actions/upload-artifact@v7

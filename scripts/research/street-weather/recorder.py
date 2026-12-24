@@ -20,6 +20,7 @@ reports, 24 h of Finnish ones and of forecasts.
 Sources: DWD open data (CC BY 4.0), Digitraffic / Fintraffic (CC BY 4.0).
 """
 
+import contextlib
 import fcntl
 import functools
 import http.client
@@ -121,6 +122,16 @@ class Web:
         return [(unquote(name), stamp) for name, stamp in rows if name != "../"]
 
 
+@contextlib.contextmanager
+def three_at_a_time():
+    """The server can need seconds per file. When one fails for good, the waiting ones aren't tried."""
+    pool = ThreadPoolExecutor(3)
+    try:
+        yield pool
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
 class Store:
     def __init__(self, folder):
         self.folder = folder
@@ -205,8 +216,8 @@ def record_german(web, store, points):
             if db.execute("select 1 from raw where name=?", (name,)).fetchone():
                 continue
             missing.append((db, name, modified))
-        # The server needs up to 0.4 s per file, and after a pause there are thousands.
-        with ThreadPoolExecutor(3) as pool:
+        # after a pause there are thousands
+        with three_at_a_time() as pool:
             bodies = pool.map(lambda row: web.get(DWD, ROADS + quote(folder + row[1]))[0], missing)
             for (db, name, modified), body in zip(missing, bodies):
                 if body is None:
@@ -380,22 +391,22 @@ def record_forecasts(web, store, points, state, deadline):
                     continue
                 inner = f"{base}{name}/r/{quote(folder)}s/"
                 files = dict(web.list(inner))
-                for step in range(last_step + 1):
-                    file = f"PT{step:03d}H00M.grib2"
-                    if (name, step) in have or file not in files:
-                        continue
-                    body, modified = web.get(DWD, inner + file)
-                    if body is None:
-                        continue
-                    values = grib_values(body)
-                    if len(values) != grid_size(store.folder, model):
-                        raise IOError(f"{model} {run} {name} has another grid than its cells were chosen from")
-                    values = values[cells].astype("<f4")
-                    published = parsedate_to_datetime(modified).strftime("%Y-%m-%dT%H:%M:%SZ") if modified else ""
-                    with db:
-                        db.execute("insert or replace into field values(?,?,?,?,?,?)",
-                                   (model, run, name, step, published, zlib.compress(values.tobytes(), 9)))
-                    new += 1
+                steps = [step for step in range(last_step + 1)
+                         if (name, step) not in have and f"PT{step:03d}H00M.grib2" in files]
+                with three_at_a_time() as pool:
+                    bodies = pool.map(lambda step: web.get(DWD, f"{inner}PT{step:03d}H00M.grib2"), steps)
+                    for step, (body, modified) in zip(steps, bodies):
+                        if body is None:
+                            continue
+                        values = grib_values(body)
+                        if len(values) != grid_size(store.folder, model):
+                            raise IOError(f"{model} {run} {name} has another grid than its cells were chosen from")
+                        values = values[cells].astype("<f4")
+                        published = parsedate_to_datetime(modified).strftime("%Y-%m-%dT%H:%M:%SZ") if modified else ""
+                        with db:
+                            db.execute("insert or replace into field values(?,?,?,?,?,?)",
+                                       (model, run, name, step, published, zlib.compress(values.tobytes(), 9)))
+                        new += 1
                 # The stations come first: they get their round even while a run is being fetched.
                 if time.monotonic() > deadline:
                     return new
