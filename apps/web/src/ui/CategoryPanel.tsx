@@ -1440,7 +1440,8 @@ export function CategoryPanel() {
       {(status === "loading" && looking) || (status === "adding" && !visible.length) ? (
         <p className="muted">{t("searching")}</p>
       ) : null}
-      {status === "error" || (status === "ready" && openOnly && openStates === FAILED_STATES) ? (
+      {status === "error" ||
+      (status === "ready" && openOnly && results.length > 0 && openStates === FAILED_STATES) ? (
         <p className="status error">{t("searchError")}</p>
       ) : null}
       {status === "ready" &&
