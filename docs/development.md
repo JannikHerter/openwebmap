@@ -625,7 +625,7 @@ While `pnpm dev:web` runs, saving a Rust file reloads the page.
 ```bash
 engine/build.sh wasm|host|android <folder>   # what the builds call
 (cd engine && cargo test)                    # its tests, a few seconds; needs rustup
-(cd engine && cargo clippy --all-targets -- -D warnings && cargo fmt --check)   # as CI's geocoder job
+(cd engine && cargo clippy -p owm-core -p owm-ffi --all-targets -- -D warnings && cargo fmt -p owm-core -p owm-ffi)   # CI's geocoder job checks both
 node scripts/data/holidays.ts                # the holiday calendars, after an update of the opening_hours package
 ```
 

@@ -94,9 +94,10 @@ jobs:
       - run: cargo test --release --locked
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/geocoder
+      # (owm-search is the geocoder's code, which isn't held to either)
       - run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo fmt --check -p owm-core -p owm-ffi -p owm-store
+          cargo clippy --locked --workspace --exclude owm-search --all-targets --all-features -- -D warnings
           cargo test --locked --all-features
         if: ${{ !cancelled() && steps.changed.outputs.skip != 'true' }}
         working-directory: engine
