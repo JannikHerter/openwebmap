@@ -124,7 +124,7 @@ export function truthOf(s: Stretch, t: MeasuredTime, inTown: boolean): Truth {
     high: t.seconds * high,
     source: `ndw-${s.by}`,
     method: "measured",
-    // Without live traffic none of it is an input. Whoever asks with live traffic: see drive.ts.
+    // Without live traffic none of it is an input. With it: see checkDrive.
     heldOut: true,
   };
 }

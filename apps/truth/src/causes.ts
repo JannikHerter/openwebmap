@@ -16,6 +16,8 @@ export interface Cause {
 /** Facts about the measurement. They can't be why an answer is wrong. */
 const NOT_A_CAUSE = new Set(["by"]);
 const MIN_GROUP = 12;
+/** What nearly all checks share (all were asked at nine) tells nothing about the wrong ones. */
+const MAX_SHARE = 0.75;
 const MIN_EXPLAINS = 0.02;
 
 /**
@@ -42,7 +44,9 @@ export function findCauses(checks: Check[], engine: string, most = 8): Cause[] {
         else groups.set(key, { where, rows: [row] });
       }
   }
-  const candidates = [...groups.values()].filter((g) => g.rows.length >= MIN_GROUP);
+  const candidates = [...groups.values()].filter(
+    (g) => g.rows.length >= MIN_GROUP && g.rows.length <= MAX_SHARE * rows.length,
+  );
   const causes: Cause[] = [];
   while (causes.length < most) {
     let best: { group: (typeof candidates)[number]; bias: number; gain: number } | undefined;

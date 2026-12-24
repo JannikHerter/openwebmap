@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { type AskDrive, checkDrive, parseTrace } from "../src/drive.ts";
+import { checkDrive, type Engine, parseTrace } from "../src/drive.ts";
 import { isTrusted, parseStretch, parseTime } from "../src/ndw.ts";
 
 const fixture = (name: string, end: string) =>
@@ -36,9 +36,9 @@ test("two cars in front of cameras are no truth, three are", () => {
   expect(isTrusted(camera, times[0] as NonNullable<(typeof times)[0]>)).toBe(false);
 });
 
-const router =
-  (kph: number, stretch = 1): AskDrive =>
-  async () =>
+const router = (kph: number, stretch = 1, live = false): Engine => ({
+  live,
+  ask: async () =>
     parseTrace({
       edges: [
         {
@@ -50,7 +50,8 @@ const router =
           end_node: { elapsed_time: ((cars?.lengthM ?? 0) * stretch * 3.6) / kph },
         },
       ],
-    });
+    }),
+});
 
 test("a time for another road is not judged", async () => {
   if (!cars) throw new Error("no fixture");
@@ -66,10 +67,10 @@ test("a time for another road is not judged", async () => {
   expect(check?.features).toMatchObject({ road: "primary", limit: 80, lights: "none" });
 });
 
-test("live answers are never graded with the car data they are made from", async () => {
+test("live answers are never graded with the feeds they are made from", async () => {
   if (!cars || !loop) throw new Error("no fixture");
   const t = { at: "2026-12-24T09:19:00Z", seconds: 60, quality: 90 };
-  expect(
-    await checkDrive(cars, { ...t, id: cars.id }, { today: router(40) }, true),
-  ).toBeUndefined();
+  const live = { live: router(40, 1, true) };
+  expect(await checkDrive(cars, { ...t, id: cars.id }, live)).toBeUndefined();
+  expect(await checkDrive(loop, { ...t, id: loop.id }, live)).toBeUndefined();
 });

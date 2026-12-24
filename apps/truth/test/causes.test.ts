@@ -20,6 +20,7 @@ function world(planted: (f: Check["features"]) => number, engine = "today"): Che
       limit: pick("limit", [50, 80, 100]),
       lights: pick("lights", ["none", "some"]),
       by: pick("by", ["loop", "camera"]),
+      hour: 9,
     };
     const own = ((hash(`noise${i}`) % 1000) / 1000 - 0.5) / 10;
     const error = (1 + own) * (1 + planted(features)) - 1;

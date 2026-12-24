@@ -21,10 +21,14 @@ export interface DriveAnswer {
 }
 
 /** Asks a Valhalla for the driving time along a given line: the road is fixed, only the time is judged. */
-export type AskDrive = (line: Position[], live: boolean) => Promise<DriveAnswer | undefined>;
+export interface Engine {
+  /** Answers with live traffic. */
+  live: boolean;
+  ask(line: Position[]): Promise<DriveAnswer | undefined>;
+}
 
-export function valhalla(url: string): AskDrive {
-  return async (line, live) => {
+export function valhalla(url: string, live = false): Engine {
+  const ask = async (line: Position[]) => {
     const res = await fetch(`${url}/trace_attributes`, {
       method: "POST",
       signal: AbortSignal.timeout(30_000),
@@ -57,6 +61,7 @@ export function valhalla(url: string): AskDrive {
     if (!res.ok) return undefined;
     return parseTrace(await res.json());
   };
+  return { live, ask };
 }
 
 interface Trace {
@@ -107,7 +112,7 @@ export function featuresOf(edges: Edge[], lengthM: number): Check["features"] {
   };
 }
 
-export type DriveQuestion = { line: string; name: string; live: boolean };
+export type DriveQuestion = { line: string; name: string };
 
 /**
  * One check per measured stretch: "how long does it take to drive this?". Undefined if the router's
@@ -116,14 +121,13 @@ export type DriveQuestion = { line: string; name: string; live: boolean };
 export async function checkDrive(
   s: Stretch,
   t: MeasuredTime,
-  engines: Record<string, AskDrive>,
-  live = false,
+  engines: Record<string, Engine>,
 ): Promise<Check<DriveQuestion> | undefined> {
   if (!isTrusted(s, t)) return undefined;
-  // live routes are fed with the car data: those stretches would grade us with our own input
-  if (live && s.by === "car-data") return undefined;
+  // live routes are fed with the car data and the loops: that would grade us with our own input
+  if (s.by !== "camera" && Object.values(engines).some((e) => e.live)) return undefined;
   const names = Object.keys(engines);
-  const found = await Promise.all(names.map((n) => engines[n]?.(s.line, live)));
+  const found = await Promise.all(names.map((n) => engines[n]?.ask(s.line)));
   const shown = found.find((a) => a !== undefined);
   if (!shown || found.some((a) => !a || Math.abs(a.lengthM / s.lengthM - 1) > 0.05))
     return undefined;
@@ -137,7 +141,7 @@ export async function checkDrive(
     kind: "drive-time",
     at: t.at,
     place: { country: "NL", lon, lat },
-    question: { line: encodePolyline(s.line, 6), name: s.name, live },
+    question: { line: encodePolyline(s.line, 6), name: s.name },
     answers: {},
     truth,
     verdict: {},

@@ -3,13 +3,14 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { findCauses } from "./causes.ts";
 import { type Check, hash } from "./check.ts";
-import { type AskDrive, checkDrive, valhalla } from "./drive.ts";
+import { checkDrive, type Engine, valhalla } from "./drive.ts";
 import { type MeasuredTime, parseStretch, parseTime, records, type Stretch } from "./ndw.ts";
 import { compare, groupBy, score, worstLosses } from "./score.ts";
 
 const USAGE = `node apps/truth/src/main.ts drive --stretches <reistijden_configuratie_meetlocaties.xml.gz>
     --times <reistijden_meetgegevens.xml.gz> --engine today=http://localhost:8002 [--engine new=…]
-    --out checks.ndjson [--n 1000] [--by camera,loop,car-data] [--live]
+    --out checks.ndjson [--n 1000] [--by camera,loop,car-data]
+    An engine with live traffic: --engine live=http://localhost:8002#live (only cameras can judge it)
 node apps/truth/src/main.ts report checks.ndjson [--json report.json]      (docs/truth.md)`;
 
 const { values, positionals } = parseArgs({
@@ -21,7 +22,6 @@ const { values, positionals } = parseArgs({
     out: { type: "string" },
     n: { type: "string", default: "1000" },
     by: { type: "string", default: "camera,loop,car-data" },
-    live: { type: "boolean", default: false },
     json: { type: "string" },
   },
 });
@@ -31,10 +31,11 @@ const AT_ONCE = 2;
 
 async function drive(): Promise<void> {
   const { stretches, times, out } = values;
-  const engines: Record<string, AskDrive> = {};
+  const engines: Record<string, Engine> = {};
   for (const e of values.engine ?? []) {
     const at = e.indexOf("=");
-    engines[e.slice(0, at)] = valhalla(e.slice(at + 1));
+    const [url = "", live] = e.slice(at + 1).split("#");
+    engines[e.slice(0, at)] = valhalla(url, live === "live");
   }
   if (!stretches || !times || !out || !Object.keys(engines).length) throw new Error(USAGE);
   const measured = new Map<string, MeasuredTime>();
@@ -57,7 +58,7 @@ async function drive(): Promise<void> {
     const worker = async () => {
       while (next < all.length && checks.length - before < Number(values.n)) {
         const s = all[next++] as Stretch;
-        const check = await checkDrive(s, measured.get(s.id) as MeasuredTime, engines, values.live);
+        const check = await checkDrive(s, measured.get(s.id) as MeasuredTime, engines);
         if (check) checks.push(check);
       }
     };
