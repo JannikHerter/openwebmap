@@ -69,7 +69,9 @@
 #
 # Env: GEOCODER_IMAGE (an image with the `geocoder offline` command; default: the one in
 #      infra/.env (OWM_IMAGES/geocoder:OWM_VERSION) on a box running CI's images, else built
-#      from apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=0 (search files without texts),
+#      from apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=cached (only the texts the
+#      cache has, nothing is fetched: regions built before keep theirs, new ones may have none yet)
+#      or 0 (search files without texts),
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it), PACK_JOBS (processes
 #      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
 #      recipes), VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
@@ -86,6 +88,9 @@ POIS="${POIS:-data/tiles/pois.pmtiles}"
 # Valhalla's routing tiles: the archive Valhalla serves from
 TILES_TAR="${VALHALLA_TILES_TAR:-data/valhalla/valhalla_tiles.tar}"
 OFFLINE_FILES="${OFFLINE_FILES:-0}"
+OFFLINE_WIKI="${OFFLINE_WIKI:-1}"
+[[ $OFFLINE_WIKI == [01] || $OFFLINE_WIKI == cached ]] || { echo "OFFLINE_WIKI is 1, cached or 0, not $OFFLINE_WIKI" >&2; exit 1; }
+[[ $OFFLINE_WIKI != cached || -s data/offline-wiki/cache.sqlite ]] || { echo "OFFLINE_WIKI=cached: no data/offline-wiki/cache.sqlite" >&2; exit 1; }
 # the map's detail offline: one zoom below the server's (MapLibre enlarges it), which
 # roughly halves the download
 MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
@@ -198,9 +203,10 @@ cut_search() { # id build bbox
   # A newer region list can reach an older geocoder on the serve host. Fail
   # before fetching texts or publishing a build without all its search data.
   python3 -I "$scripts/offline-virtual.py" check-search "$OUT/$1.$2.search.sqlite.part" "$1" "$3"
-  if [[ ${OFFLINE_WIKI:-1} != 0 ]]; then
-    python3 "$scripts/offline-wiki-texts.py" "$OUT/$1.$2.search.sqlite.part"
-  fi
+  case "$OFFLINE_WIKI" in
+    1) python3 "$scripts/offline-wiki-texts.py" "$OUT/$1.$2.search.sqlite.part" ;;
+    cached) python3 "$scripts/offline-wiki-texts.py" "$OUT/$1.$2.search.sqlite.part" --cached-only ;;
+  esac
   mv "$OUT/$1.$2.search.sqlite.part" "$OUT/$1.$2.search.sqlite"
 }
 

@@ -33,7 +33,8 @@
 #   REGION_UPDATE_COUNTRIES="de nl"   default: all of regions.sh
 # Env: DISK_MARGIN_GB (10: kept free by every step), ALLOW_SHRINK=1 (accept much smaller layers
 #      or fewer search documents than the live ones: after taking a country out, or going back),
-#      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT (build-offline.sh), WORKFLOW_REF (main),
+#      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT and OFFLINE_WIKI (build-offline.sh; =cached: the
+#      offline regions of many new countries in hours, not days), WORKFLOW_REF (main),
 #      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
 set -euo pipefail
 

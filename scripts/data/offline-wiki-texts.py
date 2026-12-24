@@ -11,10 +11,14 @@ Fetched through the Wikidata and Wikipedia APIs, one request at a time, and kept
 (data/offline-wiki/cache.sqlite by default): a region built again asks only for what is new.
 
     scripts/data/offline-wiki-texts.py data/tiles/offline/<id>.<build>.search.sqlite.part \
-        [--cache data/offline-wiki/cache.sqlite] [--max-age-days 90]
+        [--cache data/offline-wiki/cache.sqlite] [--max-age-days 90] [--cached-only]
+
+--cached-only asks nobody: the texts the cache has, however old, and none for the other places. It
+only reads the cache, so another run may fill it meanwhile.
 
 Env: WIKI_USER_AGENT (the User-Agent of the requests; Wikimedia asks for a way to contact the
-operator: set one with yours), WIKI_DELAY_S (pause between requests, default 0.5).
+operator: set one with yours), WIKI_DELAY_S (pause between requests, default 0.5; longer for a while
+after each refusal).
 """
 
 import argparse
@@ -29,11 +33,13 @@ import urllib.parse
 import urllib.request
 import zlib
 from collections.abc import Iterable, Iterator
-from contextlib import closing
+from contextlib import closing, suppress
+from email.utils import parsedate_to_datetime
 from itertools import islice
 
 USER_AGENT = os.environ.get("WIKI_USER_AGENT", "offline-region-builder/1.0 (python-urllib)")
 DELAY_S = float(os.environ.get("WIKI_DELAY_S", "0.5"))
+MAX_DELAY_S = 10.0
 # Article languages by Photon country code, those the Android app has. English is always
 # included, and all there is for the countries not here.
 LANGUAGES = {
@@ -62,12 +68,29 @@ def short(extract: str) -> str:
 
 
 last_request = 0.0
+delay = DELAY_S
+
+
+def retry_pause(retry_after: str | None, otherwise: float) -> float:
+    """Seconds to wait after a refusal: the server's Retry-After (seconds or a date), at least our own pause."""
+    asked = 0.0
+    if retry_after and retry_after.strip().isdigit():
+        asked = float(retry_after)
+    elif retry_after:
+        with suppress(ValueError, TypeError):
+            asked = parsedate_to_datetime(retry_after).timestamp() - time.time()
+    return max(asked, otherwise)
+
+
+def slower() -> None:
+    global delay
+    delay = min(max(delay, 0.5) * 2, MAX_DELAY_S)
 
 
 def get_json(url: str) -> dict:
-    global last_request
+    global last_request, delay
     for attempt in range(6):
-        wait = last_request + DELAY_S - time.time()
+        wait = last_request + delay - time.time()
         if wait > 0:
             time.sleep(wait)
         last_request = time.time()
@@ -76,17 +99,28 @@ def get_json(url: str) -> dict:
             with urllib.request.urlopen(req, timeout=30) as res:
                 body = json.load(res)
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
-            retry_after = getattr(e, "headers", None) and e.headers.get("Retry-After")
-            time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else 2 ** attempt * 5)
+            headers = getattr(e, "headers", None)
+            pause = retry_pause(headers and headers.get("Retry-After"), 2 ** attempt * 5)
+            # refused as too many: from now on slower, not only once
+            if getattr(e, "code", None) in (429, 503):
+                slower()
+            print(f"    {urllib.parse.urlsplit(url).hostname}: {e}, again in {pause:.0f} s, "
+                  f"then every {delay:.1f} s", file=sys.stderr)
+            time.sleep(pause)
             continue
         error = body.get("error") if isinstance(body, dict) else {"info": "no JSON object"}
         # a lagging replica: the API asks to come back later
         if error and error.get("code") == "maxlag":
+            slower()
+            print(f"    {urllib.parse.urlsplit(url).hostname}: busy, again in {5 * (attempt + 1)} s, "
+                  f"then every {delay:.1f} s", file=sys.stderr)
             time.sleep(5 * (attempt + 1))
             continue
         # any other error: nothing to cache (an empty answer would read as "no article" for 90 days)
         if error:
             raise RuntimeError(f"{url.split('?')[0]}: {error.get('code', '')} {error.get('info', '')}")
+        # back to the usual pace little by little: half the extra pause after about 35 answers
+        delay = max(DELAY_S, delay * 0.98)
         return body
     raise RuntimeError(f"no answer from {url.split('?')[0]}")
 
@@ -110,7 +144,14 @@ def cached_rows(cache: sqlite3.Connection, sql: str, keys: Iterable[str], fresh:
         yield from cache.execute(sql.format(keys=placeholders), (fresh, *batch))
 
 
-def fetch_entities(cache: sqlite3.Connection, required: dict[str, tuple[str, ...]], fresh: float) -> dict[str, dict[str, str]]:
+def read_cache(path: str) -> sqlite3.Connection:
+    # (a cache that isn't there is an error: the regions would lose their texts without a word)
+    return sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro", uri=True, timeout=60)
+
+
+def fetch_entities(
+    cache: sqlite3.Connection, required: dict[str, tuple[str, ...]], fresh: float, cached_only: bool = False
+) -> dict[str, dict[str, str]]:
     """Sitelinks (article titles per language) of Wikidata items, into the cache.
 
     A Dutch place near the German border shouldn't make us ask for Dutch
@@ -121,11 +162,11 @@ def fetch_entities(cache: sqlite3.Connection, required: dict[str, tuple[str, ...
     known = {}
     for qid, links, sites in rows:
         had = set(sites.split())
-        if had.issuperset(required[qid]):
+        if cached_only or had.issuperset(required[qid]):
             known[qid] = json.loads(links)
         else:
             required[qid] = tuple(had.union(required[qid]))
-    todo = sorted(q for q in required if q not in known)
+    todo = [] if cached_only else sorted(q for q in required if q not in known)
     for i in range(0, len(todo), WIKIDATA_BATCH):
         batch = todo[i : i + WIKIDATA_BATCH]
         asked = sorted({lang for qid in batch for lang in required[qid]})
@@ -151,14 +192,16 @@ def fetch_entities(cache: sqlite3.Connection, required: dict[str, tuple[str, ...
     return known
 
 
-def fetch_extracts(cache: sqlite3.Connection, lang: str, titles: list[str], fresh: float) -> dict[str, tuple[str, str] | None]:
+def fetch_extracts(
+    cache: sqlite3.Connection, lang: str, titles: list[str], fresh: float, cached_only: bool = False
+) -> dict[str, tuple[str, str] | None]:
     """Intros of Wikipedia articles of one language, into the cache (None: none, or a disambiguation)."""
     prefix = f"{lang}:"
     keys = (prefix + t for t in titles)
     rows = cached_rows(cache, "SELECT key, text, title FROM extract WHERE fetched >= ? AND key IN ({keys})", keys, fresh)
     # A cached negative answer counts as known until it expires.
     known = {k.removeprefix(prefix): (text, title) if text is not None else None for k, text, title in rows}
-    todo = [t for t in titles if t not in known]
+    todo = [] if cached_only else [t for t in titles if t not in known]
     for i in range(0, len(todo), EXTRACT_BATCH):
         batch = todo[i : i + EXTRACT_BATCH]
         q = urllib.parse.urlencode({
@@ -192,7 +235,7 @@ def fetch_extracts(cache: sqlite3.Connection, lang: str, titles: list[str], fres
     return known
 
 
-def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: float) -> None:
+def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: float, cached_only: bool = False) -> None:
     block = int(dict(region.execute("SELECT k, v FROM meta"))["doc_block"])
 
     # the places with a tag, and the languages wanted for each
@@ -218,7 +261,8 @@ def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: floa
     print(f"==> {len(wanted)} places with Wikipedia or Wikidata tags", file=sys.stderr)
 
     all_langs = {l for langs, _, _ in wanted.values() for l in langs}
-    sitelinks = fetch_entities(cache, required, fresh)
+    sitelinks = fetch_entities(cache, required, fresh, cached_only)
+    unknown = sum(1 for _, titles, qid in wanted.values() if qid and qid not in sitelinks and not titles)
     per_lang: dict[str, set[str]] = {l: set() for l in all_langs}
     for langs, titles, qid in wanted.values():
         links = sitelinks.get(qid, {}) if qid else {}
@@ -228,7 +272,7 @@ def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: floa
                 titles[l] = t
                 per_lang[l].add(t)
     del required, sitelinks
-    extracts = {l: fetch_extracts(cache, l, sorted(titles), fresh) for l, titles in sorted(per_lang.items())}
+    extracts = {l: fetch_extracts(cache, l, sorted(titles), fresh, cached_only) for l, titles in sorted(per_lang.items())}
 
     region.execute("DROP TABLE IF EXISTS wiki")
     region.execute("CREATE TABLE wiki(id INTEGER PRIMARY KEY, z BLOB NOT NULL)")
@@ -249,6 +293,8 @@ def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: floa
     region.commit()
     region.execute("VACUUM")
     print(f"==> {n} places with a text, {size / 1e6:.1f} MB", file=sys.stderr)
+    if cached_only and unknown:
+        print(f"==> {unknown} places the cache doesn't know yet", file=sys.stderr)
 
 
 def main() -> None:
@@ -256,10 +302,12 @@ def main() -> None:
     ap.add_argument("region")
     ap.add_argument("--cache", default="data/offline-wiki/cache.sqlite")
     ap.add_argument("--max-age-days", type=float, default=90)
+    ap.add_argument("--cached-only", action="store_true")
     args = ap.parse_args()
-    fresh = time.time() - args.max_age_days * 86400
-    with closing(sqlite3.connect(args.region)) as region, closing(open_cache(args.cache)) as cache:
-        add_texts(region, cache, fresh)
+    fresh = 0 if args.cached_only else time.time() - args.max_age_days * 86400
+    cached = read_cache if args.cached_only else open_cache
+    with closing(sqlite3.connect(args.region)) as region, closing(cached(args.cache)) as cache:
+        add_texts(region, cache, fresh, args.cached_only)
 
 
 if __name__ == "__main__":
