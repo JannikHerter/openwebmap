@@ -87,6 +87,26 @@ interface Location {
   lat: number;
   lon: number;
 }
+/** What of a stop and of a question goes on; the rest of Valhalla's fields can make it very dear. */
+const STOP_KEYS = ["lat", "lon", "type", "heading", "heading_tolerance"];
+const ROUTE_KEYS = [
+  "locations",
+  "sources",
+  "targets",
+  "costing",
+  "costing_options",
+  "alternates",
+  "units",
+  "language",
+  "directions_type",
+  "directions_options",
+  "date_time",
+  "contours",
+  "polygons",
+];
+const pick = (from: object, keys: string[]) =>
+  Object.fromEntries(Object.entries(from).filter(([key]) => keys.includes(key)));
+
 function locations(value: unknown, name: string): Location[] {
   if (!Array.isArray(value)) throw new BadRequest(`${name} is missing`);
   for (const l of value as Array<Partial<Location> | null>)
@@ -96,7 +116,7 @@ function locations(value: unknown, name: string): Location[] {
       !(typeof l.lon === "number" && Math.abs(l.lon) <= 180)
     )
       throw new BadRequest(`${name}: each needs lat and lon as numbers`);
-  return value as Location[];
+  return value.map((l) => pick(l, STOP_KEYS) as unknown as Location);
 }
 
 export function km(a: Location, b: Location): number {
@@ -127,6 +147,7 @@ export function route(
   }
   if (!json || typeof json !== "object" || Array.isArray(json))
     throw new BadRequest("json must be an object");
+  json = pick(json, ROUTE_KEYS);
   const costing = String(json.costing ?? "");
   if (!COSTINGS.has(costing))
     throw new BadRequest(`costing must be one of ${[...COSTINGS].join(", ")}`);
@@ -134,6 +155,7 @@ export function route(
   let weight = 1;
   if (action === "sources_to_targets") {
     const [from, to] = [locations(json.sources, "sources"), locations(json.targets, "targets")];
+    json = { ...json, sources: from, targets: to };
     const cells = from.length * to.length;
     if (cells < 1 || cells > MAX_MATRIX)
       throw new BadRequest(`sources × targets must be 1 to ${MAX_MATRIX}`);
@@ -142,6 +164,7 @@ export function route(
     weight = Math.ceil(cells / 10);
   } else {
     const stops = locations(json.locations, "locations");
+    json = { ...json, locations: stops };
     const least = action === "isochrone" ? 1 : 2;
     if (stops.length < least || stops.length > MAX_STOPS)
       throw new BadRequest(`locations must be ${least} to ${MAX_STOPS}`);

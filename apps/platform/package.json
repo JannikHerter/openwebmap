@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "description": "The front door for other websites: our search, routing and transit under a versioned address, with limits per visitor and per site, and the credits in every answer (ADR 0024).",
+  "description": "The front door for other websites: our search, routing and transit under a versioned address, with limits per visitor and per site, and the credits in every answer (ADR 0027).",
   "scripts": {
     "dev": "node --watch src/main.ts",
     "start": "node src/main.ts",

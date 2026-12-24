@@ -1,4 +1,4 @@
-# The address for other websites (ADR 0024): the compatibility layer, the public interfaces and
+# The address for other websites (ADR 0027): the compatibility layer, the public interfaces and
 # the map's files, for any site to use. Only loaded with infra/compose.platform.yml, which mounts
 # this folder: without that file nothing here exists, and no answer of the gateway has CORS.
 #

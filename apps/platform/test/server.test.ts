@@ -71,6 +71,19 @@ describe("other sites' questions", () => {
     }
   });
 
+  it("passes on only what is documented of a route's question", async () => {
+    const { get, json, asked } = setup();
+    const locations = [{ ...at(52, 4), radius: 90_000, type: "break" }, at(52.1, 4)];
+    const directions_options = { language: "de-DE" };
+    await get(
+      `/v1/route?${json({ costing: "auto", locations, directions_options, exclude_polygons: [[]] })}`,
+    );
+    const sent = JSON.parse(asked[0]?.searchParams.get("json") ?? "");
+    expect(sent.locations).toEqual([{ ...at(52, 4), type: "break" }, at(52.1, 4)]);
+    expect(sent.directions_options).toEqual(directions_options);
+    expect(sent).not.toHaveProperty("exclude_polygons");
+  });
+
   it("refuses what would hold the router for long, before it costs anything", async () => {
     const { get, json, asked } = setup();
     const many = Array.from({ length: 11 }, () => at(52, 4));
