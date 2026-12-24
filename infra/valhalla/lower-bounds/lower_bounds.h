@@ -150,7 +150,8 @@ private:
   const LowerBoundsFile::Tile* TileOf(const baldr::GraphId& id);
   uint32_t VertexOf(const baldr::GraphId& node);
   uint32_t Evaluate(uint32_t vertex);
-  // Everything in the file has to be fetched before it is read (see LowerBoundsFile::Open).
+  // Everything in the file but the small table of tiles has to be fetched before it is read (see
+  // LowerBoundsFile::Open).
   void Fetch(const void* from, size_t bytes);
   // The arcs of these vertices and of all that `reach` adds while it looks at them, the whole way
   // up. In rounds, so that the disk has many blocks to fetch at the same time.

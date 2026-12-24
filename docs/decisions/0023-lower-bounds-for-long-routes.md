@@ -74,4 +74,5 @@ Options looked at:
 - The search fetches what it is about to read itself, in blocks of 32 KB and many at a time. Left to the kernel, each
   spot would bring 128 KB into memory. `MADV_RANDOM` turns that off, and we had it first, but since Linux 6.3 it also
   makes the kernel drop these pages before all others when memory is short, however often they are read: with 48
-  countries the cars' bounds were hardly ever in memory.
+  countries the cars' bounds were hardly ever in memory. The blocks cost memory too: the first drive from Vienna to
+  Hamburg reads 50 MB of the bounds instead of 23 (the figures above are from before).
