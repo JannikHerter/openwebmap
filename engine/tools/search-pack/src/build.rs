@@ -11,6 +11,8 @@ use openwebmap_geocoder::engine::Engine;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
 use owm_search::pack::area::{Area, tag_word, write as area_write};
 use owm_search::pack::houses::write::{SourceHouse, sheet};
+use owm_search::pack::slips::Meant;
+use owm_search::pack::slips::write::{Slips, about};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
 use owm_search::pack::place::{Shared, postcode_words};
@@ -669,6 +671,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         }
         Ok(())
     };
+    let mut of_addresses: Vec<String> = Vec::new();
     for (word, (places, areas)) in address_words {
         let mut areas: Vec<(u32, u32)> = areas.into_iter().filter(|a| a.1 & STREET == 0).collect();
         if areas.is_empty() && places < 20 {
@@ -680,6 +683,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         areas.sort_unstable();
         let areas: Vec<(u32, u8)> = areas.into_iter().map(|(a, n)| (a, n.max(1).ilog2() as u8)).collect();
         size += 6 + areas.len() * 2;
+        of_addresses.push(word.clone());
         page.push(Word { word, places, areas, cut });
         if size > o.page * 3 / 2 {
             put(&mut w, &mut page)?;
@@ -688,6 +692,23 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     }
     put(&mut w, &mut page)?;
     sections.push(("words of addresses", raw, stored));
+
+    // the words by what a slip leaves of them
+    let named = words.iter().zip(&frequency).filter(|(w, _)| own(w));
+    let mut meant: BTreeMap<&str, (u32, bool)> = named.map(|(w, n)| (w.as_str(), (*n, false))).collect();
+    for word in &of_addresses {
+        meant.entry(word).or_default().1 = true;
+    }
+    let slips = Slips::new(
+        meant.iter().map(|(w, (n, address))| Meant { word: w.to_string(), names: about(*n), address: *address }),
+    );
+    w.section("slips", VERSION, Kind::Sheets, Codec::Raw);
+    for i in 0..slips.sheets {
+        w.sheet(&slips.sheet(i))?.ok_or_else(|| io::Error::other("a sheet of slips is too long"))?;
+    }
+    notes.push(format!("{} words with {} forms in {} sheets", meant.len(), slips.entries(), slips.sheets));
+    sections.push(("slips", slips.entries() as u64 * 16, slips.sheets as u64 * owm_store::SHEET as u64));
+    log("slips written");
 
     // what comes with the root
     w.section("search", VERSION, Kind::Dense, Codec::Raw);

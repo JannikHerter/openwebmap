@@ -42,6 +42,8 @@ fn limits(args: &[String]) -> Limits {
         anywhere: number(args, "--anywhere", d.anywhere),
         typo_areas: number(args, "--typo-areas", d.typo_areas),
         typo_places: number(args, "--typo-places", d.typo_places),
+        meant: number(args, "--meant", d.meant),
+        meant_bytes: number(args, "--meant-bytes", d.meant_bytes),
         parts: number(args, "--parts", d.parts),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
         named_areas: number(args, "--named-areas", d.named_areas),

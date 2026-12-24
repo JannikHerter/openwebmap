@@ -24,6 +24,7 @@ pub mod area;
 pub mod houses;
 pub mod place;
 pub mod request;
+pub mod slips;
 pub mod tree;
 pub mod words;
 
@@ -36,7 +37,7 @@ use owm_store::{Codec, Link, PackId, Reader, Stop, Store, unpack};
 
 use crate::api;
 use crate::countries::{Rules, country_words, indexed_names};
-use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typos};
+use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typo, Typos};
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use crate::search::{TagFilter, TagKind, Target, dist_km, tags_pass};
 use crate::sort::{sort, sort_by};
@@ -46,10 +47,11 @@ use crate::weights::Weights;
 use area::{Area, Bucket, Header};
 use houses::{IN_SHEET, Sheet};
 use place::{Parts, Place, Rare, Shared};
+use slips::Meant;
 use tree::{Branch, Entry, Kind, Page, Pages};
 use words::Word;
 
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 
 /// How much is loaded for a query. The numbers are from measuring (docs/research, search pack).
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +82,9 @@ pub struct Limits {
     /// `near_places` when the words may have typos. More, as the tree doesn't find those: what is
     /// written right is found there, however far it is.
     pub typo_places: u32,
+    /// words that one with a slip may mean, and bytes loaded for them
+    pub meant: usize,
+    pub meant_bytes: u64,
     /// streets of the typed name whose house numbers are loaded
     pub streets: usize,
     /// places and points a search looks at before it leaves out what is optional. A count and
@@ -104,6 +109,8 @@ impl Default for Limits {
             small_town: 3,
             typo_areas: 2,
             typo_places: 48_000,
+            meant: 12,
+            meant_bytes: 160 << 10,
             streets: 16,
             work: 400_000,
         }
@@ -242,6 +249,8 @@ struct Session {
     below: HashMap<u64, Rc<Vec<Entry>>>,
     words: HashMap<u64, Rc<Vec<Word>>>,
     vocabularies: HashMap<u64, Rc<Vec<String>>>,
+    /// what a word with a slip may mean
+    meant: HashMap<String, Rc<Vec<Meant>>>,
     sheets: HashMap<u32, Rc<Sheet>>,
     by_id: HashMap<u32, Rc<Place>>,
     /// first house and number of houses of the streets seen
@@ -699,6 +708,153 @@ impl Searcher<'_> {
         Ok(list.iter().flat_map(|l| l.iter()).filter(about).cloned().collect())
     }
 
+    /// The words that one with a slip in it may mean, wherever the slip is: the closest ones first,
+    /// then the more frequent ones. The word itself isn't among them.
+    fn meant(&self, t: &Typo) -> Answer<Rc<Vec<Meant>>> {
+        if let Some(m) = self.session.borrow().meant.get(t.word) {
+            return Ok(m.clone());
+        }
+        let pending = Pending::default();
+        let root = self.store.root(self.pack.id)?;
+        let sheets = root.section("slips").map_or(0, |s| s.count as u32);
+        let mut out: Vec<(usize, u8, Meant)> = Vec::new();
+        for (form, ..) in slips::forms(t.word) {
+            let sheet = self.store.sheet(self.pack.id, "slips", slips::sheet(&form, sheets));
+            let Some(sheet) = pending.now(sheet)?.flatten() else { continue };
+            for m in slips::find(&sheet, &form).ok_or(Stop::Damaged)? {
+                if let Some(d) = place::about(t.word, &m.word, t.max, false).filter(|d| *d > 0) {
+                    out.push((d, u8::MAX - m.names, m));
+                }
+            }
+        }
+        pending.check()?;
+        sort(&mut out);
+        out.dedup();
+        let out = Rc::new(out.into_iter().map(|m| m.2).collect::<Vec<_>>());
+        self.session.borrow_mut().meant.insert(t.word.to_string(), out.clone());
+        Ok(out)
+    }
+
+    /// The places in the tree with the words that the query may mean. A place needs `required`
+    /// words, so it has one of the rarest ones: only those are looked for.
+    fn with_meant(&self, ask: &Typos, meant: &[Rc<Vec<Meant>>], lists: &mut Vec<Rc<Places>>) -> Answer<()> {
+        if meant.iter().all(|m| m.is_empty()) {
+            return Ok(());
+        }
+        let pending = Pending::default();
+        let limits = &self.pack.limits;
+        let mut rarest: Vec<(u32, usize)> = Vec::new();
+        for (i, t) in ask.words.iter().enumerate() {
+            let mut names: u32 = meant[i].iter().map(|m| 1 << (2 * m.names)).sum();
+            if meant[i].is_empty() {
+                names = pending.now(self.branch(t.word, t.typing))?.map_or(0, |b| b.about() as u32);
+            }
+            // (a word in no name is in an address only)
+            if names > 0 {
+                rarest.push((names, i));
+            }
+        }
+        pending.check()?;
+        sort(&mut rarest);
+        let mut left = limits.meant_bytes;
+        for (_, i) in rarest.into_iter().take(ask.words.len() - ask.required + 1) {
+            let own = [ask.words[i].word];
+            let words = meant[i].iter().filter(|m| m.names > 0).take(limits.meant).map(|m| m.word.as_str());
+            let words: Vec<&str> = if meant[i].is_empty() { own.to_vec() } else { words.collect() };
+            for word in words {
+                let Some(b) = pending.now(self.branch(word, false))? else { continue };
+                for link in self.blocks_of(&b, left).0 {
+                    left = left.saturating_sub(link.len as u64);
+                    lists.extend(pending.now(self.block(link))?);
+                }
+            }
+        }
+        pending.check()
+    }
+
+    /// The places that have the words with typos. Words that are some word as typed are taken for
+    /// right, or with `all` for typos too ("Luba" for Louba).
+    fn about(&self, ask: &Typos, all: bool) -> Answer<Places> {
+        let pending = Pending::default();
+        let mut lists: Vec<Rc<Places>> = Vec::new();
+        // the names that start like each word, wherever they are
+        let mut known = vec![false; ask.words.len()];
+        for (t, known) in ask.words.iter().zip(&mut known) {
+            let start = text::prefix_term(t.word);
+            let Some(b) = pending.now(self.branch(start, true))? else { continue };
+            for link in self.blocks_of(&b, self.pack.limits.together).0 {
+                let Some(places) = pending.now(self.block(link))? else { continue };
+                *known |= places.iter().any(|p| p.named(start, t.typing));
+                lists.push(places);
+            }
+            let words = pending.now(self.address_words(start, t.typing))?;
+            *known |= words.is_some_and(|w| !w.is_empty());
+        }
+        // … and those with the words that the others may mean
+        let mut meant: Vec<Rc<Vec<Meant>>> = vec![Rc::default(); ask.words.len()];
+        if !pending.0.get() {
+            for (i, t) in ask.words.iter().enumerate().filter(|(i, _)| all || !known[*i]) {
+                meant[i] = pending.now(self.meant(t))?.unwrap_or_default();
+            }
+            pending.now(self.with_meant(ask, &meant, &mut lists))?;
+        }
+        let mut areas = self.near(self.pack.limits.typo_places);
+        if ask.words.len() > 1 {
+            // and in the town, by a word that is one as typed, and by those that others may mean
+            let known = &known;
+            let typed = |is: bool| ask.words.iter().enumerate().filter(move |(i, _)| known[*i] == is);
+            let others = meant.iter().enumerate().flat_map(|(i, m)| {
+                m.iter().filter(|m| m.address).map(move |m| (i, m.word.as_str(), 0))
+            });
+            let limits = &self.pack.limits;
+            let most = if ask.streets { limits.typing_areas } else { limits.typo_areas };
+            let right = self.named_town(typed(true).map(|(i, t)| (i, t.word, 0)), usize::MAX);
+            let slipped = typed(false).map(|(i, t)| (i, t.word, t.max)).chain(others);
+            for town in [right, self.named_town(slipped, usize::MAX)] {
+                let (_, town) = pending.now(town)?.flatten().unwrap_or_default();
+                let new: Vec<usize> = town.into_iter().filter(|a| !areas.contains(a)).take(most).collect();
+                areas.extend(new);
+            }
+        }
+        for t in &ask.words {
+            for &area in &areas {
+                let Some(h) = pending.now(self.header(area))? else { continue };
+                let Some(words) = pending.now(self.vocabulary(&h))? else { continue };
+                // the closest ones, whatever places they lead to
+                let mut like: Vec<(usize, &String)> =
+                    words.iter().filter_map(|w| Some((place::about(t.word, w, t.max, t.typing)?, w))).collect();
+                sort(&mut like);
+                let mut blocks: Vec<Link> = Vec::new();
+                for b in like.iter().flat_map(|(_, w)| h.with_word(w, false)) {
+                    if blocks.len() < self.pack.limits.like && !blocks.contains(&b.link) {
+                        blocks.push(b.link);
+                    }
+                }
+                for link in blocks {
+                    lists.extend(pending.now(self.bucket(&h, link))?);
+                }
+            }
+        }
+        pending.check()?;
+        self.worked(lists.iter().map(|l| l.len()).sum());
+        let fits = |p: &Place| {
+            ask.exact.iter().all(|n| has_word(p, n, n.part))
+                && ask
+                    .words
+                    .iter()
+                    .filter(|t| {
+                        p.named_about(t.word, t.max, t.typing)
+                            || ask.streets && p.addressed_about(t.word, t.max)
+                    })
+                    .count()
+                    >= ask.required
+        };
+        let mut found: Places = lists.iter().flat_map(|l| l.iter()).filter(|p| fits(p)).cloned().collect();
+        sort_by(&mut found, |a, b| by_importance(a, b));
+        found.dedup_by_key(|p| p.id);
+        Ok(found)
+    }
+
     /// A town that the query names, and the areas where it is: the word that many addresses in few
     /// areas have. (Not the one in the fewest areas: "Partners" is in two addresses somewhere. Nor
     /// the one that the most addresses of an area have: "Duc" is in all of the Grand Duché.)
@@ -1002,62 +1158,13 @@ impl Index for Searcher<'_> {
         Ok(out.iter().map(|p| p.id).take(k).collect())
     }
 
-    /// Around the map every word there is is compared, elsewhere only the best known places on
-    /// the way down the tree: one with a typo in its first letters is found near the map only.
+    /// Around the map and in the query's town every word there is is compared. Elsewhere one slip is
+    /// found wherever it is in the word, two only if the first letters are right.
     fn typos(&self, ask: &Typos) -> Answer<Vec<u32>> {
-        let pending = Pending::default();
-        let mut lists: Vec<Rc<Places>> = Vec::new();
-        let mut areas = self.near(self.pack.limits.typo_places);
-        if ask.words.len() > 1 {
-            // and in the town, if that is written right or its first letters are
-            let words = ask.words.iter().enumerate().map(|(i, t)| (i, t.word, t.max));
-            if let Some((_, town)) = pending.now(self.named_town(words, usize::MAX))?.flatten() {
-                let new: Vec<usize> = town.into_iter().filter(|a| !areas.contains(a)).collect();
-                let limits = &self.pack.limits;
-                areas.extend(new.into_iter().take(if ask.streets { limits.typing_areas } else { limits.typo_areas }));
-            }
+        let mut found = self.about(ask, false)?;
+        if found.is_empty() {
+            found = self.about(ask, true)?;
         }
-        for t in &ask.words {
-            for &area in &areas {
-                let Some(h) = pending.now(self.header(area))? else { continue };
-                let Some(words) = pending.now(self.vocabulary(&h))? else { continue };
-                // the closest ones, whatever places they lead to
-                let mut like: Vec<(usize, &String)> =
-                    words.iter().filter_map(|w| Some((place::about(t.word, w, t.max, t.typing)?, w))).collect();
-                sort(&mut like);
-                let mut blocks: Vec<Link> = Vec::new();
-                for b in like.iter().flat_map(|(_, w)| h.with_word(w, false)) {
-                    if blocks.len() < self.pack.limits.like && !blocks.contains(&b.link) {
-                        blocks.push(b.link);
-                    }
-                }
-                for link in blocks {
-                    lists.extend(pending.now(self.bucket(&h, link))?);
-                }
-            }
-            let Some(b) = pending.now(self.branch(text::prefix_term(t.word), true))? else { continue };
-            // (the word's leaf has the names that start like it, wherever they are)
-            for link in self.blocks_of(&b, self.pack.limits.together).0 {
-                lists.extend(pending.now(self.block(link))?);
-            }
-        }
-        pending.check()?;
-        self.worked(lists.iter().map(|l| l.len()).sum());
-        let fits = |p: &Place| {
-            ask.exact.iter().all(|n| has_word(p, n, n.part))
-                && ask
-                    .words
-                    .iter()
-                    .filter(|t| {
-                        p.named_about(t.word, t.max, t.typing)
-                            || ask.streets && p.addressed_about(t.word, t.max)
-                    })
-                    .count()
-                    >= ask.required
-        };
-        let mut found: Places = lists.iter().flat_map(|l| l.iter()).filter(|p| fits(p)).cloned().collect();
-        sort_by(&mut found, |a, b| by_importance(a, b));
-        found.dedup_by_key(|p| p.id);
         let mut out = Vec::new();
         for pool in &ask.pools {
             let (country, cells) = (pool.country, pool.cells);
