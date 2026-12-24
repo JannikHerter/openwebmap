@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   EXTRACT: europe/luxembourg/luxembourg-261219
   MD5: f1d56220210756fac9fb61113aff7a48
   REFERENCE_RUN: 51603768428
@@ -53,11 +53,20 @@ jobs:
         working-directory: engine
       - run: cargo build --release --locked
         working-directory: apps/geocoder
-      - name: Two indexes
+      # page views (CC0), one download for all runs
+      - uses: actions/cache@v6
+        id: qrank
+        with:
+          path: qrank.csv.gz
+          key: qrank-2026-12
+      - if: steps.qrank.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
+      - name: Three indexes
         run: |
           mkdir -p dumps ours out
           mv reference/dump.jsonl.zst dumps/luxemburg.jsonl.zst
           engine/target/release/owm-places compute "" ours/dump.jsonl map.osm.pbf
+          engine/target/release/owm-places compute --views <(zcat qrank.csv.gz) "" ours/views.jsonl map.osm.pbf
           # the same settings as the real import
           eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
           build() {
@@ -67,14 +76,17 @@ jobs:
           set -o pipefail
           zstd -dc dumps/luxemburg.jsonl.zst | build dump
           build ours < ours/dump.jsonl
-          du -sh index-dump index-ours
-      - name: The same questions to both
+          build views < ours/views.jsonl
+          du -sh index-*
+      - name: The same questions to all
         run: |
           apps/geocoder/target/release/geocoder serve --index index-dump --listen 127.0.0.1:2401 > out/dump.log 2>&1 &
           apps/geocoder/target/release/geocoder serve --index index-ours --listen 127.0.0.1:2402 > out/ours.log 2>&1 &
-          for p in 2401 2402; do curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$p/status"; echo; done
+          apps/geocoder/target/release/geocoder serve --index index-views --listen 127.0.0.1:2403 > out/views.log 2>&1 &
+          for p in 2401 2402 2403; do curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$p/status"; echo; done
           node apps/geocoder/eval/gen.ts --dumps dumps --countries lu --out out/queries.jsonl | tail -5
           node apps/geocoder/eval/run.ts --queries out/queries.jsonl --engine dump=http://127.0.0.1:2401 --engine ours=http://127.0.0.1:2402 \
+            --engine views=http://127.0.0.1:2403 \
             --out out/report.json | tee out/table.txt
           { echo '```'; cat out/table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
