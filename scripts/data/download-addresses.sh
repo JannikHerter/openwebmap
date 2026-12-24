@@ -23,7 +23,7 @@
 # a download that doesn't convert, fails the script (exit 1): the index would be built without its house numbers, and the
 # import can't tell (on 2026-12-11 production's index lost Berlin's that way, after the
 # publisher had moved the file into a folder of the zip). ADDRESSES_ALLOW_MISSING=1 goes on
-# without such a source.
+# without such a source; on GitHub Actions the step's output "missing" names them.
 #
 # Env: ADDRESSES_DIR (default data/addresses), ADDRESSES_MAX_AGE_DAYS, FORCE=1 (download
 #      everything again), ADDRESSES_ALLOW_MISSING=1 (exit 0 although a source has no
@@ -315,6 +315,8 @@ if [[ -s $rp ]] && ! grep -q "LVermGeoRP$(date -r "$rp" +%Y)" "$ROOT/apps/web/pu
     "(legal-notice.html, impressum.html, aboutAddresses in the Android strings)" >&2
 fi
 if ((${#missing[@]} > 0)); then
+  # for the next job, which tries them on another runner (region-data.yml)
+  [[ -z ${GITHUB_OUTPUT:-} ]] || echo "missing=${missing[*]}" >>"$GITHUB_OUTPUT"
   if [[ ${ADDRESSES_ALLOW_MISSING:-0} != 1 ]]; then
     echo "ERROR: no conversion of: ${missing[*]}. An index built now would lack their house" \
       "numbers. Fix the source (see above; the publisher may have changed the download), or" \

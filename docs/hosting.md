@@ -859,7 +859,7 @@ box: region-update.sh ──start──► GitHub: region-data.yml
                                    plan ─► extracts (a job per group of countries) ─► layer-data
                                             ├─► layer: places, routes, transit, boundaries, small ─► layers
                                             ├─► region-osm ─► graph ─► routing   (all from one day's OSM data; "routing": the lower bounds)
-                                            └─► search (with the job "places")
+                                            └─► search (with "places" and the job "registers")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
      search → layers → terrain → basemap + graph → offline regions
@@ -870,7 +870,9 @@ box: fetch, check, swap  ◄──https──┘
   release's `generation.json` names the day, the commit, the countries, the Protomaps build
   for the basemap, and every file with its size and SHA-256.
 - **Each part by itself.** What a job made is kept, so a failed one runs again alone. The box
-  does that twice, by hand it is "Re-run failed jobs". The release stays a draft until every
+  does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
+  job `registers` are fetched by another runner in the same run (`registers-again`,
+  [addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)). The release stays a draft until every
   part is in it. The next one deletes all but the newest two.
 - **On the box** `region-update.sh` takes one part after the other: check the disk, download
   (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
@@ -927,7 +929,7 @@ those jobs can only read.
 | | Limit | What we use |
 |---|---|---|
 | [Release files](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) | "Each file included in a release must be under 2 GiB." "Up to 1000 release assets may be associated with a single release." "There is no limit on the total size of a release, nor bandwidth usage." | chunks of 1.9 GB |
-| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min. The layers of all of Europe: 4.5 job hours, the longest job 40 min, 5.5 GB of RAM at most (routing and search come on top) |
+| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 4 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min. The layers of all of Europe: 4.5 job hours, the longest job 40 min, 5.5 GB of RAM at most (routing and search come on top) |
 | Runner | 4 vCPU, 16 GB of RAM; "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." | the same |
 
 **A risk, accepted by the owner on 2026-12-23.** The

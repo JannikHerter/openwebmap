@@ -256,6 +256,27 @@ Rhine-Westphalia, 291,867 in Baden-Württemberg's; the highest real ones are abo
 apart from a university campus in Rheinland-Pfalz that numbers its buildings from 9901). Neither has
 postcodes. It takes 95 s and 1.8 GB on a laptop.
 
+**One runner of GitHub's gets no answer, another one does.** On 23 December 2026 `opendata.bosa.be`
+(Belgium) took no connection from one build's runner from 23:09 to 23:52 UTC, while another
+runner downloaded all three files from 23:33 to 23:41. Two other builds and nine test runners reached
+it too. Another build couldn't reach Baden-Württemberg's portal. So the "Region data" workflow asks for the registers in a job
+of its own (`registers`), and for those still missing at its end once more on another runner
+(`registers-again`), while the map's layers are built. If that one gets no answer either, the job fails;
+"Re-run failed jobs" then repeats only it and what waits for it.
+
+**Belgium doesn't come from Overture,** although Overture has the same three registers (CC BY 4.0). Its rows don't
+have the registers' `status`, so houses that are gone or only planned can't be told from
+the others. Compared on 2026-12-24 (release 2026-12-16.0, the registers of the same day; street, number and postcode):
+
+| | The register, `current` only | Not in Overture's copy | Only in the copy |
+|---|---|---|---|
+| Flanders | 2,765,272 | 52,975 (1.9 %) | 93,250 (3.4 %): 64,635 `retired`, 28,676 `proposed`, 1,175 `rejected` |
+| Wallonia | 1,522,984 | 11,166 (0.7 %) | 1,424 (0.1 %) |
+| Brussels | 226,776 | 1,187 (0.5 %) | 339 (0.1 %) |
+
+(A number can have two of these statuses.) OSM probably lacks the retired ones, so they would be added to the search. The copy
+also has one language per region (Brussels in French only) and no names of villages within a municipality.
+
 ### Left out
 
 | Country | Covered by OSM alone | Why |

@@ -210,10 +210,18 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
   });
 
   it("goes on without the register with ADDRESSES_ALLOW_MISSING=1", async () => {
-    const r = await download({ ADDRESSES_ALLOW_MISSING: "1" });
+    const output = join(root, "output");
+    const env = { ADDRESSES_ALLOW_MISSING: "1", GITHUB_OUTPUT: output };
+    const r = await download(env);
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("WARNING: no conversion of: de-be");
     expect(existsSync(jsonl())).toBe(false);
+    // region-data.yml's next job asks for these on another runner, for none if all are there
+    expect(readFileSync(output, "utf8")).toBe("missing=de-be\n");
+    rmSync(output);
+    serve("adressen-be.txt", houses(1200));
+    expect((await download(env)).code).toBe(0);
+    expect(existsSync(output)).toBe(false);
   });
 
   it("fails for a source it doesn't know", async () => {

@@ -151,7 +151,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 2 # (with "region-osm", "graph" or "routing" at most 3 of the account's 20 runners: CI needs them too)
+      max-parallel: 2 # (with "registers" and "region-osm", "graph" or "routing" at most 4 of the account's 20 runners: CI needs them too)
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
@@ -395,9 +395,65 @@ jobs:
 
   # ---- the search index ----
 
-  search:
-    needs: [plan, layer]
+  # The address registers, while the layers are built. A publisher's portal sometimes doesn't answer
+  # one runner but does answer another at the same time (docs/data-sources/addresses.md#a-portal-that-doesnt-answer):
+  # what is missing here, "registers-again" fetches on a runner of its own.
+  registers:
+    needs: plan
     if: contains(fromJSON(needs.plan.outputs.parts), 'search')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      missing: ${{ steps.download.outputs.missing }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: download
+        env:
+          ADDRESSES_ALLOW_MISSING: 1
+        run: scripts/ci/measure.sh "address registers" scripts/data/download-addresses.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: registers
+          path: data/addresses/jsonl
+          compression-level: 1 # (3.9 GB of text for 48 countries, 1.5 so)
+          if-no-files-found: ignore # (none answered)
+          retention-days: 3
+
+  registers-again:
+    needs: registers
+    if: needs.registers.outputs.missing != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - env:
+          MISSING: ${{ needs.registers.outputs.missing }}
+        run: |
+          read -ra missing <<<"$MISSING"
+          echo "::notice::address registers fetched by a second runner: $MISSING"
+          scripts/ci/measure.sh "address registers again" scripts/data/download-addresses.sh "${missing[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: registers-again
+          path: data/addresses/jsonl
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 3
+
+  search:
+    needs: [plan, layer, registers, registers-again]
+    # ("registers-again" is mostly skipped)
+    if: ${{ !cancelled() && !failure() && contains(fromJSON(needs.plan.outputs.parts), 'search') }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -412,6 +468,11 @@ jobs:
         with:
           name: layer-places
           path: data
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: registers*
+          path: data/addresses/jsonl
+          merge-multiple: true
       - env:
           GEOCODER_IMAGE: ${{ inputs.geocoder_image }}
           HEALTH: ${{ github.event_name == 'pull_request' && 'Luxembourg|lat=49.611&lon=6.13' || inputs.health }}
@@ -422,11 +483,7 @@ jobs:
         run: |
           [[ -n $GEOCODER_IMAGE ]] || unset GEOCODER_IMAGE
           [[ -z $HEALTH ]] || export HEALTH_QUERY="${HEALTH%%|*}" HEALTH_REVERSE="${HEALTH#*|}"
-          # (at once: both mostly wait for slow servers, and the dumps take the longer)
-          scripts/ci/measure.sh "address registers" scripts/data/download-addresses.sh &
           scripts/ci/measure.sh "Photon dumps" scripts/data/download.sh photon
-          wait $!
-          rm -rf data/addresses/raw
           scripts/ci/measure.sh "search index" scripts/data/import-geocoder.sh
           mv data/geocoder/index.next data/geocoder/index
           scripts/ci/measure.sh "pack search" scripts/data/region-release.py pack search data part geocoder/index
