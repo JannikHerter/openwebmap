@@ -39,6 +39,34 @@ pub struct Converter<'a> {
     pub cut_off: usize,
 }
 
+/// Valhalla drives every road at the average of its class. Measured speeds follow the limit too where it is above
+/// 50 km/h: the rule of scripts/data/valhalla-build/speed-limits.patch, for graphs that were built without it.
+/// Counts the edges it changes.
+pub fn use_limits(a: &Archive, g: &mut Graph) -> usize {
+    let mut changed = 0;
+    for e in &mut g.edges {
+        let field = |word: usize, at, n| bits(e.w[word], at, n);
+        let plain = field(2, 40, 6) == 0 && field(2, 61, 1) == 0 && field(2, 57, 3) < 2;
+        let link = field(5, 63, 1) == 1;
+        let tagged = a.tiles[&e.tile].info(field(1, 0, 25) as usize).speed_limit;
+        if !plain || link || tagged == 0 {
+            continue;
+        }
+        let limit = if tagged == 255 { 130 } else { tagged };
+        // on small roads a high limit is only the general one of the countryside
+        let limit = if field(2, 54, 3) > 4 { limit.min(60) } else { limit };
+        let average = field(2, 0, 8) as u32;
+        if limit <= 50 {
+            continue;
+        }
+        let fitted = f64::from(limit).powf(0.7) * f64::from(average).powf(0.3);
+        let speed = limit.min(average.max((fitted + 0.5) as u32));
+        changed += usize::from(speed > average);
+        e.w[2] = e.w[2] & !0xff | u64::from(speed);
+    }
+    changed
+}
+
 /// Things few roads have, by (tile, edge).
 pub struct More<'a> {
     signs: HashMap<(u32, u32), Vec<(u16, &'a [u8])>>,

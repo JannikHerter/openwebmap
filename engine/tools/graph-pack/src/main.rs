@@ -1,6 +1,7 @@
 //! Makes the engine's road graph from a Valhalla graph, and checks that nothing was lost.
+//! `--limits`: with driving speeds that follow the tagged speed limit instead of Valhalla's.
 //!   graph-pack <valhalla_tiles.tar> <west,south,east,north> [junctions per block] [ways in the table]
-//!     [routes to compare with Valhalla] [its host:port]
+//!     [routes to compare with Valhalla: 40, or 40-80] [its host:port]
 
 mod compare;
 mod convert;
@@ -21,14 +22,17 @@ fn cpu() -> std::time::Duration {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let (flags, args): (Vec<String>, Vec<String>) = std::env::args().partition(|a| a.starts_with("--"));
     let bbox: Vec<f64> = args[2].split(',').map(|v| v.parse().unwrap()).collect();
     let max: usize = args.get(3).map_or(512, |v| v.parse().unwrap());
     let file = std::fs::File::open(&args[1]).unwrap();
     let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
     let a = Archive::new(&map);
     let bbox: [f64; 4] = bbox.try_into().unwrap();
-    let g = Graph::read(&a, bbox);
+    let mut g = Graph::read(&a, bbox);
+    if flags.iter().any(|f| f == "--limits") {
+        println!("{} directed edges are faster by their speed limit", convert::use_limits(&a, &mut g));
+    }
     let edges = g.edges.len() as f64;
     println!(
         "{} junctions, {} directed edges, without {} shortcuts",
@@ -161,17 +165,11 @@ fn main() {
         spent.as_micros() as f64 / c.blocks() as f64
     );
     if let Some(n) = args.get(5) {
+        let (from, to) = n.split_once('-').unwrap_or(("0", n));
+        let which = from.parse().unwrap()..to.parse().unwrap();
         let sizes = o.blocks.windows(2).map(|w| w[1] - w[0]).collect();
         let store = compare::Store::new(&c.d, &tables, packed, borders, sizes);
-        compare::run(
-            &a,
-            &g,
-            &o,
-            &store,
-            bbox,
-            n.parse().unwrap(),
-            args.get(6).map_or("localhost:8002", |v| v),
-        );
+        compare::run(&a, &g, &o, &store, bbox, which, args.get(6).map_or("localhost:8002", |v| v));
     }
 }
 
