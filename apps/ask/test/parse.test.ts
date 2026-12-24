@@ -99,6 +99,9 @@ describe("reading a question by word lists", () => {
     const evening = sure("Bar heute Abend um 20 Uhr");
     expect(read("um 9 Uhr?", evening).left).toEqual(["9 Uhr"]);
     expect(sure("bis 10 Uhr?", evening).stops[0]?.time?.until).toBe("22:00");
+    expect(sure("piscine à 1h30 de train").where).toMatchObject({
+      ...{ kind: "reach", mode: "transit", withinMin: 90 },
+    });
     expect(sure("Café um 9 Uhr", evening).stops[0]?.time?.at).toBe("09:00");
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });
     expect(first("Kneipe bis 2 Uhr offen")?.time).toMatchObject({ until: "02:00" });

@@ -28,7 +28,11 @@ const MODES: Array<[AskMode, string]> = [
   ],
 ];
 /** Only with a time in front they say how one gets there: "a walk", "Fahrt". */
-const WITH_TIME: Array<[AskMode, string]> = [["walk", "walk|gehen|laufen|marche"]];
+const WITH_TIME: Array<[AskMode, string]> = [
+  ["walk", "walk|gehen|laufen|marche"],
+  ["transit", "train"],
+  ["car", "voiture|route"],
+];
 
 const COUNT: Record<string, number> = Object.fromEntries(
   [
@@ -46,7 +50,7 @@ const HOURS = "stunden?|std|hours?|hrs?|h|uur|uurtje|heures?";
 const MINUTES = "minuten|minutes|minuut|minute|min|mn";
 const HALF =
   "(?:half an hour|half hour|eine[rn]? halbe[rn]? stunde|halbe[rn]? stunde|een half ?uur|half ?uur|une demi-? ?heure|demi-? ?heure)";
-const TIME = `(?:(?<min>\\d{1,3})[\\s-]*(?:${MINUTES})\\b\\.?|(?<hours>\\d(?:[.,]5)?|${Object.keys(COUNT).join("|")})[\\s-]*(?:${HOURS})\\b|(?<half>${HALF}))`;
+const TIME = `(?:(?<h>\\d)h(?<m>[0-5]\\d)(?!\\d)|(?<min>\\d{1,3})[\\s-]*(?:${MINUTES})\\b\\.?|(?<hours>\\d(?:[.,]5)?|${Object.keys(COUNT).join("|")})[\\s-]*(?:${HOURS})\\b|(?<half>${HALF}))`;
 const AT_MOST =
   "(?:(?:in|innerhalb(?: von)?|binnen|höchstens|maximal|max\\.?|nicht (?:weiter|mehr) als|bis zu|unter|weniger als|" +
   "within|at most|no more than|not more than|less than|under|up to|about|around|" +
@@ -85,14 +89,16 @@ export function takeReach(text: string): Reach {
   for (const re of TIMED) {
     const m = re.exec(text);
     if (!m?.groups?.mode) continue;
-    const { min, hours, half } = m.groups;
-    const minutes = min
-      ? Number(min)
-      : half
-        ? 30
-        : Math.round(
-            (COUNT[(hours ?? "").toLowerCase()] ?? Number((hours ?? "").replace(",", "."))) * 60,
-          );
+    const { h, m: past, min, hours, half } = m.groups;
+    const minutes = h
+      ? Number(h) * 60 + Number(past)
+      : min
+        ? Number(min)
+        : half
+          ? 30
+          : Math.round(
+              (COUNT[(hours ?? "").toLowerCase()] ?? Number((hours ?? "").replace(",", "."))) * 60,
+            );
     if (!(minutes >= 1 && minutes <= 480)) continue;
     return { rest: text.replace(m[0], " , "), mode: modeOf(m.groups.mode), minutes, words: m[0] };
   }

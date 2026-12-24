@@ -196,6 +196,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "natural=beach,leisure=bathing_place,leisure=swimming_area",
     "strand|strände|badestrand|badesee|badeseen|badestelle|badestellen|baggersee|beach|beaches|bathing spot|swimming spot|swimming lake|stranden|zwemplek|zwemplas|plage|plages|lieu de baignade",
   ],
+  ["water=lake", "lake|lakes|lac|lacs"],
   ["shop=fabric", "stoffladen|stoffgeschäft|fabric shop|stoffenwinkel|magasin de tissus"],
   [
     "man_made=tower,tourism=viewpoint",

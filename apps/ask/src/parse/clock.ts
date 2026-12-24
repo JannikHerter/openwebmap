@@ -26,13 +26,13 @@ export interface TakenClock {
 }
 
 const CLOCK =
-  /(?<![\d.,€])([01]?\d|2[0-4])(?:[:.h]([0-5]\d))?\s*(uhr|h\b|o'?clock|uur|heures?|am\b|pm\b|a\.m\.|p\.m\.)|(?<![\d.,€])([01]?\d|2[0-4]):([0-5]\d)/giu;
+  /(?<![\d.,€])([01]?\d|2[0-4])(?:[:.h]([0-5]\d))?\s*(uhr|h\b|o'?clock|uur|heures?|am\b|pm\b|a\.m\.|p\.m\.)|(?<![\d.,€])([01]?\d|2[0-4])[:h]([0-5]\d)(?!\d)/giu;
 /** An hour without a unit is one only beside a part of the day. */
 const BARE =
   /(?<=(?<!\p{L})(?:um|gegen|ab|bis|at|around|until|om|rond|tot|à|vers)\s+)(1[0-2]|[1-9])(?![\d:.,]*\d)(?!\s*(?:€|eur|\p{L}*personen|people|leute|kinder|min|km|m\b))/iu;
 const UNTIL = /(bis|until|till|tot|jusqu'à|jusque)\s*$/i;
 const FILLER =
-  /(um|gegen|ab|nach|von|at|around|after|from|om|rond|na|van|vanaf|de|à|après|vers|so um|noch um)\s*$/i;
+  /(um|gegen|ab|nach|von|at|around|after|from|om|rond|na|van|vanaf|de|à|après|vers|dès|so um|noch um)\s*$/i;
 /** "7:00 to 9:30" */
 const TO = /^\s*(?:to|und|and|en|et|à|-|–)\s*$/i;
 
@@ -76,6 +76,8 @@ const FORENOON = /(?<!\p{L})vormittags?\s*$/iu;
 const GERMAN_AM = /^\s+(?:\p{L}*(?:tag|abend|morgen|nacht|mittag)|mittwoch|wochenende)(?!\p{L})/iu;
 const CAPITAL = /^\s+\p{Lu}/u;
 const GERMAN = /(?<!\p{L})(?:um|gegen|ab|bis|von|nach)\s*$/iu;
+/** "à 1h30 de Nantes en train" says how far, not when. */
+const TRIP = /^\s*(?:de|d['’]|en)(?!\p{L})/iu;
 /** "Kinder ab 3", "kids until 6" is an age. */
 const AGE =
   /(?:kind(?:er[nes]*)?|kids?|children|kinderen|enfants?|bab(?:y|ys|ies))\s*(?:ab|from|vanaf|dès|bis|until|till|tot|jusqu'à)\s*$/i;
@@ -180,6 +182,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
       m[3] === "am" && (GERMAN_AM.test(after) || (GERMAN.test(before) && CAPITAL.test(after)));
     if (/^[ap]m$/.test(unit) && (typed > 12 || german)) unit = "";
     if (!unit && !m[2] && !m[4] && (!lead || AGE.test(before))) continue;
+    // ("à 20h30", but "1h30 de marche")
+    if (/^\d+h\d/i.test(m[0]) && (!lead || TRIP.test(after))) continue;
     const minute = m[2] ?? m[5] ?? "00";
     const clock = (h: number) => `${String(h % 24).padStart(2, "0")}:${minute}`;
     let h: number | undefined = typed;

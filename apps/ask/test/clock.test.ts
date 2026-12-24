@@ -16,6 +16,7 @@ it("moves an hour into the evening only if the words beside it say so", () => {
       "08:00",
       "um 8 Uhr|um 8 Uhr morgens|morgens um 8|Sonntag früh um 8|8 am tonight|morgen um 8 Uhr|8h du matin|um 8 am Samstag|Frühstück um 8 Uhr|petit déjeuner à 8h|8 am Sat|Kids Museum 8 am Near Me",
     ],
+    ["20:30", "ce soir à 20h30|resto à 20h30|dès 20H30"],
     ["16:00", "heute Nachmittag um 4 Uhr|this afternoon at 4:00|cet après-midi à 4h|um 16 Uhr"],
     ["02:00", "heute Nacht um 2 Uhr|nachts um 2|um 2 Uhr"],
     ["23:00", "heute Nacht um 11 Uhr|heute Abend um 11"],
