@@ -48,7 +48,10 @@ Options looked at:
   profile the bounds are scaled. Everything else is searched as before. Beyond the old limits
   that would take minutes, so such a request is refused as too long (`required_beyond` in `valhalla-limits.sh`).
 - **Cars with alternatives below 1,000 km keep the search without bounds.** Alternatives are found by looking around
-  the best route, which is what the bounds save, and at that length the old search is quick.
+  the best route, which is what the bounds save, and at that length the old search is quick. It can miss the best
+  route, so that one comes from a search of its own with the bounds: the same as in an answer without alternatives.
+  Whatever is cheaper or faster than it, or mostly the same, isn't offered as an alternative. Of
+  288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
@@ -60,7 +63,8 @@ Options looked at:
   routes with live traffic 115 are now the cheapest possible, 108 before.
 - A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build lost
   on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)). Graphs built with `border-control.patch` keep it.
-- With alternatives, long drives are hardly faster than before: looking for them is most of the work.
+- With alternatives, long drives are hardly faster than before: looking for them is most of the work. From
+  500 to 1,000 km the search for the best route comes on top: 0.21 → 0.26 s (median, GitHub runner).
 - Rides may now be 450 km instead of 300 ([why not more](../research/2026-12-long-routes.md#how-far-a-ride-may-be)): in
   the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
   about 25 s _(estimate)_.
