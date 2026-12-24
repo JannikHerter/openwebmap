@@ -1,4 +1,3 @@
-fr evicted rt
-evicted-rt
-cz:step:2 fr:step:2 fr:step:3 fr:faster:2
-# 2
+fr mixed rt
+mixed-rt
+fr:step:2:mixed fr:step:3:mixed

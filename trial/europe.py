@@ -99,6 +99,8 @@ for name, port, cg in servers * int(os.environ.get('LOAD', '1')):
     with concurrent.futures.ThreadPoolExecutor(4) as ex: r = list(ex.map(lambda k: (k, *get(*req[name, k])), order))
     el = time.perf_counter() - t0; t = [x[1] * 1000 for x in r]
     print(f"4 clients {name:12} p50 {p(t,.5):6.0f} p95 {p(t,.95):6.0f} max {max(t):6.0f} ms, over 3 s {sum(x > 3000 for x in t)}, all in {el:.1f} s, CPU {used(cg) - c:.1f} s, errors {sum(x[2] != 200 for x in r)}, same as alone {sum(clean(x[3]) == res[name, x[0]][3] for x in r)} of {len(r)}")
+    for st in sets:
+        l = [x[1] * 1000 for x in r if x[0].startswith(st + "-")]; print(f"   {name:9} {st:7} p50 {p(l,.5):6.0f} p95 {p(l,.95):6.0f} max {max(l):6.0f} ms")
     for z in r: late[name].setdefault(z[0], []).append(z[1] * 1000)
 disk("at the end")
 for name, l in late.items():   # is the slowest one the same every time?
