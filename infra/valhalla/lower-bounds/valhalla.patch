@@ -228,7 +228,7 @@ index fc211bf..986a387 100644
      // Add EdgeLabel to the adjacency list. Set the predecessor edge index
      // to invalid to indicate the origin of the path. Make sure the opposing
 diff --git a/src/thor/route_action.cc b/src/thor/route_action.cc
-index b52bc51..38e2b3c 100644
+index b52bc51..395c365 100644
 --- a/src/thor/route_action.cc
 +++ b/src/thor/route_action.cc
 @@ -1,6 +1,7 @@
@@ -276,7 +276,7 @@ index b52bc51..38e2b3c 100644
        return &timedep_reverse;
      } else {
        add_warning(request, 214);
-@@ -298,12 +305,67 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -298,12 +305,65 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
    return &bidir_astar;
  }
  
@@ -290,8 +290,8 @@ index b52bc51..38e2b3c 100644
    const Options& options = request.options();
 +  auto& cost = mode_costing[static_cast<uint32_t>(mode)];
 +  // (after the one-way search only the best one is looked for, as there)
-+  if (one_way_gave_up_ || path_algorithm != &bidir_astar || !options.has_alternates_case() ||
-+      options.alternates() == 0 || !cost->UseHierarchyLimits()) {
++  if (one_way_gave_up_ || path_algorithm != &bidir_astar || options.alternates() == 0 ||
++      !cost->UseHierarchyLimits()) {
 +    return search(path_algorithm, origin, destination, costing, request, one_way_gave_up_);
 +  }
 +
@@ -299,11 +299,9 @@ index b52bc51..38e2b3c 100644
 +  if (PointLL(origin.ll().lng(), origin.ll().lat())
 +          .Distance({destination.ll().lng(), destination.ll().lat()}) <
 +      BidirectionalAStar::kBoundsAlternativesDistance) {
-+    // (a second pass changes the locations and the limits)
-+    auto from = origin, to = destination;
 +    const auto limits = cost->GetHierarchyLimits();
-+    routes = search(path_algorithm, from, to, costing, request, true);
-+    cost->SetHierarchyLimits(limits);
++    routes = search(path_algorithm, origin, destination, costing, request, true);
++    cost->SetHierarchyLimits(limits); // (a second pass relaxes them)
 +    path_algorithm->Clear();
 +  }
 +  auto ways = search(path_algorithm, origin, destination, costing, request, false);
@@ -344,7 +342,7 @@ index b52bc51..38e2b3c 100644
    // Find the path.
    valhalla::sif::cost_ptr_t cost = mode_costing[static_cast<uint32_t>(mode)];
  
-@@ -329,6 +391,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -329,6 +389,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      }
    }
  
@@ -367,7 +365,7 @@ index b52bc51..38e2b3c 100644
    // If path is not found try again with relaxed limits (if allowed). Use less aggressive
    // hierarchy transition limits, and retry with more candidate edges (add those filtered
    // by heading on first pass).
-@@ -351,6 +429,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -351,6 +427,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      if (!relaxed_paths.empty()) {
        return relaxed_paths;
      }
@@ -377,7 +375,7 @@ index b52bc51..38e2b3c 100644
    }
  
    return paths;
-@@ -538,7 +619,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
+@@ -538,7 +617,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
    auto origin = ++correlated.rbegin();
    while (origin != correlated.rend()) {
      auto destination = std::prev(origin);
@@ -388,7 +386,7 @@ index b52bc51..38e2b3c 100644
        // if routing failed because an intermediate waypoint was snapped to the low reachability road
        // (such road lies in a small connectivity component that is not connected to other locations)
        // we should leave only high reachability candidates and try to route again
-@@ -735,7 +818,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
+@@ -735,7 +816,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
    auto destination = ++correlated.begin();
    while (destination != correlated.end()) {
      auto origin = std::prev(destination);

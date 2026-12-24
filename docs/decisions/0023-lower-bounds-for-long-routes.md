@@ -63,7 +63,8 @@ Options looked at:
   routes with live traffic 115 are now the cheapest possible, 108 before.
 - A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build lost
   on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)). Graphs built with `border-control.patch` keep it.
-- With alternatives, long drives are hardly faster than before: looking for them is most of the work.
+- With alternatives, long drives are hardly faster than before: looking for them is most of the work. From
+  500 to 1,000 km the search for the best route comes on top: 0.21 → 0.26 s (median, GitHub runner).
 - Rides may now be 450 km instead of 300 ([why not more](../research/2026-12-long-routes.md#how-far-a-ride-may-be)): in
   the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
   about 25 s _(estimate)_.
