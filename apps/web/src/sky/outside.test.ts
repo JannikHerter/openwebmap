@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { type Stretch, stretchAt, sunOutside } from "./outside.ts";
+import type { Place } from "../search/photon.ts";
+import { hasStreetOutside, type Stretch, stretchAt, sunOutside } from "./outside.ts";
 import type { SkyTable } from "./sky.ts";
 
 /** A street going north at 7.63° east, ~14 m per 0.0002°. */
@@ -71,4 +72,18 @@ test("behind trees is not in the sun, but said", () => {
   expect(hours(outside)?.[0]?.[0]?.slice(0, 2)).toBe("13");
   // a table of another build doesn't have this kind: nothing instead of a guess
   expect(sunOutside(sky, { ...under, c: 9 }, EAST_HOUSE, Date.now())).toBeUndefined();
+});
+
+test("a town has no one street outside, however it is mapped", () => {
+  const at = (more: Partial<Place>) =>
+    hasStreetOutside({ id: "x", name: "x", lngLat: EAST_HOUSE, ...more });
+  const osm = { type: "node", id: 1 } as const;
+  expect(at({})).toBe(true);
+  expect(at({ osm, tags: {}, category: "amenity=cafe" })).toBe(true);
+  expect(at({ category: "place=house", kind: "house" })).toBe(true);
+  expect(at({ osm, tags: {}, category: "place=hamlet" })).toBe(false);
+  expect(at({ kind: "district" })).toBe(false);
+  expect(at({ category: "leisure=park", bbox: [7.62, 51.95, 7.63, 51.96] })).toBe(false);
+  // a shared link, before the lookup says how large it is
+  expect(at({ osm })).toBe(false);
 });

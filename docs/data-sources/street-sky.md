@@ -5,8 +5,9 @@ in the sun, behind trees or in the shade of houses and hills, now and in the nex
 browser works that out itself from two static files: the server sees which map tiles are loaded, as
 for the map itself, but not for which time or street someone asks.
 
-**The layer is off without the files.** `/tiles/sky.json` is asked for when someone opens the map
-layers. The gateway answers 204 while it isn't there, and the layer isn't offered.
+**All of it is off without the files.** `/tiles/sky.json` is asked for when someone opens the map
+layers or looks at a place. The gateway answers 204 while it isn't there: then the layer isn't offered
+and the place card has no line.
 
 | File | Content |
 |---|---|
@@ -58,8 +59,9 @@ points of Münster), the longest stay in the sun begins or lasts this much diffe
 | 21 June | 20 min | 72 % | 0.1 % |
 | 21 December | 20 min | 65 % | 7 % |
 
-So the card says "about", and rounds to half hours. Places larger than 300 m have no line, and where no
-street with data is near, the card says nothing.
+So the card says "about", and rounds to half hours. Where only trees are in the way it says "only
+through trees", never "no sun": of the points behind trees, only 46 % were dark in the photo. Towns and
+places larger than 300 m have no line, and where no street with data is near, the card says nothing.
 
 ## What it doesn't know
 

@@ -418,7 +418,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       <WeatherWarnings points={[place.lngLat]} />
       <Forecast lngLat={place.lngLat} />
       <AirQualityInfo lngLat={place.lngLat} />
-      <SunOutside lngLat={place.lngLat} bbox={place.bbox} />
+      <SunOutside place={place} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
       {venue ? (

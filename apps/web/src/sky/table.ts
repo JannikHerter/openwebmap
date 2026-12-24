@@ -4,8 +4,8 @@ import { parseSky, SKY_PATH, type SkyTable } from "./sky.ts";
 
 /**
  * The kinds of sky, if the server has them: "none" from a server without (the gateway answers
- * 204), "failed" when it could not be asked. Only asked for when someone opens the map layers or
- * has this one on, and at most once while it works out.
+ * 204), "failed" when it could not be asked. Only asked for when someone opens the map layers, has
+ * this one on or looks at a place, and at most once while it works out.
  */
 export type Sky = SkyTable | "none" | "failed" | undefined;
 
