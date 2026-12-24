@@ -101,10 +101,15 @@ fn reduce(name: &str) -> String {
     out
 }
 
-/// Whether one of the names is the one of the register. "St. Leonhard" and "Sankt Leonhard" are one, whoever shortens it.
+/// Whether one of the names is the one of the register.
 fn same(answer: &[String], truth: &[String]) -> bool {
+    answer.iter().any(|a| truth.iter().any(|t| plain(a) == plain(t)))
+}
+
+/// The same for a town or village: "Waidhofen a.d. Thaya" is Waidhofen an der Thaya, whoever shortens it.
+fn same_place(answer: &[String], truth: &[String]) -> bool {
     let shortened = |a: &str, b: &str| a.contains('.') && abbreviates(a, b);
-    answer.iter().any(|a| truth.iter().any(|t| plain(a) == plain(t) || shortened(a, t) || shortened(t, a)))
+    same(answer, truth) || answer.iter().any(|a| truth.iter().any(|t| shortened(a, t) || shortened(t, a)))
 }
 
 fn number(n: &str) -> String {
@@ -217,7 +222,7 @@ impl Register {
     /// The fields of the places in a row that are another locality of the register.
     pub fn false_places(&self, row: &Row, witnesses: &[&Truth]) -> Vec<usize> {
         let fine = |names: &[String]| {
-            witnesses.iter().any(|w| same(names, &w.place) || same(names, &w.municipality))
+            witnesses.iter().any(|w| same_place(names, &w.place) || same_place(names, &w.municipality))
         };
         let known = |n: &String| self.places.contains(&*plain(n));
         // a place has its name in many languages: it is wrong when none of them is right
@@ -245,12 +250,12 @@ impl Register {
             out[1] = verdict(ours.as_deref() == Some(&*first.postcode), ours.is_some());
         }
         if agreed(|t| &t.municipality) {
-            out[2] = verdict(same(&places, &first.municipality), !row.parts[CITY].is_empty());
+            out[2] = verdict(same_place(&places, &first.municipality), !row.parts[CITY].is_empty());
         }
         if agreed(|t| &t.place) {
-            out[3] = verdict(same(&places, &first.place), !row.parts[CITY].is_empty());
+            out[3] = verdict(same_place(&places, &first.place), !row.parts[CITY].is_empty());
             let shown = &row.parts[CITY];
-            let right = same(shown, &first.place) || same(shown, &first.municipality);
+            let right = same_place(shown, &first.place) || same_place(shown, &first.municipality);
             out[4] = verdict(right, !shown.is_empty());
             out[5] = verdict(self.false_places(row, witnesses).is_empty(), true);
         }
