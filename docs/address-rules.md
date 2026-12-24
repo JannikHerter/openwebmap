@@ -92,16 +92,17 @@ the municipality (`address-lab towns`):
 |---|---|---|---|---|---|---|---|---|
 | 99.7 % | 91.4 % | 99.8 % | 98.1 % | 95 % of 20 | 88 % of 17 | 80.7 % | 21.3 % | 11.3 % |
 
-So the municipality is the town, except in Belgium and Luxembourg (`VILLAGE_IS_TOWN`). There: what most of the 5 nearest witnesses on the
+So the municipality is the town, except in Belgium and Luxembourg (`VILLAGE_IS_TOWN`), and in the Netherlands, whose borders of level 10 are the
+"woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet). There: what most of the 5 nearest witnesses on the
 same street say, what most of the 5 nearest say, the section, the nearest village in the same municipality, the municipality.
 
 | Rule | Source | Evidence |
 |---|---|---|
 | a city that is a state (Berlin, Prague) is the town too | register | Prague, streets: town right 64.1 → 99.9 % |
-| an `addr:city` that is only the section's name ("Praha 5") is a part, not the town | register | Prague, houses, town shown: 97.8 → 99.9 % |
+| an `addr:city` that is only the section's name ("Praha 5") is a part, not the town, unless a village of that name is in the section | register | Prague, houses, town shown: 97.8 → 99.9 % |
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
 | where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
-| a text is linked to the settlement of that name within 15 km, else to the border around the object, if that shows this name. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`: then the text stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 % |
+| a text is linked to the settlement of that name within 15 km, else to the border around the object, if that shows this name. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`: then the text stays as written. Of several settlements with the name one in the same municipality comes first; if the name is the municipality's own, no other counts | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 % |
 
 ### Parts of a town
 
@@ -111,6 +112,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | all settlements whose outline the object is in | wiki, [Key:place](https://wiki.openstreetmap.org/wiki/Key:place) | |
 | what its own tags or most neighbours name (`addr:suburb`, `addr:quarter`, `addr:neighbourhood`, `addr:hamlet`, `addr:place`), if that is in the same municipality and isn't only the section's name ("Praha 12") | wiki, [Key:addr](https://wiki.openstreetmap.org/wiki/Key:addr:*) | Prague, POIs: place right 90.9 → 95.2 % |
 | … asked are houses within 200 m, and one that has `addr:place` instead of a street only by objects on that same place | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | Waldviertel, houses, no false place: 91.9 → 98.2 %. Few houses in a town name a part of it, all in the hamlet beside it do |
+| … a small border counts as named by it only if it shows this name: "Kamegg" is news next to "Katastralgemeinde Kamegg" | register | Waldviertel, houses: place right 96.3 → 97.5 % |
 | else the nearest village and the nearest settlement of any size, both inside the smallest border. Not where the town is already a village | register | Tirol, houses: place right 96.4 → 97.2 % |
 | "nearest" is the distance ÷ a radius: city 6, town 3, village 1, hamlet 0.7, suburb 1.5, quarter 0.8, neighbourhood 0.5 | experiment | Tirol, houses: village 1.5 → 97.1, **1** → 97.3; hamlet 0.5 → 97.2, **0.7** → 97.3. City, town and quarter: assumed |
 
@@ -216,8 +218,8 @@ border. If something changes, the answers inside its reach (before and after the
 the rules read: if an edit leaves that as it was, only the object itself is asked again.
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
-answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Prague in 1,084
-(228,389) and the Waldviertel in 518 (80,388): **0 differ**. With a reach
+answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Namur in 406
+(149,418) and Tirol in 428 (126,786): **0 differ**. With a reach
 made smaller on purpose the comparison fails, so it does look.
 
 ## When the address was never there
@@ -238,10 +240,10 @@ fitted to the Eifel or Finistère before their first score, except who names the
 | | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
 |---|---|---|---|---|---|---|---|
 | Luxembourg | 83.3 → 93.4 | 94.1 → 97.3 | 98.3 → 98.3 | 99.4 → 99.5 | 67.5 → 98.3 | **98.8 → 98.3** | 87.4 → 98.5 |
-| Liège | 89.4 → 96.2 | 96.2 → 96.8 | 96.1 → 96.8 | 85.8 → 98.4 | 84.8 → 98.4 | **97.7 → 97.0** | 94.4 → 96.9 |
+| Liège | 89.4 → 96.2 | 96.2 → 96.8 | 96.1 → 96.9 | 85.8 → 98.4 | 84.8 → 98.4 | **97.7 → 97.0** | 94.4 → 96.7 |
 | Namur | 86.1 → 92.0 | 94.8 → 96.4 | **85.0 → 84.6** | 95.3 → 96.4 | 92.0 → 98.2 | **89.2 → 87.9** | **91.8 → 84.5** |
 | Vysočina | 44.1 → 98.6 | 96.1 → 100 | 99.3 → 99.9 | 100 → 100 | 81.2 → 100 | 98.4 → 100 | 91.6 → 99.9 |
-| Prague | 84.7 → 96.5 | 60.3 → 77.5 | 66.0 → 86.4 | 99.1 → 99.9 | 42.5 → 99.1 | **99.9 → 99.9** | 82.2 → 89.9 |
+| Prague | 84.7 → 96.5 | 60.3 → 77.5 | 66.0 → 88.4 | 99.1 → 99.9 | 42.5 → 99.1 | **99.9 → 99.9** | 82.2 → 91.4 |
 | Vienna | 92.1 → 94.0 | 98.1 → 99.0 | 97.5 → 99.8 | 100 → 100 | **99.2 → 99.2** | **100 → 100** | 91.3 → 99.3 |
 | Tirol | 85.3 → 96.2 | 96.8 → 98.5 | **99.3 → 99.0** | 100 → 100 | 99.5 → 99.5 | 100 → 100 | 91.9 → 99.0 |
 | Waldviertel | 48.1 → 96.4 | 92.6 → 96.6 | 96.4 → 97.1 | 100 → 100 | 99.5 → 99.8 | **99.9 → 99.8** | 75.0 → 99.4 |
