@@ -46,8 +46,9 @@ jobs:
         run: |
           B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
           for f in one day; do $B fork data/old data/$f 7426612 > /dev/null; done
-          t $B minutes data/day data/region.poly 1417 data/minutes/*.osc.gz > logs/day.log 2>&1; cat logs/day.log
           t $B minutes data/one data/region.poly 1 data/minutes/*.osc.gz > logs/one.log 2>&1; tail -n 2 logs/one.log
+          # with a limit: without memory the runner would be lost, and the logs with it
+          (ulimit -v 13000000; t $B minutes data/day data/region.poly 1417 data/minutes/*.osc.gz > logs/day.log 2>&1) || true; cat logs/day.log
           echo "=== by the minute against all at once"; $B compare data/one data/day > logs/compare.txt || true; grep "differ$" logs/compare.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
