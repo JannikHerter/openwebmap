@@ -3,13 +3,14 @@ name: Address rules search trial
 on:
   push:
     branches: [t3/address-rules-search-trial]
-permissions:
-  contents: read
-concurrency:
-  group: address-rules-trial
-  cancel-in-progress: false
+permissions: { contents: read, actions: read }
 jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 150 }
   search:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 170
     env:
