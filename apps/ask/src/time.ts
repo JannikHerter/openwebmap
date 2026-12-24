@@ -51,7 +51,8 @@ export function spansOf(time: AskTime, now: Date): Span[] {
     if (time.at) {
       const from = clock(time.at);
       const to = time.until ? clock(time.until) : from;
-      return { from, to: later(to, from), all: true };
+      // "from 22:00 to 6:00"
+      return { from, to: to < from ? at(plusDays(to, 1), time.until as string) : to, all: true };
     }
     if (time.until) {
       const to = clock(time.until);

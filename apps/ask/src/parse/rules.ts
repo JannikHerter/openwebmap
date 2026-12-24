@@ -10,6 +10,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
+import { ideally, takeClock } from "./clock.ts";
 import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import * as W from "./words.ts";
@@ -150,37 +151,6 @@ const PRICE = new RegExp(
   `${UP_TO}\\s*(?:€\\s*)?${AMOUNT}\\s*${CURRENCY}|${UP_TO}\\s*€\\s*${AMOUNT}|(?:für|for|voor|pour)?\\s*${AMOUNT}\\s*${CURRENCY}`,
   "iu",
 );
-const CLOCK =
-  /(?<![\d.,€])([01]?\d|2[0-4])(?:[:.h]([0-5]\d))?\s*(uhr|h\b|o'?clock|uur|heures?|am\b|pm\b|a\.m\.|p\.m\.)|(?<![\d.,€])([01]?\d|2[0-4]):([0-5]\d)/giu;
-const UNTIL = /(bis|until|till|tot|jusqu'à|jusque)\s*$/i;
-const FILLER = /(um|ab|nach|gegen|at|after|from|om|na|vanaf|à|après|vers|so um|noch um)\s*$/i;
-
-/** "heute Abend um 8": which eight it is, the evening says. */
-const BARE =
-  /(?<!\p{L})(um|gegen|ab|bis|at|around|until|om|rond|tot|à|vers)\s+(1[0-2]|[1-9])(?![\d:.,]*\d)(?!\s*(?:€|eur|\p{L}*personen|people|leute|kinder|min|km|m\b))/iu;
-const LATE = /abend|nacht|evening|night|avond|soir|nuit/i;
-const NIGHT = /nacht|night(?<!tonight)|nuit/i;
-const EARLY = /morgens|früh|vormittag|morning|ochtend|matin/i;
-
-/** An evening's eight is 20:00, its twelve midnight; the small hours stay what they are. */
-const lateHour = (h: number, night: boolean) =>
-  h === 12 ? 0 : h < 12 && h >= (night ? 8 : 5) ? h + 12 : h;
-
-const EVENING = "(?:abends?|evening|tonight|avonds?|vanavond|soirs?|nachts?|night|nuit)(?!\\p{L})";
-/** Up to so many words between the evening and its clock, none of them the start of something else. */
-const between = (n: number) =>
-  `(?:\\s+(?!(?:und|and|en|et|dann|then|daarna|puis|danach)\\s)[\\p{L}'’]+){0,${n}}\\s*`;
-const EVENING_BEFORE = new RegExp(`(?<!\\p{L})(${EVENING})${between(4)}$`, "iu");
-const EVENING_AFTER = new RegExp(`^${between(3)}(?<!\\p{L})(${EVENING})`, "iu");
-const MORNING_AFTER =
-  /^\s*(?:am |in the |du |'?s )?(?:morgen|früh|vormittag|morning|ochtend|matin)/i;
-
-const IDEALLY = W.IDEALLY.replaceAll(" ", "\\P{L}+");
-const IDEALLY_BEFORE = new RegExp(`(?<!\\p{L})(?:${IDEALLY})(?:\\P{L}+\\p{L}+){0,2}\\P{L}*$`, "iu");
-const IDEALLY_AFTER = new RegExp(`^\\P{L}*(?:${IDEALLY})(?!\\p{L})\\P{L}*$`, "iu");
-/** "ideally under €15", "unter 15 Euro, wenn möglich" (at the end: else it is about what follows). */
-const ideally = (before: string, after: string) =>
-  IDEALLY_BEFORE.test(before) || IDEALLY_AFTER.test(after) ? { optional: true } : {};
 
 function takePrice(text: string): { rest: string; max?: number; optional?: boolean } {
   const m = PRICE.exec(text);
@@ -191,58 +161,6 @@ function takePrice(text: string): { rest: string; max?: number; optional?: boole
     max: Number(amount.replace(",", ".")),
     ...ideally(text.slice(0, m.index), text.slice(m.index + m[0].length)),
   };
-}
-
-interface TakenClock {
-  rest: string;
-  at?: string;
-  until?: string;
-  /** A second hour, for something else. */
-  more?: string[];
-  optional?: boolean;
-}
-/** "7:00 to 9:30" */
-const TO = /^\s*(?:to|und|and|en|et|à|-|–)\s*$/i;
-
-function takeClock(text: string): TakenClock {
-  const out: TakenClock = { rest: text };
-  const bare = BARE.exec(text);
-  if (bare && !text.match(CLOCK) && (LATE.test(text) || EARLY.test(text))) {
-    const h = LATE.test(text) ? lateHour(Number(bare[2]), NIGHT.test(text)) : Number(bare[2]);
-    const clock = `${String(h % 24).padStart(2, "0")}:00`;
-    return {
-      rest: text.replace(bare[0], " "),
-      [UNTIL.test(bare[1] ?? "") ? "until" : "at"]: clock,
-      ...ideally(text.slice(0, bare.index), text.slice(bare.index + bare[0].length)),
-    };
-  }
-  /** "tonight from 8:00 to 9:30": the second one is as late as the first. */
-  let evening: number | undefined;
-  let end = 0;
-  for (const m of text.matchAll(CLOCK)) {
-    let h = Number(m[1] ?? m[4]);
-    const unit = (m[3] ?? "").toLowerCase().replace(/\./g, "");
-    if (unit === "pm" && h < 12) h += 12;
-    if (unit === "am" && h === 12) h = 0;
-    const before = text.slice(0, m.index);
-    const lead = UNTIL.exec(before) ?? FILLER.exec(before);
-    const after = text.slice(m.index + m[0].length);
-    const span = evening !== undefined && /^\P{L}*(?:\p{L}+\P{L}*)?$/u.test(before.slice(evening));
-    const late = (EVENING_BEFORE.exec(before.slice(0, lead?.index)) ??
-      EVENING_AFTER.exec(after))?.[1];
-    if (!/^[ap]m$/.test(unit) && !MORNING_AFTER.test(after) && (late || span)) {
-      h = lateHour(h, NIGHT.test(late ?? ""));
-      evening = m.index + m[0].length;
-    }
-    const clock = `${String(h % 24).padStart(2, "0")}:${m[2] ?? m[5] ?? "00"}`;
-    if (UNTIL.test(before) || (out.at && TO.test(before.slice(end)))) out.until = clock;
-    else if (out.at) out.more = [...(out.more ?? []), m[0].trim()];
-    else out.at = clock;
-    Object.assign(out, ideally(before, after));
-    end = m.index + m[0].length;
-    out.rest = out.rest.replace(`${lead?.[0] ?? ""}${m[0]}`, " ");
-  }
-  return out;
 }
 
 const tokensOf = (text: string): Token[] =>
@@ -300,7 +218,11 @@ function pieces(tokens: Token[]): Piece[] {
     // "am See", "an der Oder": not the English "see" and not "or"
     const first = tokens[i] as Token;
     // ("am Starnberger See", "am Großen Plöner See")
-    const at = tokens.slice(0, i).findLast((t) => !(t.capital && /e[rn]$/i.test(t.raw)));
+    const names = (t: Token | undefined) => !!t?.capital && /e[rn]$/i.test(t.raw);
+    const at =
+      first.text === "see"
+        ? tokens.slice(0, i).findLast((t) => !names(t))
+        : tokens[i - (names(tokens[i - 1]) ? 2 : 1)];
     if (first.capital && /^(see|oder)$/.test(first.text) && AT.test(at?.text ?? ""))
       [found, n] = [undefined, 1];
     const size = Math.max(1, n);
@@ -837,7 +759,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const back = takeBack(price.rest);
   const way = takeReach(back.rest);
   const clock = takeClock(way.rest);
-  left.push(...(clock.more ?? []));
+  left.push(...clock.unsure);
   const all = pieces(tokensOf(clock.rest));
   // one stop after the other: "Frühstück, dann Museum"
   const groups: Piece[][] = [[]];
