@@ -155,7 +155,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
-| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 138 feeds, 246 addresses |
+| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 
 Attribution: under every transit result and every departures list the app shows "Timetables:
@@ -437,12 +437,12 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Known limit: check-in for London.** Eurostar's file has a column `checkin_duration` (45 minutes on all lines to and from
   London, 0 on the others). It isn't part of GTFS, and MOTIS doesn't read it: a search can offer a change to a London train
   that leaves too little time for the border control. The Dutch file's London trains have the same problem without France.
-- **Known limit: some French delays don't show** (a copy of all French realtime feeds of 2026-12-24, 05:47 UTC). Where a trip
-  is in two files, the delays reach the copy that stayed only if both number the stops alike: MOTIS matches by the stop's
-  number in the trip or by its id. ZOU's feed sends ids only. Its delays show on its own trips (1,081 of 1,129 late stops),
-  but hardly on its trains whose copy from SNCF's or the Swiss file stayed (24 of 427). Distribus' feed has the numbers: 23 of
-  25 late stops on trips in the Swiss copy. SNCF's own trains have no realtime address in our list yet.
-  Not proven yet: Eurostar's delays. MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
+- **Delays of a train that is in two files.** The delays reach the copy that stayed by the stop's number in the trip. SNCF's
+  and ZOU's feeds have no numbers, only stop ids, which that copy doesn't have: MOTIS had the train, but not its delay. Our build
+  takes the closest stop ([README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)). On one copy of all live feeds
+  (2026-12-24, @TIME@) that gave delays to @NEWCH@ of @CH@ SNCF trains in the Swiss copy and to @NEWZOU@ of @ZOU@ of ZOU's trips in SNCF's or
+  the Swiss copy. No other trip of the 21,657 asked for changed.
+- **Not proven yet: Eurostar's delays.** MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
   new times at that moment, and it wasn't among those checked. The other updates cancelled trains or stops, or had no data.
 
 **What France costs the searches of today's countries** (2026-12-24: 240 searches, 60 of them near the French border, on days

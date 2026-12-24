@@ -10,7 +10,7 @@ MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
 
 ## The same train in two feeds
 
-`nigiri-merge.patch` (import only) changes which copy stays when two feeds have the same train
+`nigiri-merge.patch` changes which copy stays when two feeds have the same train
 (`merge_dupes_inter_src`). nigiri keeps the copy whose days include all of the other's. On equal days,
 and for the common days when each has days of its own, it is usually the one whose feed id comes later in
 the alphabet (MOTIS sorts them). It doesn't look at the copies' boarding rules, so a
@@ -26,6 +26,12 @@ days it has. The times to change at a station come from the file its stop is fro
 file's stop loses the Swiss ones. Near the French border this keeps connections by bus and train at Basel, and SBB's occupancy
 forecasts, that were lost without it: 18 of 11,469 connections got worse, all for another reason
 (2026-12-24, [the rest](../../../docs/data-sources/transit.md#france-fr)).
+The patch also changes what the server does with delays (`gtfsrt_update.cc`). Of a train that two feeds have
+one copy stays, with its feed's stops. The other feed's updates still found the train, but not its stops when they
+name them by id only (SNCF, ZOU): the train had no delay. Now such a stop is the closest one of the train's
+remaining stops, at most 600 m away (as far as two copies' stops may be apart). The train keeps its own stop and platform.
+An update that numbers its stops, and every update for a feed's own copy, works as before (`rt.merged_copy_update_*`).
+
 nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
 images used for imports. The patch has a test (`loader.merge_inter_src_keeps_boarding`); the image
 build doesn't run it.
