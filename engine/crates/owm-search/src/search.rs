@@ -1,26 +1,22 @@
 //! Forward search (Photon's /api) and reverse geocoding (/reverse).
 //!
-//! Candidates come from a few cheap tantivy queries whose matches are read in document-id
+//! Candidates come from a few cheap questions to the index, answered in document-id
 //! order, which is importance order, and cut after k hits: all query words as name prefixes,
 //! the words in name or address, the words as whole name words, each globally and within the
 //! map cells around the location bias, plus street documents for queries with a house
 //! number. The candidates are then scored like Photon does (text match, its reranker,
 //! importance, location bias).
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-use tantivy::Term;
-use tantivy::query::{BooleanQuery, FuzzyTermQuery, Occur, Query, TermQuery};
-use tantivy::schema::{Field, IndexRecordOption};
-
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
-use crate::dump::Names;
-use crate::engine::Engine;
-use crate::query::{Any, Once};
+use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
+use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
-use crate::store::{self, DocRec, Info};
 use crate::text;
 use crate::translit;
+use crate::weights::Weights;
 
 /// Ordered so that ties between equal scores break the same way every time (candidate maps
 /// iterate in a random order).
@@ -147,12 +143,11 @@ impl ExtraFilter {
 }
 
 /// Whether the document passes every extra-tag filter (reads its stored details only if asked).
-fn extras_pass(e: &Engine, d: &store::DocRec, filters: &[ExtraFilter]) -> bool {
+fn extras_pass(e: &dyn Index, id: u32, filters: &[ExtraFilter]) -> Answer<bool> {
     if filters.is_empty() {
-        return true;
+        return Ok(true);
     }
-    let Some(info) = e.info(d) else { return false };
-    filters.iter().all(|f| f.passes(&info.x))
+    Ok(e.info(id)?.is_some_and(|info| filters.iter().all(|f| f.passes(&info.x))))
 }
 
 pub struct SearchParams {
@@ -244,18 +239,6 @@ pub fn localized<'a>(names: &'a Names, lang: &str, precedence: bool) -> Option<&
 /// 0 up to `from`, 1 from `from + over` on, linear between.
 fn ramp(x: f64, from: f64, over: f64) -> f64 {
     ((x - from) / over).clamp(0.0, 1.0)
-}
-
-fn term(f: Field, s: &str) -> Box<dyn Query> {
-    Box::new(TermQuery::new(Term::from_field_text(f, s), IndexRecordOption::Basic))
-}
-
-fn any(qs: Vec<Box<dyn Query>>) -> Box<dyn Query> {
-    Box::new(Any(qs))
-}
-
-fn all(qs: Vec<Box<dyn Query>>) -> Box<dyn Query> {
-    Box::new(BooleanQuery::new(qs.into_iter().map(|q| (Occur::Must, q)).collect()))
 }
 
 /// Street words that German writes apart after a place's adjective ("Rastatter Straße",
@@ -501,8 +484,35 @@ struct Found {
     hn: bool,
 }
 
+/// Goes on where something still has to be loaded, so that one pass asks for everything it can.
+#[derive(Default)]
+struct Missing(Cell<bool>);
+
+impl Missing {
+    /// The answer, or None if it isn't there yet.
+    fn now<T>(&self, answer: Answer<T>) -> Answer<Option<T>> {
+        match answer {
+            Ok(t) => Ok(Some(t)),
+            Err(Stop::Miss) => {
+                self.0.set(true);
+                Ok(None)
+            }
+            Err(stop) => Err(stop),
+        }
+    }
+
+    fn any(&self) -> bool {
+        self.0.get()
+    }
+
+    /// `Stop::Miss` if anything was missing.
+    fn check(&self) -> Answer<()> {
+        if self.any() { Err(Stop::Miss) } else { Ok(()) }
+    }
+}
+
 struct Ctx<'a> {
-    e: &'a Engine,
+    e: &'a dyn Index,
     words: Vec<String>,
     /// what stands before each word in the query (`Words.seps`)
     seps: Vec<char>,
@@ -517,87 +527,29 @@ struct Ctx<'a> {
     /// the words written apart must be next to each other in the name, in this order
     /// ("rastatter strasse"; "Hermann-Müller-Würtz-Straße" is no "müller strasse")
     phrases: Vec<Vec<String>>,
-    filters: Vec<(Occur, Box<dyn Query>)>,
-    cells: Vec<Vec<String>>,
+    filter: Filter,
+    cells: Vec<Cells>,
     has_bias: bool,
-    /// the country at the map's centre, as its tag term (`cc:de`)
+    /// the country at the map's centre
     home: Option<&'a str>,
 }
 
 impl Ctx<'_> {
-    fn with_filters(
-        &self,
-        mut must: Vec<Box<dyn Query>>,
-        cells: Option<&[String]>,
-        extra: Option<Box<dyn Query>>,
-        hidden_too: bool,
-    ) -> Box<dyn Query> {
-        let f = &self.e.fields;
-        if let Some(cells) = cells {
-            must.push(any(cells.iter().map(|c| term(f.g, c)).collect()));
-        }
-        if let Some(x) = extra {
-            must.push(x);
-        }
-        let mut clauses: Vec<(Occur, Box<dyn Query>)> = must.into_iter().map(|q| (Occur::Must, q)).collect();
-        for (o, q) in &self.filters {
-            if hidden_too && *o == Occur::MustNot {
-                continue;
-            }
-            clauses.push((*o, q.box_clone()));
-        }
-        Box::new(BooleanQuery::new(clauses))
+    fn need<'b>(&'b self, word: &'b str, part: Part) -> Need<'b> {
+        Need { word, part, same: others(&self.same, word) }
     }
 
-    /// word as a prefix of a name word / of a name or address word
-    fn name_prefix(&self, w: &str) -> Box<dyn Query> {
-        let f = &self.e.fields;
-        self.or_same(w, term(f.n, text::prefix_term(w)), |o| vec![term(f.nf, o)])
+    fn needs<'b>(&'b self, words: &'b [String], part: Part) -> Vec<Need<'b>> {
+        words.iter().map(|w| self.need(w, part)).collect()
     }
 
-    fn name_or_ctx(&self, w: &str) -> Box<dyn Query> {
-        let f = &self.e.fields;
-        let t = text::prefix_term(w);
-        self.or_same(w, any(vec![term(f.n, t), term(f.c, t)]), |o| vec![term(f.nf, o), term(f.cf, o)])
-    }
-
-    /// word as a whole word of a name
-    fn name_word(&self, w: &str) -> Box<dyn Query> {
-        let nf = self.e.fields.nf;
-        self.or_same(w, term(nf, w), |o| vec![term(nf, o)])
-    }
-
-    /// The query, or one for another way to write the word (as a whole word).
-    fn or_same(
-        &self,
-        w: &str,
-        q: Box<dyn Query>,
-        other: impl Fn(&str) -> Vec<Box<dyn Query>>,
-    ) -> Box<dyn Query> {
-        match others(&self.same, w) {
-            [] => q,
-            o => any(std::iter::once(q).chain(o.iter().flat_map(|o| other(o))).collect()),
-        }
+    /// The documents that have all these words.
+    fn ask<'b>(&'b self, words: Vec<Need<'b>>) -> Ask<'b> {
+        Ask { words, one_in_name: false, streets: false, filter: &self.filter, country: None, cells: None }
     }
 
     fn query(&self) -> Words {
         Words { words: self.words.clone(), seps: self.seps.clone() }
-    }
-
-    /// a word with a typo: Photon's "AUTO" edit distance on whole name words (or a prefix
-    /// within one edit while it is still being typed), or the word as a prefix
-    fn fuzzy(&self, w: &str, last: bool) -> Box<dyn Query> {
-        let f = &self.e.fields;
-        let d = auto_distance(w);
-        let mut qs = vec![self.name_or_ctx(w)];
-        if d > 0 {
-            let word = Term::from_field_text(f.nf, w);
-            qs.push(Box::new(Once::new(FuzzyTermQuery::new(word.clone(), d, true))));
-            if last && self.last_partial {
-                qs.push(Box::new(Once::new(FuzzyTermQuery::new_prefix(word, 1, true))));
-            }
-        }
-        any(qs)
     }
 }
 
@@ -616,10 +568,6 @@ fn auto_distance(w: &str) -> u8 {
     }
 }
 
-fn clone_all(v: &[Box<dyn Query>]) -> Vec<Box<dyn Query>> {
-    v.iter().map(|q| q.box_clone()).collect()
-}
-
 fn add(found: &mut HashMap<u32, Found>, ids: Vec<u32>, rank: u8, hn: bool) {
     for id in ids {
         let f = found.entry(id).or_default();
@@ -628,37 +576,17 @@ fn add(found: &mut HashMap<u32, Found>, ids: Vec<u32>, rank: u8, hn: bool) {
     }
 }
 
-fn cells_around(lon: f64, lat: f64, level: u32) -> Vec<String> {
-    cells_around_n(lon, lat, level, 1)
-}
-
-/// The (2r+1)² cells around a point at a level.
-pub fn cells_around_n(lon: f64, lat: f64, level: u32, r: i64) -> Vec<String> {
-    let (x, y) = store::tile(lon, lat, level);
-    let n = 1i64 << level;
-    let mut out = Vec::new();
-    for dx in -r..=r {
-        for dy in -r..=r {
-            let (cx, cy) = (x as i64 + dx, y as i64 + dy);
-            if cx >= 0 && cy >= 0 && cx < n && cy < n {
-                out.push(store::cell_term(level, cx as u32, cy as u32));
-            }
-        }
-    }
-    out
-}
-
 /// Cell levels for local candidates: the finest whose 3×3 block covers the bias radius, and
 /// the next coarser one.
 fn local_levels(lat: f64, zoom: i32) -> Vec<u32> {
     let radius = 2.2f64.powi(18 - zoom) * 0.1;
     let size = |z: u32| 40075.0 * lat.to_radians().cos() / (1u64 << z) as f64;
-    let mut levels: Vec<u32> = store::CELL_LEVELS.to_vec();
+    let mut levels: Vec<u32> = model::CELL_LEVELS.to_vec();
     levels.reverse();
     // a 3×3 block reaches at least one cell beyond the point's own: half the radius is enough
-    let fine = levels.iter().copied().find(|z| size(*z) >= radius * 0.5).unwrap_or(store::CELL_LEVELS[0]);
+    let fine = levels.iter().copied().find(|z| size(*z) >= radius * 0.5).unwrap_or(model::CELL_LEVELS[0]);
     let mut out = vec![fine];
-    if let Some(coarser) = store::CELL_LEVELS.iter().rev().copied().find(|z| *z < fine) {
+    if let Some(coarser) = model::CELL_LEVELS.iter().rev().copied().find(|z| *z < fine) {
         out.push(coarser);
     }
     // and every finer level, whatever the zoom: the nearest "Bahnhofstraße 12" of many, and
@@ -674,50 +602,39 @@ fn local_levels(lat: f64, zoom: i32) -> Vec<u32> {
 /// Wider cell blocks (level, radius in cells) tried in turn for a common name until
 /// `NEAR_WANTED` matches near the location bias were found: ~±15, ±40, ±60, ±110, ±300 km
 /// at 51°.
-const WIDER_CELLS: [(u32, i64); 5] = [(12, 2), (10, 1), (10, 2), (10, 4), (7, 1)];
+const WIDER_CELLS: [(u32, u32); 5] = [(12, 2), (10, 1), (10, 2), (10, 4), (7, 1)];
 const NEAR_WANTED: usize = 3;
 
-/// The candidates of a query (its words in `ctx`): which of the cheap queries found each, and
-/// the query's "street number" readings.
-#[allow(clippy::type_complexity)]
-fn gather(
-    ctx: &Ctx,
-    p: &SearchParams,
-    searcher: &tantivy::Searcher,
-    short: bool,
-) -> (HashMap<u32, Found>, Vec<(usize, String, Vec<String>)>) {
-    let (e, f, words, has_bias) = (ctx.e, &ctx.e.fields, &ctx.words, ctx.has_bias);
-    let mut found: HashMap<u32, Found> = HashMap::new();
-    #[allow(non_snake_case)]
-    let (K_GLOBAL, K_LOCAL) = (weights().k_global, weights().k_local);
+/// The candidates of a query (its words in `ctx`): which of the cheap questions found each.
+struct Gather<'a> {
+    ctx: &'a Ctx<'a>,
+    bias: Option<(f64, f64)>,
+    found: HashMap<u32, Found>,
+    missing: Missing,
+}
 
-    let run = |found: &mut HashMap<u32, Found>,
-               must: Vec<Box<dyn Query>>,
-               extra: Option<Box<dyn Query>>,
-               rank: u8,
-               hn: bool,
-               kg: usize,
-               kl: usize| {
-        if past_deadline() {
-            return true;
+impl Gather<'_> {
+    /// The answers of one question: the most important ones anywhere, in the map's country and
+    /// around the map. Whether the first ones were all.
+    fn run(&mut self, ask: Ask, rank: u8, kg: usize, kl: usize) -> Answer<bool> {
+        let (ctx, e, hn) = (self.ctx, self.ctx.e, ask.streets);
+        if e.out_of_time() {
+            return Ok(true);
         }
-        let clone = |v: &Vec<Box<dyn Query>>| v.iter().map(|q| q.box_clone()).collect::<Vec<_>>();
-        let x = || extra.as_ref().map(|x| x.box_clone());
-        let q = ctx.with_filters(clone(&must), None, x(), hn);
-        let global = e.first_k(searcher, q.as_ref(), kg);
-        // fewer matches than asked for: that was all of them, the cells can't add any
-        let complete = global.len() < kg;
-        add(found, global, rank, hn);
-        if complete {
-            return true;
+        if let Some(global) = self.missing.now(e.first_k(&ask, kg))? {
+            // that was all of them, the cells can't add any
+            add(&mut self.found, global.ids, rank, hn);
+            if global.all {
+                return Ok(true);
+            }
         }
         // the most important ones of the country the map shows: those of all others can't
         // crowd them out, however many countries the index has
-        if let Some(home) = ctx.home {
-            let mut must = clone(&must);
-            must.push(term(f.t, home));
-            let q = ctx.with_filters(must, None, x(), hn);
-            add(found, e.first_k(searcher, q.as_ref(), kg), rank, hn);
+        if ctx.home.is_some() {
+            let home = Ask { country: ctx.home, ..ask.clone() };
+            if let Some(ids) = self.missing.now(e.first_k(&home, kg))? {
+                add(&mut self.found, ids.ids, rank, hn);
+            }
         }
         let mut near = 0;
         let mut first_count = 0;
@@ -725,84 +642,89 @@ fn gather(
             // After the first block and its parent, local_levels only asks for finer
             // 3×3 blocks inside the first one. A complete first block already has
             // those ids. Still count repeats while they could change whether we widen.
-            if i >= 2 && first_count < kl && (first_count == 0 || near >= NEAR_WANTED) {
+            if i >= 2 && first_count < kl && (first_count == 0 || near >= NEAR_WANTED) && !self.missing.any() {
                 break;
             }
-            let q = ctx.with_filters(clone(&must), Some(cells), x(), hn);
-            let ids = e.first_k(searcher, q.as_ref(), kl);
+            let around = Ask { cells: Some(*cells), ..ask.clone() };
+            let Some(First { ids, .. }) = self.missing.now(e.first_k(&around, kl))? else { continue };
             if i == 0 {
                 first_count = ids.len();
             }
             near += ids.len();
-            add(found, ids, rank, hn);
+            add(&mut self.found, ids, rank, hn);
         }
         // a name too common for the global cut ("Bahnhofstraße": thousands) with none of it
         // right around the map: widen the cells until the nearest few are in (else only the
         // most important ones far away compete)
-        if let (true, Some((lon, lat))) = (has_bias, p.bias) {
+        if let (true, Some((lon, lat))) = (ctx.has_bias && !self.missing.any(), self.bias) {
             for (z, r) in WIDER_CELLS {
-                if near >= NEAR_WANTED || past_deadline() {
+                if near >= NEAR_WANTED || e.out_of_time() {
                     break;
                 }
-                let wide = cells_around_n(lon, lat, z, r);
-                let q = ctx.with_filters(clone(&must), Some(&wide), x(), hn);
-                let ids = e.first_k(searcher, q.as_ref(), kl);
+                let wide = Ask { cells: Some(Cells::around(lon, lat, z, r)), ..ask.clone() };
+                let Some(First { ids, .. }) = self.missing.now(e.first_k(&wide, kl))? else { break };
                 near += ids.len();
-                add(found, ids, rank, hn);
+                add(&mut self.found, ids, rank, hn);
             }
         }
-        false
-    };
+        Ok(false)
+    }
+}
+
+/// The candidates of a query and its "street number" readings.
+#[allow(clippy::type_complexity)]
+fn gather(
+    ctx: &Ctx,
+    p: &SearchParams,
+    short: bool,
+) -> Answer<(HashMap<u32, Found>, Vec<(usize, String, Vec<String>)>)> {
+    let (e, words) = (ctx.e, &ctx.words);
+    let (k_global, k_local) = (e.weights().k_global, e.weights().k_local);
+    let mut g = Gather { ctx, bias: p.bias, found: HashMap::new(), missing: Missing::default() };
 
     // all words as name prefixes
-    run(&mut found, words.iter().map(|w| ctx.name_prefix(w)).collect(), None, 2, false, K_GLOBAL, K_LOCAL);
+    g.run(ctx.ask(ctx.needs(words, Part::NamePrefix)), 2, k_global, k_local)?;
     // all words as whole name words (rare exact names among many prefix matches)
-    run(&mut found, words.iter().map(|w| ctx.name_word(w)).collect(), None, 3, false, K_GLOBAL / 2, K_LOCAL / 2);
+    g.run(ctx.ask(ctx.needs(words, Part::NameWord)), 3, k_global / 2, k_local / 2)?;
     if !short && words.len() > 1 {
         // each word in the name or the address, at least one in the name
-        let must: Vec<Box<dyn Query>> = words.iter().map(|w| ctx.name_or_ctx(w)).collect();
-        let one_name = any(words.iter().map(|w| ctx.name_prefix(w)).collect());
-        run(&mut found, must, Some(one_name), 1, false, K_GLOBAL, K_LOCAL);
+        let ask = Ask { one_in_name: true, ..ctx.ask(ctx.needs(words, Part::Anywhere)) };
+        g.run(ask, 1, k_global, k_local)?;
     }
     // postcodes typed with a city or a street ("97080 Würzburg"): the postcode itself
     let query = ctx.query();
-    for (i, n) in e.rules.postcodes(&query) {
-        // (written in one or not, whatever the dump has)
-        let one = term(f.nf, &words[i..i + n].concat());
-        let apart = all(words[i..i + n].iter().map(|w| term(f.nf, w)).collect());
-        let q = all(vec![term(f.t, "postcode"), any(vec![one, apart])]);
-        add(&mut found, e.first_k(searcher, q.as_ref(), 5), 3, false);
-        if let Some(home) = ctx.home {
-            let q = all(vec![q, term(f.t, home)]);
-            add(&mut found, e.first_k(searcher, q.as_ref(), 5), 3, false);
+    for (i, n) in e.rules().postcodes(&query) {
+        for country in std::iter::once(None).chain(ctx.home.map(Some)) {
+            if let Some(ids) = g.missing.now(e.postcodes(&words[i..i + n], country, 5))? {
+                add(&mut g.found, ids, 3, false);
+            }
         }
     }
     // streets for "street number" readings
-    let readings = if ctx.whole { whole_readings(&query, &e.rules) } else { hn_readings(&query, &e.rules) };
+    let readings = if ctx.whole { whole_readings(&query, e.rules()) } else { hn_readings(&query, e.rules()) };
     let mut asked: HashSet<(usize, &Vec<String>)> = HashSet::new();
     for (i, _, rest) in &readings {
         // ("18/2" and "18-2" are numbers of the same streets)
         if !asked.insert((*i, rest)) {
             continue;
         }
-        // hidden streets too (hn = true)
-        let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_or_ctx(w)).collect();
-        let x = all(vec![term(f.t, "hn"), any(rest.iter().map(|w| ctx.name_prefix(w)).collect())]);
-        let complete =
-            run(&mut found, clone_all(&must), Some(x.box_clone()), 0, true, K_GLOBAL / 2, K_LOCAL * 2);
+        // hidden streets too
+        let streets = |words: Vec<_>| Ask { streets: true, ..ctx.ask(words) };
+        let any = Ask { one_in_name: true, ..streets(ctx.needs(rest, Part::Anywhere)) };
+        let complete = g.run(any.clone(), 0, k_global / 2, k_local * 2)?;
         // common street names ("Gartenstraße"): the streets within ~15 km, not just the most
         // important of a wide area
-        if let (Some((lon, lat)), true, false) = (p.bias, has_bias, complete) {
-            let wide = cells_around_n(lon, lat, 12, 2);
-            let q = ctx.with_filters(must, Some(&wide), Some(x), true);
-            add(&mut found, e.first_k(searcher, q.as_ref(), K_LOCAL * 2), 0, true);
+        if let (Some((lon, lat)), true, false) = (p.bias, ctx.has_bias, complete) {
+            let wide = Ask { cells: Some(Cells::around(lon, lat, 12, 2)), ..any };
+            if let Some(more) = g.missing.now(e.first_k(&wide, k_local * 2))? {
+                add(&mut g.found, more.ids, 0, true);
+            }
         }
         // streets with all the words in their name: "Rue de Strassen 14" is no "Rue de la
         // Chapelle 14" in the town of Strassen, whose streets would fill the pool above (and,
         // nearer to the map, the pre-selection: they come first, as the name prefixes they are)
         if !complete && rest.len() > 1 {
-            let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_prefix(w)).collect();
-            run(&mut found, must, Some(term(f.t, "hn")), 2, true, K_GLOBAL / 2, K_LOCAL * 2);
+            g.run(streets(ctx.needs(rest, Part::NamePrefix)), 2, k_global / 2, k_local * 2)?;
         }
         // "street number, city": the words before the number in the street's name, those after
         // it in its name or address. A house whose address city isn't its street's ("Rue de
@@ -811,62 +733,47 @@ fn gather(
         // with all the words in the street's name needs the city in it.
         let (street, city) = rest.split_at((*i).min(rest.len()));
         if !complete && !street.is_empty() && !city.is_empty() {
-            let must: Vec<Box<dyn Query>> = street
-                .iter()
-                .map(|w| ctx.name_prefix(w))
-                .chain(city.iter().map(|w| ctx.name_or_ctx(w)))
-                .collect();
-            run(&mut found, must, Some(term(f.t, "hn")), 2, true, K_GLOBAL / 2, K_LOCAL * 2);
+            let mut words = ctx.needs(street, Part::NamePrefix);
+            words.extend(ctx.needs(city, Part::Anywhere));
+            g.run(streets(words), 2, k_global / 2, k_local * 2)?;
         }
     }
-
-    (found, readings)
+    g.missing.check()?;
+    Ok((g.found, readings))
 }
 
-pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
-    let t0 = std::time::Instant::now();
-    let trace = std::env::var_os("GEOCODER_TRACE").is_some();
+/// The most relevant documents and houses for a query.
+///
+/// `Err(Stop::Miss)`: some of the index has to be loaded first, then call again.
+pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     let capped: String = p.q.trim().chars().take(MAX_QUERY_CHARS).collect();
     let raw = capped.as_str();
     let mut typed = Words::new(raw);
     typed.truncate(MAX_QUERY_WORDS);
     let words = typed.words.clone();
     if words.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let f = &e.fields;
-    let mut filters: Vec<(Occur, Box<dyn Query>)> = vec![(Occur::MustNot, term(f.t, "hidden"))];
-    let includes: Vec<&TagFilter> = p.tags.iter().filter(|t| t.kind != TagKind::Exclude).collect();
-    if !includes.is_empty() {
-        let qs = includes
-            .iter()
-            .map(|t| match (&t.key, &t.value, t.kind) {
-                (Some(k), Some(v), TagKind::Include) => term(f.t, &format!("kv:{k}={v}")),
-                (Some(k), _, _) => term(f.t, &format!("k:{k}")),
-                (None, Some(v), _) => term(f.t, &format!("v:{v}")),
-                (None, None, _) => term(f.t, "-"),
-            })
-            .collect();
-        filters.push((Occur::Must, any(qs)));
-    }
-    if !p.countries.is_empty() {
-        filters.push((
-            Occur::Must,
-            any(p.countries.iter().map(|c| term(f.t, &format!("cc:{}", c.to_lowercase()))).collect()),
-        ));
-    }
-    if !p.layers.is_empty() {
-        filters.push((Occur::Must, any(p.layers.iter().map(|l| term(f.t, &format!("type:{l}"))).collect())));
-    }
+    let w = e.weights();
+    let filter = Filter {
+        tags: p.tags.clone(),
+        countries: p.countries.iter().map(|c| c.to_lowercase()).collect(),
+        layers: p.layers.clone(),
+        country: None,
+    };
     let has_bias = p.bias.is_some() && p.zoom > 4;
-    let cells: Vec<Vec<String>> = match (has_bias, p.bias) {
+    let cells: Vec<Cells> = match (has_bias, p.bias) {
         (true, Some((lon, lat))) => {
-            local_levels(lat, p.zoom).into_iter().map(|z| cells_around(lon, lat, z)).collect()
+            local_levels(lat, p.zoom).into_iter().map(|z| Cells::around(lon, lat, z, 1)).collect()
         }
         _ => Vec::new(),
     };
     let last_partial = !raw.ends_with(' ');
-    let home = p.bias.and_then(|(lon, lat)| country_at(e, lon, lat)).map(|cc| format!("cc:{cc}"));
+    let missing = Missing::default();
+    let home = match p.bias {
+        Some((lon, lat)) => missing.now(e.country_at(lon, lat))?.flatten(),
+        None => None,
+    };
     let home = home.as_deref();
     let ctx = Ctx {
         e,
@@ -877,24 +784,23 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         last_partial,
         typing: usize::from(last_partial),
         phrases: Vec::new(),
-        filters,
+        filter,
         cells,
         has_bias,
         home,
     };
-    let searcher = e.searcher();
     // Photon's "short query" (< 4 characters or one alphabetic word): names only
     let short = raw.chars().count() < 4 || raw.chars().all(char::is_alphabetic);
-    let (found, readings) = gather(&ctx, p, &searcher, short);
+    let gathered = gather(&ctx, p, short);
+    missing.check()?;
+    let (found, readings) = gathered?;
     let bias = match (has_bias, p.bias) {
         (true, Some((lon, lat))) => Some(Bias::new(lon, lat, p.zoom, p.scale)),
         _ => None,
     };
     let q = rerank::Query::new(raw);
-    let t_pools = t0.elapsed();
-    let first = score(e, p, &ctx, &q, &found, &readings, bias.as_ref(), short, false);
+    let first = score(e, p, &ctx, &q, &found, &readings, bias.as_ref(), short, false)?;
     let (mut hits, mut strong, near) = (first.hits, first.strong, first.near);
-    let t_score = t0.elapsed();
     // the candidates scored so far (no typo candidates among them)
     let mut seen: HashSet<u32> = found.keys().copied().collect();
 
@@ -902,7 +808,7 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
     // ("Rastatter Straße", as German writes streets named after a place), after the same name
     // as typed
     if let Some((split, phrases)) =
-        split_street_words(&words, ctx.last_partial, !near).filter(|_| !past_deadline())
+        split_street_words(&words, ctx.last_partial, !near).filter(|_| !e.out_of_time())
     {
         let sraw = split.join(" ") + if ctx.last_partial { "" } else { " " };
         let typing = if ctx.last_partial && split.last() != words.last() { 2 } else { ctx.typing };
@@ -917,22 +823,22 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
             // "rastatterstraße"): as typed, the same name would score the same
             typing,
             phrases,
-            filters: ctx.filters.iter().map(|(o, q)| (*o, q.box_clone())).collect(),
+            filter: ctx.filter.clone(),
             cells: ctx.cells.clone(),
             has_bias,
             home,
         };
-        let (mut sfound, sreadings) = gather(&sctx, p, &searcher, short);
+        let (mut sfound, sreadings) = gather(&sctx, p, short)?;
         sfound.retain(|id, _| !seen.contains(id));
         if !sfound.is_empty() {
             // with the original's comma (the reranker's "multi term" query)
             let sq = rerank::Query::new(&format!("{}{sraw}", if q.multi_term { "," } else { "" }));
-            let scored = score(e, p, &sctx, &sq, &sfound, &sreadings, bias.as_ref(), short, false);
+            let scored = score(e, p, &sctx, &sq, &sfound, &sreadings, bias.as_ref(), short, false)?;
             let mut more = scored.hits;
             for h in &mut more {
-                h.score -= weights().split;
+                h.score -= w.split;
                 if let Some(d) = &mut h.debug {
-                    d.push_str(&format!("; written apart: {sraw:?} - {}", weights().split));
+                    d.push_str(&format!("; written apart: {sraw:?} - {}", w.split));
                 }
             }
             strong |= scored.strong;
@@ -946,13 +852,13 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
     // the address in other words ("bd" for "boulevard", without "ul." or the flat's number, a
     // street word written in one with the name, Cyrillic in Latin letters): when nothing
     // matched well as typed, or no house was found for a house number
-    let postcodes = e.rules.postcodes(&typed);
+    let postcodes = e.rules().postcodes(&typed);
     let house = readings.iter().any(|(i, ..)| !postcodes.iter().any(|&(at, n)| (at..at + n).contains(i)));
-    let missing = |hits: &[Hit], strong: bool| {
+    let missing_house = |hits: &[Hit], strong: bool| {
         !strong || (house && !hits.iter().any(|h| matches!(h.target, Target::Hn(_))))
     };
-    if missing(&hits, strong) {
-        let mut others = e.rules.rewrites(&typed);
+    if missing_house(&hits, strong) {
+        let mut others = e.rules().rewrites(&typed);
         if let Some(l) = translit::latin(raw, "") {
             others.insert(0, Rewrite { words: Words::new(&l), same: Vec::new(), country: None, whole: false });
         }
@@ -961,13 +867,12 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         let is_house = |h: &Hit| matches!(h.target, Target::Hn(_));
         let (mut enough, mut found_house) = (strong, hits.iter().any(is_house));
         for r in others {
-            if (enough && (!house || found_house)) || past_deadline() {
+            if (enough && (!house || found_house)) || e.out_of_time() {
                 break;
             }
             let rraw = r.words.words.join(" ") + if ctx.last_partial { "" } else { " " };
             // "5 m. 3," without the flat: the number isn't being typed any more
             let last_partial = ctx.last_partial && r.words.words.last() == words.last();
-            let country = r.country.iter().map(|cc| (Occur::Must, term(f.t, &format!("cc:{cc}"))));
             let rctx = Ctx {
                 e,
                 words: r.words.words,
@@ -977,14 +882,14 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
                 last_partial,
                 typing: usize::from(last_partial),
                 phrases: Vec::new(),
-                filters: ctx.filters.iter().map(|(o, q)| (*o, q.box_clone())).chain(country).collect(),
+                filter: Filter { country: r.country, ..ctx.filter.clone() },
                 cells: ctx.cells.clone(),
                 has_bias,
                 home,
             };
-            let (rfound, rreadings) = gather(&rctx, p, &searcher, false);
+            let (rfound, rreadings) = gather(&rctx, p, false)?;
             let rq = rerank::Query::new(&format!("{}{rraw}", if q.multi_term { "," } else { "" }));
-            let mut scored = score(e, p, &rctx, &rq, &rfound, &rreadings, bias.as_ref(), false, false);
+            let mut scored = score(e, p, &rctx, &rq, &rfound, &rreadings, bias.as_ref(), false, false)?;
             if r.whole {
                 scored.hits.retain(is_house);
                 scored.strong &= !scored.hits.is_empty();
@@ -992,7 +897,7 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
                 enough |= scored.strong;
                 found_house |= scored.hits.iter().any(is_house);
             }
-            let less = weights().split - if r.whole { 0.05 } else { 0.0 };
+            let less = w.split - if r.whole { 0.05 } else { 0.0 };
             for mut h in scored.hits {
                 if hits.iter().any(|x| x.target == h.target) {
                     continue;
@@ -1018,24 +923,20 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
     let filtered = p.tags.iter().any(|t| t.kind != TagKind::Exclude);
     if !strong
         && !filtered
-        && !past_deadline()
-        && weights().fuzzy_on > 0.0
+        && !e.out_of_time()
+        && w.fuzzy_on > 0.0
         && words.iter().any(|w| auto_distance(w) > 0)
     {
-        if std::env::var_os("GEOCODER_TRACE").is_some() {
-            eprintln!("typo search: {raw:?}");
-        }
         // short words ("de", "la") must match as typed: they are rarely typos, and an optional
         // clause with a huge posting list would make the query slow
-        let (mut must, mut optional): (Vec<Box<dyn Query>>, Vec<Box<dyn Query>>) = (Vec::new(), Vec::new());
-        for (i, w) in words.iter().enumerate() {
-            if auto_distance(w) == 0 {
-                must.push(ctx.name_or_ctx(w));
-            } else {
-                optional.push(ctx.fuzzy(w, i + 1 == words.len()));
+        let (mut exact, mut fuzzy) = (Vec::new(), Vec::new());
+        for (i, word) in words.iter().enumerate() {
+            match auto_distance(word) {
+                0 => exact.push(ctx.need(word, Part::Anywhere)),
+                max => fuzzy.push(Typo { word, max, typing: last_partial && i + 1 == words.len() }),
             }
         }
-        let n = optional.len();
+        let n = fuzzy.len();
         let required = if n > 6 {
             n - 2
         } else if n > 2 {
@@ -1043,134 +944,31 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         } else {
             n
         };
-        // A short word still being typed fits hundreds of thousands of words ("tor": every one with
-        // "to…", "tr…", "t?r…", "or…"), and reading their postings was most of the search's work.
-        // The other words leave few documents, so it is compared with the names of those instead.
-        let last = words.last().filter(|w| last_partial && n > 1 && (3..=4).contains(&w.chars().count()));
-        let mut by_name = last.map(|w| {
-            let others = &optional[..n - 1];
-            let at_least = |k: usize| -> Vec<Box<dyn Query>> {
-                let some: Box<dyn Query> = Box::new(crate::at_least::AtLeast { min: k, parts: clone_all(others) });
-                clone_all(&must).into_iter().chain([some]).collect()
-            };
-            // with the last word, or enough of them without it
-            TypedWord {
-                word: w,
-                with: at_least(required - 1),
-                without: (required < n).then(|| at_least(required)),
-                found: ctx.name_or_ctx(w),
-                checked: HashMap::new(),
-            }
-        });
-        must.push(Box::new(crate::at_least::AtLeast { min: required, parts: optional }));
-        let mut fz: HashMap<u32, Found> = HashMap::new();
-        let (k_global, k_local) = (weights().k_global, weights().k_local);
-        let mut pool = |cells: Option<&[String]>, home: Option<&str>, k: usize| {
-            let extra = || home.map(|cc| term(e.fields.t, cc));
-            if let Some(ids) = by_name.as_mut().and_then(|t| t.first_k(&ctx, &searcher, cells, extra, k)) {
-                return ids;
-            }
-            by_name = None;
-            e.first_k(&searcher, ctx.with_filters(clone_all(&must), cells, extra(), false).as_ref(), k)
-        };
         // fuzzy queries are the expensive ones: globally, in the country and in the bias cells only
-        let global = pool(None, None, k_global);
-        // As in gather, a cell only narrows the global query. If it found fewer than the
-        // limit, we have every match already. Count before removing previously scored ids.
-        let complete = global.len() < k_global;
-        add(&mut fz, global, 1, false);
-        if !complete {
-            if let Some(home) = ctx.home {
-                add(&mut fz, pool(None, Some(home), k_global), 1, false);
-            }
-            // the bias cells and the finest level around the point
-            let mut levels: Vec<&Vec<String>> = ctx.cells.iter().take(1).collect();
-            if let Some(z12) =
-                ctx.cells.iter().skip(1).find(|c| c.first().is_some_and(|t| t.starts_with("12/")))
-            {
-                levels.push(z12);
-            }
-            for cells in levels.into_iter().take(weights().fuzzy_on as usize - 1) {
-                add(&mut fz, pool(Some(cells), None, k_local), 1, false);
-            }
-        }
+        let mut pools = vec![Pool { country: None, cells: None, k: w.k_global }];
+        pools.extend(ctx.home.map(|cc| Pool { country: Some(cc), cells: None, k: w.k_global }));
+        // the bias cells and the finest level around the point
+        let z12 = ctx.cells.iter().skip(1).find(|c| c.z == 12);
+        let levels = ctx.cells.iter().take(1).chain(z12).take(w.fuzzy_on as usize - 1);
+        pools.extend(levels.map(|c| Pool { country: None, cells: Some(*c), k: w.k_local }));
+        let mut fz: HashMap<u32, Found> = HashMap::new();
+        add(
+            &mut fz,
+            e.typos(&Typos { exact, words: fuzzy, required, filter: &ctx.filter, pools })?,
+            1,
+            false,
+        );
         fz.retain(|id, _| !seen.contains(id));
         if !fz.is_empty() {
-            let mut more = score(e, p, &ctx, &q, &fz, &[], bias.as_ref(), short, true).hits;
+            let mut more = score(e, p, &ctx, &q, &fz, &[], bias.as_ref(), short, true)?.hits;
             for h in &mut more {
-                h.score -= weights().fuzzy;
+                h.score -= w.fuzzy;
             }
             hits.extend(more);
             hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
-    let out = finish(e, p, hits);
-    if trace {
-        eprintln!(
-            "trace {:?}: candidates {} pools {:.1} ms, score {:.1} ms, total {:.1} ms",
-            p.q,
-            seen.len(),
-            t_pools.as_secs_f64() * 1e3,
-            (t_score - t_pools).as_secs_f64() * 1e3,
-            t0.elapsed().as_secs_f64() * 1e3
-        );
-    }
-    out
-}
-
-/// The typo search's last word while it is being typed, compared with the names of the documents
-/// the other words found (`Ctx::fuzzy` finds the same ones in the word list).
-struct TypedWord<'a> {
-    word: &'a str,
-    /// the other words, as many as are needed besides this one
-    with: Vec<Box<dyn Query>>,
-    /// the other words, enough of them without this one (None: it can't be missing)
-    without: Option<Vec<Box<dyn Query>>>,
-    /// the word as it is, in a name or an address
-    found: Box<dyn Query>,
-    /// documents compared so far
-    checked: HashMap<u32, bool>,
-}
-
-/// Names compared at most for `TypedWord`: from here on the word list is cheaper.
-const MAX_CHECKED: usize = 4000;
-
-impl TypedWord<'_> {
-    /// The most important `k` documents, None after too many comparisons.
-    fn first_k(
-        &mut self,
-        ctx: &Ctx,
-        searcher: &tantivy::Searcher,
-        cells: Option<&[String]>,
-        extra: impl Fn() -> Option<Box<dyn Query>>,
-        k: usize,
-    ) -> Option<Vec<u32>> {
-        let e = ctx.e;
-        let query = |v: &[Box<dyn Query>]| ctx.with_filters(clone_all(v), cells, extra(), false);
-        let without =
-            self.without.as_ref().map(|v| e.first_k(searcher, query(v).as_ref(), k)).unwrap_or_default();
-        let (word, checked) = (self.word, &mut self.checked);
-        let mut check = |id: u32| {
-            if without.binary_search(&id).is_ok() {
-                return Some(true);
-            }
-            if let Some(fits) = checked.get(&id) {
-                return Some(*fits);
-            }
-            if checked.len() == MAX_CHECKED {
-                return None;
-            }
-            let names = e.doc(id).and_then(|d| e.names(&d)).unwrap_or_default();
-            let fits = names.values().flat_map(|n| text::words(n)).any(|n| {
-                text::edit_distance(word, &n, 1, false)
-                    .or_else(|| text::edit_distance(word, &n, 1, true))
-                    .is_some()
-            });
-            checked.insert(id, fits);
-            Some(fits)
-        };
-        e.first_k_checked(searcher, query(&self.with).as_ref(), self.found.as_ref(), k, &mut check)
-    }
+    finish(e, p, hits)
 }
 
 /// How each query word matches a document.
@@ -1266,6 +1064,7 @@ fn matches(
 /// Gate") as to "brandenburger" ("Brandenburger Tor"), and "brandenburg tor" is no name of it.
 /// `corrected`: the words corrected by all names and the address together.
 fn typo_rerank(
+    w: &Weights,
     words: &[String],
     corrected: &[String],
     last_partial: bool,
@@ -1278,9 +1077,9 @@ fn typo_rerank(
         .map(|n| {
             let own = word_set(std::iter::once(n));
             let (_, by_name) = matches(words, &[], last_partial, &own, ctx_words, true);
-            rerank::rerank(&rerank::Query::new(&by_name.join(" ")), vw)
+            rerank::rerank(w, &rerank::Query::new(&by_name.join(" ")), vw)
         })
-        .fold(rerank::rerank(&rerank::Query::new(&corrected.join(" ")), vw), f64::max)
+        .fold(rerank::rerank(w, &rerank::Query::new(&corrected.join(" ")), vw), f64::max)
 }
 
 /// Text match quality 0..1: name words best, then name prefixes, address words, prefixes.
@@ -1334,19 +1133,23 @@ struct Idf {
 }
 
 impl Idf {
-    fn new(e: &Engine, searcher: &tantivy::Searcher, words: &[String]) -> Idf {
-        let n = e.n_docs.max(1) as f64;
-        let idf = |f: Field, w: &str| {
-            let df = searcher.doc_freq(&Term::from_field_text(f, w)).unwrap_or(0) as f64;
-            (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
+    fn new(e: &dyn Index, missing: &Missing, words: &[String]) -> Answer<Idf> {
+        let n = e.docs().max(1) as f64;
+        let idf = |f: Field| -> Answer<Vec<f64>> {
+            words
+                .iter()
+                .map(|w| {
+                    let df = missing.now(e.frequency(f, w))?.unwrap_or(0.0);
+                    Ok((1.0 + (n - df + 0.5) / (df + 0.5)).ln())
+                })
+                .collect()
         };
-        let f = &e.fields;
-        Idf {
-            name_word: words.iter().map(|w| idf(f.nf, w)).collect(),
-            name_prefix: words.iter().map(|w| idf(f.n, text::prefix_term(w))).collect(),
-            ctx_word: words.iter().map(|w| idf(f.cf, w)).collect(),
-            ctx_prefix: words.iter().map(|w| idf(f.c, text::prefix_term(w))).collect(),
-        }
+        Ok(Idf {
+            name_word: idf(Field::NameWord)?,
+            name_prefix: idf(Field::NamePrefix)?,
+            ctx_word: idf(Field::AddressWord)?,
+            ctx_prefix: idf(Field::AddressPrefix)?,
+        })
     }
 
     /// Like Photon's text part: whole words weigh their rarity, prefixes much less.
@@ -1371,7 +1174,7 @@ impl Idf {
     }
 }
 
-fn view(e: &Engine, d: &DocRec, info: &Info, lang: &str) -> View {
+fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
     let mut secondary = Vec::new();
     for k in ["default", "alt"] {
         if let Some(n) = info.n.get(k) {
@@ -1380,7 +1183,7 @@ fn view(e: &Engine, d: &DocRec, info: &Info, lang: &str) -> View {
     }
     let cc = e.country(d);
     let mut country_names = Vec::new();
-    if let Some(c) = e.meta.countries.get(cc) {
+    if let Some(c) = e.country_names(cc) {
         for k in [lang, "default"] {
             if let Some(n) = c.get(k) {
                 country_names.push(text::norm_phrase(n));
@@ -1424,229 +1227,6 @@ fn word_set<'a>(it: impl Iterator<Item = &'a String>) -> HashSet<String> {
     s
 }
 
-/// Scoring weights; `GEOCODER_WEIGHTS="text=0.2,short=0.4"` overrides them (for tuning).
-#[derive(Clone, Copy, Debug)]
-pub struct Weights {
-    /// text match in the candidate selection (Photon: BM25 with small boosts)
-    pub sel_text: f64,
-    /// Photon's function-score factor for importance and location (IMPORTANCE_FACTOR)
-    pub sel_factor: f64,
-    /// short queries: non-"other" objects first (Photon's demotePoi weight)
-    pub short: f64,
-    /// candidates reranked per requested result (Photon: 1.5)
-    pub ext: f64,
-    /// reranker in the candidate selection
-    pub sel_rerank: f64,
-    /// final score: normalized text match
-    pub text: f64,
-    /// final score: normalized BM25-like text score (Photon's normalized OpenSearch score)
-    pub text_idf: f64,
-    /// final score: an exact house number on a matched street
-    pub addr: f64,
-    /// importance of a house relative to its street's
-    pub hn_imp: f64,
-    /// final score: penalty of a typo match
-    pub fuzzy: f64,
-    /// final score: penalty of a street typed as one word and found written apart (the same
-    /// name as typed comes first)
-    pub split: f64,
-    /// a postcode document whose postcode is in the query
-    pub postcode: f64,
-    /// pre-selection by the query that found a candidate (see Found.rank)
-    pub pre: [f64; 4],
-    /// candidates kept by the pre-selection per requested result
-    pub pre_n: usize,
-    /// matches read per candidate query, globally and per cell level
-    pub k_global: usize,
-    pub k_local: usize,
-    /// no typo search when a candidate matched every word and the name this well, wherever it
-    /// is ("near" the map grows with the zoom, zoom 8: 265 km, so a weaker match near it, such
-    /// as the "Berliner Hütte" in Dommershausen for "berliner domm", is no reason to skip it)
-    pub strong: f64,
-    /// … near the location bias: the written-apart street search abbreviates by what is near
-    pub strong_near: f64,
-    /// selection bonus when a name starts with the query (Photon's name.prefix match)
-    pub sel_start: f64,
-    /// candidates reranked per requested result for queries up to `short_len` characters
-    pub ext_short: f64,
-    pub short_len: usize,
-    /// the name is exactly the query: selection bonus and final text bonus
-    pub sel_exact: f64,
-    pub text_exact: f64,
-    /// final score bonus of non-"other" objects in short queries
-    pub short_final: f64,
-    /// 1: segments of one feature share the highest importance among them
-    pub group_imp: f64,
-    /// the query names the result's city: final and selection bonus
-    pub city: f64,
-    pub sel_city: f64,
-    /// 1: results of the same name in the named city share their highest importance
-    pub city_group: f64,
-    /// streets whose name is exactly the query share their highest importance where the
-    /// location score is at least this (0 = off)
-    pub street_group: f64,
-    /// importance factor in the final score for queries up to `prefix_len` characters still
-    /// being typed
-    pub imp_prefix: f64,
-    pub prefix_len: usize,
-    /// reserve candidates per requested result (filled in after duplicates)
-    pub reserve: usize,
-    /// same-name segments of one feature: km within which they count as one (0 = off)
-    pub dupes: f64,
-    /// of duplicate segments the one nearest to the location bias is shown, if within this many
-    /// bias radii (0 = off)
-    pub dupes_nearest: f64,
-    /// typo search: 0 off, 1 global only, 2 + bias cells, 3 + finest cells (for measurements)
-    pub fuzzy_on: f64,
-    /// reranker score of a query that is the default name (the one on the map) where the
-    /// request language names the place otherwise (other languages' names: 0.95): as exact,
-    /// only a tie goes to the name in the request language (Tournai the city before its
-    /// district, which is "Dornick" in German and would hide the city as its duplicate; from
-    /// nearby the district's nearer centre outweighs it, 600 m ≈ 0.003)
-    pub local_exact: f64,
-    /// reranker score of a query that is a former name (old_name): as a current name that
-    /// starts with it, below 0.95, so without the bonuses of an exact name (sel_exact,
-    /// text_exact, the full importance for a prefix). The Tübingen theatre once called "Löwen"
-    /// (importance 0.35, 70 km away) came before the hotel "Löwen" at the map's centre.
-    pub old_exact: f64,
-    /// a place in another country than the map's centre loses this much of its location score,
-    /// in full from 100 km on: zoomed out, "Saint-Denis" 200 km away counts as near as the one
-    /// 20 km away, and there is one in every country around
-    pub abroad: f64,
-    /// … and this much when the map's position only says the country (zoom ≤ 4)
-    pub abroad_weak: f64,
-    /// a short name that is all of the query so far ("Ton", a village in Italy) loses this much
-    /// when it is `far_km` away: more likely the start of something near ("Tongasse")
-    pub far_typed: f64,
-    pub far_km: f64,
-    /// none of the three for places as important as this (Kraków, Lisbon), in part from `known` to
-    /// `known_by` above it
-    pub known: f64,
-    pub known_by: f64,
-    /// so many places of exactly that name are always ranked, the best known ones, from this
-    /// importance on: streets and stops called "Krakau" around the map would crowd out the city
-    pub best_known: usize,
-    pub known_from: f64,
-}
-
-impl Default for Weights {
-    fn default() -> Self {
-        Weights {
-            sel_text: 1.0,
-            sel_rerank: 4.0,
-            sel_factor: 30.0,
-            short: 0.4,
-            ext: 1.5,
-            text: 0.2,
-            text_idf: 0.6,
-            addr: 0.25,
-            hn_imp: 0.0,
-            fuzzy: 0.5,
-            split: 0.2,
-            postcode: 0.35,
-            pre: [0.0, 3.0, 6.0, 10.0],
-            pre_n: 8,
-            k_global: 60,
-            k_local: 60,
-            fuzzy_on: 3.0,
-            sel_start: 6.0,
-            reserve: 2,
-            ext_short: 1.0,
-            short_len: 4,
-            sel_exact: 6.0,
-            text_exact: 0.2,
-            short_final: 0.0,
-            group_imp: 0.0,
-            city: 0.15,
-            sel_city: 4.0,
-            city_group: 1.0,
-            street_group: 0.4,
-            imp_prefix: 0.25,
-            prefix_len: 8,
-            dupes: 1.0,
-            dupes_nearest: 0.0,
-            strong: 0.5,
-            strong_near: 0.3,
-            local_exact: 0.999,
-            old_exact: 0.9,
-            abroad: 0.3,
-            abroad_weak: 0.25,
-            far_typed: 0.5,
-            far_km: 600.0,
-            known: 0.45,
-            known_by: 0.15,
-            best_known: 2,
-            known_from: 0.5,
-        }
-    }
-}
-
-pub fn weights() -> &'static Weights {
-    static W: std::sync::OnceLock<Weights> = std::sync::OnceLock::new();
-    W.get_or_init(|| {
-        let mut w = Weights::default();
-        if let Ok(s) = std::env::var("GEOCODER_WEIGHTS") {
-            for kv in s.split(',') {
-                if let Some((k, v)) = kv.split_once('=') {
-                    let Ok(v) = v.trim().parse::<f64>() else { continue };
-                    match k.trim() {
-                        "sel_text" => w.sel_text = v,
-                        "sel_factor" => w.sel_factor = v,
-                        "sel_rerank" => w.sel_rerank = v,
-                        "short" => w.short = v,
-                        "ext" => w.ext = v,
-                        "text" => w.text = v,
-                        "text_idf" => w.text_idf = v,
-                        "addr" => w.addr = v,
-                        "hn_imp" => w.hn_imp = v,
-                        "fuzzy" => w.fuzzy = v,
-                        "split" => w.split = v,
-                        "postcode" => w.postcode = v,
-                        "pre_n" => w.pre_n = v as usize,
-                        "k_global" => w.k_global = v as usize,
-                        "k_local" => w.k_local = v as usize,
-                        "fuzzy_on" => w.fuzzy_on = v,
-                        "sel_start" => w.sel_start = v,
-                        "reserve" => w.reserve = v as usize,
-                        "ext_short" => w.ext_short = v,
-                        "short_len" => w.short_len = v as usize,
-                        "sel_exact" => w.sel_exact = v,
-                        "text_exact" => w.text_exact = v,
-                        "short_final" => w.short_final = v,
-                        "group_imp" => w.group_imp = v,
-                        "city" => w.city = v,
-                        "sel_city" => w.sel_city = v,
-                        "city_group" => w.city_group = v,
-                        "street_group" => w.street_group = v,
-                        "imp_prefix" => w.imp_prefix = v,
-                        "prefix_len" => w.prefix_len = v as usize,
-                        "dupes" => w.dupes = v,
-                        "dupes_nearest" => w.dupes_nearest = v,
-                        "strong" | "strong_far" => w.strong = v,
-                        "strong_near" => w.strong_near = v,
-                        "local_exact" => w.local_exact = v,
-                        "old_exact" => w.old_exact = v,
-                        "abroad" => w.abroad = v,
-                        "abroad_weak" => w.abroad_weak = v,
-                        "far_typed" => w.far_typed = v,
-                        "far_km" => w.far_km = v,
-                        "known" => w.known = v,
-                        "known_by" => w.known_by = v,
-                        "known_from" => w.known_from = v,
-                        "best_known" => w.best_known = v as usize,
-                        "pre1" => w.pre[1] = v,
-                        "pre2" => w.pre[2] = v,
-                        "pre3" => w.pre[3] = v,
-                        _ => {}
-                    }
-                }
-            }
-            eprintln!("weights: {w:?}");
-        }
-        w
-    })
-}
-
 /// Location score for the candidate selection: Photon's exp decay (1 within the bias
 /// radius), but falling slightly inside the radius too, so that of many equal candidates
 /// (house numbers of common street names) the nearest are kept.
@@ -1660,7 +1240,7 @@ fn decay(b: &Bias, lon: f64, lat: f64) -> f64 {
 /// best `limit * 1.5`; those are ranked by text match, reranker, importance and location bias.
 #[allow(clippy::too_many_arguments)]
 fn score(
-    e: &Engine,
+    e: &dyn Index,
     p: &SearchParams,
     ctx: &Ctx,
     q: &rerank::Query,
@@ -1669,8 +1249,9 @@ fn score(
     bias: Option<&Bias>,
     short: bool,
     fuzzy: bool,
-) -> Scored {
-    let w = weights();
+) -> Answer<Scored> {
+    let w = e.weights();
+    let missing = Missing::default();
     struct Cand {
         target: Target,
         lon: f64,
@@ -1707,11 +1288,11 @@ fn score(
     }
     let codes = airport_codes_count(p);
     let wimp = if bias.is_some() { p.scale } else { 1.0 };
-    let idf = Idf::new(e, &e.searcher(), &ctx.words);
+    let idf = Idf::new(e, &missing, &ctx.words)?;
     let all_words: f64 = idf.name_word.iter().sum();
-    let home_cc = ctx.home.and_then(|t| t.strip_prefix("cc:"));
+    let home_cc = ctx.home;
     // km from the map's centre, and whether it is in another country (nothing if we don't know ours)
-    let place = |d: &DocRec, lon: f64, lat: f64| -> (f64, bool) {
+    let place = |d: &Doc, lon: f64, lat: f64| -> (f64, bool) {
         let (Some(home), Some((blon, blat))) = (home_cc, p.bias) else { return (0.0, false) };
         (dist_km(blon, blat, lon, lat), e.country(d) != home)
     };
@@ -1745,32 +1326,38 @@ fn score(
         }
         s
     };
-    // Pre-selection from docs.bin alone (which query found it, importance, location), so that
-    // info.bin is read for few candidates: it is the largest file and rarely in the page cache.
+    // Pre-selection without the documents' details (which query found it, importance, location):
+    // those are the largest part of an index and rarely in memory.
     let query = ctx.query();
     let postcodes: Vec<String> =
-        e.rules.postcodes(&query).into_iter().map(|(i, n)| ctx.words[i..i + n].concat()).collect();
+        e.rules().postcodes(&query).into_iter().map(|(i, n)| ctx.words[i..i + n].concat()).collect();
     let pc_query = !postcodes.is_empty();
-    let pre: Vec<(f64, u32, Found, DocRec)> = found
-        .iter()
-        .filter_map(|(&id, fl)| {
-            let d = e.doc(id)?;
-            let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
+    let mut docs: Vec<(u32, Found, Doc)> = Vec::with_capacity(found.len());
+    for (&id, fl) in found {
+        if let Some(d) = missing.now(e.doc(id))?.flatten() {
+            docs.push((id, *fl, d));
+        }
+    }
+    missing.check()?;
+    let pre: Vec<(f64, u32, Found, Doc)> = docs
+        .into_iter()
+        .map(|(id, fl, d)| {
+            let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
             let mut s = w.pre[fl.rank as usize] + w.sel_factor * wimp * e.importance(&d);
             if let Some(b) = bias {
                 s += w.sel_factor * (1.0 - wimp) * decay(b, lon, lat);
             }
             s -= w.sel_factor * border(place(&d, lon, lat), lon, lat, e.importance(&d));
-            if pc_query && d.flags & store::F_POSTCODE != 0 {
+            if pc_query && d.flags & model::F_POSTCODE != 0 {
                 s += 50.0;
             }
-            Some((s, id, *fl, d))
+            (s, id, fl, d)
         })
         .collect();
     // streets that may have the typed house number get their own quota
     let pre_n = (p.limit.max(6) * w.pre_n).max(40);
     let (mut streets, mut rest): (Vec<_>, Vec<_>) =
-        pre.into_iter().partition(|(_, _, fl, d)| fl.hn && d.flags & store::F_HAS_HN != 0);
+        pre.into_iter().partition(|(_, _, fl, d)| fl.hn && d.flags & model::F_HAS_HN != 0);
     // the best-known names with the typed words always stay, among them the places of exactly
     // that name (`best_known`, below): dozens of streets around the map score more here
     if rest.len() > pre_n {
@@ -1796,13 +1383,13 @@ fn score(
     let mut part_cache: HashMap<u32, Vec<String>> = HashMap::new();
     for (_, id, fl, d) in pre {
         let fl = &fl;
-        let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
+        let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
         if let Some(b) = p.bbox {
             if lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3] {
                 continue;
             }
         }
-        let Some(mut info) = e.info(&d) else { continue };
+        let Some(mut info) = missing.now(e.info(id))?.flatten() else { continue };
         let (k, v) = e.kv(&d);
         if !tags_pass(&p.tags, k, v) {
             continue;
@@ -1848,11 +1435,11 @@ fn score(
         let done = m.len().saturating_sub(ctx.typing);
         let text_done = idf.score(&m[..done], false);
         let imp = e.importance(&d);
-        let hidden = d.flags & store::F_HIDDEN != 0;
+        let hidden = d.flags & model::F_HIDDEN != 0;
         // an exact house number on this street: the address as its own candidate, for each
         // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9), its
         // first reading the street has ("12 a": 12a, not 12 too)
-        if fl.hn && d.flags & store::F_HAS_HN != 0 {
+        if fl.hn && d.flags & model::F_HAS_HN != 0 {
             if let Some((first, count)) = info.h {
                 // the street's whole name is in the query: in the selection as much as a city
                 // named in it, so that "Rue de Strassen 14" isn't crowded out by the numbers 14
@@ -1869,7 +1456,7 @@ fn score(
                 let mut done: Vec<usize> = Vec::new();
                 for (n, want) in &hn_wanted {
                     if !done.contains(n) {
-                        if let Some(i) = find_hn(e, first, count, want) {
+                        if let Some(i) = missing.now(find_hn(e, first, count, want))?.flatten() {
                             his.push(i);
                             done.push(*n);
                         }
@@ -1880,9 +1467,15 @@ fn score(
                 // the street's 12, not the "10-14" that covers 12a)
                 for (n, want) in &hn_wanted {
                     if !done.contains(n) {
-                        let two = countries::two_numbers(e.country(&d));
-                        let other = two.then(|| find_hn_of_two(e, first, count, want)).flatten();
-                        if let Some(i) = other.or_else(|| find_hn_range(e, first, count, want)) {
+                        let other = match countries::two_numbers(e.country(&d)) {
+                            true => missing.now(find_hn_of_two(e, first, count, want))?.flatten(),
+                            false => None,
+                        };
+                        let other = match other {
+                            None => missing.now(find_hn_range(e, first, count, want))?.flatten(),
+                            some => some,
+                        };
+                        if let Some(i) = other {
                             his.push(i);
                             done.push(*n);
                         }
@@ -1891,31 +1484,31 @@ fn score(
                 his.sort_unstable();
                 his.dedup();
                 for i in his {
-                    if let Some(h) = e.hn(i) {
+                    if let Some(h) = missing.now(e.house(i))?.flatten() {
                         let mut vw = view(e, &d, &info, &p.lang);
                         vw.street = vw.name.take();
                         vw.secondary.clear();
                         vw.others.clear();
                         vw.old.clear();
-                        let number = e.hn_text(&h);
-                        vw.housenumber = Some(text::norm_phrase(&number));
+                        let number = h.number.as_str();
+                        vw.housenumber = Some(text::norm_phrase(number));
                         // typed with a Latin letter for the Cyrillic or Greek one
-                        if let Some(l) = translit::latin(&number, "").map(|l| text::norm_phrase(&l)) {
+                        if let Some(l) = translit::latin(number, "").map(|l| text::norm_phrase(&l)) {
                             if qq.contains(&format!(" {l} ")) {
                                 vw.housenumber = Some(l);
                             }
                         }
-                        if let Some(pc) = e.string(h.postcode) {
+                        if let Some(pc) = &h.postcode {
                             vw.terms.push(text::norm_phrase(pc));
                             vw.terms.push(text::norm_postcode(pc));
                         }
 
-                        let (hlon, hlat) = (store::dec_coord(h.lon), store::dec_coord(h.lat));
-                        let rr = rerank::rerank(q, &vw);
+                        let (hlon, hlat) = (model::dec_coord(h.lon), model::dec_coord(h.lat));
+                        let rr = rerank::rerank(w, q, &vw);
                         let street_name = vw.street.clone().unwrap_or_default();
                         let hkey = format!("{street_name} {}", vw.housenumber.as_deref().unwrap_or(""));
-                        let (hloc, hdist) = e.hn_parts(i);
-                        let hcity = city_named(e, &info, q, &street_name, &mut part_cache)
+                        let (hloc, hdist) = missing.now(e.house_parts(i))?.unwrap_or_default();
+                        let hcity = city_named(e, &missing, &info, q, &street_name, &mut part_cache)?
                             || [hloc, hdist]
                                 .iter()
                                 .flatten()
@@ -1963,7 +1556,7 @@ fn score(
         let other = d.kind == 8;
         let vw = view(e, &d, &info, &p.lang);
         // a postcode document whose postcode was typed ("97080 Würzburg", "1012 AB")
-        let pc_hit = d.flags & store::F_POSTCODE != 0
+        let pc_hit = d.flags & model::F_POSTCODE != 0
             && info.n.get("default").is_some_and(|n| {
                 let pc = text::norm_postcode(n);
                 ctx.words.iter().any(|w| *w == pc)
@@ -1972,9 +1565,9 @@ fn score(
             });
         // a typo: rerank as if the matched words had been typed
         let rr = if fuzzy && corrected != ctx.words {
-            typo_rerank(&ctx.words, &corrected, ctx.last_partial, &info.n, &ctx_words, &vw)
+            typo_rerank(w, &ctx.words, &corrected, ctx.last_partial, &info.n, &ctx_words, &vw)
         } else {
-            rerank::rerank(q, &vw)
+            rerank::rerank(w, q, &vw)
         };
         let name_n = vw.local.unwrap_or_default();
         let all = m
@@ -2006,11 +1599,12 @@ fn score(
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
-            city: city_named(e, &info, q, name_n.as_str(), &mut part_cache),
+            city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
             key: name_n,
             place: place(&d, lon, lat),
         });
     }
+    missing.check()?;
     // the query names the result's city: Photon's collector weighs city terms three times
     // county or state terms
     for c in &mut cands {
@@ -2150,7 +1744,7 @@ fn score(
         })
         .collect();
     hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
-    Scored { hits, strong, near, off_phrase }
+    Ok(Scored { hits, strong, near, off_phrase })
 }
 
 /// Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for
@@ -2175,34 +1769,44 @@ struct Scored {
 }
 
 /// Index of the house number `want` (normalized) in a street's block (sorted by normalized number).
-pub fn find_hn(e: &Engine, first: u64, count: u32, want: &str) -> Option<u64> {
+pub fn find_hn(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Option<u64>> {
     let (mut lo, mut hi) = (0u64, count as u64);
     while lo < hi {
         let mid = (lo + hi) / 2;
-        let t = e.hn_norm(first + mid)?;
+        let Some(t) = e.house_number(first + mid)? else { return Ok(None) };
         match t.as_str().cmp(want) {
             std::cmp::Ordering::Less => lo = mid + 1,
             std::cmp::Ordering::Greater => hi = mid,
-            std::cmp::Ordering::Equal => return Some(first + mid),
+            std::cmp::Ordering::Equal => return Ok(Some(first + mid)),
         }
     }
-    None
+    Ok(None)
 }
 
 /// Index of the house with two numbers ("1234/12") of which one is `want`.
-fn find_hn_of_two(e: &Engine, first: u64, count: u32, want: &str) -> Option<u64> {
-    (first..first + count as u64)
-        .filter_map(|i| Some((hn_one_of_two(&e.hn_norm(i)?, want)?, i)))
-        .min()
-        .map(|(_, i)| i)
+fn find_hn_of_two(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Option<u64>> {
+    let mut best = None;
+    for i in first..first + count as u64 {
+        if let Some(rank) = e.house_number(i)?.and_then(|t| hn_one_of_two(&t, want)) {
+            best = best.into_iter().chain([(rank, i)]).min();
+        }
+    }
+    Ok(best.map(|(_, i)| i))
 }
 
 /// Index of a house number range in a street's block that covers the house number `want`
 /// (normalized; `hn_range_covers`): for a number the street has no house of its own for
 /// (`find_hn`), the house of a range ("8B" in "8A-8C"). Reads the block from the start.
-fn find_hn_range(e: &Engine, first: u64, count: u32, want: &str) -> Option<u64> {
-    hn_number(want)?;
-    (first..first + count as u64).find(|i| e.hn_norm(*i).is_some_and(|t| hn_range_covers(&t, want)))
+fn find_hn_range(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Option<u64>> {
+    if hn_number(want).is_none() {
+        return Ok(None);
+    }
+    for i in first..first + count as u64 {
+        if e.house_number(i)?.is_some_and(|t| hn_range_covers(&t, want)) {
+            return Ok(Some(i));
+        }
+    }
+    Ok(None)
 }
 
 /// Some of these names (normalized) appear in the query as whole words, and not just because
@@ -2221,21 +1825,26 @@ fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query
 
 /// The query names the result's locality, district or city (county and state don't count).
 fn city_named(
-    e: &Engine,
+    e: &dyn Index,
+    missing: &Missing,
     info: &Info,
     q: &rerank::Query,
     own: &str,
     cache: &mut HashMap<u32, Vec<String>>,
-) -> bool {
+) -> Answer<bool> {
     if !q.norm.contains(' ') {
-        return false;
+        return Ok(false);
     }
-    info.a[..3].iter().filter(|id| **id != 0).any(|id| {
-        let names = cache
-            .entry(*id)
-            .or_insert_with(|| e.part(*id).map(|n| n.into_values().collect()).unwrap_or_default());
-        names_in_query(names.iter(), q, own)
-    })
+    for id in info.a[..3].iter().filter(|id| **id != 0) {
+        if !cache.contains_key(id) {
+            let names = missing.now(e.part(*id))?.flatten().unwrap_or_default();
+            cache.insert(*id, names.into_values().collect());
+        }
+        if names_in_query(cache[id].iter(), q, own) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Feature class for "same feature" rules: ways/areas of linear or area features; place and
@@ -2267,7 +1876,7 @@ fn near_extent(e: Option<[f64; 4]>, lon: f64, lat: f64) -> bool {
 }
 
 /// Dedupe (Photon's StreetDupesRemover and same objects), layer filter, limit.
-fn finish(e: &Engine, p: &SearchParams, hits: Vec<Hit>) -> Vec<Hit> {
+fn finish(e: &dyn Index, p: &SearchParams, hits: Vec<Hit>) -> Answer<Vec<Hit>> {
     struct Kept {
         class: &'static str,
         name: String,
@@ -2276,7 +1885,7 @@ fn finish(e: &Engine, p: &SearchParams, hits: Vec<Hit>) -> Vec<Hit> {
         extent: Option<[f64; 4]>,
         target: Target,
     }
-    let w = weights();
+    let w = e.weights();
     let mut kept: Vec<Kept> = Vec::new();
     let mut seen_keys: HashSet<String> = HashSet::new();
     let mut seen: HashSet<(u8, u64)> = HashSet::new();
@@ -2286,7 +1895,7 @@ fn finish(e: &Engine, p: &SearchParams, hits: Vec<Hit>) -> Vec<Hit> {
         let key = match h.target {
             Target::Doc(id) => (0u8, id as u64),
             // a named place's house number is that place
-            Target::Hn(i) => match e.hn(i).and_then(|hn| store::hn_doc(hn.osm)) {
+            Target::Hn(i) => match e.house(i)?.and_then(|h| model::hn_doc(h.osm)) {
                 Some(doc) => (0u8, doc as u64),
                 None => (1u8, i),
             },
@@ -2295,8 +1904,8 @@ fn finish(e: &Engine, p: &SearchParams, hits: Vec<Hit>) -> Vec<Hit> {
             continue;
         }
         if let Target::Doc(id) = h.target {
-            let Some(d) = e.doc(id) else { continue };
-            let Some(info) = e.info(&d) else { continue };
+            let Some(d) = e.doc(id)? else { continue };
+            let Some(info) = e.info(id)? else { continue };
             // the same OSM object under two categories (e.g. fire_station and fire_service):
             // once; on a tie the later of Nominatim's rows, as Photon answers
             if !info.o.is_empty() {
@@ -2315,7 +1924,7 @@ fn finish(e: &Engine, p: &SearchParams, hits: Vec<Hit>) -> Vec<Hit> {
                 }
                 seen_osm.insert(info.o.clone(), (out.len(), id, h.score));
             }
-            if !p.layers.is_empty() && !p.layers.iter().any(|l| l == store::kind_name(d.kind)) {
+            if !p.layers.is_empty() && !p.layers.iter().any(|l| l == model::kind_name(d.kind)) {
                 continue;
             }
             // several ways or areas of one feature with the same name (the segments of a ditch,
@@ -2358,7 +1967,7 @@ fn finish(e: &Engine, p: &SearchParams, hits: Vec<Hit>) -> Vec<Hit> {
                     kept.push(Kept { class, name, lon: h.lon, lat: h.lat, extent: info.e, target: h.target });
                 }
             }
-            if p.dedupe && d.flags & store::F_STREET != 0 {
+            if p.dedupe && d.flags & model::F_STREET != 0 {
                 if let Some(name) = info.n.get("default") {
                     let cc = info.cc.clone();
                     let mut pc = info.pc.clone().unwrap_or_default();
@@ -2380,7 +1989,7 @@ fn finish(e: &Engine, p: &SearchParams, hits: Vec<Hit>) -> Vec<Hit> {
             break;
         }
     }
-    out
+    Ok(out)
 }
 
 pub struct ReverseParams {
@@ -2450,7 +2059,7 @@ pub const MAX_RADIUS_KM: f64 = 50.0;
 /// Nearest documents and house numbers within the radius (Photon's /reverse: distance order).
 /// Cells are scanned nearest first, keeping only the `limit` nearest, until no cell can hold
 /// anything nearer, the radius is exhausted or the request's deadline passed.
-pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
+pub fn reverse(e: &dyn Index, p: &ReverseParams) -> Answer<Vec<Hit>> {
     let radius = p.radius.clamp(0.0, MAX_RADIUS_KM);
     // with include filters the index's tag terms and map cells find the few matching places
     // faster than scanning every point (house numbers included) around
@@ -2459,8 +2068,8 @@ pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
     if p.tags.iter().any(|t| t.kind != TagKind::Exclude && t.key.as_deref() != Some("place")) || !houses {
         return reverse_by_tags(e, p, radius);
     }
-    let z = store::REV_ZOOM;
-    let (cx, cy) = store::tile(p.lon, p.lat, z);
+    let z = model::REV_ZOOM;
+    let (cx, cy) = model::tile(p.lon, p.lat, z);
     // cell size at this latitude (km), for the nearest-first ring order
     // (tiles end at 85.05°: nearer the poles cos(lat) would give thousands of rings)
     let cell_km = 40075.0 * p.lat.clamp(-85.05, 85.05).to_radians().cos() / (1u64 << z) as f64;
@@ -2469,10 +2078,16 @@ pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
     let mut best: TopK<(Target, f64, f64)> = TopK::new(p.limit);
     let want_house = p.layers.is_empty() || p.layers.iter().any(|l| l == "house");
     let max = (1i64 << z) - 1;
+    let missing = Missing::default();
+    let mut points = Vec::new();
     'rings: for ring in 0..=rings {
         // nothing in this ring can be nearer than (ring - 1) cells
         let ring_min = ((ring - 1).max(0) as f64) * cell_km;
-        if ring_min > radius || ring_min > best.bound() || scanned > MAX_SCAN || past_deadline() {
+        if ring_min > radius || ring_min > best.bound() || scanned > MAX_SCAN || e.out_of_time() {
+            break;
+        }
+        // (what is still to load is most likely nearer than the next rings)
+        if missing.any() && ring > 1 {
             break;
         }
         // the ring's columns: full columns at its left and right edge, top and bottom cells
@@ -2485,14 +2100,33 @@ pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
                 if ya > yb {
                     continue;
                 }
-                for r in e.rev_column(x as u32, ya as u32, yb as u32) {
+                points.clear();
+                missing.now(e.points(x as u32, ya as u32, yb as u32, &mut points))?;
+                for r in &points {
                     scanned += 1;
-                    let (lon, lat) = (store::dec_coord(r.lon), store::dec_coord(r.lat));
+                    let (lon, lat) = (model::dec_coord(r.lon), model::dec_coord(r.lat));
                     let d = dist_km(p.lon, p.lat, lon, lat);
                     if d > radius || d >= best.bound() {
                         continue;
                     }
-                    let target = if r.r & store::REV_HN != 0 {
+                    let target = r.target;
+                    if let Target::Doc(id) = target {
+                        if !p.tags.is_empty() || !p.layers.is_empty() || !p.extra.is_empty() {
+                            let Some(doc) = missing.now(e.doc(id))?.flatten() else { continue };
+                            let (k, v) = e.kv(&doc);
+                            if !tags_pass(&p.tags, k, v) {
+                                continue;
+                            }
+                            if !p.layers.is_empty()
+                                && !p.layers.iter().any(|l| l == model::kind_name(doc.kind))
+                            {
+                                continue;
+                            }
+                            if missing.now(extras_pass(e, id, &p.extra))? != Some(true) {
+                                continue;
+                            }
+                        }
+                    } else {
                         // house numbers have no extra tags
                         if !want_house
                             || !p.extra.is_empty()
@@ -2500,41 +2134,25 @@ pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
                         {
                             continue;
                         }
-                        Target::Hn((r.r & !store::REV_HN) as u64)
-                    } else {
-                        if !p.tags.is_empty() || !p.layers.is_empty() || !p.extra.is_empty() {
-                            let Some(doc) = e.doc(r.r) else { continue };
-                            let (k, v) = e.kv(&doc);
-                            if !tags_pass(&p.tags, k, v) {
-                                continue;
-                            }
-                            if !p.layers.is_empty()
-                                && !p.layers.iter().any(|l| l == store::kind_name(doc.kind))
-                            {
-                                continue;
-                            }
-                            if !extras_pass(e, &doc, &p.extra) {
-                                continue;
-                            }
-                        }
-                        Target::Doc(r.r)
-                    };
+                    }
                     best.push(d, (target, lon, lat));
                 }
-                if past_deadline() {
+                if e.out_of_time() {
                     break 'rings;
                 }
             }
         }
     }
-    best.into_sorted()
+    missing.check()?;
+    Ok(best
+        .into_sorted()
         .into_iter()
         .map(|(d, (target, lon, lat))| Hit { target, score: -d, lon, lat, debug: None })
-        .collect()
+        .collect())
 }
 
-/// The country at a point: that of the nearest place or house (None at sea).
-fn country_at(e: &Engine, lon: f64, lat: f64) -> Option<&str> {
+/// The country of the place or house nearest to a point (None at sea), for `Index::country_at`.
+pub fn nearest_country(e: &dyn Index, lon: f64, lat: f64) -> Answer<Option<String>> {
     let p = ReverseParams {
         lon,
         lat,
@@ -2544,11 +2162,13 @@ fn country_at(e: &Engine, lon: f64, lat: f64) -> Option<&str> {
         layers: Vec::new(),
         extra: Vec::new(),
     };
-    let doc = match reverse(e, &p).first()?.target {
-        Target::Doc(id) => id,
-        Target::Hn(i) => e.hn(i)?.street,
+    let doc = match reverse(e, &p)?.first().map(|h| h.target) {
+        Some(Target::Doc(id)) => Some(id),
+        Some(Target::Hn(i)) => e.house(i)?.map(|h| h.street),
+        None => None,
     };
-    Some(e.country(&e.doc(doc)?)).filter(|cc| !cc.is_empty())
+    let Some(d) = doc.map(|id| e.doc(id)).transpose()?.flatten() else { return Ok(None) };
+    Ok(Some(e.country(&d).to_string()).filter(|cc| !cc.is_empty()))
 }
 
 /// Matches of a tag query read at most (bounds the work of huge radii in dense areas).
@@ -2560,51 +2180,37 @@ const MAX_SCAN: usize = 300_000;
 
 /// Cells for a tag query around a point: the finest level whose 3×3 block, or 5×5 block, covers
 /// the radius (so 25 km stays on z10 instead of jumping to the much larger z7 cells).
-fn tag_cells(lon: f64, lat: f64, radius: f64) -> Vec<String> {
+fn tag_cells(lon: f64, lat: f64, radius: f64) -> Cells {
     let size = |z: u32| 40075.0 * lat.clamp(-85.05, 85.05).to_radians().cos() / (1u64 << z) as f64;
-    for z in store::CELL_LEVELS.iter().rev().copied() {
+    for z in model::CELL_LEVELS.iter().rev().copied() {
         if size(z) >= radius {
-            return cells_around_n(lon, lat, z, 1);
+            return Cells::around(lon, lat, z, 1);
         }
         if 2.0 * size(z) >= radius {
-            return cells_around_n(lon, lat, z, 2);
+            return Cells::around(lon, lat, z, 2);
         }
     }
-    cells_around_n(lon, lat, store::CELL_LEVELS[0], 1)
+    Cells::around(lon, lat, model::CELL_LEVELS[0], 1)
 }
 
-fn reverse_by_tags(e: &Engine, p: &ReverseParams, radius: f64) -> Vec<Hit> {
-    let f = &e.fields;
-    let cells = tag_cells(p.lon, p.lat, radius);
-    let includes: Vec<Box<dyn Query>> = p
-        .tags
-        .iter()
-        .filter(|t| t.kind != TagKind::Exclude)
-        .map(|t| match (&t.key, &t.value, t.kind) {
-            (Some(k), Some(v), TagKind::Include) => term(f.t, &format!("kv:{k}={v}")),
-            (Some(k), _, _) => term(f.t, &format!("k:{k}")),
-            (None, Some(v), _) => term(f.t, &format!("v:{v}")),
-            (None, None, _) => term(f.t, "-"),
-        })
-        .collect();
-    let mut must = vec![any(cells.iter().map(|c| term(f.g, c)).collect())];
-    if !includes.is_empty() {
-        must.push(any(includes));
-    }
-    if !p.layers.is_empty() {
-        must.push(any(p.layers.iter().map(|l| term(f.t, &format!("type:{l}"))).collect()));
-    }
-    let q = BooleanQuery::new(
-        must.into_iter().map(|q| (Occur::Must, q)).chain([(Occur::MustNot, term(f.t, "hidden"))]).collect(),
-    );
-    let searcher = e.searcher();
+fn reverse_by_tags(e: &dyn Index, p: &ReverseParams, radius: f64) -> Answer<Vec<Hit>> {
+    let filter = Filter { tags: p.tags.clone(), layers: p.layers.clone(), ..Filter::default() };
+    let ask = Ask {
+        words: Vec::new(),
+        one_in_name: false,
+        streets: false,
+        filter: &filter,
+        country: None,
+        cells: Some(tag_cells(p.lon, p.lat, radius)),
+    };
+    let missing = Missing::default();
     let mut best: TopK<Hit> = TopK::new(p.limit);
-    for (n, id) in e.all(&searcher, &q, MAX_TAG_MATCHES).into_iter().enumerate() {
-        if n % 4096 == 4095 && past_deadline() {
+    for (n, id) in e.first_k(&ask, MAX_TAG_MATCHES)?.ids.into_iter().enumerate() {
+        if n % 4096 == 4095 && e.out_of_time() {
             break;
         }
-        let Some(d) = e.doc(id) else { continue };
-        let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
+        let Some(d) = missing.now(e.doc(id))?.flatten() else { continue };
+        let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
         let dist = dist_km(p.lon, p.lat, lon, lat);
         if dist > radius || dist >= best.bound() {
             continue;
@@ -2613,30 +2219,16 @@ fn reverse_by_tags(e: &Engine, p: &ReverseParams, radius: f64) -> Vec<Hit> {
         if !tags_pass(&p.tags, k, v) {
             continue;
         }
-        if !p.layers.is_empty() && !p.layers.iter().any(|l| l == store::kind_name(d.kind)) {
+        if !p.layers.is_empty() && !p.layers.iter().any(|l| l == model::kind_name(d.kind)) {
             continue;
         }
-        if !extras_pass(e, &d, &p.extra) {
+        if missing.now(extras_pass(e, id, &p.extra))? != Some(true) {
             continue;
         }
         best.push(dist, Hit { target: Target::Doc(id), score: -dist, lon, lat, debug: None });
     }
-    best.into_sorted().into_iter().map(|(_, h)| h).collect()
-}
-
-thread_local! {
-    static DEADLINE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
-}
-
-/// The current request's deadline (per thread; the server sets it before each request).
-pub fn set_deadline(at: Option<std::time::Instant>) {
-    DEADLINE.with(|d| d.set(at));
-}
-
-/// Past the deadline: stop optional work (more candidates, the typo search, wider rings) and
-/// answer with what there is.
-pub fn past_deadline() -> bool {
-    DEADLINE.with(|d| d.get()).is_some_and(|t| std::time::Instant::now() >= t)
+    missing.check()?;
+    Ok(best.into_sorted().into_iter().map(|(_, h)| h).collect())
 }
 
 /// Longest query looked at (characters) and most words: Photon-like queries are far shorter,
@@ -2663,8 +2255,8 @@ mod tests {
             .collect();
         let words = vec!["brandenburgr".to_string(), "tor".to_string()];
         let all = vec!["brandenburg".to_string(), "tor".to_string()];
-        assert_eq!(typo_rerank(&words, &all, false, &names, &HashSet::new(), &vw), 0.95);
-        assert!(rerank::rerank(&rerank::Query::new("brandenburg tor"), &vw) < 0.5);
+        assert_eq!(typo_rerank(&Weights::default(), &words, &all, false, &names, &HashSet::new(), &vw), 0.95);
+        assert!(rerank::rerank(&Weights::default(), &rerank::Query::new("brandenburg tor"), &vw) < 0.5);
     }
 
     #[test]
@@ -2697,18 +2289,8 @@ mod tests {
     fn tag_cells_stay_fine() {
         // 25 km at 51°: 5×5 z10 cells (~24.5 km each), not 3×3 z7
         let c = tag_cells(7.0, 51.0, 25.0);
-        assert_eq!(c.len(), 25);
-        assert!(c[0].starts_with("10/"));
-        assert!(tag_cells(7.0, 51.0, 1.0).iter().all(|t| t.starts_with("14/")));
-    }
-
-    #[test]
-    fn deadline() {
-        set_deadline(None);
-        assert!(!past_deadline());
-        set_deadline(Some(std::time::Instant::now()));
-        assert!(past_deadline());
-        set_deadline(None);
+        assert_eq!((c.z, c.iter().count()), (10, 25));
+        assert_eq!(tag_cells(7.0, 51.0, 1.0).z, 14);
     }
 
     #[test]
@@ -2902,7 +2484,9 @@ mod tests {
         assert_eq!(local_levels(50.0, 14), vec![14, 12]);
         assert_eq!(local_levels(50.0, 11), vec![10, 7, 14, 12]);
         assert_eq!(local_levels(50.0, 8), vec![7, 4, 14, 12, 10]);
-        assert!(cells_around(6.95, 50.94, 10).len() == 9);
+        assert_eq!(Cells::around(6.95, 50.94, 10, 1).iter().count(), 9);
+        // not past the edge of the world
+        assert_eq!(Cells::around(-180.0, 85.0, 4, 1), Cells { z: 4, x: (0, 1), y: (0, 1) });
     }
 
     #[test]

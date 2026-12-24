@@ -176,7 +176,7 @@ fn local_typo_match_beyond_the_global_limit() {
     let dir = TempDir::new("local-typo");
     let opts = options(&dir);
     let mut dump: Vec<_> = FIXTURE.lines().take(2).map(str::to_owned).collect();
-    let local = crate::search::weights().k_global + 1;
+    let local = owm_search::weights::Weights::default().k_global + 1;
     for id in 1..=local {
         let near = id == local;
         let place = serde_json::json!({

@@ -216,7 +216,7 @@ app and the places service.
 ### 5. Postcodes and search languages — wrong for CZ, SK, PL, SE, PT, UK; M
 
 **Done** (2026-12-23, [European addresses](2026-12-european-addresses.md)): one table,
-`apps/geocoder/src/countries.json`, a row per country. The rest of this section is how it was.
+`engine/crates/owm-search/src/countries.json`, a row per country. The rest of this section is how it was.
 
 - `apps/geocoder/src/search.rs:224` `is_postcode_word`: 4 or 5 digits, or Dutch 4 digits +
   2 letters (Android port: `core/offline/search/OfflineSearch.kt:171`). AT, CH, DK (4), FR
@@ -469,7 +469,7 @@ turn. The web's live traffic lines are still drawn on the right of a road (`FLOW
     default, `scripts/data/import-photon.sh`, `apps/web/src/search/photon.ts` `photonLang`,
     Android `core/api/Geocoder.kt` `SEARCH_LANGUAGES`.
 15. Postcodes, house numbers, street words and the order of an address: the country's row in
-    `apps/geocoder/src/countries.json` (53 countries are there). Android's offline search gets
+    `engine/crates/owm-search/src/countries.json` (53 countries are there). Android's offline search gets
     the rows with the region files.
 16. The order of a shown address: `packages/shared/src/addresses.ts` and Android
     `core/text/AddressOrder.kt`.

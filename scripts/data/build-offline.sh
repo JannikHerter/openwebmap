@@ -70,9 +70,9 @@
 #
 # Env: GEOCODER_IMAGE (an image with the `geocoder offline` command; default: the one in
 #      infra/.env (OWM_IMAGES/geocoder:OWM_VERSION) on a box running CI's images, else built
-#      from apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=cached (only the texts the
-#      cache has, nothing is fetched: regions built before keep theirs, new ones may have none yet)
-#      or 0 (search files without texts),
+#      from infra/geocoder/Dockerfile as openwebmap/geocoder:local), OFFLINE_WIKI=cached (only the
+#      texts the cache has, nothing is fetched: regions built before keep theirs, new ones may have
+#      none yet) or 0 (search files without texts),
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it), PACK_JOBS (processes
 #      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
 #      recipes), VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
@@ -174,7 +174,7 @@ if [[ -z ${GEOCODER_IMAGE:-} && -f infra/.env ]]; then
 fi
 if [[ -z ${GEOCODER_IMAGE:-} ]]; then
   GEOCODER_IMAGE=openwebmap/geocoder:local
-  docker build -q -t "$GEOCODER_IMAGE" -f infra/geocoder/Dockerfile apps/geocoder >/dev/null
+  docker build -q -t "$GEOCODER_IMAGE" -f infra/geocoder/Dockerfile . >/dev/null
 fi
 # The map and graph get hard links below. The geocoder image opens the
 # directory afresh for each region. Detect a swap even on an older host.
