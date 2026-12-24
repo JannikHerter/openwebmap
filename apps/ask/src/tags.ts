@@ -75,6 +75,34 @@ const FREE_KIND = first(
   is("amenity", /^(bench|shelter|fountain|drinking_water|library)$/),
 );
 
+const INDOOR_KIND = first(
+  is(
+    "leisure",
+    /^(indoor_play|sports_hall|bowling_alley|escape_game|ice_rink|trampoline_park|fitness_centre|sauna|amusement_arcade)$/,
+  ),
+  is("tourism", /^(museum|gallery|aquarium)$/),
+  is("amenity", /^(cinema|theatre|library|planetarium)$/),
+  is("shop", /./),
+);
+const OUTDOOR_KIND = is(
+  "leisure",
+  /^(playground|park|garden|pitch|nature_reserve|picnic_table|fitness_station|dog_park|track)$/,
+);
+/** A museum village, an outdoor pool: not what their kind usually is. */
+const OUTSIDE = first(
+  is("theatre:type", /^(open_air|amphi)$/),
+  is("museum", /^(open_air|open-air|outdoor)$/),
+  is("water_park", /^outdoor$/),
+  is("location", /^outdoor$/),
+  is("name", /freilicht|freiluft|open[- ]?air|openlucht|plein[- ]air|skanzen|freibad|naturbad/i),
+);
+/** Has its water under the open sky: closed when it is cold. */
+export const isOutdoorPool = (t: Tags) =>
+  /^(swimming_pool|water_park|swimming_area|bathing_place)$/.test(t.leisure ?? "") &&
+  t.indoor !== "yes" &&
+  !/hallen|indoor|therm|binnen|couvert/i.test(t.name ?? "") &&
+  !!OUTSIDE(t);
+
 const READERS: Record<TraitId, Reader> = {
   // OSM has no tag for these: only the place's own words
   quiet: () => undefined,
@@ -166,23 +194,16 @@ const READERS: Record<TraitId, Reader> = {
     const kind = FREE_KIND(t);
     return kind && { ...kind, usually: true };
   },
-  indoor: first(
-    keys("indoor"),
-    is(
-      "leisure",
-      /^(indoor_play|sports_hall|bowling_alley|escape_game|ice_rink|trampoline_park|fitness_centre|sauna|amusement_arcade)$/,
-    ),
-    is("tourism", /^(museum|gallery|aquarium)$/),
-    is("amenity", /^(cinema|theatre|library|planetarium)$/),
-    is("shop", /./),
-  ),
+  indoor: (t) => {
+    const said = keys("indoor")(t);
+    if (said) return said;
+    const outside = OUTSIDE(t);
+    return outside ? { ...outside, value: false } : INDOOR_KIND(t);
+  },
   outdoor: (t) => {
     const inside = keys("indoor")(t);
     if (inside?.value) return { ...inside, value: false };
-    return is(
-      "leisure",
-      /^(playground|park|garden|pitch|nature_reserve|picnic_table|fitness_station|dog_park|track)$/,
-    )(t);
+    return first(OUTSIDE, OUTDOOR_KIND)(t);
   },
   fenced: (t) => first(keys("fenced"), is("barrier", /^(fence|wall|hedge)$/))(t),
   shade: keys("shade", "covered"),

@@ -7,6 +7,8 @@ export interface Place {
   lat: number;
   lon: number;
   tags: Record<string, string>;
+  /** Points along the outline of something big, for what is beside it. */
+  edge?: Array<[number, number]>;
 }
 
 /** Where a fact stands: the page, its words, and when we read them. */

@@ -132,6 +132,32 @@ export interface OpenThen {
   hours?: string;
 }
 
+const DAY_MS = 86_400_000;
+const WEEKS = 3;
+
+/** Nobody gets in for the next weeks: an outdoor pool in winter, a shop that was given up. */
+export function closedForNow(
+  value: string,
+  now: Date,
+  place: { lon: number; lat: number },
+  holidays: Holidays,
+): boolean {
+  // (hours that name no month or date are the same every week)
+  if (
+    !/off|closed|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|easter|summer|winter|week/i.test(
+      value,
+    )
+  )
+    return false;
+  try {
+    const hours = parse(value, place.lon, place.lat, holidays);
+    return hours?.getOpenIntervals(now, plusDays(now, 7 * WEEKS)).length === 0;
+  } catch {
+    parsed.set(keyOf(value, holidays), undefined);
+    return false;
+  }
+}
+
 /** "17:00+" says when it opens, not when it closes: two hours are safe to assume. */
 const OPEN_END_MIN = 120;
 /** The library's own remark. Other vague hours ("by appointment") may be none at all. */
@@ -189,7 +215,12 @@ function openIn(
       intervals
         // (until one in the morning: that was the evening before)
         .filter((i) => i.from < next && i.from >= day && (i.from > day || i.to > at(day, "05:00")))
-        .map((i) => (i.openEnd ? `${hhmm(i.from)}+` : `${hhmm(i.from)}–${hhmm(i.to)}`))
+        .map((i) => {
+          if (i.openEnd) return `${hhmm(i.from)}+`;
+          // (we look until noon of the next day: open round the clock goes on after that)
+          const whole = i.to.getTime() - i.from.getTime() > DAY_MS;
+          return `${hhmm(i.from)}–${whole ? "24:00" : hhmm(i.to)}`;
+        })
         .join(", ") || undefined;
     const reaches = (i: (typeof intervals)[number], end: Date) =>
       !i.vague || (i.openEnd && end <= plusMinutes(i.from, OPEN_END_MIN));

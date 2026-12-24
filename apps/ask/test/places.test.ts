@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import { Engine } from "../src/engine.ts";
+import { kindsOf, markNamesakes, NAMESAKES, osmPlace, overturePlace } from "../src/places.ts";
+import { Store } from "../src/store.ts";
+import { isOutdoorPool, traitFromTags } from "../src/tags.ts";
+import { closedForNow, openThen } from "../src/time.ts";
+
+/** A Tuesday in January. */
+const now = new Date(2027, 0, 12, 15, 0);
+const HERE = { lon: 10, lat: 48.4 };
+const DE = { country: "de", state: "DE-BW" };
+
+describe("what a place is", () => {
+  it("tells a lake from a river, and neither is a fountain's basin", () => {
+    const water = (more: Record<string, string>) => kindsOf({ natural: "water", ...more });
+    expect(water({ water: "lake" })).toEqual(["natural=water", "water=lake"]);
+    expect(water({ name: "Lac d'Annecy" })).toEqual(["natural=water", "water=lake"]);
+    expect(water({ name: "Blautopfsee" })).toContain("water=lake");
+    expect(water({ name: "Altarm" })).toEqual(["natural=water"]);
+    expect(water({ water: "river", name: "Kleiner See" })).toEqual([
+      "natural=water",
+      "water=river",
+    ]);
+    expect(water({ water: "basin" })).not.toContain("natural=water");
+    expect(water({ water: "fountain", amenity: "fountain" })).not.toContain("natural=water");
+    // the words that say more are no kinds of their own
+    expect(kindsOf({ water: "lake", castle_type: "palace", recycling_type: "centre" })).toEqual([]);
+  });
+
+  it("knows an embassy in a castle, a staffed recycling centre and a real pump", () => {
+    expect(kindsOf({ historic: "castle", office: "diplomatic" })).toEqual(["office=diplomatic"]);
+    expect(kindsOf({ historic: "castle", castle_type: "palace" })).toEqual([
+      "historic=castle",
+      "castle_type=palace",
+    ]);
+    expect(kindsOf({ amenity: "recycling", recycling_type: "container" })).not.toContain(
+      "recycling_type=centre",
+    );
+    const station = { amenity: "bicycle_repair_station" };
+    expect(kindsOf({ ...station, "service:bicycle:pump": "yes" })).toContain(
+      "amenity=compressed_air",
+    );
+    expect(kindsOf({ ...station, "service:bicycle:pump": "no" })).toHaveLength(1);
+  });
+
+  it("doesn't take Overture's word for a sauna", () => {
+    const place = (name: string) =>
+      overturePlace({
+        ...{ osm_key: "leisure", osm_value: "sauna", name: { name }, centroid: [10, 48] },
+        extra: { "overture:id": "x" },
+      });
+    expect(place("Nail Art Lounge")).toBeUndefined();
+    expect(place("Day Spa Kosmetik")).toBeUndefined();
+    expect(place("Sauna am Park")).toBeDefined();
+  });
+
+  it("finds a chain by names that begin alike", () => {
+    const at = (name: string, i: number) => ({
+      ...{ id: `n${i}`, lon: 10, lat: 48.4 + i / 200 },
+      tags: { shop: "bakery", name } as Record<string, string>,
+    });
+    const places = [
+      ...[
+        "Bäckerei Staib",
+        "Bäckerei Staib am Markt",
+        "Staib Bäckerei",
+        "Bäckerei Staib Söflingen",
+      ],
+      ...["Bäckerei Bayer", "Bäckerei", "Le Pain"],
+    ].map(at);
+    markNamesakes(places);
+    expect(places.filter((p) => p.tags[NAMESAKES]).map((p) => p.tags.name)).toEqual([
+      "Bäckerei Staib",
+      "Bäckerei Staib am Markt",
+      "Bäckerei Staib Söflingen",
+    ]);
+  });
+});
+
+describe("indoors and in season", () => {
+  const says = (tags: Record<string, string>) => traitFromTags("indoor", tags)?.value;
+  it("knows the museums and theatres that are outside", () => {
+    expect(says({ amenity: "theatre" })).toBe(true);
+    expect(says({ amenity: "theatre", "theatre:type": "open_air" })).toBe(false);
+    expect(says({ tourism: "museum", name: "Freilichtmuseum Beuren" })).toBe(false);
+    expect(says({ tourism: "museum", museum: "open_air", indoor: "yes" })).toBe(true);
+    expect(traitFromTags("outdoor", { leisure: "water_park", water_park: "outdoor" })?.value).toBe(
+      true,
+    );
+    expect(isOutdoorPool({ leisure: "water_park", name: "Freibad Ost" })).toBe(true);
+    expect(isOutdoorPool({ leisure: "water_park", name: "Hallen- und Freibad" })).toBe(false);
+  });
+
+  it("knows what is closed until spring", () => {
+    const closed = (hours: string, at = now) => closedForNow(hours, at, HERE, DE);
+    expect(closed("May-Sep: Mo-Su 09:00-20:00")).toBe(true);
+    expect(closed("May-Sep: Mo-Su 09:00-20:00", new Date(2027, 5, 1))).toBe(false);
+    expect(closed("Mo-Fr 09:00-20:00")).toBe(false);
+    expect(closed("closed")).toBe(true);
+    expect(closed("Mo-Su 09:00-20:00; Jan 1-20 off")).toBe(false);
+    // no mapper meant this to be read: nobody knows
+    expect(closed("sometimes in winter")).toBe(false);
+  });
+
+  it("says that round the clock is round the clock", () => {
+    expect(openThen("24/7", { day: "today" }, now, HERE, DE)).toEqual({
+      verdict: "yes",
+      hours: "00:00–24:00",
+    });
+    expect(openThen("Mo-Su 18:00-02:00", { day: "today" }, now, HERE, DE).hours).toBe(
+      "18:00–02:00",
+    );
+  });
+});
+
+describe("what is worth showing", () => {
+  const store = new Store(":memory:", true);
+  store.setMeta("area", "[9.9,48.3,10.1,48.5]");
+  const north = (m: number) => 48.4 + m / 111_000;
+  const add = (id: string, m: number, tags: Record<string, string>) =>
+    store.add({ id, lon: 10, lat: north(m), tags });
+  add("n1", 100, { amenity: "bench" });
+  add("n2", 120, { amenity: "bench" });
+  add("n3", 400, { amenity: "bench" });
+  add("w4", 200, { leisure: "swimming_pool", name: "Freibad" });
+  add("w5", 300, { leisure: "swimming_pool", name: "Bad", opening_hours: "Jun-Aug: 10:00-19:00" });
+  add("w6", 1500, { leisure: "swimming_pool", name: "Westbad" });
+  add("r6", 1520, { leisure: "swimming_pool", name: "Westbad" });
+  // a lake two kilometres long, with a café on its shore
+  const shore = (m: number): [number, number] => [10.02, north(m)];
+  const lake = osmPlace({
+    geometry: {
+      type: "Polygon",
+      coordinates: [[shore(0), shore(2000), [10.04, north(2000)], [10.04, north(0)], shore(0)]],
+    },
+    properties: { "@type": "way", "@id": 7, natural: "water", water: "lake", name: "Langsee" },
+  });
+  if (lake) store.add(lake);
+  store.add({
+    id: "n8",
+    lon: 10.0195,
+    lat: north(300),
+    tags: { amenity: "cafe", name: "Seeblick" },
+  });
+  const engine = new Engine(store);
+  const ask = (find: string[], nearby: string[] = []) =>
+    engine.answer(
+      {
+        query: {
+          stops: [
+            {
+              find,
+              traits: [],
+              nearby: nearby.map((k) => ({ find: [k], traits: [], withinM: 100 })),
+            },
+          ],
+          where: { kind: "map" },
+          notUnderstood: [],
+        },
+        around: [10, 48.4],
+        radiusM: 3000,
+      },
+      { now, holidays: () => DE },
+    ).stops[0];
+
+  it("shows a bench beside a bench once, and no pool that is closed in winter", () => {
+    expect(ask(["amenity=bench"])?.fits.map((p) => p.id)).toEqual(["n1", "n3"]);
+    expect(ask(["leisure=swimming_pool"])?.fits.map((p) => p.id)).toEqual(["w6"]);
+  });
+
+  it("measures to a lake's shore, not to its middle", () => {
+    const [cafe] = ask(["amenity=cafe"], ["water=lake"])?.fits ?? [];
+    expect(cafe?.name).toBe("Seeblick");
+    const place = cafe?.checks[0]?.detail?.place;
+    expect(place).toMatchObject({ id: "w7", name: "Langsee" });
+    expect(place?.distanceM).toBeLessThan(70);
+  });
+});

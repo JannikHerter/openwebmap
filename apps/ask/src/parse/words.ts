@@ -172,8 +172,9 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ["amenity=bicycle_parking", "fahrradständer|fahrradparkplatz|bike parking|fietsenstalling"],
   [
     "amenity=bicycle_repair_station",
-    "reparaturstation|fahrradpumpe|luftpumpe|bike pump|bike repair station|fietspomp",
+    "reparaturstation|fahrradreparaturstation|bike repair station",
   ],
+  ["amenity=compressed_air", "fahrradpumpe|luftpumpe|bike pump|bicycle pump|fietspomp"],
   ["amenity=doctors", "arzt|ärzte|hausarzt|doctor|doctors|huisarts|dokter|médecin|généraliste"],
   [
     "amenity=veterinary",
@@ -196,7 +197,6 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "strand|strände|badestrand|badesee|badeseen|badestelle|badestellen|baggersee|beach|beaches|bathing spot|swimming spot|swimming lake|stranden|zwemplek|zwemplas|plage|plages|lieu de baignade",
   ],
   ["shop=fabric", "stoffladen|stoffgeschäft|fabric shop|stoffenwinkel|magasin de tissus"],
-  ["amenity=bar,amenity=pub", "weinbar|weinstube|wine bar|wijnbar|bar à vin"],
   [
     "man_made=tower,tourism=viewpoint",
     "aussichtsturm|aussichtstürme|uitkijktoren|observation tower",

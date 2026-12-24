@@ -22,8 +22,8 @@ import { mains } from "./extract/menu.ts";
 import type { Dish, Place, Source } from "./facts.ts";
 import { kindsOf, NAMESAKES } from "./places.ts";
 import type { Box, Known, Row, Store } from "./store.ts";
-import { type TagFact, traitFromTags } from "./tags.ts";
-import { type Holidays, openThen } from "./time.ts";
+import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
+import { closedForNow, type Holidays, openThen } from "./time.ts";
 import { TRAFFIC } from "./traffic-noise.ts";
 
 /**
@@ -439,9 +439,10 @@ export class Lookups {
   private square(find: string[], x: number, y: number): Row[] {
     // (a little more, because the index rounds; one on the line belongs to one square only)
     const [w, s, more] = [x * SQUARE, y * SQUARE, SQUARE / 100];
-    return this.store
-      .find(find, [w - more, s - more, w + SQUARE + more, s + SQUARE + more])
-      .filter((p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y);
+    const box: Box = [w - more, s - more, w + SQUARE + more, s + SQUARE + more];
+    return [...this.store.find(find, box), ...this.store.edges(find, box)].filter(
+      (p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y,
+    );
   }
 }
 
@@ -455,8 +456,11 @@ function once<K, V>(kept: Map<K, V>, key: K, make: () => V): V {
 }
 
 const SEASONS = ["winter", "spring", "summer", "autumn"];
-/** A fountain that is switched off in winter isn't there in winter. */
+/** Outdoor pools are open from May to September, a few weeks more or less. */
+const POOL_MONTHS = [4, 5, 6, 7, 8];
+/** A fountain that is switched off in winter isn't there in winter, and nobody swims outside. */
 const outOfSeason = (t: Record<string, string>, now: Date) => {
+  if (isOutdoorPool(t) && !t.opening_hours && !POOL_MONTHS.includes(now.getMonth())) return true;
   const listed = (t.seasonal ?? "").split(";").filter((s) => SEASONS.includes(s));
   const season = SEASONS[Math.floor(((now.getMonth() + 1) % 12) / 3)] as string;
   return listed.length > 0 && !listed.includes(season);
@@ -689,17 +693,41 @@ export class Engine {
     const fits = (f: (typeof found)[number]) =>
       all && f.checks.every((c) => c.verdict === "yes" || isOptional(c));
     const show = (f: (typeof found)[number]) => toPlace(f.p, kinds, f.distance, f.checks);
-    const good = found.filter(fits);
+    const shown: Place[] = [];
+    /** The first ones worth showing: each once, and none that is closed until spring. */
+    const best = (list: typeof found, most: number) => {
+      const out: AskPlace[] = [];
+      for (const f of list) {
+        if (out.length >= most) break;
+        const hours = f.p.tags.opening_hours;
+        const at = clock.holidays(f.p.lon, f.p.lat);
+        if (hours && closedForNow(hours, clock.now, f.p, at)) continue;
+        if (shown.some((p) => isTwin(p, f.p))) continue;
+        shown.push(f.p);
+        out.push(show(f));
+      }
+      return out;
+    };
+    const good = best(found.filter(fits), limit);
     return {
-      fits: good.slice(0, limit).map(show),
-      closest: found
-        .filter((f) => !fits(f))
-        // of a long list of places that nobody says anything about, a few are enough
-        .slice(0, good.length ? Math.min(5, limit) : Math.min(10, limit))
-        .map(show),
+      fits: good,
+      // of a long list of places that nobody says anything about, a few are enough
+      closest: best(
+        found.filter((f) => !fits(f)),
+        Math.min(good.length ? 5 : 10, limit),
+      ),
       looked,
     };
   }
+}
+
+/** The bench beside the bench, a pool's second basin, a pharmacy mapped twice. */
+const TWINS_M = 60;
+const NAMED_TWINS_M = 100;
+function isTwin(a: Place, b: Place): boolean {
+  if (fold(a.tags.name ?? "") !== fold(b.tags.name ?? "")) return false;
+  const most = a.tags.name ? NAMED_TWINS_M : TWINS_M;
+  return distanceLonLatM(a.lon, a.lat, b.lon, b.lat) <= most;
 }
 
 function toPlace(p: Place, kinds: string[], distance: number, checks: AskCheck[]): AskPlace {
