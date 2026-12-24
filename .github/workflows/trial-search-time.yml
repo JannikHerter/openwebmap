@@ -49,8 +49,10 @@ jobs:
       - name: Measure
         run: |
           head -c 1500 files/pairs.json
-          node trial/sim.mjs files/search.wasm files/search.pack files/pairs.json times.json | tee result.md
-          cat result.md >> "$GITHUB_STEP_SUMMARY"; exit ${PIPESTATUS[0]}
+          set -o pipefail
+          for net in fast slow; do NET=$net node trial/sim.mjs files/search.wasm files/search.pack files/pairs.json times-$net.json > result-$net.md & jobs="$jobs $!"; done
+          for j in $jobs; do wait $j || failed=1; done
+          cat result-*.md | tee -a "$GITHUB_STEP_SUMMARY"; [ -z "$failed" ]
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: times, path: "times.json\nresult.md" }
+        with: { name: times, path: "times-*.json\nresult-*.md" }

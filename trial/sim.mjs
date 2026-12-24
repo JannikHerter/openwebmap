@@ -4,12 +4,12 @@
 // Then the same with one cause taken away at a time.
 import { fstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 const [, , wasmFile, packFile, pairsFile, outFile] = process.argv;
-const SLOW = Number(process.env.SLOW ?? 4), KEY = 300, STORE = Number(process.env.STORE ?? 24) << 20, EVERY = Number(process.env.EVERY ?? 1);
+const SLOW = Number(process.env.SLOW ?? 4), KEY = 300, STORE = Number(process.env.STORE ?? 24) << 20, NET = process.env.NET;
 const file = openSync(packFile), size = fstatSync(file).size;
 const read = (at, n) => { const b = Buffer.alloc(n); readSync(file, b, 0, n, at); return b; };
 const root = read(size - 32, 32).readBigUInt64LE(8);
 const module = await WebAssembly.compile(readFileSync(wasmFile));
-const pairs = JSON.parse(readFileSync(pairsFile, "utf8")).filter((_, i) => i % EVERY === 0);
+const pairs = JSON.parse(readFileSync(pairsFile, "utf8")).filter((_, i) => process.env.ALL || i % 4 === 0 || i % 4 === 3);
 
 function requests(q, p) {
   const biased = { q, limit: "8", lang: p.lang, lon: p.lon.toFixed(5), lat: p.lat.toFixed(5), zoom: String(Math.min(16, p.zoom + 2)), location_bias_scale: "0.3" };
@@ -123,7 +123,7 @@ async function run(pair, net, slow) {
         const s = { text, at: now, shown: null, trips: {}, cpu: 0, steps: 0, bytes: 0, requests: 0, answers: [] };
         list.push(s); running.push(s);
         const urls = requests(text, pair); let left = urls.length, local = false;
-        const show = () => { if (s.shown === null && local && (!left || now >= s.at + 1200)) { s.shown = now; running.splice(running.indexOf(s), 1); } };
+        const show = () => { if (!s.cancelled && s.shown === null && local && (!left || now >= s.at + 1200)) { s.shown = now; running.splice(running.indexOf(s), 1); } };
         urls.forEach((url, k) => ask(url, s, (a) => { left--; if (!k) local = true; s.answers[k] = a; show(); }));
         at(now + 1200, () => { if (!s.cancelled) show(); });
       });
@@ -143,14 +143,14 @@ async function run(pair, net, slow) {
 const Mbit = (n) => (n * 1e6) / 8 / 1000; // bytes a ms
 const nets = { fast: { rtt: 60, rate: Mbit(20), start: true }, slow: { rtt: 150, rate: Mbit(1.6), start: true } };
 const cases = (net) => ({
-  "as it is": [net, SLOW], "no CPU": [net, 0], "fast PC (CPU 1x)": [net, 1], "no round trips": [{ ...net, rtt: 0 }, SLOW], "no limit of bytes": [{ ...net, rate: Infinity, start: false }, SLOW],
-  "no slow start": [{ ...net, start: false }, SLOW], "only round trips": [{ ...net, rate: Infinity, start: false }, 0], "only bytes": [{ ...net, rtt: 0, start: false }, 0], "only CPU": [{ rtt: 0, rate: Infinity, start: false }, SLOW],
+  "as it is": [net, SLOW], "no CPU": [net, 0], "no round trips": [{ ...net, rtt: 0 }, SLOW], "no limit of bytes": [{ ...net, rate: Infinity, start: false }, SLOW],
+  "only round trips": [{ ...net, rate: Infinity, start: false }, 0], "only bytes": [{ ...net, rtt: 0, start: false }, 0], "only CPU": [{ rtt: 0, rate: Infinity, start: false }, SLOW],
 });
 const p = (l, q) => { const s = l.filter((v) => v !== undefined).sort((a, b) => a - b); return s.length ? Math.round(s[Math.min(s.length - 1, Math.floor(s.length * q))]) : "-"; };
 const all = {};
 // (the first runs only warm the machine up)
 for (const pair of pairs.slice(0, 6)) await run(pair, nets.fast, SLOW);
-for (const [name, net] of Object.entries(nets)) {
+for (const [name, net] of Object.entries(nets).filter(([n]) => !NET || n === NET)) {
   console.log(`\n### ${name}: ${net.rtt} ms there and back, ${(net.rate * 8) / 1000} Mbit/s, CPU ${SLOW}x slower\n\n| | 1st search: last letter | each letter | 2nd search: last letter | each letter |\n|---|---|---|---|---|`);
   for (const [what, [n, slow]] of Object.entries(cases(net))) {
     const runs = []; for (const pair of pairs) runs.push(await run(pair, n, slow));
@@ -159,11 +159,11 @@ for (const [name, net] of Object.entries(nets)) {
     console.log(`| ${what} | ${c.join(" | ")} |`);
   }
 }
-console.log("\n### Per letter (the slow network never cancels what is done; here: \"no CPU, only round trips\", so nothing is cancelled early)\n\n| | trips | kB | requests | steps |\n|---|---|---|---|---|");
+console.log("\n### Per letter (of the case: only round trips)\n\n| | trips | kB | requests | steps |\n|---|---|---|---|---|");
 for (const k of [0, 1]) {
-  const r = all["fast/only round trips"].map((x) => x[k]);
+  const r = all[`${NET ?? "fast"}/only round trips`].map((x) => x[k]);
   const row = (name, f) => console.log(`| search ${k + 1}, ${name} | ${["trips", "bytes", "requests", "steps"].map((w) => { const l = r.flatMap((x) => f(x[w])), d = w === "bytes" ? 1000 : 1; return `${p(l.map((v) => v / d), 0.5)} / ${p(l.map((v) => v / d), 0.95)}`; }).join(" | ")} |`);
   row("letter 2", (l) => l.slice(0, 1)); row("letter 3", (l) => l.slice(1, 2)); row("letter 4 and 5", (l) => l.slice(2, 4)); row("later letters", (l) => l.slice(4)); row("the whole search", (l) => [l.reduce((a, b) => a + b, 0)]);
 }
-for (const k of [0, 1]) { const cpu = all["slow/as it is"].map((x) => x[k].cpu.reduce((a, b) => a + b, 0) / x[k].cpu.length); console.log(`CPU a letter, search ${k + 1}, ${SLOW}x: ${p(cpu, 0.5)} / ${p(cpu, 0.95)} ms`); }
+for (const k of [0, 1]) { const cpu = all[`${NET ?? "slow"}/as it is`].map((x) => x[k].cpu.reduce((a, b) => a + b, 0) / x[k].cpu.length); console.log(`CPU a letter, search ${k + 1}, ${SLOW}x: ${p(cpu, 0.5)} / ${p(cpu, 0.95)} ms`); }
 if (outFile) writeFileSync(outFile, JSON.stringify({ pairs, all }));
