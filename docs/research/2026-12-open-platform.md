@@ -65,7 +65,7 @@ A first view (`packages/compat/eval/weight.ts`, 600 × 450, one marker, 24 Decem
 
 | | Berlin, zoom 15 | Paris, zoom 12 |
 |---|---|---|
-| code (script 40, MapLibre and style 270, worker 130) | 442 kB | 442 kB |
+| code (script 44, MapLibre and style 270, worker 130) | 445 kB | 445 kB |
 | basemap tiles | 305 kB | 435 kB |
 | fonts | 110 kB | 72 kB |
 | sprite, shields, extra places | 94 kB | 126 kB |
