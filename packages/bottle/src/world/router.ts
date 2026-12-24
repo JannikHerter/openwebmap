@@ -5,7 +5,18 @@ import { decodeGraphId, tileKeyOf } from "@openwebmap/valhalla-traffic";
 import type { Files } from "../sim/files.ts";
 import type { WireRequest, WireResponse } from "../sim/network.ts";
 import { exitsOf, NUMBER } from "./osm.ts";
-import { type Edge, type Graph, lonLat, metres, type Spot, spotOf } from "./roads.ts";
+import {
+  CLASS_RANK,
+  type Edge,
+  type Graph,
+  lonLat,
+  metres,
+  type RoadClass,
+  type Roads,
+  type Spot,
+  spotOf,
+  type Way,
+} from "./roads.ts";
 
 /**
  * A stand-in for Valhalla: the endpoints and the behaviour our services and apps rely on, over a
@@ -30,11 +41,13 @@ export class Router {
   private readonly tiles = new Map<number, number>();
   private readonly near = new Map<string, Edge[]>();
   private readonly exits: Map<number, string>;
+  private readonly rampClasses: Map<Way, RoadClass>;
 
   constructor(graph: Graph, files: Files, tar: string, now: () => number) {
     this.graph = graph;
     this.now = now;
     this.exits = exitsOf(graph.roads);
+    this.rampClasses = rampClasses(graph.roads);
     const path = files.at(tar);
     // the file as it is under this name now: a later one with this name is another file
     const fd = openShared(path);
@@ -304,7 +317,7 @@ export class Router {
         length: round3(km),
         has_time_restrictions: false,
         has_toll: false,
-        has_highway: steps.some((s) => s.edge.way.roadClass === "motorway"),
+        has_highway: steps.some(({ edge: { way } }) => isMotorway(way)),
         has_ferry: steps.some((s) => s.edge.way.use === "ferry"),
         min_lon: Math.min(...lons),
         max_lon: Math.max(...lons),
@@ -418,7 +431,10 @@ export class Router {
             edge: {
               forward: edge.forward,
               bridge: way.bridge === true,
-              classification: { classification: way.roadClass, use: way.use },
+              classification: {
+                classification: this.rampClasses.get(way) ?? way.roadClass,
+                use: way.roadClass === "service_other" ? "service_road" : way.use,
+              },
               geo_attributes: { length: Math.round(edge.lengthM) },
               speeds: { default: edge.speedKph },
             },
@@ -515,8 +531,8 @@ export class Router {
           length: round3(s.lengthM / 1000),
           speed: edge.speedKph,
           speed_limit: way.limit,
-          road_class: way.roadClass,
-          use: way.use,
+          road_class: this.rampClasses.get(way) ?? way.roadClass,
+          use: way.roadClass === "service_other" ? "service_road" : way.use,
           begin_shape_index: indices[i],
           end_shape_index: indices[i + 1],
           names: way.names.length ? way.names : undefined,
@@ -630,6 +646,24 @@ class Refusal extends Error {
     super(message);
     this.code = code;
   }
+}
+
+const isMotorway = (way: Way) => way.roadClass === "motorway" && way.use === "road";
+
+/** Valhalla counts a ramp to the lesser of the roads it joins. */
+function rampClasses(roads: Roads): Map<Way, RoadClass> {
+  const at = new Map<number, RoadClass[]>();
+  for (const way of roads.ways)
+    if (way.use !== "ramp")
+      for (const n of way.nodes) at.set(n, [...(at.get(n) ?? []), way.roadClass]);
+  const least = ({ nodes }: Way) =>
+    [nodes[0], nodes.at(-1)]
+      .flatMap((n) => at.get(n as number) ?? [])
+      .reduce<RoadClass>(
+        (a, b) => (CLASS_RANK.indexOf(b) > CLASS_RANK.indexOf(a) ? b : a),
+        "motorway",
+      );
+  return new Map(roads.ways.filter((w) => w.use === "ramp").map((w) => [w, least(w)]));
 }
 
 const modeOf = (costing = "auto"): Mode =>
@@ -801,7 +835,7 @@ function maneuvers(
   steps.forEach((s, i) => {
     const { way } = s.edge;
     const before = steps[i - 1];
-    const motorway = way.roadClass === "motorway" && way.use === "road";
+    const motorway = isMotorway(way);
     // onto the motorway and along it is one maneuver, also where its number changes
     const same =
       before &&
