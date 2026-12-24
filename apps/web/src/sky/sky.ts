@@ -5,6 +5,8 @@
  * stands is arithmetic (docs/data-sources/street-sky.md).
  */
 
+import type { LngLat } from "../lib/geo.ts";
+
 export const SKY_PATH = "/tiles/sky.json";
 /** The tiles' only zoom: further out, a street is too thin to tell its two sides apart. */
 export const SKY_ZOOM = 14;
@@ -61,4 +63,9 @@ export function parseSky(json: unknown): SkyTable | undefined {
   if (!solid || !trees) return undefined;
   const [w, s, e, n] = bounds as [number, number, number, number];
   return { solid, trees, tiles: `/tiles/${tiles}`, bounds: [w, s, e, n], credit };
+}
+
+/** Whether there is data for a place, as far as the area's box can say. */
+export function covers({ bounds: [west, south, east, north] }: SkyTable, [lon, lat]: LngLat) {
+  return lon >= west && lat >= south && lon <= east && lat <= north;
 }

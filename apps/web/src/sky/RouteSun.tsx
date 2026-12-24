@@ -4,6 +4,7 @@ import { savesData } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import type { SunAlong } from "./along.ts";
+import { covers } from "./sky.ts";
 import { useSky } from "./table.ts";
 
 interface Trip {
@@ -26,9 +27,8 @@ export function useRouteSun(routes: Trip[], wanted: boolean) {
   useEffect(() => {
     if (!sky) return;
     const covered = routes.every(({ shape }) => {
-      const [w, s, e, n] = bboxOf(shape);
-      const [west, south, east, north] = sky.bounds;
-      return w >= west && s >= south && e <= east && n <= north;
+      const [west, south, east, north] = bboxOf(shape);
+      return covers(sky, [west, south]) && covers(sky, [east, north]);
     });
     if (!covered) return;
     const controller = new AbortController();

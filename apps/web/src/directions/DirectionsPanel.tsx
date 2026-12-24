@@ -29,6 +29,7 @@ import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import { countryName, type Place } from "../search/photon.ts";
+import { SunNote, sunText, useRouteSun } from "../sky/RouteSun.tsx";
 import {
   activeTrack,
   routeRequestKey,
@@ -1012,6 +1013,10 @@ export function DirectionsPanel() {
   const dispatch = useDispatch();
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
+  const sunAlong = useRouteSun(
+    routes,
+    routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") && !state.outing,
+  );
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
   const fastest = choices?.fastest ?? fastestIndex(routes);
   const times = route?.legTimesS;
@@ -1371,6 +1376,7 @@ export function DirectionsPanel() {
               alternative={selectedRoute !== (choices?.fastest ?? 0)}
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
+            {sunAlong.credit ? <SunNote credit={sunAlong.credit} /> : null}
             <div className="route-facts">
               <TrafficSummary route={route} detour={!!detour} />
               {mode === "auto" &&

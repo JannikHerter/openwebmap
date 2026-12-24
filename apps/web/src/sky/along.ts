@@ -33,7 +33,7 @@ const cellOf = (degrees: number) => Math.floor(degrees / CELL);
 const RIM = [0.00025, 0.00012] as const;
 
 /** The middles of streets, found by place. */
-function byPlace(stretches: Stretch[]) {
+export function byPlace(stretches: Stretch[]) {
   const cells = new Map<string, Stretch[]>();
   for (const { line, s, ...kinds } of stretches) {
     if (s) continue;
@@ -67,13 +67,12 @@ export function sunAlong(
   const total = lengths.at(-1) ?? 0;
   const steps = Math.max(1, Math.round(total / STEP_M));
   const suns = new Map<number, Hidden | undefined>();
-  let [known, sun, trees] = [0, 0, 0];
+  let [known, sun, trees, from] = [0, 0, 0, 0];
   for (let i = 0; i < steps; i++) {
     const along = ((i + 0.5) * total) / steps;
-    const p = pointAlong(shape, lengths, along);
-    const ahead = pointAlong(shape, lengths, Math.min(total, along + 2));
-    const behind = pointAlong(shape, lengths, Math.max(0, along - 2));
-    const bearing = bearingDeg(behind, ahead);
+    const { point: p, index } = pointAlong(shape, lengths, along, from);
+    from = index;
+    const bearing = bearingDeg(shape[index] as LngLat, shape[index + 1] as LngLat);
     let best: { stretch: Stretch; distance: number } | undefined;
     for (const stretch of near(p)) {
       const [a, b] = stretch.line as [LngLat, LngLat];
@@ -107,9 +106,11 @@ export async function sunOf(
   const wanted = new Map<string, [number, number]>();
   for (const { shape } of ways) {
     const lengths = cumulative(shape);
+    let from = 0;
     for (let m = 0; m <= (lengths.at(-1) ?? 0); m += STEP_M) {
-      const tile = tileOf(pointAlong(shape, lengths, m));
-      wanted.set(String(tile), tile);
+      const { point, index } = pointAlong(shape, lengths, m, from);
+      from = index;
+      wanted.set(String(tileOf(point)), tileOf(point));
     }
     if (wanted.size > MAX_TILES) return [];
   }

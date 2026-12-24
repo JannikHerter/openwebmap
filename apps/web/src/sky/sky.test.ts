@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseSky } from "./sky.ts";
+import { covers, parseSky } from "./sky.ts";
 import { hiddenAt, sunAt } from "./sun.ts";
 
 const MUENSTER = [7.63, 51.96] as const;
@@ -78,7 +78,9 @@ test("north is a direction like the others, also between the last one and the fi
 
 test("a file of another format is no data", () => {
   const good = file(pack(all(0)), pack(all(0)));
-  expect(parseSky(good)).toBeDefined();
+  const sky = parseSky(good);
+  expect(sky && covers(sky, [7.6, 51.95])).toBe(true);
+  expect(sky && covers(sky, [2.35, 48.85])).toBe(false);
   for (const broken of [
     null,
     [],

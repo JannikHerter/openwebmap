@@ -349,6 +349,8 @@
   "sunOutsideTomorrow": "Soleil devant la porte demain par ciel clair : environ {times}",
   "sunOutsideNone": "Plus de soleil direct devant la porte aujourd'hui",
   "sunOutsideNoneTomorrow": "Pas de soleil direct devant la porte demain",
+  "sunOutsideThroughTrees": "Aujourd'hui, plus de soleil devant la porte qu'à travers les arbres",
+  "sunOutsideThroughTreesTomorrow": "Demain, soleil devant la porte seulement à travers les arbres",
   "sunOutsideTrees": "À d'autres moments, il ne passe qu'à travers les arbres.",
   "sunOutsideNote": "Dans la rue la plus proche, souvent à une demi-heure près. Hauteurs :",
   "routeSun": "Par ciel clair : environ {sun} % au soleil",

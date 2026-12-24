@@ -1,7 +1,8 @@
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
-import { type LngLat, snapToLine } from "../lib/geo.ts";
+import { distanceM, type LngLat, snapToLine } from "../lib/geo.ts";
 import { pmtilesArchive } from "../map/pmtiles.ts";
+import type { Place } from "../search/photon.ts";
 import { SKY_ZOOM, type SkyTable } from "./sky.ts";
 import { hiddenAt } from "./sun.ts";
 
@@ -15,6 +16,17 @@ export interface Stretch {
   s?: number;
   /** The middle of a street here with a line for a pavement. */
   m?: number;
+}
+
+const LARGEST_M = 300;
+const AREAS = new Set(["locality", "district", "city", "county", "state", "country"]);
+
+/** Whether a place has one street outside: a town or a park doesn't, however it is mapped. */
+export function hasStreetOutside({ kind, category, bbox, osm, tags }: Place): boolean {
+  // a shared link: how large it is, the lookup says
+  if (osm && !tags) return false;
+  if (AREAS.has(kind ?? "") || /^(place=(?!house)|boundary=)/.test(category ?? "")) return false;
+  return !bbox || distanceM([bbox[0], bbox[1]], [bbox[2], bbox[3]]) <= LARGEST_M;
 }
 
 /** Farther from the street than this, a place has no "outside" we know. */
@@ -57,7 +69,7 @@ export interface Outside {
   day: number;
   /** When the sun reaches the stretch, to the half hour. */
   sun: { from: number; to: number }[];
-  /** At other times it only comes through trees. */
+  /** At (other) times it comes through trees. */
   trees: boolean;
 }
 

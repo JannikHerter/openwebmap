@@ -349,6 +349,8 @@
   "sunOutsideTomorrow": "Sun outside tomorrow if it's clear: about {times}",
   "sunOutsideNone": "No direct sun outside for the rest of today",
   "sunOutsideNoneTomorrow": "No direct sun outside tomorrow",
+  "sunOutsideThroughTrees": "Sun outside only through trees for the rest of today",
+  "sunOutsideThroughTreesTomorrow": "Sun outside only through trees tomorrow",
   "sunOutsideTrees": "At other times it only comes through trees.",
   "sunOutsideNote": "On the nearest street, often half an hour off. Heights:",
   "routeSun": "If it's clear: about {sun} % in the sun",
