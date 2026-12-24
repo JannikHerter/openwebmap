@@ -1,9 +1,9 @@
-//! `owm_call` for the Android app: `core/engine/Native.kt`. Java's arrays are read and written
+//! `owm_call`, `owm_keep` … for the Android app: `core/engine/Native.kt`. Java's arrays are read and written
 //! through the JVM's function table, of which four entries are needed.
 
 use std::ffi::c_void;
 use std::mem::transmute;
-use std::panic::catch_unwind;
+use std::panic::{UnwindSafe, catch_unwind};
 use std::ptr::null_mut;
 
 /// `JNIEnv *`: points to the function table.
@@ -60,9 +60,53 @@ pub unsafe extern "system" fn Java_org_openwebmap_app_core_engine_Native_call(
     request: ByteArray,
 ) -> ByteArray {
     let (kind, request) = unsafe { (read(env, kind), read(env, request)) };
-    let answer = catch_unwind(|| crate::call(str::from_utf8(&kind).ok()?, &request));
-    match answer {
+    unsafe { answer(env, || crate::call(str::from_utf8(&kind).ok()?, &request)) }
+}
+
+/// # Safety
+/// `env` is the one Java handed in.
+unsafe fn answer(env: Env, ask: impl FnOnce() -> Option<Vec<u8>> + UnwindSafe) -> ByteArray {
+    match catch_unwind(ask) {
         Ok(Some(answer)) => unsafe { write(env, &answer) },
         _ => null_mut(),
     }
+}
+
+/// 0 as `owm_keep`.
+///
+/// # Safety
+/// As `Native_call`.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_org_openwebmap_app_core_engine_Native_keep(
+    env: Env,
+    _class: *mut c_void,
+    kind: ByteArray,
+    request: ByteArray,
+) -> i32 {
+    let (kind, request) = unsafe { (read(env, kind), read(env, request)) };
+    catch_unwind(|| str::from_utf8(&kind).map_or(0, |kind| crate::keep(kind, &request) as i32)).unwrap_or(0)
+}
+
+/// Null as `Native_call`. After a panic the handle is no longer one.
+///
+/// # Safety
+/// As `Native_call`.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_org_openwebmap_app_core_engine_Native_ask(
+    env: Env,
+    _class: *mut c_void,
+    handle: i32,
+    request: ByteArray,
+) -> ByteArray {
+    let request = unsafe { read(env, request) };
+    unsafe { answer(env, || crate::ask(handle as u32, &request)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_openwebmap_app_core_engine_Native_drop(
+    _env: Env,
+    _class: *mut c_void,
+    handle: i32,
+) {
+    crate::forget(handle as u32);
 }

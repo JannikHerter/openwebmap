@@ -24,7 +24,7 @@ RUN pnpm install --frozen-lockfile --filter @openwebmap/web...
 
 COPY packages/shared packages/shared
 COPY apps/web apps/web
-COPY --from=engine /out/core.wasm apps/web/src/engine/
+COPY --from=engine /out/ apps/web/src/engine/
 RUN pnpm --filter @openwebmap/web build
 
 # the same Caddy as infra/docker-compose.yml (2.11 or newer: `precompressed` in the Caddyfile)

@@ -40,8 +40,9 @@ pub struct Route {
 
 /// How far before a stop it counts as reached: never from before the middle between it and the
 /// stop before it (stops a few metres apart are reached one after the other).
-fn reach_m(stop: f64, before: f64) -> f64 {
-    ((stop - before) / 2.0).clamp(0.0, STOP_REACHED_M)
+pub fn reach_m(stop: f64, before: f64, most_m: f64) -> f64 {
+    // (not `clamp`: its panic message brings 10 kB of code that writes numbers)
+    ((stop - before) / 2.0).max(0.0).min(most_m)
 }
 
 pub fn point(request: &mut Reader) -> Option<LngLat> {
@@ -87,14 +88,15 @@ impl Route {
         // of two stops close together, the later one whose reach the car is in
         let at = (0..known.len()).rev().find(|&i| {
             let before = if i > 0 { known[i - 1] } else { 0.0 };
-            last_m >= known[i] - reach_m(known[i], before) && last_m <= known[i] + STOP_REACHED_M
+            last_m >= known[i] - reach_m(known[i], before, STOP_REACHED_M)
+                && last_m <= known[i] + STOP_REACHED_M
         });
         // … and then only up to the next stop ahead: the way back beyond a later stop on the same
         // road is no turn at this one (that stop would be passed unvisited)
         let until_m = at
             .and_then(|i| {
                 let next = known[i + 1..].iter().find(|&&stop| stop > last_m)?;
-                Some(next - reach_m(*next, known[i]))
+                Some(next - reach_m(*next, known[i], STOP_REACHED_M))
             })
             .unwrap_or(f64::INFINITY);
         let heading = heading.filter(|_| at.is_some());
@@ -136,7 +138,7 @@ impl Route {
             }
             let t = if len2 == 0.0 { low } else { (-(ax * dx + ay * dy) / len2).min(high).max(low) };
             let at = (ax + dx * t, ay + dy * t);
-            let distance_m = at.0.hypot(at.1);
+            let distance_m = (at.0 * at.0 + at.1 * at.1).sqrt();
             let along_m = along + length * t;
             let against = len2 > 0.0
                 && heading.is_some_and(|h| angle_between(dx.atan2(dy).to_degrees(), h) > AGAINST_DEG);
@@ -164,13 +166,13 @@ impl Route {
     /// it (a stop visited twice is passed once at each visit).
     pub fn stops(&self, waypoints: &[Option<LngLat>]) -> Vec<Option<f64>> {
         let between = waypoints.get(1..waypoints.len().saturating_sub(1)).unwrap_or(&[]);
-        let mut legs: Vec<&Maneuver> = self.maneuvers.iter().filter(|m| m.stop.is_some()).collect();
-        legs.sort_by_key(|m| m.stop);
-        if legs.len() == between.len() && legs.iter().enumerate().all(|(i, m)| m.stop == Some(i + 1)) {
-            let ends: Vec<_> = legs.iter().map(|m| self.line.metres.get(m.begin).copied()).collect();
-            if ends.iter().all(|end| end.is_some()) {
-                return ends;
-            }
+        let legs = self.maneuvers.iter().filter(|m| m.stop.is_some()).count();
+        let ends: Vec<Option<f64>> = (1..=legs)
+            .map(|n| self.maneuvers.iter().find(|m| m.stop == Some(n)))
+            .map(|leg| self.line.metres.get(leg?.begin).copied())
+            .collect();
+        if legs == between.len() && ends.iter().all(|end| end.is_some()) {
+            return ends;
         }
         let mut from_m = 0.0;
         between

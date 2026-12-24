@@ -147,7 +147,7 @@ impl Line {
                 let lowest = if length > 0.0 { ((from_m - self.metres[i]) / length).max(0.0) } else { 0.0 };
                 let t = if len2 == 0.0 { 0.0 } else { (-(ax * dx + ay * dy) / len2).min(1.0).max(lowest) };
                 let at = (ax + dx * t, ay + dy * t);
-                let d = at.0.hypot(at.1);
+                let d = (at.0 * at.0 + at.1 * at.1).sqrt();
                 if d <= max_m && best.is_none_or(|(_, least, ..)| d < least) {
                     best = Some((i, d, t, at));
                 }

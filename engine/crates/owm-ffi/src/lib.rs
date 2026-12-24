@@ -17,7 +17,7 @@ mod arena;
 mod call;
 #[cfg(feature = "engine")]
 mod engine;
-#[cfg(all(feature = "core", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "core", feature = "nav", not(target_arch = "wasm32")))]
 mod jni;
 #[cfg(feature = "nav")]
 mod kept;

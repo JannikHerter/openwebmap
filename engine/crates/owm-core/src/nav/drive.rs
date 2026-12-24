@@ -2,7 +2,7 @@
 
 use super::other::{avoids, can_still_follow, rest, saving_s};
 use super::reports::{self, Report};
-use super::route::{Route, point};
+use super::route::{Route, point, reach_m};
 use super::{OFF_ROUTE_M, STOP_REACHED_M};
 use crate::geo::{Line, LngLat, Snap, angle_between, bearing_deg, distance_m};
 use crate::wire::{Reader, Writer};
@@ -225,7 +225,7 @@ fn behind(stops: &[Option<f64>], along_m: f64, tolerance_m: f64) -> impl Iterato
     let mut before = 0.0;
     stops.iter().enumerate().filter_map(move |(i, stop)| {
         let stop = (*stop)?;
-        let tolerance = ((stop - before) / 2.0).clamp(0.0, tolerance_m);
+        let tolerance = reach_m(stop, before, tolerance_m);
         before = stop;
         (stop <= along_m + tolerance).then_some(i + 1)
     })
@@ -465,6 +465,13 @@ impl Drive {
                         w.u8(3);
                         w.f64(saving_s);
                     }
+                }
+            }
+            // where along the route its stops are; NaN: not known
+            6 => {
+                w.count(self.on.stops.len());
+                for stop in &self.on.stops {
+                    w.f64(stop.unwrap_or(f64::NAN));
                 }
             }
             _ => return None,

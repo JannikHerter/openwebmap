@@ -1,7 +1,7 @@
 //! Things that stay in the module between questions: a trip being driven. The host opens one,
 //! asks it as often as it likes, and closes it.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::{Bytes, bytes, give};
 use owm_core::nav::drive::Drive;
@@ -9,13 +9,19 @@ use owm_core::nav::drive::Drive;
 /// The open ones; a handle is its place in the list, counted from 1.
 static OPEN: Mutex<Vec<Option<Drive>>> = Mutex::new(Vec::new());
 
+/// A panic in one question (Android catches it) is no reason to refuse the others.
+fn open() -> MutexGuard<'static, Vec<Option<Drive>>> {
+    OPEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// 0: a kind this module doesn't have, or a broken request.
 pub fn keep(kind: &str, request: &[u8]) -> u32 {
     let drive = match kind {
         "drive" => Drive::open(request),
         _ => None,
     };
-    let (Some(drive), Ok(mut open)) = (drive, OPEN.lock()) else { return 0 };
+    let Some(drive) = drive else { return 0 };
+    let mut open = open();
     let place = open.iter().position(Option::is_none).unwrap_or_else(|| {
         open.push(None);
         open.len() - 1
@@ -25,13 +31,18 @@ pub fn keep(kind: &str, request: &[u8]) -> u32 {
 }
 
 pub fn ask(handle: u32, request: &[u8]) -> Option<Vec<u8>> {
-    OPEN.lock().ok()?.get_mut((handle as usize).checked_sub(1)?)?.as_mut()?.ask(request)
+    let mut open = open();
+    let place = open.get_mut((handle as usize).checked_sub(1)?)?;
+    // (out of its place meanwhile: one that a panic left half changed is gone, the host opens another)
+    let mut drive = place.take()?;
+    let answer = drive.ask(request);
+    *place = Some(drive);
+    answer
 }
 
 pub fn forget(handle: u32) {
-    if let Ok(mut open) = OPEN.lock()
-        && let Some(place) = (handle as usize).checked_sub(1).and_then(|i| open.get_mut(i))
-    {
+    let mut open = open();
+    if let Some(place) = (handle as usize).checked_sub(1).and_then(|i| open.get_mut(i)) {
         *place = None;
     }
 }
