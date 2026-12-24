@@ -1,7 +1,7 @@
 /**
  * Builds what the service answers from (src/store.ts):
  *   node apps/ask/scripts/build-store.ts <w,s,e,n> <osm.geojsonl> <overture.jsonl> <crawl.jsonl> <out.sqlite> [<pages.jsonl> [model|both]]
- * <osm.geojsonl>: `osmium export -f geojsonseq -a type,id` of the area; <overture.jsonl>: our
+ * An empty file (/dev/null) stands for a source there is none of. <osm.geojsonl>: `osmium export -f geojsonseq -a type,id` of the area; <overture.jsonl>: our
  * geocoder's import of Overture, cut to the area; <crawl.jsonl>: scripts/crawl.ts;
  * <pages.jsonl>: a language model's readings of the pages (eval/model.ts), to be used alone or
  * for what the rules don't find on a page.
@@ -24,12 +24,16 @@ import {
   websiteOf,
 } from "../src/places.ts";
 import { Store } from "../src/store.ts";
+import { TRAFFIC, Traffic } from "../src/traffic-noise.ts";
 
 const FOOD =
   /^(amenity=(restaurant|fast_food|cafe|bar|pub|biergarten|food_court|ice_cream)|shop=(bakery|pastry|confectionery|butcher))$/;
 
-const [area, osmFile, overtureFile, crawlFile, out, pagesFile, mode = "both"] =
-  process.argv.slice(2);
+const [area, osmFile, overtureFile, crawlFile, out, pagesFile, mode = "both"] = process.argv
+  .slice(2)
+  .filter((a) => !a.startsWith("--"));
+/** `--roads=<roads.geojsonl>` of scripts/extract-osm.sh, for how quiet parks and hotels are. */
+const roads = process.argv.find((a) => a.startsWith("--roads="))?.slice(8);
 if (!area || !osmFile || !overtureFile || !crawlFile || !out) {
   console.error(
     "build-store.ts <w,s,e,n> <osm.geojsonl> <overture.jsonl> <crawl.jsonl> <out.sqlite>",
@@ -59,6 +63,14 @@ for await (const f of lines(overtureFile)) {
 }
 const places = [...osm, ...notInOsm(overture, osm)];
 markNamesakes(places);
+if (roads) {
+  const traffic = new Traffic(area.split(",").map(Number) as [number, number, number, number]);
+  for await (const way of lines(roads)) traffic.add(way);
+  for (const p of places) {
+    const near = traffic.near(p);
+    if (near) p.tags[TRAFFIC] = near;
+  }
+}
 
 const bySite = new Map<string, Place[]>();
 for (const p of places) {

@@ -22,6 +22,7 @@ import { kindsOf, NAMESAKES } from "./places.ts";
 import type { Box, Known, Row, Store } from "./store.ts";
 import { type TagFact, traitFromTags } from "./tags.ts";
 import { type Holidays, openThen } from "./time.ts";
+import { TRAFFIC } from "./traffic-noise.ts";
 
 /**
  * Answers a query from the store, and only from it: every wish is checked for every place, and
@@ -92,6 +93,15 @@ const tagSays = (place: Place, f: TagFact | undefined): Says | undefined =>
 
 const priced = (d: Dish): Detail => ({ dish: d.name, price: d.price });
 
+/** OSM's own proof is the map around the place, so the object is linked and not a tag. */
+function byTraffic(place: Known): Says {
+  const [by, m] = (place.tags[TRAFFIC] ?? "").split(" ");
+  const { quote: _, ...evidence } = fromTag(place, "");
+  if (by === "clear") return { verdict: "yes", likely: "noTraffic", evidence };
+  if (by !== "road" && by !== "rail") return { verdict: "unknown" };
+  return { verdict: "no", evidence, detail: { traffic: { by, distanceM: Number(m) } } };
+}
+
 export function checkTrait(place: Known, id: TraitId, now: Date): Says {
   const fact = place.facts.find((f) => f.type === "trait" && f.trait === id);
   let site: Says | undefined;
@@ -112,6 +122,7 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
     if (!name || place.id.startsWith("o") || place.tags[NAMESAKES]) return { verdict: "unknown" };
     return { verdict: "yes", likely: "noBrand", evidence: fromTag(place, `name=${name}`) };
   }
+  if (id === "quiet" && !site) return byTraffic(place);
   // (what is usually so doesn't contradict the place itself)
   return weigh(site, site && tags?.likely ? undefined : tags);
 }

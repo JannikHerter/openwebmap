@@ -246,16 +246,20 @@ export interface AskCheck {
    * With a yes that no source says in so many words, but that usually follows from what it says.
    * `kitchen`: a snack bar sells food while it is open. `always`: a playground without hours is
    * there day and night. `free`: a playground without a word about a fee costs nothing.
-   * `noBrand`: OSM and Overture name chains, and none here. Shown as "probably", with this reason.
+   * `noBrand`: OSM and Overture name chains, and none here.
+   * `noTraffic`: a park or a hotel with no big road or railway near it on the map. Shown as
+   * "probably", with this reason.
    */
-  likely?: "kitchen" | "always" | "free" | "noBrand";
+  likely?: "kitchen" | "always" | "free" | "noBrand" | "noTraffic";
   evidence?: AskEvidence;
-  /** Opening hours that day ("17:00–23:00"), a dish and its price, or the place close by. */
+  /** Opening hours that day ("17:00–23:00"), a dish and its price, the place or the traffic close by. */
   detail?: {
     hours?: string;
     dish?: string;
     price?: number;
     place?: { name?: string; id: string; lat: number; lon: number; distanceM: number };
+    /** Why it isn't quiet: so close to a big road or a railway. */
+    traffic?: { by: "road" | "rail"; distanceM: number };
   };
 }
 
