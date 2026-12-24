@@ -617,6 +617,17 @@ What both apps work out the same way is moving into Rust, area by area
 The web app loads it as WebAssembly (`apps/web/src/engine/core.ts`), the Android app as a native library
 (`core/engine/Core.kt`).
 
+**Navigation is on its way** (`engine/crates/owm-core/src/nav`): where the car is on its route, which turn, stop or traffic
+report is due, when to ask for a new route and whether another way is worth taking. The core remembers
+the drive between two positions (`owm_keep`, `owm_ask`, `owm_drop`): sending a route of 11,000 points with each
+position would take hundreds of times as long as the answer. The apps keep what the platform has: timers, requests, texts, the voice, the
+screen. Both have the old rules and the shared ones, for comparing them on the road, until the old ones go:
+
+- Web: open the app with `?rules=shared` once (it is remembered; `?rules=old` goes back). `useGuide` (`nav/guide.ts`) asks the shared
+  rules, `useOldGuide` (`nav/oldGuide.ts`) has the old ones. `OWM_SHARED_RULES=1` runs the app tests with them.
+- Android: Settings → "Shared navigation rules" in a debug build, from the next trip on. `CoreDrive` and `OldDrive` are the two `DriveRules`;
+  `SharedNavigationSessionTest` runs every test of `NavigationSessionTest` with the shared ones.
+
 You don't have to install Rust or build anything by hand: Vite, Vitest, Gradle and `core-test.sh` call
 `engine/build.sh`, which compiles only after a change of the Rust code and keeps the result in
 `~/.cache/openwebmap/engine` for all checkouts. Without `rustup` it runs in Docker (about a minute the first time).
@@ -631,7 +642,7 @@ node scripts/data/holidays.ts                # the holiday calendars, after an u
 
 The rules for code in there: no clock, time zone, language, file, network or random number (the app passes
 what is needed and formats the answer), no panic whatever the input, and no Unicode or date library:
-each of them is larger than all of the logic. Watch the size: `web.core` in the [budgets](#performance-budgets).
+each of them is larger than all of the logic. Watch the size: `web.core` and `web.nav` in the [budgets](#performance-budgets).
 
 ### Public transport
 
