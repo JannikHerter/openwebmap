@@ -199,6 +199,11 @@ impl Head<'_> {
         if self.row.key == "boundary" && self.row.value == "administrative" {
             extra.insert("admin_level".into(), self.admin_level.to_string().into());
         }
+        // "KaDeWe": the dumps we use today have these names here, in all languages
+        let more = self.row.name.iter().filter(|(k, v)| {
+            matches!(k.split(':').next(), Some("short_name" | "official_name")) && !v.trim().is_empty()
+        });
+        extra.extend(more.map(|(k, v)| (k.clone(), v.trim().into())));
         for (field, map) in [("name", name), ("address", self.parts.json()), ("extra", extra)] {
             if !map.is_empty() {
                 one[field] = map.into();
@@ -272,6 +277,21 @@ mod tests {
     fn a_place_needs_a_name_or_a_number() {
         assert_eq!(records(row("highway", "service", tags(&[("ref", "7")]), Tags::new()), &[]).len(), 0);
         assert_eq!(records(row("highway", "service", tags(&[("alt_name", "A")]), Tags::new()), &[]).len(), 1);
+    }
+
+    #[test]
+    fn short_and_official_names_are_beside_the_other_tags() {
+        let names = [
+            ("name", "Kaufhaus"),
+            ("short_name", " KDW "),
+            ("official_name:fr", "Magasin"),
+            ("official_name", ""),
+        ];
+        let one = &records(row("shop", "mall", tags(&names), tags(&[("level", "0")])), &[])[0];
+        assert_eq!(one["name"], json!({"name": "Kaufhaus"}));
+        assert_eq!(one["extra"], json!({"level": "0", "short_name": "KDW", "official_name:fr": "Magasin"}));
+        // nothing else to show the place by: no record, as before
+        assert_eq!(records(row("shop", "mall", tags(&[("short_name", "KDW")]), Tags::new()), &[]).len(), 0);
     }
 
     #[test]
