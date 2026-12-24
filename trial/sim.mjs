@@ -9,6 +9,14 @@ const SLOW = Number(process.env.SLOW ?? 4), KEY = 300, STORE = Number(process.en
 const file = openSync(packFile), size = fstatSync(file).size;
 const read = (at, n) => { const b = Buffer.alloc(n); readSync(file, b, 0, n, at); return b; };
 const root = read(size - 32, 32).readBigUInt64LE(8);
+// where the sections begin: after its name a section has version (2 bytes), codec, kind, count, start
+const POLICY = process.env.POLICY ?? "", table = read(Number(root.readBigUInt64LE(16)), size - 32 - Number(root.readBigUInt64LE(16)));
+const starts = ["areas", "tree", "pages", "houses", "slips"].map((name) => {
+  let i = table.indexOf(Buffer.from([name.length, ...Buffer.from(name)])); if (i < 0) throw new Error(`no section ${name}`);
+  i += 1 + name.length + 4; const varint = () => { let v = 0, m = 1, b; do { b = table[i++]; v += (b & 127) * m; m *= 128; } while (b & 128); return v; };
+  varint(); return { name, start: varint() };
+}).sort((a, b) => a.start - b.start);
+const sectionOf = (at) => starts.findLast((s) => s.start <= at)?.name ?? "?";
 const module = await WebAssembly.compile(readFileSync(wasmFile));
 const pairs = JSON.parse(readFileSync(pairsFile, "utf8")).filter((_, i) => process.env.ALL || i % 4 === 0 || i % 4 === 3);
 
@@ -99,6 +107,7 @@ async function run(pair, net, slow) {
           for (const [a, b] of parts) {
             const l = { offset: a, end: b, wait: [one] };
             open++; loading.add(l); search.bytes += b - a; search.requests++;
+            const what = `${search.urls?.indexOf(url) ?? 0} ${sectionOf(a)}`; (search.by ??= {})[what] = (search.by[what] ?? 0) + b - a;
             at(link.load(now, b - a), () => task(() => {
               e.provide(a, read(a, b - a));
               return (ms) => { total.cpu += ms; search.cpu += ms; loading.delete(l); for (const w of l.wait) w(); };
@@ -129,14 +138,18 @@ async function run(pair, net, slow) {
         list.push(s); running.push(s);
         const urls = requests(text, pair); let left = urls.length, local = false;
         const show = () => { if (!s.cancelled && s.shown === null && local && (!left || now >= s.at + 1200)) { s.shown = now; running.splice(running.indexOf(s), 1); } };
-        urls.forEach((url, k) => ask(url, s, (a) => { left--; if (!k) local = true; s.answers[k] = a; show(); }));
+        s.urls = urls;
+        // POLICY=first: the other questions wait until the one near the map is answered. near: … until there is
+        // nothing to load for it, and not at all when another letter was typed
+        const go = (k) => ask(urls[k], s, (a) => { left--; if (!k) { local = true; s.near = now; if (POLICY === "first" && !s.cancelled) for (let j = 1; j < urls.length; j++) go(j); } s.answers[k] = a; show(); });
+        for (let k = 0; k < (POLICY === "first" ? 1 : urls.length); k++) go(k);
         at(now + 1200, () => { if (!s.cancelled) show(); });
       });
     });
     drain();
     const last = list.at(-1);
     out.push({
-      q, early: early.bytes, last: last.shown - last.at,
+      q, by: list.map((s) => s.by ?? {}), near: list.map((s, i) => Math.min(...list.slice(i).filter((o) => o.near).map((o) => o.near)) - s.at), early: early.bytes, last: last.shown - last.at,
       each: list.map((s, i) => { const done = list.slice(i).filter((o) => o.shown !== null && !(o.cancelled && o.shown === null)).map((o) => o.shown); return Math.min(...done) - s.at; }),
       trips: list.map((s) => Math.max(0, ...Object.values(s.trips))), cpu: list.map((s) => s.cpu), steps: list.map((s) => s.steps), bytes: list.map((s) => s.bytes), requests: list.map((s) => s.requests),
       cancelled: list.filter((s) => s.shown === null).length, answers: createHash("sha1").update(JSON.stringify(last.answers)).digest("hex"),
@@ -162,6 +175,8 @@ for (const [name, net] of Object.entries(nets).filter(([n]) => !NET || n === NET
     all[`${name}/${what}`] = runs;
     const c = [0, 1].map((k) => { const r = runs.map((x) => x[k]), each = r.flatMap((x) => x.each); return `${p(r.map((x) => x.last), 0.5)} / ${p(r.map((x) => x.last), 0.95)} | ${p(each, 0.5)} / ${p(each, 0.95)}`; });
     console.log(`| ${what} | ${c.join(" | ")} |`);
+    const near = [0, 1].map((k) => { const r = runs.map((x) => x[k].near), each = r.flat(); return `${p(r.map((x) => x.at(-1)), 0.5)} / ${p(r.map((x) => x.at(-1)), 0.95)} | ${p(each, 0.5)} / ${p(each, 0.95)}`; });
+    console.log(`| ${what}: the answer near the map | ${near.join(" | ")} |`);
   }
 }
 console.log("\n### Per letter (of the case: only round trips)\n\n| | trips | kB | requests | steps |\n|---|---|---|---|---|");
@@ -171,4 +186,8 @@ for (const k of [0, 1]) {
   row("letter 2", (l) => l.slice(0, 1)); row("letter 3", (l) => l.slice(1, 2)); row("letter 4 and 5", (l) => l.slice(2, 4)); row("later letters", (l) => l.slice(4)); row("the whole search", (l) => [l.reduce((a, b) => a + b, 0)]);
 }
 for (const k of [0, 1]) { const cpu = all[`${NET ?? "slow"}/as it is`].map((x) => x[k].cpu.reduce((a, b) => a + b, 0) / x[k].cpu.length); console.log(`CPU a letter, search ${k + 1}, ${SLOW}x: ${p(cpu, 0.5)} / ${p(cpu, 0.95)} ms`); }
+const what = {}; const r = all[`${NET ?? "fast"}/only round trips`];
+for (const x of r) for (const k of [0, 1]) x[k].by.forEach((by, i) => { for (const [w, b] of Object.entries(by)) { const [q, section] = w.split(" "), row = (what[`${["near", "far", "local names", "airports"][q]}, ${section}`] ??= [0, 0, 0, 0]); row[k * 2 + (i ? 1 : 0)] += b / 1000 / r.length; } });
+console.log("\n### What is loaded, kB in the mean\n\n| | 1st search: letter 2 | later letters | 2nd search: letter 2 | later letters |\n|---|---|---|---|---|");
+for (const [w, row] of Object.entries(what).sort((a, b) => b[1].reduce((x, y) => x + y) - a[1].reduce((x, y) => x + y))) console.log(`| ${w} | ${row.map((v) => v.toFixed(0)).join(" | ")} |`);
 if (outFile) writeFileSync(outFile, JSON.stringify({ pairs, all }));
