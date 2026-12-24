@@ -1,7 +1,7 @@
 //! transit-build <out.pack> <first day, YYYYMMDD> <days> <depth> <days whose needs count, like 2,6,7> <GTFS folder>…
 //!
 //! A folder's name is its feed's; `KEEP="nl ch"` names the feeds whose copy of a train wins. Beside the pack: `.root` (where
-//! its root starts), `.stops.tsv` and `.trips.tsv` with what the numbers in it are in the timetable, for the server that
+//! its root starts), `.stops.tsv`, `.trips.tsv` and `.routes.tsv` with what the numbers in it are in the timetable, for the server that
 //! translates realtime data, for tests, and `.basis`: `OLD=<yesterday's .basis>` makes a pack that differs from yesterday's only where the
 //! timetable does. Days `old`: yesterday's needs are enough.
 
@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use transit_build::basis::Basis;
 use transit_build::live::Live;
-use transit_build::model::Timetable;
+use transit_build::model::{Route, Timetable};
 use transit_build::net::Net;
 use transit_build::pack::{Need, Numbers, write};
 use transit_build::{cache, curve_order, duplicates, partition, ranks, walks};
@@ -77,9 +77,9 @@ fn main() -> std::io::Result<()> {
     let mut need = Need::any(needs);
     need.0.resize(tt.patterns.len(), None);
     let new = need.0.iter().filter(|n| n.is_none()).count();
-    let from = need.share(&tt, &old, &numbers);
+    let from = need.share(&tt, &old, &numbers, &cells);
     step(&format!(
-        "{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, nowhere: {from:?}",
+        "{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, class in the cell, cell, nowhere: {from:?}",
         need.0.len()
     ));
     let built = write(file, &tt, &walks, &cells, &need, &numbers)?;
@@ -95,8 +95,19 @@ fn main() -> std::io::Result<()> {
     let mut trips = BufWriter::new(File::create(format!("{out}.trips.tsv"))?);
     for (p, line) in numbers.line.iter().enumerate() {
         for (i, t) in numbers.trips[p].iter().enumerate() {
-            writeln!(trips, "{line}\t{i}\t{}", tt.trip_ids[tt.trips[*t as usize].id as usize])?;
+            let parts = &tt.parts[tt.parts.partition_point(|p| p.trip < *t)..];
+            let parts = parts.iter().take_while(|p| p.trip == *t).map(|p| (p.id, p.pos));
+            let one = parts.clone().next().is_none().then_some((tt.trips[*t as usize].id, 0));
+            for (id, pos) in parts.chain(one) {
+                writeln!(trips, "{line}\t{i}\t{}\t{pos}", tt.trip_ids[id as usize])?;
+            }
         }
+    }
+    let mut routes = BufWriter::new(File::create(format!("{out}.routes.tsv"))?);
+    for r in &tt.routes {
+        let Route { id, name, agency, color, text_color, class, zone } = r;
+        let clean = |t: &str| t.replace(['\t', '\n'], " ");
+        writeln!(routes, "{id}\t{class}\t{zone}\t{}\t{}\t{color}\t{text_color}", clean(name), clean(agency))?;
     }
     step(&format!("{out}: {} bytes, root {}", built.len, built.len - built.root));
     Ok(())

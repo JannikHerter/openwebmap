@@ -80,11 +80,11 @@ impl Need {
 
     /// A need belongs to the way between two stops, not to the line that happened to be the best there on the days looked at: each line gets
     /// what others need on the same hop. A line that ran on none of the days (a holiday's or a building site's variant mostly differs in a few
-    /// stops) also gets it from the same hop between stations, else from others of its class at the station, else counts as needed
-    /// everywhere. Says how many stops of such lines got theirs from which of the four.
+    /// stops) also gets it from the same hop between stations, else from others of its class at the station, in the leaf cell, from
+    /// anything there, else counts as needed everywhere. Says how many stops of such lines got theirs from which of the six.
     ///
     /// `old`: the last build's lines, whose needs count too.
-    pub fn share(&mut self, tt: &Timetable, old: &Basis, numbers: &Numbers) -> [usize; 4] {
+    pub fn share(&mut self, tt: &Timetable, old: &Basis, numbers: &Numbers, cells: &Cells) -> [usize; 6] {
         let station =
             |s: u32| if tt.stops[s as usize].parent == NONE { s } else { tt.stops[s as usize].parent };
         let class = |p: &Pattern| tt.routes.get(p.route as usize).map_or(NONE, |r| r.class as u32);
@@ -93,7 +93,14 @@ impl Need {
             let to = if on { p.stops.get(i + 1) } else { i.checked_sub(1).map(|i| &p.stops[i]) };
             let (s, to) = (p.stops[i], to.copied().unwrap_or(NONE));
             let far = if to == NONE { NONE } else { station(to) };
-            [(0u8, on, s, to), (1, on, station(s), far), (2, on, station(s), class(p))]
+            let leaf = cells.leaf[s as usize];
+            [
+                (0u8, on, s, to),
+                (1, on, station(s), far),
+                (2, on, station(s), class(p)),
+                (3, on, leaf, class(p)),
+                (4, on, leaf, NONE),
+            ]
         };
         let (stops, routes) = (places(&numbers.stop), places(&numbers.route));
         let now = |places: &[u32], n: u32| places.get(n as usize).copied().unwrap_or(NONE);
@@ -115,7 +122,7 @@ impl Need {
                 }
             }
         }
-        let mut from = [0; 4];
+        let mut from = [0; 6];
         for (p, need) in tt.patterns.iter().zip(&mut self.0) {
             if let Some(need) = need {
                 for (i, n) in need.iter_mut().enumerate() {
@@ -127,7 +134,7 @@ impl Need {
             let mut one = |i: usize, on: bool| {
                 let known =
                     names(p, i, on).iter().enumerate().find_map(|(k, name)| Some((k, *most.get(name)?)));
-                let (k, n) = known.unwrap_or((3, u8::MAX));
+                let (k, n) = known.unwrap_or((5, u8::MAX));
                 from[k] += 1;
                 n
             };
@@ -201,6 +208,24 @@ impl Numbers {
         Numbers { stop, line, trips, route, set, sets }
     }
 
+    /// The same only for packs in which every line and trip has the same number.
+    pub fn release(&self, tt: &Timetable) -> u64 {
+        // FNV-1a over what the numbers mean
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut add = |b: &[u8]| {
+            b.iter().for_each(|b| hash = (hash ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+        };
+        add(&tt.first_day.to_le_bytes());
+        for p in places(&self.line).into_iter().filter(|p| *p != NONE) {
+            add(&self.line[p as usize].to_le_bytes());
+            for t in &self.trips[p as usize] {
+                add(tt.trip_ids[tt.trips[*t as usize].id as usize].as_bytes());
+                add(&[0]);
+            }
+        }
+        hash
+    }
+
     /// For the next build.
     pub fn basis(&self, tt: &Timetable, cells: &Cells, need: &Need) -> Basis {
         let line = |(p, pat): (usize, &Pattern)| crate::basis::Line {
@@ -244,6 +269,7 @@ pub fn write<W: Write>(
         first: tt.first_day as i32,
         count: tt.zones[0].len() as u32,
         depth: cells.depth,
+        release: numbers.release(tt),
         zones: tt.zones.clone(),
         sets: numbers.sets.clone(),
     };

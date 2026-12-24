@@ -163,6 +163,6 @@ impl Live {
                 steps,
             });
         }
-        owm_transit::Live::new(changes, LineBlock::empty(), Vec::new())
+        owm_transit::Live::new(numbers.release(tt), 0, changes, LineBlock::empty(), Vec::new())
     }
 }

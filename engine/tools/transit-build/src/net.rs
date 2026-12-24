@@ -311,6 +311,8 @@ impl<'a> Search<'a> {
         deps.dedup();
         ends.iter().for_each(|(s, w)| self.end[*s as usize] = *w);
         let mut found = Vec::new();
+        // what leaving later still catches up with isn't worth it
+        self.from(allow, starts, to.saturating_add(1));
         for dep in deps.into_iter().rev() {
             let before = self.goal;
             self.from(allow, starts, dep);

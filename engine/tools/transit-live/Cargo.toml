@@ -1,0 +1,11 @@
+[package]
+name = "transit-live"
+description = "Turns operators' GTFS-Realtime into the one small file of delays for a transit pack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+owm-store = { path = "../../crates/owm-store" }
+owm-transit = { path = "../../crates/owm-transit", features = ["write"] }

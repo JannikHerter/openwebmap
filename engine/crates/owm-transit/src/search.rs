@@ -93,7 +93,8 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Journeys that leave in `from..=to` and arrive by `latest`, ascending by departure.
+    /// Journeys that leave in `from..=to` and arrive by `latest`, ascending by departure. Without those that somebody who leaves
+    /// after `to` still catches up with, with no more rides.
     pub fn run(&mut self, starts: Ends, ends: Ends, from: i16, to: i16, latest: i16) -> Vec<Found> {
         self.begin(ends, latest);
         let mut departures: Vec<i16> = Vec::new();
@@ -113,6 +114,9 @@ impl<'a> Search<'a> {
         departures.sort_unstable();
         departures.dedup();
         let mut found = Vec::new();
+        if !departures.is_empty() {
+            self.from(starts, to.saturating_add(1));
+        }
         for departure in departures.into_iter().rev() {
             let before = self.goal;
             self.from(starts, departure);

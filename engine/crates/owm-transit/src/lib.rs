@@ -17,7 +17,7 @@ pub mod stops;
 
 pub use block::{CellBlock, Column, Line, Profiles, Trip, Walk, key, keys};
 pub use lines::{EXTRA, LINES, LineBlock, Part};
-pub use live::{Change, Live, Step};
+pub use live::{Change, Live, MAX_AGE, Platform, Step};
 pub use net::{Chain, Name, Net, Window};
 pub use query::{Answer, CELLS, Days, INFO, Journey, LINE_BLOCKS, Leg, Query, STOP_BLOCKS, Timetable, When};
 pub use rides::{Call, Departure, TripView};

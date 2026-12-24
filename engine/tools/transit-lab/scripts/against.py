@@ -9,12 +9,14 @@ against.py check <transit-ask> <pack> <answers.jsonl>
 
 Kinds: near far abroad arrive before regional bike (default: all). Half of the stops are any that has service, half are taken by how many
 lines stop there. ONLY: only stops whose id starts with it. TAG: prefix of the stop ids in MOTIS that the pack leaves out. SHOW: how many
-differences per kind to print. Stops are platforms: for a whole station the asker lists them."""
+differences per kind to print. AT: with delays, as of this time (like 2026-12-24T09:42:00Z), asking for the five hours after it; check then
+needs LIVE, the file of `transit-live`. Stops are platforms: for a whole station the asker lists them."""
 import collections, concurrent.futures, datetime, json, os, random, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
 TAG = os.environ.get("TAG", "")
 KINDS = ["near", "far", "abroad", "arrive", "before", "regional", "bike"]
 utc = datetime.timezone.utc
+AT = os.environ.get("AT")
 minute = lambda t: int(datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()) // 60
 text = lambda m: datetime.datetime.fromtimestamp(m * 60, utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 HOURS = 2
@@ -30,7 +32,7 @@ def motis(server, kind, q):
     a, b, t = TAG + q["from"], TAG + q["to"], q["time"] - late * HOURS * 60
     p = dict(fromPlace=a, toPlace=b, time=text(t), timetableView="true", searchWindow=HOURS * 3600, numItineraries=0,
              transitModes=",".join(REGIONAL) if kind == "regional" else "TRANSIT", directModes="", fastestDirectFactor=100,
-             realtimeMode="OFF", detailedLegs="false", timeout=20, arriveBy="true" if kind == "arrive" else "false")
+             realtimeMode="REALTIME" if AT else "OFF", detailedLegs="false", timeout=20, arriveBy="true" if kind == "arrive" else "false")
     if kind == "bike":
         p["requireBikeTransport"] = "true"
     body = dict(fromOffsets=[dict(stopId=a, duration=0, mode="WALK")], toOffsets=[dict(stopId=b, duration=0, mode="WALK")])
@@ -62,7 +64,13 @@ def questions(pack, first, each, kinds):
                 b = min(len(ids) - 1, max(0, a + dice.randrange(-3000, 3000))) if near else pick()
             # any day but the last ones, any time from the first buses until midnight
             t = midnight + dice.choice([7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 21, 25, 26, 29, 31, 40, 43]) * 1440
-            q = {"from": ids[a], "to": ids[b], "time": t + dice.choice([4, 6, 7, 7, 9, 12, 15, 16, 18, 20, 22]) * 60 + dice.randrange(60), "count": 10}
+            clock = t + dice.choice([4, 6, 7, 7, 9, 12, 15, 16, 18, 20, 22]) * 60 + dice.randrange(60)
+            if AT:
+                now = minute(AT)
+                clock = now + dice.randrange(300)
+            q = {"from": ids[a], "to": ids[b], "time": clock, "count": 10}
+            if AT:
+                q["now"] = now * 60_000
             if kind in ("arrive", "before"):
                 q["when"] = kind
             if kind == "regional":
@@ -84,7 +92,7 @@ def ask(pack, server, out, first, each, *kinds):
 def check(program, pack, truth):
     asked = [json.loads(l) for l in open(truth)]
     lines = "\n".join(json.dumps(a["question"]) for a in asked)
-    answers = subprocess.run([program, pack], input=lines, capture_output=True, text=True, check=True).stdout.splitlines()
+    answers = subprocess.run([program, pack, *(["--live", os.environ["LIVE"]] if "LIVE" in os.environ else [])], input=lines, capture_output=True, text=True, check=True).stdout.splitlines()
     count, shown, size = collections.defaultdict(collections.Counter), collections.Counter(), collections.defaultdict(list)
     covers = lambda x, y: x[0] >= y[0] and x[1] <= y[1] and x[2] <= y[2]
     for a, answer in zip(asked, map(json.loads, answers)):

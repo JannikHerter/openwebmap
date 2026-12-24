@@ -1,0 +1,494 @@
+//! What the operators say about their trips, as differences from the pack's timetable.
+
+use std::collections::{BTreeMap, HashMap};
+
+use owm_transit::{
+    CellBlock, Change, Column, Days, EXTRA, LINES, Line, LineBlock, Live, Part, Platform, Profiles, Step,
+};
+
+use crate::feed::{At, Event, State, StopUpdate, TripUpdate};
+
+/// A trip in the pack: line, number, and from which stop of the line on it has this id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub line: u32,
+    pub trip: u32,
+    pub pos: u16,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Route {
+    pub class: u8,
+    pub zone: u8,
+    pub name: String,
+    pub agency: String,
+    pub color: String,
+    pub text_color: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Stop {
+    pub number: u32,
+    pub platform: String,
+    pub station: u32,
+}
+
+/// What the pack and the files beside it know.
+pub struct Plan<'a> {
+    pub days: Days,
+    /// ids with the feed's name in front, if the pack has several
+    pub trips: HashMap<String, Vec<Place>>,
+    pub stops: HashMap<String, Stop>,
+    /// station of each stop number
+    pub stations: HashMap<u32, u32>,
+    pub routes: HashMap<String, Route>,
+    /// the block of 16 lines with this number
+    pub lines: Box<dyn Fn(u32) -> Option<LineBlock> + 'a>,
+    /// minutes to change at a stop
+    pub change: Box<dyn Fn(u32) -> u16 + 'a>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub trips: u32,
+    pub unknown_trips: u32,
+    pub not_that_day: u32,
+    pub unknown_stops: u32,
+    pub extra: u32,
+    pub extra_left_out: u32,
+}
+
+/// What is said about a trip of the pack on one day.
+struct Said {
+    /// per stop, minutes late on arrival and departure, if something was said
+    late: Vec<(Option<i32>, Option<i32>)>,
+    skipped: Vec<bool>,
+    /// the stops of parts that don't run
+    cancelled: Vec<bool>,
+}
+
+/// Finished longer ago than this: nobody asks (minutes).
+const OVER: i32 = 180;
+
+impl Plan<'_> {
+    /// `feeds`: each one's name with its trips. `made`: ms since 1970.
+    pub fn news(&self, feeds: &[(String, Vec<TripUpdate>)], made: u64) -> (Live, Tally) {
+        let now = (made / 60_000) as i32;
+        let mut tally = Tally::default();
+        let mut platforms: Vec<Platform> = Vec::new();
+        let mut extra: Vec<Extra> = Vec::new();
+        // by line, so that each block is read once
+        let mut known: Vec<(Place, &str, &TripUpdate)> = Vec::new();
+        for (feed, updates) in feeds {
+            for u in updates {
+                tally.trips += 1;
+                let places = find(&self.trips, feed, &u.trip);
+                match places {
+                    Some(places) => known.extend(places.iter().map(|p| (*p, &feed[..], u))),
+                    None if u.state == State::Added => match self.extra(feed, u) {
+                        Some(e) => extra.push(e),
+                        None => tally.extra_left_out += 1,
+                    },
+                    None => tally.unknown_trips += 1,
+                }
+            }
+        }
+        known.sort_by_key(|(p, _, _)| (p.line, p.trip, p.pos));
+        let mut changes = Vec::new();
+        for block in known.chunk_by(|a, b| a.0.line / LINES == b.0.line / LINES) {
+            let Some(lines) = (self.lines)(block[0].0.line / LINES) else { continue };
+            for trip in block.chunk_by(|a, b| (a.0.line, a.0.trip) == (b.0.line, b.0.trip)) {
+                let Some((line, labels)) = lines.line(trip[0].0.line) else { continue };
+                let number = trip[0].0.trip;
+                let parts = labels.get(number as usize).and_then(|l| lines.labels.get(*l as usize));
+                let (Some(parts), Some(t)) = (parts, line.trips.get(number as usize)) else { continue };
+                let row = &line.profiles.0[t.profile as usize * line.columns.len()..][..line.columns.len()];
+                let mut said: BTreeMap<u8, Said> = BTreeMap::new();
+                for (place, feed, u) in trip {
+                    // one of the runs of a trip that runs every few minutes
+                    let several = find(&self.trips, feed, &u.trip).is_some_and(|p| p.len() > 1);
+                    if several && clock(&u.start_time).is_some_and(|s| s != t.start) && place.pos == 0 {
+                        continue;
+                    }
+                    let Some(day) = self.day(u, line, number, place.pos, now) else {
+                        tally.not_that_day += 1;
+                        continue;
+                    };
+                    let start = self.days.midnight(line.zone, day) + t.start;
+                    if start + row[row.len() - 1].0 as i32 + OVER < now {
+                        continue;
+                    }
+                    let n = row.len();
+                    let said = said.entry(day).or_insert_with(|| Said {
+                        late: vec![(None, None); n],
+                        skipped: vec![false; n],
+                        cancelled: vec![false; n],
+                    });
+                    // the part's stops: the last one is the next part's first
+                    let from = place.pos as usize;
+                    let to =
+                        parts.iter().map(|p| p.pos as usize).find(|p| *p > from).unwrap_or(n - 1).min(n - 1);
+                    if u.state == State::Cancelled {
+                        let alone = parts.len() == 1;
+                        let last = if alone || to == n - 1 { to + 1 } else { to };
+                        said.cancelled[from..last].fill(true);
+                        continue;
+                    }
+                    let mut at = from;
+                    for s in &u.stops {
+                        let Some((i, instead)) = self.place(s, feed, &lines.lines, line, from, at, to) else {
+                            tally.unknown_stops += 1;
+                            continue;
+                        };
+                        let of = |e: Event, planned: i32| {
+                            let planned = (start + planned) as i64;
+                            e.time
+                                .map(|t| (t.div_euclid(60) - planned) as i32)
+                                .or(e.delay.map(|d| d.div_euclid(60)))
+                        };
+                        let (a, d) = (of(s.arrival, row[i].0 as i32), of(s.departure, row[i].1 as i32));
+                        match s.at {
+                            At::Skipped => said.skipped[i] = true,
+                            At::Silent => said.late[i] = (Some(0), Some(0)),
+                            At::Planned => {}
+                        }
+                        if a.or(d).is_some() {
+                            said.late[i] = (a, d.or(a));
+                        }
+                        if let Some(p) = instead {
+                            platforms.push((line.number, number, day, i as u16, p));
+                        }
+                        at = i + 1;
+                    }
+                }
+                for (day, said) in said {
+                    changes.push(Change { line: line.number, trip: number, day, steps: said.steps(row) });
+                }
+            }
+        }
+        tally.extra = extra.len() as u32;
+        (Live::new(self.days.release, made, changes, self.block(extra), platforms), tally)
+    }
+
+    /// The service day it is about.
+    fn day(&self, u: &TripUpdate, line: &Line, trip: u32, pos: u16, now: i32) -> Option<u8> {
+        let t = &line.trips[trip as usize];
+        let runs = |d: i32| (0..64).contains(&d) && self.days.set(t.days) >> d & 1 == 1;
+        if let Some(date) = date(&u.start_date) {
+            let day = date - self.days.first;
+            // a later part may have begun its own day after midnight
+            return [day, day - pos.min(1) as i32].into_iter().find(|d| runs(*d)).map(|d| d as u8);
+        }
+        // the run that is on its way now, or the nearest
+        let far = |d: &i32| {
+            let start = self.days.midnight(line.zone, *d as u8) + t.start;
+            (start - now).max(now - start - 60).max(0)
+        };
+        (0..self.days.count as i32).filter(|d| runs(*d)).min_by_key(far).map(|d| d as u8)
+    }
+
+    /// Which stop of the line is meant, between `at` and `to`; and the platform's name if it is another one of the same station.
+    #[allow(clippy::too_many_arguments)]
+    fn place(
+        &self,
+        s: &StopUpdate,
+        feed: &str,
+        block: &CellBlock,
+        line: &Line,
+        from: usize,
+        at: usize,
+        to: usize,
+    ) -> Option<(usize, Option<String>)> {
+        let number = |i: usize| block.stops[line.columns[i].stop as usize];
+        let guess =
+            s.sequence.map(|n| from + (n as usize).saturating_sub(1)).filter(|i| (at..=to).contains(i));
+        let said = find(&self.stops, feed, &s.stop);
+        let instead = |i: usize| {
+            let new = find(&self.stops, feed, &s.instead).or(said)?;
+            (new.number != number(i)).then(|| new.platform.clone()).filter(|p| !p.is_empty())
+        };
+        let Some(stop) = said else {
+            return guess.filter(|_| s.stop.is_empty()).map(|i| (i, instead(i)));
+        };
+        let same = |i: &usize| number(*i) == stop.number;
+        if let Some(i) = guess.filter(same).or_else(|| (at..=to).find(same)) {
+            return Some((i, instead(i)));
+        }
+        // another platform of a station it calls at
+        let station = |i: &usize| self.stations.get(&number(*i)) == Some(&stop.station);
+        guess.filter(station).or_else(|| (at..=to).find(station)).map(|i| (i, instead(i)))
+    }
+
+    fn extra(&self, feed: &str, u: &TripUpdate) -> Option<Extra> {
+        let route = find(&self.routes, feed, &u.route)?;
+        let mut calls = Vec::new();
+        for s in u.stops.iter().filter(|s| s.at != At::Skipped) {
+            let stop = find(&self.stops, feed, if s.instead.is_empty() { &s.stop } else { &s.instead })?;
+            let minute = |e: Event| e.time.map(|t| t.div_euclid(60) as i32);
+            let (a, d) = (minute(s.arrival), minute(s.departure));
+            let last = calls.last().map_or(i32::MIN, |c: &(u32, i32, i32)| c.2);
+            let a = a.or(d)?.max(last);
+            calls.push((stop.number, a, d.unwrap_or(a).max(a)));
+        }
+        if calls.len() < 2 || calls[calls.len() - 1].1 - calls[0].1 > 2880 {
+            return None;
+        }
+        Some(Extra { id: format!("{feed}_{}", u.trip), route: route.clone(), calls })
+    }
+
+    /// Extra trips as lines of one trip each. Their numbers come from their ids, so that a trip keeps its number in later news.
+    fn block(&self, extra: Vec<Extra>) -> LineBlock {
+        let mut numbered: BTreeMap<u32, Extra> = BTreeMap::new();
+        for e in extra {
+            let mut number = EXTRA | owm_store::crc32(e.id.as_bytes());
+            while numbered.get(&number).is_some_and(|o| o.id != e.id) {
+                number = EXTRA | number.wrapping_add(1);
+            }
+            numbered.insert(number, e);
+        }
+        let mut stops: Vec<u32> = numbered.values().flat_map(|e| e.calls.iter().map(|c| c.0)).collect();
+        stops.sort_unstable();
+        stops.dedup();
+        let mut out = LineBlock {
+            texts: vec![String::new()],
+            lines: CellBlock {
+                change: stops.iter().map(|s| (self.change)(*s)).collect(),
+                walks: Vec::new(),
+                walk_first: vec![0; stops.len() + 1],
+                stops,
+                lines: Vec::new(),
+            },
+            ..Default::default()
+        };
+        for (number, e) in numbered {
+            let mut text = |t: &str| {
+                let i = out.texts.iter().position(|o| o == t).unwrap_or_else(|| {
+                    out.texts.push(t.into());
+                    out.texts.len() - 1
+                });
+                i as u32
+            };
+            let r = &e.route;
+            let part = Part {
+                pos: 0,
+                class: r.class,
+                name: text(&r.name),
+                agency: text(&r.agency),
+                color: text(&r.color),
+                text_color: text(&r.text_color),
+                sign: 0,
+                short: 0,
+            };
+            let label = out.labels.iter().position(|l| l[0] == part).unwrap_or_else(|| {
+                out.labels.push(vec![part]);
+                out.labels.len() - 1
+            });
+            let first = e.calls[0].1;
+            // the day on which it starts by the operator's clock
+            let day = (0..self.days.count as u8).rev().find(|d| self.days.midnight(r.zone, *d) <= first);
+            let Some(day) = day else { continue };
+            let last = e.calls.len() - 1;
+            let columns = e.calls.iter().enumerate().map(|(i, c)| Column {
+                stop: out.lines.stops.binary_search(&c.0).expect("listed") as u32,
+                pos: i as u16,
+                flags: (i < last) as u8 | ((i > 0) as u8) << 1,
+            });
+            let times = e.calls.iter().map(|c| ((c.1 - first) as i16, (c.2 - first) as i16));
+            let mut line =
+                Line::new(number, 0, r.class, r.zone, columns.collect(), Profiles(times.collect()));
+            line.push(0, first - self.days.midnight(r.zone, day), 0, EXTRA + day as u32, 0);
+            out.lines.lines.push(line);
+            out.of_trip.push(vec![label as u32]);
+        }
+        out
+    }
+}
+
+struct Extra {
+    id: String,
+    route: Route,
+    /// stop, arrival, departure in minutes since 1970
+    calls: Vec<(u32, i32, i32)>,
+}
+
+impl Said {
+    /// No steps: cancelled as a whole. On time: one step that says so.
+    fn steps(self, row: &[(i16, i16)]) -> Vec<Step> {
+        if self.cancelled.iter().all(|c| *c) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let (mut late, mut now) = (0, i32::MIN);
+        for (i, plan) in row.iter().enumerate() {
+            // what was said about the stop before holds until something else is
+            let a = self.late[i].0.unwrap_or(late);
+            let d = self.late[i].1.unwrap_or(a);
+            // nobody drives back in time
+            let arrival = (plan.0 as i32 + a).max(now);
+            now = (plan.1 as i32 + d).max(arrival);
+            let (a, d) = (arrival - plan.0 as i32, now - plan.1 as i32);
+            let skipped = self.skipped[i] || self.cancelled[i];
+            if (a, d) != (late, late) || skipped {
+                let short = |v: i32| v.clamp(-1440, 1440) as i16;
+                out.push(Step { pos: i as u16, arrival: short(a), departure: short(d), skipped });
+                late = d;
+            }
+        }
+        if out.is_empty() {
+            out.push(Step { pos: 0, arrival: 0, departure: 0, skipped: false });
+        }
+        out
+    }
+}
+
+/// By the id alone, or with the feed's name in front as in a pack of several.
+fn find<'a, T>(map: &'a HashMap<String, T>, feed: &str, id: &str) -> Option<&'a T> {
+    if id.is_empty() {
+        return None;
+    }
+    map.get(&format!("{feed}_{id}")).or_else(|| map.get(id))
+}
+
+/// `HH:MM:SS` in minutes.
+fn clock(t: &str) -> Option<i32> {
+    let mut parts = t.trim().split(':').map(|p| p.parse::<i32>().ok());
+    Some(parts.next()?? * 60 + parts.next()??)
+}
+
+/// Days since 1970 of YYYYMMDD.
+fn date(t: &str) -> Option<i32> {
+    let v: i32 = t.parse().ok().filter(|v| *v > 19_700_000)?;
+    let (y, m, d) = (v / 10_000, v / 100 % 100, v % 100);
+    // the year begins in March: the leap day is its last
+    let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+    Some(365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + d - 1 - 719_468)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: i32 = 20_000;
+
+    /// One line with stops 0 to 3 at 10:00, 10:10, 10:20, 10:30, whose trip `b` goes on from `a` at stop 2.
+    fn plan() -> Plan<'static> {
+        let columns = (0..4).map(|i| Column { stop: i, pos: i as u16, flags: 3 }).collect();
+        let times = Profiles(vec![(0, 0), (10, 11), (20, 20), (30, 30)]);
+        let mut line = Line::new(5, 0, 6, 0, columns, times);
+        line.push(0, 600, 0, 0, 0);
+        let part = |pos| Part { pos, ..Default::default() };
+        let block = LineBlock {
+            lines: CellBlock {
+                stops: vec![0, 1, 2, 3],
+                change: vec![2; 4],
+                walk_first: vec![0; 5],
+                lines: vec![line],
+                ..Default::default()
+            },
+            labels: vec![vec![part(0), part(2)]],
+            of_trip: vec![vec![0]],
+            ..Default::default()
+        };
+        let stop = |i: u32| Stop { number: i, platform: format!("p{i}"), station: i.min(3) };
+        let place = |pos| vec![Place { line: 5, trip: 0, pos }];
+        Plan {
+            days: Days {
+                first: DAY,
+                count: 3,
+                zones: vec![vec![60; 3]],
+                sets: vec![0b111],
+                ..Default::default()
+            },
+            trips: [("x_a".into(), place(0)), ("x_b".into(), place(2))].into(),
+            // stop 4 is another platform of stop 3
+            stops: (0..5).map(|i| (format!("x_{i}"), stop(i))).collect(),
+            stations: (0..5).map(|i| (i, i.min(3))).collect(),
+            routes: [("x_r".into(), Route { class: 9, name: "S 1".into(), ..Default::default() })].into(),
+            lines: Box::new(move |b| (b == 0).then(|| block.clone())),
+            change: Box::new(|_| 4),
+        }
+    }
+
+    fn update(trip: &str, stops: Vec<StopUpdate>) -> TripUpdate {
+        let start_date = "20241005".into();
+        TripUpdate { trip: trip.into(), start_date, stops, ..Default::default() }
+    }
+
+    fn late(stop: &str, seconds: i32) -> StopUpdate {
+        let arrival = Event { delay: Some(seconds), time: None };
+        StopUpdate { stop: stop.into(), arrival, ..Default::default() }
+    }
+
+    fn news(updates: Vec<TripUpdate>) -> (Live, Tally) {
+        // 10:15 by the local clock
+        let made = ((DAY + 1) as u64 * 1440 + 555) * 60_000;
+        plan().news(&[("x".into(), updates)], made)
+    }
+
+    fn steps(live: &Live) -> Vec<(u16, i16, i16, bool)> {
+        let news = live.of_trip(5, 0, 1).expect("news");
+        news.steps.iter().map(|s| (s.pos, s.arrival, s.departure, s.skipped)).collect()
+    }
+
+    #[test]
+    fn days_are_counted_from_1970() {
+        assert_eq!(date("20241005"), Some(DAY + 1));
+        assert_eq!([date("19700101"), date("20000301"), date("")], [Some(0), Some(11_017), None]);
+    }
+
+    #[test]
+    fn a_delay_lasts_until_other_news_and_nobody_drives_back_in_time() {
+        let (live, tally) = news(vec![update("a", vec![late("1", 185)]), update("b", vec![late("3", -900)])]);
+        assert_eq!(steps(&live), [(1, 3, 3, false), (3, -7, -7, false)]);
+        assert_eq!(tally, Tally { trips: 2, ..Default::default() });
+    }
+
+    #[test]
+    fn a_time_says_the_same_as_a_delay() {
+        let time = Some((((DAY + 1) * 1440 + 9 * 60 + 14) * 60) as i64);
+        let departure = Event { delay: None, time };
+        let stop = StopUpdate { sequence: Some(2), departure, ..Default::default() };
+        let (live, _) = news(vec![update("a", vec![stop])]);
+        assert_eq!(steps(&live), [(1, 0, 3, false)]);
+    }
+
+    #[test]
+    fn a_part_can_be_cancelled_and_a_stop_skipped() {
+        let gone = TripUpdate { state: State::Cancelled, ..update("b", vec![]) };
+        let (live, _) = news(vec![gone.clone()]);
+        assert_eq!(steps(&live), [(2, 0, 0, true), (3, 0, 0, true)]);
+        let (live, _) = news(vec![gone, TripUpdate { state: State::Cancelled, ..update("a", vec![]) }]);
+        assert_eq!(steps(&live), []);
+        let (live, _) = news(vec![update("a", vec![StopUpdate { at: At::Skipped, ..late("1", 0) }])]);
+        assert_eq!(steps(&live), [(1, 0, 0, true)]);
+    }
+
+    #[test]
+    fn on_time_is_news_and_another_platform_is_named() {
+        let (live, tally) = news(vec![update("b", vec![late("4", 0)]), update("nobody", vec![])]);
+        assert_eq!(steps(&live), [(0, 0, 0, false)]);
+        assert_eq!(live.platform(5, 0, 1, 3), Some("p4"));
+        assert_eq!(tally.unknown_trips, 1);
+    }
+
+    #[test]
+    fn an_extra_trip_is_a_line_of_its_own() {
+        let at = |stop: &str, minute: i32| {
+            let time = Some((((DAY + 1) * 1440 + minute) * 60) as i64);
+            StopUpdate { departure: Event { delay: None, time }, ..late(stop, 0) }
+        };
+        let mut u = update("new", vec![at("3", 700), at("1", 720)]);
+        (u.state, u.route) = (State::Added, "r".into());
+        u.stops.iter_mut().for_each(|s| s.arrival.delay = None);
+        let (live, tally) = news(vec![u.clone()]);
+        assert_eq!(tally.extra, 1);
+        let line = &live.extra.lines.lines[0];
+        assert!(line.number >= EXTRA);
+        assert_eq!((line.trips[0].start, line.trips[0].days, line.class), (760, EXTRA + 1, 9));
+        assert_eq!(live.extra.text(live.extra.labels[0][0].name), "S 1");
+        // the same number tomorrow, whatever else there is
+        let (two, _) = news(vec![TripUpdate { trip: "other".into(), ..u.clone() }, u]);
+        assert!(two.extra.line(line.number).is_some());
+        assert_eq!(Live::read(&two.write()), Some(two));
+    }
+}

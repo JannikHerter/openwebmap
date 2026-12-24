@@ -7,6 +7,7 @@ use std::sync::Arc;
 use owm_store::{Dataset, Reader, Stop as Halt, Store};
 
 use crate::block::{CellBlock, keys};
+use crate::lines::EXTRA;
 use crate::live::Live;
 use crate::net::{Net, Window};
 use crate::search::{Found, Search, Work};
@@ -26,6 +27,8 @@ pub struct Days {
     pub count: u32,
     /// depth of the tree of cells
     pub depth: u32,
+    /// which numbers of lines and trips these are, for the news
+    pub release: u64,
     /// minutes that local time is ahead of UTC, per zone and day
     pub zones: Vec<Vec<i16>>,
     /// bit i: runs on day i
@@ -33,7 +36,11 @@ pub struct Days {
 }
 
 impl Days {
+    /// A set of an extra trip is one day.
     pub fn set(&self, number: u32) -> u64 {
+        if number >= EXTRA {
+            return 1u64.checked_shl(number - EXTRA).unwrap_or(0);
+        }
         self.sets.get(number as usize).copied().unwrap_or(0)
     }
 
@@ -57,6 +64,7 @@ impl Days {
             first: r.varint()?.try_into().ok()?,
             count: r.varint()?.try_into().ok()?,
             depth: r.varint()?.try_into().ok()?,
+            release: r.u64()?,
             ..Default::default()
         };
         if out.count > 64 || out.depth > 31 || out.first > 1_000_000 {
@@ -77,6 +85,7 @@ impl Days {
         for v in [self.first as u64, self.count as u64, self.depth as u64] {
             owm_store::put_varint(&mut out, v);
         }
+        out.extend(self.release.to_le_bytes());
         out.push(self.zones.len() as u8);
         self.zones.iter().flatten().for_each(|m| out.extend(m.to_le_bytes()));
         owm_store::put_varint(&mut out, self.sets.len() as u64);
@@ -102,6 +111,8 @@ pub struct Query {
     pub to: Vec<(u32, u16)>,
     /// minutes since 1970, UTC
     pub when: When,
+    /// ms since 1970: too old news aren't used
+    pub now: u64,
     /// at least this many journeys, if there are any within two days
     pub count: usize,
     /// one bit per class of vehicle
@@ -139,6 +150,9 @@ pub struct Answer {
     /// all departures in this range (minutes since 1970) were looked at: the pages before and after go on there
     pub searched: (i32, i32),
     pub work: Work,
+    /// what it was made from: the release of the timetable, and when its news are from
+    pub release: u64,
+    pub news: Option<u64>,
 }
 
 /// How far ahead to look at first, and at most: a journey may take so long.
@@ -148,11 +162,17 @@ pub struct Timetable {
     pub(crate) data: Dataset,
     /// the blocks of the last question, with the trips of these days
     cells: RefCell<((u32, u64), HashMap<u64, Arc<CellBlock>>)>,
+    silence: Live,
 }
 
 impl Timetable {
     pub fn new(data: Dataset) -> Timetable {
-        Timetable { data, cells: RefCell::default() }
+        Timetable { data, cells: RefCell::default(), silence: Live::default() }
+    }
+
+    /// The news if they are of this release and not too old, else none.
+    pub(crate) fn news<'a>(&'a self, days: &Days, live: &'a Live, now: u64) -> &'a Live {
+        if live.fits(days.release, now) { live } else { &self.silence }
     }
 
     pub fn days(&self, store: &Store) -> Result<Days, Halt> {
@@ -210,6 +230,7 @@ impl Timetable {
         let ends: Vec<u32> = query.from.iter().chain(&query.to).map(|e| e.0).collect();
         let (days, stops) = (self.days(store), self.stops(store, &ends));
         let (days, stops) = (days?, stops?);
+        let live = self.news(&days, live, query.now);
         let mut leaves: Vec<u32> = stops.iter().map(|s| s.cell).collect();
         leaves.sort_unstable();
         leaves.dedup();
@@ -224,6 +245,8 @@ impl Timetable {
                 break;
             }
         }
+        out.release = days.release;
+        out.news = (!live.is_empty()).then_some(live.made);
         Ok(out)
     }
 }
@@ -279,7 +302,7 @@ fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, wind
         _ => (from + (last - done) as i32, from + last as i32 - 1),
     };
     let journeys = found.iter().map(|f| journey(&net, f)).collect();
-    Answer { journeys, searched, work: search.work }
+    Answer { journeys, searched, work: search.work, ..Default::default() }
 }
 
 /// Without those that another one leaves later, arrives no later and needs no more rides than.

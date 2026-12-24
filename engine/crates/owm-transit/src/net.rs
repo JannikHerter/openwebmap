@@ -267,8 +267,11 @@ impl<'a> Maker<'a> {
             from..head.0.end_at(window.to - window.from - midnight(d)).clamp(from, trips)
         };
         let runs = |d: u32, t: &Trip| {
-            self.days_of.get(t.days as usize).is_some_and(|r| r >> d & 1 == 1)
-                && t.able & window.able == window.able
+            (match self.days_of.get(t.days as usize) {
+                Some(set) => set >> d & 1 == 1,
+                // an extra trip
+                None => self.days.set(t.days) >> (self.first_day + d) & 1 == 1,
+            }) && t.able & window.able == window.able
         };
         if news.is_empty() && !(0..self.count).any(|d| line.trips[hours(d)].iter().any(|t| runs(d, t))) {
             return;

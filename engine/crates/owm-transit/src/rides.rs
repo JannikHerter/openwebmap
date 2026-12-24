@@ -49,11 +49,18 @@ pub struct Departure {
 
 impl Timetable {
     /// All about these trips: line, trip and day as in a `Leg` or a `Departure`.
-    pub fn rides(&self, store: &Store, live: &Live, trips: &[(u32, u32, u8)]) -> Result<Vec<TripView>, Halt> {
+    pub fn rides(
+        &self,
+        store: &Store,
+        live: &Live,
+        now: u64,
+        trips: &[(u32, u32, u8)],
+    ) -> Result<Vec<TripView>, Halt> {
         let days = self.days(store);
         let planned = trips.iter().filter(|t| t.0 < EXTRA);
         store.prefetch(&self.data, LINE_BLOCKS, planned.map(|t| (t.0 / LINES) as u64));
         let days = days?;
+        let live = self.news(&days, live, now);
         let one = |&(number, trip, day): &(u32, u32, u8)| {
             let read;
             let block = if number >= EXTRA {
@@ -101,12 +108,14 @@ impl Timetable {
         &self,
         store: &Store,
         live: &Live,
+        now: u64,
         stops: &[u32],
         from: i32,
         minutes: i32,
     ) -> Result<Vec<Departure>, Halt> {
         let (days, about) = (self.days(store), self.stops(store, stops));
         let (days, about) = (days?, about?);
+        let live = self.news(&days, live, now);
         let mut keys: Vec<u64> = about.iter().map(|s| key(0, s.cell)).collect();
         keys.sort_unstable();
         keys.dedup();

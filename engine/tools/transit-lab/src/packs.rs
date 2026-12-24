@@ -35,7 +35,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
     let ran: Vec<bool> = need.0.iter().map(|n| n.is_some()).collect();
     println!(
         "needs of lines that ran on none of the days: {:?}",
-        need.share(tt, &Basis::default(), &numbers)
+        need.share(tt, &Basis::default(), &numbers, &cells)
     );
     let file = format!("{keep}.pack");
     let out = std::io::BufWriter::new(File::create(&file).unwrap());
@@ -83,6 +83,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
             from: vec![(numbers.stop[a as usize], 0)],
             to: vec![(numbers.stop[b as usize], 0)],
             when: ot::When::After(base + from),
+            now: 0,
             count: 5,
             classes: u32::MAX,
             able: 0,

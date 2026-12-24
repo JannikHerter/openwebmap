@@ -2,7 +2,7 @@ name: Transit lab
 
 # Builds the public transport packs of several countries for the engine (engine/tools/transit-build) on a runner,
 # because a developer's PC is too small for it. Runs on pushes to its research branch that change this file.
-# Nothing is deployed; the result is an artifact of the run. Change this number to run it again: 4.
+# Nothing is deployed; the result is an artifact of the run. Change this number to run it again: 5.
 
 on:
   push:
@@ -21,8 +21,9 @@ env:
   FIRST: 2026-12-24
   DAYS: 60
   DEPTH: 12
-  # Tuesday 5 January 2027: what is needed on one day has been enough for every other day so far
-  NEEDS: 12
+  # Tuesday 5, Friday 8 and Sunday 10 January 2027: night coaches run on other days than buses to work. (The daily build looks at
+  # one more day each time and keeps the needs of the last ones.)
+  NEEDS: 12,15,17
   # questions to MOTIS, per kind (seven kinds)
   EACH: 250
 
