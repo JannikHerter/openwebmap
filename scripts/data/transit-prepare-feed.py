@@ -37,7 +37,8 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
    **Coaches coded as plain buses** (route_type 3, local transport too) likewise: an operator's file
    with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
    headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column a name
-   MOTIS doesn't read, and it shows the last stop.
+   MOTIS doesn't read, and it shows the last stop. In every file, a trip whose headsign is a code by
+   its shape ("5802", "R462-03-R", "310_1-4_Retour": is_code) loses it, for the same reason.
    **DELFI codes the long-distance trains of small operators as regional rail** (106), all on a
    line "DRF" (DELFI_LONG_DISTANCE). They get their operator's class, or 102, and its name:
    people would read "DRF" for European Sleeper's night train.
@@ -372,7 +373,7 @@ def trips_not_by_bus(z):
 
 def cell(line, col):
     """One field of a line of a CSV, without parsing the rest of the line where that is safe."""
-    cells = line.split(b",", col + 1)
+    cells = line.rstrip(b"\r\n").split(b",", col + 1)
     if len(cells) > col:
         v = cells[col]
         if len(v) > 1 and v[:1] == b'"' == v[-1:]:
@@ -482,19 +483,37 @@ def csv_line(row, like):
     return out.getvalue().encode("utf-8")
 
 
-def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None):
+# A word: three letters in a row
+WORD = re.compile(r"[^\W\d_]{3}")
+# A code with words in it: "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"
+WORDY_CODE = re.compile(r"\S*_\S*")
+
+
+def is_code(headsign):
+    """Whether a headsign is the operator's code for the run ("5802", "R462-03-R", "L7 13h08")
+    and not a destination. One that names places stays, however odd ("7h05 NIORT - LA ROCHELLE"):
+    the last stop may be just "Gare routière"."""
+    return bool(re.search(r"\d", headsign)) and (
+        not WORD.search(headsign) or bool(WORDY_CODE.fullmatch(headsign.strip()))
+    )
+
+
+def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None, codes=None):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, except the trips that change their line (`route_of`: trip_id →
-    route_id). `headsigns`: another name for that column. Adds the stops of the trips in
+    route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
+    them). `headsigns`: another name for that column. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. Returns (rows, kept)."""
     first = src.readline()
     dst.write(first.replace(b"trip_headsign", headsigns) if headsigns else first)
     head = header(first)
     col = head.index("trip_id")
+    sign = head.index("trip_headsign") if codes is not None and "trip_headsign" in head else None
     stop_col = head.index("stop_id") if calls_of else -1
     rows = kept = 0
     for line in src:
         rows += 1
+        r = None
         if col == 0 and not line.startswith(b'"'):  # the usual layout: no CSV parsing
             tid = line.split(b",", 1)[0].decode("utf-8")
         else:
@@ -507,6 +526,13 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                 r = fields(line)
                 r[head.index("route_id")] = route_of[tid]
                 line = csv_line(r, line)
+            if sign is not None:
+                headsign = cell(line, sign) if r is None else r[sign] if len(r) > sign else None
+                if headsign and is_code(headsign):
+                    codes.append(headsign)
+                    r = r or fields(line)
+                    r[sign] = ""
+                    line = csv_line(r, line)
             dst.write(line)
             kept += 1
     return rows, kept
@@ -663,18 +689,23 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 if white := without_white(path):
                     print(f"    {white} white lines have no colour now")
             elif (keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt")
-                  or (moved or headsigns) and name == "trips.txt"
+                  or name == "trips.txt"
                   or not_by_bus and name == "stop_times.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     src = io.BufferedReader(raw, 1 << 20)
                     # (MOTIS trims the trip id of a frequencies row, of the others not)
                     trimmed = name == "frequencies.txt"
+                    # SNCF's numbers are the trains' names: better as a headsign than nowhere
+                    codes = [] if name == "trips.txt" and not headsigns and rail_class != "sncf" else None
                     rows, kept = filter_rows(
                         src, dst, lambda t: keep is None or (trim(t) if trimmed else t) in keep,
                         moved if name == "trips.txt" else None, headsigns if name == "trips.txt" else None,
-                        not_by_bus if name == "stop_times.txt" else (), not_bus)
+                        not_by_bus if name == "stop_times.txt" else (), not_bus, codes)
                 if keep is not None and (name != "frequencies.txt" or rows):
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
+                if codes:
+                    print(f"    {len(codes)} trips have a code as headsign ({', '.join(sorted(set(codes))[:5])}):"
+                          " MOTIS shows their last stop")
             elif stops is not None and (name == "stops.txt" or name == "transfers.txt" and not unrollable):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     rows, kept = filter_stops(io.BufferedReader(raw, 1 << 20), dst, stops)
