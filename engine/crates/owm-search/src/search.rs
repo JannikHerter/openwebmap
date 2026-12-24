@@ -1331,7 +1331,7 @@ fn rerank_street(w: &Weights, q: &rerank::Query, vw: &mut View, names: &Names) -
         })
         .filter(|(n, _)| !n.is_empty() && vw.street.as_ref() != Some(n))
         .collect();
-    others.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    sort_by(&mut others, |a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
     others.dedup_by(|b, a| a.0 == b.0);
     for (name, share) in others {
         let shown = vw.street.replace(name);
