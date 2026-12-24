@@ -277,6 +277,18 @@ the others. Compared on 2026-12-24 (release 2026-12-16.0, the registers of the s
 (A number can have two of these statuses.) OSM probably lacks the retired ones, so they would be added to the search. The copy
 also has one language per region (Brussels in French only) and no names of villages within a municipality.
 
+**The registers we do take from Overture:** Overture's layout has no status for any country, and OpenAddresses, which most of them come through,
+filters by none in the configurations read. So a status is lost wherever a register has one. The columns of the files OpenAddresses
+reads (the first rows, 2026-12-24):
+
+| No status column in the file, so nothing was lost | Not seen |
+|---|---|
+| Brandenburg, Mecklenburg-Vorpommern, Niedersachsen (both made from the cadastre's data by OpenAddresses), Saarland, Schleswig-Holstein; Finland, Iceland, Italy, Poland, Portugal, Slovakia, Slovenia, Spain. Croatia: only the date an address is valid from | Bremen, Hessen, Sachsen-Anhalt, Thüringen; Estonia, France. Hamburg: no status in the part read |
+
+That doesn't prove these files hold only existing houses: whether a publisher leaves planned and retired ones out isn't said in them, and their
+documentation wasn't found quickly. None of them is known to have Flanders' problem. Before a new country is taken from
+Overture, look for a status in its register first.
+
 ### Left out
 
 | Country | Covered by OSM alone | Why |
