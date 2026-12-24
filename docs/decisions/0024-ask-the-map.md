@@ -48,9 +48,9 @@ Options looked at:
 - **Off by default.** The service has a compose profile of its own (`ask`). Without it the app shows no sign of it.
 
 ## Consequences
-- Every reason on screen can be checked with one tap on its source. All 96 website proofs that the test questions
-  show were read once: every one stands on its page, one stretches it (a step-free parking space and seats, shown as "wheelchair
-  access"). The round before had found ten misread ones, now fixed.
+- Every reason on screen can be checked with one tap on its source. All 95 website proofs that the test questions
+  show were read one by one (by an AI agent): every one stands on its page and says what we say it does. Earlier rounds had found
+  eleven misread ones, now fixed.
 - What nobody wrote down stays *unknown*. "Quiet" is on 5 % of the sites, a changing table on almost none. More facts have
   to come from people or from other data, not from better reading.
 - The word lists alone understand 33 of the 55 questions they were built with, but only 17 of 80 written by somebody
