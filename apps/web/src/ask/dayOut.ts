@@ -85,13 +85,11 @@ export async function planDay(
 ): Promise<DayPlan | undefined> {
   const asked = optionsQuery({ ...options, sharing: false });
   const day = toLocalInput(leave, timeZone).slice(0, 10);
-  // (home "by midnight" or "by one" is in the night after)
+  // (home "by midnight" or "by one" is in the night after; by seven when it is eight is too late)
   const homeBy = (on: string) => fromLocalInput(`${on}T${back}`, timeZone) ?? 0;
   const until = !back
     ? endOfDay(leave, timeZone)
-    : homeBy(day) > leave
-      ? homeBy(day)
-      : homeBy(plusDays(day, 1));
+    : homeBy(back < NIGHT_ENDS && homeBy(day) <= leave ? plusDays(day, 1) : day);
   const [out, ret] = await Promise.all([
     plan({ from, to, time: leave, arriveBy: false, ...asked }, signal),
     plan({ from: last, to: from, time: until, arriveBy: true, ...asked }, signal),

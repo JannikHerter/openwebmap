@@ -73,6 +73,12 @@ test("home by one is in the night after, not before one leaves", async () => {
     LEAVE,
     at("2027-01-16T19:00"),
   ]);
+  // (at half past eight nobody is back by seven, and not the next evening either)
+  plan.mockClear();
+  const late = at("2027-01-16T20:30");
+  const when = { leave: late, back: "19:00", timeZone: ZONE };
+  await planDay(TO, when, DEFAULT_ROUTE_OPTIONS, signal, plan as never);
+  expect(plan.mock.calls[1]?.[0].time).toBe(at("2027-01-16T19:00"));
 });
 
 test.each([

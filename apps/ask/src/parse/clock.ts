@@ -6,14 +6,27 @@
 import { IDEALLY as WORDS } from "./words.ts";
 
 const IDEALLY = WORDS.replaceAll(" ", "\\P{L}+");
-const IDEALLY_BEFORE = new RegExp(`(?<!\\p{L})(?:${IDEALLY})(?:\\P{L}+\\p{L}+){0,2}\\P{L}*$`, "iu");
-const IDEALLY_AFTER = new RegExp(`^\\P{L}*(?:${IDEALLY})(?!\\p{L})\\P{L}*$`, "iu");
-/** "ideally under €15", "unter 15 Euro, wenn möglich" (at the end: else it is about what follows). */
+/** In front of it, but "vegan if possible, under €15" is about the vegan. */
+const LEADS = `(?:(?<=(?:^|[,;])\\s*)(?:${IDEALLY})\\s*,|(?<!\\p{L})(?:${IDEALLY}))(?!\\p{L})`;
+const IDEALLY_BEFORE = new RegExp(`${LEADS}[^\\p{L},;]*(?:\\p{L}+[^\\p{L},;]+)*$`, "iu");
+/** Behind it, and nothing that it could be about instead. */
+const ENDS = "(?!\\p{L})(?=\\P{L}*$|\\s*[,;.!?]|\\s+(?:und|and|en|et)\\s)";
+const IDEALLY_AFTER = new RegExp(
+  `^(?:[^\\p{L},;]*(?:${IDEALLY})${ENDS}|\\P{L}*(?:${IDEALLY})\\P{L}*$)`,
+  "iu",
+);
+/** "ideally under €15", "unter 15 Euro wenn möglich, vegan"; "€15, if possible vegan" isn't. */
 export const ideally = (before: string, after: string) =>
   IDEALLY_BEFORE.test(before) || IDEALLY_AFTER.test(after) ? { optional: true } : {};
 
 /** Stands where a price or hours were, so that "ideally until ten, vegan" isn't "ideally vegan". */
 export const TAKEN = "\u0001";
+const ITS_IDEALLY = new RegExp(
+  `${LEADS}[^\\p{L},;${TAKEN}]*(?=${TAKEN})|(?<=${TAKEN}[^\\p{L},;]*)(?:${IDEALLY})${ENDS}|(?<=${TAKEN}\\P{L}*)(?:${IDEALLY})(?=\\P{L}*$)`,
+  "giu",
+);
+/** The "ideally" of a price or of hours goes with them: it doesn't ease the wish next to it. */
+export const withoutIts = (rest: string) => rest.replace(ITS_IDEALLY, " ");
 
 export interface TakenClock {
   /** The question without its hours. */
@@ -262,5 +275,6 @@ export function takeClock(text: string, talked?: string): TakenClock {
         as: until ? "until" : "at",
       });
   }
+  out.rest = withoutIts(out.rest);
   return out;
 }

@@ -545,6 +545,8 @@ test("a day out: another day is another way there, and closer than the same plac
   await followUp("And then a pool on Sunday");
   await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(4));
   expect(await days()).toEqual([["sa"], ["su"], ["we"], ["sa", "su"]]);
+  // (each with the trains of its day)
+  expect(left().map((d) => d.getDate())).toEqual([13, 14, 10, 13, 14]);
   // (one day's plan doesn't do for two)
   expect(screen.queryByRole("region", { name: "Day out by public transport" })).toBeNull();
 });

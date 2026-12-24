@@ -13,6 +13,7 @@ const lexicon: Lexicon = {
       starbucks: { name: "Starbucks", find: ["amenity=cafe"] },
       "burger king": { name: "Burger King", find: ["amenity=fast_food"] },
       real: { name: "real", find: ["shop=supermarket"] },
+      only: { name: "Only", find: ["shop=clothes"] },
     })[words],
 };
 const read = (question: string, previous?: AskQuery) => parseRules(question, previous, lexicon);
@@ -640,6 +641,14 @@ describe("reading a question by word lists", () => {
     expect(wishes("Restaurant, am liebsten nahe einem Spielplatz, vegan")).toEqual(["vegan"]);
     expect(wishes("Café ideally near a playground, with a terrace")).toEqual(["outdoorSeating"]);
     expect(wishes("Café am liebsten mit Spielplatz, barrierefrei")).toEqual(["wheelchair"]);
+    expect(wishes("Restaurant, ideally near a park, no live music")).toEqual(["liveMusic"]);
+    expect(wishes("Hotel, am liebsten nahe einem Restaurant, mit Frühstück")).toEqual([
+      "breakfast",
+    ]);
+    expect(first("Restaurant mit Spielplatz, der eingezäunt ist, vegan")).toMatchObject({
+      traits: [{ id: "vegan" }],
+      nearby: [{ traits: [{ id: "fenced" }] }],
+    });
     expect(first("a playground near a café with a changing table")?.nearby).toMatchObject([
       { find: ["amenity=cafe"], traits: [{ id: "changingTable" }] },
     ]);
@@ -666,7 +675,8 @@ describe("reading a question by word lists", () => {
   it("knows how long from how far, and when a day out ends", () => {
     expect(read("a park for a 30 minute walk").left).not.toEqual([]);
     expect(read("Park, wo man 30 Minuten laufen kann").left).not.toEqual([]);
-    expect(read("a 30 minute walk in the park").left).not.toEqual([]);
+    for (const long of ["a 30 minute walk", "an hour walk", "a half hour walk"])
+      expect(read(`${long} in the park`).left, long).toHaveLength(1);
     expect(sure("museum an hour by train, back by midnight").back).toBe("00:00");
     expect(sure("Musée à une heure en train, retour avant 19h").back).toBe("19:00");
     const trip = sure("Museum, höchstens eine Stunde mit dem Zug");
@@ -695,6 +705,82 @@ describe("reading a question by word lists", () => {
     expect(first("Restaurant ohne Fleisch, mit Terrasse")?.traits).toHaveLength(2);
     expect(left("Restaurant ohne Hunde und Kinder")).toEqual(["Kinder"]);
     expect(left("bar without dogs or kids")).toEqual(["kids"]);
+    // signs join like words do
+    expect(left("Restaurant ohne Fleisch & Pizza")).toEqual(["Pizza"]);
+    expect(left("Restaurant ohne Fleisch/Pizza")).toEqual(["Pizza"]);
+    expect(left("bar without dogs & live music")).toEqual(["live music"]);
+    expect(left("bar without dogs/kids")).toEqual(["kids"]);
+    expect(left("Restaurant, ohne Hunde, Kinder")).toEqual(["Kinder"]);
+    for (const sign of [" & ", "/"])
+      expect(first(`Restaurant, kein Grieche${sign}Italiener`)?.not?.cuisine).toContain("italian");
+    expect(first("Restaurant, Grieche & Italiener")?.cuisine).toContain("greek");
+    expect(first("Restaurant ohne Hunde, mit Terrasse")?.traits).toHaveLength(2);
+  });
+
+  it("doesn't call a place fine for not being what it never is", () => {
+    const left = (question: string, before?: string) =>
+      read(question, before ? sure(before) : undefined).left;
+    expect(left("Hotel ohne Bar nebenan")).toEqual(["ohne Bar nebenan"]);
+    expect(left("Restaurant, keine Bar nebenan")).toEqual(["keine Bar nebenan"]);
+    expect(left("Café ohne Spielplatz")).toEqual(["ohne Spielplatz"]);
+    expect(left("aber kein Spielplatz", "Café nahe einem Spielplatz")).toEqual(["kein Spielplatz"]);
+    for (const said of ["ohne Spielplatz in der Nähe", "no playground nearby"]) {
+      const { query, left } = read(said, sure("Supermarkt in Ulm"));
+      expect(left).toEqual([said]);
+      expect(query?.where).toEqual({ kind: "place", text: "Ulm" });
+    }
+    expect(first("Museum, keine Galerie")?.not).toEqual({ find: ["tourism=gallery"] });
+  });
+
+  it("knows what needn't be from what mustn't", () => {
+    for (const said of ["muss nicht vegan sein", "muss nicht ruhig sein", "brauche kein WLAN"]) {
+      const { query, left } = read(`Restaurant, ${said}`);
+      expect(left, said).toHaveLength(1);
+      expect(query?.stops[0]?.traits, said).toEqual([]);
+    }
+    expect(first("I need a bar with no live music")?.traits).toHaveLength(1);
+  });
+
+  it("goes on with the place before, when nothing else is looked for", () => {
+    const cafe = sure("Café in Ulm");
+    for (const said of ["mit Terrasse", "vegan", "ohne Hunde", "unter 5 €", "mit Spielplatz"])
+      expect(sure(said, cafe), said).toMatchObject({
+        stops: [{ find: ["amenity=cafe"] }],
+        where: { text: "Ulm" },
+      });
+    expect(sure("only open on Sunday", cafe).stops[0]).not.toHaveProperty("name");
+    expect(first("Only")?.name).toBe("Only");
+    expect(sure("mit Frühstück", sure("Hotel in Ulm")).stops[0]?.find).toEqual(["tourism=hotel"]);
+    expect(sure("unter 8 €", sure("Museum in Ulm")).stops[0]?.price?.of).toBe("entry");
+    expect(sure("Pizza", sure("Museum in Ulm")).stops[0]?.find).toEqual(EATING);
+  });
+
+  it("gives an outing the day that is said, wherever it stands", () => {
+    const days = (query: AskQuery) => query.stops.map((s) => s.time?.day);
+    expect(days(sure("Frühstück und danach Museum am Samstag"))).toEqual(["sa", "sa"]);
+    const outing = sure("Museum am Samstag, dann Schwimmbad");
+    expect(days(sure("und am Sonntag?", outing))).toEqual(["su", "su"]);
+    const two = sure("Museum am Samstag, dann Schwimmbad am Sonntag");
+    expect(days(two)).toEqual(["sa", "su"]);
+    expect(days(sure("und am Freitag?", two))).toEqual(["sa", "fr"]);
+  });
+
+  it("reads which six o'clock one is back at", () => {
+    const trip = (said: string) => sure(`Museum, eine Stunde mit dem Zug, ${said}`);
+    for (const [said, back] of [
+      ["zurück um 0:30", "00:30"],
+      ["zurück um 0 Uhr", "00:00"],
+      ["back by 12 am", "00:00"],
+      ["back by 12:30 am", "00:30"],
+      ["back by 1 in the morning", "01:00"],
+      ["zurück um 2 Uhr nachts", "02:00"],
+      ["back by 6 in the evening", "18:00"],
+      ["abends um 6 zurück", "18:00"],
+      ["zurück um 7", "19:00"],
+    ] as const) {
+      expect(trip(said).back, said).toBe(back);
+      expect(trip(said).stops[0], said).not.toHaveProperty("time");
+    }
   });
 
   it("takes a no back when the next question asks for it, and a wish when it says no", () => {
@@ -704,10 +790,6 @@ describe("reading a question by word lists", () => {
     expect(stop("und Starbucks?", "Café, nicht Starbucks")).toMatchObject({ name: "Starbucks" });
     expect(stop("und Starbucks?", "Café, nicht Starbucks")).not.toHaveProperty("not");
     expect(stop("aber kein Grieche", "Restaurant beim Griechen")).not.toHaveProperty("cuisine");
-    expect(stop("ohne Spielplatz in der Nähe", "Supermarkt in Ulm")).toMatchObject({
-      nearby: [],
-      not: { find: ["leisure=playground"] },
-    });
   });
 
   it("asks about one day only", () => {
