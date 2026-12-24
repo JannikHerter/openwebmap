@@ -1,9 +1,10 @@
 // Ported to Rust from Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/{init,presets}.lua and
 // topics/full.lua. Those files are licensed under the Apache License, Version 2.0
-// (https://www.apache.org/licenses/LICENSE-2.0):
+// (see LICENSE-APACHE; Nominatim's README says so, the files don't):
 // Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
 // Changed: another language, one fixed configuration ("full" with extratags), and a fixed choice where the
-// original depends on the order of a Lua table (several fallback tags).
+// original depends on the order of a Lua table (several fallback tags; of two tags for the same part of the address,
+// the one with "addr:" counts).
 //! Which tags make an object a place, and which are its name and its address.
 
 use std::collections::BTreeMap;
@@ -278,7 +279,7 @@ pub fn read<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, way: bool, relat
 
     let (mut name, mut address) = (Tags::new(), Tags::new());
     let (mut has_name, mut house) = (false, false);
-    let mut rest = Tags::new();
+    let (mut rest, mut parts) = (Tags::new(), vec![]);
     for (k, v) in inside {
         if let Some(kind) = name_kind(&k) {
             has_name |= kind != NameKind::Extra;
@@ -287,10 +288,14 @@ pub fn read<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, way: bool, relat
         } else if let Some((a, is_house)) = address_key(&k) {
             has_name |= is_house;
             house |= is_house;
-            address.insert(a.to_string(), v);
+            parts.push((!k.starts_with("addr:"), a.to_string(), v));
         } else {
             rest.insert(k, v);
         }
+    }
+    parts.sort();
+    for (_, key, value) in parts {
+        address.entry(key).or_insert(value);
     }
     if address.get("country").is_some_and(|c| c.len() != 2) {
         address.remove("country");

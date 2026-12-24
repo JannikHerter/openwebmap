@@ -1,6 +1,6 @@
 // Which relations are read, the shapes they and ways get, and the longest line that counts are ported from
 // Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/init.lua, licensed under the Apache License,
-// Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
+// Version 2.0 (see LICENSE-APACHE; Nominatim's README says so, the file doesn't):
 // Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
 // Changed: another language, and it reads OSM's files itself instead of being called by osm2pgsql.
 //! Which OSM objects are places, and their shapes: the first of the files between the programs.
@@ -98,6 +98,10 @@ impl Region {
         let mut line: Vec<Pos> = way.nodes.iter().filter_map(|(n, _)| self.nodes.get(n).copied()).collect();
         line.dedup();
         (line.len() > 1).then_some(line)
+    }
+
+    fn whole_line(&self, way: &Way) -> Option<Vec<Pos>> {
+        way.nodes.iter().all(|(n, _)| self.nodes.contains_key(n)).then(|| self.line(way))?
     }
 
     fn members<'a>(&'a self, r: &'a Relation) -> impl Iterator<Item = &'a Way> + 'a {
@@ -273,9 +277,9 @@ pub fn run(
             }
             Some("multipolygon" | "boundary") => {
                 let shape = || {
-                    // a member that isn't there leaves a hole in the border
+                    // a member that isn't there, or a part of it, leaves a hole in the border
                     let ways = r.members.iter().filter(|m| m.object.kind == Kind::Way).count();
-                    let all: Vec<_> = region.members(r).filter_map(|w| region.line(w)).collect();
+                    let all: Vec<_> = region.members(r).filter_map(|w| region.whole_line(w)).collect();
                     if all.len() < ways {
                         return None;
                     }
