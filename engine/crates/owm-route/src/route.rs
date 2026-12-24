@@ -7,7 +7,7 @@
 //! 4. An exact search in just these blocks; in the middle of a long route only over their fast roads ([`Middle`]).
 //!
 //! So the hierarchy only says where to look. Every turn of the answer comes from the graph itself, and small
-//! changes (a lower top speed, a slow road) are taken into account.
+//! changes (a lower top speed, a slow road) are taken into account, in the middle among the fast roads.
 
 use crate::cost::{Car, Live};
 use crate::data::{Data, gather};

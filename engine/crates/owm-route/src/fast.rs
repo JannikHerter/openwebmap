@@ -10,7 +10,7 @@ use owm_graph::shapes::Point;
 use std::collections::BTreeSet;
 
 /// A road with what a driver there remembers, as in [`crate::states::State`].
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FastState {
     /// The road's number in the full block.
     pub edge: u32,
