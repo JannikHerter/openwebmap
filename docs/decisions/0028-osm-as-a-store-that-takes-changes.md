@@ -25,6 +25,8 @@ Looked at:
 - **Map tiles are a view of it**: Protomaps' basemap schema, ported to Rust and compared with the original
   Java. A tile depends only on what is inside its window: shapes are cut first and simplified
   after. A change is drawn as it was and as it is, and only tiles that see a difference are drawn.
+  What Planetiler does to the shapes after the schema (what is too small, how lines are joined and rounded)
+  is done the same way, so that the same street names have room as on today's map.
 - The first zooms (0–11) are drawn from simplified copies in larger cells, kept up to date the same way.
 - The ocean, the land and the landcover aren't single OSM objects. They come from Protomaps' archive.
 - It is a program for our own machines: files and C code (zstd, libdeflate) are fine here, and so is memory

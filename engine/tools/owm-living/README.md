@@ -26,6 +26,7 @@ Extracts and their daily change files: [Geofabrik](https://download.geofabrik.de
 | `places.rs` | which relations a tile has to look at |
 | `schema/` | which features an object becomes (Protomaps' basemap, see `LICENSE-protomaps`) |
 | `draw.rs`, `geometry.rs`, `tile.rs`, `mvt.rs` | an object's shapes, and a tile out of them |
+| `lines.rs` | joins a tile's lines, so that a road is one long line with room for its name (from Planetiler, see `LICENSE-planetiler`) |
 | `far.rs` | simplified copies for the first zooms |
 | `dirty.rs`, `tiles.rs` | which tiles a change touches, and drawing them |
 | `base.rs`, `pmtiles.rs` | layers from a finished archive, and writing one |
