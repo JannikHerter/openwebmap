@@ -192,14 +192,28 @@ export const readQuery = (v: unknown): AskQuery | undefined =>
     const stops = list(q.stops, MAX.stops, "stops", readStop);
     if (!stops.length) return wrong("stops");
     return {
-      stops,
-      where: readWhere(q.where),
+      ...placed(stops, readWhere(q.where)),
       ...(q.sort != null ? { sort: oneOf(["distance", "price"] as const)(q.sort) } : {}),
       ...(q.than != null ? { than: oneOf(["closer", "cheaper"] as const)(q.than) } : {}),
       ...(q.back != null ? { back: matching(CLOCK)(q.back) } : {}),
       notUnderstood: list(q.notUnderstood, MAX.words, "notUnderstood", text),
     };
   });
+
+/** The place of a question's only stop is the question's place: models like to say it there, or twice. */
+function placed(stops: AskStop[], where: AskWhere): Pick<AskQuery, "stops" | "where"> {
+  const [only] = stops;
+  const whole = stops.length === 1 && where.kind === "map" && only?.where ? only.where : where;
+  const same = JSON.stringify(whole);
+  return {
+    stops: stops.map((stop) => {
+      if (!stop.where || JSON.stringify(stop.where) !== same) return stop;
+      const { where: _said, ...rest } = stop;
+      return rest;
+    }),
+    where: whole,
+  };
+}
 
 /** The same query within our own limits; `whole`: nothing had to go. */
 export function fitting(query: AskQuery): { query: AskQuery; whole: boolean } {
