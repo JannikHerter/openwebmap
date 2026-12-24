@@ -931,7 +931,8 @@ open class AppFlowTest : AppTest() {
 
     @Test
     fun aWheelchairWalkSaysBesideStartWhatIsNotChecked() {
-        fakeHttp().routeFixture = "route/koeln-walk-de.json"
+        // (the same trip without steps: the recorded walk has some, and the footer would say those)
+        fakeHttp().routeFixture = "route/koeln-bike.json"
         app.container.settings.update { it.copy(simulate = true) }
         val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.9745,50.948&names=Dom%7CRheinpark&mode=pedestrian&wc=1"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
