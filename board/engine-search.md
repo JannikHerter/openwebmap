@@ -330,3 +330,14 @@ On the slow network the second letter is the worst: 190 kB of what lies around t
 
 `t3/trial-pack-compare` (run 51680173131): a pack of Benelux and western Germany by the new writer, about 5,000 searches and 2,800 `/reverse` questions: today's server, new reader and writer, new reader on the old pack, all old, and #915.
 #915 there is cac886694, before its review's fixes: ask it again after them. `t3/trial-search-variants` (run 51680962486): #915 with the fixes against #906, the module's memory, which question loads what, and "the question near the map first".
+
+**#915 after its review** (3cb4dc5cf, run 51682776243, against #906 on the same machine; ms, middle / 95 %). Same answers for the 60 searches, 198,401 B with Brotli.
+
+| | fast, 1st: last letter | each letter | 2nd: last | each | slow, 1st: last | each | 2nd: last | each | memory after both, middle / most |
+|---|---|---|---|---|---|---|---|---|---|
+| #906 | 225 / 784 | 216 / 1216 | 251 / 1120 | 227 / 1500 | 866 / 3087 | 1382 / 5592 | 681 / 3662 | 945 / 4641 | 39 / 101 MB fast, 44 / 174 slow |
+| #915 | 109 / 290 | 118 / 433 | 85 / 289 | 101 / 416 | 816 / 3049 | 1336 / 5519 | 427 / 3487 | 812 / 4687 | 28 / 63 MB fast, 21 / 54 slow |
+
+- The question near the map first, the others after it: nothing gained (each letter 118 -> 108 on the fast network, 1336 -> 1500 on the slow one). Dropped.
+- **What is loaded, kB a search in the mean** (first / second search): the question near the map 830 / 839, of it areas 449 / 402, tree 324 / 357, pages 53 / 56; far away 36 / 64; airports 37 / 36; local names 0.
+  So on slow networks only fewer or smaller blocks for the question near the map help: the areas' lists and the tree. That belongs into format 5.
