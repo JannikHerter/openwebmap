@@ -141,7 +141,7 @@ pub struct Answer {
 }
 
 /// How far ahead to look at first, and at most: a journey may take so long.
-const HOURS: [i32; 3] = [12, 24, 60];
+const HOURS: [i32; 2] = [24, 60];
 
 pub struct Timetable {
     data: Dataset,
