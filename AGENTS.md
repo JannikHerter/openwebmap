@@ -224,7 +224,7 @@ then every thread pays for reruns and a fix of its own.
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
   openwebmap.org's backend. It runs on the merge train, or on your PR with the `ready-to-merge`
   label (see [Merging](#merging)): read its result and its `web-e2e-report` artifact (traces) on
-  your PR, or in the run the train's comment links. Run the whole suite here only when the change needs a backend that isn't deployed
+  your PR, or in the run that the status `merge train` or the train's comment links. Run the whole suite here only when the change needs a backend that isn't deployed
   yet.
 - Web speed: to see whether a change makes the app faster or slower, run
   `pnpm --filter @openwebmap/web speed` (`--only=load` and so on for less, `--scenario=<file>` for
@@ -255,7 +255,7 @@ then every thread pays for reruns and a fix of its own.
   The UI tests on the JVM are part of that job, at a phone's and a tablet's width; its
   `android-ui-screens` artifact has the layouts: look there first. The few that need a device
   (docs/android.md#where-a-ui-test-runs) run when `apps/android` changes: on a phone and a tablet
-  emulator on the merge train and on main, on the phone on your PR with the `ready-to-merge` label
+  emulator on the merge train, and on main after a merge by hand; on the phone on your PR with the `ready-to-merge` label
   ([Merging](#merging)); use the Android UI workflow's `test` input for a class or method. For the
   map on a wide screen run both on your branch before you merge by hand
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
@@ -282,7 +282,8 @@ UI tests included, and merges them. Then wait for the merge (`watch_pull_request
 - The base must be main and the pull request not a draft (`gh pr ready <n>`): the train ignores others
   without a word.
 - If the train can't take or merge it, it loses the label and gets a comment with the reason: solve that and
-  set the label again. If it still has the label after a failed train, it is tested again by itself.
+  set the label again. If it still has the label after a failed train, it is tested again automatically.
+  If the status stays at "waits for its own run" and that run was cancelled: `gh run rerun <id>`.
 - **To change something, take the label off first** (`--remove-label merge-train`). It stays on after a
   push, and the new commit is merged once its CI is green. A push during a train also stops the train for all.
 - If your change touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml`, the
@@ -293,13 +294,14 @@ By hand (`gh pr merge <n> --merge`) go only:
 - a pull request that changes `.github/workflows` (the train can't);
 - the fix while main is red;
 - one whose UI tests can't pass before its own backend change is deployed: run them here against
-  the local stack and explain the failure in the pull request.
+  the local stack and explain the failure in the pull request. Merge it only when the backend can be
+  deployed right after: until then every train with a web change fails.
 
 For those, and for one that waits for the user's decision, set `ready-to-merge`: it starts the UI tests
 (`web-e2e`, `android-ui`) and the trial builds on the pull request, then and on every later push. **Don't
 merge before they have finished on the last commit**, and explain or fix each failure: they aren't
-required, so GitHub would let you. When the user agrees, set `merge-train`. Don't set either label to
-get an early look (docs/development.md#ci-runners).
+required, so GitHub would let you. When the user agrees to one that waited, set `merge-train` (or merge it
+by hand if it is one of the three above). Don't set either label to get an early look (docs/development.md#ci-runners).
 
 Main requires the `check`, `geocoder`, `android`, `images` and `budgets` jobs of `ci.yml` to
 pass, not an up-to-date branch. If you merge by hand and main changed the code your PR builds on since
