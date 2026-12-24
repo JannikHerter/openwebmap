@@ -43,10 +43,9 @@ function setup() {
   const app = archiveRoutes(state);
   const get = async (path: string) => {
     const res = await app.request(path);
-    const [head, ...items] = (await res.text())
-      .trimEnd()
-      .split("\n")
-      .map((l) => JSON.parse(l));
+    const lines = (await res.text()).trimEnd().split("\n");
+    expect(lines.pop()).toBe('{"end":true}');
+    const [head, ...items] = lines.map((l) => JSON.parse(l));
     return { head, items: items.flat() };
   };
   return { app, get };
@@ -63,11 +62,15 @@ describe("archiveRoutes", () => {
     ]);
   });
 
-  it("gives the shape of every piece, and the events in full", async () => {
+  it("gives every road with all its pieces, and the events in full", async () => {
     const { get } = setup();
     const { items } = await get("/shapes/ndw-traveltime");
-    expect(items).toHaveLength(1002);
-    expect(items[1]).toEqual(["x~2", "primary", encodePolyline(line, 6)]);
+    expect(items).toHaveLength(1001);
+    const piece = ["primary", encodePolyline(line, 6)];
+    expect(items.slice(0, 2)).toEqual([
+      ["x", [piece, piece]],
+      ["y", [piece]],
+    ]);
     expect((await get("/events/ndw-traveltime")).items).toEqual([event]);
   });
 

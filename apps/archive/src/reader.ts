@@ -1,7 +1,8 @@
 import { createReadStream } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { createZstdDecompress } from "node:zlib";
+import { pipeline } from "node:stream";
+import { constants, createZstdDecompress } from "node:zlib";
 
 /** The files of a stream (e.g. <archive>/flow/ndw-speed), oldest first. */
 export async function filesOf(dir: string): Promise<string[]> {
@@ -14,20 +15,19 @@ export async function filesOf(dir: string): Promise<string[]> {
 }
 
 /**
- * The lines of a file. A last frame cut off by a crash ends it without an error: everything
- * before that is good, and nothing was written after.
+ * The lines of a file. A last frame cut off by a crash ends it without an error, with the lines
+ * that are complete: nothing was written after it. A damaged file throws.
  */
 export async function* linesOf(file: string): AsyncGenerator<unknown> {
-  const unpacked = createReadStream(file).compose(createZstdDecompress());
+  // (e_flush: a frame that isn't complete is no error, and nothing read before it gets lost)
+  const unzstd = createZstdDecompress({ finishFlush: constants.ZSTD_e_flush });
+  // (an error of either stream reaches the loop below through the one it reads)
+  const unpacked = pipeline(createReadStream(file), unzstd, () => {});
   const utf8 = new TextDecoder();
   let rest = "";
-  try {
-    for await (const chunk of unpacked) {
-      const lines = (rest + utf8.decode(chunk as Buffer, { stream: true })).split("\n");
-      rest = lines.pop() ?? "";
-      for (const line of lines) yield JSON.parse(line);
-    }
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "Z_BUF_ERROR") throw e;
+  for await (const chunk of unpacked) {
+    const lines = (rest + utf8.decode(chunk as Buffer, { stream: true })).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) yield JSON.parse(line);
   }
 }

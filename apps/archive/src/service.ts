@@ -26,15 +26,23 @@ export function service(
 
 /**
  * An answer of the traffic service's archive endpoints: its time (ms), and its items as they come,
- * up to 1,000 at once. (All of them are up to 10 MB of text.)
+ * up to 1,000 at once. (All of them are up to 10 MB of text.) Throws at the end when the last line,
+ * `{"end": true}`, is missing: the rest of the items would look as if they were gone.
  */
 export async function readItems<T>(
   res: Response,
 ): Promise<{ at: number; batches: AsyncGenerator<T[]> }> {
   const lines = linesOf(res);
+  async function* batches(): AsyncGenerator<T[]> {
+    for await (const line of lines) {
+      if (!Array.isArray(line)) return;
+      yield line;
+    }
+    throw new Error("the answer was cut off");
+  }
   const first = (await lines.next()).value as { at?: unknown } | undefined;
   if (typeof first?.at !== "number") throw new Error("no time in the answer");
-  return { at: first.at, batches: lines as AsyncGenerator<T[]> };
+  return { at: first.at, batches: batches() };
 }
 
 async function* linesOf(res: Response): AsyncGenerator<unknown> {
@@ -45,5 +53,4 @@ async function* linesOf(res: Response): AsyncGenerator<unknown> {
     rest = lines.pop() ?? "";
     for (const line of lines) yield JSON.parse(line);
   }
-  if (rest) throw new Error("the answer was cut off");
 }

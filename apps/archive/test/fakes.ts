@@ -49,7 +49,7 @@ export function fakeService(answers: Record<string, () => Response | undefined>)
 }
 
 export const ndjson = (...lines: unknown[]) =>
-  new Response(lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+  new Response([...lines, { end: true }].map((l) => `${JSON.stringify(l)}\n`).join(""));
 
 // --- a small protobuf writer for GTFS-RT ----------------------------------------------------
 

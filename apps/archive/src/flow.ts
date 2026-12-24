@@ -5,7 +5,7 @@ import type { StreamWriter } from "./writer.ts";
 
 /** What the traffic service sends per measurement (apps/traffic/src/archive-feed.ts). */
 type Item = [id: string, kph: number, freeKph: number, ageS: number | null];
-type Shape = [id: string, roadClass: string | null, line: string];
+type Shape = [id: string, pieces: Array<[roadClass: string | null, line: string]>];
 
 /** No measurement in this round. (0 is a speed: a standing queue.) */
 export const NONE = -1;
@@ -27,7 +27,7 @@ export interface FlowLine {
 
 /**
  * The roads behind the ids, in a stream of their own: written when they are new or changed, once
- * in the whole archive. They are what makes a speed mean something after the routing graph it
+ * in the whole archive. An entry has all of the measurement's pieces and replaces the one before. They are what makes a speed mean something after the routing graph it
  * was matched to is gone: a line on the map, not an edge id.
  */
 export interface ShapesLine {
@@ -38,8 +38,8 @@ export interface ShapesLine {
 /** They are fetched this often: the roads of a source change with a new routing graph. */
 const SHAPES_EVERY_MS = 6 * 3600_000;
 
-const digest = ([, roadClass, line]: Shape) =>
-  createHash("sha1").update(`${roadClass}|${line}`).digest("base64").slice(0, 12);
+const digest = ([, pieces]: Shape) =>
+  createHash("sha1").update(JSON.stringify(pieces)).digest("base64").slice(0, 12);
 
 export class FlowRecorder {
   private readonly traffic: Service;
@@ -63,8 +63,13 @@ export class FlowRecorder {
   /** Reads which roads the archive has (their files in `dir`): they aren't written again. */
   async init(dir: string): Promise<void> {
     for (const file of await filesOf(dir))
-      for await (const line of linesOf(file))
-        for (const shape of (line as ShapesLine).shapes) this.known.set(shape[0], digest(shape));
+      try {
+        for await (const line of linesOf(file))
+          for (const shape of (line as ShapesLine).shapes) this.known.set(shape[0], digest(shape));
+      } catch (e) {
+        // (what it had is written again)
+        console.warn(`${file} is damaged: ${(e as Error).message}`);
+      }
   }
 
   /** One round. True: something was recorded. */

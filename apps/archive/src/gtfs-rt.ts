@@ -8,8 +8,11 @@
 export const NONE = -(2 ** 31);
 export const PER_STOP = 4;
 
-/** `ScheduleRelationship` of a trip that isn't in the timetable. */
-const ADDED = 1;
+/**
+ * `ScheduleRelationship` of the timetable's own trips: as scheduled, cancelled, replaced, deleted.
+ * All others are trips that somebody added.
+ */
+const PLANNED = new Set([0, 3, 5, 7]);
 
 export interface TripUpdate {
   trip: string;
@@ -149,7 +152,7 @@ export function readTripUpdates(buf: Buffer): { timestamp: number; trips: TripUp
         else if (e.num === 3 && e.wire === 2) trip = tripUpdate(e.message());
         else e.skip();
       }
-      if (trip?.trip && trip.rel !== ADDED && !deleted) trips.push(trip);
+      if (trip?.trip && PLANNED.has(trip.rel) && !deleted) trips.push(trip);
     } else r.skip();
   }
   return { timestamp, trips };

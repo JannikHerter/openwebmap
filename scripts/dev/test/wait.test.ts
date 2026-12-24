@@ -417,6 +417,9 @@ esac`,
     const unhealthy = await run("wait-stack.sh", ["geocoder"], env());
     expect(unhealthy.code).toBe(2);
     expect(unhealthy.out).toContain("geocoder is unhealthy");
+    // a full archive is for the monitoring, not a reason to roll the stack back
+    ps(row("archive", "running", "Up 2 hours (unhealthy)"));
+    expect((await run("wait-stack.sh", ["archive"], env())).code).toBe(0);
   });
 
   it("keeps waiting through a restart, when the container is exited for a moment", async () => {

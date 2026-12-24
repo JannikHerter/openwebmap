@@ -15,25 +15,36 @@ const PER_LINE = 1000;
  */
 export const measurementId = (id: string) => id.replace(/~\d+$/, "");
 
-/** Lines of JSON, each an array of up to PER_LINE items: `each` returns undefined to skip one. */
-function* lines<T>(items: readonly T[], each: (item: T) => unknown): Generator<string> {
-  for (let i = 0; i < items.length; i += PER_LINE) {
-    const out: unknown[] = [];
-    for (const item of items.slice(i, i + PER_LINE)) {
-      const v = each(item);
-      if (v !== undefined) out.push(v);
+/** The pieces of each measurement (they follow each other). */
+function* measurements(
+  flow: readonly SnapshotFlow[],
+): Generator<[id: string, pieces: [SnapshotFlow, ...SnapshotFlow[]]]> {
+  let current: [string, [SnapshotFlow, ...SnapshotFlow[]]] | undefined;
+  for (const s of flow) {
+    const id = measurementId(s.id);
+    if (current?.[0] === id) current[1].push(s);
+    else {
+      if (current) yield current;
+      current = [id, [s]];
     }
-    yield `${JSON.stringify(out)}\n`;
   }
+  if (current) yield current;
+}
+
+/** Lines of JSON, each an array of up to PER_LINE items. */
+function* lines<T>(items: Iterable<T>, each: (item: T) => unknown): Generator<string> {
+  let out: unknown[] = [];
+  for (const item of items) {
+    out.push(each(item));
+    if (out.length < PER_LINE) continue;
+    yield `${JSON.stringify(out)}\n`;
+    out = [];
+  }
+  if (out.length) yield `${JSON.stringify(out)}\n`;
 }
 
 function speedLines(flow: readonly SnapshotFlow[], at: number): Generator<string> {
-  let last = "";
-  return lines(flow, (s) => {
-    const id = measurementId(s.id);
-    // (the pieces of a measurement follow each other)
-    if (id === last) return undefined;
-    last = id;
+  return lines(measurements(flow), ([id, [s]]) => {
     const ageS = Math.round((at - Date.parse(s.measuredAt)) / 1000);
     return [id, s.speedKph, s.freeFlowKph ?? 0, Number.isFinite(ageS) ? ageS : null];
   });
@@ -42,9 +53,9 @@ function speedLines(flow: readonly SnapshotFlow[], at: number): Generator<string
 /**
  * Everything the service holds, for the archive (`apps/archive`) alone. The first line has the
  * time of the snapshot, `{"at": <ms>}`; with `?since=` that time, the answer is 204 until the
- * next poll. The others are arrays of
+ * next poll. The last is `{"end": true}`: without it the answer was cut off. Between them are arrays of
  * - `flow`: `[id, km/h, free-flow km/h or 0, age in s]`, one per measurement,
- * - `shapes`: `[piece id, road class or null, polyline (precision 6)]`,
+ * - `shapes`: `[id, [[road class or null, polyline (precision 6)], …]]`, the pieces of its road,
  * - `events`: `TrafficEvent`.
  *
  * Written in turns (`breathe`): the 68,000 travel times of the Netherlands would otherwise hold
@@ -68,10 +79,9 @@ export function archiveRoutes(state: TrafficState): Hono {
       what === "flow"
         ? speedLines(flow, at)
         : what === "shapes"
-          ? lines(flow, (s) => [
-              s.id,
-              s.roadClass ?? null,
-              encodePolyline(toPositions(s.coords), 6),
+          ? lines(measurements(flow), ([id, pieces]) => [
+              id,
+              pieces.map((s) => [s.roadClass ?? null, encodePolyline(toPositions(s.coords), 6)]),
             ])
           : lines(snapshot.events, fullEvent);
     c.header("content-type", "application/x-ndjson");
@@ -82,6 +92,7 @@ export function archiveRoutes(state: TrafficState): Hono {
         await out.write(line);
         await breathe();
       }
+      await out.write('{"end":true}\n');
     });
   });
   return app;

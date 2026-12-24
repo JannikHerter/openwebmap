@@ -26,15 +26,16 @@ switches it off without any effect on the other services.
 | Stream | One line is | Type |
 |---|---|---|
 | `flow/<source>` | one round: the change of every measurement's speed since the line before (`speedsOf` adds them up) | `FlowLine` |
-| `shapes/<source>` | roads (piece id, road class, polyline with precision 6) that are new or changed. Once in the whole archive: read all files | `ShapesLine` |
+| `shapes/<source>` | roads (the measurement's id, and per piece its road class and polyline with precision 6) that are new or changed. Once in the whole archive: read all files | `ShapesLine` |
 | `events/<source>` | the reports that are new or changed, and the ids of those that are gone. The first line of a file has all of them | `EventsLine` |
 | `trips/<feed>` | a pattern (route and stops), or a trip that ended | `PatternLine`, `TripLine` |
 
-- A measurement `x` can have several pieces of road, `x~1`, `x~2`: they share its speed.
+- A measurement can have several pieces of road: they share its speed. A later entry in `shapes` replaces the one before.
 - `-1` is "not measured in this round", 0 is a standing queue. `free` is the publisher's speed without traffic, else the limit.
 - Speeds are single readings every 5 minutes (most feeds publish the mean of the last minute), not means over the 5 minutes.
 - A trip's time later than `seen` was still a forecast when the feed last had it. A trip that was running when the service
-  stopped is there twice: the line with `open: 1` is the older one.
+  stopped is there twice, and so is one that changed or stayed in its feed after it was written (cancelled ones stay for days):
+  the key is `date`, `trip` and `start`, and the line with the latest `seen` counts.
 - **Where a stop is isn't in the archive**, only its id in the timetable of that day (the timetable's times are: a time minus its
   delay). The Dutch ids change often. OpenOV keeps the timetables of the running year in
   [nl/archive](http://gtfs.ovapi.nl/nl/archive/) (210 MB each, `stops.txt` in it is 1 MB packed). Whether those of a year stay there after its end

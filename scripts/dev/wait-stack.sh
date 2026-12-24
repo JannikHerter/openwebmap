@@ -139,7 +139,8 @@ check_one() {
         return 0
         ;;
     esac
-    if [[ $status == *"(unhealthy)"* ]]; then
+    # (the archive says so when it is full: nothing that anybody waits for, or rolls back)
+    if [[ $status == *"(unhealthy)"* && $svc != archive ]]; then
       STATE="$svc is unhealthy ($status)"
       DETAIL="$(timeout "$(probe_time 10)" docker logs --tail 20 "$name" 2>&1)"
       return 2

@@ -54,6 +54,9 @@ const KEEP = 20_000;
 
 const keyOf = (t: TripUpdate) => `${t.date}|${t.trip}|${t.start}`;
 
+/** A stop's sequence number; NaN: its feed has none (" <stop id>"). */
+const sequenceOf = (stop: string) => (stop[0] === " " ? Number.NaN : Number.parseInt(stop, 10));
+
 /** The last known time of a trip (Unix s), or 0. */
 function lastTime(t: TripUpdate): number {
   let last = 0;
@@ -89,10 +92,8 @@ export function mergeTrip(old: TripUpdate, next: TripUpdate): TripUpdate {
   });
   if (at < 0) {
     // not among them: with sequence numbers it still has a place
-    const sequence = Number.parseInt(first, 10);
-    at = Number.isNaN(sequence)
-      ? 0
-      : old.stops.findIndex((s) => !(Number.parseInt(s, 10) < sequence));
+    const sequence = sequenceOf(first);
+    at = Number.isNaN(sequence) ? 0 : old.stops.findIndex((s) => !(sequenceOf(s) < sequence));
     if (at < 0) at = old.stops.length;
   }
   if (at === 0) return next;

@@ -76,7 +76,7 @@ describe("FlowRecorder", () => {
     const answers = [
       good(T0, ["a", 50, 50, 0]),
       // a road that is new, and then nothing
-      new Response(`{"at":${T0 + MIN}}\n[["new",60,50,0]]\n[["a",7`),
+      new Response(`{"at":${T0 + MIN}}\n[["new",60,50,0]]\n`),
       good(T0 + 2 * MIN, ["b", 20, 50, 0], ["a", 40, 50, 0]),
     ];
     const { service, asked } = fakeService({ [FLOW]: () => answers.shift() });
@@ -112,25 +112,23 @@ describe("FlowRecorder", () => {
     const a = await archive();
     const { now, start } = await flowSetup(a);
     now.flow = [["a", 50, 50, 0]];
-    now.shapes = [
-      ["a~1", "primary", "line1"],
-      ["a~2", null, "line2"],
-    ];
-    await (await start()).record(T0);
-    now.shapes = [
-      ["a~1", "primary", "line1"],
-      ["a~2", null, "line3"],
-    ];
-    now.at = T0 + MIN;
-    await (await start()).record(now.at);
-    const shapes = (await a.read<ShapesLine>("shapes/s")).flat().map((l) => l.shapes);
-    expect(shapes).toEqual([
+    const split = [
+      "a",
       [
-        ["a~1", "primary", "line1"],
-        ["a~2", null, "line2"],
+        ["primary", "line1"],
+        [null, "line2"],
       ],
-      [["a~2", null, "line3"]],
-    ]);
+    ];
+    const b = ["b", [["primary", "line9"]]];
+    const whole = ["a", [["primary", "line12"]]];
+    // the routing graph draws the road in two pieces, in one, and in two again
+    for (const [i, a] of [split, split, whole, split].entries()) {
+      now.shapes = [a, b];
+      now.at = T0 + i * MIN;
+      await (await start()).record(now.at);
+    }
+    const shapes = (await a.read<ShapesLine>("shapes/s")).flat().map((l) => l.shapes);
+    expect(shapes).toEqual([[split, b], [whole], [split]]);
   });
 });
 

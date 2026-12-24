@@ -35,7 +35,9 @@ describe("StreamWriter", () => {
     await w.append([{ n: 1 }], T0);
     const [file = ""] = await a.files("flow/x");
     const whole = (await readFile(file)).length;
-    await w.append([{ n: 2, text: "x".repeat(50) }], T0 + MIN);
+    // (long, and hard to pack: only then does the reader come to its end in several steps)
+    const text = Array.from({ length: 60_000 }, (_, i) => (i * 7919) % 10_007).join();
+    await w.append([{ n: 2, text }], T0 + MIN);
     const both = await readFile(file);
     for (const cut of [whole + 3, whole + 12, both.length - 5]) {
       await writeFile(file, both.subarray(0, cut));

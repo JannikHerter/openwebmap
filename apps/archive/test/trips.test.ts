@@ -18,8 +18,8 @@ describe("readTripUpdates", () => {
           ],
         },
         { trip: "t2", rel: 3, stops: [] },
-        // a dial-a-ride bus for one passenger
-        { trip: "t3", rel: 1, stops: [{ id: "A", dep: [S0, 0] }] },
+        // a dial-a-ride bus for one passenger, in the ways feeds say it (added, unscheduled, new)
+        ...[1, 2, 8].map((rel) => ({ trip: `t3-${rel}`, rel, stops: [{ id: "A" }] })),
       ]),
     );
     expect(timestamp).toBe(S0);
@@ -57,6 +57,13 @@ describe("mergeTrip", () => {
     // a stop it didn't mention before, in its place
     const other = mergeTrip(old, trip([{ seq: 4, id: "D", arr: [40, 0] }]));
     expect(other.stops).toEqual(["1 A", "2 B", "3 C", "4 D"]);
+  });
+
+  it("doesn't take a stop's id for its place when the feed has no sequence numbers", () => {
+    const stops = (...ids: number[]) => trip(ids.map((id) => ({ id: String(id), arr: [id, 0] })));
+    // another platform for the first stop
+    const merged = mergeTrip(stops(100, 200, 300, 400), stops(350, 200, 300, 400));
+    expect(merged.stops).toEqual([" 350", " 200", " 300", " 400"]);
   });
 
   it("finds the right one of a loop's two visits to a stop", () => {
