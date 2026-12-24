@@ -409,7 +409,8 @@ four people who look up drives of 200–300 km would otherwise keep every place,
 km trip would wait for its Bike and Walk times until they are through. A far search waits for one
 of the three places first, then in the same queue as the others.
 
-- Keep `VALHALLA_BACKGROUND_SEARCHES` two below `VALHALLA_THREADS`. With as many as there are
+- Keep `VALHALLA_BACKGROUND_SEARCHES` two below `VALHALLA_THREADS` (four below with
+  [other sites](#other-websites), so at least six threads; a value in `infra/.env` goes before that compose file's). With as many as there are
   threads, the queue protects nobody. With four threads and two searches, a cyclist who is alone
   waits about 1.5 s longer for the alternatives (9.2 instead of 7.7 s).
 - The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43

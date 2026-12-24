@@ -283,6 +283,32 @@ describe("limits", () => {
     expect(health.today.total).toBe(0);
   });
 
+  it("but for one whose visitor hung up while waiting: holding the queue isn't free", async () => {
+    const search = new Lanes(1, 1);
+    const { app, get } = setup(
+      {},
+      { lanes: { search, route: new Lanes(1, 0), transit: new Lanes(1, 0) } },
+    );
+    await search.enter(new AbortController().signal);
+    const inQueue = new Promise<void>((resolve) => {
+      const enter = search.enter.bind(search);
+      search.enter = (signal) => {
+        const entered = enter(signal);
+        resolve();
+        return entered;
+      };
+    });
+    const gone = new AbortController();
+    const waiting = app.request(
+      new Request("http://localhost/v1/search?q=a", { signal: gone.signal }),
+    );
+    await inQueue;
+    gone.abort();
+    await waiting;
+    const health = (await (await get("/health")).json()) as { today: { total: number } };
+    expect(health.today.total).toBe(1);
+  });
+
   it("one visitor can't use up a site's amount", async () => {
     const { get } = setup({ visitorBurst: 3 });
     const statuses = [];
