@@ -253,6 +253,33 @@ fn what_others_can_feel_of_an_object_is_near_it() {
     assert!(Evidence::new([&village], &[]).settlements.is_empty());
 }
 
+#[test]
+fn the_town_is_what_shows_the_written_name() {
+    let border = |name: &str| {
+        area(
+            Id::Relation(1),
+            (-5000.0, -5000.0),
+            (5000.0, 5000.0),
+            &format!("boundary=administrative, admin_level=8, name={name}"),
+        )
+    };
+    let town = |name: &str, place: &str| {
+        let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city={name}"));
+        ask("at", &[border(name), point(1, (100.0, 0.0), place)], &[], &shop).town.unwrap().0
+    };
+    let (its_border, its_place) = (Named::Object(Id::Relation(1)), Named::Object(Id::Node(1)));
+    assert_eq!(town("Zell am See", "place=town, name=Zell am See"), its_place);
+    assert_eq!(
+        town(
+            "St. Wolfgang im Salzkammergut",
+            "place=village, name=St. Wolfgang, official_name=St. Wolfgang im Salzkammergut"
+        ),
+        its_border
+    );
+    // (" - " stands between two languages too)
+    assert_eq!(town("Zlín", "place=suburb, name=Zlín - centrum"), its_border);
+}
+
 /// A municipality with a village of its own name far away, and a place in the next one that has an old name in common.
 fn namesakes() -> Vec<Thing> {
     let border = "boundary=administrative, admin_level=8, name=";
