@@ -93,8 +93,8 @@ pub fn run(reader: &Reader, output: &Path, threads: usize, keep: &Path) -> Resul
     hash.write(keep.as_bytes());
     // the version: count it up when the same rules give other bytes
     let recipe = format!("slim 1, rules {:016x}", hash.finish());
-    let job =
-        Job { output, metadata: slimmer.metadata(&reader.metadata()?, &recipe)?, recipe: &recipe, threads };
+    let metadata = slimmer.metadata(&reader.metadata()?, &recipe)?;
+    let job = Job { output, metadata, recipe: &recipe, tiles: None, threads };
     thread_local!(static TOOLS: RefCell<Tools> = RefCell::new(Tools::default()));
     convert::run(&job, reader, |z, _, _, stored| {
         TOOLS.with_borrow_mut(|t| {
