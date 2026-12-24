@@ -821,8 +821,8 @@ pub fn json(id: &str, [before, now]: &[Option<Vec<u8>>; 2]) -> io::Result<Value>
 pub struct Touched {
     /// What addresses can depend on: as it was before the first part, and as it is now.
     things: BTreeMap<ObjId, [Option<Thing>; 2]>,
-    /// Where the members of a street changed.
-    felt: Vec<geo::Bounds>,
+    /// Of streets that changed.
+    members: BTreeSet<ObjId>,
     /// To be asked in any case, by piece. Also what is gone.
     objects: BTreeMap<Cell, BTreeSet<ObjId>>,
 }
@@ -876,10 +876,11 @@ fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<Wide
                 wide.streets.entry(cell).or_default().insert(r.id as u64, there);
             }
             for member in r.members.iter().filter(|_| !same) {
+                // (it can be nowhere just now, and at the end where it was before)
+                touched.members.insert(member.object);
                 let Some(raw) = raw_of(reader, member.object)? else { continue };
                 if let Some(cell) = home_of(&raw.lines) {
                     touched.objects.entry(cell.up_to(PIECE)).or_default().insert(member.object);
-                    touched.felt.extend(Item::new(&raw).map(|i| i.reach));
                 }
             }
         }
@@ -909,13 +910,22 @@ pub fn update(
     if !part.last {
         return Ok(());
     }
-    let Touched { things, mut felt, objects } = std::mem::take(all);
+    let Touched { things, members, objects } = std::mem::take(all);
     // (the line of its border has a town's population and middle, which no address depends on)
     let towns = things.values().flatten().flatten().filter(|t| thing::uses(&t.tags).settlement);
     let towns: Vec<_> = towns.filter_map(|t| Some(t.bounds()?.wider(SEAT))).collect();
-    let mut near = Near::new(store);
+    let (mut near, mut felt) = (Near::new(store), vec![]);
     for [old, new] in things.values() {
         felt.extend(near.felt(old.as_ref(), new.as_ref())?);
+    }
+    for id in members {
+        match things.get(&id) {
+            Some(states) => felt.extend(states.iter().flatten().filter_map(Thing::reach)),
+            None => {
+                let raw = raw_of(&mut near.reader, id)?;
+                felt.extend(raw.as_ref().and_then(Item::new).map(|i| i.reach));
+            }
+        }
     }
     let mut pieces: BTreeSet<Cell> = objects.keys().copied().collect();
     for b in felt.iter().chain(&towns) {
@@ -1163,10 +1173,14 @@ mod tests {
         store
     }
 
-    fn change(store: &mut Store, changes: Vec<Change>, settings: &Settings) {
-        let delta = apply(store, changes).unwrap();
-        places::update(store, &delta).unwrap();
-        update(store, &delta, Part { first: true, last: true }, &mut Touched::default(), settings).unwrap();
+    fn change(store: &mut Store, parts: Vec<Vec<Change>>, settings: &Settings) {
+        let (count, mut touched) = (parts.len(), Touched::default());
+        for (n, changes) in parts.into_iter().enumerate() {
+            let delta = apply(store, changes).unwrap();
+            places::update(store, &delta).unwrap();
+            update(store, &delta, Part { first: n == 0, last: n + 1 == count }, &mut touched, settings)
+                .unwrap();
+        }
         store.kv.commit().unwrap();
     }
 
@@ -1378,7 +1392,7 @@ mod tests {
             let before = store.kv.numbers(Section::Records, 0, u64::MAX);
             assert!(!before.is_empty(), "case {n} has no records");
             state.insert(new.id(), new.clone());
-            change(&mut store, vec![Change::Set(new)], &settings);
+            change(&mut store, vec![vec![Change::Set(new)]], &settings);
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "case {n}: {:?}", difference.different);
             if n >= 5 {
@@ -1401,7 +1415,8 @@ mod tests {
 
         // the way of a border is cut in two, and the border has the other half only in the next part: nothing moved
         let at = folder("felt-cut".into());
-        let state = [around(&[]), border.clone()].into_iter().chain(ring).map(|o| (o.id(), o)).collect();
+        let state = [around(&[]), border.clone()].into_iter().chain(ring.clone());
+        let state = state.map(|o| (o.id(), o)).collect();
         let mut store = built(&state, &at, &settings);
         let Osm::Relation(mut whole) = border else { unreachable!() };
         whole.members.push(Member { object: ObjId { kind: Kind::Way, id: 2 }, role: "".into() });
@@ -1415,6 +1430,28 @@ mod tests {
         assert!(old.is_some() && new.is_some());
         assert_eq!(Near::new(&store).felt(old.as_ref(), new.as_ref()).unwrap(), []);
         let _ = std::fs::remove_dir_all(at);
+
+        // a house gets another outline, and its street another name while the house has none: at the end the house is as
+        // it was, and what is near it still has to be asked
+        let (at, clean) = (folder("felt-while-gone".into()), folder("felt-while-gone-clean".into()));
+        let street =
+            |name| relation(90, &[(Kind::Relation, 1)], &[("type", "associatedStreet"), ("name", name)]);
+        let atm = node(9, 500, 500, &[("amenity", "atm"), ("name", "Geld")]);
+        let state = [around(&[]), house(1, "5"), street("Weg"), atm].into_iter().chain(ring);
+        let mut state: BTreeMap<_, _> = state.map(|o| (o.id(), o)).collect();
+        let mut store = built(&state, &at, &settings);
+        let Osm::Relation(mut other) = house(1, "5") else { unreachable!() };
+        other.members[0].object.id = 2;
+        let (gone, outline) = (ObjId { kind: Kind::Way, id: 1 }, way(2, &[1, 2, 3, 4, 1], &[]));
+        let new = [outline, street("Gasse"), Osm::Relation(other)];
+        state.remove(&gone);
+        state.extend(new.iter().map(|o| (o.id(), o.clone())));
+        let mut parts: Vec<_> = new.into_iter().map(|o| vec![Change::Set(o)]).collect();
+        parts[0].push(Change::Delete(gone));
+        change(&mut store, parts, &settings);
+        let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
+        assert!(difference.different.is_empty(), "{:?}", difference.different);
+        let _ = [at, clean].map(std::fs::remove_dir_all);
     }
 
     #[test]
