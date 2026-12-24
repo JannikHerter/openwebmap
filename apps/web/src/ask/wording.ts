@@ -16,8 +16,9 @@ import type {
 } from "@openwebmap/shared/ask";
 import { formatDuration, HOUR } from "../lib/format.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
-import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
+import { cuisineLabel } from "../place/osmLabels.ts";
 import type { Place } from "../search/photon.ts";
+import { kindName } from "./kindNames.ts";
 
 /**
  * The words for a question's wishes and for what was found out about a place. Pure. What comes
@@ -93,7 +94,7 @@ const some = (words: string[]) => words.slice(0, 3).join(" / ");
 
 /** "Restaurant / Café": without the kinds there is no word for. */
 export function kindsLabel(find: string[]): string {
-  const labels = [...new Set(find.flatMap((tag) => kindLabel(tag) ?? []))];
+  const labels = [...new Set(find.flatMap((tag) => kindName(tag) ?? []))];
   return labels.length ? some(labels) + (labels.length > 3 ? " …" : "") : t("askPlace");
 }
 

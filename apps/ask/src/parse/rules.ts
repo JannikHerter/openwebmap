@@ -10,7 +10,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
-import { ideally, takeClock } from "./clock.ts";
+import { ideally, type TakenClock, takeClock, wrongEnd } from "./clock.ts";
 import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import * as W from "./words.ts";
@@ -891,7 +891,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   if (goesOn && previous)
     return bounded(
       question,
-      merge(previous, first, where.is, { sort, than }, left, all.some(saysDay)),
+      merge(previous, first, where.is, { sort, than }, left, all.some(saysDay), clock),
       left,
     );
   if (stops.some((s) => !s.find.length)) return { left: left.length ? left : [question] };
@@ -944,11 +944,20 @@ function merge(
   { sort, than }: Pick<AskQuery, "sort" | "than">,
   left: string[],
   day: boolean,
+  clock: TakenClock,
 ): AskQuery {
   // (what was cheaper or closer then is in the earlier answer)
   const { than: _then, ...before } = previous;
   const at = previous.stops.length - 1;
   const old = previous.stops[at] as AskStop;
+  let time = more.time && mergeTime(old.time, more.time, day);
+  // "heute bis 10 Uhr" after an evening at eight: nobody means until the next morning
+  if (more.time?.until && !more.time.at && time?.at && time.at !== "now")
+    if (wrongEnd(time.at, clock)) {
+      const { until, optional: _too, ...rest } = more.time;
+      left.push(clock.said.find((s) => s.as === "until")?.text ?? until);
+      time = mergeTime(old.time, rest, day);
+    }
   const same = !more.find.length || more.find.join() === W.EATING.join();
   const stop: AskStop = {
     ...old,
@@ -956,7 +965,7 @@ function merge(
     ...(more.cuisine ? { cuisine: more.cuisine } : {}),
     ...(more.dish ? { dish: more.dish } : {}),
     ...(more.price ? { price: more.price } : {}),
-    ...(more.time ? { time: mergeTime(old.time, more.time, day) } : {}),
+    ...(time ? { time } : {}),
     ...(more.name ? { name: more.name, find: more.find } : {}),
     ...(more.not ? { not: { ...old.not, ...more.not } } : {}),
     traits: [...old.traits.filter((t) => !more.traits.some((m) => m.id === t.id)), ...more.traits],

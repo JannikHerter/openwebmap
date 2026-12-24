@@ -30,7 +30,6 @@ import { readStored } from "../lib/storage.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { addPins, PIN_DOTS, PINS, removePins } from "../map/nearbyPins.ts";
-import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import { type Place, searchPlaces } from "../search/photon.ts";
@@ -42,6 +41,7 @@ import { fitPadding } from "../ui/layout.ts";
 import { fetchAnswer, keptAnswer, parseQuestion } from "./api.ts";
 import { useModelConsent } from "./consent.ts";
 import { dayOf } from "./dayOut.ts";
+import { kindName, useKindNames } from "./kindNames.ts";
 import { useAskStatus } from "./status.ts";
 import { locateAll, type Missing, START, travelMode } from "./where.ts";
 import {
@@ -146,6 +146,7 @@ function Question({ asked }: { asked: Asked }) {
   const { options } = useAppState();
   const dispatch = useDispatch();
   const area = useAskStatus(true)?.area ?? WORLD;
+  useKindNames();
   const [consent, setConsent] = useModelConsent();
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -899,7 +900,7 @@ function Result({
 }) {
   const { formatDistance } = useDistances();
   const name = placeOf(place).name;
-  const kind = kindLabel(place.kind);
+  const kind = kindName(place.kind);
   const short = missed ? shortfall(place, formatDistance, currency) : undefined;
   const distance = formatDistance(place.distanceM);
   return (
