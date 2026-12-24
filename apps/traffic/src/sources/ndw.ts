@@ -48,7 +48,7 @@ const MATCH_BUDGET_PER_POLL = 4000;
  */
 const MIN_VEHICLES = 3;
 /**
- * Longer travel times are left out: some 900 run over whole motorways, up to 196 km, and the mean
+ * Longer travel times are left out: some 1,000 run over whole motorways, up to 196 km, and the mean
  * of such a route says nothing about any place on it. Shorter ones cover the same roads.
  */
 const MAX_STRETCH_M = 20_000;

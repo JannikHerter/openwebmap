@@ -71,7 +71,7 @@ Rules (`src/sources/ndw.ts`, `src/road-point.ts`):
 | Content | Travel time + free-flow reference (`normallyExpectedTravelTime`) per stretch, every minute, 67,122 stretches (incl. urban roads, partly floating-car data) |
 | Locations | The road's line (`gmlLineString`, "lat lon") and its length (`lengthAffected`) |
 
-Mapping: the line is matched as a trace. Stretches over 20 km are left out (some 900 routes over whole
+Mapping: the line is matched as a trace. Stretches over 20 km are left out (some 1,000 routes over whole
 motorways, up to 196 km: their mean says nothing about any place, and shorter ones cover the same
 roads). Some 75 lines cover only a part of their stretch, so a match is compared with the shorter of
 the line and `lengthAffected`. Travel
