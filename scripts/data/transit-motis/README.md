@@ -114,7 +114,14 @@ A search used to look up to five days ahead until it knew its first arrival, and
 the whole network meanwhile. Now it first allows only twice the lower bound of the travel time
 plus an hour. If it finds nothing, it tries three times as much, and after a day the full
 limit. What it finds limits the rest of the search. Slower connections with fewer changes get a
-search of their own, only where one is possible.
+search of their own, only where one is possible. Each start time does all of this for itself: that
+nobody who left at 10:00 was there before noon doesn't mean that nobody who leaves at 10:20 is. For
+a stop reached on foot the search forgets the vehicles that get there later, and the walks from them.
+
+Earlier pages of a "depart at" search and later pages of an "arrive by" one do the same. MOTIS
+runs nigiri's range search for them, which goes through the departures one by one. If no vehicle
+gets to the destination within the longest travel time (a village with only a school bus, in the
+holidays), it skips the departure. Those were the slowest pages.
 
 Hard cases, where the quick search may find nothing: at night, the last connection, arrive-by,
 villages, holidays, wheelchair, park and ride, long walks, one connection only, a station on
@@ -141,8 +148,8 @@ patches):
 With all of Europe, trips over a night, a weekend or a holiday stay slow: until the search knows
 an arrival, it spreads over the continent.
 
-Look at this again after changing `raptor.h`: asking for the lower bound at every departure
-in `get_earliest_transport`, in a function call, cost 10 % more on trips between random stops.
+Look at this again after changing `raptor.h`: asking for the lower bound at every departure in
+`get_earliest_transport` cost up to 10 % more than it saved.
 
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
@@ -151,8 +158,14 @@ Nigiri's own tests pass with both patches (293, on the CPU; the CUDA code only f
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
 against the full search on 200 random graphs, the prefilled memory, the changed operating
 days, that a search leaves out the stops that became too late (it counts the lines), and the
-quick search against the range search on 200 random timetables. Half of those are busy, with
-slow and fast lines between the same stops: a first version lost journeys only there.
+both searches with the quick search against the range search without it on 200 random timetables.
+Half of those are busy, with slow and fast lines and walks between the same stops: first versions
+lost journeys only there.
+
+**One intended difference:** with a walk profile other than the default one (`useRoutedTransfers`;
+our server has no such walks) and realtime data, the old search stopped riding a live trip at the
+first stop that it thought had no way to the destination. It judged that by the default walks, so
+it could miss a connection. The new one finds it.
 
 ## Optional build: compact import
 
