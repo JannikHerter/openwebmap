@@ -905,6 +905,17 @@ box: fetch, check, swap  ◄──https──┘
 
 The checkout on the box must know the countries (`regions.sh`): deploy first, then update.
 
+**Before each update: make room.** The copies kept for a way back from the last one (`data/keep`) are as large as
+the live data they came from. Once the new data has proven itself for some days, delete them, and look at the disk:
+
+```bash
+rm -rf data/keep
+df -h data    # the 48 countries need 110 GB free with a plain graph (PACK_GRAPH=0), 85 with a packed one
+```
+
+With less, the update stops at the part that doesn't fit, before its download, and the live data stays
+([what each step needs](#disk-during-an-update)).
+
 **Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
 again unless it was complete, and a swap that was cut before its health check is taken back and
 done again. Do it soon after a reboot, the timer doesn't by itself: a cut in the middle of the
