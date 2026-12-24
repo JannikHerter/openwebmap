@@ -4,10 +4,10 @@
     transit-prepare-feed.py FEED.gtfs.zip OUT_DIR [--first-day YYYY-MM-DD --days N]
                             [--drop-agency NAME]… [--only-agency NAME]…
                             [--rail-class TYPE|sncf] [--rail-name NAME]
-                            [--bus-class TYPE] [--headsigns none]
+                            [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Five reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -54,6 +54,12 @@ what it changed. Five reasons (docs/data-sources/transit.md#import-memory):
    (--only-agency, `only_agencies`): of a region's collection only the networks without a feed
    of their own, and only the stops of those (the others would stand next to the same stops of
    the networks' own feeds, and MOTIS links stops that are near each other).
+6. **Transfers between two trips** (--trip-transfers drop, `trip_transfers` in
+   transit-feeds.jsonl): "bus 401 waits for train S4" is a transfer row that names both trips,
+   often with 0 minutes. MOTIS reads it as the time to change between those stops for everybody:
+   0 minutes at 365 stops of Brno's file and 231 of Prague's. Rows for the change within one stop
+   are left out, and those between two stops that have a time for all trips. The other rows stay,
+   for the link: between two stops MOTIS takes at least 2 minutes and the walk.
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
@@ -240,6 +246,38 @@ def filter_seated(src, dst, drop):
     return left
 
 
+def filter_trip_transfers(src, dst):
+    """Copies transfers.txt without the rows that name trips but no way of their own (6. above),
+    byte for byte. `src` is read twice. Returns how many it left out."""
+    first = src.readline()
+    dst.write(first)
+    head = header(first)
+    cols = {name: head.index(name) for name in ("from_stop_id", "to_stop_id", "transfer_type",
+                                                "from_trip_id", "to_trip_id") if name in head}
+
+    def row(line):
+        r = fields(line)
+        return {name: r[i] for name, i in cols.items() if len(r) > i}
+
+    def names_trips(r):  # (a stay-seated row is about the vehicle, not about a change)
+        return bool(r.get("from_trip_id") or r.get("to_trip_id")) and not is_seated(r.get("transfer_type", ""))
+
+    start = src.tell()
+    # (MOTIS doesn't read type 3, "not possible")
+    general = {(r.get("from_stop_id"), r.get("to_stop_id")) for r in map(row, src)
+               if not names_trips(r) and trim(r.get("transfer_type", "")) not in ("3", "4")}
+    src.seek(start)
+    left = 0
+    for line in src:
+        r = row(line)
+        stops = r.get("from_stop_id"), r.get("to_stop_id")
+        if names_trips(r) and (stops[0] == stops[1] or stops in general):
+            left += 1
+            continue
+        dst.write(line)
+    return left
+
+
 def active_services(z, names, lo, hi):
     """service_ids with at least one day in [lo, hi] (calendar minus/plus calendar_dates)."""
     days = {}  # service_id → set of days in the window
@@ -416,7 +454,7 @@ def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_c
 
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
-            rail_name=None, bus_class=None, no_headsigns=False):
+            rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
@@ -510,9 +548,15 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             else:
                 with z.open(name) as src, open(path, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
+            if name == "transfers.txt" and trip_transfers == "drop":
+                os.rename(path, path + ".all")
+                with open(path + ".all", "rb") as src, open(path, "wb") as dst:
+                    left = filter_trip_transfers(src, dst)
+                os.remove(path + ".all")
+                print(f"    {left} transfers between two trips left out: MOTIS would take them for all trips")
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
-                          f" {bus_class} {no_headsigns}".encode()) % 100_000
+                          f" {bus_class} {no_headsigns} {trip_transfers}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -522,7 +566,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
 
 def main(argv):
     args, first_day, days, drop, only, rail_class, rail_name = [], None, None, [], [], None, None
-    bus_class, no_headsigns = None, False
+    bus_class, no_headsigns, trip_transfers = None, False, None
     it = iter(argv)
     for a in it:
         if a == "--first-day":
@@ -541,13 +585,15 @@ def main(argv):
             bus_class = next(it)
         elif a == "--headsigns" and next(it) == "none":
             no_headsigns = True
+        elif a == "--trip-transfers":
+            trip_transfers = next(it)
         else:
             args.append(a)
     if len(args) != 2 or (first_day is None) != (days is None):
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns)
+        prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns, trip_transfers)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)

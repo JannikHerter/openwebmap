@@ -2,7 +2,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REALTIME_PUBLISHERS, TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
 import { expect, it } from "vitest";
 import { type CreditedFeed, creditsPage, loadCredits } from "../src/credits.ts";
 import { type AppDeps, createApp } from "../src/server.ts";
@@ -75,9 +74,10 @@ it("reads the running import's list, and names the build's publishers without on
   const dir = mkdtempSync(join(tmpdir(), "owm-credits-"));
   try {
     const file = join(dir, "feeds.json");
-    expect(loadCredits(file).map((f) => f.credit)).toEqual(
-      [...TIMETABLE_PUBLISHERS, ...REALTIME_PUBLISHERS].map((p) => p.name),
-    );
+    const build = loadCredits(file).map((f) => `${f.credit}, ${f.licence}`);
+    // also when they are too many for the line under a result, which then only links here
+    expect(build).toContain("DELFI e.V., CC BY 4.0");
+    expect(build).toContain("DELFI e.V., CC BY-SA 4.0"); // its alerts
     writeFileSync(file, JSON.stringify(FEEDS));
     expect(loadCredits(file)).toEqual(FEEDS);
   } finally {

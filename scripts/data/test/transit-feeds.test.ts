@@ -40,6 +40,7 @@ interface Feed {
   replaces?: Record<string, string[]>;
   rail_class?: string;
   rail_name?: string;
+  trip_transfers?: "drop";
   bus_class?: string;
   headsigns?: string;
   rt?: string[];
@@ -86,7 +87,7 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives today's region the four feeds it always had", () => {
+  it("gives the region today's four feeds and Czechia's three", () => {
     const sh = execFileSync(
       "bash",
       [
@@ -97,7 +98,9 @@ describe("transit-feeds.jsonl", () => {
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
-    expect(sh.trim().split("\n")).toEqual("de nl lu ch de nl nl nl".split(" ").concat("prepare 0"));
+    expect(sh.trim().split("\n")).toEqual(
+      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 2"),
+    );
     for (const id of ["de", "nl", "lu", "ch"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
     }
@@ -143,15 +146,17 @@ it("uses a feed's realtime only once its own licence was read", async () => {
 
 describe("transit-credits.ts", () => {
   it("keeps the publishers in the apps in step with the list", () => {
-    const { ts, kt } = clientCredits(publishers());
+    const { ts, page, kt } = clientCredits(publishers());
     expect(readFileSync(FILES.ts, "utf8")).toBe(ts);
+    expect(readFileSync(FILES.page, "utf8")).toBe(page);
     expect(readFileSync(FILES.kt, "utf8")).toBe(kt);
   });
 
   it("leaves them to the page once they don't fit into a line", () => {
     const many = publishers("de fr gb");
     expect(many.timetables.length).toBeGreaterThan(100);
-    const { ts, kt } = clientCredits(many);
+    const { ts, page, kt } = clientCredits(many);
+    expect(page.match(/ name: /g)?.length).toBeGreaterThan(100);
     expect(ts).toContain(
       "TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [];",
     );
@@ -443,6 +448,45 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const a = await run(["broken", "a", "why"]);
     expect(a.code, a.out).toBe(1);
     expect(existsSync(zipPath("a"))).toBe(true);
+  });
+
+  it("notices when most of a file's trips end soon, though a few go on for months", async () => {
+    // metro and buses for 14 days, trains until March
+    const service = (id: string, end: string) => `${id},1,1,1,1,1,1,1,20261201,${end}\n`;
+    const body = gtfs(0, "20261201", "20270301", {
+      "calendar.txt":
+        "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+        service("metro", "20270105") +
+        service("train", "20270301"),
+      "trips.txt": `route_id,service_id,trip_id\n${Array.from(
+        { length: 60 },
+        (_, i) => `r,${i < 50 ? "metro" : "train"},t${i}\n`,
+      ).join("")}`,
+    });
+    // watched, but the import would run without it
+    list({ id: "a", max_age_days: 7 });
+    files["/a.zip"] = { body, date: "2026-12-23" };
+    await run(["download"]);
+    expect((await run(["required"])).code).toBe(0);
+    const st = state();
+    const report = (day: string) => {
+      // the server goes on confirming the same file
+      st.a.checked = `${day}T05:00:00+00:00`;
+      writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+      return run(["report"], { OWM_TODAY: day });
+    };
+    expect((await report("2027-01-02")).code).toBe(0);
+    const late = await report("2027-01-03");
+    expect(late.code).toBe(1);
+    expect(late.out).toContain("most trips end within days");
+    expect((await report("2027-01-08")).code).toBe(1);
+
+    // not when the whole file ends, as with the timetable year
+    files["/a.zip"] = { body: gtfs(60, "20261201", "20270105"), date: "2026-12-24" };
+    await run(["download"]);
+    Object.assign(st, state());
+    expect((await report("2027-01-04")).code).toBe(0);
+    expect((await report("2027-01-06")).code).toBe(1);
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {

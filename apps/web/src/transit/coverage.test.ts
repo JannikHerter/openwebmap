@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import * as coverage from "./coverage.ts";
 
+const partialTransitCoverage = (points: LngLat[]) =>
+  coverage.partialTransitCoverage(points, countryAt);
 const outsideTransitCoverage = (points: LngLat[]) =>
   coverage.outsideTransitCoverage(points, countryAt);
 
@@ -29,6 +31,14 @@ describe("outsideTransitCoverage", () => {
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();
     expect(outsideTransitCoverage([[3.0573, 50.6292]])).toBe("fr"); // Lille
     expect(outsideTransitCoverage([[4, 56]])).toBeUndefined(); // the North Sea
+  });
+
+  it("knows where only some timetables are there", () => {
+    const prague: LngLat = [14.4353, 50.083];
+    const dresden: LngLat = [13.732, 51.0405];
+    expect(outsideTransitCoverage([prague])).toBeUndefined();
+    expect(partialTransitCoverage([dresden, prague])).toBe("cz");
+    expect(partialTransitCoverage([dresden])).toBeUndefined();
   });
 
   it("knows Austrian cities", () => {
