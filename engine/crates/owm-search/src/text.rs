@@ -119,7 +119,8 @@ fn german_digraphs(s: &str) -> String {
 /// Scripts written without spaces between words that we index one character per token:
 /// Hangul (jamo and syllables), kana, CJK ideographs incl. extensions A–H and compatibility.
 pub(crate) fn is_cjk(c: char) -> bool {
-    matches!(c as u32,
+    c >= '\u{1100}'
+        && matches!(c as u32,
         0x1100..=0x11FF | 0x3040..=0x30FF | 0x3130..=0x318F | 0x31F0..=0x31FF | 0x3400..=0x4DBF
         | 0x4E00..=0x9FFF | 0xA960..=0xA97F | 0xAC00..=0xD7AF | 0xD7B0..=0xD7FF | 0xF900..=0xFAFF
         | 0x20000..=0x2FA1F | 0x30000..=0x323AF)
@@ -132,7 +133,6 @@ pub fn words_folded(s: &str, joined: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut parts: Vec<String> = Vec::new();
-    let chars: Vec<char> = s.chars().collect();
     let flush = |cur: &mut String, parts: &mut Vec<String>, out: &mut Vec<String>| {
         if !cur.is_empty() {
             parts.push(std::mem::take(cur));
@@ -145,7 +145,8 @@ pub fn words_folded(s: &str, joined: bool) -> Vec<String> {
             out.append(parts);
         }
     };
-    for (i, &c) in chars.iter().enumerate() {
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
         if is_cjk(c) {
             flush(&mut cur, &mut parts, &mut out);
             out.push(c.to_string());
@@ -154,7 +155,7 @@ pub fn words_folded(s: &str, joined: bool) -> Vec<String> {
         } else {
             let inner = matches!(c, '-' | '\'' | '’' | '.' | '/')
                 && !cur.is_empty()
-                && chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
+                && chars.clone().next().is_some_and(char::is_alphanumeric);
             if inner {
                 parts.push(std::mem::take(&mut cur));
             } else {
