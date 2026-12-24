@@ -1,0 +1,238 @@
+import { describe, expect, it } from "vitest";
+import { findWaysOn, type IfMissed, stationOffsets, suggest } from "../src/changes.ts";
+import type { MotisItinerary, MotisLeg } from "../src/motis.ts";
+
+const T0 = Date.parse("2026-12-28T08:00:00Z");
+/** Minutes after 8:00. */
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString().replace(".000Z", "Z");
+type Ride = [line: string, from: string, dep: number, to: string, arr: number, mode?: string];
+
+const leg = (mode: string, from: string, dep: number, to: string, arr: number): MotisLeg => ({
+  mode,
+  from: { name: from, stopId: from, lat: 50, lon: 7 },
+  to: { name: to, stopId: to, lat: 51, lon: 13 },
+  duration: (arr - dep) * 60,
+  startTime: at(dep),
+  endTime: at(arr),
+  scheduledStartTime: at(dep),
+  scheduledEndTime: at(arr),
+  realTime: false,
+  legGeometry: { points: "", precision: 6, length: 0 },
+});
+
+/** Long-distance trains unless said otherwise, 3 minutes from platform to platform. */
+function trip(...rides: Ride[]): MotisItinerary {
+  const legs = rides.flatMap(([line, from, dep, to, arr, mode = "HIGHSPEED_RAIL"], i) => [
+    ...(i ? [leg("WALK", from, rides[i - 1]?.[4] ?? 0, from, (rides[i - 1]?.[4] ?? 0) + 3)] : []),
+    { ...leg(mode, from, dep, to, arr), tripId: line, displayName: line },
+  ]);
+  const [start, end] = [rides[0]?.[2] ?? 0, rides.at(-1)?.[4] ?? 0];
+  return {
+    legs,
+    startTime: at(start),
+    endTime: at(end),
+    duration: (end - start) * 60,
+    transfers: rides.length - 1,
+  };
+}
+
+const lines = (it: MotisItinerary | undefined) =>
+  it?.legs.flatMap((l) => (l.tripId ? [String(l.tripId)] : []));
+const missed = (it: MotisItinerary | undefined, ride: string) =>
+  it?.legs.find((l) => l.tripId === ride)?.ifMissed as IfMissed | undefined;
+
+/** Plans with a search that knows the ways on by the minute they are asked for. */
+async function run(
+  trips: MotisItinerary[],
+  ways: Record<number, MotisItinerary[]> = {},
+  arriveBy = false,
+) {
+  const asked: URLSearchParams[] = [];
+  const out = await suggest(trips, {
+    query: new URLSearchParams({ numItineraries: "5", pageCursor: "x", transitModes: "BUS" }),
+    arriveBy,
+    firstPage: true,
+    signal: new AbortController().signal,
+    search: async (q) => {
+      asked.push(q);
+      return ways[(Date.parse(q.get("time") ?? "") - T0) / 60_000] ?? [];
+    },
+  });
+  return { out, asked, recommended: lines(out.find((t) => t.recommended)) };
+}
+
+describe("missed changes", () => {
+  it("gives the way on to the destination by any line, not the next train of the same", async () => {
+    const it0 = trip(["RE 1", "A", 0, "X", 60, "REGIONAL_RAIL"], ["RE 5", "X", 66, "B", 120]);
+    const { out, asked } = await run([it0], {
+      67: [
+        trip(["RE 5 later", "X", 186, "B", 240]),
+        trip(["S 2", "X", 80, "Y", 90], ["IC 9", "Y", 100, "B", 150]),
+      ],
+    });
+    expect(lines(missed(out[0], "RE 5")?.itinerary)).toEqual(["S 2", "IC 9"]);
+    // from after the missed train, with the options of the plan but not its page
+    expect(asked[0]?.get("transitModes")).toBe("BUS");
+    expect(asked[0]?.get("pageCursor")).toBeNull();
+  });
+
+  it("says when there is no way on, after looking at the whole day", async () => {
+    const { out, asked } = await run([
+      trip(["ICE 1", "A", 0, "X", 60], ["RB 9", "X", 66, "B", 120]),
+    ]);
+    expect(missed(out[0], "RB 9")).toEqual({ risky: true });
+    expect(asked.map((q) => q.has("maxTravelTime"))).toEqual([true, false]);
+  });
+
+  it("asks nothing for a change with plenty of time, nor where one stays seated", async () => {
+    const seated = trip(["ICE 1", "A", 0, "X", 60], ["ICE 1b", "X", 62, "B", 120]);
+    Object.assign(seated.legs[2] ?? {}, { interlineWithPreviousLeg: true });
+    const { asked } = await run([
+      seated,
+      trip(["ICE 2", "A", 0, "X", 60], ["RE 1", "X", 130, "B", 200]),
+    ]);
+    expect(asked).toEqual([]);
+  });
+
+  it("asks once for a train that several trips change to", async () => {
+    const { asked } = await run(
+      [
+        trip(["ICE 1", "A", 0, "X", 60], ["RE 5", "X", 66, "B", 120]),
+        trip(["ICE 2", "A", 5, "X", 58], ["RE 5", "X", 66, "B", 120]),
+      ],
+      { 67: [trip(["RE 6", "X", 80, "B", 130])] },
+    );
+    expect(asked).toHaveLength(1);
+  });
+
+  it("warns of the worst of several small risks, not of one alone", async () => {
+    const RE = "REGIONAL_RAIL";
+    // 5, 4 and 7 minutes left at the changes, and an hour lost at each
+    const three = trip(
+      ["RE 1", "A", 0, "X", 60, RE],
+      ["RE 2", "X", 68, "Y", 120, RE],
+      ["RE 3", "Y", 127, "Z", 180, RE],
+      ["RE 4", "Z", 190, "B", 240, RE],
+    );
+    const one = trip(["RE 1", "A", 0, "Y", 120, RE], ["RE 3", "Y", 127, "B", 240, RE]);
+    const later = [trip(["RE 9", "Y", 200, "B", 300, RE])];
+    const ways = { 69: later, 128: later, 191: later };
+    const risky = ({ out }: Awaited<ReturnType<typeof run>>) =>
+      lines(out[0])?.map((ride) => missed(out[0], ride)?.risky);
+    expect(risky(await run([three], ways))).toEqual([undefined, false, true, false]);
+    expect(risky(await run([one], ways))).toEqual([undefined, false]);
+    // the last train of the day: seldom missed, but then there is none before the morning
+    expect(risky(await run([one]))).toEqual([undefined, true]);
+  });
+
+  it("knows when nobody gets there before midnight any more, by the clock there", async () => {
+    // T0 is 9:00 in Germany: midnight is 900 minutes later
+    const strandedBy = async (arrives: number, later?: number, tz = "Europe/Berlin") => {
+      const it0 = trip(["RE 1", "A", 700, "X", 760], ["RE 5", "X", 766, "B", arrives]);
+      for (const l of it0.legs) l.to.tz = tz;
+      const way = later === undefined ? [] : [trip(["RE 6", "X", 800, "B", later])];
+      const { out } = await run([it0], { 767: way });
+      return missed(out[0], "RE 5")?.stranded;
+    };
+    expect(await strandedBy(850, 899)).toBeUndefined();
+    expect(await strandedBy(850, 900)).toBeUndefined();
+    expect(await strandedBy(850, 910)).toBe("midnight");
+    expect(await strandedBy(850)).toBe("midnight");
+    // midnight in London is an hour later
+    expect(await strandedBy(850, 910, "Europe/London")).toBeUndefined();
+    // planned for the night: an hour later or more, and not in the morning
+    expect(await strandedBy(930, 980)).toBeUndefined();
+    expect(await strandedBy(930, 990)).toBe("night");
+    expect(await strandedBy(1260, 1400)).toBeUndefined();
+  });
+
+  it("looks at the changes most likely to fail when there are too many", async () => {
+    const RE = "REGIONAL_RAIL";
+    // 14 trains to change to, with 1 to 7 minutes left
+    const trips = Array.from({ length: 14 }, (_, i) =>
+      trip(
+        ["RE 1", "A", 0, "X", 60, RE],
+        [`RB ${i}`, "X", 70 - Math.floor(i / 2), "B", 200 + i, RE],
+      ),
+    );
+    const { asked } = await run(trips, {});
+    const minutes = asked.map((q) => (Date.parse(q.get("time") ?? "") - T0) / 60_000);
+    expect(new Set(minutes)).toEqual(new Set([65, 66, 67, 68, 69, 70]));
+  });
+
+  it("keeps the trips when a search fails or takes too long", async () => {
+    const it0 = trip(["ICE 1", "A", 0, "X", 60], ["RE 5", "X", 66, "B", 120]);
+    const query = new URLSearchParams();
+    const failing = await findWaysOn(
+      [it0],
+      query,
+      () => Promise.reject(new Error("motis 500")),
+      new AbortController().signal,
+    );
+    expect(failing.size).toBe(0);
+    const stop = new AbortController();
+    const hanging = findWaysOn([it0], query, () => new Promise(() => stop.abort()), stop.signal);
+    expect((await hanging).size).toBe(0);
+  });
+
+  it("starts at the train's platform and everywhere else in the station a little later", () => {
+    const arriving = leg("RAIL", "A", 0, "X:2", 60);
+    const onward = leg("RAIL", "X:4", 66, "B", 120);
+    arriving.to.parentId = onward.from.parentId = "X";
+    expect(stationOffsets({ arriving, onward }).map((o) => [o.stopId, o.duration])).toEqual([
+      ["X:4", 0],
+      ["X", 120],
+      ["X:2", 120],
+    ]);
+  });
+});
+
+describe("the suggested connection", () => {
+  const direct = trip(["ICE 10", "A", 40, "B", 376]);
+
+  it("is the direct train, not one with more changes that is a little faster", async () => {
+    const changes = trip(
+      ["S 1", "A", 0, "X", 100],
+      ["ICE 2", "X", 112, "Y", 200],
+      ["RE 3", "Y", 212, "B", 350],
+    );
+    expect((await run([changes, direct])).recommended).toEqual(["ICE 10"]);
+  });
+
+  it("is the one where a missed change costs one hour, not two", async () => {
+    const two = trip(["ICE 1", "A", 0, "X", 120], ["ICE 2", "X", 128, "B", 300]);
+    const one = trip(["ICE 3", "A", 0, "Y", 121], ["ICE 4", "Y", 129, "B", 305]);
+    const { recommended, out } = await run([two, one], {
+      129: [trip(["ICE 6", "X", 248, "B", 420])],
+      130: [trip(["ICE 8", "Y", 189, "B", 365])],
+    });
+    expect(recommended).toEqual(["ICE 3", "ICE 4"]);
+    expect(missed(out[0], "ICE 2")?.risky).toBe(true);
+  });
+
+  it("is still the much faster one", async () => {
+    const fast = trip(["ICE 1", "A", 0, "X", 100], ["ICE 2", "X", 130, "B", 240]);
+    expect((await run([fast, direct])).recommended).toEqual(["ICE 1", "ICE 2"]);
+  });
+
+  it("leaves as late as it can when arriving by a time", async () => {
+    const early = trip(["ICE 1", "A", 0, "B", 300]);
+    expect((await run([early, direct], {}, true)).recommended).toEqual(["ICE 10"]);
+  });
+
+  it("is never a cancelled one", async () => {
+    const gone = trip(["ICE 1", "A", 0, "B", 100]);
+    Object.assign(gone.legs[0] ?? {}, { cancelled: true });
+    expect((await run([gone, direct])).recommended).toEqual(["ICE 10"]);
+    // nor does it push out one with more changes that runs
+    const change = trip(["S 1", "A", 0, "X", 40, "SUBURBAN"], ["ICE 7", "X", 60, "B", 100]);
+    expect((await run([gone, change])).recommended).toEqual(["S 1", "ICE 7"]);
+  });
+
+  it("comes without the trips that change more often for next to nothing", async () => {
+    const pointless = trip(["S 1", "A", 44, "X", 60, "SUBURBAN"], ["ICE 7", "X", 90, "B", 370]);
+    const faster = trip(["S 1", "A", 44, "X", 60, "SUBURBAN"], ["ICE 7", "X", 90, "B", 340]);
+    expect((await run([pointless, direct])).out).toHaveLength(1);
+    expect((await run([faster, direct])).out).toHaveLength(2);
+  });
+});

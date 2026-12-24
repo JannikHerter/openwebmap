@@ -5433,6 +5433,15 @@ details[open] > summary:not(.plain)::after {
 .itinerary-times {
   font-weight: 600;
 }
+.recommended {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: var(--ok);
+  font-size: 0.78em;
+}
 .itinerary-option .leg-chips,
 .route-option .leg-alert,
 .itinerary-option .itinerary-meta {
@@ -5662,6 +5671,34 @@ details[open] > summary:not(.plain)::after {
 }
 .leg-stops .leg-stop-time {
   min-width: 40px;
+}
+.walk-leg.if-missed {
+  align-items: flex-start;
+}
+/* level with the summary's first line, which has a padding of its own */
+.if-missed > svg:has(+ div > details) {
+  margin-block-start: 3px;
+}
+.if-missed p {
+  margin: 2px 0 0;
+}
+.if-missed .leg-stop-time {
+  white-space: nowrap;
+}
+.if-missed .leg-stops,
+.if-missed .leg-alert {
+  margin: 0;
+}
+.if-missed .leg-stops {
+  font-size: inherit;
+}
+.if-missed summary.leg-alert {
+  display: list-item;
+  font-size: inherit;
+  color: var(--warn);
+}
+.if-missed .leg-stops li {
+  padding-block: 4px;
 }
 .walk-leg {
   display: flex;
