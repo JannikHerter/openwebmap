@@ -4,6 +4,7 @@ name: Trial - addresses from a fresh import, to compare with
 on:
   push:
     branches: [t3/address-reference]
+    paths: [.github/workflows/address-reference.yml]
 permissions:
   contents: read
 jobs:
