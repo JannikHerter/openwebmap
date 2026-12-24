@@ -158,6 +158,9 @@ dependencies = [
 [[package]]
 name = "owm-address"
 version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "owm-living"
