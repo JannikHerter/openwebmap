@@ -12,6 +12,10 @@
         <item>Kaartstijl van OpenWebMap</item>
         <item>Routeberekening met Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Reliëf en hoogtelijnen</string>
+    <string name="aboutTerrainMerged">Hoogtemodellen van veel uitgevers, samengevoegd door Mapterhorn en gewijzigd door OpenWebMap (grovere hoogtes)</string>
+    <string name="aboutTerrainLiability">De organisaties die krachtens de wet of door delegatie verantwoordelijk zijn voor het Copernicus-programma, zijn niet aansprakelijk voor enig gebruik van de Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">Alle uitgevers en licenties van de hoogtes</string>
     <string name="aboutImageryTitle">Luchtfoto’s en satellietbeelden</string>
     <string name="attrAerial">Luchtfoto’s van nationale en regionale karteringsdiensten</string>
     <string name="attrImagery">Satellietbeeld – Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens (%1$d)</string>
