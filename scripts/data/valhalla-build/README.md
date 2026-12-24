@@ -136,12 +136,13 @@ The table's speeds are those of a quiet day. The rush hour is live traffic's job
 
 An average says the same about every road of a class with the same limit. The Dutch road authorities publish measured travel times
 (NDW, CC0) for a part of the main roads. From these a model learns what makes a road slow or fast (class, limit, lanes,
-lights, junctions, bends, houses and shops around it: only what OpenStreetMap knows), and says it for all of them with a limit above 50 km/h,
-from motorway to tertiary: 126,826 ways, `learned-speeds.bin`. The patch reads that file and gives
+lights, junctions, bends, houses and shops around it: only what OpenStreetMap knows), and says it for all of them with a limit above 50 km/h
+(or none tagged, outside towns), from motorway to tertiary: 126,826 ways, `learned-speeds.bin`. The patch reads that file and gives
 the edges of these ways their speed, after the rules above and before the shortcuts and the lower bounds are computed. The graph doesn't grow.
 
 - A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
-- Never above the limit that is tagged when the graph is built, in that direction: it may be newer than the file. A truck never gets faster than before.
+- Never above the limit that is tagged when the graph is built, in that direction: it may be newer than the file. Where
+  Valhalla knows an advisory or practical speed, it takes that for the limit. A truck never gets faster than before.
 - These are speeds of quiet hours, and estimates: the app must not show them as measured. The rush hour is live traffic's job.
 - A missing or damaged file stops the build.
 
@@ -162,7 +163,8 @@ provinces nothing was learned from, limits above 50, "miss" is the median distan
 | Motorways, limit 100 | 1,900 | +10.1 %, 10.1 % | +9.7 %, 9.7 % |
 
 On motorways cars drive faster than the limit and we don't plan that. No group got worse beyond chance, but ramps of primary roads with a limit of 100
-or 130 (51 stretches) went from 3 % too slow to 10 % too fast.
+or 130 (51 stretches) went from 3 % too slow to 10 % too fast. Roads above 50 with traffic lights have no cameras to compare with, and are
+probably still too fast.
 
 To learn again (from the archive of the live feeds, docs/data-sources/archive.md, on a day without much traffic):
 `scripts/data/learned-speeds/run.sh`. It also hides one of nine provinces after the other and says how
