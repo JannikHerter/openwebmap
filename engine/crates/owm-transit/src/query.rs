@@ -115,7 +115,7 @@ pub struct Query {
     pub when: When,
     /// ms since 1970: too old news aren't used
     pub now: u64,
-    /// at least this many journeys, if there are any within two days
+    /// at least this many journeys, if there are any within a day and a half
     pub count: usize,
     /// one bit per class of vehicle
     pub classes: u32,
@@ -168,7 +168,9 @@ pub struct Near {
 /// How far around a place stops can be asked for, in metres.
 const FAR: i32 = 100_000;
 
-/// How far ahead to look at first, and at most: a journey may take so long.
+const DAY: i16 = 1440;
+
+/// How far ahead to look at first, and at most.
 const HOURS: [i32; 2] = [24, 60];
 
 /// First day and mask of days, and the blocks by key.
@@ -301,8 +303,9 @@ impl Timetable {
         let blocks = self.cells(store, &keys, &days, days.around(&window(query, HOURS[1] * 60)))?;
         for hours in HOURS {
             let window = window(query, hours * 60);
-            out = look(&blocks, live, &days, query, window);
-            if out.journeys.len() >= query.count {
+            let whole;
+            (out, whole) = look(&blocks, live, &days, query, window);
+            if whole && out.journeys.len() >= query.count {
                 break;
             }
         }
@@ -326,7 +329,14 @@ fn window(query: &Query, horizon: i32) -> Window {
     Window { from, to, classes: query.classes, able: query.able }
 }
 
-fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, window: Window) -> Answer {
+/// The journeys, and whether the window was long enough to be sure of all that leave in the time searched.
+fn look(
+    blocks: &[Arc<CellBlock>],
+    live: &Live,
+    days: &Days,
+    query: &Query,
+    window: Window,
+) -> (Answer, bool) {
     let (from, horizon) = (window.from, window.to - window.from);
     let net = Net::new(blocks, live, days, &window);
     let place = |ends: &[(u32, u16)]| -> Vec<(u32, i16)> {
@@ -338,7 +348,12 @@ fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, wind
     let span = horizon as i16;
     // departures to look at: an hour, then the two after it …
     let (mut done, mut step) = (0i16, 60i16);
-    let last = if matches!(query.when, When::Before(_)) { span / 3 } else { span };
+    let last = match query.when {
+        When::Before(_) => span / 3,
+        // who leaves then still has a day to arrive, unless it is only the first try
+        When::After(_) => (span - DAY).max(DAY),
+        When::ArriveBy(_) => span,
+    };
     let mut empty = false;
     while done < last && found.len() < query.count {
         // nothing in the last hours: perhaps nothing comes any more
@@ -362,8 +377,15 @@ fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, wind
         When::After(_) => (from, from + done as i32 - 1),
         _ => (from + (last - done) as i32, from + last as i32 - 1),
     };
+    // the last ones to leave might arrive after the window
+    let left = span - done;
+    let longest = found.iter().map(|f| f.arrival - f.departure).max().unwrap_or(0);
+    let whole = !matches!(query.when, When::After(_))
+        || left >= DAY
+        || left >= longest.saturating_add(longest / 2)
+            && (left >= DAY / 6 * 5 || search.reaches(&starts, &ends, done, span));
     let journeys = found.iter().map(|f| journey(&net, f)).collect();
-    Answer { journeys, searched, work: search.work, ..Default::default() }
+    (Answer { journeys, searched, work: search.work, ..Default::default() }, whole)
 }
 
 /// Without those that another one leaves later, arrives no later and needs no more rides than.

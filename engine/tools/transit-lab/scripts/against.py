@@ -6,6 +6,8 @@ against.py ask <pack> <MOTIS url> <answers.jsonl> <first day, YYYY-MM-DD> <quest
     URL `none`: only questions, to see how much they read
 against.py check <transit-ask> <pack> <answers.jsonl>
     asks the pack the same. A journey is lost if ours has none that is as good or better, extra if MOTIS has none.
+against.py pages <transit-ask> <pack> <answers.jsonl>
+    five pages of three journeys, forwards and backwards, must give what one long question gives.
 
 Kinds: near far abroad arrive before regional bike (default: all). Half of the stops are any that has service, half are taken by how many
 lines stop there. ONLY: only stops whose id starts with it. TAG: prefix of the stop ids in MOTIS that the pack leaves out. SHOW: how many
@@ -89,13 +91,38 @@ def ask(pack, server, out, first, each, *kinds):
     print(len(todo), "questions asked")
 
 
+def answers_to(program, pack, asked):
+    live = ["--live", os.environ["LIVE"]] if "LIVE" in os.environ else []
+    lines = "\n".join(map(json.dumps, asked))
+    return map(json.loads, subprocess.run([program, pack, *live], input=lines, capture_output=True, text=True, check=True).stdout.splitlines())
+
+
+def pages(program, pack, truth):
+    asked = [json.loads(l) for l in open(truth)]
+    key = lambda j: (j["departure"], j["arrival"], len(j["legs"]))
+    for way in "after", "before":
+        todo = [a["question"] | {"when": way, "count": 3} for a in asked if a["kind"] in ("near", "far")]
+        found, at, wrong, late = [[] for _ in todo], [q["time"] for q in todo], 0, way == "before"
+        for _ in range(5):
+            for i, page in enumerate(answers_to(program, pack, [q | {"time": t} for q, t in zip(todo, at)])):
+                found[i] += map(key, page["journeys"])
+                at[i] = page["searched"][0] if late else page["searched"][1] + 1
+        for q, part, end, whole in zip(todo, found, at, answers_to(program, pack, [q | {"count": 60} for q in todo])):
+            low, high = whole["searched"]
+            (low, high) = (max(low, end), high) if late else (low, min(high, end - 1))
+            x, y = sorted(j for j in part if low <= j[0] <= high), sorted(j for j in map(key, whole["journeys"]) if low <= j[0] <= high)
+            if x != y:
+                wrong += 1
+                print(way, json.dumps(q), "only in pages:", [j for j in x if j not in y], "only at once:", [j for j in y if j not in x])
+        print(f"{way}: {wrong} of {len(todo)} questions differ, {sum(map(len, found))} journeys on their pages")
+
+
 def check(program, pack, truth):
     asked = [json.loads(l) for l in open(truth)]
-    lines = "\n".join(json.dumps(a["question"]) for a in asked)
-    answers = subprocess.run([program, pack, *(["--live", os.environ["LIVE"]] if "LIVE" in os.environ else [])], input=lines, capture_output=True, text=True, check=True).stdout.splitlines()
+    answers = answers_to(program, pack, [a["question"] for a in asked])
     count, shown, size = collections.defaultdict(collections.Counter), collections.Counter(), collections.defaultdict(list)
     covers = lambda x, y: x[0] >= y[0] and x[1] <= y[1] and x[2] <= y[2]
-    for a, answer in zip(asked, map(json.loads, answers)):
+    for a, answer in zip(asked, answers):
         kind, q, c = a["kind"], a["question"], count[a["kind"]]
         c["questions"] += 1
         if "journeys" not in answer:
@@ -137,4 +164,4 @@ def check(program, pack, truth):
     print("together", dict(sum(count.values(), collections.Counter())))
 
 
-{"ask": ask, "check": check}[sys.argv[1]](*sys.argv[2:])
+{"ask": ask, "check": check, "pages": pages}[sys.argv[1]](*sys.argv[2:])
