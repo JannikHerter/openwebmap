@@ -559,6 +559,7 @@ impl<'a> Case<'a> {
         }
         let ring = |s: &Settlement| self.is_here(s.at);
         let mut vague = false;
+        let mut written: Option<&Settlement> = None;
         match town {
             Some((name, why)) => {
                 let k = self.e.words.find(&key(&name));
@@ -580,12 +581,16 @@ impl<'a> Case<'a> {
                 // in Davos, which has another settlement of its name (within [`FAR`]). "Praha 4" is a district of the post, whatever has that name
                 let whole = self.municipality.filter(|a| {
                     let its_name = a.name.map_or("", |n| self.e.words.text(n));
-                    let is_seat = |t: &Settlement| self.seat(a).is_none_or(|s| s.id == t.id);
+                    // (nothing on the map has the written name, or only what the municipality is named after)
+                    let no_other = match settlement {
+                        Some(t) => here(t) && self.seat(a).is_none_or(|s| s.id == t.id),
+                        None => border.is_none(),
+                    };
                     !country::village_is_town(&self.country)
-                        && (numbered(&name, its_name)
-                            || extends(&name, its_name) && settlement.is_some_and(|t| here(t) && is_seat(t)))
+                        && (numbered(&name, its_name) || extends(&name, its_name) && no_other)
                 });
                 vague |= whole.is_some();
+                written = settlement.filter(|_| whole.is_some());
                 let named = match (whole, settlement, border) {
                     (Some(a), ..) => Named::Object(a.id),
                     (None, Some(s), _) => Named::Object(s.id),
@@ -647,6 +652,8 @@ impl<'a> Case<'a> {
             let near = [village, nearest].into_iter().flatten();
             found.extend(near.map(|s| (smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))));
         }
+        // "Gmünd", if the town is now Gmünd in Kärnten
+        found.extend(written.map(|s| (Role::Suburb, Named::Object(s.id))));
         let town = answer.town.as_ref().map(|t| t.0.clone());
         for (role, name) in found {
             if Some(&name) != town.as_ref() && !answer.parts.iter().any(|p| p.1 == name) {
