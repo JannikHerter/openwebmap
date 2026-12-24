@@ -1,18 +1,24 @@
 //! How far a change can be felt. Both ways of not computing everything rest on it: after an edit only the objects
 //! near it are asked again, and a continent is computed in pieces, each from what lies in and around it.
 
-use crate::evidence::middle;
+use crate::evidence::{is_name, middle};
 use crate::geo::{Bounds, Spot, units};
-use crate::thing::{Id, Shape, Thing, uses};
+use crate::thing::{Id, Shape, Tags, Thing, uses};
 
 /// Metres in which roads and objects with an address are looked for.
 pub const NEAR: f64 = 500.0;
+/// Metres from its middle in which a road's houses are asked.
+pub const ALONG: f64 = 5_000.0;
 /// Metres in which the village or town is looked for.
 pub const FAR: f64 = 15_000.0;
+/// Metres in which the middle of a city is looked for inside its border: Berlin is 45 km wide.
+pub const CITY: f64 = 40_000.0;
 
 impl Bounds {
-    /// Everything within `metres`, and a little more: a metre has more units in the north than in the south.
+    /// Everything within `metres`, and a little more: a metre has more units in the north than in the south, and who asks
+    /// measures where it is itself.
     pub fn wider(self, metres: f64) -> Bounds {
+        let metres = metres * 1.01;
         let more = units(self.min, metres).max(units(self.max, metres));
         let far = |y: u32, up: bool| {
             let y = if up { y.saturating_sub(more as u32) } else { y.saturating_add(more as u32) };
@@ -41,6 +47,23 @@ impl Thing {
         }
     }
 
+    /// What other objects' addresses can depend on: the object with only the tags the rules read. `None`: nothing.
+    ///
+    /// An edit that leaves this as it was (a shop's opening hours, a village's population) changes no address but the
+    /// object's own, whatever [`Thing::reach`] says.
+    pub fn evidence(&self) -> Option<Thing> {
+        let u = uses(&self.tags);
+        let named = u.area || u.settlement || u.road;
+        let read = |k: &str| {
+            (named && is_name(k))
+                || k.starts_with("addr:")
+                || k.starts_with("ISO3166-1")
+                || matches!(k, "place" | "boundary" | "admin_level" | "highway" | "postal_code" | "ref")
+        };
+        let tags = Tags::new(self.tags.iter().filter(|(k, _)| read(k)));
+        u.any().then(|| Thing { id: self.id, tags, shape: self.shape.clone() })
+    }
+
     /// Where the addresses of other objects can depend on this one: only objects whose bounds meet it. `None`: nobody's.
     ///
     /// After a change ask again: the object itself, and what meets the reach of its old or its new state. For
@@ -48,12 +71,7 @@ impl Thing {
     pub fn reach(&self) -> Option<Bounds> {
         let (u, bounds) = (uses(&self.tags), self.bounds()?);
         if u.settlement {
-            // a village's distance is the one to its middle, but its outline is asked too
-            Some(
-                middle(&self.shape)
-                    .map_or(bounds, |m| Bounds::of([&m, &bounds.min, &bounds.max]).unwrap_or(bounds)),
-            )
-            .map(|b| b.wider(FAR))
+            Some(bounds.wider(if self.tags.get("place") == Some("city") { CITY } else { FAR }))
         } else if u.road || u.witness {
             Some(bounds.wider(NEAR))
         } else if u.area {
@@ -64,9 +82,46 @@ impl Thing {
     }
 }
 
+impl Thing {
+    /// Where the object's own answer comes from: only things whose reach meets this can change it, however large the object
+    /// is. A place is asked about at its middle, a road along its line up to 5 km from the middle.
+    pub fn looks_at(&self) -> Option<Bounds> {
+        let at = middle(&self.shape)?;
+        let at = Bounds { min: at, max: at };
+        if !uses(&self.tags).road || matches!(self.shape, Shape::Point(_)) {
+            return Some(at);
+        }
+        let (road, near) = (self.bounds()?, at.wider(ALONG + 2.0 * NEAR));
+        let min = Spot { x: road.min.x.max(near.min.x), y: road.min.y.max(near.min.y) };
+        let max = Spot { x: road.max.x.min(near.max.x), y: road.max.y.min(near.max.y) };
+        Bounds::of([&at.min, &min, &max])
+    }
+}
+
 impl crate::thing::Group {
-    /// The objects whose address can depend on this relation.
+    /// The objects whose address can depend on this relation, and as they are houses, what is near them. A piece needs the
+    /// relations with a member among its evidence or among the objects it asks about.
     pub fn members(&self) -> impl Iterator<Item = Id> {
         self.members.iter().map(|m| m.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_the_rules_read_is_evidence() {
+        let shop = |tags: &[(&str, &str)]| Thing {
+            id: Id::Node(1),
+            tags: Tags::new(tags.iter().copied()),
+            shape: Shape::Point(Spot { x: 1, y: 1 }),
+        };
+        let before = shop(&[("shop", "bakery"), ("name", "Alt"), ("addr:street", "Ring")]);
+        let renamed = shop(&[("shop", "books"), ("name", "Neu"), ("addr:street", "Ring")]);
+        let moved = shop(&[("shop", "bakery"), ("name", "Alt"), ("addr:street", "Markt")]);
+        assert_eq!(before.evidence(), renamed.evidence());
+        assert_ne!(before.evidence(), moved.evidence());
+        assert_eq!(shop(&[("shop", "bakery"), ("name", "Alt")]).evidence(), None);
     }
 }

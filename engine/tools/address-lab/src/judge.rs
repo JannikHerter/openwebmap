@@ -211,6 +211,17 @@ impl Register {
         !others.values().any(|t| t.street != truth.street && like(t) >= own)
     }
 
+    /// The fields of the places in a row that are another locality of the register.
+    pub fn false_places(&self, row: &Row, witnesses: &[&Truth]) -> Vec<usize> {
+        let fine = |names: &[String]| {
+            witnesses.iter().any(|w| same(names, &w.place) || same(names, &w.municipality))
+        };
+        let known = |n: &String| self.places.contains(&*plain(n));
+        // a place has its name in many languages: it is wrong when none of them is right
+        let wrong = |names: &[String]| names.iter().any(known) && !fine(names);
+        row.places.iter().filter(|(_, names)| wrong(names)).map(|(field, _)| *field).collect()
+    }
+
     /// Right (`Ok`), wrong (`Err(false)`) or missing (`Err(true)`) for each of [`ASKED`]; `None` where the register
     /// doesn't say or its witnesses don't agree.
     pub fn judge(&self, row: &Row, witnesses: &[&Truth]) -> Verdict {
@@ -238,19 +249,7 @@ impl Register {
             let shown = &row.parts[CITY];
             let right = same(shown, &first.place) || same(shown, &first.municipality);
             out[4] = verdict(right, !shown.is_empty());
-            let known = |n: &String| self.places.contains(&*plain(n));
-            let fine = |n: &String| {
-                witnesses.iter().any(|w| {
-                    same(std::slice::from_ref(n), &w.place) || same(std::slice::from_ref(n), &w.municipality)
-                })
-            };
-            // counties and states are often named after a town
-            let small = [1, 2, 3, 6, 7].map(|f| &row.parts[f]);
-            let false_place = small.into_iter().any(|names| {
-                // a part has its name in many languages: it is wrong when none of them is right
-                !names.is_empty() && names.iter().any(known) && !names.iter().any(fine)
-            });
-            out[5] = verdict(!false_place, true);
+            out[5] = verdict(self.false_places(row, witnesses).is_empty(), true);
         }
         // a shop's house number: the register's address beside it, if no other is nearly as close
         if let (Sort::Poi, Some(of)) = (row.sort, self.beside(row.at)) {

@@ -1,7 +1,7 @@
 //! How important a place is, from 0 to 1: how many people want to know about it.
 //!
-//! The measure is how often its Wikipedia and Wikivoyage articles are read in a year. Most places have no article: for
-//! those the number is guessed from their population, or from their kind.
+//! The measure is how often its Wikipedia and Wikivoyage articles are read in a year. Most places have no article: their
+//! number is guessed from their population or their kind, and no article makes it smaller than that guess.
 
 use crate::thing::Tags;
 
@@ -10,8 +10,8 @@ pub fn importance(tags: &Tags, views: Option<u64>) -> f64 {
     let views = (views.unwrap_or(0) as f64).min(if is_business(tags) { BUSINESS } else { f64::MAX });
     let views = views.max(from_population(tags)).max(from_kind(tags));
     // ten times the readers is an eighth more: 10 is 0, a hundred million 0.875
-    let share = ((views.max(1.0).log10() - 1.0) / 8.0).clamp(0.0, 1.0);
-    // (logarithms can differ in their last digit from machine to machine)
+    let share = ((libm::log10(views.max(1.0)) - 1.0) / 8.0).clamp(0.0, 1.0);
+    // (four digits are more than the guess is good for, and make a small file)
     (share * 10_000.0).round() / 10_000.0
 }
 
@@ -30,7 +30,9 @@ fn is_business(tags: &Tags) -> bool {
 /// with one: a quarter, which 9 of 10 have at least.
 fn from_population(tags: &Tags) -> f64 {
     let people = tags.get("place").and(tags.get("population")).and_then(|p| p.parse::<f64>().ok());
-    people.filter(|p| *p >= 1.0).map_or(0.0, |p| 0.25 * 10_f64.powf(1.71 + 0.605 * p.log10().min(7.5)))
+    people
+        .filter(|p| *p >= 1.0)
+        .map_or(0.0, |p| 0.25 * libm::pow(10.0, 1.71 + 0.605 * libm::log10(p).min(7.5)))
 }
 
 /// What 9 of 10 objects of a kind have at least, of those with an article in the same ten regions. Kinds that aren't

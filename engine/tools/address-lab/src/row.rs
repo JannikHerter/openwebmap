@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::io::{self, BufRead};
 
 use owm_address::country::Role;
-use owm_address::evidence::is_name;
 use owm_address::geo::Spot;
 use owm_address::thing::{Id, Thing};
 use owm_address::{Answer, Named};
@@ -38,7 +37,12 @@ pub struct Row {
     pub postcode: Option<String>,
     /// The names of each of [`FIELDS`], in all languages.
     pub parts: [Vec<String>; 8],
+    /// The places smaller than a county, one by one: the field, and its names in all languages.
+    pub places: Vec<(usize, Vec<String>)>,
 }
+
+/// The fields of [`Row::places`]: counties and states are often named after a town.
+const SMALL: [usize; 5] = [1, 2, CITY, 6, 7];
 
 pub fn spot(lon: f64, lat: f64) -> Spot {
     let w = World::from(Pos { lon: (lon * 1e7).round() as i32, lat: (lat * 1e7).round() as i32 });
@@ -90,6 +94,9 @@ pub fn read_dump(from: impl BufRead, mut each: impl FnMut(Row, &Value)) -> io::R
             }
             let at = &c["centroid"];
             let (Some(lon), Some(lat)) = (at[0].as_f64(), at[1].as_f64()) else { continue };
+            // a field is one place; what "other" has can be several, and the dump gets the benefit of the doubt
+            let places =
+                SMALL.map(|f| (f, parts[f].clone())).into_iter().filter(|p| !p.1.is_empty()).collect();
             let row = Row {
                 id: format!("{}{id}", c["object_type"].as_str().unwrap_or("?")),
                 sort,
@@ -98,6 +105,7 @@ pub fn read_dump(from: impl BufRead, mut each: impl FnMut(Row, &Value)) -> io::R
                 number,
                 postcode: text(&c["postcode"]),
                 parts,
+                places,
             };
             each(row, c);
         }
@@ -105,11 +113,12 @@ pub fn read_dump(from: impl BufRead, mut each: impl FnMut(Row, &Value)) -> io::R
     Ok(())
 }
 
-/// Our answer in the same form: the names of each object in all languages, as the dump has them.
+/// Our answer in the same form: the names of each object in all languages, as the dump has them. It has no old or short
+/// ones, so those don't count here either.
 pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &Thing>) -> Row {
     let names = |id: &Id| -> Vec<String> {
         let tags = by_id.get(id).into_iter().flat_map(|t| t.tags.iter());
-        tags.filter(|(k, _)| is_name(k)).map(|(_, v)| v.to_string()).collect()
+        tags.filter(|(k, _)| is_shown(k)).map(|(_, v)| v.to_string()).collect()
     };
     let named = |n: &Named| match n {
         Named::Object(id) => names(id),
@@ -122,8 +131,10 @@ pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &T
         parts[STREET].push(street.name.clone());
         parts[STREET].extend(street.road.iter().flat_map(names));
     }
+    let mut places = Vec::new();
     if let Some((town, _)) = &answer.town {
         parts[CITY] = named(town);
+        places.push((CITY, named(town)));
     }
     for (role, n) in &answer.parts {
         let field = match role {
@@ -131,17 +142,25 @@ pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &T
             Role::State => 5,
             Role::County => 4,
             Role::Municipality | Role::Section => 6,
-            Role::Town => CITY,
             Role::Suburb => 2,
             Role::Neighbourhood => 1,
         };
         parts[field].extend(named(n));
+        if SMALL.contains(&field) {
+            places.push((field, named(n)));
+        }
     }
     Row {
         number: answer.numbers.first().cloned(),
         postcode: answer.postcode.as_ref().map(|p| p.0.clone()),
         country: answer.country.clone(),
         parts,
+        places,
         ..theirs.clone()
     }
+}
+
+/// `name` and `name:<language>`.
+fn is_shown(tag: &str) -> bool {
+    tag == "name" || tag.strip_prefix("name:").is_some_and(|l| l.len() <= 3)
 }

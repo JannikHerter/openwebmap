@@ -56,13 +56,18 @@ Vysočina (CZ), Namur (BE), Tirol (AT), the Eifel (DE) and Finistère (FR).
 
 Its own tag, also `addr:conscriptionnumber` and `addr:streetnumber`; several are divided by `;` or `,`
 ([Key:addr:housenumber](https://wiki.openstreetmap.org/wiki/Key:addr:housenumber)). An object without one has the number of the smallest
-outline that has one on the same street and contains **all** of the object: a shop is in its house, a village isn't. Luxembourg, POIs
+outline that has one on the same street and contains **all** of the object: a shop is in its house, a village isn't. Only what is a house itself (see
+"What an object is") gets one: a pond in a yard has no number. Luxembourg, POIs
 whose number the register confirms: 46 %, dump 38 %.
 
 ### Who may speak: borders
 
 A house across the road can be in another town, with another postcode. So only witnesses in the same section say something about town, part
 or postcode (the smallest part of a municipality with a border), or in the same municipality where there are no sections. Source: register.
+
+Where no border is a municipality, the smallest larger one with a city or town of its name in it is: Berlin and Prague are states, Trier is a
+county. Source: wiki ([table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level): in Germany level 6 is "Landkreis /
+kreisfreie Stadt"). The city's middle can be 40 km away: **assumed**, enough for Berlin, which is 45 km wide.
 
 ### Postcode
 
@@ -87,23 +92,30 @@ the municipality (`address-lab towns`):
 |---|---|---|---|---|---|---|---|---|
 | 99.7 % | 91.4 % | 99.8 % | 98.1 % | 95 % of 20 | 88 % of 17 | 80.7 % | 21.3 % | 11.3 % |
 
-So the municipality is the town, except in Belgium and Luxembourg (`VILLAGE_IS_TOWN`). There: what most of the 5 nearest witnesses on the
+So the municipality is the town, except in Belgium and Luxembourg (`VILLAGE_IS_TOWN`), and in the Netherlands, whose borders of level 10 are the
+"woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet). There: what most of the 5 nearest witnesses on the
 same street say, what most of the 5 nearest say, the section, the nearest village in the same municipality, the municipality.
 
 | Rule | Source | Evidence |
 |---|---|---|
 | a city that is a state (Berlin, Prague) is the town too | register | Prague, streets: town right 64.1 → 99.9 % |
+| an `addr:city` that is only the section's name ("Praha 5") is a part, not the town, unless a village or hamlet of that name is in the section | register | Prague, houses, town shown: 97.8 → 99.9 % |
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
-| where villages have borders, a hamlet is never the town | register | Namur, streets: 96.1 → 96.6 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
-| a text is linked to the settlement of that name within 15 km, else to the border around the object | assumed | |
+| where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
+| a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the border that shows it, else to a settlement that has it as another name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut" |
+| what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
 ### Parts of a town
 
 | Rule | Source | Evidence |
 |---|---|---|
+| the village that a section has its name from ("Sart-lez-Spa" of "Sart") | register | Liège, streets: place right 94.0 → 96.0 % |
 | all settlements whose outline the object is in | wiki, [Key:place](https://wiki.openstreetmap.org/wiki/Key:place) | |
 | what its own tags or most neighbours name (`addr:suburb`, `addr:quarter`, `addr:neighbourhood`, `addr:hamlet`, `addr:place`), if that is in the same municipality and isn't only the section's name ("Praha 12") | wiki, [Key:addr](https://wiki.openstreetmap.org/wiki/Key:addr:*) | Prague, POIs: place right 90.9 → 95.2 % |
-| else the nearest village and the nearest settlement of any size, both inside the smallest border. Not where the town is already a village, or a section with a village's name | register | Tirol, houses: place right 96.4 → 97.2 % |
+| … asked are houses within 200 m, and one that has `addr:place` instead of a street only by objects on that same place | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | Waldviertel, houses, no false place: 91.9 → 98.2 %. Few houses in a town name a part of it, all in the hamlet beside it do |
+| … a small border counts as named by it only if it shows this name: "Kamegg" is news next to "Katastralgemeinde Kamegg" | register | Waldviertel, houses: place right 96.3 → 97.5 % |
+| else the nearest village and the nearest settlement of any size, both inside the smallest border. Not where the town is already a village | register | Tirol, houses: place right 96.4 → 97.2 % |
+| if only a hamlet is known, the nearest village too, inside the same part of the municipality with a border | register | Waldviertel, houses: place right 97.1 → 97.8 %, no false place 99.4 → 98.9 %. Without the condition on the border Vysočina loses 0.6 points of "no false place" and gains nothing |
 | "nearest" is the distance ÷ a radius: city 6, town 3, village 1, hamlet 0.7, suburb 1.5, quarter 0.8, neighbourhood 0.5 | experiment | Tirol, houses: village 1.5 → 97.1, **1** → 97.3; hamlet 0.5 → 97.2, **0.7** → 97.3. City, town and quarter: assumed |
 
 ### What an object is, and what it has no address for
@@ -126,6 +138,9 @@ postcode only if it says so itself, because the one at its centre isn't the only
 Which `admin_level` is a state, county, municipality or part of one is a table for 46 countries in `country.rs`, from the wiki's
 [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level). The municipality is the level that the wiki marks as the EU's "local administrative unit".
 
+One level is left out against the wiki: Luxembourg's 9, communes that were merged away. Each had several villages, so its name was the
+register's place in 0 of 63 cases (Belgium's level 9: 94 %). Without it "no false place" went from 95.7 to 99.4 %.
+
 ### Postcode shapes
 
 `country.rs`, 44 countries. Each agrees with the country's entry in Google's open
@@ -134,8 +149,41 @@ Czechia with their registers too. That data is stricter in places (Liechtenstein
 
 ### When two spellings are one name
 
-`names.rs`: case, spaces, signs and accents don't count, and a letter equals what people type instead of it (ä = ae, ø = oe, ß = ss).
-**Assumed**, to be checked against pairs of names from registers and OSM.
+`names.rs`. **The same**, everywhere: case, spaces, signs and accents don't count, and a letter equals what people type instead of it
+(ä = ae, ø = oe, ß = ss). A name in two languages ("Rue Neuve - Nieuwstraat") is also each of its halves
+([wiki](https://wiki.openstreetmap.org/wiki/Multilingual_names)).
+
+How often that isn't enough: `address-lab spelled` lists the houses whose `addr:street` no road within 500 m has. In eleven regions it is
+0.1 to 1 % of them, in Finistère 2.5 %. So there is no table of abbreviations for each language, only a rule for
+**probably the same**, which links such a house to a road within 200 m and is never used farther away:
+
+- the numbers in both are the same ("Souběžná II" isn't "Souběžná III"), and
+- word by word they are equal or one is the short form of the other: it ends with a dot, begins with the same letter, and its letters come in
+  the word in the same order. That covers "St." for Sankt and Saint, "Dr." for Doktor and Docteur, "Str.", "M." for Maria; or
+- 85 % of their pairs of letters are the same. Data: of the pairs above 0.85 in the list nearly all are one street ("Rue Capitaine
+  Fernémont", "Rue du Capitaine Fernémont"), below 0.8 many aren't ("Lindengasse", "Liniengasse").
+
+It only finds the road (for its name in other languages); using it to choose streets for objects without an address made that 0.1 to 0.3 points worse.
+
+### The list of postcodes
+
+`postcodes.rs`: each postcode at the middle of the objects that state it. Counted in whole numbers, so pieces and edits add up to the same
+list. Luxembourg: 4,129 of the register's 4,200, the same as the dump; the middle is 4 m (median) from the register's.
+
+### Importance
+
+`importance.rs`, 0 to 1: how many people want to know about a place. (log10(views) − 1) ÷ 8, so ten times the readers is an eighth more.
+
+| Rule | Source | Evidence |
+|---|---|---|
+| views: how often the articles of its Wikidata item are read in a year | [QRank](https://qrank.wmcloud.org) (CC0), made from Wikimedia's public page views | Luxembourg: correlates with the dump's importance (0.77), and the dump has none for half of the places with a few hundred views (Chambre des Députés, "The Family of Man") |
+| and at least: from the population, 51 × people^0.605, and a quarter of that | data | 1,648 places with both in ten regions: correlation 0.76 |
+| and at least: from the kind, what 9 of 10 with an article have | data | the same ten regions, table in the code |
+| a shop's, office's or restaurant's article is its chain's: at most 5,000 | **assumed** | "E.Leclerc" was the third most important place of Luxembourg |
+| streets: 25 | **assumed** | |
+
+The scale (− 1, ÷ 8) is close to the straight line through the dump's numbers (black box: 0.126 × log10(views) − 0.126), so that the
+weights of our search still fit.
 
 ## How it is measured
 
@@ -148,20 +196,32 @@ the same day.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
   answer. The same for both sides.
 - **Town shown**: is the town on the card the register's place or its municipality?
-- **No false place**: does a field for a smaller place name *another* locality of the register?
+- **No false place**: is one of the smaller places named *another* locality of the register? Ours are judged one by one, the dump's field by
+  field.
+- Only `name` and `name:<language>` of an object count as named, because the dump shows no others.
+- The Belgian register's marks that tell two post offices apart ("Liège_", "Cuesmes (7033)") are taken off first.
 - **Held back**: a third of the map (cells of about 10 km, chosen by a hash) is only counted, never looked at while
   looking for rules. Whole countries are held back too.
+
+A whole country is judged in pieces (`country.ts`), from an extract with only what has a name or an address:
+
+```bash
+osmium tags-filter country.osm.pbf -o osm.pbf 'nwr/name,name:*,alt_name,old_name,loc_name,official_name,short_name,int_name' \
+  'nwr/addr:*' nwr/postal_code nwr/boundary=postal_code r/type=associatedStreet,street
+```
 
 Known weakness: where a register was imported into OSM, its houses agree with it for that reason. Luxembourg is such a case. POIs and
 roads, which have no address of their own, say more there than houses do.
 
 ## Updates, and countries in pieces
 
-`Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement, the whole area for a
-border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others.
+`Thing::looks_at()` says where an object's answer comes from: its middle, or for a road its line. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement (40 km for a city), the whole area for a
+border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others. `Thing::evidence()` is the object with only the tags
+the rules read: if an edit leaves that as it was, only the object itself is asked again.
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
-answers of the whole at once. Luxembourg in 62 pieces (208,437 objects) and Finistère in 272 (102,540 objects): **0 differ**. With a reach
+answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Namur in 406
+(149,418) and Tirol in 428 (126,786): **0 differ**. With a reach
 made smaller on purpose the comparison fails, so it does look.
 
 ## When the address was never there
@@ -181,23 +241,26 @@ fitted to the Eifel or Finistère before their first score, except who names the
 
 | | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
 |---|---|---|---|---|---|---|---|
-| Luxembourg | 83.3 → 93.7 | 94.1 → 98.9 | 98.3 → 99.5 | 99.4 → 99.5 | 67.5 → 98.1 | **98.8 → 98.3** | 87.4 → 99.0 |
-| Liège | 89.4 → 96.2 | 96.2 → 96.8 | 96.1 → 96.8 | 85.8 → 98.4 | 84.8 → 98.4 | **97.7 → 96.4** | 94.4 → 98.6 |
-| Namur | 86.1 → 92.0 | 94.8 → 96.7 | 84.5 → 84.6 | 95.3 → 96.4 | 92.0 → 98.2 | **89.2 → 87.5** | 91.8 → 92.8 |
-| Vysočina | 44.1 → 98.6 | 96.1 → 100 | 99.3 → 100 | 100 → 100 | 81.2 → 100 | 98.4 → 100 | 91.6 → 99.9 |
-| Prague | 84.7 → 96.5 | 60.3 → 77.4 | 66.0 → 86.3 | 99.1 → 99.9 | 42.5 → 99.1 | **99.9 → 97.8** | 82.2 → 90.2 |
-| Vienna | 92.1 → 94.0 | 98.1 → 99.1 | 97.5 → 100 | 100 → 100 | 99.2 → 99.2 | 100 → 100 | 91.3 → 99.1 |
-| Tirol | 85.3 → 96.3 | 96.8 → 98.5 | **99.3 → 98.9** | 100 → 100 | 99.5 → 99.5 | 100 → 100 | 91.9 → 96.9 |
-| Waldviertel | 48.1 → 96.7 | 92.5 → 99.6 | 96.4 → 99.6 | 100 → 100 | 99.5 → 99.8 | **99.9 → 99.8** | 75.0 → 92.6 |
+| Luxembourg | 83.3 → 93.4 | 94.1 → 97.3 | 98.3 → 98.3 | 99.4 → 99.5 | 67.5 → 98.3 | **98.8 → 98.3** | 87.4 → 98.5 |
+| Liège | 89.4 → 96.2 | 96.2 → 96.8 | 96.1 → 96.9 | 85.8 → 98.4 | 84.8 → 98.4 | **97.7 → 97.0** | 94.4 → 96.7 |
+| Namur | 86.1 → 92.0 | 94.8 → 96.4 | **85.0 → 84.6** | 95.3 → 96.4 | 92.0 → 98.2 | **89.2 → 87.9** | **91.8 → 84.5** |
+| Vysočina | 44.1 → 98.6 | 96.1 → 100 | 99.3 → 99.9 | 100 → 100 | 81.2 → 100 | 98.4 → 100 | 91.6 → 99.9 |
+| Prague | 84.7 → 96.5 | 60.3 → 77.5 | 66.0 → 88.4 | 99.1 → 99.9 | 42.5 → 99.1 | **99.9 → 99.9** | 82.2 → 91.4 |
+| Vienna | 92.1 → 94.0 | 98.1 → 99.0 | 97.5 → 99.9 | 100 → 100 | **99.2 → 99.2** | **100 → 100** | 91.3 → 99.3 |
+| Tirol | 85.3 → 96.2 | 96.8 → 98.5 | **99.3 → 99.0** | 100 → 100 | 99.5 → 99.5 | 100 → 100 | 91.9 → 99.0 |
+| Waldviertel | 48.1 → 96.4 | 92.6 → 97.4 | 96.4 → 97.8 | 100 → 100 | 99.5 → 99.8 | **99.9 → 99.8** | 75.0 → 98.9 |
 | Eifel | 84.9 → 95.6 | | | | | | |
-| Finistère | 67.1 → 76.5 | 99.1 → 100 | 99.7 → 100 | 99.7 → 99.8 | 99.8 → 99.8 | 99.7 → 99.8 | 12.1 → 99.9 |
+| Finistère | 67.1 → 76.6 | 99.1 → 100 | 99.7 → 100 | 99.7 → 99.9 | 99.8 → 99.8 | 99.7 → 99.8 | 12.1 → 99.9 |
 
 Bold: the dump is better. What those are:
 
 - **Town shown**: right is the register's village or its municipality. The dump always shows the municipality, which is right by
-  definition. In Belgium and Luxembourg we show the village as people there do, and sometimes the wrong one of two. In Prague
-  these are houses that say "Praha 5" themselves.
+  definition. In Belgium and Luxembourg we show the village as people there do, and sometimes the wrong one of two.
+- **Namur**: `addr:city` of the houses names another village than the register does (Arsimont for Falisolle). We repeat it, and
+  the dump leaves it out more often.
 - **Tirol, place**: small places inside a village (a hamlet of Maurach): we name the hamlet and leave the village out.
+
+What isn't there yet: numbers along a line of `addr:interpolation`. There are 55 such lines in all eleven regions together.
 
 What the rules can't know: in Finistère's countryside a house's number is its distance along a road ("Route de Quimper 2400"), and where OSM
 has no address nobody can guess the road.
