@@ -372,10 +372,9 @@ Everything in the code is there, and waits for `tr` in `SERVED` (only
   parts of Iraq and Iran: a map without search and routes. Everything east of 34.7° E is 4.7 GB of basemap and 5.6 of terrain m (before slimming), Türkiye
   with 0.5° around it only 0.8 and 1.1 m.
 - **Smaller, not built:** beyond Türkiye and a margin only the zooms up to 10. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
-  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5. What the apps do with a tile that isn't there (read in their
-  libraries' code, not tried): Android enlarges the coarser terrain, but draws an empty basemap. The web app draws both empty. The gateway only sends byte
-  ranges and never sees which tile is meant. So it needs `owm-tiles` to leave tiles out, a small change in the web app's `pmtiles.ts`, a patch in our MapLibre
-  for Android and an app release before the data. Older Android apps would show an empty map there from zoom 11 on, where today they enlarge the world overview.
+  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5. The apps enlarge the
+  coarser tile there once [#920](https://github.com/JannikHerter/openwebmap/pull/920) is live; released Android apps already do. What is missing is
+  the part of `owm-tiles` that leaves the tiles out. Until then Türkiye needs the room for the whole map.
 - **Borders**, with a graph of Bulgaria, Greece, Cyprus and Türkiye: Thessaloniki–Istanbul 594 km, 6.2 h; Plovdiv–Istanbul 419 km, 4.1 h; Burgas–Kırklareli 121 km, 2.0 h.
   Car ferries Çeşme–Chios, Marmaris–Rhodes and Ayvalık–Lesbos; on foot also Kuşadası–Samos and Kaş–Kastellorizo. Bodrum–Kos isn't found: in OSM the
   line (way 344083305) meets no road in Bodrum's harbour, only other ferries, and the road on Kos' pier is closed to cars.
