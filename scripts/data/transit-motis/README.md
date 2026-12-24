@@ -227,7 +227,8 @@ travel time of its own. The transit service asks for the ways on after [missed
 changes](../../../docs/data-sources/transit.md#missed-changes) with it.
 
 - **Request:** `departures: [{time, maxTravelTime, fromOffsets}]` in the body, next to `toOffsets`,
-  with `directModes=` empty and no `arriveBy`.
+  with `directModes=` empty, no `arriveBy` and no `numLegAlternatives` (MOTIS would look for a leg's
+  alternatives from the request's stops, not from the departure's).
 - **Answer:** `departure` on every itinerary is the index of its departure.
   `debugOutput.n_departures` is how many were searched. `timeout` ends the request between two of
   them: a single search of nigiri's doesn't look at the time at all.
@@ -242,9 +243,9 @@ searches have a short time limit anyway.
 Tried and left out (129 plans with 1,025 departures, the timetable with France, 2026-12-24):
 
 - **One search back from the destination**, to leave out the stops that are of no use to the
-  forward searches. It looked up more departures itself (145 million) than all the forward
-  searches together (120 million), also when it only went where somebody could be by then.
-- **30 minutes first, then two hours:** 5 to 17 % more work.
+  forward searches. It alone looked up about as many departures as all the forward searches
+  together, also when it only went where somebody could be by then.
+- **30 minutes first, then two hours:** 3 to 18 % more work.
 - **Keeping the lower bounds** for the second request of a plan: 2 to 3 % less.
 
 nigiri's test asks for random departures on 150 random timetables, half of them with delayed and

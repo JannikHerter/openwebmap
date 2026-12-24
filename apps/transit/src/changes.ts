@@ -197,7 +197,8 @@ const missedKey = (onward: MotisLeg) =>
 /** The plan's query for the ways on: the same options, but not its page. */
 function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearchParams {
   const q = new URLSearchParams(query);
-  for (const p of ["pageCursor", "searchWindow", "numItineraries"]) q.delete(p);
+  for (const p of ["pageCursor", "searchWindow", "numItineraries", "numLegAlternatives"])
+    q.delete(p);
   // (MOTIS wants a place; where each departure starts is up to its stops)
   if (onward) q.set("fromPlace", `${onward.from.lat},${onward.from.lon}`);
   q.set("arriveBy", "false");
