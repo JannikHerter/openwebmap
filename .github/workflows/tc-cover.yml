@@ -13,20 +13,21 @@ jobs:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     permissions: { contents: write } # (the draft release)
     env: { GH_TOKEN: "${{ github.token }}", G: fi no se ie gb pt es it pl at }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: |
-          mkdir -p out; gh release download trial-transit-countries -p trial-feeds.tar -O - | tar -x; F=data/transit/feeds
+          mkdir -p out; F=data/transit/feeds; mkdir -p $F; echo '{}' >$F/state.json
+          if gh release download trial-transit-countries -p g23-feeds.tar -O k.tar; then tar -xf k.tar; rm k.tar; fi
           only="$(python3 -I - "$G" <<'P'
           import json, sys
           print(*[f["id"] for f in map(json.loads, filter(str.strip, open("scripts/data/transit-feeds.jsonl"))) if f["country"] in sys.argv[1].split() and not f.get("off") and not f.get("waits_for")])
           P
           )"
-          mkdir g; for i in $only; do [ -f $F/$i.gtfs.zip ] && mv $F/$i.gtfs.zip g/; done; cp $F/state.json old.json; rm -f $F/*.zip; mv g/* $F/
+          mkdir g; for i in $only; do [ -f $F/$i.gtfs.zip ] && mv $F/$i.gtfs.zip g/; done; cp $F/state.json old.json; rm -f $F/*.zip; mv g/* $F/ 2>/dev/null || true
           python3 -I - $only <<'P'
           import json, sys
           s = json.load(open("old.json")); json.dump({k: v for k, v in s.items() if k in sys.argv[1:]}, open("data/transit/feeds/state.json", "w"))
