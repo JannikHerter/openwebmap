@@ -55,6 +55,8 @@ pub struct Host {
     trace: bool,
     /// what each round trip of the last requests was for: sections and their kB
     trips: Vec<BTreeMap<String, usize>>,
+    /// what the last requests loaded, before ranges are joined
+    loaded: Vec<Range>,
 }
 
 impl Host {
@@ -65,7 +67,7 @@ impl Host {
         let root = Trailer::parse(&tail).ok_or_else(|| io::Error::other("no pack"))?.root;
         let store = Rc::new(Store::new(budget));
         let id = store.open(len, root);
-        Ok(Host { file, len, root, store, id, pack: SearchPack::new(id, limits), by_section: BTreeMap::new(), trace: false, trips: Vec::new() })
+        Ok(Host { file, len, root, store, id, pack: SearchPack::new(id, limits), by_section: BTreeMap::new(), trace: false, trips: Vec::new(), loaded: Vec::new() })
     }
 
     fn read(&self, r: Range) -> io::Result<Vec<u8>> {
@@ -79,6 +81,7 @@ impl Host {
     pub fn round(&mut self, requests: &[String]) -> io::Result<(Vec<(u16, String)>, Traffic)> {
         let mut t = Traffic::default();
         self.trips.clear();
+        self.loaded.clear();
         let store = self.store.clone();
         let mut jobs: Vec<Request> = requests
             .iter()
@@ -121,6 +124,7 @@ impl Host {
             return Ok(false);
         }
         t.round_trips += 1;
+        self.loaded.extend(&wants);
         if let Ok(root) = store.root(self.id) {
             let mut now: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
             for r in &wants {
@@ -341,6 +345,73 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize,
     slow.sort_by_key(|s| std::cmp::Reverse((s.0, s.1)));
     for s in slow.iter().take(worst) {
         println!("  {} round trips, {} kB: {}", s.0, s.1 / 1000, s.2);
+    }
+    Ok(())
+}
+
+/// Searches typed one after the other in the same town, with what was loaded kept: every `every`th
+/// query and the four nearest others, all at the map of the first.
+pub fn town(file: &Arc<File>, queries: &[Query], limits: Limits, every: usize) -> io::Result<()> {
+    const SEARCHES: usize = 5;
+    let at = |q: &Query| (q.get("lon").parse::<f64>().unwrap_or(0.0), q.get("lat").parse::<f64>().unwrap_or(0.0));
+    let typed: Vec<&Query> = queries.iter().filter(|q| TYPED.contains(&q.category.as_str())).collect();
+    let (mut first, mut further, mut whole, mut pasted): ([Vec<Traffic>; SEARCHES], [Vec<Traffic>; SEARCHES], [Vec<Traffic>; SEARCHES], [Vec<Traffic>; SEARCHES]) = Default::default();
+    // what the first letter of a first search loads: in how many of them, and its bytes
+    let mut ranges: BTreeMap<u64, (usize, usize)> = BTreeMap::new();
+    let (mut towns, mut furthest) = (0, 0.0_f64);
+    for q in typed.iter().step_by(every) {
+        let (lon, lat) = at(q);
+        let mut near: Vec<(f64, &Query)> = typed
+            .iter()
+            .filter(|o| o.get("q") != q.get("q"))
+            .map(|o| (owm_search::search::dist_km(lon, lat, at(o).0, at(o).1), *o))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
+        near.dedup_by(|a, b| a.1.get("q") == b.1.get("q"));
+        near.truncate(SEARCHES - 1);
+        // (further away nobody would call it the same town)
+        if near.len() < SEARCHES - 1 || near.iter().any(|n| n.0 > 15.0) {
+            continue;
+        }
+        towns += 1;
+        furthest = near.iter().map(|n| n.0).fold(furthest, f64::max);
+        let mut typing = Host::open(file.clone(), 64 << 20, limits)?;
+        let mut whole_queries = Host::open(file.clone(), 64 << 20, limits)?;
+        for (i, text) in std::iter::once(q.get("q")).chain(near.iter().map(|n| n.1.get("q"))).enumerate() {
+            pasted[i].push(whole_queries.round(&q.typed(text))?.1);
+            let letters: Vec<char> = text.chars().collect();
+            let mut total = Traffic::default();
+            for n in 1..=letters.len() {
+                let requests = q.typed(&letters[..n].iter().collect::<String>());
+                if requests.is_empty() {
+                    continue;
+                }
+                let t = typing.round(&requests)?.1;
+                total += t;
+                if n == 1 { first[i].push(t) } else { further[i].push(t) }
+                if i == 0 && n == 1 {
+                    for r in &typing.loaded {
+                        let e = ranges.entry(r.offset).or_default();
+                        *e = (e.0 + 1, r.len);
+                    }
+                }
+            }
+            whole[i].push(total);
+        }
+    }
+    println!("{towns} towns, the furthest of their five searches was meant for a map {furthest:.0} km away");
+    for i in [0, 1, SEARCHES - 1] {
+        println!("== search {}", i + 1);
+        table("first letter", &first[i]);
+        table("each further letter", &further[i]);
+        table("the whole search, all letters", &whole[i]);
+        table("pasted (its own cache, all pasted)", &pasted[i]);
+    }
+    println!("the first letter of the first search, kB that so many of {towns} towns load:");
+    for share in [100, 90, 50] {
+        let most = |n: usize| n * 100 >= towns * share;
+        let bytes: usize = ranges.values().filter(|r| most(r.0)).map(|r| r.1).sum();
+        println!("  {share:>3} % or more: {:.1}", bytes as f64 / 1000.0);
     }
     Ok(())
 }

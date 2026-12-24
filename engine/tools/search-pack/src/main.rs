@@ -5,6 +5,7 @@
 //! search-pack ask --pack FILE '/api?q=…'          one answer, and what it loaded
 //! search-pack answer --pack FILE < questions.ndjson > answers.ndjson    (measure.rs: `answers`)
 //! search-pack typing --pack FILE --queries FILE [--every 10] [--worst 20] [--ahead]
+//! search-pack town --pack FILE --queries FILE [--every 100]    five searches in the same town
 //! search-pack serve --pack FILE [--listen 127.0.0.1:2333] [--workers 2]
 //! ```
 
@@ -89,7 +90,7 @@ fn main() -> std::io::Result<()> {
                 println!("{line}");
             }
         }
-        Some(c @ ("ask" | "answer" | "typing" | "serve")) => {
+        Some(c @ ("ask" | "answer" | "typing" | "town" | "serve")) => {
             let file = Arc::new(File::open(arg(&args, "--pack").expect("--pack FILE"))?);
             let limits = limits(&args);
             match c {
@@ -101,6 +102,10 @@ fn main() -> std::io::Result<()> {
                 "serve" => {
                     let listen = arg(&args, "--listen").unwrap_or("127.0.0.1:2333".into());
                     measure::serve(file, &listen, number(&args, "--workers", 2), limits)?;
+                }
+                "town" => {
+                    let path = PathBuf::from(arg(&args, "--queries").expect("--queries FILE"));
+                    measure::town(&file, &measure::queries(&path, 1)?, limits, number(&args, "--every", 100))?;
                 }
                 _ => {
                     let path = PathBuf::from(arg(&args, "--queries").expect("--queries FILE"));
