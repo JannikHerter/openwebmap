@@ -28,8 +28,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-use crate::dump::Names;
-use crate::store::Meta;
+use crate::model::{Meta, Names};
 use crate::text;
 
 const TABLE: &str = include_str!("countries.json");

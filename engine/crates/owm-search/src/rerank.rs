@@ -3,6 +3,7 @@
 //! `text::norm_phrase`, so "Köln" matches "koeln" and punctuation doesn't matter.
 
 use crate::text::norm_phrase;
+use crate::weights::Weights;
 
 #[derive(Default, Debug)]
 pub struct View {
@@ -139,7 +140,7 @@ fn match_address(todo: &mut String, hn: Option<&str>, street: Option<&str>) -> f
     m
 }
 
-pub fn rerank(q: &Query, r: &View) -> f64 {
+pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
     let query = q.norm.as_str();
     if query.is_empty() {
         return 0.0;
@@ -154,7 +155,7 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
             // as the name in the request language, or a station named only "Museumsinsel"
             // would be a better match
             if r.local.as_deref() == Some(query) {
-                return crate::search::weights().local_exact;
+                return w.local_exact;
             }
             // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
             // Clemenceaulaan", its name in French), before the start of this one
@@ -181,7 +182,7 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
         // a name the place no longer has: not an exact match, or a well-known place far away
         // once called "Löwen" comes before the hotel "Löwen" next to the map
         if r.old.iter().any(|n| query == n) {
-            return crate::search::weights().old_exact;
+            return w.old_exact;
         }
         for n in r.secondary.iter().chain(&r.others).chain(&r.old) {
             if let Some(rest) = n.strip_prefix(query) {
@@ -258,6 +259,10 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rerank(q: &Query, v: &View) -> f64 {
+        super::rerank(&Weights::default(), q, v)
+    }
 
     fn view(name: &str) -> View {
         View { name: Some(norm_phrase(name)), ..Default::default() }
