@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { type Patch, REPO } from "./sim/bundle.ts";
 
 /** A change of our services' code for one run, without touching the checkout. */
@@ -36,7 +36,9 @@ export function fromDiff(diffFile: string): NamedPatch {
       mkdirSync(dirname(join(dir, file)), { recursive: true });
       writeFileSync(join(dir, file), readFileSync(join(REPO, file)));
     }
-    execFileSync("git", ["apply", "--unsafe-paths", `--directory=${dir}`, diffFile], { cwd: "/" });
+    execFileSync("git", ["apply", "--unsafe-paths", `--directory=${dir}`, resolve(diffFile)], {
+      cwd: "/",
+    });
     const now = new Map(
       files
         .filter((file) => existsSync(join(dir, file)))
