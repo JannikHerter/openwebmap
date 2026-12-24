@@ -44,20 +44,28 @@ export async function openRouter(graph: Graph, kernel: Kernel) {
   files.replace("/bottle/valhalla/valhalla_tiles.tar", graph.tilesTar);
   files.replace(TAR, graph.trafficTar);
   const router = new Router(graph, files, TAR, () => kernel.now);
+  let heading: number | undefined;
   const answer = async (url: string, init: RequestInit) => {
+    const asked = JSON.parse(String(init.body));
+    if (heading !== undefined && asked.locations)
+      Object.assign(asked.locations[0], { heading, heading_tolerance: 60 });
     const { status, headers, body } = router.handle({
       method: "POST",
       url: `http://valhalla:8002${url.replace("/api/route", "")}`,
       headers: {},
-      body: new TextEncoder().encode(String(init.body)),
+      body: new TextEncoder().encode(JSON.stringify(asked)),
       from: "drives",
     });
     return new Response(Buffer.from(body), { status, headers });
   };
   return {
-    /** The app's first route, undefined where there is no way. */
-    async ask(waypoints: Position[], mode: Mode): Promise<AppRoute | undefined> {
+    /**
+     * The app's first route, undefined where there is no way. `towards`: where a car is driving to
+     * (degrees). It goes into each request, as both apps send it since the shared navigation rules.
+     */
+    async ask(waypoints: Position[], mode: Mode, towards?: number): Promise<AppRoute | undefined> {
       const real = globalThis.fetch;
+      heading = towards;
       globalThis.fetch = answer as typeof fetch;
       try {
         return (await app.fetchRoutes(waypoints, mode, app.DEFAULT_ROUTE_OPTIONS))[0];

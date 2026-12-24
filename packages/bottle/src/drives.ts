@@ -38,6 +38,9 @@ const OFTEN_FOR_S = 40;
 /** … and off the first route at any time at most this late. */
 const SELDOM_S = 15;
 
+/** From this speed on (m/s) the apps tell the router where one is heading. */
+const HEADING_MPS = 3;
+
 const round = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits;
 const rounded = ([lon, lat]: Position): Position => [round(lon, 6), round(lat, 6)];
 
@@ -65,7 +68,7 @@ export async function drive(seed: number): Promise<Drive> {
         if (!(error instanceof NoDrive)) throw error;
       }
     }
-    throw new Error(`seed ${seed}: no ${kind} in this country`);
+    throw new NoDrive(`seed ${seed}: no ${kind} in this country`);
   } finally {
     router.close();
   }
@@ -127,7 +130,12 @@ async function record(
     // as an app would ask: from where the phone is, with the stops that aren't reached yet
     const reached = path.visits.filter((m) => m <= atM + REACHED_M).length;
     const points = [fix.at, ...waypoints.slice(1 + reached)];
-    const route = await ask(points, mode);
+    // (what the phone says, as in the apps: a standing one knows no direction)
+    const route = await ask(
+      points,
+      mode,
+      (fix.speed ?? 0) >= HEADING_MPS ? fix.bearing : undefined,
+    );
     if (!route) continue;
     offers.made(route, second, at);
     last = t + 400;
@@ -200,7 +208,12 @@ if (import.meta.main) {
   if (!range || !folder) throw new Error("drives.ts <seeds, e.g. 1-20> <folder>");
   mkdirSync(folder, { recursive: true });
   for (let seed = Number(range[1]); seed <= Number(range[2] ?? range[1]); seed++) {
-    const { name, lines } = await drive(seed);
+    const made = await drive(seed).catch((error) => {
+      if (error instanceof NoDrive) return console.log(error.message);
+      throw error;
+    });
+    if (!made) continue;
+    const { name, lines } = made;
     const text = lines.map((line) => `${JSON.stringify(line)}\n`).join("");
     writeFileSync(join(folder, name), text);
     console.log(`${name}: ${lines.length} lines, ${Math.round(text.length / 1000)} kB`);

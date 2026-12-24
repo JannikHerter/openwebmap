@@ -21,7 +21,7 @@ export interface Setting {
   graph: Graph;
   roads: Roadbook;
   random: Random;
-  ask(waypoints: Position[], mode: Mode): Promise<AppRoute | undefined>;
+  ask(waypoints: Position[], mode: Mode, towards?: number): Promise<AppRoute | undefined>;
 }
 
 /** A house or a shop beside a road. */

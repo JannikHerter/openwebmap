@@ -29,6 +29,7 @@ import {
  * - it opens `traffic.tar` when it starts and keeps that file, also when another takes its name;
  * - a place from which less than 50 junctions can be reached (an island, a village behind a closure)
  *   gets the nearest road elsewhere too, so a trip may begin or end far from it;
+ * - a heading keeps a trip's begin to the roads that lead there; where none does it is ignored;
  * - its error codes (171 no road near, 442 no path, 443 no exact match, 444 no match).
  *
  * How true it is to the real one: src/fidelity/compare.ts asks both the same questions.
@@ -180,15 +181,16 @@ export class Router {
     // all roads at the nearest spot, with a heading only those that lead there
     for (const { lon, lat, heading: to, heading_tolerance = 60 } of body.exclude_locations ?? [])
       for (const { edge, along } of this.nearest(spotOf([lon, lat]), 0.1, (e) => e[mode])) {
-        const off =
-          to === undefined ? 0 : Math.abs(((heading(edge, along) - to + 540) % 360) - 180);
-        if (off <= heading_tolerance) excluded.add(edge);
+        if (leadsThere(edge, along, to, heading_tolerance)) excluded.add(edge);
       }
     const cost = this.costs(body, mode, excluded);
-    const stops = (body.locations as Array<{ lon: number; lat: number; radius?: number }>).map(
-      ({ lon, lat, radius = 0 }) => {
+    const stops = (body.locations as Place[]).map(
+      ({ lon, lat, radius = 0, heading: to, heading_tolerance = 60 }) => {
         const usable = (edge: Edge) => !!cost(edge, 0);
-        const found = this.nearest(spotOf([lon, lat]), Math.max(5, radius), usable);
+        const near = this.nearest(spotOf([lon, lat]), Math.max(5, radius), usable);
+        // the way the car is driving, unless no road here leads there
+        const there = near.filter((c) => leadsThere(c.edge, c.along, to, heading_tolerance));
+        const found = there.length ? there : near;
         if (!found.length) throw new Refusal(171, "No suitable edges near location");
         // from roads that lead nowhere (an island, a village cut off) also the nearest that do
         if (found.some((c) => this.leadsOn(c.edge, usable))) return found;
@@ -212,6 +214,8 @@ export class Router {
           to,
           (edge, afterS) => cost(edge, begun + afterS),
           penalty,
+          undefined,
+          i === 0 && body.locations[0].heading !== undefined,
         );
         if (!path) throw new Refusal(442, "No path could be found for input");
         seconds += path.reduce((sum, s) => sum + s.seconds, 0);
@@ -250,6 +254,8 @@ export class Router {
     cost: Costs,
     penalty: Map<Edge, number> = new Map(),
     limit = Number.POSITIVE_INFINITY,
+    /** Also ways that pass a junction twice: round the block, for a car that can't turn round. */
+    twice = false,
   ): Step[] | undefined {
     const part = (edge: Edge, share: number, afterS: number): Cost | undefined => {
       const c = cost(edge, afterS);
@@ -271,25 +277,29 @@ export class Router {
         if (all < (best?.cost ?? limit))
           best = { cost: all, steps: () => [step(a.edge, a.along, b.along, cost, 0)] };
       }
-    type Label = { cost: number; seconds: number; via?: Edge; start?: Candidate };
-    const done = new Map<number, Label>();
-    const heap: Array<{ node: number; cost: number }> = [];
-    const reach = (node: number, label: Label) => {
-      const known = done.get(node);
+    /** At the end of `via`, come there from `before` or, on the first road, from `start`. */
+    type Label = { cost: number; seconds: number; via: Edge; before?: Label; start?: Candidate };
+    const done = new Map<number | Edge, Label>();
+    const heap: Label[] = [];
+    const reach = (label: Label) => {
+      const at = twice ? label.via : label.via.to;
+      const known = done.get(at);
       if (label.cost >= limit || (known && known.cost <= label.cost)) return;
-      done.set(node, label);
-      push(heap, { node, cost: label.cost });
+      done.set(at, label);
+      push(heap, label);
     };
     for (const a of from) {
       const w = part(a.edge, 1 - a.along, 0);
-      if (w) reach(a.edge.to, { cost: w.weight + (a.extra ?? 0), seconds: w.seconds, start: a });
+      const cost = (w?.weight ?? 0) + (a.extra ?? 0);
+      if (w) reach({ cost, seconds: w.seconds, via: a.edge, start: a });
     }
     const ends = new Map<number, Candidate[]>();
     for (const b of to) ends.set(b.edge.from, [...(ends.get(b.edge.from) ?? []), b]);
     while (heap.length) {
-      const { node, cost: so } = pop(heap);
-      const label = done.get(node) as Label;
-      if (so > label.cost) continue;
+      const label = pop(heap);
+      const { cost: so, via } = label;
+      const node = via.to;
+      if (done.get(twice ? via : node) !== label) continue;
       if (so >= (best?.cost ?? limit)) break;
       for (const b of ends.get(node) ?? []) {
         const share = part(b.edge, b.along, label.seconds);
@@ -300,11 +310,10 @@ export class Router {
           cost: all,
           steps: () => {
             const steps = [step(b.edge, 0, b.along, cost, label.seconds)];
-            for (let at = label; ; ) {
-              const { via, start } = at;
+            for (let at = label; ; at = at.before as Label) {
+              const { via, start, before } = at;
               if (start) return [step(start.edge, start.along, 1, cost, 0), ...steps];
-              at = done.get((via as Edge).from) as Label;
-              steps.unshift(step(via as Edge, 0, 1, cost, at.seconds));
+              steps.unshift(step(via, 0, 1, cost, (before as Label).seconds));
             }
           },
         };
@@ -312,10 +321,10 @@ export class Router {
       for (const edge of this.graph.out.get(node) ?? []) {
         const w = part(edge, 1, label.seconds);
         // no turning round on the road, except where it ends
-        const { via } = label;
         if (!w) continue;
-        if (via && edge === via.opposite && (this.graph.out.get(node) ?? []).length > 1) continue;
-        reach(edge.to, { cost: so + w.weight + 1, seconds: label.seconds + w.seconds, via: edge });
+        if (edge === via.opposite && (this.graph.out.get(node) ?? []).length > 1) continue;
+        const seconds = label.seconds + w.seconds;
+        reach({ cost: so + w.weight + 1, seconds, via: edge, before: label });
       }
     }
     return best?.steps();
@@ -638,6 +647,14 @@ interface Cost {
   weight: number;
 }
 type Costs = (edge: Edge, afterS: number) => Cost | undefined;
+interface Place {
+  lon: number;
+  lat: number;
+  radius?: number;
+  /** Where the car is driving to, and how far a road's direction may be off (degrees). */
+  heading?: number;
+  heading_tolerance?: number;
+}
 interface Candidate {
   edge: Edge;
   distanceM: number;
@@ -796,6 +813,11 @@ export function placeOn(shape: Spot[], along: number): Spot {
   return shape[0] as Spot;
 }
 
+/** Whether a road leads towards a heading there; without one every road does. */
+function leadsThere(edge: Edge, along: number, to: number | undefined, tolerance: number): boolean {
+  return to === undefined || Math.abs(((heading(edge, along) - to + 540) % 360) - 180) <= tolerance;
+}
+
 function heading(edge: Edge, along: number): number {
   const a = placeOn(edge.shape, Math.max(0, along - 0.01));
   const b = placeOn(edge.shape, Math.min(1, along + 0.01));
@@ -931,7 +953,7 @@ export const json = (value: unknown, status = 200): WireResponse => ({
   body: new TextEncoder().encode(JSON.stringify(value)),
 });
 
-function push(heap: Array<{ node: number; cost: number }>, item: { node: number; cost: number }) {
+function push<T extends { cost: number }>(heap: T[], item: T) {
   let i = heap.push(item) - 1;
   while (i > 0) {
     const parent = (i - 1) >> 1;
@@ -942,8 +964,8 @@ function push(heap: Array<{ node: number; cost: number }>, item: { node: number;
   }
   heap[i] = item;
 }
-function pop(heap: Array<{ node: number; cost: number }>): { node: number; cost: number } {
-  const top = heap[0] as { node: number; cost: number };
+function pop<T extends { cost: number }>(heap: T[]): T {
+  const top = heap[0] as T;
   const last = heap.pop() as typeof top;
   if (heap.length) {
     let i = 0;
