@@ -287,6 +287,14 @@ fn the_town_is_what_shows_the_written_name() {
     assert_eq!(answer.parts, ask("at", &things, &[], &long).parts);
     assert_eq!((answer.town.unwrap().0, answer.parts.len()), (its_border.clone(), 3));
     assert_eq!(ask("be", &things, &[], &shop).town.unwrap().0, its_place);
+    // the settlement stays, also beside a nearer one
+    let village =
+        |id: i64, east: f64, name: &str| point(id, (east, 0.0), &format!("place=village, name={name}"));
+    let things = [border("Rennweg am Katschberg"), village(1, 900.0, "Rennweg"), village(2, 50.0, "Gries")];
+    assert!(ask("at", &things, &[], &shop).parts.contains(&(Role::Suburb, its_place.clone())));
+    // and where nothing on the map is called Rennweg
+    let only_border = [border("Rennweg am Katschberg")];
+    assert_eq!(ask("at", &only_border, &[], &shop).town.unwrap().0, its_border);
     // the post's districts
     let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Praha 4 - Háje");
     assert_eq!(ask("cz", &[border("Praha")], &[], &shop).town.unwrap().0, its_border);
