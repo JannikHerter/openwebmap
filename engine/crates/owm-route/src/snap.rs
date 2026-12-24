@@ -239,7 +239,10 @@ fn nearest_road(
                 let junction = ends
                     .into_iter()
                     .filter(|&(q, _)| q == at || root(square(q, p)) * CENTIMETRES < AT_JUNCTION)
-                    .find_map(|(_, j)| j)
+                    .filter_map(|(q, j)| Some((square(q, p), j?)))
+                    // both ends of a very short road can be that near
+                    .min_by_key(|x| x.0)
+                    .map(|x| x.1)
                     .filter(|&j| !roads_at(all, links, j, leaving).is_empty())
                     .map(|(b, n)| (all.keys[b as usize], n));
                 open_best = next;
