@@ -1,6 +1,6 @@
 diff --git a/include/nigiri/routing/raptor/search_departures.h b/include/nigiri/routing/raptor/search_departures.h
 new file mode 100644
-index 0000000..a149498
+index 0000000..a744550
 --- /dev/null
 +++ b/include/nigiri/routing/raptor/search_departures.h
 @@ -0,0 +1,50 @@
@@ -38,10 +38,10 @@ index 0000000..a149498
 +};
 +
 +// Several departures to the same destination, each from its own stops at its
-+// own time: what raptor_search() finds for each of them, but cheaper.
++// own time: finds what raptor_search() finds for each of them. What a search
++// has to know about the destination is prepared once for all of them.
 +//
-+// When the first ones took much work, one search back from the destination
-+// tells which stops are of any use. The others then look at those only.
++// There is no quick search first: this is for time limits that are short.
 +//
 +// start_, start_time_ and max_travel_time_ of the query are not used. Not for
 +// queries with vias or with offsets that change with time.
@@ -56,10 +56,10 @@ index 0000000..a149498
 +}  // namespace nigiri::routing
 diff --git a/src/routing/raptor/search_departures.cc b/src/routing/raptor/search_departures.cc
 new file mode 100644
-index 0000000..e87478a
+index 0000000..bbea88f
 --- /dev/null
 +++ b/src/routing/raptor/search_departures.cc
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,158 @@
 +#include "nigiri/routing/raptor/search_departures.h"
 +
 +#include <algorithm>
@@ -82,12 +82,6 @@ index 0000000..e87478a
 +
 +namespace {
 +
-+// The search back from the destination costs about as much as this many
-+// searches from a departure that don't know which stops are of use.
-+constexpr auto const kBackwardCost = 3U;
-+// Lookups of a departure. Below that, setting up a search costs more.
-+constexpr auto const kCheap = std::uint64_t{100'000U};
-+
 +template <bool Rt>
 +departures_result search_departures(
 +    timetable const& tt,
@@ -97,9 +91,9 @@ index 0000000..e87478a
 +    std::vector<departure> const& departures,
 +    std::optional<std::chrono::milliseconds> const timeout) {
 +  auto const processing_start_time = std::chrono::steady_clock::now();
-+  auto const is_timeout_reached = [&]() {
-+    return timeout.has_value() &&
-+           std::chrono::steady_clock::now() - processing_start_time >= *timeout;
++  auto const elapsed = [&]() {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(
++        std::chrono::steady_clock::now() - processing_start_time);
 +  };
 +
 +  auto result = departures_result{};
@@ -116,148 +110,75 @@ index 0000000..e87478a
 +                 && tts.min_transfer_time_ == 0_minutes  //
 +                 && tts.additional_time_ == 0_minutes;
 +
-+  // A minute more, like search::search_interval()
-+  auto const latest = [](departure const& d) {
-+    return d.time_ + std::clamp(d.max_travel_time_, 0_minutes, kMaxTravelTime) +
-+           duration_t{1};
-+  };
-+  auto first_start = departures.front().time_;
-+  auto last_arrival = latest(departures.front());
-+  for (auto const& d : departures) {
-+    first_start = std::min(first_start, d.time_);
-+    last_arrival = std::max(last_arrival, latest(d));
-+  }
-+  // Both directions count from the same day.
 +  auto const base = day_idx_t{std::chrono::duration_cast<date::days>(
 +                                  std::chrono::round<std::chrono::days>(
-+                                      first_start +
-+                                      (last_arrival - first_start) / 2) -
++                                      departures.front().time_) -
 +                                  tt.internal_interval().from_)
 +                                  .count()};
 +
-+  auto const no_td_offsets = td_offsets_t{};
-+  auto const no_vias = std::vector<via_stop>{};
-+  auto is_via = std::array<bitvec, kMaxVias>{};
-+  auto const lb_init = [&]<direction Dir>(lower_bounds& lb, query const& x) {
-+    constexpr auto const kFwd = Dir == direction::kForward;
-+    lb.init(tt, x,
-+            (kFwd ? tt.fwd_search_lb_graph_ : tt.bwd_search_lb_graph_)
-+                [x.prf_idx_],
-+            rtt == nullptr ? nullptr
-+                           : &(kFwd ? rtt->fwd_search_lb_graph_has_edges_
-+                                    : rtt->bwd_search_lb_graph_has_edges_),
-+            rtt == nullptr ? nullptr
-+                           : &(kFwd ? rtt->fwd_search_lb_graph_
-+                                    : rtt->bwd_search_lb_graph_));
-+  };
-+  auto const make = [&]<direction Dir, search_mode Mode>(
-+                        bitvec& is_dest, std::vector<std::uint16_t>& dist,
-+                        lower_bounds& lb) {
-+    return raptor<Dir, Rt, 0U, Mode>{tt,
-+                                     rtt,
-+                                     state,
-+                                     is_dest,
-+                                     is_via,
-+                                     dist,
-+                                     no_td_offsets,
-+                                     lb,
-+                                     no_vias,
-+                                     base,
-+                                     q.allowed_claszes_,
-+                                     q.require_bike_transport_,
-+                                     q.require_car_transport_,
-+                                     q.prf_idx_ == kWheelchairProfile,
-+                                     q.no_compulsory_reservation_,
-+                                     tts,
-+                                     q.prf_idx_};
-+  };
-+
 +  auto is_dest = bitvec{};
++  auto is_via = std::array<bitvec, kMaxVias>{};
 +  auto dist_to_dest = std::vector<std::uint16_t>{};
 +  collect_destinations(tt, q.destination_, q.dest_match_mode_, is_dest,
 +                       dist_to_dest);
++
 +  auto lb = lower_bounds{};
-+  lb_init.template operator()<direction::kForward>(lb, q);
-+  auto fwd =
-+      make.template operator()<direction::kForward, search_mode::kOneToOne>(
-+          is_dest, dist_to_dest, lb);
++  lb.init(tt, q, tt.fwd_search_lb_graph_[q.prf_idx_],
++          rtt == nullptr ? nullptr : &rtt->fwd_search_lb_graph_has_edges_,
++          rtt == nullptr ? nullptr : &rtt->fwd_search_lb_graph_);
 +
-+  auto bwd_stats = raptor_stats{};
-+  auto const max_lines = std::min(q.max_transfers_, kMaxTransfers) + 1U;
++  auto algo = raptor<direction::kForward, Rt, 0U, search_mode::kOneToOne>{
++      tt,
++      rtt,
++      state,
++      is_dest,
++      is_via,
++      dist_to_dest,
++      q.td_dest_,
++      lb,
++      q.via_stops_,
++      base,
++      q.allowed_claszes_,
++      q.require_bike_transport_,
++      q.require_car_transport_,
++      q.prf_idx_ == kWheelchairProfile,
++      q.no_compulsory_reservation_,
++      tts,
++      q.prf_idx_};
++
 +  auto starts = std::vector<start>{};
-+  auto const search_back = [&](auto&& from) {
-+    // To the closest of all stops where one of them starts.
-+    auto x = q;
-+    x.destination_.clear();
-+    std::for_each(from, end(departures), [&](departure const& d) {
-+      x.destination_.insert(end(x.destination_), begin(d.start_),
-+                            end(d.start_));
-+    });
-+    x.dest_match_mode_ = q.start_match_mode_;
-+    auto bwd_lb = lower_bounds{};
-+    lb_init.template operator()<direction::kBackward>(bwd_lb, x);
-+
-+    auto none = bitvec{};
-+    none.resize(tt.n_locations());
-+    auto no_dist = std::vector<std::uint16_t>{};
-+    auto bwd =
-+        make.template operator()<direction::kBackward, search_mode::kOneToAll>(
-+            none, no_dist, bwd_lb);
-+    starts.clear();
-+    get_starts(direction::kBackward, tt, rtt, last_arrival, q.destination_,
-+               no_td_offsets, no_vias, q.max_start_offset_, q.dest_match_mode_,
-+               q.dest_match_mode_ != location_match_mode::kIntermodal, starts,
-+               false, q.prf_idx_, tts);
-+    bwd.next_start_time();
-+    for (auto const& s : starts) {
-+      bwd.add_start(s.stop_, s.time_at_stop_);
-+    }
-+    auto unused = pareto_set<journey>{};
-+    bwd.execute(last_arrival, static_cast<std::uint8_t>(max_lines - 1U),
-+                first_start - duration_t{1}, unused);
-+    bwd.fill_bounds(max_lines);
-+    bwd_stats = bwd.get_stats();
-+    fwd.set_bounds(max_lines);
-+  };
-+
-+  auto knows_useful = false;
-+  for (auto it = begin(departures); it != end(departures); ++it) {
-+    if (is_timeout_reached()) {
++  for (auto const& d : departures) {
++    if (timeout.has_value() && elapsed() >= *timeout) {
 +      break;
 +    }
 +
-+    auto const n = static_cast<std::uint64_t>(it - begin(departures));
-+    auto const left = static_cast<std::uint64_t>(end(departures) - it);
-+    if (auto const so_far = fwd.get_stats().n_earliest_trip_calls_;
-+        !knows_useful && n != 0U && left > 1U && so_far / n > kCheap &&
-+        n + left > kBackwardCost) {
-+      search_back(it);
-+      knows_useful = true;
-+    }
-+
-+    q.start_ = it->start_;
-+    q.start_time_ = it->time_;
++    q.start_ = d.start_;
++    q.start_time_ = d.time_;
 +    auto const fastest_direct = get_fastest_direct(tt, q, direction::kForward);
 +
 +    starts.clear();
-+    get_starts(direction::kForward, tt, rtt, it->time_, q.start_, no_td_offsets,
-+               no_vias, q.max_start_offset_, q.start_match_mode_,
++    get_starts(direction::kForward, tt, rtt, d.time_, q.start_, q.td_start_,
++               q.via_stops_, q.max_start_offset_, q.start_match_mode_,
 +               q.use_start_footpaths_, starts, false, q.prf_idx_, tts);
-+    fwd.reset_arrivals();
-+    fwd.next_start_time();
++    algo.reset_arrivals();
++    algo.next_start_time();
 +    for (auto const& s : starts) {
-+      fwd.add_start(s.stop_, s.time_at_stop_);
++      algo.add_start(s.stop_, s.time_at_stop_);
 +    }
 +    auto& journeys = result.journeys_.emplace_back();
-+    fwd.execute(it->time_, q.max_transfers_,
-+                std::min(latest(*it), it->time_ + fastest_direct + 1_minutes),
-+                journeys);
++    // A minute more, like search::search_interval()
++    auto const max_travel_time =
++        std::min(fastest_direct, std::clamp(d.max_travel_time_, 0_minutes,
++                                            kMaxTravelTime)) +
++        1_minutes;
++    algo.execute(d.time_, q.max_transfers_, d.time_ + max_travel_time,
++                 journeys);
 +    for (auto& j : journeys) {
 +      if (j.travel_time() >= fastest_direct) {
 +        continue;
 +      }
 +      try {
-+        fwd.reconstruct(q, j);
++        algo.reconstruct(q, j);
 +      } catch (std::exception const& e) {
 +        j.error_ = true;
 +        log(log_lvl::error, "search_departures", "reconstruct failed: {}",
@@ -269,17 +190,10 @@ index 0000000..e87478a
 +    });
 +  }
 +
-+  result.stats_ = (fwd.get_stats() + bwd_stats).to_map();
++  result.stats_ = algo.get_stats().to_map();
 +  result.stats_.emplace("n_execute_fwd", result.journeys_.size());
-+  result.stats_.emplace("n_execute_bwd", knows_useful ? 1U : 0U);
-+  result.stats_.emplace("n_earliest_trip_calls_bwd",
-+                        bwd_stats.n_earliest_trip_calls_);
-+  result.stats_.emplace(
-+      "execute_time",
-+      static_cast<std::uint64_t>(
-+          std::chrono::duration_cast<std::chrono::milliseconds>(
-+              std::chrono::steady_clock::now() - processing_start_time)
-+              .count()));
++  result.stats_.emplace("execute_time",
++                        static_cast<std::uint64_t>(elapsed().count()));
 +  return result;
 +}
 +
@@ -306,10 +220,10 @@ index 0000000..e87478a
 +}  // namespace nigiri::routing
 diff --git a/test/routing/search_departures_test.cc b/test/routing/search_departures_test.cc
 new file mode 100644
-index 0000000..99be8f3
+index 0000000..f016260
 --- /dev/null
 +++ b/test/routing/search_departures_test.cc
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,229 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -430,7 +344,7 @@ index 0000000..99be8f3
 +  };
 +  auto const day = sys_days{2026_y / June / 8};
 +
-+  auto n_journeys = 0U, n_none = 0U, n_choices = 0U, n_back = 0U;
++  auto n_journeys = 0U, n_none = 0U, n_choices = 0U;
 +  for (auto run = 0; run != 150; ++run) {
 +    auto const tt = lines_and_walks(gen);
 +
@@ -439,7 +353,7 @@ index 0000000..99be8f3
 +    auto msg = transit_realtime::FeedMessage{};
 +    msg.mutable_header()->set_gtfs_realtime_version("2.0");
 +    msg.mutable_header()->set_timestamp(
-+        static_cast<std::uint64_t>(to_unixtime(day)));
++        static_cast<std::uint64_t>(sys_seconds{day}.time_since_epoch().count()));
 +    for (auto i = 0; i != 40; ++i) {
 +      auto* const e = msg.add_entity();
 +      e->set_id(fmt::format("{}", i));
@@ -494,7 +408,6 @@ index 0000000..99be8f3
 +      auto const result =
 +          routing::search_departures(tt, rt, state, q, departures);
 +      ASSERT_EQ(departures.size(), result.journeys_.size());
-+      n_back += static_cast<unsigned>(result.stats_.at("n_execute_bwd"));
 +
 +      for (auto d = 0U; d != departures.size(); ++d) {
 +        q.start_time_ = departures[d].time_;
@@ -517,7 +430,6 @@ index 0000000..99be8f3
 +  EXPECT_GT(n_journeys, 5000U);
 +  EXPECT_GT(n_choices, 500U);
 +  EXPECT_GT(n_none, 500U);
-+  EXPECT_GT(n_back, 500U);
 +}
 +
 +TEST(routing, search_departures_out_of_time) {
