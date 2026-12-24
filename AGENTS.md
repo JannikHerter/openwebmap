@@ -43,6 +43,8 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
+apps/truth               Compares our answers with measured ones (driving times against NDW), finds the causes of
+                         the mistakes, says whether a new engine is at least as good (docs/truth.md).
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,

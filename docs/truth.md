@@ -1,0 +1,72 @@
+# How right are our answers?
+
+`apps/truth` asks OpenWebMap questions whose answer somebody measured, and says how often and why we are
+wrong. It answers two things: which mistake to fix next, and whether a new engine may replace the
+old one.
+
+```bash
+# driving times in the Netherlands (two files of NDW, 13 MB, CC0; not more often than every 5 minutes)
+curl -O https://opendata.ndw.nu/reistijden_configuratie_meetlocaties.xml.gz
+curl -O https://opendata.ndw.nu/reistijden_meetgegevens.xml.gz
+node apps/truth/src/main.ts drive --stretches reistijden_configuratie_meetlocaties.xml.gz \
+  --times reistijden_meetgegevens.xml.gz --engine today=http://localhost:8002 --out checks.ndjson
+node apps/truth/src/main.ts report checks.ndjson --html scoreboard.html
+```
+
+Ask a Valhalla of your own, never the server: 2,000 checks are 2,000 requests, two at a time.
+A second `--engine new=http://localhost:8003` asks the same questions of both.
+
+## One check
+
+A question, our answers, what was true, a verdict: `Check` in `src/check.ts`, one JSON line each. Other
+kinds of answers (departures, search) use the same lines, so `report` takes several files.
+
+- **The truth has a range.** Every measurement is wrong in its own way (below). An answer is `off` when it is more
+  than 20 % and 15 s outside that range, `unclear` when it is only wrong if the measurement were
+  exact, and `ok` otherwise.
+- **Never graded with our own input.** `truth.heldOut` is false when an engine uses the measurement
+  itself. Such a check is dropped from the report.
+- **Causes, not cases** (`src/causes.ts`). The report looks for the fact, or pair of facts, whose common error
+  explains most of the total error, takes it out and looks again. "Primary roads: 35 % too long" is a
+  thing to fix, 71 wrong stretches are not.
+- **New against old** (`compare` in `src/score.ts`). Both get the same questions. The new one loses if any
+  group (country, truth, road class, limit) got worse beyond the noise. An average would hide the group that lost.
+
+## Driving times: what NDW measures
+
+NDW, the Dutch road authorities' data platform, publishes the travel time of 67,000 stretches every minute.
+
+| `truth.source` | How | How far it can be wrong |
+|---|---|---|
+| `ndw-camera` | number plates read at both ends (333 stretches in Rotterdam) | the best, but a car that parks on the way spoils the mean: the standard deviation widens the range |
+| `ndw-loop` | speeds at loops in the road, added up over the stretch (motorways) | good on motorways |
+| `ndw-car-data` | positions of cars and phones | 9 % too fast against the cameras in the median, a tenth of the stretches 31 %: it misses part of the waiting at lights. Against loops on motorways 4 % too fast |
+
+Live routing uses the car data (`ndw-traveltime`) and loop speeds (`ndw-speed`), so an engine with live
+traffic is judged by the cameras only. Without live traffic all three are held out.
+
+Not a truth: Hamburg's traffic flow. It has four classes, and the km/h are our parser's.
+
+**What a stretch isn't:** a trip. The measured roads are mostly the larger ones, and nobody turns off on
+the way. A trip through side streets can be wrong for reasons these checks don't see.
+
+## Results of 24 December 2026
+
+A quiet morning before Christmas, no rush hour. Without live traffic:
+
+| Roads | Our time, median | Checks |
+|---|---|---|
+| Dutch primary roads with limit 80 | 43 % too long (we plan 49 km/h, cars drive 70) | 332 |
+| Dutch secondary roads with limit 50 | 20 % too long | car data |
+| Dutch motorways | 4 % too long | 1,001 against loops |
+
+The cause: Valhalla's graph takes the average speed of the road class and ignores a tagged
+limit, so an 80 road and a 50 road of one class get the same speed.
+
+**Is a disagreement really our mistake?** 100 of the 227 large ones among 1,000 random stretches were judged one by one, twice. The first
+judge found 78 ours, 21 unclear and one false alarm; a stricter second one, who didn't know the first's
+verdicts, 49, 32 and 19.
+
+**Departures in Switzerland** (23 December, 2,000 departures against the record of what ran, opentransportdata.swiss): 61
+disagreements, none shown to be ours. Most are lines the record never has. A plain "is it in the record?" check
+is therefore not built.

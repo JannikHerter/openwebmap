@@ -5,13 +5,15 @@ import { findCauses } from "./causes.ts";
 import { type Check, hash } from "./check.ts";
 import { checkDrive, type Engine, valhalla } from "./drive.ts";
 import { type MeasuredTime, parseStretch, parseTime, records, type Stretch } from "./ndw.ts";
+import { page, type Report } from "./page.ts";
 import { compare, groupBy, score, worstLosses } from "./score.ts";
 
 const USAGE = `node apps/truth/src/main.ts drive --stretches <reistijden_configuratie_meetlocaties.xml.gz>
     --times <reistijden_meetgegevens.xml.gz> --engine today=http://localhost:8002 [--engine new=…]
     --out checks.ndjson [--n 1000] [--by camera,loop,car-data]
     An engine with live traffic: --engine live=http://localhost:8002#live (only cameras can judge it)
-node apps/truth/src/main.ts report checks.ndjson [--json report.json]      (docs/truth.md)`;
+node apps/truth/src/main.ts report <checks.ndjson …> [--json report.json] [--html scoreboard.html]
+    (docs/truth.md)`;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -23,6 +25,7 @@ const { values, positionals } = parseArgs({
     n: { type: "string", default: "1000" },
     by: { type: "string", default: "camera,loop,car-data" },
     json: { type: "string" },
+    html: { type: "string" },
   },
 });
 
@@ -72,23 +75,33 @@ async function drive(): Promise<void> {
 
 const pct = (x: number) => `${x > 0 ? "+" : ""}${(100 * x).toFixed(1)}%`;
 
-async function report(file: string): Promise<void> {
-  const text = await readFile(file, "utf8");
-  const checks = text
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as Check);
+async function report(files: string[]): Promise<void> {
+  const texts = await Promise.all(files.map((file) => readFile(file, "utf8")));
+  const checks = texts.flatMap((text) =>
+    text
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Check),
+  );
   const counted = checks.filter((c) => c.truth.heldOut);
   if (counted.length < checks.length)
     console.log(
       `${checks.length - counted.length} checks don't count: an engine knows their truth`,
     );
-  const engines = Object.keys(counted[0]?.answers ?? {});
+  const engines = [...new Set(counted.flatMap((c) => Object.keys(c.answers)))];
   const groups = groupBy(counted, (c) => `${c.place.country} ${c.kind} ${c.truth.source}`);
-  const result = {
-    at: counted[0]?.at,
+  const times = counted.map((c) => c.at).sort();
+  const result: Report = {
+    from: times[0] ?? "",
+    to: times.at(-1) ?? "",
     scores: engines.flatMap((engine) =>
-      [...groups].map(([group, cs]) => ({ group, engine, ...score(cs, engine) })),
+      [...groups.values()].flatMap((all) => {
+        const cs = all.filter((c) => engine in c.answers);
+        const [c] = cs;
+        if (!c) return [];
+        const { kind, place, truth } = c;
+        return { country: place.country, kind, source: truth.source, engine, ...score(cs, engine) };
+      }),
     ),
     causes: Object.fromEntries(engines.map((e) => [e, findCauses(counted, e)])),
     comparison:
@@ -100,7 +113,7 @@ async function report(file: string): Promise<void> {
   };
   console.table(
     result.scores.map((s) => ({
-      group: s.group,
+      group: `${s.country} ${s.kind} ${s.source}`,
       engine: s.engine,
       checks: s.checks,
       "off by (median)": pct(s.bias),
@@ -137,11 +150,12 @@ async function report(file: string): Promise<void> {
       );
   }
   if (values.json) await writeFile(values.json, JSON.stringify(result, null, 1));
+  if (values.html) await writeFile(values.html, page(result));
 }
 
-const [command, file] = positionals;
+const [command, ...files] = positionals;
 if (command === "drive") await drive();
-else if (command === "report" && file) await report(file);
+else if (command === "report" && files.length) await report(files);
 else {
   console.error(USAGE);
   process.exitCode = 64;
