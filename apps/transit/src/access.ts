@@ -23,9 +23,13 @@ export interface WalkAccess {
 /** Whole minutes, rounded up: what MOTIS does with its own street routing results. */
 export const ceilMinutes = (s: number): number => Math.ceil(s / 60) * 60;
 
+/** No walk longer than this where more stops than this are near (a city): the tree is ~10 MB. */
+const CITY_WALK_S = 30 * 60;
+const CITY_STOPS = 100;
+
 /**
- * All stops within `maxS` on foot of a point: one shortest-path tree from Valhalla, the
- * stops from MOTIS, each stop placed on the nearest reached path.
+ * All stops within `maxS` on foot of a point (in a city 30 min at most): one shortest-path tree
+ * from Valhalla, the stops from MOTIS, each stop placed on the nearest reached path.
  */
 export async function walkAccess(
   motis: Motis,
@@ -38,16 +42,17 @@ export async function walkAccess(
   costing: Extract<Costing, "pedestrian" | "wheelchair"> = "pedestrian",
 ): Promise<WalkAccess | undefined> {
   // a stop can't be farther away (crow-fly) than one can walk in that time
-  const radius = maxS * valhalla.walkSpeed;
+  const near = motis.stopsNear(point, maxS * valhalla.walkSpeed, signal);
+  const walkS = maxS > CITY_WALK_S && (await near).length > CITY_STOPS ? CITY_WALK_S : maxS;
   const [tree, stops] = await Promise.all([
-    valhalla.expansion(point, costing, maxS, reverse, signal),
-    motis.stopsNear(point, radius, signal),
+    valhalla.expansion(point, costing, walkS, reverse, signal),
+    near,
   ]);
   if (!tree) return undefined;
   const out = new Map<string, StopWalk>();
   for (const stop of stops) {
     const reach = tree.snap(stop.lat, stop.lon);
-    if (!reach || reach.timeS > maxS) continue;
+    if (!reach || reach.timeS > walkS) continue;
     out.set(stop.stopId, { stop, timeS: reach.timeS, distM: reach.distM, reach });
   }
   return { point, reverse, tree, stops: out };
