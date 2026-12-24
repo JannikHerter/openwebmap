@@ -23,7 +23,8 @@ platform=""
 # (every crate, also one that this module leaves out: a list by hand would miss the next one)
 sources=$(find Cargo.toml Cargo.lock rust-toolchain.toml build.sh crates -type f | LC_ALL=C sort)
 hash=$(xargs sha256sum <<<"$sources" | sha256sum | cut -c1-16)
-kept="${OWM_ENGINE_CACHE:-$HOME/.cache/openwebmap/engine}/$hash/$what$platform"
+cache="${OWM_ENGINE_CACHE:-$HOME/.cache/openwebmap/engine}"
+kept="$cache/$hash/$what$platform"
 
 # A file that is already right keeps its date: the apps' builds then have nothing to do.
 deliver() {
@@ -40,15 +41,27 @@ if [[ -d $kept ]]; then
   exit
 fi
 
+# One at a time: Gradle asks for two targets at once, and rustup breaks when two of it install the
+# toolchain. (The Docker build below runs this script again, inside this lock.)
+if [[ -z ${OWM_ENGINE_LOCKED:-} ]] && command -v flock >/dev/null; then
+  mkdir -p "$cache"
+  exec 9>"$cache/lock"
+  flock 9
+  if [[ -d $kept ]]; then
+    deliver
+    exit
+  fi
+fi
+
 if ! command -v rustup >/dev/null; then
   version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
   echo "engine: building $what in Docker (rust:$version)" >&2
-  mounts=(-v "$PWD:/engine" -v "$(dirname "$(dirname "$kept")"):/cache" -v "owm-engine-rustup:/usr/local/rustup" -v "$out:/out")
+  mounts=(-v "$PWD:/engine" -v "$cache:/cache" -v "owm-engine-rustup:/usr/local/rustup" -v "$out:/out")
   [[ $what != android ]] ||
     mounts+=(-v "${ANDROID_NDK_HOME:?the folder of the Android NDK}:/ndk:ro" -e ANDROID_NDK_HOME=/ndk)
-  mkdir -p "$(dirname "$(dirname "$kept")")"
+  mkdir -p "$cache"
   exec docker run --rm --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/tmp/cargo \
-    -e CARGO_TARGET_DIR=/tmp/target -e OWM_ENGINE_CACHE=/cache "${mounts[@]}" "rust:$version-slim-bookworm" /engine/build.sh "$what" /out
+    -e CARGO_TARGET_DIR=/tmp/target -e OWM_ENGINE_CACHE=/cache -e OWM_ENGINE_LOCKED=1 "${mounts[@]}" "rust:$version-slim-bookworm" /engine/build.sh "$what" /out
 fi
 
 echo "engine: building $what" >&2
