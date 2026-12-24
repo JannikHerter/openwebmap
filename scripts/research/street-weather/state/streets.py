@@ -22,7 +22,7 @@ def flush(batch):
     lines = [g for o in batch for g in o[-1]]
     n = np.array([len(g) for g in lines])
     lon, lat = np.concatenate([np.array(g) for g in lines]).T
-    xy = np.c_[T.transform(lon, lat)].astype(np.float32 if False else np.float64)
+    xy = np.c_[T.transform(lon, lat)].astype(np.float64)
     parts, i, blocks = np.split(xy, np.cumsum(n)[:-1]), 0, defaultdict(list)
     for o in batch:
         g = parts[i:i + len(o[-1])]

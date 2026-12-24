@@ -1,0 +1,77 @@
+name: Street sky trial
+
+# Research (docs of the Street weather moonshot, scripts/research/street-weather/state): how much sky every ~10 m of street
+# sees, for a state. Runs only on its own branch, when this file changes. Not for main.
+on:
+  push:
+    branches: [t3/moonshot-street-weather]
+    paths: [.github/workflows/street-sky-trial.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: street-sky-trial
+  cancel-in-progress: false
+
+env:
+  OSM: https://download.geofabrik.de/europe/germany/nordrhein-westfalen/muenster-regbez-latest.osm.pbf
+  BOX: 395,5745,415,5765
+  # a run whose sorted streets are taken over instead of reading the extract again
+  STREETS_RUN: ""
+
+jobs:
+  streets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --quiet numpy==2.5.5 osmium pyproj
+      - name: Take over sorted streets
+        if: env.STREETS_RUN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$STREETS_RUN" --name street-blocks --dir packed
+      - name: Sort streets and houses into blocks
+        if: env.STREETS_RUN == ''
+        run: |
+          curl -sSfL --retry 3 -o in.osm.pbf "$OSM"
+          python scripts/research/street-weather/state/streets.py in.osm.pbf blocks
+          mkdir packed && tar --zstd -cf packed/blocks.tar.zst blocks && ls -l packed
+      - uses: actions/upload-artifact@v7
+        with:
+          name: street-blocks
+          path: packed
+          retention-days: 14
+          compression-level: 0
+
+  sky:
+    needs: streets
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        part: [0, 1]
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --quiet numpy==2.5.5 rasterio
+      - uses: actions/download-artifact@v7
+        with:
+          name: street-blocks
+      - run: |
+          tar --zstd -xf blocks.tar.zst && rm blocks.tar.zst
+          cd scripts/research/street-weather/state
+          gcc -O3 -march=native -ffast-math -shared -fPIC horizon.c -o horizon.so -lm
+      - run: python scripts/research/street-weather/state/sky.py blocks sky ${{ matrix.part }}/2 "$BOX"
+      - if: always()
+        run: du -sh sky; df -h . | tail -1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: street-sky-${{ matrix.part }}
+          path: sky
+          retention-days: 30
+          compression-level: 0
