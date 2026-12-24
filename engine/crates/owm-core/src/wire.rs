@@ -29,6 +29,21 @@ impl<'a> Reader<'a> {
         self.take().map(f64::from_le_bytes)
     }
 
+    pub fn list<T>(&mut self, mut read: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T>> {
+        let count = self.count()?;
+        // (a wrong length ends at the end of the request, not of the memory)
+        let mut list = Vec::with_capacity(count.min(self.0.len()));
+        for _ in 0..count {
+            list.push(read(self)?);
+        }
+        Some(list)
+    }
+
+    /// A number that may be missing: NaN.
+    pub fn maybe(&mut self) -> Option<Option<f64>> {
+        self.f64().map(|value| Some(value).filter(|v| !v.is_nan()))
+    }
+
     pub fn text(&mut self) -> Option<&'a str> {
         let len = self.count()?;
         let (text, rest) = self.0.split_at_checked(len)?;
@@ -47,6 +62,10 @@ impl Writer {
     }
 
     pub fn i32(&mut self, value: i32) {
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
+
+    pub fn f64(&mut self, value: f64) {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
 

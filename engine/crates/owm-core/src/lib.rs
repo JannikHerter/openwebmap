@@ -2,5 +2,7 @@
 //! in the time, the place's clock and its texts, and gets numbers back.
 
 pub mod calendar;
+pub mod geo;
 pub mod hours;
+pub mod nav;
 pub mod wire;
