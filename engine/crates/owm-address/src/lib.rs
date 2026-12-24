@@ -11,6 +11,7 @@
 //! else. That is what lets a change to OSM be worked in by asking again about the objects near it.
 
 pub mod answer;
+pub mod change;
 pub mod country;
 pub mod evidence;
 pub mod geo;
