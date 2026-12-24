@@ -186,7 +186,7 @@ const ONLY_NO =
  */
 function crossed(s: string, from: number, to: number): boolean {
   // a form: "Hunde erlaubt: ☐ ja ☒ nein"
-  if (s.includes("☐")) return true;
+  if (FORM.test(s)) return true;
   if (/^\P{L}*[✓✔✅☑✗✘✕✖❌☒🚫⛔]/u.test(s))
     return /[✗✘✕✖❌☒🚫⛔][^✓✔✅☑]*$/u.test(s.slice(0, from));
   // (the "×" of "3 × 5" is a cross only where no number follows)
@@ -195,6 +195,7 @@ function crossed(s: string, from: number, to: number): boolean {
   return behind || /[✗✘✕✖❌☒🚫⛔][^✓✔✅☑]*$/u.test(s.slice(0, from));
 }
 
+const FORM = /[☐□⬜]|\[ ?\]/u;
 const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌☒🚫⛔]\P{L}*$/u;
 
 /** The first thing said in the affirmative. */
@@ -234,7 +235,8 @@ const NOT_THE_PLACE =
 /** `menu`: words that a dish's name brings along don't describe the place. */
 export function extractTraits(doc: Doc): Fact[] {
   const out = new Map<TraitId, Fact>();
-  const all = sentences(doc.text);
+  // (an emoji's invisible second half)
+  const all = sentences(doc.text.replaceAll("\uFE0F", ""));
   for (const [i, s] of all.entries()) {
     // (an FAQ's question)
     const before = all[i - 1] ?? "";
@@ -251,7 +253,7 @@ export function extractTraits(doc: Doc): Fact[] {
       else {
         const next = all[i + 1] ?? "";
         // the mark in a cell of its own: with a cross on either side nobody knows whose it is
-        const no = ONLY_NO.test(next) || ONLY_CROSS.test(before);
+        const no = ONLY_NO.test(next) || ONLY_CROSS.test(before) || FORM.test(next);
         m = no ? null : affirmed(rule.yes, s);
         if (m) value = QUESTION.test(s) ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"

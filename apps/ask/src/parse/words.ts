@@ -297,7 +297,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   [
     "view",
-    "aussicht|mit aussicht|blick|ausblick|schöner blick|donaublick|with a view|view|uitzicht|met uitzicht|vue|avec vue",
+    "aussicht|mit aussicht|blick|ausblick|schöner blick|with a view|view|uitzicht|met uitzicht|vue|avec vue",
   ],
   ["parking", "mit parkplatz|mit parkplätzen|with parking|met parkeerplaats|avec parking"],
   [
@@ -396,7 +396,7 @@ export const THEN =
 export const NOT =
   "nicht|kein|ohne|außer|nie|weder|no|not|without|except|never|don t|geen|niet|zonder|behalve|pas|sans|sauf|aucun|aucune";
 export const STOP =
-  "wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|ulm s|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
+  "wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
   "|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
   "|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +

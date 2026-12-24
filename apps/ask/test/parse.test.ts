@@ -211,6 +211,8 @@ describe("reading a question by word lists", () => {
       "between dinner and midnight",
       "tussen Kerst en Nieuwjaar",
       "zwischen Mai und September",
+      "tussen maart en oktober",
+      "entre avril et septembre",
       "entre le déjeuner et le dîner",
     ]) {
       const { query, left } = parseRules(`Café ${span} in Ulm`);
@@ -247,6 +249,33 @@ describe("reading a question by word lists", () => {
     expect(parseRules("Restaurant auf dem Weg nach Essen").query?.where).toEqual({
       kind: "route",
       to: "Essen",
+    });
+  });
+
+  it("leaves a wish behind a town alone, however it is written", () => {
+    for (const [question, place, stop] of [
+      ["Restaurant in Utrecht 's avonds open", "Utrecht", { time: { day: "today", at: "19:00" } }],
+      ["Café in Ulm -vegan", "Ulm", { traits: [{ id: "vegan" }] }],
+      ["Cafe in Berlin 'dog friendly'", "Berlin", { traits: [{ id: "dogs" }] }],
+      ["Hotel in Ulm, Den Hund haben wir dabei", "Ulm", { traits: [{ id: "dogs" }] }],
+      ["Boulangerie à Lyon Le Dimanche", "Lyon", { time: { day: "su" } }],
+      ["Restaurant à Lyon. La terrasse", "Lyon", { traits: [{ id: "outdoorSeating" }] }],
+    ] as const)
+      expect(parseRules(question), question).toMatchObject({
+        query: { where: { kind: "place", text: place }, stops: [stop] },
+        left: [],
+      });
+    expect(parseRules("Restaurant in Utrecht op Koningsdag")).toMatchObject({
+      query: { where: { kind: "place", text: "Utrecht" } },
+      left: ["Koningsdag"],
+    });
+    expect(parseRules("Café bei Kindern beliebt in Ulm").query?.where).toEqual({
+      kind: "place",
+      text: "Ulm",
+    });
+    expect(parseRules("Hotel am Plauer See").query?.where).toEqual({
+      kind: "place",
+      text: "Plauer See",
     });
   });
 
