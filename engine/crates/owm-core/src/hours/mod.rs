@@ -232,7 +232,7 @@ impl<'a> Hours<'a> {
 pub fn answer(request: &[u8]) -> Option<Vec<u8>> {
     let mut r = Reader(request);
     let mut clocks = Vec::new();
-    for _ in 0..r.len()? {
+    for _ in 0..r.count()? {
         let mut clock = Clock { day: r.i32()?, minute: r.i32()?, offsets: [0; AHEAD + 1] };
         for offset in &mut clock.offsets {
             *offset = r.i32()?;
@@ -240,8 +240,8 @@ pub fn answer(request: &[u8]) -> Option<Vec<u8>> {
         clocks.push(clock);
     }
     let mut w = Writer::default();
-    for _ in 0..r.len()? {
-        let clock = *clocks.get(r.len()?)?;
+    for _ in 0..r.count()? {
+        let clock = *clocks.get(r.count()?)?;
         let at = At { country: r.text()?, state: r.text()?, lon: r.f64()?, lat: r.f64()? };
         let value = r.text()?;
         let week = r.u8()? != 0;
@@ -254,7 +254,7 @@ pub fn answer(request: &[u8]) -> Option<Vec<u8>> {
         w.i32(next.unwrap_or(-1));
         for ahead in 0..if week { 7 } else { 0 } {
             let open = hours.open_on(ahead);
-            w.len(open.len());
+            w.count(open.len());
             for (from, to, state) in open {
                 w.i32(from);
                 w.i32(to);

@@ -223,7 +223,11 @@ fn tokens(value: &str) -> Option<Vec<Token>> {
         } else if first.is_ascii_digit() {
             let (digits, after) = split(rest, |c| c.is_ascii_digit());
             let number: i32 = digits.parse().ok()?;
-            out.push(if number > 1900 { Token::Year(number) } else { Token::Number(number) });
+            out.push(match number {
+                ..=1900 => Token::Number(number),
+                1901..=2999 => Token::Year(number),
+                _ => return None,
+            });
             rest = after;
         } else if is_letter(first) {
             let (word, after) = split(rest, is_letter);

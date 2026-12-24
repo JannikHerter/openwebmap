@@ -16,6 +16,8 @@ mod arena;
 mod call;
 #[cfg(feature = "engine")]
 mod engine;
+#[cfg(all(feature = "core", not(target_arch = "wasm32")))]
+mod jni;
 
 #[cfg(feature = "core")]
 pub use call::*;

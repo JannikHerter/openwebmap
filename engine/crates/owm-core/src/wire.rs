@@ -21,7 +21,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The length of a list or a text.
-    pub fn len(&mut self) -> Option<usize> {
+    pub fn count(&mut self) -> Option<usize> {
         self.i32().and_then(|n| usize::try_from(n).ok())
     }
 
@@ -30,7 +30,7 @@ impl<'a> Reader<'a> {
     }
 
     pub fn text(&mut self) -> Option<&'a str> {
-        let len = self.len()?;
+        let len = self.count()?;
         let (text, rest) = self.0.split_at_checked(len)?;
         self.0 = rest;
         str::from_utf8(text).ok()
@@ -50,7 +50,7 @@ impl Writer {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
 
-    pub fn len(&mut self, value: usize) {
+    pub fn count(&mut self, value: usize) {
         self.i32(value as i32);
     }
 }
