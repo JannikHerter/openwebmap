@@ -212,6 +212,9 @@ const MAX_KM: f64 = 60.0;
 /// Letters from which on an area's blocks have the places of a word that has just begun.
 const SHORT: usize = 3;
 
+/// How far from its area a street and its houses may reach, for "what is here?". Few reach further.
+const STREET_KM: f64 = 1.0;
+
 /// Areas looked in for towns whose name only begins with the word, if there is one of that name.
 const LONGER: usize = 2;
 
@@ -1093,14 +1096,17 @@ impl Index for Searcher<'_> {
         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
         let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
         let (w, s, e, north) = (lon(x), lat(y1 + 1), lon(x + 1), lat(y0));
+        let dy = STREET_KM / 111.2;
+        let dx = dy / s.to_radians().cos();
         let pending = Pending::default();
         let inside = |lon: i32, lat: i32| {
             let (px, py) = tile(model::dec_coord(lon), model::dec_coord(lat), REV_ZOOM);
             px == x && (y0..=y1).contains(&py)
         };
         for (i, a) in self.pack.areas.iter().enumerate() {
+            // (a street is in the area of its middle, with all its houses)
             let [aw, as_, ae, an] = a.bounds.map(model::dec_coord);
-            if aw >= e || ae <= w || as_ >= north || an <= s {
+            if aw - dx >= e || ae + dx <= w || as_ - dy >= north || an + dy <= s {
                 continue;
             }
             let Some(h) = pending.now(self.header(i))? else { continue };
