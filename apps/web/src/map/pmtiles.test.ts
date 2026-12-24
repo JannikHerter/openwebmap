@@ -1,3 +1,4 @@
+import { COARSER_TILE } from "@openwebmap/shared/coarser-tile";
 import { EtagMismatch } from "pmtiles";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rangeKey } from "../offline/ranges.ts";
@@ -211,8 +212,8 @@ describe("RangeSource", () => {
 });
 
 /** Uncompressed PMTiles v3 with a single tile (1/1/0, id 4) and its directory past the header read. */
-function archiveBytes() {
-  const bytes = new Uint8Array(16390);
+function archiveBytes(tile = new Uint8Array([42])) {
+  const bytes = new Uint8Array(16389 + tile.length);
   const header = new DataView(bytes.buffer);
   bytes.set(new TextEncoder().encode("PMTiles\x03"));
   header.setUint32(8, 127, true); // root directory
@@ -224,15 +225,15 @@ function archiveBytes() {
   header.setInt32(110, 150000000, true); // east 15°
   header.setInt32(114, 600000000, true); // north 60°
   bytes.set([1, 4, 0, 5, 1], 127); // one directory at offset 0, length 5
-  bytes.set([1, 4, 1, 1, 1], 16384); // one tile at offset 0, length 1
-  bytes[16389] = 42;
+  bytes.set([1, 4, 1, tile.length, 1], 16384); // one tile at offset 0
+  bytes.set(tile, 16389);
   return bytes;
 }
 
 function serveArchive(
   beforeRead?: (start: number, init: RequestInit) => Promise<Response | undefined> | undefined,
+  bytes = archiveBytes(),
 ) {
-  const bytes = archiveBytes();
   const reads: number[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     const range = new Headers(init.headers).get("range") ?? "";
@@ -262,6 +263,49 @@ function holdRange(offset: number) {
   });
   return { reads, ready, finish: (response?: Response) => release(response) };
 }
+
+describe("a tile left out on purpose", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const load = (url: string) =>
+    pmtilesTile({ url: `pmtiles://${url}`, type: "arrayBuffer" }, new AbortController());
+  /** What MapLibre gets to decide by: the error's status, or the tile's bytes. */
+  const outcome = (url: string) =>
+    load(url).then(
+      ({ data }) => [...(data as Uint8Array)],
+      (e: Error & { status?: number }) => e.status ?? e.message,
+    );
+
+  it("is a 404 for MapLibre, which then takes the coarser tile", async () => {
+    serveArchive(undefined, archiveBytes(COARSER_TILE));
+    expect(await outcome("https://x.org/coarse.pmtiles/1/1/0")).toBe(404);
+    // from the kept tiles too
+    expect(await outcome("https://x.org/coarse.pmtiles/1/1/0")).toBe(404);
+    // only a source that says so looks for it
+    const json = await pmtilesTile(
+      { url: "pmtiles://https://x.org/coarse.pmtiles", type: "json" },
+      new AbortController(),
+    );
+    expect(json.data).toMatchObject({ sparse: true, maxzoom: 1 });
+  });
+
+  it("isn't a place without a tile: that one stays empty, like the open sea", async () => {
+    serveArchive(undefined, archiveBytes(COARSER_TILE));
+    expect(await outcome("https://x.org/sea.pmtiles/1/0/0")).toEqual([]);
+  });
+
+  it("isn't a request that failed: that one stays an error and is asked for again", async () => {
+    let failures = 0;
+    serveArchive(async (start) => {
+      if (start !== 16389 || failures === 2) return;
+      failures++;
+      // (a 404 of the server's is no mark either)
+      return new Response(null, { status: failures === 1 ? 503 : 404 });
+    });
+    expect(await outcome("https://x.org/failing.pmtiles/1/1/0")).toBe("tile range: HTTP 503");
+    expect(await outcome("https://x.org/failing.pmtiles/1/1/0")).toBe("tile range: HTTP 404");
+    expect(await outcome("https://x.org/failing.pmtiles/1/1/0")).toEqual([42]);
+  });
+});
 
 describe("preparing a view", () => {
   afterEach(() => vi.unstubAllGlobals());

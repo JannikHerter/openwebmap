@@ -1,3 +1,4 @@
+import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import type { AddProtocolAction } from "maplibre-gl";
 import {
   type Cache,
@@ -448,6 +449,14 @@ const tiles = new SharedTiles(
   24 * 1024 * 1024,
 );
 
+/**
+ * For MapLibre "this tile doesn't exist", which makes it take the coarser one (a vector source only
+ * with `sparse`). No other error of ours has this status, so what fails to load stays an error.
+ */
+export function coarserInstead(): Error {
+  return Object.assign(new Error("no tile at this zoom"), { status: 404 });
+}
+
 /** MapLibre's handler for `pmtiles://` URLs (`gl.addProtocol("pmtiles", pmtilesTile)`). */
 export const pmtilesTile: AddProtocolAction = async (params, abort) => {
   // the source's TileJSON (from the archive's header, which the library keeps)
@@ -456,10 +465,11 @@ export const pmtilesTile: AddProtocolAction = async (params, abort) => {
     const json = await pmtilesProtocol.tilev4({ url: params.url, type: "json" }, abort);
     // offline, another saved version may reach further than this one
     if (navigator.onLine === false)
-      return { data: { ...(json.data as object), bounds: undefined } };
-    return { data: json.data as object };
+      return { data: { ...(json.data as object), sparse: true, bounds: undefined } };
+    return { data: { ...(json.data as object), sparse: true } };
   }
   const tile = await tiles.get(params.url, abort.signal);
+  if (tile.data && isCoarserTile(tile.data)) throw coarserInstead();
   return {
     // null as from the library: a raster tile the archive doesn't have (an empty vector
     // tile is an empty array)
