@@ -1571,7 +1571,7 @@ class OfflineSearch(val index: RegionIndex) {
                     val pc = index.postcodeText(h.postcode)
                     // typed with a Latin letter for the Cyrillic or Greek one
                     val latinNumber = latin(h.text)?.let(::normPhrase)?.takeIf { qq.contains(" $it ") }
-                    val vw = View(
+                    val shown = View(
                         housenumber = latinNumber ?: normPhrase(h.text),
                         street = localized(info.names, p.lang, true)?.let(::normPhrase),
                         terms = if (pc == null) terms else terms + listOf(normPhrase(pc), normPostcode(pc)),
@@ -1579,7 +1579,7 @@ class OfflineSearch(val index: RegionIndex) {
                         countryNames = country,
                         importance = imp,
                     )
-                    val rr = rerank(q, vw)
+                    val (rr, vw) = rerankStreet(q, shown, info.names)
                     val streetName = vw.street.orEmpty()
                     val hkey = "$streetName ${vw.housenumber.orEmpty()}"
                     val own = listOfNotNull(index.part(h.locality), index.part(h.district))
@@ -1617,7 +1617,12 @@ class OfflineSearch(val index: RegionIndex) {
                 val pc = normPostcode(n)
                 ctx.words.any { it == pc } || pc in postcodes || normPostcode(ctx.words.joinToString("")).startsWith(pc)
             } == true
-            val rr0 = if (fuzzy && corrected != ctx.words) typoRerank(ctx.words, corrected, ctx.lastPartial, info.names.values, ctxWords, vw) else rerank(q, vw)
+            val rr0 = when {
+                fuzzy && corrected != ctx.words ->
+                    typoRerank(ctx.words, corrected, ctx.lastPartial, info.names.values, ctxWords, vw)
+                info.street != null -> rerankStreet(q, vw, info.street).first
+                else -> rerank(q, vw)
+            }
             val nameN = vw.local.orEmpty()
             val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0

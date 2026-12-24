@@ -40,4 +40,33 @@ class RerankTest {
         assertEquals(0.95, rerank(RerankQuery("Avenue Clemenceau"), v), 0.0)
         assertEquals(0.8, rerank(RerankQuery("Avenue Clem"), v), 0.0)
     }
+
+    private val names = mapOf("default" to "Gedimino pr.", "de" to "Gediminas-Prospekt", "old" to "Stalino al.")
+
+    private fun house(query: String, names: Map<String, String> = this.names): Pair<Double, View> {
+        val shown = View(housenumber = "16", street = normPhrase(names["de"] ?: names.getValue("default")), terms = listOf("vilnius"))
+        return rerankStreet(RerankQuery(query), shown, names)
+    }
+
+    @Test
+    fun `a house is found by the street's name on the sign, whatever language the app is in`() {
+        val translated = house("Gediminas-Prospekt 16 Vilnius")
+        assertEquals("gediminas prospekt", translated.second.street)
+        val sign = house("Gedimino pr. 16 Vilnius")
+        assertEquals("gedimino pr", sign.second.street)
+        // as with the app in the street's own language
+        assertEquals(house("Gedimino pr. 16 Vilnius", names - "de").first, sign.first, 0.0)
+        // the street itself, which has no number, explains less
+        val street = View(name = "gediminas prospekt", secondary = listOf("gedimino pr"), local = "gedimino pr", terms = listOf("vilnius"))
+        assertTrue(sign.first > rerank(RerankQuery("Gedimino pr. 16 Vilnius"), street))
+    }
+
+    @Test
+    fun `a street's former name and another street change nothing`() {
+        for (q in listOf("Stalino al. 16 Vilnius", "Pilies g. 16 Vilnius")) {
+            val (rr, view) = house(q)
+            assertEquals(q, "gediminas prospekt", view.street)
+            assertEquals(q, rerank(RerankQuery(q), view), rr, 0.0)
+        }
+    }
 }

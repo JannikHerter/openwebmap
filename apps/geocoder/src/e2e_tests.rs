@@ -1279,6 +1279,59 @@ fn address_with_a_typo() {
     assert!(all.iter().all(|f| f["properties"]["housenumber"].is_null()), "{all:?}");
 }
 
+/// A street has a name per language. Its houses are found by the one on the sign too, whatever
+/// language the app is in: before the street without a number, and before the house of a street
+/// that only has some of the words in its name.
+#[test]
+fn address_with_the_streets_name_in_another_language() {
+    let street = |id: usize, name: &str, de: &str| {
+        let c = serde_json::json!({
+            "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway", "osm_value": "residential",
+            "categories": ["osm.highway.residential"], "address_type": "street", "importance": 0.1,
+            "name": { "name": name, "name:de": de }, "address": { "city": "Köln" }, "postcode": "50667",
+            "country_code": "de", "centroid": [6.95, 50.94],
+        });
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let house = |id: usize, parent: usize, street: &str, number: &str, name: Option<&str>| {
+        let mut c = serde_json::json!({
+            "place_id": id, "parent_place_id": parent, "object_type": "N", "object_id": id, "osm_key": "building",
+            "osm_value": "yes", "categories": ["osm.building.yes"], "address_type": "house", "importance": 0.00001,
+            "housenumber": number, "address": { "street": street, "city": "Köln" }, "postcode": "50667",
+            "country_code": "de", "centroid": [6.95, 50.94],
+        });
+        if let Some(n) = name {
+            c["name"] = serde_json::json!({ "name": n });
+        }
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let (_dir, e) = index_of(
+        "street-languages",
+        vec![
+            street(3101, "Gedimino pr.", "Gediminas-Prospekt"),
+            street(3102, "Viru", "Lehmstraße"),
+            street(3103, "Vana-Viru", "Vana-Viru"),
+            house(3111, 3101, "Gedimino pr.", "16", None),
+            house(3112, 3102, "Viru", "5", None),
+            house(3113, 3103, "Vana-Viru", "5", None),
+            house(3114, 3101, "Gedimino pr.", "18", Some("Maxima")),
+        ],
+    );
+    for (q, id) in [
+        ("Gedimino+pr.+16", 3111),
+        ("Gedimino+pr.+16+K%C3%B6ln", 3111),
+        ("Gediminas-Prospekt+16", 3111),
+        ("Gedimino+pr.+18+K%C3%B6ln", 3114),
+        ("Viru+5+K%C3%B6ln", 3112),
+        ("Lehmstra%C3%9Fe+5+K%C3%B6ln", 3112),
+        ("Vana-Viru+5+K%C3%B6ln", 3113),
+    ] {
+        for lang in ["", "&lang=de", "&lang=en"] {
+            assert_eq!(ids(&e, &format!("q={q}{lang}")).first(), Some(&id), "{q}{lang}");
+        }
+    }
+}
+
 /// What the search for the houses of misspelled streets leaves alone.
 #[test]
 fn address_with_a_typo_or_not() {

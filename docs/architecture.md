@@ -502,6 +502,9 @@ in the request language ("Museum Island"), only a tie goes to the name in the re
 (the city of Tournai before its district, "Dornick" in German, which would otherwise stand for
 both; from nearby, the district's nearer centre still wins); another name typed whole counts more
 than the start of this one ("Avenue Clemenceau" of "Avenue Clemenceau - Clemenceaulaan").
+An address counts with whichever of its street's names explains the query best: the one on the sign
+("Gedimino pr. 16") finds the house in every language, also where the street is shown translated
+("Gediminas-Prospekt"). A former name doesn't count.
 
 An index of many countries needs four more rules, none of them about single places or countries:
 
