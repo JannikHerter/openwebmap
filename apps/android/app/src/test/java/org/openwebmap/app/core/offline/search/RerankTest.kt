@@ -62,6 +62,14 @@ class RerankTest {
     }
 
     @Test
+    fun `a street's other name in its own language counts less than its name`() {
+        val giuseppe = mapOf("default" to "Via Giuseppe Garibaldi", "alt" to "Via Garibaldi")
+        val (rr, view) = house("Via Garibaldi 16", giuseppe)
+        assertEquals("via garibaldi", view.street)
+        assertTrue(rr < house("Via Garibaldi 16", mapOf("default" to "Via Garibaldi")).first)
+    }
+
+    @Test
     fun `a street's former name and another street change nothing`() {
         for (q in listOf("Stalino al. 16 Vilnius", "Pilies g. 16 Vilnius")) {
             val (rr, view) = house(q)

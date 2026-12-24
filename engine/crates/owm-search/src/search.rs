@@ -1312,15 +1312,25 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
 /// with the app in German, where the street is Gediminas-Prospekt). `vw.street` is that name then.
 fn rerank_street(w: &Weights, q: &rerank::Query, vw: &mut View, names: &Names) -> f64 {
     let mut rr = rerank::rerank(w, q, vw);
-    let qq = format!(" {} ", q.norm);
-    // the name in the request language typed whole: nothing explains more
-    if names.len() < 2 || vw.street.as_ref().is_some_and(|s| qq.contains(&format!(" {s} "))) {
+    if names.len() < 2 {
         return rr;
     }
-    let others = names.iter().filter(|(k, _)| *k != "old").flat_map(|(_, n)| n.split(';')).map(text::norm_phrase);
-    for name in others.filter(|n| !n.is_empty()).collect::<std::collections::BTreeSet<_>>() {
+    // (a street's other names in its own language count less, as a place's do: "Via Garibaldi" for
+    // Via Giuseppe Garibaldi isn't quite the street that is just called that)
+    let mut others: Vec<(String, f64)> = names
+        .iter()
+        .filter(|(k, _)| *k != "old")
+        .flat_map(|(k, n)| {
+            let share = if matches!(k.as_str(), "alt" | "loc" | "reg") { 0.9 } else { 1.0 };
+            n.split(';').map(move |n| (text::norm_phrase(n), share))
+        })
+        .filter(|(n, _)| !n.is_empty() && vw.street.as_ref() != Some(n))
+        .collect();
+    others.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    others.dedup_by(|b, a| a.0 == b.0);
+    for (name, share) in others {
         let shown = vw.street.replace(name);
-        let other = rerank::rerank(w, q, vw);
+        let other = share * rerank::rerank(w, q, vw);
         if other > rr {
             rr = other;
         } else {

@@ -1302,6 +1302,7 @@ fn address_with_the_streets_name_in_another_language() {
         });
         if let Some(n) = name {
             c["name"] = serde_json::json!({ "name": n });
+            c["address"]["street:de"] = "Gediminas-Prospekt".into();
         }
         format!(r#"{{"type":"Place","content":[{c}]}}"#)
     };
@@ -1330,6 +1331,12 @@ fn address_with_the_streets_name_in_another_language() {
             assert_eq!(ids(&e, &format!("q={q}{lang}")).first(), Some(&id), "{q}{lang}");
         }
     }
+    // the answer has the street's other names, for a house and for a place at one
+    for q in ["Gedimino+pr.+16", "Maxima"] {
+        let p = first(&e, &format!("q={q}&lang=de"), false);
+        assert_eq!((&p["street"], &p["street_names"]), (&"Gediminas-Prospekt".into(), &serde_json::json!(["Gedimino pr."])), "{q}");
+    }
+    assert!(first(&e, "q=Vana-Viru+5&lang=de", false).get("street_names").is_none());
 }
 
 /// What the search for the houses of misspelled streets leaves alone.

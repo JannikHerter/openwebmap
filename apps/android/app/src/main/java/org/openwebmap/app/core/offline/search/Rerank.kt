@@ -130,12 +130,20 @@ private fun matchAddress(todo: StringBuilder, hn: String?, street: String?): Dou
  */
 fun rerankStreet(q: RerankQuery, vw: View, names: Map<String, String>): Pair<Double, View> {
     var best = rerank(q, vw) to vw
-    // the name in the request language typed whole: nothing explains more
-    if (names.size < 2 || vw.street?.let { " ${q.norm} ".contains(" $it ") } == true) return best
-    val others = names.filterKeys { it != "old" }.values.flatMap { it.split(';') }.map(::normPhrase)
-    for (name in others.filter { it.isNotEmpty() }.toSortedSet()) {
+    if (names.size < 2) return best
+    // (a street's other names in its own language count less, as a place's do: "Via Garibaldi" for
+    // Via Giuseppe Garibaldi isn't quite the street that is just called that)
+    val others = sortedMapOf<String, Double>()
+    for ((k, n) in names) {
+        if (k == "old") continue
+        val share = if (k == "alt" || k == "loc" || k == "reg") 0.9 else 1.0
+        for (name in n.split(';').map(::normPhrase)) {
+            if (name.isNotEmpty() && name != vw.street) others.merge(name, share, ::maxOf)
+        }
+    }
+    for ((name, share) in others) {
         val other = vw.onStreet(name)
-        val rr = rerank(q, other)
+        val rr = share * rerank(q, other)
         if (rr > best.first) best = rr to other
     }
     return best

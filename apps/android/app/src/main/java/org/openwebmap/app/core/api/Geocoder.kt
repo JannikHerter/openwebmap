@@ -43,6 +43,7 @@ internal data class PhotonProperties(
     val local_name: String? = null,
     val housenumber: String? = null,
     val street: String? = null,
+    val street_names: List<String>? = null,
     val postcode: String? = null,
     val city: String? = null,
     val district: String? = null,
@@ -157,6 +158,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
         address = formatAddress(p, language, nearStreet).ifEmpty { null },
         addr = PlaceAddr(p.street, p.housenumber, p.postcode, p.city ?: p.locality)
             .takeIf { it.street != null || it.housenumber != null || it.postcode != null || it.city != null },
+        streetNames = p.street_names.orEmpty(),
         category = if (p.osm_key != null && p.osm_value != null) "${p.osm_key}=${p.osm_value}" else null,
         osmType = if (hasOsm) osmType else null,
         osmId = if (hasOsm) p.osm_id else null,
@@ -495,7 +497,8 @@ private val HOUSE_NUMBER_FIRST = Regex("^\\d+\\s?(?:[a-z]|bis|ter|quater)?\\s+\\
  * address, not the station or canal of the street's name. Results at exactly that address come
  * first (the address itself before shops in it), near before far. French ones are "1 Place
  * Bellecour", however they are typed; a name that only starts with a number ("3 Fonteinen") is
- * no address.
+ * no address. The street can be typed by any of its names: "Viru 5" is shown as "Lehmstraße 5"
+ * in German.
  */
 private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Boolean): List<Place> {
     fun key(s: String) = normalize(s).replace(SPACES, "")
@@ -504,7 +507,11 @@ private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Bo
     if (m == null && !HOUSE_NUMBER_FIRST.containsMatchIn(typed)) return places
     val targets = listOfNotNull(key(typed), m?.let { key(it.groupValues[2] + it.groupValues[1]) })
     fun named(p: Place) = m != null && key(p.name) in targets
-    fun at(p: Place) = named(p) || key((p.address ?: "").substringBefore(",")) in targets
+    fun byStreetName(p: Place): Boolean {
+        val n = p.addr?.housenumber ?: return false
+        return p.streetNames.any { key(it + n) in targets || key(n + it) in targets }
+    }
+    fun at(p: Place) = named(p) || key((p.address ?: "").substringBefore(",")) in targets || byStreetName(p)
     fun rank(p: Place) =
         (if (p.category == "place=house" || named(p)) 0 else 1) + (if (near(p)) 0 else 2)
     val hits = places.filter(::at).sortedBy(::rank)
