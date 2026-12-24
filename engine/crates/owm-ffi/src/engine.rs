@@ -43,6 +43,26 @@ pub struct Engine {
     wants: Vec<u8>,
     #[cfg(feature = "route")]
     route: Option<std::rc::Rc<owm_route::data::Data>>,
+    #[cfg(feature = "search")]
+    search: Option<owm_search::pack::request::SearchPack>,
+}
+
+/// A search as the geocoder gets it ("/api?q=…", "/reverse?…"). The answer is its HTTP status as
+/// a u16, then the body.
+#[cfg(feature = "search")]
+struct Search(owm_search::pack::request::Request);
+
+#[cfg(feature = "search")]
+impl Job for Search {
+    type Out = Vec<u8>;
+
+    fn step(&mut self, store: &Store) -> Step<Vec<u8>> {
+        match self.0.step(store) {
+            Step::Load => Step::Load,
+            Step::Failed => Step::Failed,
+            Step::Done((status, body)) => Step::Done([&status.to_le_bytes(), body.as_bytes()].concat()),
+        }
+    }
 }
 
 impl Engine {
@@ -55,6 +75,8 @@ impl Engine {
             wants: Vec::new(),
             #[cfg(feature = "route")]
             route: None,
+            #[cfg(feature = "search")]
+            search: None,
         }
     }
 
@@ -64,6 +86,12 @@ impl Engine {
 
     /// The packs of a dataset, the newest first.
     pub fn dataset(&mut self, name: &str, packs: Vec<PackId>) {
+        #[cfg(feature = "search")]
+        if name == "search" {
+            // (its places have no patches yet: one pack)
+            self.search =
+                packs.first().map(|p| owm_search::pack::request::SearchPack::new(*p, Default::default()));
+        }
         self.data.insert(name.into(), Dataset(packs));
         #[cfg(feature = "route")]
         {
@@ -98,6 +126,12 @@ impl Engine {
             // owm_route::ask
             #[cfg(feature = "route")]
             "route" => Some(Box::new(owm_route::ask::Asked::new(self.route.clone()?, request))),
+            #[cfg(feature = "search")]
+            "search" => {
+                let request = str::from_utf8(request).ok()?;
+                let (path, query) = request.split_once('?').unwrap_or((request, ""));
+                Some(Box::new(Search(self.search.as_ref()?.request(path, query))))
+            }
             _ => None,
         }
     }

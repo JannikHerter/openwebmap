@@ -16,12 +16,15 @@ default = ["engine", "core"]
 engine = ["dep:owm-store"]
 # … the job `route`: a module of its own, see docs/engine-routing.md
 route = ["engine", "dep:owm-route"]
+# … the job `search`: a module of its own too
+search = ["engine", "dep:owm-search"]
 # pure functions: opening hours …
 core = ["dep:owm-core"]
 
 [dependencies]
 owm-core = { path = "../owm-core", optional = true }
 owm-route = { path = "../owm-route", optional = true }
+owm-search = { path = "../owm-search", optional = true }
 owm-store = { path = "../owm-store", optional = true }
 
 [dev-dependencies]

@@ -65,6 +65,7 @@ version = "0.1.0"
 dependencies = [
  "owm-core",
  "owm-route",
+ "owm-search",
  "owm-store",
 ]
 
