@@ -12,7 +12,10 @@ fi
 # (the keys are KIND_KEYS of src/places.ts; a place's name says where a question is about)
 osmium tags-filter --overwrite "$part" -o "$out/pois.osm.pbf" \
   nwr/amenity,shop,leisure,tourism,sport,historic,natural,healthcare,office,craft,playground \
-  nwr/man_made,club,emergency nwr/railway=station,halt,tram_stop \
+  nwr/man_made,club,emergency nwr/railway=station,halt,tram_stop nwr/waterway=waterfall \
+  nwr/landuse=cemetery,winter_sports,recreation_ground,village_green \
+  nwr/highway=services,rest_area,trailhead,bus_stop \
+  nwr/aerialway=cable_car,gondola,mixed_lift,chair_lift,station \
   nwr/place=city,town,village,suburb,quarter,neighbourhood,hamlet,island,square
 osmium export --overwrite "$out/pois.osm.pbf" -a type,id -f geojsonseq -o "$out/pois.geojsonl"
 osmium tags-filter --overwrite "$part" -o "$out/roads.osm.pbf" \

@@ -162,7 +162,10 @@ function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean):
 const OUTSIDE =
   /^(leisure=(playground|park|picnic_table|fitness_station|dog_park|nature_reserve|garden)|amenity=(bench|bbq|drinking_water|fountain|atm|post_box|parking|bicycle_parking)|tourism=(viewpoint|artwork|picnic_site)|historic=(memorial|monument|ruins|city_gate|citywalls))$/;
 const ALWAYS_THERE = (tags: Record<string, string>) =>
-  tags.indoor === "yes" ? undefined : kindsOf({ ...tags, atm: "" }).find((k) => OUTSIDE.test(k));
+  // (a garden with a fence and no name is somebody's)
+  tags.indoor === "yes" || (tags.leisure === "garden" && !tags.name && tags.access !== "yes")
+    ? undefined
+    : kindsOf({ ...tags, atm: "" }).find((k) => OUTSIDE.test(k));
 
 const words = (s: string) => ` ${fold(s).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
 /** German glues words together: "Käsespätzle" is one of the "Spätzle". Short words stand alone. */
@@ -366,7 +369,7 @@ function kindsFor(stop: AskStop): string[] {
 
 /** A place has it too if it is right beside it: the beer garden's playground is an object of its own. */
 const BESIDE: Partial<Record<TraitId, AskNearby>> = {
-  playArea: { find: ["leisure=playground"], traits: [], withinM: 80 },
+  playArea: { find: ["leisure=playground"], traits: [], withinM: 30 },
 };
 
 /** So many neighbours are measured for one request, about a second's work. */
@@ -617,10 +620,17 @@ export class Engine {
         (_, n, all) => nearer === undefined || n === 0 || (all[n - 1] as number) < nearer,
       );
       let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
-      for (const radius of rings) {
+      let further = false;
+      for (const [n, radius] of rings.entries()) {
         answer = this.stop(stop, request, at, clock, look, circle(lon, lat, radius));
-        // one good answer in the view is an answer; without a view a choice is better
-        if (answer.fits.length >= (asked ? 1 : 3)) break;
+        const { fits } = answer;
+        // one good answer in the view is an answer; without a view a choice is better, but
+        // not one from the next town
+        const enough = fits.length >= (asked || n > 0 ? 1 : 3);
+        // "if possible" is worth one look further
+        const wished = fits.some((p) => p.checks.every((c) => c.verdict === "yes"));
+        if (enough && (wished || further)) break;
+        further = enough;
       }
       return answer;
     });
@@ -680,8 +690,9 @@ export class Engine {
       const distance = where.along ? off : distanceLonLatM(lon, lat, p.lon, p.lat);
       const price = checks.find((c) => c.wish.type === "price")?.detail?.price;
       found.push({
-        // Overture's kinds are often wrong (a perfumery as a florist): those after OSM's
-        cost: cost(checks) + (p.id.startsWith("o") ? 0.05 : 0),
+        // Overture's kinds are often wrong (a perfumery as a florist): those after OSM's; and
+        // the castle with a name before a piece of some wall
+        cost: cost(checks) + (p.id.startsWith("o") ? 0.05 : 0) + (isNameless(p.tags) ? 0.03 : 0),
         order: request.query.sort === "price" ? (price ?? 1000) * 1000 + distance / 100 : distance,
         p,
         distance,
@@ -721,6 +732,9 @@ export class Engine {
     };
   }
 }
+
+const isNameless = (t: Record<string, string>) =>
+  !t.name && (!!t.historic || /^(attraction|museum|gallery|zoo|theme_park)$/.test(t.tourism ?? ""));
 
 /** The bench beside the bench, a pool's second basin, a pharmacy mapped twice. */
 const TWINS_M = 60;

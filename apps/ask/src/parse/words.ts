@@ -198,11 +198,28 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   ["water=lake", "lake|lakes|lac|lacs"],
   ["shop=fabric", "stoffladen|stoffgeschäft|fabric shop|stoffenwinkel|magasin de tissus"],
+  ["tower:type=observation", "aussichtsturm|aussichtstürme|uitkijktoren|observation tower"],
   [
-    "man_made=tower,tourism=viewpoint",
-    "aussichtsturm|aussichtstürme|uitkijktoren|observation tower",
+    "waterway=waterfall",
+    "wasserfall|wasserfälle|waterfall|waterfalls|waterval|watervallen|cascade",
   ],
-  ["waterway=waterfall,natural=waterfall", "wasserfall"],
+  [
+    "landuse=cemetery,amenity=grave_yard",
+    "friedhof|friedhöfe|cemetery|cemeteries|graveyard|begraafplaats|kerkhof|cimetière",
+  ],
+  [
+    "highway=services,highway=rest_area",
+    "raststätte|raststätten|rastplatz|autobahnraststätte|rest area|motorway services|wegrestaurant|aire d autoroute|aire de repos",
+  ],
+  [
+    "aerialway=cable_car,aerialway=gondola,aerialway=station",
+    "seilbahn|seilbahnen|gondelbahn|cable car|gondola|kabelbaan|téléphérique|télécabine",
+  ],
+  ["rental=ski", "skiverleih|ski rental|ski hire|skiverhuur|location de skis|location de ski"],
+  [
+    "rental=boat,amenity=boat_rental",
+    "bootsverleih|boot mieten|boat rental|boat hire|rent a boat|bootverhuur|location de bateaux",
+  ],
   ["amenity=dentist", "zahnarzt|zahnärzte|dentist|dentists|tandarts|dentiste"],
   ["amenity=hospital", "krankenhaus|klinik|hospital|ziekenhuis|hôpital"],
   ["amenity=kindergarten", "kindergarten|kita|kinderdagverblijf|crèche"],

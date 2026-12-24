@@ -73,6 +73,19 @@ export interface Holidays {
   state?: string;
 }
 
+/**
+ * `Mo 07:00-07:30 "blood tests", 07:30-10:00`: for the library, what follows a comment is a rule
+ * of its own, for every day. A mapper means the same days.
+ */
+const sameDays = (value: string) =>
+  value
+    .split(";")
+    .map((rule) => {
+      const days = /^\s*((?:[A-Z][a-z]\b|PH|SH|[\s,-])+)(?=\d\d:)/.exec(rule)?.[1]?.trim();
+      return days ? rule.replace(/("[^"]*"\s*,\s*)(?=\d\d:)/g, `$1${days} `) : rule;
+    })
+    .join(";");
+
 const KEPT = 5000;
 const parsed = new Map<string, OpeningHours | undefined>();
 const keyOf = (value: string, h: Holidays) => `${h.country} ${h.state ?? ""} ${value}`;
@@ -82,7 +95,7 @@ function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHou
   if (parsed.has(key)) return parsed.get(key);
   let hours: OpeningHours | undefined;
   try {
-    hours = new OpeningHours(value, {
+    hours = new OpeningHours(sameDays(value), {
       lat: String(lat),
       lon: String(lon),
       address: {

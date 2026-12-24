@@ -63,8 +63,9 @@ const CARDS = [
   "payment:contactless",
   "payment:electronic_cash",
 ];
-/** What usually costs nothing. */
-const FREE_KIND = first(
+/** What usually costs nothing. (Up a church tower it does.) */
+const FREE_KIND: Reader = (t) => (t.man_made === "tower" ? undefined : FREE(t));
+const FREE = first(
   is(
     "leisure",
     /^(playground|park|picnic_table|nature_reserve|dog_park|fitness_station|bird_hide)$/,

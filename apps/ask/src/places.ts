@@ -29,6 +29,15 @@ export const KIND_KEYS = [
   "water",
   "castle_type",
   "recycling_type",
+  // (a tower to go up, not a church's or a mobile network's)
+  "tower:type",
+  // ("rental=ski" of a shop, also written "ski:rental=yes")
+  "rental",
+  // of these only what ELSEWHERE has
+  "waterway",
+  "landuse",
+  "highway",
+  "aerialway",
 ] as const;
 
 /** Street furniture that nobody asks for and that would be most of the table. */
@@ -48,13 +57,29 @@ const LEFT_OUT = new Set([
   "natural=scrub",
 ]);
 
+/** Keys with much that is no place to go to: only these of them. */
+const ELSEWHERE: Record<string, RegExp> = {
+  waterway: /^waterfall$/,
+  landuse: /^(cemetery|winter_sports|recreation_ground|village_green)$/,
+  highway: /^(services|rest_area|trailhead|bus_stop)$/,
+  aerialway: /^(cable_car|gondola|mixed_lift|chair_lift|station)$/,
+};
+
 /** These say more about another tag, and nothing without it. */
 const DETAIL: Record<string, (t: Record<string, string>) => boolean> = {
   religion: (t) => t.amenity === "place_of_worship",
   water: (t) => t.natural === "water",
   castle_type: (t) => t.historic === "castle",
   recycling_type: (t) => t.amenity === "recycling",
+  "tower:type": (t) => t.man_made === "tower",
+  rental: (t) => t.rental !== "yes" && t.rental !== "city_bike",
 };
+/** A tower to go up, where nobody said its type. */
+const LOOKOUT =
+  /aussichtsturm|lookout|observation tower|uitkijktoren|tour panoramique|rozhledna|razgledni|torre panoramica|udsigtstårn/i;
+const BOATS = /^(boat|canoe|kayak|rowboat|pedalboat|motorboat|sailboat)$/;
+/** An old tunnel is no cave, whatever it is tagged as. */
+const DUG = /tunnel|stollen|bunker|štola|mijngang|\bmine\b/i;
 /** Tagged as water, but nobody means them by "at the water". */
 const NO_WATERS =
   /^(basin|fountain|wastewater|fish_pass|ditch|drain|reflecting_pool|lock|moat|cistern)$/;
@@ -69,6 +94,7 @@ export function kindsOf(tags: Record<string, string>): string[] {
     if (tags[key] === undefined || DETAIL[key]?.(tags) === false) continue;
     for (const value of (tags[key] as string).split(";")) {
       const kind = `${key}=${value.trim()}`;
+      if (ELSEWHERE[key]?.test(value.trim()) === false) continue;
       if (value.trim() && value !== "no" && !LEFT_OUT.has(kind)) out.push(kind);
     }
   }
@@ -77,6 +103,7 @@ export function kindsOf(tags: Record<string, string>): string[] {
     if (i >= 0) out.splice(i, 1);
   };
   if (NO_WATERS.test(tags.water ?? "") || tags.amenity === "fountain") drop("natural=water");
+  if (tags.man_made || DUG.test(tags.name ?? "")) drop("natural=cave_entrance");
   // an embassy in a castle: nobody gets in
   if (tags.office && !tags.tourism) drop("historic=castle");
   // a cash machine inside a bank, the ice-cream café, the restaurant's beer garden
@@ -92,6 +119,16 @@ export function kindsOf(tags: Record<string, string>): string[] {
     );
     also(t.bakery === "yes", "shop=bakery");
     also(t["service:bicycle:pump"] === "yes", "amenity=compressed_air");
+    also(t["service:bicycle:rental"] === "yes", "amenity=bicycle_rental");
+    const lookout = t.tourism === "viewpoint" || LOOKOUT.test(t.name ?? "");
+    also(t.man_made === "tower" && !t["tower:type"] && lookout, "tower:type=observation");
+    for (const key in t) {
+      // "ski:rental=yes", "canoe_rental=yes"
+      const what = t[key] === "yes" && /^([a-z_]+)[:_]rental$/.exec(key)?.[1];
+      if (what) also(true, `rental=${what}`);
+    }
+    if (out.some((k) => k.startsWith("rental=") && BOATS.test(k.slice(7))))
+      also(true, "rental=boat");
     const lake = /^(lake|reservoir|lagoon|oxbow|pond)$/.test(t.water ?? "");
     also(
       t.natural === "water" && (lake || (!t.water && LAKE_NAME.test(t.name ?? ""))),
@@ -101,12 +138,13 @@ export function kindsOf(tags: Record<string, string>): string[] {
   return out;
 }
 
+/** Who asks for one of these means one to use without buying something. */
+const FOR_ALL =
+  /^(playground|pitch|swimming_pool|picnic_table|toilets|shower|drinking_water|water_point|bbq|bench|shelter|parking|bicycle_parking)$/;
 /** Not for everybody: a pool in a garden, a company's car park, a hotel's own playground. */
 const closedOff = (t: Record<string, string>) =>
   /^(private|no|permit|residents|members|employees)$/.test(t.access ?? "") ||
-  (t.access === "customers" &&
-    /^(playground|pitch)$/.test(t.leisure ?? "") &&
-    t.amenity === undefined);
+  (t.access === "customers" && FOR_ALL.test(`${t.amenity ?? t.leisure ?? ""}`));
 
 type Ring = Array<[number, number]>;
 interface Feature {

@@ -313,6 +313,51 @@ describe("answers come from stored facts only", () => {
     expect(ask({ time: { day: "mo", at: "12:00", optional: true } }).fits).toContain("Linde");
   });
 
+  it("looks no further than it has to, and once more for what is only wished", () => {
+    const db = new Store(":memory:", true);
+    const at = (id: string, m: number, tags: Record<string, string>) =>
+      db.add({ id, lon: 10, lat: 48.4 + m / 111_000, tags });
+    at("n1", 3000, { amenity: "library", name: "Near" });
+    at("n2", 9000, { amenity: "library", name: "Next town" });
+    for (const [i, m] of [100, 200, 300].entries()) at(`n1${i}`, m, { amenity: "toilets" });
+    at("n20", 3000, { amenity: "toilets", wheelchair: "yes" });
+    at("n30", 100, { historic: "citywalls" });
+    at("n31", 900, { historic: "castle", name: "Burg" });
+    const names = (find: string[], traits: AskStop["traits"] = []) => {
+      const query: AskQuery = {
+        stops: [{ find, traits, nearby: [] }],
+        where: { kind: "map" },
+        notUnderstood: [],
+      };
+      return new Engine(db).answer({ query, around: [10, 48.4] }, clock).stops[0]?.fits;
+    };
+    expect(names(["amenity=library"])?.map((p) => p.name)).toEqual(["Near"]);
+    const toilets = names(["amenity=toilets"], [{ id: "wheelchair", optional: true }]);
+    expect(toilets?.map((p) => p.id)).toEqual(["n20", "n10", "n11", "n12"]);
+    expect(names(["amenity=toilets"])).toHaveLength(3);
+    // a sight with a name before a piece of a wall
+    const sights = names(["historic=citywalls", "historic=castle"]);
+    expect(sights?.map((p) => p.id)).toEqual(["n31", "n30"]);
+    db.close();
+  });
+
+  it("takes a playground for the place's own only right beside it", () => {
+    const db = new Store(":memory:", true);
+    const at = (id: string, m: number, tags: Record<string, string>) =>
+      db.add({ id, lon: 10, lat: 48.4 + m / 111_000, tags });
+    at("n1", 0, { amenity: "cafe" });
+    at("n2", 20, { leisure: "playground" });
+    at("n3", 500, { amenity: "cafe" });
+    at("n4", 550, { leisure: "playground" });
+    const stop: AskStop = { find: ["amenity=cafe"], traits: [{ id: "playArea" }], nearby: [] };
+    const verdict = (id: string) => {
+      const place = db.byRef(id);
+      return place && new Engine(db).checks(place, stop, clock)[0]?.verdict;
+    };
+    expect([verdict("n1"), verdict("n3")]).toEqual(["yes", "unknown"]);
+    db.close();
+  });
+
   it("proves a no as well as a yes", () => {
     // a mapper says that the café has a changing table, of the others nobody says a word
     const cafes = ask({

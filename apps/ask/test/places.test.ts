@@ -43,6 +43,38 @@ describe("what a place is", () => {
     expect(kindsOf({ ...station, "service:bicycle:pump": "no" })).toHaveLength(1);
   });
 
+  it("tells a tower to go up from others, a cave from a tunnel, and what a shop rents", () => {
+    const tower = (more: Record<string, string>) => kindsOf({ man_made: "tower", ...more });
+    expect(tower({ "tower:type": "observation" })).toContain("tower:type=observation");
+    expect(tower({ tourism: "viewpoint" })).toContain("tower:type=observation");
+    expect(tower({ name: "Aussichtsturm Roßberg" })).toContain("tower:type=observation");
+    const bells = { "tower:type": "bell_tower", tourism: "viewpoint" };
+    expect(tower(bells)).not.toContain("tower:type=observation");
+    expect(traitFromTags("free", { man_made: "tower", ...bells })).toBeUndefined();
+    expect(kindsOf({ "tower:type": "observation" })).toEqual([]);
+    expect(kindsOf({ natural: "cave_entrance", name: "Alter Bahntunnel" })).toEqual([]);
+    expect(kindsOf({ natural: "cave_entrance", name: "Bärenhöhle" })).toHaveLength(1);
+    expect(kindsOf({ shop: "sports", "ski:rental": "yes" })).toContain("rental=ski");
+    expect(kindsOf({ shop: "ski", rental: "ski;snowboard" })).toContain("rental=snowboard");
+    expect(kindsOf({ amenity: "boat_rental", kayak_rental: "yes" })).toContain("rental=boat");
+    expect(kindsOf({ shop: "sports", "ski:rental": "no" })).toEqual(["shop=sports"]);
+    // of roads and rivers only where one goes to
+    expect(kindsOf({ waterway: "river", highway: "primary", landuse: "farmland" })).toEqual([]);
+    expect(kindsOf({ waterway: "waterfall" })).toEqual(["waterway=waterfall"]);
+  });
+
+  it("leaves out what is only for customers, but not the shop itself", () => {
+    const place = (properties: Record<string, string>) =>
+      osmPlace({
+        geometry: { type: "Point", coordinates: [10, 48] },
+        properties: { "@type": "node", "@id": 1, access: "customers", ...properties },
+      });
+    for (const amenity of ["toilets", "parking", "drinking_water"])
+      expect(place({ amenity }), amenity).toBeUndefined();
+    expect(place({ amenity: "cafe" })).toBeDefined();
+    expect(place({ amenity: "charging_station" })).toBeDefined();
+  });
+
   it("doesn't take Overture's word for a sauna", () => {
     const place = (name: string) =>
       overturePlace({
@@ -100,6 +132,14 @@ describe("indoors and in season", () => {
     expect(closed("Mo-Su 09:00-20:00; Jan 1-20 off")).toBe(false);
     // no mapper meant this to be read: nobody knows
     expect(closed("sometimes in winter")).toBe(false);
+  });
+
+  it("reads the hours behind a comment as those of the same days", () => {
+    const hours = 'Mo 07:00-07:30 "blood tests", 07:30-10:00 open; We 13:00-16:00';
+    const open = (day: "mo" | "we" | "fr", at: string) =>
+      openThen(hours, { day, at }, now, HERE, DE).verdict;
+    expect([open("mo", "08:00"), open("we", "14:00")]).toEqual(["yes", "yes"]);
+    expect([open("we", "08:00"), open("fr", "08:00")]).toEqual(["no", "no"]);
   });
 
   it("says that round the clock is round the clock", () => {

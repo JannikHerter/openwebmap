@@ -5,14 +5,18 @@
  * middle; <stores>: the folder with <place>.sqlite. Prints counts only, so a blind set stays
  * blind. `--judge` writes the first answers with their proofs, for somebody else to check.
  *
- * There is no search here: a question about "the old town" or "on the way to" looks around the
- * middle of the place like the others.
+ * There is no search here but the names on the map: a question "at the main station" looks
+ * around what is called that, one that names something else is "not found". A way or a train
+ * area is the middle of the place, like the others.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AskCheck, AskPlace, AskQuery, AskStop } from "@openwebmap/shared/ask";
+import { distanceLonLatM } from "@openwebmap/shared/geo";
 import { holidaysAt } from "../src/area.ts";
 import { Engine } from "../src/engine.ts";
+import type { Place } from "../src/facts.ts";
+import { foldedWords } from "../src/places.ts";
 import { readQuery } from "../src/query.ts";
 import { Store } from "../src/store.ts";
 
@@ -45,13 +49,21 @@ const middle = new Map(
 const clock = { now: new Date(2027, 0, 12, 15, 0), holidays: holidaysAt("de") };
 
 /** fits: something surely does; open: nothing does, nobody knows; no: nothing, and that is known. */
-type Outcome = "fits" | "open" | "no" | "nothing there" | "asks more than we check" | "not read";
+type Outcome =
+  | "fits"
+  | "open"
+  | "no"
+  | "nothing there"
+  | "asks more than we check"
+  | "not found"
+  | "not read";
 const OUTCOMES: Outcome[] = [
   "fits",
   "open",
   "no",
   "nothing there",
   "asks more than we check",
+  "not found",
   "not read",
 ];
 type Counts = Map<string, Map<string, number>>;
@@ -102,12 +114,34 @@ for (const [place, at] of middle) {
   if (!mine.length) continue;
   const store = new Store(join(stores, `${place}.sqlite`));
   const engine = new Engine(store);
+  const named = new Map<string, Place[]>();
+  for (const p of store.all())
+    for (const [key, value] of Object.entries(p.tags))
+      if (/^(name|alt_name|short_name|name:[a-z]{2})$/.test(key))
+        for (const n of value.split(";")) {
+          const same = named.get(foldedWords(n));
+          if (same) same.push(p);
+          else named.set(foldedWords(n), [p]);
+        }
+  /** What is called that: a district before a shop, then the one closest to the middle. */
+  const find = (text: string) => {
+    const far = (p: Place) =>
+      distanceLonLatM(p.lon, p.lat, at[0], at[1]) + (p.tags.place ? 0 : 5000);
+    const whole = foldedWords(text);
+    const all =
+      named.get(whole) ??
+      [...named].filter(([n]) => ` ${n} `.includes(` ${whole} `)).flatMap(([, p]) => p);
+    return [...all].sort((a, b) => far(a) - far(b))[0];
+  };
   for (const e of mine) {
     const query = recorded ? readQuery(recorded[e.id]) : e.query;
     let outcome: Outcome = "not read";
-    if (query?.stops.length) {
+    const there = query?.where.kind === "place" ? find(query.where.text) : undefined;
+    if (query?.where.kind === "place" && !there) outcome = "not found";
+    else if (query?.stops.length) {
+      const around: [number, number] = there ? [there.lon, there.lat] : at;
       if (!recorded) for (const stop of query.stops) cover(engine, store, at, stop);
-      const { stops } = engine.answer({ query, around: at, limit: 5 }, clock);
+      const { stops } = engine.answer({ query, around, limit: 5 }, clock);
       if (query.notUnderstood.length) outcome = "asks more than we check";
       else if (stops.every((s) => s.fits.length)) outcome = "fits";
       else {
@@ -125,6 +159,7 @@ for (const [place, at] of middle) {
           id: e.id,
           place,
           question: e.question,
+          around,
           stops: stops.map((s) =>
             s.fits.slice(0, 3).map((p) => ({ ...p, tags: store.byRef(p.id)?.tags })),
           ),

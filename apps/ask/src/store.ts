@@ -241,6 +241,14 @@ export class Store {
     return out;
   }
 
+  /** Everything, for the evals. */
+  *all(): Generator<Place> {
+    for (const r of this.sql("SELECT ref, lon, lat, tags FROM place").iterate() as Iterable<
+      Record<"ref" | "tags", string> & Record<"lon" | "lat", number>
+    >)
+      yield { id: r.ref, lon: r.lon, lat: r.lat, tags: JSON.parse(r.tags) };
+  }
+
   byRef(ref: string): Known | undefined {
     const r = this.sql("SELECT id AS row, ref, lon, lat, tags FROM place WHERE ref = ?").get(ref) as
       | { row: number; ref: string; lon: number; lat: number; tags: string }
