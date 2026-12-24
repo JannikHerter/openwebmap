@@ -16,6 +16,17 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 
 From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-update.sh` builds all twelve: then take the command of
 [section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
+From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
+The first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
+(~2 h for Baden-Württemberg; Wikimedia allows a client without a contact in `WIKI_USER_AGENT` only
+[10 requests a minute](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits), one with it 200), and lists the new regions at the end. Until then the app offers the previous ones, and the previous
+basemap stays on the disk. `OFFLINE_WIKI=cached` in front of `region-update.sh` (or of `build-offline.sh`) fetches nothing: regions
+whose texts are in `data/offline-wiki/cache.sqlite` have them, that is every region built before, and the new ones come without
+(a few hours _(estimate)_). It stops if a region would have clearly fewer texts than the one the app offers now. The cache can be filled
+meanwhile: `offline-wiki-texts.py` on search files cut for it alone (`geocoder offline`, outside `data/tiles/offline`). The new regions
+get these texts with the next update, because a published region's files never change.
+`OFFLINE_WIKI=0` leaves out all texts, also those of the regions people have today.
+To renew only some countries, name them: `REGION_UPDATE_COUNTRIES="de nl …" scripts/data/region-update.sh`. The others are gone from the map then.
 
 | Step | Where | Takes | Brings into service |
 |---|---|---|---|
@@ -34,7 +45,7 @@ new image works with today's data. Step 2 comes before step 3 because files are 
 during a swap.
 
 Between step 1 and step 3 road shields keep their old look, and the router still refuses rides over 300 km and drives over
-1,500 km. Apps from before wave 1 (France, Monaco, Denmark, Czechia, Slovenia) name the new limits, 1,000 and 5,000 km, when it does.
+1,500 km. Apps from before wave 1 (France, Monaco, Denmark, Czechia, Slovenia) name the new limits, 450 and 5,000 km, when it does.
 
 ### Step 0: keep a way back
 
@@ -115,6 +126,7 @@ ssh root@62.83.174.116 'cd /home/owm/openwebmap && scripts/setup-packed-files.sh
 ```
 
 - **It worked when** the last line is `==> ready: the next swap of a routing graph or timetable packs it`. Nothing is packed yet.
+- **Done on 2026-12-24,** with `PACK_TIMETABLES=0`: only graphs are packed there for now.
 - **Go back:** the commands are at the top of `scripts/setup-packed-files.sh`. To pack only one of the two: `PACK_GRAPH=0` or
   `PACK_TIMETABLES=0` in `infra/.env`.
 
@@ -297,6 +309,44 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 `(OWM_COUNTRIES="de nl be lu at ch li"; . scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json.tmp && mv data/tiles/region.json.tmp data/tiles/region.json)`.
 (Not straight into the file: step 0's copy may share it.)
 
+### Which countries
+
+`SERVED` in `scripts/data/regions.sh` has 48 of the 52 in `EUROPE_TABLE`. The four others and Russia:
+
+| Left out | Why | What it would add |
+|---|---|---|
+| Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
+| Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
+| Türkiye, Georgia | The map's box is a rectangle: it would reach to 46.8° E, over Syria, Iraq and the Caucasus. House numbers on Türkiye's numbered streets are often not found ([addresses](research/2026-12-european-addresses.md)) | extracts 0.76 GB, basemap +5, terrain +7 |
+| Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
+
+The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
+Each row is for that row alone. All of them together: +5 and +7 too, because Ukraine lies inside the larger box.
+
+For the 48, box −24.6,34.5,34.7,71.2:
+
+| | Twelve countries | 48 countries |
+|---|---|---|
+| OSM extracts | 15.4 GB | 30.8 GB |
+| Basemap, before → after slimming | 24 → ~20 GB e | 45 → ~38 GB e |
+| Terrain, before → after | 5.5 → ~4.3 GB e | 20 → ~16 GB e |
+
+- **Disk and memory:** the column "All of Europe" in [section 3](#3-what-fits-on-the-server), +3 GB for the wider box: ~180 GB in use,
+  ~255 GB at an update's peak, of 323.
+- **The processor** is probably fast enough, but could be full at five times today's requests e ([below](#processor)). Most of that is public transport,
+  and with today's `TIMETABLES` that part stays as it is.
+- **Traffic:** Finland's, Lithuania's and Iceland's feeds start with the deploy. Spain's stays off until its licence is confirmed.
+  **Fuel prices:** Italy and Portugal start with `region.json`.
+- **Built** on GitHub's runners on 2026-12-24, release `data-europe48-20261224`: the search index in 3 h 6 min (16.6 GB), the graph in 2 h 43 min
+  (31.5 GB, `traffic.tar` 2.8) and its lower bounds in 1 h 43 min (21.2 GB), our layers (3.4 GB). To download: 39.9 GB.
+  Packed, graph and bounds take 26.6 GB. Packing them while they download took 33 min on a runner, longer on the server's slower cores.
+- **Checked** on runners: `region-update.sh` takes the release, packs the graph, and geocoder and router start with it. Search: today's seven countries find as much as before
+  (right answer first 77.9 %, 78.0 with twelve countries), every capital comes first, no OSM object appears in two countries. Routes: 121 long ones up to
+  5,389 km, none failed. Of 1,330 inside the twelve countries none got lost, 19 got faster (Marseille–Ljubljana by car, now through Italy: 14.9 → 10.5 h) and
+  one ride slower (Salzburg–Ljubljana, 19.6 → 20.8 h).
+- **Not proven:** none of it has run on the server. How its processor and disk take it shows only there.
+- **Public holidays** are unknown for the United Kingdom, Iceland and some small countries: opening hours there are read as on a normal day.
+
 ### Timetables
 
 A country gets its map, search and routing without its timetables: `TIMETABLES` in `scripts/data/regions.sh` lists the countries
@@ -352,6 +402,8 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | **Room for the swaps** (`region-update.sh`) | | ~21 e | ~48 e | ~73 e | see below |
 | **Peak during an update** | | **~91 e** | **~158 e** | **~250 e** | of 323 |
 
+- **Measured for the 48** (2026-12-24, the column "All of Europe" is for 53): search index 16.6, our layers 3.4, graph and bounds packed 26.6 and `traffic.tar`
+  2.8. `region-update.sh disk` asks for 20.4 GB of room for the index, 9.7 for the layers and 38.3 for the graph.
 - **Offline regions:** they also link the graph they were made from. Today that is the one in service, so it takes no room of
   its own. After the next swap it would have been 8.4 GB more; the new offline regions (#717) don't need it.
 - **Room for the swaps:** what lies next to everything in service, step by step (the other steps need less). For Europe _(estimates)_:
@@ -366,9 +418,13 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 
 - **Nothing lies there twice but terrain.** The graph is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
   35 + 20 GB of plain files lay next to its image: the peak was ~295 GB. The basemap is slimmed while it downloads: before that, the whole one
-  (43.5 GB) lay next to the slim one, and the peak was ~260 GB. On a server that can't pack a download, Europe's graph and
-  bounds arrive plain, there is no room to pack them (55 GB more), and they go live plain: 28 GB more in use, and even more at the next update.
-  So make sure that it can: `scripts/data/packed-files.sh can data/valhalla-next` prints nothing.
+  (43.5 GB) lay next to the slim one, and the peak was ~260 GB. Whether a server can: `scripts/data/packed-files.sh can data/valhalla-next`
+  prints nothing.
+- **A plain graph fits too** (`PACK_GRAPH=0` in `infra/.env`, faster where memory is short). The 48's graph, bounds and `traffic.tar` then take 55.8 GB
+  instead of 29.4, and the graph's moment in `map` 99 GB instead of 73 _(estimate, the graph's part measured)_. With the 10 GB that every step
+  keeps free, the step needs **110 GB free**. On 2026-12-24 the server had 166 before the first update, copies of the older data included (`data/keep`):
+  43 stay free at the tightest moment, 57 once the 48 are in service. That is too little for the next monthly update: delete
+  `data/keep` (69 GB by then) before it, and it has 127, 27 of them left at the tightest moment.
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is

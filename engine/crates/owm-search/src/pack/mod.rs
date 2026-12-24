@@ -29,7 +29,7 @@ pub mod tree;
 pub mod words;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -45,14 +45,14 @@ use crate::sort::{sort, sort_by};
 use crate::text;
 use crate::weights::Weights;
 
-use area::{Area, Bucket, Header};
+use area::{Area, Bucket, Header, Starts};
 use houses::{IN_SHEET, Sheet};
 use place::{Parts, Place, Rare, Shared};
 use slips::Meant;
 use tree::{Branch, Entry, Kind, Page, Pages};
 use words::Word;
 
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 
 /// How much is loaded for a query. The numbers are from measuring (docs/research, search pack).
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +92,8 @@ pub struct Limits {
     pub meant_areas: usize,
     /// streets of the typed name whose house numbers are loaded
     pub streets: usize,
+    /// sheets of houses around the map, for the streets of "17, Rue"
+    pub near_sheets: usize,
     /// places and points a search looks at before it leaves out what is optional. A count and
     /// no clock: the same question has the same answer on every device.
     pub work: u64,
@@ -119,6 +121,7 @@ impl Default for Limits {
             meant_bytes: 240 << 10,
             meant_areas: 8,
             streets: 16,
+            near_sheets: 12,
             work: 400_000,
         }
     }
@@ -244,9 +247,6 @@ const MAX_KM: f64 = 60.0;
 /// Letters from which on an area's blocks have the places of a word that has just begun.
 const SHORT: usize = 3;
 
-/// How far from its area a street and its houses may reach, for "what is here?". Few reach further.
-const STREET_KM: f64 = 1.0;
-
 /// Areas looked in for towns whose name only begins with the word, if there is one of that name.
 const LONGER: usize = 2;
 
@@ -283,14 +283,19 @@ struct Session {
     below: HashMap<u64, Rc<Vec<Entry>>>,
     words: HashMap<u64, Rc<Vec<Word>>>,
     vocabularies: HashMap<u64, Rc<Vec<String>>>,
+    starts: HashMap<u64, Rc<Starts>>,
     /// whether no place has a word (or one that starts like it)
     nowhere: HashMap<(String, bool), bool>,
+    /// whether an address of an area has it
+    in_address: HashMap<(usize, String, bool), bool>,
     /// what a word with a slip may mean
     meant: HashMap<String, Rc<Vec<(usize, Meant)>>>,
     sheets: HashMap<u32, Rc<Sheet>>,
     by_id: HashMap<u32, Rc<Place>>,
     /// first house and number of houses of the streets seen
     streets: BTreeMap<u64, u32>,
+    /// streets around the map that came with their houses
+    at_hand: HashSet<u32>,
     /// the places that have the words of a question
     asked: HashMap<AskKey, Rc<Found>>,
     /// … and those that have them with typos
@@ -311,7 +316,7 @@ struct Found {
 }
 
 /// The words of a question, how they are meant, the ways to write them.
-type AskKey = (Vec<(String, u8, Vec<String>)>, bool, bool, Option<String>, Option<usize>);
+type AskKey = (Vec<(String, u8, Vec<String>)>, bool, Option<u8>, bool, Option<String>, Option<usize>);
 
 /// The places that have the words of a question with typos.
 struct About {
@@ -359,7 +364,18 @@ impl Pending {
     }
 }
 
-impl Searcher<'_> {
+impl<'a> Searcher<'a> {
+    pub fn new(pack: &'a Pack, store: &'a Store) -> Searcher<'a> {
+        Searcher {
+            pack,
+            store,
+            session: RefCell::default(),
+            center: Cell::new(None),
+            guess: Cell::new(None),
+            work: Cell::new(0),
+        }
+    }
+
     /// Answers a request as `api::route` does. Each pass begins anew, so the answer doesn't
     /// depend on how often something was missing.
     pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
@@ -396,6 +412,17 @@ impl Searcher<'_> {
         let words = Rc::new(area::vocabulary(&bytes).ok_or(Stop::Damaged)?);
         self.session.borrow_mut().vocabularies.insert(h.words.at, words.clone());
         Ok(words)
+    }
+
+    /// How the streets in an area's sheets begin.
+    fn starts(&self, h: &Header) -> Answer<Rc<Starts>> {
+        if let Some(s) = self.session.borrow().starts.get(&h.starts.at) {
+            return Ok(s.clone());
+        }
+        let bytes = self.store.linked(self.pack.id, "areas", h.starts)?;
+        let starts = Rc::new(Starts::parse(&bytes, h.sheets.len()).ok_or(Stop::Damaged)?);
+        self.session.borrow_mut().starts.insert(h.starts.at, starts.clone());
+        Ok(starts)
     }
 
     /// The places of a block of an area.
@@ -633,6 +660,7 @@ impl Searcher<'_> {
         let key = (
             ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect::<Vec<_>>(),
             ask.one_in_name,
+            ask.streets.then(|| area::height(ask.number)),
             ask.cells.is_some(),
             ask.country.map(str::to_string),
             kind,
@@ -775,6 +803,7 @@ impl Searcher<'_> {
         let short = forms.iter().all(|(_, word, prefix)| is_short(word, *prefix));
         // (such a block has the best places of its area: more areas say little more)
         let limits = &self.pack.limits;
+        let mut crowded = Vec::new();
         for area in self.near(if short { limits.short_places } else { limits.near_places }) {
             if short {
                 let _ = self.store.linked(self.pack.id, "areas", self.pack.areas[area].top);
@@ -785,7 +814,7 @@ impl Searcher<'_> {
             }
             let of = |i: usize| forms.iter().filter(move |f| f.0 == i);
             let in_address = |i: usize| {
-                ask.words[i].part == Part::Anywhere && of(i).any(|f| h.addresses.has_word(f.1, f.2))
+                ask.words[i].part == Part::Anywhere && of(i).any(|f| self.in_address(area, &h, f.1, f.2))
             };
             let listed = |i: usize| of(i).all(|f| self.listed(&h, f.1, f.2, several).is_some());
             let all = 0..ask.words.len();
@@ -796,12 +825,65 @@ impl Searcher<'_> {
             };
             if load.is_empty() {
                 load = all.collect();
+                crowded.push((area, h.clone()));
             }
             for (_, word, prefix) in load.into_iter().flat_map(of) {
                 pending.now(self.in_area(area, (word, *prefix), several, lists))?;
             }
         }
+        if ask.streets {
+            pending.now(self.nearest_streets(ask, forms, &crowded, lists))?;
+        }
         pending.check()
+    }
+
+    /// The nearest streets that may have the words typed and the house number ("17, Rue"), of areas
+    /// whose lists don't have them all.
+    fn nearest_streets(
+        &self,
+        ask: &Ask,
+        forms: &[Form],
+        areas: &[(usize, Rc<Header>)],
+        lists: &mut Vec<Rc<Places>>,
+    ) -> Answer<()> {
+        let Some((lon, lat)) = self.center.get() else { return Ok(()) };
+        let km = |b: &[i32; 4]| {
+            let [w, s, e, n] = b.map(model::dec_coord);
+            dist_km(lon, lat, lon.max(w).min(e), lat.max(s).min(n))
+        };
+        let pending = Pending::default();
+        let height = area::height(ask.number);
+        // (no street with all the words in its name?, distance, sheet)
+        let mut sheets: Vec<(bool, f64, u32)> = Vec::new();
+        for (area, h) in areas {
+            let Some(starts) = pending.now(self.starts(h))? else { continue };
+            // the words that a street need not have, because they may be its address
+            let other = |i: &usize| {
+                ask.words[*i].part == Part::Anywhere
+                    && forms.iter().any(|f| f.0 == *i && self.in_address(*area, h, f.1, f.2))
+            };
+            let other = (0..ask.words.len()).filter(other).fold(0, |all, i| all | 1 << (i % 32));
+            let found = starts.sheets(forms, height, other);
+            let with = h.sheets.iter().zip(found);
+            sheets.extend(with.filter_map(|((number, b), all)| Some((!all?, km(b), *number))));
+        }
+        pending.check()?;
+        sort_by(&mut sheets, |a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        for (.., number) in sheets.into_iter().take(self.pack.limits.near_sheets) {
+            let Some(sheet) = pending.now(self.sheet(number))? else { continue };
+            let mut session = self.session.borrow_mut();
+            let streets = sheet.streets.iter().filter_map(|s| session.by_id.get(&s.0).cloned()).collect();
+            lists.push(Rc::new(streets));
+            session.at_hand.extend(sheet.streets.iter().filter(|s| s.1).map(|s| s.0));
+        }
+        pending.check()
+    }
+
+    /// Whether an address of an area has a word, or with `prefix` one that starts with it.
+    fn in_address(&self, area: usize, h: &Header, word: &str, prefix: bool) -> bool {
+        let mut session = self.session.borrow_mut();
+        let known = session.in_address.entry((area, word.to_string(), prefix));
+        *known.or_insert_with(|| h.addresses.has_word(word, prefix))
     }
 
     /// The words of addresses that a word with a typo may mean: those next to it in the list that
@@ -1038,21 +1120,23 @@ impl Searcher<'_> {
         }
         pending.check()?;
         let work = lists.iter().map(|l| l.len() as u64).sum();
+        // (the rarest word first: nearly all places fail there)
+        let mut rarest: Vec<(u32, usize)> = count.iter().copied().zip(0..).collect();
+        sort(&mut rarest);
         let fits = |p: &Place| {
-            ask.exact.iter().all(|n| has_word(p, n, n.part))
-                && ask
-                    .words
-                    .iter()
-                    .filter(|t| {
-                        p.named_about(t.word, t.max, t.typing)
-                            || ask.streets && p.addressed_about(t.word, t.max)
-                    })
-                    .count()
-                    >= ask.required
+            let mut spare = ask.words.len() - ask.required;
+            rarest.iter().map(|(_, i)| &ask.words[*i]).all(|t| {
+                p.named_about(t.word, t.max, t.typing) || ask.streets && p.addressed_about(t.word, t.max) || {
+                    let missing = spare > 0;
+                    spare = spare.saturating_sub(1);
+                    missing
+                }
+            }) && ask.exact.iter().all(|n| has_word(p, n, n.part))
         };
-        let mut found: Places = lists.iter().flat_map(|l| l.iter()).filter(|p| fits(p)).cloned().collect();
+        let mut seen = HashSet::new();
+        let all = lists.iter().flat_map(|l| l.iter()).filter(|p| seen.insert(p.id));
+        let mut found: Places = all.filter(|p| fits(p)).cloned().collect();
         sort_by(&mut found, |a, b| by_importance(a, b));
-        found.dedup_by_key(|p| p.id);
         Ok(About { places: found, clear: clear && known.contains(&Typed::Unknown), work })
     }
 
@@ -1246,7 +1330,9 @@ impl Searcher<'_> {
             return Ok(s.clone());
         }
         let bytes = self.store.sheet(self.pack.id, "houses", number)?.ok_or(Stop::Damaged)?;
-        let s = Rc::new(Sheet::parse(&bytes, &self.pack.shared).ok_or(Stop::Damaged)?);
+        let (sheet, streets) = Sheet::parse(&bytes, number, &self.pack.shared).ok_or(Stop::Damaged)?;
+        let s = Rc::new(sheet);
+        self.known(streets);
         self.session.borrow_mut().sheets.insert(number, s.clone());
         Ok(s)
     }
@@ -1376,8 +1462,15 @@ impl Index for Searcher<'_> {
         let one = words.concat();
         let filter = Filter::default();
         let need = |w| Need { word: w, part: Part::NameWord, same: &[] };
-        let ask =
-            |words| Ask { words, one_in_name: false, streets: false, filter: &filter, country, cells: None };
+        let ask = |words| Ask {
+            words,
+            one_in_name: false,
+            streets: false,
+            number: "",
+            filter: &filter,
+            country,
+            cells: None,
+        };
         let pending = Pending::default();
         let mut out = Vec::new();
         let mut asks = vec![ask(vec![need(&one)])];
@@ -1406,7 +1499,8 @@ impl Index for Searcher<'_> {
         for pool in &ask.pools {
             let (country, cells) = (pool.country, pool.cells);
             let (words, streets) = (Vec::new(), ask.streets);
-            let q = Ask { words, one_in_name: false, streets, filter: ask.filter, country, cells };
+            let q =
+                Ask { words, one_in_name: false, streets, number: "", filter: ask.filter, country, cells };
             out.extend(found.places.iter().filter(|p| self.fits(p, &q)).map(|p| p.id).take(pool.k));
         }
         Ok(out)
@@ -1440,8 +1534,6 @@ impl Index for Searcher<'_> {
         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
         let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
         let (w, s, e, north) = (lon(x), lat(y1 + 1), lon(x + 1), lat(y0));
-        let dy = STREET_KM / 111.2;
-        let dx = dy / s.to_radians().cos();
         let pending = Pending::default();
         let inside = |lon: i32, lat: i32| {
             let (px, py) = tile(model::dec_coord(lon), model::dec_coord(lat), REV_ZOOM);
@@ -1449,8 +1541,8 @@ impl Index for Searcher<'_> {
         };
         for (i, a) in self.pack.areas.iter().enumerate() {
             // (a street is in the area of its middle, with all its houses)
-            let [aw, as_, ae, an] = a.bounds.map(model::dec_coord);
-            if aw - dx >= e || ae + dx <= w || as_ - dy >= north || an + dy <= s {
+            let [aw, as_, ae, an] = a.outer().map(model::dec_coord);
+            if aw > e || ae < w || as_ > north || an < s {
                 continue;
             }
             let Some(h) = pending.now(self.header(i))? else { continue };
@@ -1494,6 +1586,10 @@ impl Index for Searcher<'_> {
 
     fn weights(&self) -> &Weights {
         &self.pack.weights
+    }
+
+    fn is_at_hand(&self, street: u32) -> bool {
+        self.session.borrow().at_hand.contains(&street)
     }
 
     fn street_quota(&self) -> usize {

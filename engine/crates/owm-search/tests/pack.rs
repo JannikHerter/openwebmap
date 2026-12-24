@@ -6,9 +6,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use owm_search::model::{self, Doc, House, Info, Names, dec_coord};
-use owm_search::pack::area::{self, Area};
+use owm_search::pack::area::{self, Area, Starts};
 use owm_search::pack::houses::Sheet;
-use owm_search::pack::houses::write::{SourceHouse, sheet};
+use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
 use owm_search::pack::place::{Parts, Rare, Shared, addresses, places};
 use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
@@ -153,7 +153,6 @@ fn damaged_places_dont_panic() {
                         let _ = p.info(&shared, &mut Parts::default());
                     }
                 }
-                let _ = Sheet::parse(b, &shared);
                 let _ = Page::parse(b);
                 let _ = words::parse(b);
             }
@@ -183,8 +182,11 @@ fn houses_come_back_as_they_were() {
         house("4", 0, None, ""),
     ];
     let b = [house("7", 3 << 62 | 9, Some("4001"), "Lallange")];
-    let bytes = sheet(&[(900, &a), (17, &b)], &shared);
-    let s = Sheet::parse(&bytes, &shared).unwrap();
+    let places = sources();
+    let street = |id, place, houses, before, all| SourceStreet { id, place, houses, before, all };
+    let list = [street(900, &places[0], &a, 0, 5), street(17, &places[1], &b, 0, 1)];
+    let bytes = sheet(&list, &shared);
+    let (s, streets) = Sheet::parse(&bytes, 3, &shared).unwrap();
     let all: Vec<&SourceHouse> = a.iter().chain(&b).collect();
     assert_eq!(s.houses.len(), 6);
     for (i, (h, w)) in s.houses.iter().zip(all).enumerate() {
@@ -193,6 +195,24 @@ fn houses_come_back_as_they_were() {
         assert_eq!(s.parts(i).1, None);
     }
     assert_eq!(s.numbers[1], "12a");
+    // the streets, with their first houses
+    let found: Vec<_> = streets.iter().map(|p| (p.id, p.doc, p.houses)).collect();
+    assert_eq!(
+        found,
+        [(900, places[0].doc, Some((3 << 16, 5))), (17, places[1].doc, Some((3 << 16 | 5, 1)))]
+    );
+    assert_eq!(s.streets, [(900, true), (17, true)]);
+    // the last of a street's three sheets
+    let last = sheet(&[street(900, &places[0], &a, 2, 405)], &shared);
+    let (s, streets) = Sheet::parse(&last, 12, &shared).unwrap();
+    assert_eq!((streets[0].houses, &s.streets[..]), (Some((10 << 16, 405)), &[(900, false)][..]));
+    for i in 0..last.len() {
+        for v in [0, 1, 0x7F, 0x80, 0xFF] {
+            let mut b = last.clone();
+            b[i] = v;
+            let _ = (Sheet::parse(&b, 1, &shared), Sheet::parse(&b[..i], 1, &shared));
+        }
+    }
 }
 
 #[test]
@@ -214,6 +234,7 @@ fn areas_are_what_the_lines_cut() {
         first_id: 5,
         places: 2,
         border: true,
+        reach: [0, 24, 300, 1],
         header: link(20),
         ..one
     };
@@ -241,6 +262,44 @@ fn areas_are_what_the_lines_cut() {
     let words = ["esch", "eschdorf", "łódź", "łódzka"];
     assert_eq!(area::vocabulary(&area::write::vocabulary(&words)).unwrap(), words);
     assert_eq!([-1001, -1000, -999, 0, 1].map(area::write::line), [-1000, -1000, 0, 0, 1000]);
+}
+
+#[test]
+fn sheets_that_may_have_a_street_with_the_number() {
+    assert_eq!(
+        ["", "7", "16a", "17", "18", "31", "32", "315"].map(area::height),
+        [0, 7, 16, 16, 17, 23, 24, 49]
+    );
+    let street = |words: &str, highest: &str| {
+        (words.split(' ').map(str::to_string).collect::<Vec<_>>(), area::height(highest))
+    };
+    let sheets = [
+        vec![street("rue de la gare", "40"), street("grand rue", "315")],
+        vec![],
+        vec![street("beaulieu", "320"), street("rue j", "9")],
+    ];
+    let bytes = area::write::starts(&sheets);
+    let starts = Starts::parse(&bytes, 3).unwrap();
+    let (yes, no) = (Some(true), None);
+    let find = |words: &[&str], number: &str, other| {
+        let forms: Vec<_> = words.iter().enumerate().map(|(i, w)| (i, *w, true)).collect();
+        let mut found = starts.sheets(&forms, area::height(number), other);
+        found.resize(3, None);
+        found
+    };
+    assert_eq!(find(&["be"], "315", 0), [no, no, yes]);
+    assert_eq!(find(&["r"], "", 0), [yes, no, yes]);
+    assert_eq!(find(&["rue"], "300", 0), [yes, no, no]);
+    assert_eq!(find(&["rue", "gare"], "45", 0), [no, no, no]);
+    // "gare" may be the town
+    assert_eq!(find(&["rue", "gare"], "9", 2), [yes, no, Some(false)]);
+    for i in 0..bytes.len() {
+        for v in [0, 1, 0x7F, 0xFF] {
+            let mut b = bytes.clone();
+            b[i] = v;
+            let _ = (Starts::parse(&b, 3), Starts::parse(&b[..i], 3));
+        }
+    }
 }
 
 #[test]

@@ -52,6 +52,11 @@ internal fun About() {
 internal fun MapCredits(satellite: Boolean) {
     Topic(R.string.aboutMapTitle)
     Credits(stringArrayResource(R.array.aboutData))
+    // the heights' publishers are too many for here: the page names them all
+    Topic(R.string.aboutTerrainTitle)
+    Credits(arrayOf(stringResource(R.string.aboutTerrainMerged), stringResource(R.string.aboutTerrainCopernicus)))
+    Text(stringResource(R.string.aboutTerrainLiability))
+    AboutLink(R.string.aboutTerrainSources, "$REPOSITORY/blob/main/docs/data-sources/terrain.md#sources-and-licences")
     // the places OSM lacks (docs/data-sources/overture-places.md)
     Topic(R.string.aboutOvertureTitle)
     Text(licensed(stringResource(R.string.aboutOvertureIntro)))

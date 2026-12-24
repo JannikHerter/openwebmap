@@ -85,6 +85,8 @@ export interface MotisLeg {
   steps?: boolean;
   /** Ours: a step-free walk was asked for, and this one couldn't be checked. */
   stepsUnchecked?: boolean;
+  /** Ours (`missedChanges`): the way on when the change to this ride fails; none within a day. */
+  ifMissed?: { risky?: boolean; stranded?: "midnight" | "night"; itinerary?: MotisItinerary };
   /** Ours: a station exit near the final walk, in the timetable's language. */
   nearbyExit?: string;
   mode: MotisMode;
@@ -131,6 +133,8 @@ export interface MotisItinerary {
   endTime: string;
   transfers: number;
   legs: MotisLeg[];
+  /** Ours (`missedChanges`): the one to suggest, all things weighed (apps/transit/src/changes.ts). */
+  recommended?: boolean;
 }
 
 export interface MotisPlanResponse {
@@ -225,6 +229,18 @@ export interface TransitLeg {
   /** A walk that couldn't be checked for steps (wheelchair). */
   stepsUnchecked?: boolean;
   nearbyExit?: string;
+  /** What happens when the change to this ride fails. */
+  ifMissed?: {
+    /** Alone or with the trip's others it is likely to cost much time: said in the list too. */
+    risky: boolean;
+    /**
+     * Nobody gets there in time any more: not before midnight, or planned for the night (0:00 to
+     * 5:00) and an hour later or more (apps/transit/src/changes.ts has the rule).
+     */
+    stranded?: "midnight" | "night";
+    /** The way on to the destination, by any line. None: there is no other within a day. */
+    trip?: TransitItinerary;
+  };
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
@@ -241,6 +257,8 @@ export interface TransitItinerary {
   /** Any leg has realtime data. */
   realTime: boolean;
   cancelled: boolean;
+  /** The service suggests this one: soon there, few changes, little lost if one fails. */
+  recommended?: boolean;
 }
 
 export interface TransitPlan {
@@ -504,6 +522,14 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
     if (headsign) out.headsign = headsign;
     if (leg.agencyName) out.agency = leg.agencyName;
+    if (leg.ifMissed) {
+      const way = leg.ifMissed.itinerary;
+      out.ifMissed = {
+        risky: leg.ifMissed.risky === true,
+        ...(leg.ifMissed.stranded ? { stranded: leg.ifMissed.stranded } : {}),
+        ...(way ? { trip: parseItinerary(way) } : {}),
+      };
+    }
     const forecast = leg.secondClassDepartureForecast;
     if (
       !out.cancelled &&
@@ -574,6 +600,7 @@ export function parseItinerary(it: MotisItinerary): TransitItinerary {
     legs,
     realTime: legs.some((l) => l.realTime),
     cancelled: legs.some((l) => l.cancelled),
+    ...(it.recommended === true ? { recommended: true } : {}),
   };
 }
 
@@ -597,6 +624,17 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   if (res.previousPageCursor) plan.earlierCursor = res.previousPageCursor;
   if (res.nextPageCursor) plan.laterCursor = res.nextPageCursor;
   return plan;
+}
+
+/**
+ * The connections to list, by departure: with the walk the whole way when none is faster. One
+ * with steps (wheelchair) only when there is nothing else.
+ */
+export function withWalk({ itineraries, walk }: TransitPlan): TransitItinerary[] {
+  if (!walk || itineraries.some((it) => it.durationS < walk.durationS)) return itineraries;
+  if (itineraries.length && walk.legs.some((l) => l.steps || l.stepsUnchecked)) return itineraries;
+  const after = itineraries.findIndex((it) => it.start >= walk.start);
+  return itineraries.toSpliced(after < 0 ? itineraries.length : after, 0, walk);
 }
 
 export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
@@ -702,6 +740,8 @@ export interface TransitQuery {
   regionalOnly?: boolean;
   /** Own bike along: only trips that carry bikes (MOTIS' `requireBikeTransport`). */
   bike?: boolean;
+  /** What each missed change costs, and which connection to suggest (more work for the server). */
+  missedChanges?: boolean;
   /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
   parkRide?: boolean;
 }
@@ -782,6 +822,7 @@ export function planUrl(query: TransitQuery): string {
   if (q.wheelchair) params.set("pedestrianProfile", "WHEELCHAIR");
   if (q.regionalOnly) params.set("transitModes", REGIONAL_MODES.join(","));
   if (q.bike) params.set("requireBikeTransport", "true");
+  if (q.missedChanges) params.set("missedChanges", "true");
   // the car stays at the car park: only at the start (shared vehicles stay at the end)
   if (q.parkRide && !q.wheelchair)
     params.set("preTransitModes", q.sharing ? "WALK,RENTAL,CAR" : "WALK,CAR");

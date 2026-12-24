@@ -548,7 +548,8 @@ impl Ctx<'_> {
 
     /// The documents that have all these words.
     fn ask<'b>(&'b self, words: Vec<Need<'b>>) -> Ask<'b> {
-        Ask { words, one_in_name: false, streets: false, filter: &self.filter, country: None, cells: None }
+        let filter = &self.filter;
+        Ask { words, one_in_name: false, streets: false, number: "", filter, country: None, cells: None }
     }
 
     fn query(&self) -> Words {
@@ -707,13 +708,13 @@ fn gather(
     // streets for "street number" readings
     let readings = if ctx.whole { whole_readings(&query, e.rules()) } else { hn_readings(&query, e.rules()) };
     let mut asked: HashSet<(usize, &Vec<String>)> = HashSet::new();
-    for (i, _, rest) in &readings {
+    for (i, number, rest) in &readings {
         // ("18/2" and "18-2" are numbers of the same streets)
         if !asked.insert((*i, rest)) {
             continue;
         }
         // hidden streets too
-        let streets = |words: Vec<_>| Ask { streets: true, ..ctx.ask(words) };
+        let streets = |words: Vec<_>| Ask { streets: true, number, ..ctx.ask(words) };
         let any = Ask { one_in_name: true, ..streets(ctx.needs(rest, Part::Anywhere)) };
         let complete = g.run(any.clone(), 0, k_global / 2, k_local * 2)?;
         // common street names ("Gartenstraße"): the streets within ~15 km, not just the most
@@ -1474,7 +1475,8 @@ fn score(
     // (where each street's houses are another file read)
     if streets.len() > e.street_quota() {
         sort_by(&mut streets, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        streets.iter_mut().skip(e.street_quota()).for_each(|s| s.2.hn = false);
+        let far = streets.iter_mut().filter(|s| !e.is_at_hand(s.1));
+        far.skip(e.street_quota()).for_each(|s| s.2.hn = false);
     }
     let pre = streets.into_iter().chain(rest);
     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);
@@ -2325,6 +2327,7 @@ fn reverse_by_tags(e: &dyn Index, p: &ReverseParams, radius: f64) -> Answer<Vec<
         words: Vec::new(),
         one_in_name: false,
         streets: false,
+        number: "",
         filter: &filter,
         country: None,
         cells: Some(tag_cells(p.lon, p.lat, radius)),

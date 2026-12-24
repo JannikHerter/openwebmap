@@ -6,7 +6,7 @@
 //! search-pack answer --pack FILE < questions.ndjson > answers.ndjson    (measure.rs: `answers`)
 //! search-pack typing --pack FILE --queries FILE [--every 10] [--worst 20] [--ahead]
 //! search-pack pasted --pack FILE --queries FILE [--every 10]          only whole queries, nothing loaded
-//! search-pack town --pack FILE --queries FILE [--every 100]    five searches in the same town
+//! search-pack town --pack FILE --queries FILE [--every 100] [--store 24]    five searches in the same town
 //! search-pack serve --pack FILE [--listen 127.0.0.1:2333] [--workers 2]
 //! ```
 
@@ -52,6 +52,7 @@ fn limits(args: &[String]) -> Limits {
         named_areas: number(args, "--named-areas", d.named_areas),
         small_town: number(args, "--small-town", d.small_town),
         streets: number(args, "--streets", d.streets),
+        near_sheets: number(args, "--near-sheets", d.near_sheets),
         work: number(args, "--work", d.work),
     }
 }
@@ -120,6 +121,7 @@ fn main() -> std::io::Result<()> {
                         &measure::queries(&path, 1)?,
                         limits,
                         number(&args, "--every", 100),
+                        number(&args, "--store", measure::STORE >> 20) << 20,
                     )?;
                 }
                 _ => {
