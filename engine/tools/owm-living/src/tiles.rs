@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::ops::RangeInclusive;
+use std::panic::resume_unwind;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::apply::Delta;
 use crate::base::Base;
@@ -94,40 +96,72 @@ pub struct Drawn {
     pub objects: usize,
 }
 
+/// `memory`: about how many bytes of tiles to hold before they are written.
 fn draw(
     store: &mut Store,
     base: Option<&Base>,
     tiles: impl IntoIterator<Item = TileId>,
+    memory: usize,
 ) -> io::Result<Drawn> {
     let mut drawn = Drawn::default();
     let mut order: Vec<TileId> = tiles.into_iter().collect();
     // what needs the same blocks after each other: the close zooms of a place together
-    order.sort_by_key(|t| {
+    let above = |t: &TileId| {
         let up = t.z.saturating_sub(far::NEAR);
-        let above = TileId { z: t.z - up, x: t.x >> up, y: t.y >> up };
-        (above.z, above.number(), t.z, t.number())
-    });
-    for part in order.chunks(1024) {
-        let mut done = Vec::with_capacity(part.len());
-        let mut reader = Reader::new(store, context());
-        reader.base = base;
-        for tile in part {
-            done.push((tile.number(), pack(&render(&mut reader, *tile)?)));
+        TileId { z: t.z - up, x: t.x >> up, y: t.y >> up }
+    };
+    order.sort_by_key(|t| (t.z.min(far::NEAR), above(t).number(), t.z, t.number()));
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut places = order.chunk_by(|a, b| above(a) == above(b)).peekable();
+    while places.peek().is_some() {
+        // shares of neighbours, so that two threads rarely read the same
+        let (mut tiles, mut some) = (0, Vec::new());
+        while let Some(place) = places.next_if(|_| tiles < 1024 * threads) {
+            tiles += place.len();
+            some.push(place);
         }
-        for (number, data) in done {
-            let key = (Section::Tiles, number);
-            drawn.tiles += 1;
-            drawn.changed += (store.kv.get(key)?.as_deref().unwrap_or(&[]) != data) as usize;
-            store.kv.put(key, data)?;
+        let shares: Vec<_> = some.chunks(some.len().div_ceil(threads * 4)).collect();
+        let next = AtomicUsize::new(0);
+        let work = || -> io::Result<Vec<(u64, Vec<u8>)>> {
+            let mut reader = Reader::new(store, context());
+            reader.base = base;
+            let mut done = Vec::new();
+            while let Some(share) = shares.get(next.fetch_add(1, Relaxed)) {
+                for tile in share.iter().copied().flatten() {
+                    done.push((tile.number(), pack(&render(&mut reader, *tile)?)));
+                }
+            }
+            Ok(done)
+        };
+        let done: Vec<_> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (1..threads.min(shares.len())).map(|_| scope.spawn(work)).collect();
+            let mut done = vec![work()];
+            // a panic goes on here
+            done.extend(workers.into_iter().map(|w| w.join().unwrap_or_else(|e| resume_unwind(e))));
+            done
+        });
+        for part in done {
+            for (number, data) in part? {
+                let key = (Section::Tiles, number);
+                drawn.tiles += 1;
+                drawn.changed += (store.kv.get(key)?.as_deref().unwrap_or(&[]) != data) as usize;
+                store.kv.put(key, data)?;
+            }
         }
+        store.kv.relieve(memory)?;
     }
     Ok(drawn)
 }
 
 /// After `far::build`. `base`: always the same one for a store. Another one means a new build.
-pub fn build(store: &mut Store, base: Option<&Base>, zooms: RangeInclusive<u8>) -> io::Result<Drawn> {
+pub fn build(
+    store: &mut Store,
+    base: Option<&Base>,
+    zooms: RangeInclusive<u8>,
+    memory: usize,
+) -> io::Result<Drawn> {
     let tiles = candidates(store, zooms)?;
-    draw(store, base, tiles)
+    draw(store, base, tiles, memory)
 }
 
 /// After `apply` and `places::update`: draws the tiles that may look different.
@@ -140,7 +174,7 @@ pub fn update(store: &mut Store, base: Option<&Base>, delta: &Delta, min_zoom: u
     };
     far::update(store, &changed)?;
     let tiles = dirty::tiles(&changed);
-    let drawn = draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom))?;
+    let drawn = draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom), usize::MAX)?;
     Ok(Drawn { objects: changed.len(), ..drawn })
 }
 

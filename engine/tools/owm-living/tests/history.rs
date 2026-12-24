@@ -186,6 +186,9 @@ fn dir(name: String) -> PathBuf {
 /// All of them.
 const MIN_ZOOM: u8 = 0;
 
+/// So little memory that a build puts everything into files that it can.
+const LITTLE: usize = 1 << 12;
+
 /// A store of `state`, built from nothing.
 fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
     let read = |wanted: &[Kind], each: &mut dyn FnMut(Object)| {
@@ -193,11 +196,11 @@ fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
         Ok(Header::default())
     };
     let dir = dir(name);
-    let mut store = Store { kv: build_from(read, &dir, 1 << 12).unwrap() };
+    let mut store = Store { kv: build_from(read, &dir, LITTLE).unwrap() };
     places::build(&mut store).unwrap();
     if map {
-        far::build(&mut store, tiles::context()).unwrap();
-        tiles::build(&mut store, None, MIN_ZOOM..=MAX_ZOOM).unwrap();
+        far::build(&mut store, tiles::context(), LITTLE).unwrap();
+        tiles::build(&mut store, None, MIN_ZOOM..=MAX_ZOOM, LITTLE).unwrap();
     }
     store
 }

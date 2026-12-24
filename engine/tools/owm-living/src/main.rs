@@ -33,12 +33,15 @@ const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
   compare <store> <store>                  are they equal, byte by byte?
   info <store>                             what is in it";
 
+/// What a build holds in memory before it writes, in bytes.
+const MEMORY: usize = 512 << 20;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        ["build", pbf, dir] => run_build(pbf, dir, 512),
-        ["build", pbf, dir, mb] => run_build(pbf, dir, mb.parse().unwrap_or(512).max(16)),
+        ["build", pbf, dir] => run_build(pbf, dir, MEMORY),
+        ["build", pbf, dir, mb] => run_build(pbf, dir, mb.parse().unwrap_or(512).max(16) << 20),
         ["apply", dir, ref files @ ..] if !files.is_empty() => run_apply(dir, files),
         ["fork", dir, new, sequence] => run_fork(dir, new, sequence),
         ["minutes", dir, region, n, ref files @ ..] if !files.is_empty() => {
@@ -78,9 +81,9 @@ fn peak_memory() -> Option<u64> {
     Some(line.trim().split(' ').next()?.parse::<u64>().ok()? / 1000)
 }
 
-fn run_build(pbf: &str, dir: &str, mb: usize) -> io::Result<bool> {
+fn run_build(pbf: &str, dir: &str, memory: usize) -> io::Result<bool> {
     let start = Instant::now();
-    let mut store = Store { kv: build(Path::new(pbf), Path::new(dir), mb << 20)? };
+    let mut store = Store { kv: build(Path::new(pbf), Path::new(dir), memory)? };
     places::build(&mut store)?;
     store.kv.commit()?;
     println!("built in {:.1} s", start.elapsed().as_secs_f64());
@@ -181,11 +184,11 @@ fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
     for old in store.kv.numbers(Section::Tiles, 0, u64::MAX) {
         store.kv.put((Section::Tiles, old), Vec::new())?;
     }
-    far::build(&mut store, tiles::context())?;
+    far::build(&mut store, tiles::context(), MEMORY)?;
     println!("the map from far away: {:.1} s", start.elapsed().as_secs_f64());
     for zooms in [min_zoom..=far::NEAR - 1, min_zoom.max(far::NEAR)..=MAX_ZOOM] {
         let start = Instant::now();
-        let drawn = tiles::build(&mut store, base.as_ref(), zooms.clone())?;
+        let drawn = tiles::build(&mut store, base.as_ref(), zooms.clone(), MEMORY)?;
         let time = start.elapsed().as_secs_f64();
         println!("zooms {zooms:?}: {} tiles, {} with content, {time:.1} s", drawn.tiles, drawn.changed);
     }
