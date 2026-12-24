@@ -375,6 +375,31 @@ it finds the stack's containers by their compose project.
 
 ## Merging
 
+### Merge train
+
+Finished pull requests with the label `merge-train` are tested together and merged together
+(`scripts/ci/merge-train.ts`, started by `merge-train.yml`), so that the long tests run once for
+several of them, and main can't go red because two that are fine alone don't fit together:
+
+1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
+   or whose own required checks failed, loses the label. One that conflicts with another in the train takes the next.
+2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (phone and tablet) if one of the
+   pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
+3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
+   gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
+   meanwhile, the pull requests are merged one by one instead.
+4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
+   the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
+
+The commit status `merge train` on a pull request says where it is. A pull request that changes a workflow
+can't go along: GitHub doesn't let a workflow's token push one. One that touches the data scripts first
+needs their trial build to pass (`ready-to-merge` starts it). While main is red no train departs.
+
+If a train seems stuck: `gh workflow run merge-train.yml` looks again and does the next step. To stop one, take the label
+off one of its pull requests.
+
+### Main's rules
+
 Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android`, `images` and
 `budgets` jobs of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
 branch merged with main as it was at the push: a push while main is red goes red too, but a
@@ -400,8 +425,8 @@ Never `--admin`. Renaming or removing one of the five jobs needs the ruleset cha
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web
-e2e suite only with the `ready-to-merge` label. Wait for both before you merge. A merge queue would test each combination without these rules, but GitHub offers
-it only to repositories owned by an organisation.
+e2e suite only with the `ready-to-merge` label. Wait for both before you merge. GitHub's own merge queue would do what the merge train does, but
+GitHub offers it only to repositories owned by an organisation.
 
 ### CI runners
 
@@ -953,6 +978,41 @@ table above for those runs.
 Locally the same script compares two builds on a quiet machine:
 `scripts/ci/bench-ab.sh <dist A> <dist B> <out folder>`. Its timings on a busy machine say
 nothing.
+
+### Experiments on GitHub's runners
+
+A trial workflow on a branch of its own (a data build, a load test, a benchmark) runs on the same 20
+places as the pull requests' checks, and GitHub starts jobs in the order they came. On 2026-12-23 and
+12-24 such trials took two thirds of all runner minutes, and in the afternoon the checks waited up to 35 minutes
+for them. So all experiments share a few slots: 5 by day, 12 from 23:00 to 7:00 (Berlin). A job without a
+free slot waits, without a runner and without being cancelled. Each trial workflow asks for its slots first:
+
+```yaml
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 3, minutes: 40 }   # how many jobs take a slot, and what the longest takes, roughly
+  build:                             # one job
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+  measure:                           # two at once: the matrix' jobs take the slots after it
+    needs: [slots, build]
+    strategy: { matrix: { index: [1, 2] } }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.index] }}", queue: max }
+```
+
+- **Every job takes a slot**, except ones that take less than a minute. Jobs that wait for each other can
+  share one: use the same index.
+- **`minutes`** decides which slot is free first, and who may start at night. Jobs of up to 20 minutes
+  have a slot that longer ones don't get. Always set `timeout-minutes` too: a hung job holds its slot.
+- **Let a run fail early**: check inputs, disk space and downloads before the hours of work. On each of
+  those two days ~1,450 minutes went into runs that failed or were cancelled.
+- **Long ones at night**: a run of several hours started after 23:00 holds up nobody. One that was
+  started before and still waits keeps its day slot: cancel it and start it again.
+- A new workflow that isn't an experiment goes into the list in `scripts/ci/experiment-slots.test.ts`.
 
 ### Serving load test
 

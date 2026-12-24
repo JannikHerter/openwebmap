@@ -256,6 +256,41 @@ Rhine-Westphalia, 291,867 in Baden-Württemberg's; the highest real ones are abo
 apart from a university campus in Rheinland-Pfalz that numbers its buildings from 9901). Neither has
 postcodes. It takes 95 s and 1.8 GB on a laptop.
 
+**One runner of GitHub's gets no answer, another one does.** On 23 December 2026 `opendata.bosa.be`
+(Belgium) took no connection from one build's runner from 23:09 to 23:52 UTC, while another
+runner downloaded all three files from 23:33 to 23:41. Two other builds and nine test runners reached
+it too. So the "Region data" workflow asks for the registers in a job
+of its own (`registers`), and for those still missing at its end once more on another runner
+(`registers-again`), while the map's layers are built. If that one gets no answer either, the job fails;
+"Re-run failed jobs" then repeats only it and what waits for it. (A German state that doesn't answer isn't asked for again: Overture's
+copy has taken its place by then, if that can be had. That happened to Baden-Württemberg's in another build.)
+
+**Belgium doesn't come from Overture,** although Overture has the same three registers (CC BY 4.0). Its rows don't
+have the registers' `status`, so in Flanders houses that are gone or only planned can't be told from
+the others. Overture's release 2026-12-16.0 (collected on 8 December) against the registers of 24 December, by street, number and postcode:
+
+| | The register, `current` only | Not in Overture's copy | Only in the copy |
+|---|---|---|---|
+| Flanders | 2,765,272 | 52,975 (1.9 %) | 93,250 (3.4 %): 64,635 `retired`, 28,676 `proposed`, 1,175 `rejected` |
+| Wallonia | 1,522,984 | 11,166 (0.7 %) | 1,424 (0.1 %) |
+| Brussels | 226,776 | 1,187 (0.5 %) | 339 (0.1 %) |
+
+(A number can have two of these statuses, and some differences may be the 16 days between the two.) OSM probably lacks the
+retired ones, so they would be added to the search. In Wallonia and Brussels the copy has hardly anything extra. What it lacks in all
+three are the second language (Brussels is in French only) and the names of villages within a municipality.
+
+**The registers we do take from Overture:** Overture's layout has no status for any country, and OpenAddresses, which most of them come through,
+filters by none in the configurations read. So for those, a status in the file OpenAddresses reads would be lost. The columns of these files
+(the first rows, 2026-12-24):
+
+| No status column in the file OpenAddresses reads | Not seen |
+|---|---|
+| Brandenburg, Mecklenburg-Vorpommern, Niedersachsen (both made from the cadastre's data by OpenAddresses), Saarland, Schleswig-Holstein; Finland, Iceland, Italy, Poland, Portugal, Slovakia, Slovenia, Spain. Croatia: only the date an address is valid from | Bremen, Hessen, Sachsen-Anhalt, Thüringen; Estonia, France. Hamburg: no status in the part read |
+
+That doesn't prove these files hold only existing houses: whether a publisher leaves planned and retired ones out isn't said in them, and their
+documentation wasn't found quickly. None of them is known to have Flanders' problem. Before a new country is taken from
+Overture, look for a status in its register first.
+
 ### Left out
 
 | Country | Covered by OSM alone | Why |

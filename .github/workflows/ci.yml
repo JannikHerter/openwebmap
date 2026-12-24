@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  # a merge train and main after it (merge-train.yml)
+  workflow_dispatch:
+    inputs:
+      train_base:
+        description: "The commit of main a merge train is built on"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -15,9 +22,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# On a pull request into main, `geocoder`, `android` and `images` end early when it changes
+# On a pull request into main and on a merge train, `geocoder`, `android` and `images` end early when it changes
 # nothing they check (scripts/ci/skip-unchanged.sh), and `images` builds only what it changes.
 # On main every job does its work.
+env:
+  TRAIN_BASE: ${{ inputs.train_base }}
+
 jobs:
   check:
     # arm64: 4 real cores, where the x64 runners' 4 are two cores with two threads each. What the
@@ -150,7 +160,7 @@ jobs:
         if: steps.changed.outputs.skip != 'true'
         run: echo "app=$(git rev-parse HEAD:apps/android)" >>"$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
-        if: steps.changed.outputs.skip != 'true' && github.event_name == 'pull_request'
+        if: steps.changed.outputs.skip != 'true' && github.ref != 'refs/heads/main'
         with:
           path: &android-build |
             apps/android/.gradle
@@ -167,7 +177,7 @@ jobs:
       # -Dorg.gradle.jvmargs: with Java's optimising compiler, unlike apps/android/gradle.properties.
       # Lint runs for minutes inside Gradle, and without it took 1.6 to 2 times as long
       # (docs/android.md#cheap-builds).
-      - run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug ${{ github.event_name == 'push' && ':app:assembleDebugAndroidTest' || '' }} :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
+      - run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug ${{ github.ref == 'refs/heads/main' && ':app:assembleDebugAndroidTest' || '' }} :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/android
       # the screens as the UI tests on the JVM saw them (docs/android.md#where-a-ui-test-runs)
@@ -186,19 +196,19 @@ jobs:
       # libraries before their symbols are stripped, the APK and the reports. And without the
       # configuration cache: it names downloaded files by path and fails the build, instead of
       # downloading them, when setup-gradle's entry is missing or incomplete.
-      - if: github.event_name == 'push'
+      - if: github.ref == 'refs/heads/main'
         working-directory: apps/android
         run: |
           ./gradlew --stop
           rm -rf .gradle/configuration-cache app/build/intermediates/merged_native_libs app/build/outputs app/build/reports app/build/test-results
       - uses: actions/cache/save@v6
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main'
         with:
           path: *android-build
           key: android-build-${{ steps.tree.outputs.app }}
       # Pull requests only continue the newest one, and on a day with 34 merges into the app the
       # builds would take a third of the 10 GB that all caches share.
-      - if: github.event_name == 'push'
+      - if: github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 2
         env:
@@ -256,9 +266,9 @@ jobs:
           ANDROID_SKIPPED: ${{ needs.android.outputs.skipped }}
           APK_BYTES: ${{ needs.android.outputs.apk-bytes }}
       # main's numbers, also when over a budget: the PR that fixes it compares with them
-      - if: ${{ !cancelled() && github.event_name == 'push' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         run: cp .perf/metrics.json .perf/main.json
-      - if: ${{ !cancelled() && github.event_name == 'push' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
           path: .perf/main.json
@@ -273,7 +283,7 @@ jobs:
   # This one waits for no other job: with every runner busy a job that `needs` another queues a
   # second time, behind everything that came in meanwhile (2.5 h more on 2026-12-20).
   images:
-    if: github.event_name == 'pull_request'
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     env: &images-env
       SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
@@ -299,7 +309,7 @@ jobs:
   # ghcr.io/<owner>/<repo>/<service>:<commit>, for hosts that pull instead of building
   # (infra/compose.images.yml, docs/hosting.md#deploying).
   publish-images:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     needs: [check, geocoder]
     runs-on: ubuntu-latest
     permissions:
@@ -316,3 +326,17 @@ jobs:
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           scripts/ci/build-images.sh "$IMAGES" "$GITHUB_SHA" --push
+
+  # The end of a merge train's test: the train takes its next step (scripts/ci/merge-train.ts, which knows this
+  # job by its name). GitHub sends no event for a run that a workflow's token has started.
+  train:
+    # (and on main after a train: while it is red, no train departs)
+    if: ${{ always() && (startsWith(github.ref, 'refs/heads/train/') || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: [check, geocoder, android, images, budgets]
+    runs-on: ubuntu-26.04-arm
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run merge-train.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
