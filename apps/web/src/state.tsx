@@ -102,6 +102,7 @@ export interface Asked {
 
 /** The best place of the answer a question follows on. */
 export interface AskedBefore {
+  id: string;
   name: string;
   distanceM: number;
   price?: AskPrice;

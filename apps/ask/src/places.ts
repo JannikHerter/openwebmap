@@ -177,6 +177,10 @@ const BIG_M = 150;
 const BIG =
   /^(natural=(water|beach|wood)|leisure=(park|nature_reserve|garden|golf_course|marina)|tourism=(zoo|theme_park)|landuse=.*)$/;
 
+/** Where the street decides whether it is quiet (traffic-noise.ts). */
+export const HEARS_IT =
+  /^(leisure=(park|garden|nature_reserve|playground|picnic_table|dog_park|bathing_place|swimming_area)|natural=beach|amenity=(bench|biergarten|shelter)|tourism=(viewpoint|picnic_site|camp_site|caravan_site|hotel|hostel|guest_house|apartment|chalet|alpine_hut|wilderness_hut))$/;
+
 /** Points along the outline of a lake or a park: "at the lake" isn't at its middle. */
 function edgeOf(geometry: Feature["geometry"]): Ring | undefined {
   const lines: Ring[] = [];
@@ -207,16 +211,50 @@ function edgeOf(geometry: Feature["geometry"]): Ring | undefined {
   return out;
 }
 
+/** So far apart are the points inside of a big one, and so many fields are tried. */
+const INNER_M = 200;
+const MOST_FIELDS = 2500;
+/** Points all over a park or a wood: a café in the middle of it is at the park, not far from it. */
+function innerOf({ type, coordinates }: Feature["geometry"]): Ring {
+  if (type !== "Polygon" && type !== "MultiPolygon") return [];
+  const rings = (type === "Polygon" ? coordinates : (coordinates as Ring[][]).flat()) as Ring[];
+  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of rings.flat()) {
+    [w, e] = [Math.min(w, x), Math.max(e, x)];
+    [s, n] = [Math.min(s, y), Math.max(n, y)];
+  }
+  const [wide, high] = [distanceLonLatM(w, s, e, s), distanceLonLatM(w, s, w, n)];
+  const step = Math.max(INNER_M, Math.sqrt((wide * high) / MOST_FIELDS));
+  const [dx, dy] = [((e - w) * step) / wide, ((n - s) * step) / high];
+  const out: Ring = [];
+  for (let x = w + dx / 2; x < e; x += dx)
+    for (let y = s + dy / 2; y < n; y += dy) {
+      // (a hole is a ring in a ring)
+      let inside = false;
+      for (const ring of rings)
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const [ax, ay] = ring[i] as Ring[number];
+          const [bx, by] = ring[j] as Ring[number];
+          if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+        }
+      if (inside) out.push([x, y]);
+    }
+  return out;
+}
+
 export function osmPlace(feature: Feature): Place | undefined {
   const { "@type": type, "@id": id, ...rest } = feature.properties;
   const tags = rest as Record<string, string>;
   if (!kindsOf(tags).length || closedOff(tags)) return undefined;
   const at = middle(feature.geometry);
   if (!at) return undefined;
-  const edge = kindsOf(tags).some((k) => BIG.test(k)) ? edgeOf(feature.geometry) : undefined;
+  const big = kindsOf(tags).some((k) => BIG.test(k) || HEARS_IT.test(k));
+  const edge = big ? edgeOf(feature.geometry) : undefined;
+  const inner = edge && tags.natural !== "water" ? innerOf(feature.geometry) : [];
   return {
     ...{ id: `${String(type)[0]}${id}`, lon: at[0], lat: at[1], tags },
     ...(edge ? { edge } : {}),
+    ...(inner.length ? { inner } : {}),
   };
 }
 

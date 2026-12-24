@@ -63,6 +63,40 @@ it("wants nothing that stands in a list behind a not, whatever joins it", () => 
     }
 });
 
+const BESIDES = [
+  {
+    ...{
+      places: ["Café", "Restaurant", "Hotel"],
+      near: ["nahe einem Park", "neben einem Spielplatz"],
+    },
+    joins: [" und ", ", ", " & ", " + "],
+    wishes: { "mit WLAN": "wifi", "ohne Hunde": "dogs", "mit Terrasse": "outdoorSeating" },
+  },
+  {
+    ...{ places: ["café", "restaurant", "hotel"], near: ["near a park", "next to a playground"] },
+    joins: [" and ", ", ", " & ", " + "],
+    wishes: { "with wifi": "wifi", "without dogs": "dogs", "with a terrace": "outdoorSeating" },
+  },
+];
+
+it("gives a wish behind what is close by to the place itself", () => {
+  let seen = 0;
+  for (const { places, near, joins, wishes } of BESIDES)
+    for (const place of places)
+      for (const beside of near)
+        for (const join of joins)
+          for (const [wish, id] of Object.entries(wishes)) {
+            const question = `${place} ${beside}${join}${wish}`;
+            const stop = sure(question);
+            if (!stop) continue;
+            seen++;
+            expect(stop.traits, question).toMatchObject([{ id }]);
+            expect(stop.nearby, question).toHaveLength(1);
+            expect(stop.nearby[0]?.traits ?? [], question).toEqual([]);
+          }
+  expect(seen).toBeGreaterThan(100);
+});
+
 type Seen = { there: boolean; optional?: boolean | undefined };
 const trait = (id: string) => (s: AskStop) => {
   const found = s.traits.find((t) => t.id === id);

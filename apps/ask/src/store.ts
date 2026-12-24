@@ -50,8 +50,11 @@ export type Box = [west: number, south: number, east: number, north: number];
 /** A place as the table has it, without what its website says. */
 export type Row = Place & { row: number };
 
-/** Which of a box's places are worth reading. */
-type Keep = (row: number, lon: number, lat: number) => boolean;
+export interface Spot {
+  row: number;
+  lon: number;
+  lat: number;
+}
 
 /** A place with everything we know about it. */
 export interface Known extends Place {
@@ -135,7 +138,7 @@ export class Store {
     const { lastInsertRowid: id } = this.sql(
       "INSERT INTO place (ref, lon, lat, tags) VALUES (?, ?, ?, ?)",
     ).run(place.id, place.lon, place.lat, JSON.stringify(place.tags));
-    const spots = [[place.lon, place.lat] as const, ...(place.edge ?? [])];
+    const spots = [[place.lon, place.lat] as const, ...(place.edge ?? []), ...(place.inner ?? [])];
     for (const name of new Set(kindsOf(place.tags))) {
       const kind = this.kindOf(name) ?? this.addKind(name);
       for (const [n, [lon, lat]] of spots.entries())
@@ -192,62 +195,53 @@ export class Store {
   }
 
   /** Places of these kinds in a box, without their facts. */
-  find(kinds: string[], box: Box, keep?: Keep): Row[] {
-    return this.rows(false, kinds, box, keep);
+  find(kinds: string[], box: Box): Row[] {
+    return this.spots(kinds, [box]).map((spot) => this.read(spot));
   }
 
-  /** The same for several boxes, each place once. */
-  findAll(kinds: string[], boxes: Box[], keep: Keep): Row[] {
-    const seen = new Set<number>();
-    return boxes.flatMap((box) =>
-      this.find(kinds, box, (row, lon, lat) => {
-        if (seen.has(row)) return false;
-        seen.add(row);
-        return keep(row, lon, lat);
-      }),
-    );
-  }
-
-  /** Points on the edge of the big ones in a box: the place, where its edge is. */
-  edges(kinds: string[], box: Box): Row[] {
-    return this.rows(true, kinds, box);
-  }
-
-  private rows(edge: boolean, kinds: string[], box: Box, keep?: Keep): Row[] {
+  /**
+   * Where they are, each once; `edge`: the points on the edge of the big ones and in them instead. Nothing is
+   * read of the places themselves: that is most of the work.
+   */
+  spots(kinds: string[], boxes: Box[], edge = false): Spot[] {
     const [w, s, e, n] = this.reach;
-    const [west, south] = [Math.max(box[0], w), Math.max(box[1], s)];
-    const [east, north] = [Math.min(box[2], e), Math.min(box[3], n)];
-    const out: Row[] = [];
-    // (a place can be of two of the kinds)
-    const seen = new Set<string>();
-    for (const name of new Set(kinds)) {
-      const kind = this.kindOf(name);
-      if (kind === undefined) continue;
-      for (let column = columnOf(west); column <= columnOf(east); column++) {
-        const spots = this.sql(
-          "SELECT place, n, lon, lat FROM spot WHERE kind = ? AND square BETWEEN ? AND ?",
-        ).all(
-          kind,
-          column * COLUMN + rowOf(south),
-          column * COLUMN + rowOf(north),
-        ) as unknown as Array<{ place: number; n: number; lon: number; lat: number }>;
-        for (const { place, n, lon, lat } of spots) {
-          if (n > 0 !== edge) continue;
-          if (lon < west || lon > east || lat < south || lat > north) continue;
-          const key = `${place} ${n}`;
-          if (seen.has(key) || (keep && !keep(place, lon, lat))) continue;
-          seen.add(key);
-          // (the tags are read last: that is most of the work)
-          const { ref, tags } = this.sql("SELECT ref, tags FROM place WHERE id = ?").get(place) as {
-            ref: string;
-            tags: string;
-          };
-          const known = JSON.parse(tags) as Record<string, string>;
-          out.push({ row: place, id: ref, lon, lat, tags: known });
+    const out: Spot[] = [];
+    // (a place can be of two of the kinds, and in two of the boxes)
+    const seen = new Set<string | number>();
+    for (const box of boxes) {
+      const [west, south] = [Math.max(box[0], w), Math.max(box[1], s)];
+      const [east, north] = [Math.min(box[2], e), Math.min(box[3], n)];
+      for (const name of new Set(kinds)) {
+        const kind = this.kindOf(name);
+        if (kind === undefined) continue;
+        for (let column = columnOf(west); column <= columnOf(east); column++) {
+          const found = this.sql(
+            "SELECT place AS row, n, lon, lat FROM spot WHERE kind = ? AND square BETWEEN ? AND ?",
+          ).all(
+            kind,
+            column * COLUMN + rowOf(south),
+            column * COLUMN + rowOf(north),
+          ) as unknown as Array<Spot & { n: number }>;
+          for (const { row, n, lon, lat } of found) {
+            if (n > 0 !== edge) continue;
+            if (lon < west || lon > east || lat < south || lat > north) continue;
+            const key = edge ? `${row} ${n}` : row;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({ row, lon, lat });
+          }
         }
       }
     }
     return out;
+  }
+
+  read({ row, lon, lat }: Spot): Row {
+    const { ref, tags } = this.sql("SELECT ref, tags FROM place WHERE id = ?").get(row) as {
+      ref: string;
+      tags: string;
+    };
+    return { row, id: ref, lon, lat, tags: JSON.parse(tags) as Record<string, string> };
   }
 
   /** Everything, for the evals. */

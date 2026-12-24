@@ -9,6 +9,8 @@ export interface Place {
   tags: Record<string, string>;
   /** Points along the outline of something big, for what is beside it. */
   edge?: Array<[number, number]>;
+  /** ... and all over it, for what is in it. */
+  inner?: Array<[number, number]>;
 }
 
 /** Where a fact stands: the page, its words, and when we read them. */

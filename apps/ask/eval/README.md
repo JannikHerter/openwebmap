@@ -35,8 +35,8 @@ the raw data.
 | | Right place first | Right place in the top ten | Good places found | Known-wrong shown |
 |---|---|---|---|---|
 | Today's search (name search and categories, 48 questions) | 2 | 4 | 8 % | 2 |
-| Word lists alone (54 stops) | 31 | 37 | 60 % | 3 |
-| The gold queries: the engine and the facts alone (54 stops) | 46 | 51 | 83 % | 6 |
+| Word lists alone (54 stops) | 31 | 37 | 59 % | 3 |
+| The gold queries: the engine and the facts alone (54 stops) | 46 | 51 | 80 % | 4 |
 
 **The scripts**
 

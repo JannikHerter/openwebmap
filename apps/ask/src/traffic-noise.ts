@@ -1,6 +1,6 @@
 import { distanceLonLatM } from "@openwebmap/shared/geo";
 import type { Place } from "./facts.ts";
-import { kindsOf } from "./places.ts";
+import { HEARS_IT, kindsOf } from "./places.ts";
 
 /**
  * How near a place is to the traffic one hears: OSM has no tag for quiet, but it has every road
@@ -25,9 +25,6 @@ const REACH: Record<string, [beside: number, away: number]> = {
   subway: [20, 60],
 };
 const FARTHEST = 500;
-
-const HEARS_IT =
-  /^(leisure=(park|garden|nature_reserve|playground|picnic_table|dog_park|bathing_place|swimming_area)|natural=beach|amenity=(bench|biergarten|shelter)|tourism=(viewpoint|picnic_site|camp_site|caravan_site|hotel|hostel|guest_house|apartment|chalet|alpine_hut|wilderness_hut))$/;
 
 export interface Way {
   geometry: { type: string; coordinates: Array<[number, number]> };

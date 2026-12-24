@@ -239,7 +239,9 @@ describe("answers come from stored facts only", () => {
     expect(looked).toBe(restaurants);
     const place = store.byRef("n1");
     if (!place) throw new Error("no place");
-    expect(crowd.checks(place, stop, clock, new Lookups(count, 2))[0]?.verdict).toBe("unknown");
+    expect(crowd.checks(place, stop, clock, new Lookups(count, { measured: 1 }))[0]?.verdict).toBe(
+      "unknown",
+    );
   });
 
   it("finds no place that surely fits a wish nobody understood", () => {
@@ -396,6 +398,49 @@ describe("answers come from stored facts only", () => {
     ]);
   });
 
+  it("doesn't take a wide word for a cuisine for a no", () => {
+    const kitchens = new Store(":memory:", true);
+    kitchens.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    for (const [i, cuisine] of ["asian", "international", "regional", "italian"].entries())
+      kitchens.add({
+        ...{ id: `n${i}`, lon: 10, lat: 48.4 + i / 1000 },
+        tags: { name: cuisine, amenity: "restaurant", cuisine },
+      });
+    const sureOf = (stop: Partial<AskStop>) => {
+      const all = { find: ["amenity=restaurant"], traits: [], nearby: [], ...stop };
+      const query = { stops: [all], where: { kind: "map" as const }, notUnderstood: [] };
+      const [one] = new Engine(kitchens).answer({ query, around: [10, 48.4] }, clock).stops;
+      return [one?.fits.map((p) => p.name), one?.closest.map((p) => p.name)];
+    };
+    const wide = ["asian", "international", "regional"];
+    expect(sureOf({ not: { cuisine: ["chinese"] } })).toEqual([["italian"], wide]);
+    // … and for one who looks for it, it may be
+    expect(sureOf({ cuisine: ["chinese"] })).toEqual([[], wide]);
+    kitchens.close();
+  });
+
+  it("reads each place once for a whole request, however many stops and looks it has", () => {
+    let read = 0;
+    const count = new Proxy(store, {
+      get: (s, key) => {
+        if (key === "read") read++;
+        const value = Reflect.get(s, key, s);
+        return typeof value === "function" ? value.bind(s) : value;
+      },
+    });
+    const near = { find: ["amenity=restaurant"], traits: [], withinM: 2000 };
+    const stop: AskStop = { find: ["amenity=restaurant"], traits: [], nearby: [near] };
+    const looks = [0, 1, 2].map((i) => ({ around: [10, 48.4 + i / 1000] as [number, number] }));
+    new Engine(count).answer(
+      {
+        query: { stops: [stop, stop, stop], where: { kind: "map" }, notUnderstood: [] },
+        ...{ around: [10, 48.4], looks },
+      },
+      clock,
+    );
+    expect(read).toBe(restaurants);
+  });
+
   it("calls a place no chain only as probable, and not if others share its name", () => {
     const shops = new Store(":memory:", true);
     shops.setMeta("area", "[9.9,48.3,10.1,48.5]");
@@ -453,13 +498,17 @@ describe("answers come from stored facts only", () => {
     ]);
     const find = ["leisure=playground"];
     expect(ask({ find }).fits).toEqual(["Spielplatz", "Spielplatz weit"]);
-    expect(ask({ find }, { nearerThanM: 451 }).fits).toEqual(["Spielplatz"]);
-    expect(ask({ find }, { nearerThanM: 449 }).fits).toEqual([]);
+    expect(ask({ find }, { nearerThanM: 452 }).fits).toEqual(["Spielplatz"]);
+    expect(ask({ find }, { nearerThanM: 450 }).fits).toEqual([]);
+    // the place itself isn't closer than itself, nor cheaper
+    const [near] = answer.stops[0]?.fits ?? [];
+    expect(ask({ find }, { nearerThanM: near?.distanceM }).fits).toEqual([]);
+    expect(ask({ find }, { except: near?.id }).fits).toEqual(["Spielplatz weit"]);
     // "something closer" is about the last stop only
     const both = engine.answer(
       {
         query: { stops: [stop, stop], where: { kind: "map" }, notUnderstood: [] },
-        ...{ around: [10, 48.4], radiusM: 2000, nearerThanM: 451 },
+        ...{ around: [10, 48.4], radiusM: 2000, nearerThanM: 452 },
       },
       clock,
     );
