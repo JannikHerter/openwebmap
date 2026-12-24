@@ -5,11 +5,15 @@
  *
  * Built into index.html by first-plugin.ts, so every byte here is one before the first picture.
  */
+import { savesData } from "../lib/http.ts";
 import { DEFAULT_VIEW } from "../map/defaultView.ts";
+import { loadApp } from "./app.ts";
+import type { Ranges } from "./archive.ts";
 import { type Camera, Drawing, type FirstLayer, WORLD } from "./draw.ts";
 import { type Gestures, listen } from "./gestures.ts";
 import { type FirstSearch, startSearch } from "./search.ts";
 import { sheetOn } from "./sheet.ts";
+import { tilesOf } from "./tiles.ts";
 
 /** Put here by the build. */
 declare const FIRST_STYLE: { light: FirstLayer[]; dark: FirstLayer[] };
@@ -26,6 +30,8 @@ export interface FirstMap {
   hide(): void;
   remove(): void;
   search: FirstSearch;
+  /** What it has downloaded of the basemap, for the app. */
+  ranges: Ranges;
 }
 
 const stored = (key: string): unknown => {
@@ -40,33 +46,46 @@ const stored = (key: string): unknown => {
 const OVERVIEW = [3, 4, 2] as const;
 /** … and its part with something in it, in the world's square. */
 const AREA = { left: 16.23 / 32, top: 9.81 / 32, right: 17.3 / 32, bottom: 11.53 / 32 };
+/** How long the app's files wait for the first tile. */
+const PATIENCE_MS = 1500;
 /** The zooms its detail is enough for: the app's map has more from 6 on. */
 const ZOOMS = [DEFAULT_VIEW.zoom - 0.4, 6.6] as const;
 
 const mercatorY = (lat: number) =>
   0.5 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI);
 
-/** The view the page opens with, if the start map can draw it: the default, or one near it. */
+/** The view the page opens with. A turned or tilted map waits for the app. */
 function firstView(): Camera | undefined {
   let { zoom } = DEFAULT_VIEW;
   let [lon, lat] = DEFAULT_VIEW.center;
   if (location.hash) {
-    // no more in it than the place: a turned or tilted map waits for the app
     const [, z, y, x] = /^#map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)$/.exec(location.hash) ?? [];
     if (!z) return;
     [zoom, lat, lon] = [Number(z), Number(y), Number(x)];
   }
-  const camera = { x: lon / 360 + 0.5, y: mercatorY(lat), zoom };
-  const limited = { ...camera };
-  limit(limited);
-  const off = Math.max(
-    Math.abs(limited.x - camera.x) * WORLD(zoom),
-    Math.abs(limited.y - camera.y) * WORLD(zoom),
-  );
-  return zoom >= ZOOMS[0] && zoom <= ZOOMS[1] && off < 1 ? camera : undefined;
+  return { x: lon / 360 + 0.5, y: mercatorY(lat), zoom };
 }
 
-/** Keeps the screen where something is drawn. */
+/** The app's files are on the device: its own map is there before this one would be. */
+function appIsHere(): boolean {
+  const [visit] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  return visit?.type === "reload" || !!navigator.serviceWorker?.controller;
+}
+
+/** The page brings all of this view with it: the default one, or one near it. */
+function isBrought(camera: Camera): boolean {
+  const limited = { ...camera };
+  limit(limited);
+  const world = WORLD(camera.zoom);
+  return (
+    camera.zoom <= ZOOMS[1] &&
+    limited.zoom === camera.zoom &&
+    Math.abs(limited.x - camera.x) * world < 1 &&
+    Math.abs(limited.y - camera.y) * world < 1
+  );
+}
+
+/** Keeps the screen where the page brings something to draw. */
 function limit(camera: Camera): void {
   camera.zoom = Math.max(ZOOMS[0], Math.min(DEFAULT_VIEW.zoom + 3, camera.zoom));
   const world = WORLD(camera.zoom);
@@ -84,7 +103,7 @@ export interface Texts {
 function start(texts: Record<string, Texts>) {
   const html = document.documentElement;
   const element = document.getElementById("first-map");
-  // the default view and those near it, on a phone. Everything else waits for the app, as before
+  // on a phone, without a place or a route to show. Those wait for the app, as before
   const layers = stored("map-layers") as Record<string, unknown> | null;
   const camera = firstView();
   if (
@@ -95,7 +114,11 @@ function start(texts: Record<string, Texts>) {
     innerHeight > 1024 ||
     (layers && (layers.globe || layers.terrain || (layers.base ?? "map") !== "map"))
   )
-    return;
+    return loadApp();
+  const brought = isBrought(camera);
+  // the same as map/startup.ts asks before it downloads ahead
+  if (!brought && (camera.zoom < 5 || !navigator.onLine || savesData() || appIsHere()))
+    return loadApp();
 
   const theme = stored("theme");
   const dark =
@@ -110,8 +133,6 @@ function start(texts: Record<string, Texts>) {
   html.dir = language === "ar" ? "rtl" : "ltr";
   html.dataset.first = "";
 
-  const canvas = document.createElement("canvas");
-  element.append(canvas);
   const drawing = new Drawing(
     FIRST_STYLE[dark ? "dark" : "light"],
     language,
@@ -120,7 +141,10 @@ function start(texts: Record<string, Texts>) {
   let moved = () => {};
   let ended = () => {};
   let gestures: Gestures | undefined;
-  const sheet = sheetOn(canvas, drawing, element);
+  // until there is something to draw. A canvas would be black
+  element.style.background = drawing.background;
+  const ranges: Ranges = new Map();
+  const sheet = sheetOn(drawing, element, !brought);
   const resized = () => gestures?.resized();
   const first: FirstMap = {
     painted: false,
@@ -141,34 +165,64 @@ function start(texts: Record<string, Texts>) {
       removeEventListener("resize", resized);
       gestures?.stop();
       sheet.stop();
+      tiles?.stop();
       document.getElementById("first")?.remove();
       delete html.dataset.first;
       delete window.__owmFirst;
       delete window.__owmFirstData;
     },
+    ranges,
     search: startSearch(texts[language] as Texts, language, () => first.camera()),
   };
   window.__owmFirst = first;
-  addEventListener("resize", resized);
-
-  window.__owmFirstData = (base64) => {
-    const text = atob(base64);
-    const bytes = new Uint8Array(text.length);
-    for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i);
-    drawing.add(bytes, ...OVERVIEW, 5);
+  const begin = () => {
+    const { zoom } = camera;
     gestures = listen({
       element,
       camera,
-      limit,
+      limit: brought
+        ? limit
+        : (c) => {
+            c.zoom = Math.max(zoom - 1, Math.min(zoom + 1.5, c.zoom));
+          },
       draw: sheet.draw,
       stretch: sheet.stretch,
       moved() {
         sheet.hurry();
         moved();
       },
-      ended: () => ended(),
+      ended() {
+        tiles?.load().catch(() => {});
+        ended();
+      },
     });
     first.painted = true;
+  };
+  const tiles = brought
+    ? undefined
+    : tilesOf(ranges, camera, element, (z, x, y, bytes) => {
+        const size = drawing.add(bytes, z, x, y, Math.floor(camera.zoom));
+        if (gestures) sheet.refresh(x * size, y * size, size);
+        else {
+          begin();
+          loadApp();
+        }
+      });
+  if (tiles) {
+    tiles.load().then(loadApp, loadApp);
+    setTimeout(loadApp, PATIENCE_MS);
+  }
+  addEventListener("resize", resized);
+
+  window.__owmFirstData = (base64) => {
+    if (!brought) return;
+    // downloads while this draws
+    loadApp();
+    const text = atob(base64);
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i);
+    drawing.add(bytes, ...OVERVIEW, 5);
+    begin();
   };
 }
 

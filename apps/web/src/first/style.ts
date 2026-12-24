@@ -6,7 +6,7 @@ import type { FirstLayer } from "./draw.ts";
 const NAMES = new Set(["places_locality", "places_country"]);
 const LOOK = {
   background: ["background-color"],
-  fill: ["fill-color", "fill-opacity"],
+  fill: ["fill-color", "fill-opacity", "fill-outline-color"],
   line: [
     "line-color",
     "line-width",

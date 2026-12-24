@@ -48,6 +48,42 @@ export type Box = [number, number, number, number];
 
 export const WORLD = (zoom: number) => 512 * 2 ** zoom;
 
+/** `scale`: CSS pixels per unit of the path. */
+function drawGroup(
+  g: CanvasRenderingContext2D,
+  { type, look }: FirstLayer,
+  { feature, path }: Group,
+  zoom: number,
+  scale: number,
+) {
+  const at = (name: string, otherwise: unknown, z = zoom) =>
+    evaluate(look[name] ?? otherwise, z, feature);
+  g.globalAlpha = at(`${type}-opacity`, 1) as number;
+  if (!g.globalAlpha) return;
+  if (type === "fill") {
+    g.fillStyle = at("fill-color", "#000") as string;
+    g.fill(path);
+    const outline = at("fill-outline-color", undefined);
+    if (!outline) return;
+    g.strokeStyle = outline as string;
+    g.lineWidth = 0.5 / scale;
+    g.setLineDash([]);
+    return g.stroke(path);
+  }
+  const width = at("line-width", 1) as number;
+  if (width <= 0) return;
+  g.strokeStyle = at("line-color", "#000") as string;
+  g.lineWidth = width / scale;
+  g.lineJoin = at("line-join", "miter") as CanvasLineJoin;
+  g.lineCap = at("line-cap", "butt") as CanvasLineCap;
+  g.miterLimit = 2;
+  // MapLibre keeps the dashes of the whole zoom level and lets them grow with the map
+  const whole = Math.floor(zoom);
+  const dash = ((at("line-width", 1, whole) as number) * 2 ** (zoom - whole)) / scale;
+  g.setLineDash(((at("line-dasharray", []) as number[]) ?? []).map((d) => d * dash));
+  g.stroke(path);
+}
+
 /** The name in the interface's language, as `text-field` has it (map/basemap/layers.ts). */
 function nameOf({ props }: Feature, language: string): string {
   return String(
@@ -72,8 +108,8 @@ export class Drawing {
     return evaluate(this.layers[0]?.look["background-color"], 0, { type: 0, props: {} }) as string;
   }
 
-  /** `filterZoom`: what the style's filters see, the tile's own zoom unless it covers several. */
-  add(bytes: Uint8Array, z: number, x: number, y: number, filterZoom = z) {
+  /** Returns its size in the world's square. `filterZoom`: what the style's filters see, the tile's own zoom unless it covers several. */
+  add(bytes: Uint8Array, z: number, x: number, y: number, filterZoom = z): number {
     const source = readTile(bytes);
     const size = 1 / 2 ** z;
     const tile: Tile = {
@@ -100,6 +136,7 @@ export class Drawing {
         });
     }
     this.tiles.push(tile);
+    return size;
   }
 
   private labelsOf(
@@ -128,7 +165,9 @@ export class Drawing {
         lineTo() {},
         closePath() {},
       });
-      return label;
+      // one behind the edge is in the next tile too
+      const inside = (at: number, from: number) => at >= from && at < from + tile.size;
+      return inside(label.x, tile.x) && inside(label.y, tile.y) ? label : [];
     });
   }
 
@@ -152,51 +191,28 @@ export class Drawing {
     const world = WORLD(zoom);
     const left = camera.x * world - width / 2;
     const top = camera.y * world - height / 2;
-    const nothing: Feature = { type: 0, props: {} };
-    for (const layer of this.layers) {
-      const { look } = layer;
-      if (layer.type === "background") {
-        g.setTransform(ratio, 0, 0, ratio, 0, 0);
-        g.globalAlpha = 1;
-        g.fillStyle = evaluate(look["background-color"], zoom, nothing) as string;
-        g.fillRect(0, 0, width, height);
+    g.globalAlpha = 1;
+    g.fillStyle = this.background;
+    g.fillRect(part[0], part[1], part[2] - part[0], part[3] - part[1]);
+    for (const tile of this.tiles) {
+      const size = tile.size * world * ratio;
+      const x = tile.x * world * ratio - left * ratio;
+      const y = tile.y * world * ratio - top * ratio;
+      // what reaches over its edges is in the next tile too. On whole pixels: no seams
+      const edges = [x, y, x + size, y + size].map(Math.round) as Box;
+      if (edges[0] >= part[2] || edges[1] >= part[3] || edges[2] <= part[0] || edges[3] <= part[1])
+        continue;
+      g.save();
+      g.beginPath();
+      g.rect(edges[0], edges[1], edges[2] - edges[0], edges[3] - edges[1]);
+      g.clip();
+      for (const [layer, { extent, groups }] of tile.groups) {
+        if ((layer.minzoom ?? 0) > zoom) continue;
+        const scale = size / extent;
+        g.setTransform(scale, 0, 0, scale, x, y);
+        for (const group of groups) drawGroup(g, layer, group, zoom, scale / ratio);
       }
-      if ((layer.minzoom ?? 0) > zoom) continue;
-      for (const tile of this.tiles) {
-        const drawn = tile.groups.get(layer);
-        if (!drawn) continue;
-        const size = tile.size * world;
-        const x = tile.x * world - left;
-        const y = tile.y * world - top;
-        if (x > width || y > height || x + size < 0 || y + size < 0) continue;
-        const scale = size / drawn.extent;
-        g.setTransform(scale * ratio, 0, 0, scale * ratio, x * ratio, y * ratio);
-        for (const { feature, path } of drawn.groups) {
-          const at = (name: string, otherwise: unknown, z = zoom) =>
-            evaluate(look[name] ?? otherwise, z, feature);
-          if (layer.type === "fill") {
-            g.globalAlpha = at("fill-opacity", 1) as number;
-            if (!g.globalAlpha) continue;
-            g.fillStyle = at("fill-color", "#000") as string;
-            g.fill(path);
-            continue;
-          }
-          const lineWidth = at("line-width", 1) as number;
-          g.globalAlpha = at("line-opacity", 1) as number;
-          if (!g.globalAlpha || lineWidth <= 0) continue;
-          g.strokeStyle = at("line-color", "#000") as string;
-          g.lineWidth = lineWidth / scale;
-          g.lineJoin = at("line-join", "miter") as CanvasLineJoin;
-          g.lineCap = at("line-cap", "butt") as CanvasLineCap;
-          g.miterLimit = 2;
-          // MapLibre keeps the dashes of the whole zoom level and lets them grow with the map
-          const whole = Math.floor(zoom);
-          const dash = (((at("line-width", 1, whole) as number) * 2 ** (zoom - whole)) /
-            scale) as number;
-          g.setLineDash(((at("line-dasharray", []) as number[]) ?? []).map((d) => d * dash));
-          g.stroke(path);
-        }
-      }
+      g.restore();
     }
     g.globalAlpha = 1;
     g.setLineDash([]);

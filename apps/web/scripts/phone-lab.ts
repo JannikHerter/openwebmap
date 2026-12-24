@@ -65,16 +65,16 @@ const fresh = async (stored: Record<string, unknown> = {}) => {
 };
 
 // 1. how it looks: the start map and the app's map, in Android's own font
-for (const [name, stored] of [
-  ["light-de", { language: "de" }],
-  ["dark-en", { theme: "dark", language: "en" }],
-  ["light-ar", { language: "ar" }],
+for (const [name, stored, hash] of [
+  ["light-de", { language: "de" }, ""],
+  ["dark-en", { theme: "dark", language: "en" }, ""],
+  ["city-de", { language: "de" }, "#map=15/50.9413/6.9583"],
 ] as const) {
   await fresh(stored);
   hold = true;
-  await go(`${origin}/`);
+  await go(`${origin}/${hash}`);
   await page.until(PAINTED);
-  await pause(700);
+  await pause(4000);
   screen(`${name}-first`);
   hold = false;
   for (const free of held.splice(0)) free();

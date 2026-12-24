@@ -1,13 +1,13 @@
 import { findTile, type RangeResponse, SharedPromiseCache, zxyToTileId } from "pmtiles";
+import { firstMap } from "../first/started.ts";
 import { canPrepare, InitialRanges, initialRanges, RangeSource, rangeUrl } from "./pmtiles.ts";
 
 type Camera = { center: [number, number]; zoom: number; pitch: number; bearing: number };
-type View = Camera & { width: number; height: number };
+type View = Camera & { width: number; height: number; archives: string[] };
 type Message =
   | "alive"
   | "done"
   | { archive: string; key?: string; result?: RangeResponse; inFlight?: Set<string> };
-const archives = ["basemap", "shields", "overlays"];
 const url = (name: string) => `${location.origin}/tiles/${name}.pmtiles`;
 
 let moved = false;
@@ -145,8 +145,11 @@ function launch() {
 
 export function startInitialTiles(view: Camera) {
   if (!active || view.pitch || view.bearing || view.zoom < 5) return stopInitialTiles();
+  const archives = ["shields", "overlays"];
+  // the start map may have asked for these tiles already
+  if (!firstMap()?.ranges.size) archives.push("basemap");
   for (const name of archives) initialRanges.set(url(name), new InitialRanges());
-  active.postMessage({ ...view, width: innerWidth, height: innerHeight });
+  active.postMessage({ ...view, width: innerWidth, height: innerHeight, archives });
   // Only the default overview has predictable labels. Its four z5 tiles
   // include extended Latin on non-Arabic maps. At [8.6, 51.3], z5.6 the
   // east and south tile boundaries are 182.8 and 255.8 CSS pixels away.
@@ -187,7 +190,7 @@ if (typeof document !== "undefined") {
   postMessage("alive");
   setInterval(() => postMessage("alive"), ALIVE_MS);
   self.onmessage = async ({ data }: MessageEvent<View>) => {
-    const sources = archives.map((name) => new StartupSource(url(name)));
+    const sources = data.archives.map((name) => new StartupSource(url(name)));
     self.onmessage = () => {
       moved = true;
       for (const source of sources) source.reportInFlight();

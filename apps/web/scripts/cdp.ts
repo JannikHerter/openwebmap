@@ -98,6 +98,8 @@ export function report(t: any[], longer = 100) {
   console.log(
     `frames ${draws.length}, scroll updates ${scrolls.length}, asked the page at ${at(/FindScrollTargetOnMainThread/).join(" ")}, taken over at ${at(/^owm-shown$/).join()}`,
   );
+  const asked = t.filter((e) => /FindScrollTarget|HandleGestureScrollBegin$/.test(e.name));
+  for (const e of asked.slice(0, 12)) console.log(ms(e.ts), e.name, JSON.stringify(e.args));
   const answers = t.filter((e) => /^Allowed TouchAction$/.test(e.name));
   console.log(
     "touch answers",

@@ -37,10 +37,15 @@
   overflow: scroll;
   overscroll-behavior: none;
   touch-action: pan-x pan-y;
-  scrollbar-width: none;
 }
+/* Chrome on Android shows its scrollbars even with `scrollbar-width: none` (seen in 124) */
 #first-map::-webkit-scrollbar {
   display: none;
+}
+@supports not selector(::-webkit-scrollbar) {
+  #first-map {
+    scrollbar-width: none;
+  }
 }
 /* larger than the screen by ROOM (gestures.ts) on every side */
 #first-map canvas {
@@ -164,6 +169,8 @@
 }
 /* A layer for each control. As one, they would cover the map between them too, and the browser
    had to ask the busy page what a finger there touches. */
+#first-credit,
+#first-search,
 [data-first] .app > :not(.map),
 [data-first] .app > :not(.map) > * {
   will-change: opacity;

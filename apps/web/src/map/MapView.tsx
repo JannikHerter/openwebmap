@@ -13,7 +13,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { desktopCameraBounds, phoneCameraBounds } from "../config.ts";
-import { firstMap, takeOver } from "../first/handover.ts";
+import { takeOver } from "../first/handover.ts";
+import { firstMap } from "../first/started.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
 import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion.ts";

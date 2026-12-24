@@ -11,6 +11,9 @@ import { LANGUAGES } from "./src/lib/languages.ts";
 
 const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
+/** Behind the data: draws it. */
+const GIVE = `window.__owmFirstData?.(document.getElementById("first-data").textContent)`;
+
 const TEXTS = ["searchPlaceholder", "settings", "directions"];
 
 export async function firstScript(): Promise<string> {
@@ -48,37 +51,45 @@ export async function firstScript(): Promise<string> {
 
 export function firstMap(): Plugin {
   let hashes = "";
+  let script: Promise<string> | undefined;
   return {
     name: "owm-first-map",
     transformIndexHtml: {
       order: "post",
       async handler(html, ctx) {
         if (!ctx.path.endsWith("/index.html")) return;
-        const code = await firstScript();
+        script ??= firstScript();
+        const code = await script;
         const data = (await readFile(local("src/first/overview.mvt"))).toString("base64");
-        const give = `window.__owmFirstData?.(document.getElementById("first-data").textContent)`;
-        hashes = [code, give]
+        hashes = [code, GIVE]
           .map((s) => `'sha256-${createHash("sha256").update(s).digest("base64")}'`)
           .join(" ");
-        // The app's files are named after the data: a slow line brings the map first.
-        const tags: string[] = [];
-        const rest = html.replace(
-          /\s*<(?:script type="module"[^>]*><\/script>|link rel="(?:owm-)?modulepreload"[^>]*>|link rel="stylesheet"[^>]*>)/g,
-          (tag) => {
-            tags.push(tag.trim());
-            return "";
-          },
-        );
         const css = await readFile(local("src/first/first.css"), "utf8");
         const small = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ");
+        // The app's files wait in a template: a slow line brings the map first (app.ts). Not on
+        // the dev server, whose scripts depend on their order.
+        const tags: string[] = [];
+        const rest = ctx.server
+          ? html
+          : html.replace(
+              /\s*<(?:script type="module"[^>]*><\/script>|link rel="(?:owm-)?modulepreload"[^>]*>|link rel="stylesheet"[^>]*>)/g,
+              (tag) => {
+                tags.push(tag.trim());
+                return "";
+              },
+            );
+        const app = tags.length
+          ? `<template id="first-app">${tags.join("")}</template>` +
+            // where the inline scripts are blocked
+            `<script type="module" src="/first-app.js"></script>`
+          : "";
         return rest
           .replace("</head>", () => `<style>${small}</style></head>`)
           .replace(
             "<!--first-map-->",
             () =>
-              `<script>${code}</script>` +
-              `<script type="text/plain" id="first-data">${data}</script><script>${give}</script>` +
-              tags.join(""),
+              `${app}<script>${code}</script>` +
+              `<script type="text/plain" id="first-data">${data}</script><script>${GIVE}</script>`,
           );
       },
     },

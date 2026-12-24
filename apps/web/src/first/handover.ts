@@ -1,11 +1,8 @@
 /** The app's map takes over from the start map (first.ts), also under a finger. */
 import type { Map as MapLibreMap } from "maplibre-gl";
-import type { FirstMap } from "./first.ts";
+import { firstMap } from "./started.ts";
 
 const FADE_MS = 200;
-
-export const firstMap = (): FirstMap | undefined =>
-  typeof window === "undefined" ? undefined : window.__owmFirst;
 
 /**
  * Until `map` has drawn the start map's view it stays invisible above it and follows its camera.
@@ -20,8 +17,12 @@ export function takeOver(map: MapLibreMap): void {
   let shown = false;
 
   const follow = () => {
+    const { center, zoom } = first.camera();
+    const now = map.getCenter();
+    // a jump to the same place would still end the downloads for the first view (startup.ts)
+    if (now.lng === center[0] && now.lat === center[1] && map.getZoom() === zoom) return;
     following = true;
-    map.jumpTo(first.camera());
+    map.jumpTo({ center, zoom });
     following = false;
   };
   const finish = () => {
