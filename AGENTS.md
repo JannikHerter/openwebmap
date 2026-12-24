@@ -348,6 +348,9 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   use `device_close` with `shutdown: true` when done, including on failure. Never `./gradlew --stop` or
   `pkill java`/`gradle`: that kills other worktrees' builds; stop only your own daemon, by
   PID. Don't put big copies or build outputs in `/tmp` (it is RAM).
+- **Experiments on GitHub's runners** (a trial workflow on your branch) share a few slots, so that
+  they don't hold up the pull requests' checks: start the workflow with `experiment-slots.yml`
+  and give each job its slot (docs/development.md#experiments-on-githubs-runners).
 - **Waiting**: no hand-written `until …; do sleep …; done` loops. Run a command that should
   finish in the background; wait for a condition with `scripts/dev/wait-stack.sh`,
   `wait-device.sh`, `wait-log.sh` or `wait-http.sh`, started in the background or with
