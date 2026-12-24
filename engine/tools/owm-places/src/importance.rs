@@ -51,7 +51,7 @@ impl Views {
             _ => 0.0,
         };
         let views = wikidata.and_then(first_item).and_then(|q| self.0.get(&q)).copied().unwrap_or(0);
-        let known = if views == 0 { 0.0 } else { 0.141 * (views as f64).log10() - 0.179 };
+        let known = if views == 0 { 0.0 } else { 0.141 * libm::log10(views as f64) - 0.179 };
         // (four digits: a machine with another logarithm writes the same)
         (known.clamp(least, 1.0) * 1e4).round() / 1e4
     }

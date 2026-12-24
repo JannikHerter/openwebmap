@@ -116,14 +116,14 @@ fn run_minutes(dir: &str, region: &str, n: &str, files: &[&str]) -> io::Result<b
     let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
     for files in files.chunks(n.parse().unwrap_or(1).max(1)) {
         let start = Instant::now();
-        let taken = take_minutes(&mut store, base.as_ref(), &region, files, &|_, _| Ok(()))?;
+        let taken = take_minutes(&mut store, base.as_ref(), &region, files, None)?;
         println!("{}: {taken}, {} ms", store.kv.sequence, start.elapsed().as_millis());
     }
     Ok(true)
 }
 
 fn run_follow(dir: &str, region: &str, daily: &str, once: bool) -> io::Result<bool> {
-    follow(Path::new(dir), Path::new(region), daily, once, &|_, _| Ok(()))?;
+    follow(Path::new(dir), Path::new(region), daily, once, None)?;
     Ok(true)
 }
 

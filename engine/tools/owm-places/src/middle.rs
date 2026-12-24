@@ -16,10 +16,11 @@ pub fn bounds(lines: &[Vec<Pos>]) -> Option<(Pos, Pos)> {
 /// Half way along the longest of the lines.
 pub fn of_lines(lines: &[Vec<Pos>]) -> Option<Pos> {
     let first = lines.iter().flatten().next()?;
-    // (a degree of longitude is shorter in the north)
-    let narrow = (first.lat as f64 / 1e7).to_radians().cos();
-    let step =
-        |s: &[Pos]| ((s[1].lon as f64 - s[0].lon as f64) * narrow).hypot(s[1].lat as f64 - s[0].lat as f64);
+    // (a degree of longitude is shorter in the north. `libm`: the same on every machine)
+    let narrow = libm::cos((first.lat as f64 / 1e7).to_radians());
+    let step = |s: &[Pos]| {
+        libm::hypot((s[1].lon as f64 - s[0].lon as f64) * narrow, s[1].lat as f64 - s[0].lat as f64)
+    };
     let long = |l: &Vec<Pos>| l.windows(2).map(step).sum::<f64>();
     // (of two that are as long, the first)
     let (length, line) = lines.iter().map(|l| (long(l), l)).rev().max_by(|a, b| a.0.total_cmp(&b.0))?;

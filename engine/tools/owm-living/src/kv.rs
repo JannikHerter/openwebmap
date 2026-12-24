@@ -121,6 +121,8 @@ pub struct Kv {
     /// The change file the data includes.
     pub sequence: u64,
     pub tiles: Option<TilesFrom>,
+    /// The version of the search's records in here, if there are any (`owm-places`): an update has to go on with it.
+    pub records: Option<u32>,
 }
 
 /// What the store's tiles were drawn from: an update has to go on with the same.
@@ -178,6 +180,7 @@ impl Kv {
             next: 1,
             sequence: 0,
             tiles: None,
+            records: None,
         };
         let wrong = || broken("the manifest");
         for line in manifest.lines() {
@@ -185,6 +188,7 @@ impl Kv {
             match (what, &mut kv.tiles) {
                 ("sequence", _) => kv.sequence = v.parse().map_err(|_| wrong())?,
                 ("next", _) => kv.next = v.parse().map_err(|_| wrong())?,
+                ("records", _) => kv.records = Some(v.parse().map_err(|_| wrong())?),
                 ("tiles", tiles) => {
                     let (first_zoom, format) = v.split_once(' ').unwrap_or((v, "1"));
                     let first_zoom = first_zoom.parse().map_err(|_| wrong())?;
@@ -345,7 +349,8 @@ impl Kv {
             fs::hard_link(self.dir.join(&pack.name), dir.join(&pack.name))?;
             fork.packs.push(open_pack(dir, &pack.name)?);
         }
-        (fork.next, fork.sequence, fork.tiles) = (self.next, sequence, self.tiles.clone());
+        (fork.next, fork.sequence) = (self.next, sequence);
+        (fork.tiles, fork.records) = (self.tiles.clone(), self.records);
         fork.write_manifest()?;
         Ok(fork)
     }
@@ -406,6 +411,9 @@ impl Kv {
             if let Some((fingerprint, path)) = &tiles.base {
                 text += &format!("base {fingerprint} {path}\n");
             }
+        }
+        if let Some(records) = self.records {
+            text += &format!("records {records}\n");
         }
         for pack in &self.packs {
             text += &format!("pack {}\n", pack.name);
