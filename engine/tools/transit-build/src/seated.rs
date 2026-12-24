@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::model::{NONE, Numbered, Part, Pattern, Timetable, Trip};
+use crate::model::{Numbered, Part, Pattern, Timetable, Trip};
 
 /// Most ways a trip may go on; a feed's error must not make millions.
 const WAYS: usize = 1000;
@@ -167,7 +167,6 @@ pub fn join(tt: &mut Timetable, pairs: Vec<(u32, u32)>, blocks: Vec<Vec<u32>>, o
         trips.push(Trip { pattern, profile: profiles.of(times.into()), days, able, ..first.clone() });
     }
     (tt.patterns, tt.profiles, tt.trips) = (patterns.list(), profiles.list(), trips);
-    debug_assert!(tt.trips.iter().all(|t| t.pattern != NONE));
 }
 
 #[cfg(test)]

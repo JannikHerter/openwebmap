@@ -53,10 +53,6 @@ pub struct Live {
     platforms: Vec<Platform>,
 }
 
-fn newer_has(changes: &[Change], line: u32, trip: u32, day: u8) -> bool {
-    changes.binary_search_by_key(&(line, trip, day), |c| (c.line, c.trip, c.day)).is_ok()
-}
-
 /// Another platform than planned: line, trip, day, place in the line's stops, its name.
 pub type Platform = (u32, u32, u8, u16, String);
 
@@ -83,19 +79,6 @@ impl Live {
     /// Whether to use it at `now` for this release: other numbers would be other trips, and old news are worse than none.
     pub fn fits(&self, release: u64, now: u64) -> bool {
         self.release == release && now.abs_diff(self.made) <= MAX_AGE
-    }
-
-    /// These news with newer ones of some trips. A trip that is on time again has a step that says so.
-    pub fn with(&self, newer: Live) -> Live {
-        let (mut changes, mut platforms) = (newer.changes, newer.platforms);
-        let known = |line, trip, day| newer_has(&changes[..], line, trip, day);
-        let old: Vec<Change> =
-            self.changes.iter().filter(|c| !known(c.line, c.trip, c.day)).cloned().collect();
-        let old_platforms: Vec<Platform> =
-            self.platforms.iter().filter(|p| !known(p.0, p.1, p.2)).cloned().collect();
-        changes.extend(old);
-        platforms.extend(old_platforms);
-        Live::new(self.release, newer.made, changes, newer.extra, platforms)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -234,12 +217,6 @@ mod tests {
         assert_eq!(live.of_line(9).iter().map(|c| c.day).collect::<Vec<_>>(), [0, 1]);
         assert!(live.of_line(5).is_empty());
         assert!(live.fits(5, 1000 + MAX_AGE) && !live.fits(5, 1001 + MAX_AGE) && !live.fits(6, 1000));
-        // news of one trip replace all that was said about it, the others stay
-        let none = |changes| Live::new(5, 2000, changes, LineBlock::empty(), Vec::new());
-        let on_time = change(9, 2, 1, vec![step(0, 0, 0, false)]);
-        let now = live.with(none(vec![on_time.clone()]));
-        assert_eq!((now.made, now.of_trip(9, 2, 1), now.platform(9, 2, 1, 8)), (2000, Some(&on_time), None));
-        assert_eq!((now.of_line(4), now.platform(4, 70, 2, 3)), (live.of_line(4), Some("1")));
         assert_eq!(live.platform(9, 2, 1, 8), Some("12a"));
         assert_eq!(live.platform(9, 2, 0, 8), None);
         (0..bytes.len()).for_each(|i| assert_eq!(Live::read(&bytes[..i]), None));

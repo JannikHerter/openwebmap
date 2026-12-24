@@ -1,4 +1,4 @@
-//! Reads the timetable of one GTFS folder. The rules are nigiri's (work/transit/notes/nigiri-rules.md) where GTFS leaves a
+//! Reads the timetable of one GTFS folder. The rules are nigiri's where GTFS leaves a
 //! choice, so that answers can be compared; what differs on purpose says so.
 
 use std::collections::HashMap;

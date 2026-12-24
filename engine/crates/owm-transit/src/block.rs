@@ -127,6 +127,9 @@ pub struct CellBlock {
 
 const COLUMNS: usize = 8;
 
+/// Trips begin within a few days of their service day's midnight (minutes): a damaged time must not overflow later.
+const LATEST: i64 = 10 * 1440;
+
 impl CellBlock {
     pub fn empty() -> CellBlock {
         CellBlock { walk_first: vec![0], ..Default::default() }
@@ -160,8 +163,13 @@ impl CellBlock {
             out.walk_first.push(out.walks.len() as u32);
         }
         let (mut number, mut route) = (0i64, 0i64);
-        for _ in 0..few(lines.count()?, lines)? {
-            number = number.checked_add(lines.signed()?)?;
+        for i in 0..few(lines.count()?, lines)? {
+            let step = lines.signed()?;
+            // a line that is there twice would be taken for two parts of one
+            if i > 0 && step <= 0 {
+                return None;
+            }
+            number = number.checked_add(step)?;
             route = route.checked_add(lines.signed()?)?;
             let (number, route) = (number.try_into().ok()?, route.try_into().ok()?);
             let (class, zone) = (lines.u8()?, lines.u8()?);
@@ -205,7 +213,7 @@ impl CellBlock {
                 let gap = if whole { 0 } else { gaps.varint()?.try_into().ok()? };
                 let number = next.checked_add(gap)?;
                 next = number.checked_add(1)?;
-                start = start.checked_add(starts.signed()?)?;
+                start = start.checked_add(starts.signed()?).filter(|s| (-LATEST..LATEST).contains(s))?;
                 let (profile, days, able) = (numbers.varint()?, days.varint()? as u32, able.u8()?);
                 if profile >= rows as u64 {
                     return None;
@@ -389,6 +397,16 @@ mod tests {
                 let _ = CellBlock::read(&bad, |_| true);
             }
         }
+    }
+
+    #[test]
+    fn what_would_break_the_search_is_damage() {
+        let mut twice = block();
+        twice.lines.push(twice.lines[0].clone());
+        assert_eq!(CellBlock::read(&twice.write(), |_| true), None);
+        let mut far = block();
+        far.lines[0].trips[0].start = i32::MAX - 5;
+        assert_eq!(CellBlock::read(&far.write(), |_| true), None);
     }
 
     #[test]

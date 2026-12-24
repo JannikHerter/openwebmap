@@ -45,6 +45,8 @@ The rules that keep it right:
 - A walk between two stops never crosses a border of cells.
 - The work beforehand is done for sample days. What one line needs on the way from one stop to the next, every line there gets: another day may have another line in its
   place. Lines that run on none of the sample days get what others at the same station have.
+- Most questions are about today or tomorrow. Those read other blocks (`soon`), with only the trips of the next days and with what is needed on exactly these days, about half
+  as large. A question that could reach further than they do reads `cells`.
 - Where nobody needs to get off the trip that was caught, but could from a later one of the same line, the later one counts. That is why delays do so little harm: every trip
   of a line that is needed at all is in the file.
 
@@ -68,6 +70,7 @@ A pack (`engine/crates/owm-store`) with the sections
 | `stops` | 256 stops | names, platforms, coordinates, cell, station |
 | `squares` | 1 by 1 degree | which `stops` blocks have stops there: for the stops near a place |
 | `cells` | a cell on a level | what a question needs of it: stops with walks, lines, times |
+| `soon` | the same | … with only the trips of the next days |
 | `lines` | 16 lines | all stops and times of a line; names, colours, operators, destinations |
 
 Beside it are lists with the ids of the timetables (`.stops.tsv`, `.trips.tsv`, `.routes.tsv`) for the server that translates the news, and `.basis`: what the next day's build needs
@@ -78,7 +81,7 @@ to give every stop and line the same number again.
 ```bash
 cd engine && cargo build --release
 tools/transit-build/prepare.sh feeds 2027-01-04 30 lu                       # downloads Luxembourg's timetable
-target/release/transit-build lu.pack 20270104 30 6 1,5,6 feeds/lu           # 30 days, 64 cells, sample days 1, 5 and 6
+target/release/transit-build lu.pack 20270104 30 6 0,1/1,5,6 feeds/lu       # 30 days, 64 cells, the next days 0 and 1, sample days 1, 5 and 6
 echo '{"near": [49.6, 6.1342], "metres": 200}' | target/release/transit-ask lu.pack   # stops at Luxembourg's main station
 echo '{"from": "000200405060", "to": "000140701022", "time": 29985540, "details": true}' | target/release/transit-ask lu.pack   # to Ettelbruck, Tuesday 8:00
 ```

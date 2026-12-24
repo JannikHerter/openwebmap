@@ -12,14 +12,6 @@ pub struct Cells {
     pub depth: u32,
 }
 
-impl Cells {
-    /// Highest level whose cell of `a` doesn't have `b` in it, plus 1: 0 if both share a leaf.
-    #[inline]
-    pub fn apart(&self, a: u32, b: u32) -> u32 {
-        32 - (self.leaf[a as usize] ^ self.leaf[b as usize]).leading_zeros()
-    }
-}
-
 /// Goes by all days of the timetable: a stop without service on the days looked at would land in some cell, away from
 /// the stops one walks to from it.
 pub fn cut(tt: &Timetable, walks: &Walks, depth: u32) -> Cells {

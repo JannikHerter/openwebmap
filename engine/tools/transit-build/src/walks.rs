@@ -1,4 +1,4 @@
-//! Walks between stops as nigiri makes them (work/transit/notes/nigiri-rules.md, section 3), so that
+//! Walks between stops as nigiri makes them, so that
 //! answers can be compared.
 
 use std::collections::{BinaryHeap, HashMap};

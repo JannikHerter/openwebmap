@@ -30,7 +30,7 @@ impl R<'_> {
     }
 }
 
-/// Goes up when what is written changes.
+/// Goes up when what is written changes, or how the feeds are read (and in the keys of the transit-lab workflows).
 const VERSION: u32 = 3;
 
 pub fn load(dir: &Path, first: u32, days: u32) -> Timetable {
