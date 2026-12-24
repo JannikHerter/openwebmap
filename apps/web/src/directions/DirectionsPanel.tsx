@@ -41,7 +41,7 @@ import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage, partialTransitCoverage } from "../transit/coverage.ts";
-import { optionsQuery, planTransit } from "../transit/motis.ts";
+import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
   RentalResults,
   TransitDateTime,
@@ -850,10 +850,7 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
     let time: Promise<number | null>;
     if (tab === "transit") {
       if (!transit) return;
-      // (the walk when there is nothing else, as in the tab's results)
-      time = planTransit(transit, signal).then(
-        (plan) => shortest(plan.itineraries) ?? plan.walk?.durationS ?? null,
-      );
+      time = planTransit(transit, signal).then((plan) => shortest(withWalk(plan)) ?? null);
     } else {
       // The tab open now decides how much to ask for. Opening another one doesn't start over:
       // that would throw away seconds of searching.

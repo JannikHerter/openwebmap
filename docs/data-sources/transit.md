@@ -1085,10 +1085,11 @@ So a trip that takes three times as long as walking the whole way, or longer, is
 hours (`withoutMuchSlowerThanWalking` in `plan.ts`). The walk is shown if no trip that is left is faster. A trip that
 is only slower than a long walk stays: many would rather sit in a bus. The street route is only asked for when a trip
 takes three times as long as the straight line, and after 2 s the plan goes out without the comparison. Wheelchair plans
-are left alone, because that walk isn't checked for steps, and so are ways with a ferry, which may not run then.
+are left alone, because that walk isn't checked for steps. No walk the whole way takes a ferry, which may not run then
+(ferries with a timetable are trips); only walks of up to 15 min come from the walking tree, which can't tell.
 
 If nothing but the walk is left, the apps ask again with walks of up to 45 min to the stops, as always when they find
-nothing: such a search takes two plans. The walk stands in the list, with earlier and later connections next to it.
+nothing: such a search takes two plans. The web app lists the walk first when no connection is faster.
 
 Measured on 2026-12-24 on 239 random trips of 1.5 to 11 km in Normandy, Baden-Württemberg's countryside, around
 Venlo, Brno, Paris, Lyon and Berlin, at noon, in the evening, at night and on a Sunday: 32 had trips and a walk

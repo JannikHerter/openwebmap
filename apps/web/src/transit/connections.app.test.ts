@@ -241,6 +241,23 @@ test("the walk is shown when there is no connection, with later ones a tap away"
   await waitFor(() => expect(rows()).toHaveLength(4));
 });
 
+test("the walk comes first when no connection is faster, with a word on its steps", async () => {
+  const [first] = connections.itineraries;
+  const list = async (duration: number) => {
+    const legs = [{ ...leg(first?.legs, 0), duration, distance: 90, steps: true }];
+    const plan = { ...structuredClone(connections), direct: [{ ...first, duration, legs }] };
+    const app = await openApp(KOELN_DUESSELDORF, { routes: { ...driveRoutes, [PLAN]: plan } });
+    await waitFor(() => expect(app.$(".itinerary-option")).not.toBeNull());
+    return app.$$(".itinerary-option").map((el) => el.textContent);
+  };
+  const near = await list(100);
+  expect(near).toHaveLength(4);
+  expect(near[0]).toContain("walk 2 min");
+  expect(near[0]).toContain("This walk has steps or an escalator.");
+  // slower than the trains: it is on the Walk tab
+  expect(await list(20_000)).toHaveLength(3);
+});
+
 test("a station's place card shows its departures, other cards don't ask for them", async () => {
   const routes = { "/api/transit/v6/stoptimes": board };
   const station = await openApp("/?place=6.9583,50.943&name=Köln Hbf&cat=railway=station", {

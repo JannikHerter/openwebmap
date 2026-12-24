@@ -599,6 +599,12 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   return plan;
 }
 
+/** The connections to list: with the walk the whole way first when none is faster. */
+export function withWalk({ itineraries, walk }: TransitPlan): TransitItinerary[] {
+  const best = walk && itineraries.every((it) => it.durationS >= walk.durationS);
+  return best ? [walk, ...itineraries] : itineraries;
+}
+
 export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
   return res.stopTimes.map((st) => {
     const p = st.place;

@@ -208,6 +208,9 @@ async function fillLegs(
   };
 }
 
+/** Longer walks are routed: the tree doesn't tell whether they take a ferry. */
+const TREE_WALK_S = 900;
+
 export async function directWalk(
   valhalla: Valhalla,
   from: LatLon,
@@ -219,18 +222,17 @@ export async function directWalk(
   /** the start's walking tree: short walks come from it, like the walks to the stops */
   walkFrom?: WalkAccess,
   costing: WalkCosting = "pedestrian",
-  /** `false`: no way that takes a ferry, which may not run then */
-  ferries = true,
 ): Promise<MotisItinerary | undefined> {
   // farther than one can walk in that time: don't ask
   if (distanceM(from, to) > maxS * valhalla.walkSpeed) return undefined;
   let r: { timeS: number; distM: number; shape: Array<[number, number]> } | undefined;
   const reach = walkFrom?.tree.snap(to.lat, to.lon);
-  if (walkFrom && reach)
+  if (walkFrom && reach && reach.timeS <= TREE_WALK_S)
     r = { timeS: reach.timeS, distM: reach.distM, shape: walkFrom.tree.path(reach, to) };
   else {
     const routed = await valhalla.route(from, to, costing, signal);
-    if (routed?.ferry && !ferries) return undefined;
+    // the ferry may not run then: the route knows no timetable (MOTIS has those with one)
+    if (routed?.ferry) return undefined;
     if (routed)
       r = {
         timeS: routed.timeS,
@@ -403,7 +405,10 @@ async function planLongWalks(
 }
 
 export function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
+  if (signal.aborted) {
+    p.catch(() => {}); // nobody waits for it: its own failure would end the process
+    return Promise.reject(signal.reason);
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
@@ -670,19 +675,7 @@ export async function plan(
     if (directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
       const deadline = AbortSignal.timeout(COMPARE_MS);
       const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      const walk = () =>
-        directWalk(
-          deps.valhalla,
-          from,
-          to,
-          deps.maxDirectS,
-          time,
-          arriveBy,
-          stop,
-          walkFrom,
-          "pedestrian",
-          false,
-        );
+      const walk = () => directWalk(deps.valhalla, from, to, deps.maxDirectS, time, arriveBy, stop);
       try {
         res = await withoutMuchSlowerThanWalking(
           found,

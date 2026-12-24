@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MotisItinerary, MotisPlan } from "../src/motis.ts";
-import { plan } from "../src/plan.ts";
+import { plan, raceAbort } from "../src/plan.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 const T0 = Date.parse("2026-12-28T22:30:00Z");
@@ -29,6 +29,7 @@ async function ask(
   minutes: number[],
   extra: Record<string, string> = {},
   route?: FakeValhalla["route"],
+  signal?: AbortSignal,
 ) {
   const from = { lat: 48.88, lon: 2.35 };
   const to = offset(from, 0, km * 1000);
@@ -49,6 +50,7 @@ async function ask(
       numItineraries: "1",
       ...extra,
     }),
+    signal,
   );
   return {
     trips: res.itineraries.map((i) => i.duration / 60),
@@ -101,9 +103,29 @@ describe("trips that take three times as long as walking", () => {
     expect(by.walkEnds.map((t) => Date.parse(t))).toEqual([T0]);
   });
 
-  it("doesn't compare with a way that takes a ferry: none may run then", async () => {
-    const route = async () => ({ timeS: 5500, distM: 9000, shape: "", ferry: true });
-    expect(await ask(5, [846], {}, route)).toMatchObject({ trips: [846], walks: [] });
+  it("takes no ferry for a walk: none may run then", async () => {
+    const ferry = (timeS: number) => async () => ({ timeS, distM: 9000, shape: "", ferry: true });
+    expect(await ask(5, [846], {}, ferry(5500))).toMatchObject({ trips: [846], walks: [] });
+    // nor for one of up to an hour, which would drop the ferry of the timetable
+    expect(await ask(3, [50], {}, ferry(2100))).toMatchObject({ trips: [50], walks: [] });
+  });
+
+  it("gives up when the user does, and a walk that fails then doesn't end the service", async () => {
+    const lost: unknown[] = [];
+    const note = (e: unknown) => lost.push(e);
+    process.on("unhandledRejection", note);
+    const user = new AbortController();
+    const route = async () => {
+      user.abort();
+      throw user.signal.reason;
+    };
+    await expect(ask(5, [45, 846], {}, route, user.signal)).rejects.toThrow();
+    // given up before the walk was asked for
+    const gone = AbortSignal.abort();
+    await expect(raceAbort(Promise.reject(gone.reason), gone)).rejects.toThrow();
+    await new Promise((done) => setImmediate(done));
+    process.off("unhandledRejection", note);
+    expect(lost).toEqual([]);
   });
 
   it("answers with the trips as they are when the walk can't be found, or not in time", async () => {
