@@ -1,0 +1,532 @@
+//! What to do next, from what is known at one moment. Forward once: where one can be, and when at the earliest. Then back from the
+//! destination: the expected arrival with every vehicle one could sit in, where a missed change counts with its chance and with
+//! what is left then (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with Minimum Expected Arrival Time).
+
+use crate::model::{Model, Seen, WEIGHTS, state, unseen};
+use crate::world::{NEVER, World};
+
+const NO: u32 = u32::MAX;
+/// A train that leaves this long before one is there by the forecast is still looked at: it may be late.
+const MAYBE: i32 = 900;
+/// Connections are looked at until this long after the first possible arrival.
+pub const BEYOND: i32 = 3 * 3600;
+/// Nothing found within that: counts as so much later than the end of the search.
+const LOST: f32 = 3600.0;
+/// Getting on once more has to win a minute.
+const BOARD: f32 = 60.0;
+/// The arrival's distribution: bins of two minutes from ten minutes before the first possible arrival.
+pub const SPAN: usize = 128;
+const WIDE: i32 = 120;
+
+/// One vehicle to take at a stop, or after a walk from it.
+#[derive(Clone, Copy, Debug)]
+pub struct Take {
+    /// who arrives here by then can catch it, as foreseen
+    pub leave: i32,
+    pub walk: i32,
+    pub call: u32,
+    /// expected arrival at the destination
+    pub value: f32,
+    dist: u32,
+}
+
+/// Where the traveller is.
+#[derive(Clone, Copy, Debug)]
+pub struct Here {
+    pub now: i32,
+    pub stop: u32,
+    /// from when a vehicle at this same stop can be caught
+    pub ready: i32,
+    /// aboard this trip, which stands at this call
+    pub aboard: Option<u32>,
+}
+
+pub struct Scan<'a> {
+    pub w: &'a World,
+    info: Vec<Seen>,
+    moved: Vec<bool>,
+    touched: Vec<u32>,
+    ends: Vec<i32>,
+    ready: [Vec<i32>; 2],
+    boarded: [Vec<u32>; 2],
+    parent: Vec<(u32, u32)>,
+    value: Vec<f32>,
+    trip_dist: Vec<u32>,
+    takes: Vec<Vec<Take>>,
+    used: Vec<u32>,
+    side: Vec<(i32, u32)>,
+    line: Vec<(i32, u32)>,
+    end_walk: Vec<i32>,
+    dists: Vec<[f32; SPAN]>,
+    base: i32,
+    lost: f32,
+    /// value of staying on the traveller's own trip when it leaves a call, and whether to get off there
+    pub stay: Vec<f32>,
+    pub off: Vec<bool>,
+    pub best: i32,
+    best_way: (u32, u32),
+    pub scans: u64,
+    pub looked: u64,
+}
+
+impl<'a> Scan<'a> {
+    pub fn new(w: &'a World) -> Scan<'a> {
+        let (stops, trips) = (w.keys.len(), w.trips.len());
+        Scan {
+            w,
+            info: w.trips.iter().map(|t| unseen(t.class, w.calls[t.first as usize].dep)).collect(),
+            moved: vec![false; trips],
+            touched: Vec::new(),
+            // (a trip that is over can't be boarded: skipping it tells nobody anything)
+            ends: w.starts.iter().map(|t| w.calls_of(*t).iter().map(|c| if c.real_arr < NEVER { c.real_arr.max(c.arr) } else { c.arr }).max().unwrap_or(0)).collect(),
+            ready: [vec![NEVER; stops], vec![NEVER; stops]],
+            boarded: [vec![NO; trips], vec![NO; trips]],
+            parent: vec![(NO, NO); stops],
+            value: vec![f32::MAX; trips],
+            trip_dist: vec![NO; trips],
+            takes: vec![Vec::new(); stops],
+            used: Vec::new(),
+            side: Vec::new(),
+            line: Vec::new(),
+            end_walk: vec![NEVER; stops],
+            dists: Vec::new(),
+            base: 0,
+            lost: 0.0,
+            stay: Vec::new(),
+            off: Vec::new(),
+            best: NEVER,
+            best_way: (NO, NO),
+            scans: 0,
+            looked: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        for (_, c) in self.line.drain(..) {
+            let t = self.w.trip_of[c as usize] as usize;
+            self.value[t] = f32::MAX;
+            self.trip_dist[t] = NO;
+        }
+        self.boarded.iter_mut().for_each(|b| b.fill(NO));
+        self.ready.iter_mut().for_each(|r| r.fill(NEVER));
+        self.parent.fill((NO, NO));
+        for s in self.used.drain(..) {
+            self.takes[s as usize].clear();
+        }
+        for t in self.touched.drain(..) {
+            let trip = &self.w.trips[t as usize];
+            self.info[t as usize] = unseen(trip.class, self.w.calls[trip.first as usize].dep);
+            self.moved[t as usize] = false;
+        }
+        self.side.clear();
+        self.dists.clear();
+        self.best = NEVER;
+        self.best_way = (NO, NO);
+    }
+
+    /// Lays what is known at `now` over the timetable. Trips on their way, or late to start, come from a list of their own.
+    fn news(&mut self, now: i32) {
+        let w = self.w;
+        let start = |t: &u32| w.calls[w.trips[*t as usize].first as usize].dep;
+        for i in w.starts.partition_point(|t| start(t) < now - 36_000)..w.starts.partition_point(|t| start(t) < now + 60) {
+            let t = w.starts[i];
+            if self.ends[i] < now {
+                // over; or nobody has seen it for as long as it takes
+                self.moved[t as usize] = true;
+                self.touched.push(t);
+                continue;
+            }
+            let trip = &w.trips[t as usize];
+            self.moved[t as usize] = true;
+            self.touched.push(t);
+            if let Some(s) = state(w, t, now) {
+                self.info[t as usize] = s;
+            }
+            let late = self.info[t as usize].late;
+            for c in trip.first..trip.first + trip.calls - 1 {
+                let call = &w.calls[c as usize];
+                let gone = if call.real_dep < NEVER { call.real_dep < now } else { call.dep + late.max(0) < now };
+                if !gone {
+                    self.side.push(((call.dep + late).max(now), c));
+                }
+            }
+        }
+        self.side.sort_unstable();
+    }
+
+    /// What not getting there counts as.
+    #[cfg(test)]
+    pub fn lost(&self) -> f32 {
+        self.lost
+    }
+
+    /// Fills `takes` for `model`, for somebody who is `here` and wants to `dest`. With `spread` the whole distribution, not only
+    /// the expected arrival. With `forward` only the first possible arrival and its way.
+    pub fn plan(&mut self, here: Here, dest: u32, model: &Model, spread: bool, forward: bool) {
+        self.clear();
+        self.scans += 1;
+        let (w, now) = (self.w, here.now);
+        self.news(now);
+        self.end_walk[dest as usize] = 0;
+        w.walks[dest as usize].iter().for_each(|(s, t)| self.end_walk[*s as usize] = *t);
+        for k in 0..2 {
+            self.ready[k][here.stop as usize] = here.ready;
+            for (s, t) in &w.walks[here.stop as usize] {
+                self.ready[k][*s as usize] = now + t;
+            }
+            if let Some(c) = here.aboard {
+                self.boarded[k][w.trip_of[c as usize] as usize] = c;
+            }
+        }
+        if self.end_walk[here.stop as usize] < NEVER {
+            self.best = now + self.end_walk[here.stop as usize];
+        }
+        let maybe = if matches!(model, Model::Point { .. }) { 0 } else { MAYBE };
+        let beyond = if forward { 0 } else { BEYOND };
+        let side = std::mem::take(&mut self.side);
+        let mut side_at = 0;
+        let mut main = w.order[w.order.partition_point(|c| w.calls[*c as usize].dep < now)..].iter().copied();
+        let mut next = main.next();
+        loop {
+            let planned = next.map_or(NEVER, |c| w.calls[c as usize].dep);
+            let (dep, c) = match side.get(side_at) {
+                Some(s) if s.0 <= planned => {
+                    side_at += 1;
+                    *s
+                }
+                _ => {
+                    let Some(c) = next else { break };
+                    next = main.next();
+                    if self.moved[w.trip_of[c as usize] as usize] {
+                        continue;
+                    }
+                    (planned, c)
+                }
+            };
+            if dep > self.best.saturating_add(beyond) {
+                break;
+            }
+            self.forward(dep, c, now, maybe);
+        }
+        self.side = side;
+        self.looked += self.line.len() as u64;
+        if !forward {
+            self.backward(here, model, spread);
+        }
+        self.end_walk[dest as usize] = NEVER;
+        w.walks[dest as usize].iter().for_each(|(s, _)| self.end_walk[*s as usize] = NEVER);
+    }
+
+    fn forward(&mut self, dep: i32, c: u32, now: i32, maybe: i32) {
+        let w = self.w;
+        let t = w.trip_of[c as usize];
+        let trip = &w.trips[t as usize];
+        let told = trip.told <= now;
+        if trip.extra && !told {
+            return;
+        }
+        let known = trip.cut && told;
+        let (call, to) = (&w.calls[c as usize], &w.calls[c as usize + 1]);
+        let arr = (to.arr + self.info[t as usize].late).max(now);
+        let mut on = false;
+        for (k, slack) in [(0, 0), (1, maybe)] {
+            let b = &mut self.boarded[k][t as usize];
+            if *b == NO {
+                if self.ready[k][call.stop as usize] > dep + slack || (known && call.real_dep == NEVER) {
+                    continue;
+                }
+                *b = c;
+            }
+            on = true;
+            if known && to.real_arr == NEVER {
+                continue;
+            }
+            let from = *b;
+            let ready = &mut self.ready[k];
+            let mut reach = |s: u32, at: i32| {
+                if at < ready[s as usize] {
+                    ready[s as usize] = at;
+                    if k == 0 {
+                        self.parent[s as usize] = (from, c + 1);
+                    }
+                    return true;
+                }
+                false
+            };
+            if reach(to.stop, arr + w.change[to.stop as usize]) {
+                w.walks[to.stop as usize].iter().for_each(|(s, walk)| {
+                    reach(*s, arr + walk);
+                });
+            }
+            let end = self.end_walk[to.stop as usize];
+            if k == 0 && end < NEVER && arr + end < self.best {
+                self.best = arr + end;
+                self.best_way = (from, c + 1);
+            }
+        }
+        if on {
+            self.line.push((dep, c));
+        }
+    }
+
+    /// The rides of the first possible arrival: from call, to call.
+    pub fn way(&self, from: u32) -> Vec<(u32, u32)> {
+        let mut out = Vec::new();
+        let mut at = self.best_way;
+        while at.0 != NO && out.len() < 30 {
+            out.push(at);
+            let stop = self.w.calls[at.0 as usize].stop;
+            if stop == from {
+                break;
+            }
+            at = self.parent[stop as usize];
+        }
+        out.reverse();
+        out
+    }
+
+    fn backward(&mut self, here: Here, model: &Model, spread: bool) {
+        let (w, now) = (self.w, here.now);
+        self.lost = self.best.min(now + 30 * 3600) as f32 + BEYOND as f32 + LOST;
+        self.base = self.best - 600;
+        let own = here.aboard.map(|c| w.trip_of[c as usize]);
+        if let Some(t) = own {
+            self.stay = vec![f32::MAX; w.trips[t as usize].calls as usize];
+            self.off = vec![false; w.trips[t as usize].calls as usize];
+        }
+        let line = std::mem::take(&mut self.line);
+        for (dep, c) in line.iter().rev() {
+            let t = w.trip_of[*c as usize];
+            let trip = &w.trips[t as usize];
+            let known = trip.cut && trip.told <= now;
+            let (call, to) = (&w.calls[*c as usize], &w.calls[*c as usize + 1]);
+            let s = self.info[t as usize];
+            let mut v = self.value[t as usize];
+            if !(known && to.real_arr == NEVER) {
+                let (atoms, n) = model.atoms(s, to.arr, now);
+                let weights: &[f32] = if n == 1 { &[1.0] } else { &WEIGHTS };
+                let mut off = f32::MAX;
+                let end = self.end_walk[to.stop as usize];
+                if end < NEVER {
+                    off = atoms[..n].iter().zip(weights).map(|(a, w)| (*a + end) as f32 * w).sum();
+                }
+                let walked = off;
+                off = off.min(self.wait(model, to.stop, &atoms[..n], weights, now, off.min(v)));
+                if off < v {
+                    if spread {
+                        let mut d = [0.0; SPAN];
+                        if walked <= off {
+                            atoms[..n].iter().zip(weights).for_each(|(a, w)| d[self.slot((*a + end) as f32)] += w);
+                        } else {
+                            self.spread(model, to.stop, &atoms[..n], weights, now, &mut d);
+                        }
+                        self.trip_dist[t as usize] = self.dists.len() as u32;
+                        self.dists.push(d);
+                    }
+                    v = off;
+                    if own == Some(t) {
+                        self.off[(*c + 1 - trip.first) as usize] = true;
+                    }
+                }
+            }
+            self.value[t as usize] = v;
+            if own == Some(t) {
+                self.stay[(*c - trip.first) as usize] = v;
+            }
+            if v < f32::MAX && !(known && call.real_dep == NEVER) {
+                let take = Take { leave: *dep - w.change[call.stop as usize], walk: 0, call: *c, value: v + BOARD, dist: self.trip_dist[t as usize] };
+                self.offer(call.stop, take);
+                for (s, walk) in &w.walks[call.stop as usize] {
+                    self.offer(*s, Take { leave: dep - walk, walk: *walk, ..take });
+                }
+            }
+        }
+        self.line = line;
+    }
+
+    /// Kept if nothing leaves later and arrives earlier.
+    fn offer(&mut self, stop: u32, take: Take) {
+        let list = &mut self.takes[stop as usize];
+        if list.is_empty() {
+            self.used.push(stop);
+        }
+        let i = list.iter().rposition(|o| o.leave >= take.leave).map_or(0, |i| i + 1);
+        if i > 0 && list[i - 1].value <= take.value {
+            return;
+        }
+        let worse = list[i..].iter().take_while(|o| o.value >= take.value).count();
+        list.splice(i..i + worse, [take]);
+    }
+
+    /// The chance to catch `take` for somebody who arrived at `at`.
+    fn catch(&self, model: &Model, take: &Take, need: i32, now: i32) -> f32 {
+        let t = self.w.trip_of[take.call as usize];
+        let s = self.info[t as usize];
+        let planned = self.w.calls[take.call as usize].dep;
+        if planned + s.late + 2700 < need {
+            return 0.0;
+        }
+        model.later(s, planned, false, need, now) * model.runs(self.w.trips[t as usize].class, s)
+    }
+
+    fn each(&self, model: &Model, stop: u32, atoms: &[i32], weights: &[f32], now: i32, mut f: impl FnMut(f32, &Take)) -> f32 {
+        let change = self.w.change[stop as usize] + model.buffer();
+        let mut none = 0.0;
+        for (a, w) in atoms.iter().zip(weights) {
+            let mut left = 1.0;
+            for take in self.takes[stop as usize].iter().rev() {
+                let need = a + if take.walk == 0 { change } else { take.walk + model.buffer() };
+                let p = self.catch(model, take, need, now);
+                if p > 0.0 {
+                    f(w * left * p, take);
+                    left *= 1.0 - p;
+                    if left < 0.005 {
+                        // (as if it were caught)
+                        f(w * left, take);
+                        left = 0.0;
+                        break;
+                    }
+                }
+            }
+            none += w * left;
+        }
+        none
+    }
+
+    /// Expected arrival of somebody who gets off at `stop` at one of the times `atoms`; MAX if it can't be less than `limit`.
+    fn wait(&self, model: &Model, stop: u32, atoms: &[i32], weights: &[f32], now: i32, limit: f32) -> f32 {
+        if self.takes[stop as usize].last().is_none_or(|t| t.value >= limit) {
+            return f32::MAX;
+        }
+        let mut sum = 0.0;
+        let none = self.each(model, stop, atoms, weights, now, |p, t| sum += p * t.value);
+        sum + none * self.lost
+    }
+
+    fn slot(&self, at: f32) -> usize {
+        (((at as i32 - self.base) / WIDE).max(0) as usize).min(SPAN - 1)
+    }
+
+    fn spread(&self, model: &Model, stop: u32, atoms: &[i32], weights: &[f32], now: i32, d: &mut [f32; SPAN]) {
+        let none = self.each(model, stop, atoms, weights, now, |p, t| {
+            if let Some(from) = self.dists.get(t.dist as usize) {
+                d.iter_mut().zip(from).for_each(|(a, b)| *a += p * b);
+            }
+        });
+        d[SPAN - 1] += none;
+    }
+
+    /// Expected arrival for somebody standing `here`.
+    pub fn waiting(&self, here: Here, model: &Model) -> f32 {
+        let at = here.ready - self.w.change[here.stop as usize] - model.buffer();
+        self.wait(model, here.stop, &[at], &[1.0], here.now, f32::MAX)
+    }
+
+    /// The vehicle to go for: the best one there is a real chance to catch.
+    pub fn target(&self, here: Here, model: &Model) -> Option<(Take, f32)> {
+        self.takes[here.stop as usize].iter().rev().find_map(|t| {
+            let need = if t.walk == 0 { here.ready } else { here.now + t.walk };
+            let p = self.catch(model, t, need, here.now);
+            (p >= if t.walk == 0 { 0.02 } else { 0.5 }).then_some((*t, p))
+        })
+    }
+
+    /// The time one is there by with chance `p`, for the way that starts with waiting `here`. Upper end of the bin.
+    pub fn by(&self, here: Here, model: &Model, p: &[f32]) -> Vec<i32> {
+        let mut d = [0.0; SPAN];
+        let at = here.ready - self.w.change[here.stop as usize] - model.buffer();
+        self.spread(model, here.stop, &[at], &[1.0], here.now, &mut d);
+        p.iter()
+            .map(|p| {
+                let mut sum = 0.0;
+                let i = d.iter().position(|x| { sum += x; sum >= *p }).unwrap_or(SPAN - 1);
+                if i == SPAN - 1 { NEVER } else { self.base + (i as i32 + 1) * WIDE }
+            })
+            .collect()
+    }
+}
+
+/// The first arrival when everything goes as `at` says (planned or real times): arrival and number of rides.
+pub struct Sure<'a> {
+    w: &'a World,
+    ready: Vec<i32>,
+    boarded: Vec<u32>,
+    parent: Vec<(u32, u32)>,
+}
+
+impl<'a> Sure<'a> {
+    pub fn new(w: &'a World) -> Sure<'a> {
+        Sure { w, ready: Vec::new(), boarded: Vec::new(), parent: Vec::new() }
+    }
+
+    pub fn first(&mut self, from: u32, start: i32, dest: u32, real: bool) -> Option<(i32, usize)> {
+        let w = self.w;
+        self.ready.clear();
+        self.ready.resize(w.keys.len(), NEVER);
+        self.boarded.clear();
+        self.boarded.resize(w.trips.len(), NO);
+        self.parent.clear();
+        self.parent.resize(w.keys.len(), (NO, NO));
+        self.ready[from as usize] = start;
+        w.walks[from as usize].iter().for_each(|(s, t)| self.ready[*s as usize] = start + t);
+        let end = |s: u32| if s == dest { Some(0) } else { w.walks[dest as usize].iter().find(|(o, _)| *o == s).map(|(_, t)| *t) };
+        let mut ends = vec![NEVER; w.keys.len()];
+        ends[dest as usize] = 0;
+        w.walks[dest as usize].iter().for_each(|(s, t)| ends[*s as usize] = *t);
+        let mut best = end(from).map_or(NEVER, |t| start + t);
+        let mut last = (NO, NO);
+        let order = if real { &w.real_order } else { &w.order };
+        let dep = |c: u32| if real { w.calls[c as usize].real_dep } else { w.calls[c as usize].dep };
+        for c in &order[order.partition_point(|c| dep(*c) < start)..] {
+            let leaves = dep(*c);
+            if leaves > best {
+                break;
+            }
+            let t = w.trip_of[*c as usize] as usize;
+            if !real && w.trips[t].extra {
+                continue;
+            }
+            let call = &w.calls[*c as usize];
+            if self.boarded[t] == NO {
+                if self.ready[call.stop as usize] > leaves {
+                    continue;
+                }
+                self.boarded[t] = *c;
+            }
+            let to = &w.calls[*c as usize + 1];
+            let arr = if real { to.real_arr } else { to.arr };
+            if arr >= NEVER {
+                continue;
+            }
+            if ends[to.stop as usize] < NEVER && arr + ends[to.stop as usize] < best {
+                best = arr + ends[to.stop as usize];
+                last = (self.boarded[t], *c + 1);
+            }
+            let at = arr + w.change[to.stop as usize];
+            if at < self.ready[to.stop as usize] {
+                self.ready[to.stop as usize] = at;
+                self.parent[to.stop as usize] = (self.boarded[t], *c + 1);
+                for (s, walk) in &w.walks[to.stop as usize] {
+                    if arr + walk < self.ready[*s as usize] {
+                        self.ready[*s as usize] = arr + walk;
+                        self.parent[*s as usize] = (self.boarded[t], *c + 1);
+                    }
+                }
+            }
+        }
+        if best >= NEVER {
+            return None;
+        }
+        let mut rides = 0;
+        while last.0 != NO && rides < 30 {
+            rides += 1;
+            let stop = w.calls[last.0 as usize].stop;
+            if stop == from {
+                break;
+            }
+            last = self.parent[stop as usize];
+        }
+        Some((best, rides))
+    }
+}
+
