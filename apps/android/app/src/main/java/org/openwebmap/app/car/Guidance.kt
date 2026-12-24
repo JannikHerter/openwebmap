@@ -48,9 +48,9 @@ data class CarManeuverType(val type: Int, val roundaboutExit: Int? = null)
 /**
  * Valhalla's maneuver type (TripLeg.Maneuver.Type, as in `ui/Icons.kt`) as the car library's.
  * Displays that draw their own arrows (clusters, head-up displays) go by this, not by our icon.
- * Right-hand traffic: roundabouts are driven counter-clockwise.
+ * Roundabouts are driven counter-clockwise, and clockwise where people drive on the left.
  */
-fun carManeuverType(type: Int, roundaboutExit: Int? = null): CarManeuverType = when (type) {
+fun carManeuverType(type: Int, roundaboutExit: Int? = null, driveOnLeft: Boolean = false): CarManeuverType = when (type) {
     1, 2, 3 -> CarManeuverType(CarManeuver.TYPE_DEPART)
     4 -> CarManeuverType(CarManeuver.TYPE_DESTINATION)
     5 -> CarManeuverType(CarManeuver.TYPE_DESTINATION_RIGHT)
@@ -75,11 +75,14 @@ fun carManeuverType(type: Int, roundaboutExit: Int? = null): CarManeuverType = w
     38 -> CarManeuverType(CarManeuver.TYPE_MERGE_LEFT)
     // the library's "enter and exit" must name the exit; Valhalla leaves it out now and then
     26 -> if (roundaboutExit != null && roundaboutExit >= 1) {
-        CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW, roundaboutExit)
+        CarManeuverType(
+            if (driveOnLeft) CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW else CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW,
+            roundaboutExit,
+        )
     } else {
-        CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_ENTER_CCW)
+        CarManeuverType(if (driveOnLeft) CarManeuver.TYPE_ROUNDABOUT_ENTER_CW else CarManeuver.TYPE_ROUNDABOUT_ENTER_CCW)
     }
-    27 -> CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_EXIT_CCW)
+    27 -> CarManeuverType(if (driveOnLeft) CarManeuver.TYPE_ROUNDABOUT_EXIT_CW else CarManeuver.TYPE_ROUNDABOUT_EXIT_CCW)
     28 -> CarManeuverType(CarManeuver.TYPE_FERRY_BOAT)
     // continue, stay straight, ramp straight, leaving a ferry, and whatever Valhalla adds
     else -> CarManeuverType(CarManeuver.TYPE_STRAIGHT)
@@ -88,7 +91,8 @@ fun carManeuverType(type: Int, roundaboutExit: Int? = null): CarManeuverType = w
 /** White on the dark banner of the navigation screen, and on clusters, which are dark too. */
 private val MANEUVER_TINT = CarColor.createCustom(Color.WHITE, Color.WHITE)
 
-fun maneuverCarIcon(carContext: CarContext, type: Int): CarIcon = carContext.icon(maneuverIcon(type), MANEUVER_TINT)
+fun maneuverCarIcon(carContext: CarContext, type: Int, driveOnLeft: Boolean = false): CarIcon =
+    carContext.icon(maneuverIcon(type, driveOnLeft), MANEUVER_TINT)
 
 /** "Exit 16 · A 3 A 4 · Oberhausen / Frankfurt", as under the instruction on the phone. */
 fun signLine(carContext: CarContext, sign: ManeuverSign): String? {
@@ -101,14 +105,14 @@ fun signLine(carContext: CarContext, sign: ManeuverSign): String? {
 }
 
 /** A lane's indication ("slight left") as the car library's shape, for displays that draw lanes themselves. */
-fun laneShape(indication: String): Int = when (indication) {
+fun laneShape(indication: String, driveOnLeft: Boolean = false): Int = when (indication) {
     "left" -> LaneDirection.SHAPE_NORMAL_LEFT
     "right" -> LaneDirection.SHAPE_NORMAL_RIGHT
     "slight left" -> LaneDirection.SHAPE_SLIGHT_LEFT
     "slight right" -> LaneDirection.SHAPE_SLIGHT_RIGHT
     "sharp left" -> LaneDirection.SHAPE_SHARP_LEFT
     "sharp right" -> LaneDirection.SHAPE_SHARP_RIGHT
-    "uturn" -> LaneDirection.SHAPE_U_TURN_LEFT
+    "uturn" -> if (driveOnLeft) LaneDirection.SHAPE_U_TURN_RIGHT else LaneDirection.SHAPE_U_TURN_LEFT
     "straight" -> LaneDirection.SHAPE_STRAIGHT
     else -> LaneDirection.SHAPE_UNKNOWN
 }
@@ -118,7 +122,7 @@ fun carLane(lane: Lane): CarLane {
     val builder = CarLane.Builder()
     for (indication in lane.indications.ifEmpty { listOf("straight") }) {
         val recommended = lane.valid && (lane.validIndication == null || lane.validIndication == indication)
-        builder.addDirection(LaneDirection.create(laneShape(indication), recommended))
+        builder.addDirection(LaneDirection.create(laneShape(indication, lane.driveOnLeft), recommended))
     }
     return builder.build()
 }
@@ -148,8 +152,8 @@ fun lanesImage(carContext: CarContext, lanes: List<Lane>): CarIcon {
 
 /** A maneuver as the car shows it: its arrow, our instruction (with a landmark: "· at Aral"), and the sign or road to follow. */
 fun carStep(carContext: CarContext, maneuver: Maneuver, language: String, lanes: List<Lane>? = null, landmark: String? = null): Step {
-    val kind = carManeuverType(maneuver.type, maneuver.roundaboutExit)
-    val carManeuver = CarManeuver.Builder(kind.type).setIcon(maneuverCarIcon(carContext, maneuver.type))
+    val kind = carManeuverType(maneuver.type, maneuver.roundaboutExit, maneuver.driveOnLeft)
+    val carManeuver = CarManeuver.Builder(kind.type).setIcon(maneuverCarIcon(carContext, maneuver.type, maneuver.driveOnLeft))
     kind.roundaboutExit?.let { carManeuver.setRoundaboutExitNumber(it) }
     val instruction = tidyInstruction(withOneLanguage(maneuver.instruction, maneuver.streetNames, language), language)
     val cue = listOfNotNull(instruction.ifEmpty { null }, landmark?.let { carContext.getString(R.string.landmarkAt, it) }).joinToString(" · ").forCar(200)

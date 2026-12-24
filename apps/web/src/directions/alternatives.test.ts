@@ -253,6 +253,14 @@ describe("rejection", () => {
     expect(rejection(prepare(around), [best])).toBeUndefined();
   });
 
+  it("drops a route from or to somewhere else, however quick", () => {
+    // 1.2 km from the start: the router took another road there
+    const later = route([km(1.2, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)], 90);
+    const short = route([km(0, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(18.8, 0)], 90);
+    expect(rejection(prepare(later), [best])).toBe("elsewhere");
+    expect(rejection(prepare(short), [best])).toBe("elsewhere");
+  });
+
   it("drops a much slower route", () => {
     const slow = route([km(0, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)], 40);
     expect(rejection(prepare(slow), [best])).toBe("slow");

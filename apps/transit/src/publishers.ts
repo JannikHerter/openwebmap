@@ -1417,6 +1417,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-aux-formats-gtfs-et-gtfs-rt-du-reseau-sitac",
   },
   {
+    name: "SNCF",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-sncf",
+  },
+  {
     name: "Saint-Etienne Métropole",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-du-reseau-stas",

@@ -107,7 +107,8 @@ class ModeTimesTest : ViewModelTestBase() {
                     bike.await()
                     ok(fixture("route/koeln-bike.json"))
                 }
-                else -> ok(fixture("route/koeln-car.json"))
+                // (the recorded drive has other ends: the app would ask if a closure is why)
+                else -> ok(fixture("route/koeln-bike.json"))
             }
         }
         container.settings.update { it.copy(mode = TravelMode.WALK, offline = true) }
@@ -143,7 +144,7 @@ class ModeTimesTest : ViewModelTestBase() {
                     if (!held.isCompleted) cancelled++
                 }
             }
-            ok(fixture("route/koeln-car.json"))
+            ok(fixture("route/koeln-bike.json"))
         }
         planTransit()
         vm.setTripTime(1_800_000_000_000L, arriveBy = true)
