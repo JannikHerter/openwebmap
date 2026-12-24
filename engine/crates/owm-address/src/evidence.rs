@@ -48,6 +48,8 @@ pub struct Area {
     pub postcode: Option<Word>,
     /// Keys of all its names.
     pub keys: Vec<Word>,
+    /// Keys of those that are shown, in any language: "Katastralgemeinde Kamegg", not its `official_name` "Kamegg".
+    pub shown: Vec<Word>,
     pub country: Option<Box<str>>,
 }
 
@@ -400,8 +402,8 @@ impl Evidence {
         around
     }
 
-    fn keys(&mut self, tags: &Tags) -> Vec<Word> {
-        let names = tags.iter().filter(|(k, _)| is_name(k)).flat_map(|(_, v)| spellings(v));
+    fn keys(&mut self, tags: &Tags, which: fn(&str) -> bool) -> Vec<Word> {
+        let names = tags.iter().filter(|(k, _)| is_name(k) && which(k)).flat_map(|(_, v)| spellings(v));
         let mut keys: Vec<Word> =
             names.map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k)).collect();
         keys.sort_unstable();
@@ -424,7 +426,8 @@ impl Evidence {
         let postcode = postcode.map(|p| self.words.number(p));
         let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
         let name = t.tags.first(&["name"]).map(|n| self.words.number(n));
-        let keys = self.keys(&t.tags);
+        let keys = self.keys(&t.tags, |_| true);
+        let shown = self.keys(&t.tags, |k| k.starts_with("name"));
         self.areas.push(Area {
             name,
             id: t.id,
@@ -433,6 +436,7 @@ impl Evidence {
             level: if postal { 0 } else { level },
             postcode,
             keys,
+            shown,
             country: country.map(|c| c.to_lowercase().into()),
         });
     }
@@ -441,7 +445,7 @@ impl Evidence {
         let Some(size) = t.tags.get("place").and_then(size) else { return };
         let Some(at) = middle(&t.shape) else { return };
         let rings = if let Shape::Area(rings) = &t.shape { rings.clone() } else { Vec::new() };
-        let keys = self.keys(&t.tags);
+        let keys = self.keys(&t.tags, |_| true);
         let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
         self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, keys });
     }
@@ -456,7 +460,7 @@ impl Evidence {
         }
         let class = self.words.number(t.tags.get("highway").unwrap_or(""));
         let (name, key) = (self.words.number(name), self.words.number(&own));
-        let keys = self.keys(&t.tags);
+        let keys = self.keys(&t.tags, |_| true);
         let postcode = t.tags.first(&["postal_code", "addr:postcode"]).map(|p| self.words.number(p));
         let sides = t.tags.get("name:left").zip(t.tags.get("name:right"));
         let sides = sides.map(|(l, r)| [self.words.number(l), self.words.number(r)]);

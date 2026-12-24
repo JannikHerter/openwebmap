@@ -101,7 +101,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | an `addr:city` that is only the section's name ("Praha 5") is a part, not the town | register | Prague, houses, town shown: 97.8 → 99.9 % |
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
 | where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
-| a text is linked to the settlement of that name within 15 km, else to the border around the object | assumed | |
+| a text is linked to the settlement of that name within 15 km, else to the border around the object, if that shows this name. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`: then the text stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 % |
 
 ### Parts of a town
 
@@ -242,9 +242,9 @@ fitted to the Eifel or Finistère before their first score, except who names the
 | Namur | 86.1 → 92.0 | 94.8 → 96.4 | **85.0 → 84.6** | 95.3 → 96.4 | 92.0 → 98.2 | **89.2 → 87.9** | **91.8 → 84.5** |
 | Vysočina | 44.1 → 98.6 | 96.1 → 100 | 99.3 → 99.9 | 100 → 100 | 81.2 → 100 | 98.4 → 100 | 91.6 → 99.9 |
 | Prague | 84.7 → 96.5 | 60.3 → 77.5 | 66.0 → 86.4 | 99.1 → 99.9 | 42.5 → 99.1 | **99.9 → 99.9** | 82.2 → 89.9 |
-| Vienna | 92.1 → 94.0 | 98.1 → 99.0 | 97.5 → 99.2 | 100 → 100 | **99.2 → 99.2** | **100 → 99.4** | 91.3 → 99.3 |
+| Vienna | 92.1 → 94.0 | 98.1 → 99.0 | 97.5 → 99.8 | 100 → 100 | **99.2 → 99.2** | **100 → 100** | 91.3 → 99.3 |
 | Tirol | 85.3 → 96.2 | 96.8 → 98.5 | **99.3 → 99.0** | 100 → 100 | 99.5 → 99.5 | 100 → 100 | 91.9 → 99.0 |
-| Waldviertel | 48.1 → 96.4 | 92.6 → 96.6 | **96.4 → 96.0** | 100 → 100 | 99.5 → 99.8 | **99.9 → 97.3** | 75.0 → 99.2 |
+| Waldviertel | 48.1 → 96.4 | 92.6 → 96.6 | 96.4 → 97.1 | 100 → 100 | 99.5 → 99.8 | **99.9 → 99.8** | 75.0 → 99.4 |
 | Eifel | 84.9 → 95.6 | | | | | | |
 | Finistère | 67.1 → 76.6 | 99.1 → 100 | 99.7 → 100 | 99.7 → 99.9 | 99.8 → 99.8 | 99.7 → 99.8 | 12.1 → 99.9 |
 
@@ -255,8 +255,6 @@ Bold: the dump is better. What those are:
 - **Namur**: `addr:city` of the houses names another village than the register does (Arsimont for Falisolle). We repeat it, and
   the dump leaves it out more often.
 - **Tirol, place**: small places inside a village (a hamlet of Maurach): we name the hamlet and leave the village out.
-- **Waldviertel**: the border is called "Katastralgemeinde Thunau am Kamp", the register says "Thunau am Kamp". The larger loss in "town shown"
-  is in the held-back third, so **we don't know yet** what it is.
 
 What isn't there yet: numbers along a line of `addr:interpolation`. There are 55 such lines in all eleven regions together.
 

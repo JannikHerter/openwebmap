@@ -555,7 +555,7 @@ impl<'a> Case<'a> {
                 let k = self.e.words.find(&key(&name));
                 // the settlement of this name, or the municipality or section
                 let settlement = k.and_then(|k| self.settlement(k, FAR));
-                let border = k.and_then(|k| borders.iter().rfind(|(_, a)| a.keys.contains(&k)));
+                let border = k.and_then(|k| borders.iter().rfind(|(_, a)| a.shown.contains(&k)));
                 vague = settlement.is_some_and(|s| s.size <= Size::Town)
                     || border.is_some_and(|(role, _)| *role <= Role::Municipality);
                 let named = match (settlement, border) {
@@ -586,11 +586,10 @@ impl<'a> Case<'a> {
         let seat = self.section.and_then(|a| self.seat(a));
         found.extend(seat.map(|s| (Role::Suburb, Named::Object(s.id))));
         // the one the houses name
-        // (a small border can have another name, as "Katastralgemeinde Kamegg" has: then "Kamegg" is news)
         let known = |k: Word| {
-            let named =
-                |a: &Area| a.name.is_some_and(|n| self.e.words.find(&key(self.e.words.text(n))) == Some(k));
-            borders.iter().any(|(role, a)| if *role > Role::Section { named(a) } else { a.keys.contains(&k) })
+            borders
+                .iter()
+                .any(|(role, a)| if *role > Role::Section { &a.shown } else { &a.keys }.contains(&k))
         };
         if let Some(name) = part {
             let k = self.e.words.find(&key(&name));

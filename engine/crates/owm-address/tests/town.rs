@@ -160,6 +160,15 @@ fn the_village_or_the_municipality_is_the_town() {
 }
 
 #[test]
+fn a_name_that_a_border_does_not_show_stays_as_written() {
+    let border =
+        "boundary=administrative, admin_level=10, name=Katastralgemeinde Kamegg, official_name=Kamegg";
+    let town = [area(Id::Relation(1), (-500.0, -500.0), (500.0, 500.0), border)];
+    let answer = ask("at", &town, &[], &point(9, (0.0, 0.0), "shop=bakery, addr:city=Kamegg"));
+    assert_eq!(answer.town.unwrap().0, Named::Text("Kamegg".into()));
+}
+
+#[test]
 fn only_what_stands_on_a_street_has_one() {
     let town = border_street();
     let village = ask("at", &town, &[], &town[2]);
