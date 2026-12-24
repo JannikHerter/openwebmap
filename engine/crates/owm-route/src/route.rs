@@ -524,7 +524,8 @@ impl RouteJob {
         // how much of the first and the last road is driven
         let share = |s: &Snap, road: u32, own: u32| if road == own { s.share } else { 65536 - s.share };
         let (begin, end) = (share(from, way[0], a), share(to, way[way.len() - 1], b));
-        let mut times = roads.time(&self.ask.car, &no_news, &way);
+        let (waits, mut times): (Vec<_>, Vec<_>) =
+            roads.time(&self.ask.car, &no_news, &way).into_iter().unzip();
         let mut lengths: Vec<u32> = way.iter().map(|&r| roads.edge(r).1.length).collect();
         let last = way.len() - 1;
         let part = |v: u32, share: u32| ((u64::from(v) * u64::from(share)) >> 16) as u32;
@@ -533,6 +534,8 @@ impl RouteJob {
             v[last] -= whole - part(whole, end).min(whole);
             v[0] = v[0].saturating_sub(first);
         }
+        // whoever drives only a part of the last road still waits at the junction before it
+        times.iter_mut().zip(waits).for_each(|(t, wait)| *t += wait);
         let mut keys: BTreeSet<BlockKey> =
             way.iter().map(|&r| roads.keys[roads.place(r).0 as usize]).collect();
         // a road's shape may be with its other direction

@@ -162,20 +162,21 @@ impl Roads {
         (b, self.blocks[b as usize].nodes.partition_point(|n| n.first <= k) as u32 - 1)
     }
 
-    /// How long a car takes along some roads and over the junctions between them, in milliseconds.
-    pub fn time(&self, car: &Car, live: &dyn Fn(u32) -> Live, way: &[u32]) -> Vec<u32> {
+    /// How long a car takes over the junction before each of these roads, and along the road, in milliseconds.
+    pub fn time(&self, car: &Car, live: &dyn Fn(u32) -> Live, way: &[u32]) -> Vec<(u32, u32)> {
         let mut out = Vec::with_capacity(way.len());
         for (i, &road) in way.iter().enumerate() {
             let lane = self.lane(road);
-            let mut ms = drive_time(car, &lane, self.edge(road).1.length, live(road));
+            let along = drive_time(car, &lane, self.edge(road).1.length, live(road));
+            let mut wait = 0;
             if let Some((at, came)) = i.checked_sub(1).and_then(|i| self.end(way[i])) {
                 let j = Junction::new(self, at);
                 let slot = (road - self.road(at.0, at.1)) as usize;
                 if slot < ARMS && came < ARMS {
-                    ms += junction_time(j.node, &self.lane(way[i - 1]), &lane, &j.arms[came], &j.arms[slot]);
+                    wait = junction_time(j.node, &self.lane(way[i - 1]), &lane, &j.arms[came], &j.arms[slot]);
                 }
             }
-            out.push(ms);
+            out.push((wait, along));
         }
         out
     }

@@ -1,5 +1,6 @@
 //! Asks for routes from files as an app does, and counts what that loads.
 //!   route-ask <folder> <lon,lat> <lon,lat>                       one route
+//!   route-ask <folder> --stdin                                   questions and answers as the apps get them, one a line
 //!   route-ask <folder> --routes <n> [--near metres] [--truth] [--valhalla host:port] [--warm]
 //! `--near`: the destination is at most so far from the start, so often on the same road.
 //! `--truth`: also searches the whole graph. `--valhalla`: also asks a server for the same routes.
@@ -59,6 +60,14 @@ fn main() {
         let f = |v: &str| (v.trim().parse::<f64>().unwrap() * 1e6).round() as i32;
         (f(a), f(b))
     };
+    if has("--stdin") {
+        for line in std::io::stdin().lines() {
+            let mut job = owm_route::ask::Asked::new(files.data.clone(), line.unwrap().as_bytes());
+            let answer = files.ask(&mut job).map_or("{\"error\":\"damaged\"}".into(), |a| a.0);
+            println!("{}", String::from_utf8(answer).unwrap());
+        }
+        return;
+    }
     if !args[2].starts_with("--") {
         let ask = Request { from: point(&args[2]), to: point(&args[3]), car: Car::default() };
         let from = cpu();

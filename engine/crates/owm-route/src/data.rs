@@ -125,17 +125,18 @@ impl Data {
     /// them are. Only a hint: a page it leaves out costs another round trip.
     pub fn prefetch_pages(&self, s: &Store, from: Point, to: Point) {
         let [a, b] = [from, to].map(snap::cell);
-        let mut cells: BTreeSet<(u32, u32)> = BTreeSet::new();
-        for (x, y) in [a, b] {
-            // a cell more on each side
-            cells.extend((0..9).map(|k| ((x + k % 3).saturating_sub(1), (y + k / 3).saturating_sub(1))));
-        }
         let steps = i64::from(a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)));
+        let mut line = vec![a, b];
         if steps <= FAR {
             let at =
                 |a: u32, b: u32, i: i64| (i64::from(a) + (i64::from(b) - i64::from(a)) * i / steps) as u32;
-            cells.extend((1..steps).map(|i| (at(a.0, b.0, i), at(a.1, b.1, i))));
+            line.extend((1..steps).map(|i| (at(a.0, b.0, i), at(a.1, b.1, i))));
         }
+        // roads aren't straight: a cell more on each side
+        let beside = |(x, y): (u32, u32)| {
+            (0..9).map(move |k| ((x + k % 3).saturating_sub(1), (y + k / 3).saturating_sub(1)))
+        };
+        let cells: BTreeSet<(u32, u32)> = line.into_iter().flat_map(beside).collect();
         let keys: BTreeSet<BlockKey> =
             cells.iter().filter_map(|&(x, y)| cell::from_place(x, y, PLACES_ZOOM)).collect();
         for (pack, section) in [(&self.graph, "roads"), (&self.graph, "shapes"), (&self.tree, "links")] {

@@ -4,11 +4,12 @@ use crate::data::{Data, gather};
 use crate::files::{Around, Links, PLACES_ZOOM};
 use crate::states::{BlockKey, NONE, Roads};
 use owm_graph::angles::COSINE;
-use owm_graph::block::Block;
+use owm_graph::block::{BORDER, Block};
 use owm_graph::shapes::{Point, Shapes};
 use owm_store::cell;
 use owm_store::{Stop, Store};
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 /// The small cell of a point: (x, y) at zoom [`PLACES_ZOOM`] + 4.
 pub fn small_cell(p: Point) -> (u32, u32) {
@@ -148,52 +149,88 @@ pub fn snap(
         let loaded =
             gather(blocks.iter().map(|&b| Ok((data.block(s, b), data.shapes(s, b), data.links(s, b)))))?;
         end?;
-        // the other ends of roads that leave their block
-        let roads: BTreeSet<BlockKey> = blocks.union(&near.blocks).copied().collect();
-        let mut best: Option<Snap> = None;
+        let mut roads: BTreeSet<BlockKey> = blocks.union(&near.blocks).copied().collect();
         let mut parts = Vec::new();
         for (key, (b, shapes, links)) in blocks.iter().zip(loaded) {
-            parts.push((*key, b?, shapes?, links?));
+            links?;
+            parts.push((*key, b?, shapes?));
         }
-        let all = data.roads(s, &roads)?;
-        let other_links: BTreeMap<BlockKey, Links> =
-            gather(roads.iter().map(|&k| Ok((k, data.links(s, k)?))))?.into_iter().collect();
-        for (key, b, shapes, _) in &parts {
-            let first = all.edges[all.find(*key).ok_or(Stop::Damaged)? as usize];
-            for (n, node) in b.nodes.iter().enumerate() {
-                for e in node.first..node.first + node.count {
-                    if !Shapes::keeps(b, e as usize) {
-                        continue;
-                    }
-                    let mut l = line(b, shapes, n, e as usize);
-                    let road = first + e;
-                    if b.edges[e as usize].to as usize >= b.nodes.len() {
-                        // its last point is a junction of another block; a straight road up to its last bend does
-                        // when that block isn't one of the near ones
-                        if let Some(p) = parts.iter().find_map(|x| {
-                            let ((to, n), _) = all.end(road)?;
-                            (all.keys[to as usize] == x.0).then(|| x.2.positions[n as usize])
-                        }) {
-                            l.push(p);
-                        }
-                    }
-                    let (far, share, at) = nearest(&l, p);
-                    let away = root(far) * CENTIMETRES;
-                    if best.as_ref().is_some_and(|s| s.away <= away)
-                        || !usable(&all, &other_links, road, leaving)
-                    {
-                        continue;
-                    }
-                    best = Some(Snap { block: *key, edge: e, share, at, away, near: near.clone() });
-                }
+        // the other ends of roads that leave their block, for those that could be the nearest
+        let mut ends: BTreeMap<BlockKey, Shapes> = BTreeMap::new();
+        let best = loop {
+            let all = data.roads(s, &roads)?;
+            let links: BTreeMap<BlockKey, Links> =
+                gather(roads.iter().map(|&k| Ok((k, data.links(s, k)?))))?.into_iter().collect();
+            let (best, missing) = nearest_road(&parts, &ends, &all, &links, p, leaving)?;
+            if missing.is_empty() {
+                break best.map(|b| Snap { near: near.clone(), ..b });
             }
-        }
+            ends.extend(gather(missing.iter().map(|&k| Ok((k, data.shapes(s, k)?))))?);
+            roads.extend(missing);
+        };
         // a nearer one could be outside the cells we looked at
         if best.as_ref().is_some_and(|b| b.away <= within as u64 * 100) {
             return Ok(best);
         }
     }
     Ok(None)
+}
+
+/// The nearest road of some blocks, and the blocks still missing to be sure of it: a road that leaves its block
+/// has its last point in the next one.
+fn nearest_road(
+    parts: &[(BlockKey, Rc<Block>, Shapes)],
+    ends: &BTreeMap<BlockKey, Shapes>,
+    all: &Roads,
+    links: &BTreeMap<BlockKey, Links>,
+    p: Point,
+    leaving: bool,
+) -> Result<(Option<Snap>, BTreeSet<BlockKey>), Stop> {
+    let mut best: Option<Snap> = None;
+    // the block of the last point, and how near the piece up to it can be at most
+    let mut open: Vec<(BlockKey, u64)> = Vec::new();
+    let mut open_best = None;
+    for (key, b, shapes) in parts {
+        let first = all.edges[all.find(*key).ok_or(Stop::Damaged)? as usize];
+        for (n, node) in b.nodes.iter().enumerate() {
+            for e in node.first..node.first + node.count {
+                if !Shapes::keeps(b, e as usize) {
+                    continue;
+                }
+                let mut l = line(b, shapes, n, e as usize);
+                let edge = &b.edges[e as usize];
+                let mut next = None;
+                if edge.to & BORDER != 0 {
+                    let to = b.border[(edge.to & !BORDER) as usize].cell;
+                    let there = parts.iter().find(|x| x.0 == to).map(|x| &x.2).or_else(|| ends.get(&to));
+                    match (there, all.end(first + e)) {
+                        (Some(there), Some(((_, n), _))) => l.push(there.positions[n as usize]),
+                        (None, _) if to != 0 => next = Some(to),
+                        // the graph ends there: nobody knows where
+                        _ => {}
+                    }
+                }
+                let (far, share, at) = nearest(&l, p);
+                let away = root(far) * CENTIMETRES;
+                if let Some(to) = next {
+                    let known: u64 = l.windows(2).map(|w| metres(w[0], w[1])).sum();
+                    // lengths are whole metres, and ours are measured in another way
+                    let rest = (u64::from(edge.length) + 5).saturating_mul(101) / 100;
+                    let last = metres(l[l.len() - 1], p);
+                    open.push((to, last.saturating_sub(rest.saturating_sub(known)) * 100));
+                }
+                if best.as_ref().is_some_and(|s| s.away <= away) || !usable(all, links, first + e, leaving) {
+                    continue;
+                }
+                open_best = next;
+                best = Some(Snap { block: *key, edge: e, share, at, away, near: Around::default() });
+            }
+        }
+    }
+    let away = best.as_ref().map_or(u64::MAX, |b| b.away);
+    let mut missing: BTreeSet<BlockKey> = open.iter().filter(|o| o.1 < away).map(|o| o.0).collect();
+    missing.extend(open_best);
+    Ok((best, missing))
 }
 
 /// Whether a car can start on this road, in one of its directions, and get away; or get there and stop.

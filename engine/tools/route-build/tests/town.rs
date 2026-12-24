@@ -3,7 +3,7 @@
 
 use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Longer, Node, walk};
 use owm_graph::shapes::{Point, Shapes};
-use owm_route::cost::Car;
+use owm_route::cost::{Car, Live};
 use owm_route::route::{Request, Route, RouteJob};
 use owm_route::states::Roads;
 use owm_store::cell::{self, Key};
@@ -18,6 +18,8 @@ use std::rc::Rc;
 const SIDE: usize = 8;
 const BLOCKS: usize = 4;
 const TOWN: usize = SIDE * BLOCKS;
+/// The town that is a countryside: the next junction is often far away, and in another block.
+const WIDE: u64 = 3;
 
 struct Street {
     to: usize,
@@ -74,9 +76,10 @@ fn town(seed: u64) -> Town {
         rules: vec![[0, 0, 1 << 4]],
         admins: vec![vec![]],
     };
+    let wide = if seed == WIDE { 9 } else { 1 };
     let at: Vec<Point> = (0..TOWN * TOWN)
         .map(|j| {
-            let mut near = |v: usize| (v * 1500) as i32 + rng.below(700) as i32;
+            let mut near = |v: usize| ((v * 1500 + rng.below(700)) * wide) as i32;
             (6_000_000 + near(j % TOWN), 49_500_000 + near(j / TOWN))
         })
         .collect();
@@ -243,6 +246,23 @@ fn check(roads: &Roads, d: &Dictionary, r: &Route) {
     }
 }
 
+/// The stated length is that of the drawn line, and who drives a part of the last road waits before it all the same.
+fn measure(roads: &Roads, r: &Route) {
+    let drawn: f64 = r
+        .line
+        .windows(2)
+        .map(|w| (f64::from(w[1].0 - w[0].0) * 0.65).hypot(f64::from(w[1].1 - w[0].1)))
+        .sum();
+    let off = drawn * 0.1113 - f64::from(r.length);
+    assert!(off.abs() < 4.0 + 2.0 * r.roads.len() as f64 + drawn * 0.0012, "{off} m of {}", r.length);
+    let way: Vec<u32> =
+        r.roads.iter().map(|x| roads.edges[roads.find(x.0.0).unwrap() as usize] + x.0.1).collect();
+    let (_, length, time) = r.roads[way.len() - 1];
+    let (wait, _) = roads.time(&Car::default(), &|_| Live::Unknown, &way)[way.len() - 1];
+    let drive = (time - wait) * roads.lane(way[way.len() - 1]).speed / 3600;
+    assert!(way.len() == 1 || drive.abs_diff(length) < 2, "{length} m, {time} ms, {wait} of them before it");
+}
+
 fn build(seed: u64) -> (Town, String) {
     let t = town(seed);
     let folder = format!("{}/town-{seed}", env!("CARGO_TARGET_TMPDIR"));
@@ -270,8 +290,11 @@ fn routes_are_the_best_and_break_no_rule() {
         let mut rng = Rng(seed + 100);
         let (mut found, mut far) = (0, 0);
         for i in 0..300 {
-            let mut near =
-                |p: Point| (p.0 + rng.below(1200) as i32 - 600, p.1 + rng.below(1200) as i32 - 600);
+            let beside = if seed == WIDE { 6000 } else { 600 };
+            let mut near = |p: Point| {
+                let mut by = |v: i32| v + rng.below(2 * beside) as i32 - beside as i32;
+                (by(p.0), by(p.1))
+            };
             let from = near(t.at[(i * 389 + 7) % t.at.len()]);
             // every other destination is close to the start: often on its road, and behind it
             let to = if i % 2 == 0 { near(t.at[(i * 601 + 90) % t.at.len()]) } else { near(from) };
@@ -284,6 +307,7 @@ fn routes_are_the_best_and_break_no_rule() {
                 continue;
             };
             check(&roads, &t.d, got);
+            measure(&roads, got);
             // the hierarchy counts tenths of seconds: among nearly equal ways it may take the other one
             let slack = 100 * got.roads.len() as u32;
             assert!(
