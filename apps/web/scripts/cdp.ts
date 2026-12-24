@@ -124,6 +124,17 @@ export function report(t: any[], longer = 100) {
     console.log(
       `${a}-${b} (${b - a} ms): scroll updates ${within(scrolls).length}, frames ${all.length - 2}, longest gap ${gap} ms`,
     );
+    const inside = t
+      .filter((x) => x.pid === e.pid && x.tid === e.tid && x !== e && x.dur > (e.dur ?? 0) / 8)
+      .filter((x) => x.ts >= e.ts && x.ts + x.dur <= e.ts + e.dur && !/RunTask/.test(x.name));
+    for (const x of inside.slice(0, 8)) {
+      const d = x.args?.data ?? {};
+      console.log(
+        `    ${Math.round(x.dur / 1000)} ms ${x.name} ${d.functionName ?? ""} ${String(d.url ?? "")
+          .split("/")
+          .pop()}:${d.lineNumber ?? ""}:${d.columnNumber ?? ""}`,
+      );
+    }
   }
 }
 export const CATEGORIES = [

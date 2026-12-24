@@ -28,6 +28,7 @@ export interface FirstMap {
   follow(moved: () => void, ended: () => void): void;
   /** The app's map covers this one: only the gestures go on. */
   hide(): void;
+  /** The search box removes itself. */
   remove(): void;
   search: FirstSearch;
   /** What it has downloaded of the basemap, for the app. */
@@ -132,6 +133,7 @@ function start(texts: Record<string, Texts>) {
   html.lang = language;
   html.dir = language === "ar" ? "rtl" : "ltr";
   html.dataset.first = "";
+  document.getElementById("first")?.classList.add("on");
 
   const drawing = new Drawing(
     FIRST_STYLE[dark ? "dark" : "light"],
@@ -162,11 +164,15 @@ function start(texts: Record<string, Texts>) {
     },
     hide: sheet.stop,
     remove() {
+      // twice where React starts everything twice (the dev server): only once here
+      if (window.__owmFirst !== first) return;
       removeEventListener("resize", resized);
       gestures?.stop();
       sheet.stop();
       tiles?.stop();
-      document.getElementById("first")?.remove();
+      // not the search box: somebody may be typing in it (handover.ts)
+      element.remove();
+      document.getElementById("first-credit")?.remove();
       delete html.dataset.first;
       delete window.__owmFirst;
       delete window.__owmFirstData;

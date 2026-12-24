@@ -28,17 +28,18 @@
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
-[data-first] #first {
+#first.on {
   display: block;
 }
+/* 10 px (EDGE in gestures.ts) past the screen: Chrome on Android shows scrollbars whatever the
+   rules below say (seen in 124) */
 #first-map {
   position: fixed;
-  inset: 0;
+  inset: -10px;
   overflow: scroll;
   overscroll-behavior: none;
   touch-action: pan-x pan-y;
 }
-/* Chrome on Android shows its scrollbars even with `scrollbar-width: none` (seen in 124) */
 #first-map::-webkit-scrollbar {
   display: none;
 }

@@ -2,6 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 import { CATEGORIES, connect, report } from "./cdp.ts";
 import { askUpstream, BACKEND, buildFile } from "./gateway.ts";
 
@@ -12,10 +13,10 @@ const adb = (...args: string[]) => execFileSync("adb", args, { encoding: "utf8" 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let hold = false;
-const held: Array<() => void> = [];
 createServer(async (req, res) => {
   const path = req.url?.split("?")[0] ?? "/";
-  if (hold && path.startsWith("/assets/")) await new Promise<void>((r) => held.push(r));
+  // not left waiting: over HTTP/1.1 they would take the connections from the tiles
+  if (hold && path.startsWith("/assets/")) return res.writeHead(503).end();
   const answer = BACKEND.test(path)
     ? await askUpstream("https://openwebmap.org", req as never, Buffer.alloc(0))
     : buildFile(dist, path, true);
@@ -86,9 +87,9 @@ for (const [name, stored, hash] of [
   await pause(4000);
   screen(`${name}-first`);
   hold = false;
-  for (const free of held.splice(0)) free();
-  await page.until(GONE);
-  await pause(1500);
+  await page.send("Page.reload", { ignoreCache: true });
+  await page.until("document.querySelector('.app') && !window.__owmFirst");
+  await pause(12_000);
   screen(`${name}-app`);
   console.log("looked at", name);
 }
@@ -145,6 +146,7 @@ for (const rate of [1, 3]) {
   });
   const events = await stop();
   console.log("== rate", rate, "taken over", over, await page.evaluate("location.hash"));
+  writeFileSync(`${out}trace-${rate}.json.gz`, gzipSync(JSON.stringify(events)));
   report(events);
   screen(`after-${rate}`);
   adb("shell", "pkill -INT screenrecord || true");

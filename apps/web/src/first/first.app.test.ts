@@ -58,10 +58,10 @@ async function openPage({ url = "/", width = 412, stored = {} }: Start = {}) {
   document.body.insertAdjacentHTML("afterbegin", markup as string);
   onTestFinished(() => window.__owmFirst?.remove());
   const element = document.getElementById("first-map") as HTMLElement;
-  // no layout here
+  // no layout here. It reaches 10 px past the screen on every side
   Object.defineProperties(element, {
-    clientWidth: { get: () => width },
-    clientHeight: { get: () => 839 },
+    clientWidth: { get: () => width + 20 },
+    clientHeight: { get: () => 839 + 20 },
   });
   vi.stubGlobal("FIRST_STYLE", styles);
   vi.stubGlobal("FIRST_TEXTS", texts);
@@ -242,12 +242,18 @@ test("finds a place before the app is there, and opens it with the app", async (
   expect(location.search).toContain("osm=r62578");
 });
 
-test("the app's map takes over the view, its search box what is typed", async () => {
+test.each([
+  ["just now", 0],
+  ["long ago, on a slow phone", 10_000],
+])("the app's map takes over the view, its search box what was typed %s", async (_, ago) => {
   const element = await openPage();
   touch(element, "touchstart", [300, 400]);
   scroll(element, 60, 0);
   const seen = camera();
+  // not in the middle of a word: the app's box waits a moment after the last letter
+  const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() - ago);
   type("Kö");
+  now.mockRestore();
   const app = await openApp("/", { mobile: true, routes: { "/api/search/*": COLOGNE } });
   const { lng, lat } = app.map.getCenter();
   expect(lng).toBeCloseTo(seen.center[0], 6);
@@ -266,5 +272,5 @@ test("the app's map takes over the view, its search box what is typed", async ()
     element.dispatchEvent(new Event("scrollend"));
   });
   await waitFor(() => expect(window.__owmFirst).toBeUndefined());
-  expect(app.$("#first")).toBeNull();
+  expect(app.$("#first-map")).toBeNull();
 });

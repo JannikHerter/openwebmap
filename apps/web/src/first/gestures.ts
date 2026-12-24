@@ -11,6 +11,8 @@ import { type Camera, WORLD } from "./draw.ts";
 
 /** How far the sheet reaches past the screen, in px. */
 export const ROOM = 200;
+/** How far the element itself does (first.css). */
+const EDGE = 10;
 /** No `scrollend` in Safari before 26: a pause this long is the end. */
 const REST_MS = 140;
 
@@ -80,7 +82,8 @@ export function listen({ element, camera, limit, draw, stretch, moved, ended }: 
   };
 
   /** The point at (x, y) on the screen stays there. */
-  const zoomBy = (by: number, x: number, y: number) => {
+  const zoomBy = (by: number, screenX: number, screenY: number) => {
+    const [x, y] = [screenX + EDGE, screenY + EDGE];
     const dx = x - element.clientWidth / 2;
     const dy = y - element.clientHeight / 2;
     read();
