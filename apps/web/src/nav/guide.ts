@@ -210,13 +210,20 @@ export function useGuide(input: GuideInput): Guide {
     [],
   );
 
+  /** How often the rules couldn't be downloaded: the next position tries again, or this timer. */
+  const [failed, setFailed] = useState(0);
   const load = useCallback(() => {
     loadNav().then(
       () => setReady(true),
-      () => {}, // (the next position tries again)
+      () => setFailed((times) => times + 1),
     );
   }, []);
   useEffect(load, [load]);
+  useEffect(() => {
+    if (!failed) return;
+    const timer = setTimeout(load, RETRY_MS[0]);
+    return () => clearTimeout(timer);
+  }, [failed, load]);
 
   const askFrom = useCallback(
     (fix: Fix) => {

@@ -121,13 +121,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   out (and turns round on the route's road, above), and one with no position near the stop
   (a gap at the turn) too. Near a stop, positions are matched only up to where the next
   stop's reach begins (the way back beyond a later stop on the same road is not that stop's
-  turn); of two stops close together, the later one whose reach the car is in decides. The
-  web app does the same with the direction of its last moves.
+  turn); of two stops close together, the later one whose reach the car is in decides.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
   change lanes. Being near the other way is not enough: a ramp runs beside the motorway long
-  after its exit (`canStillFollow`, the same in the web app). In a city, where the next
+  after its exit (`can_still_follow`). In a city, where the next
   junction is closer than that, a faster way is therefore rarely taken; the next check
   (every three minutes) asks again from the new position. A way round a closure that was
   turned down for this is asked for again after 30 s.
@@ -149,16 +148,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   no note, like any other that ends on the road nearest to a place. A truck's stops are tried
   on a road nearby first, before the two cases above. The same in the web app, and offline
   (the phone's router gets the same requests).
-- **Where the web app differs for now:** it does not call a reroute off when the driver is
-  back on the route (its routes are loaded by the directions state, not by navigation), so
-  its banner keeps the old route's next turn while a new route is on its way; it asks for a
-  new route without a direction of travel and does not notice a car that has turned round
-  on the route's road (its positions carry no direction of their own; the one of its last
-  moves only decides near a stop); it counts no stops while a new route is on its way (a
-  stop reached on the detour before the answer comes is reached again on the new route, and
-  its retry rebuilds the trip as it is); and beside the route it shows the
-  nearest turn where the Android app says "make your way to the route". Without a
-  position, and for what is spoken, it follows the rules above.
+- **The web app** has the same rules, from the same code (`engine/crates/owm-core/src/nav`,
+  [shared logic](development.md#shared-logic-engine)). Where it differs for now: its banner keeps the old
+  route's next turn while a new route is on its way, it asks for a new route without a
+  direction of travel, and beside the route it shows the nearest turn where the Android app
+  says "make your way to the route".
 - **Pinch to zoom.** MapLibre can ignore a steady pinch below its minimum speed. The
   app lowers that speed in `map_gestures.xml`. For slow touches, `MapSurface` waits
   for more movement between the fingers so that tilting or rotating does not also

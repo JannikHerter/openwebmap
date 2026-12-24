@@ -31,9 +31,9 @@ export interface Snap {
  * projection around the point (fine near it), and how far along the line in great-circle
  * metres per stretch, as `cumulative` counts them.
  */
-export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0, fromM = 0): Snap | undefined {
+export function snapToLine(line: LngLat[], p: LngLat): Snap | undefined {
   if (line.length < 2) return undefined;
-  return snapToPart(line, p, 0, line.length - 1, 0, fromIndex, fromM);
+  return snapToPart(line, p, 0, line.length - 1, 0);
 }
 
 /** Segments [start, end), with the distance to the first one already counted. */
@@ -43,8 +43,6 @@ function snapToPart(
   start: number,
   end: number,
   along: number,
-  fromIndex = 0,
-  fromM = 0,
 ): Snap | undefined {
   const kx = Math.cos(p[1] * rad) * EARTH_RADIUS_M * rad;
   const ky = EARTH_RADIUS_M * rad;
@@ -62,17 +60,11 @@ function snapToPart(
     // along the line in the same metres as `cumulative` (the flat projection around `p` is
     // only for the nearest point and its distance: on a long line it is kilometres off)
     const segLen = distanceM(a, b);
-    // only the line from `fromM` on
-    if (along + segLen < fromM) {
-      along += segLen;
-      continue;
-    }
-    const tMin = segLen === 0 ? 0 : Math.max(0, (fromM - along) / segLen);
-    const tt = len2 === 0 ? 0 : Math.max(tMin, Math.min(1, -(ax * dx + ay * dy) / len2));
+    const tt = len2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
     const px = ax + dx * tt;
     const py = ay + dy * tt;
     const d = Math.hypot(px, py);
-    if (i >= fromIndex && (!best || d < best.distanceM)) {
+    if (!best || d < best.distanceM) {
       best = {
         index: i,
         point: [p[0] + px / kx, p[1] + py / ky],

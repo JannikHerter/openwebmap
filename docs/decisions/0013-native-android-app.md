@@ -38,7 +38,8 @@ server address is a setting, since the project is self-hosted.
 
 ## Consequences
 - Rules live twice (TypeScript and Kotlin). A change to navigation or search ranking has to
-  be made in both; the ported tests catch a port that drifts.
+  be made in both; the ported tests catch a port that drifts. (Since then navigation's rules moved to one
+  copy in Rust, [ADR 0025](0025-shared-logic-in-rust.md).)
 - The app started without public transport, intermediate stops in the UI, offline areas,
   place photos and reviews, the map layers beyond traffic and satellite, and live location
   sharing. The first four have been added since. What is still missing is listed in

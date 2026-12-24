@@ -77,7 +77,7 @@ import kotlin.math.sin
 /**
  * Navigation on virtual time along a recorded car route through Köln (Ehrenfeld → Koelnmesse,
  * 7.7 km, 19 min): what the driver hears and sees, and what the session asks the server.
- * The intended behaviour is the web app's nav/Navigation.tsx.
+ * The rules are the ones shared with the web app (engine/crates/owm-core/src/nav).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NavigationSessionTest {

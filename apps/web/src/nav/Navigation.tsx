@@ -841,7 +841,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
 
   // a turn with its distance (and its lanes, and the one after it) only while positions come.
   // (While a new route is on its way the old one's turn stays, unlike in the Android app:
-  // back on the route it is the one to follow, and nothing here calls the reroute off.)
+  // back on the route it is the one to follow.)
   const live = !gps.problem;
   const scene =
     immersive &&

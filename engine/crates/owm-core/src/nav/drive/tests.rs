@@ -643,6 +643,8 @@ fn a_faster_way_is_another_one_that_saves_enough() {
     let saving = |fresh_s, fresh: &Line, gap_s| saving_s(3600.0, &road, fresh_s, fresh, gap_s);
     assert_eq!(saving(3000.0, &detour, 0.0), Some(600.0));
     assert_eq!(saving(3480.0, &detour, 0.0), None);
+    // five minutes of an hour are less than a tenth
+    assert_eq!(saving(3300.0, &detour, 0.0), None);
     // lighter traffic on the same road
     assert_eq!(saving(3000.0, &road, 0.0), None);
     // the driver chose a way that was 8 min slower: 10 min isn't enough, 15 is
@@ -672,6 +674,11 @@ fn another_way_is_asked_for_and_judged() {
     // the phone's own router knows no jams
     assert_eq!(d.ask_for_other(true), 0);
     let line = Line::new(long_road());
+    // a jam there is no closure; an open bridge beside the road, though not shown, may be one
+    d.on.reports = on(&line, &[(closure, 0)]);
+    assert_eq!(d.ask_for_other(false), 1);
+    d.on.reports = on(&line, &[(&[(7000.0, 25.0)], BLOCKING | POINT)]);
+    assert_eq!(d.ask_for_other(false), 2);
     d.on.reports = on(&line, &[(closure, BLOCKING)]);
     assert_eq!(d.ask_for_other(true), 0);
     assert_eq!(d.ask_for_other(false), 2);

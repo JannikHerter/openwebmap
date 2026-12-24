@@ -290,8 +290,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 
 A second client of the same gateway, for what a browser can't do: navigation that goes on
 with the screen off, and Android Auto. Kotlin, Compose, MapLibre Native, no Google Play
-Services. Its `core/` package is a port of the web app's search, routing, traffic and
-navigation modules (same requests, same rules, the web tests ported with them); the map style
+Services. Its `core/` package is a port of the web app's search, routing and traffic modules
+(same requests, same rules, the web tests ported with them); the rules of navigation and the
+opening hours are the same code ([ADR 0025](decisions/0025-shared-logic-in-rust.md)), and the map style
 and the icons are exported from the web app's sources. One navigation session serves the
 phone UI and the car screen. Offline regions bring their map, routing tiles (Valhalla runs on
 the phone) and a region search index, which a Kotlin port of the geocoder's search answers
