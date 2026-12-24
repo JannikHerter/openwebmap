@@ -9,7 +9,6 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
-import org.openwebmap.app.core.nav.traveledPart
 
 class RouteLinesTest {
     private val shape = List(5_000) { LngLat(7.0 + it / 10_000.0, 51.0) }
@@ -35,7 +34,7 @@ class RouteLinesTest {
             line.update(shape, fix)
             if (line.prefix.isNotEmpty()) assertEquals(line.prefix.last(), line.end.first())
             val joined = if (line.prefix.isEmpty()) line.end else line.prefix + line.end.drop(1)
-            assertEquals(traveledPart(shape, fix), joined)
+            assertEquals(shape.take(fix.index + 1) + fix.point, joined)
             assertTrue(line.end.size <= 257)
         }
     }

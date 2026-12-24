@@ -40,6 +40,12 @@ sealed interface DriveEvent {
     data object Back : DriveEvent
 }
 
+data class EventAhead(
+    val event: TrafficEvent,
+    /** Distance from the current position to where the report starts on the route. */
+    val aheadM: Double,
+)
+
 class DriveAnswer(
     /** How many of the trip's stops on the way are behind. */
     val reached: Int,
@@ -62,29 +68,6 @@ sealed interface Verdict {
     data class Faster(val savingS: Double) : Verdict
 }
 
-/** The rules of a trip being driven: told each position, they say what to do. */
-interface DriveRules {
-    /** Where along the route each stop on the way is. */
-    val stops: List<Double?>
-
-    /** Another route, asked from where the car is; what `fix` means on it. */
-    fun route(route: Route, waypoints: List<Place>, fix: Fix?): Progress?
-
-    /** `asking`: a new route is asked for, or the asking failed. */
-    fun moved(fix: Fix, asking: Boolean, speech: Speech): DriveAnswer
-
-    fun reports(reports: List<TrafficEvent>)
-
-    /** Whether to ask the router for another way. `onPhone`: the phone's own, which knows no jams. */
-    fun wantsOther(onPhone: Boolean): OtherWay
-
-    /** Whether to switch to the way that was asked for. */
-    fun judge(found: FoundWay): Verdict
-
-    /** The trip is over. */
-    fun close()
-}
-
 class FoundWay(
     val shape: List<LngLat>,
     /** Not over a road closed at this hour or through a closure. */
@@ -99,10 +82,11 @@ class FoundWay(
 )
 
 /**
- * The rules shared with the web app (its nav/drive.ts): engine/crates/owm-core/src/nav/drive.rs has
- * them and the reasons for them, and `ask` there reads what is written here.
+ * The rules of a trip being driven: told each position, they say what to do. The web app has the same
+ * (nav/drive.ts): engine/crates/owm-core/src/nav/drive.rs has the rules and the reasons for them, and
+ * `ask` there reads what is written here.
  */
-class CoreDrive(private var route: Route, waypoints: List<Place>) : DriveRules {
+class Drive(private var route: Route, waypoints: List<Place>) {
     private var reports: List<TrafficEvent> = emptyList()
 
     /** To begin again with, after a mistake in the core that the library caught. */
@@ -112,7 +96,8 @@ class CoreDrive(private var route: Route, waypoints: List<Place>) : DriveRules {
     }
     private var kept: KeptCore? = KeptCore.open("drive", opening)
 
-    override var stops: List<Double?> = askStops()
+    /** Where along the route each stop on the way is. */
+    var stops: List<Double?> = askStops()
         private set
 
     /** `op`: as `Drive::ask` in the core numbers them. */
@@ -130,7 +115,8 @@ class CoreDrive(private var route: Route, waypoints: List<Place>) : DriveRules {
     private fun askStops(): List<Double?> =
         ask(6) {}?.let { r -> r.list { r.f64().takeUnless(Double::isNaN) } }.orEmpty()
 
-    override fun route(route: Route, waypoints: List<Place>, fix: Fix?): Progress? {
+    /** Another route, asked from where the car is; what the last position means on it. */
+    fun route(route: Route, waypoints: List<Place>): Progress? {
         this.route = route
         reports = emptyList()
         val answer = ask(3) {
@@ -146,7 +132,8 @@ class CoreDrive(private var route: Route, waypoints: List<Place>) : DriveRules {
         return answer?.let(::answer)?.progress
     }
 
-    override fun moved(fix: Fix, asking: Boolean, speech: Speech): DriveAnswer {
+    /** `asking`: a new route is asked for, or the asking failed. */
+    fun moved(fix: Fix, asking: Boolean, speech: Speech): DriveAnswer {
         val answer = ask(0) {
             u8(speech.mode.ordinal + 1 + if (speech.speaking) 4 else 0)
             u8(if (asking) 1 else 0)
@@ -156,7 +143,7 @@ class CoreDrive(private var route: Route, waypoints: List<Place>) : DriveRules {
         return answer?.let(::answer) ?: DriveAnswer(0, null, null, emptyList())
     }
 
-    override fun reports(reports: List<TrafficEvent>) {
+    fun reports(reports: List<TrafficEvent>) {
         this.reports = reports
         ask(2) {
             u8(SILENT)
@@ -169,10 +156,12 @@ class CoreDrive(private var route: Route, waypoints: List<Place>) : DriveRules {
         }
     }
 
-    override fun wantsOther(onPhone: Boolean): OtherWay =
+    /** Whether to ask the router for another way. `onPhone`: the phone's own, which knows no jams. */
+    fun wantsOther(onPhone: Boolean): OtherWay =
         ask(4) { u8(if (onPhone) 1 else 0) }?.let { OtherWay.entries[it.u8()] } ?: OtherWay.NO
 
-    override fun judge(found: FoundWay): Verdict {
+    /** Whether to switch to the way that was asked for. */
+    fun judge(found: FoundWay): Verdict {
         val r = ask(5) {
             f64(found.timeS ?: Double.NaN)
             f64(found.remainingS ?: Double.NaN)
@@ -189,7 +178,8 @@ class CoreDrive(private var route: Route, waypoints: List<Place>) : DriveRules {
         }
     }
 
-    override fun close() {
+    /** The trip is over. */
+    fun close() {
         kept?.close()
         kept = null
     }

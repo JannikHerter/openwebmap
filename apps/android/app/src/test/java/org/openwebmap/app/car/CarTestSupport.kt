@@ -38,7 +38,6 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.CongestionSpan
-import org.openwebmap.app.core.nav.traveledPart
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -217,7 +216,7 @@ class RecordingRenderer : CarMapRenderer {
     }
 
     override fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
-        traveled = if (shape != null && snap != null) traveledPart(shape, snap) else null
+        traveled = if (shape != null && snap != null) shape.take(snap.index + 1) + snap.point else null
     }
 
     override fun setMarkers(markers: List<Pair<Place, String>>) {

@@ -21,10 +21,14 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.nav.Drive
+import org.openwebmap.app.core.nav.FoundWay
 import org.openwebmap.app.core.nav.NavigationSession
+import org.openwebmap.app.core.nav.OtherWay
+import org.openwebmap.app.core.nav.Speech
+import org.openwebmap.app.core.nav.Verdict
 import org.openwebmap.app.core.nav.Voice
-import org.openwebmap.app.core.nav.canStillFollow
-import org.openwebmap.app.core.nav.worthSwitching
+import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.core.text.AppStrings
 
 /** The same recorded gateway answers and GPS positions for the host and device benchmarks. */
@@ -74,11 +78,19 @@ internal class RouteReplay(private val strings: AppStrings, fixture: (String) ->
     }
     private val current = shape(recorded)
     private val faster = shape(recorded.getValue("holzelfingen").jsonObject)
+    private val driven = Route("r0", TravelMode.CAR, shape = current, maneuvers = emptyList(), lengthM = cumulative(current).last(), timeS = 3024.949)
 
     /** Ten minutes of congestion. Can the driver still take a different, faster way? */
     fun traffic(): Double {
-        check(canStillFollow(faster, current, current[15], 400.0))
-        return checkNotNull(worthSwitching(3024.949 + 600, current, 3123.206, faster, 0.0))
+        val drive = Drive(driven, listOf(Place("1", "Geisingen", current.first()), Place("2", "Reutlingen", current.last())))
+        try {
+            drive.moved(Fix(current[15], speedMps = 14.0, accuracyM = 5.0), asking = false, Speech(VoiceMode.MUTED, speaking = false))
+            check(drive.wantsOther(onPhone = false) == OtherWay.FASTER)
+            val found = FoundWay(faster, usable = true, timeS = 3123.206, remainingS = 3024.949 + 600, chosenGapS = 0.0, choseAlternative = false)
+            return (drive.judge(found) as Verdict.Faster).savingS
+        } finally {
+            drive.close()
+        }
     }
 
     /** Prepare a 40 km drive from Köln to Düsseldorf. No file reads in the timed code. */

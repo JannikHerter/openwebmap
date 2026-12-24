@@ -23,6 +23,7 @@ import { eventTitle } from "../traffic/labels.ts";
 import { Drive, type DriveAnswer, type DriveEvent, type DriveFix, type Speech } from "./drive.ts";
 import { turnExtent } from "./drive3d.ts";
 import type { GpsProblem } from "./gps.ts";
+import { tripFrom } from "./progress.ts";
 import { speak } from "./voice.ts";
 import { spokenInstruction, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
@@ -94,8 +95,8 @@ export interface Progress {
 }
 
 export interface Guide {
-  /** A position; only the shared rules need to be told. */
-  onFix?: (fix: Fix) => void;
+  /** Tells it a position. */
+  onFix: (fix: Fix) => void;
   progress: Progress | undefined;
   /** Where along the route each stop is. */
   stops: Array<number | undefined>;
@@ -150,16 +151,6 @@ const carHere = ({ lngLat, bearingDeg, speedMps = 0 }: Fix): Place => ({
   ...placeHere(lngLat),
   ...(bearingDeg !== undefined && speedMps >= HEADING_MIN_MPS ? { headingDeg: bearingDeg } : {}),
 });
-
-/** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */
-export function tripFrom(
-  here: Place,
-  waypoints: Array<Place | null>,
-  reached: number,
-): Array<Place | null> {
-  if (waypoints.length < 2) return [here, waypoints[waypoints.length - 1] ?? null];
-  return [here, ...waypoints.slice(1, -1).slice(reached), waypoints[waypoints.length - 1] ?? null];
-}
 
 /** Something is being said right now (or the browser can't tell). */
 const speaking = () => typeof speechSynthesis !== "undefined" && speechSynthesis.speaking;
@@ -379,7 +370,7 @@ export function useGuide(input: GuideInput): Guide {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: another route starts without reports
   useEffect(() => {
-    if (!drive.current || (!incidents.length && !reports.current.length)) return;
+    if (drive.current?.shape !== shape || (!incidents.length && !reports.current.length)) return;
     reports.current = incidents;
     tell((rules) => rules.reports(incidents, speech()));
   }, [incidents, shape, ready, tell, speech]);
@@ -387,7 +378,7 @@ export function useGuide(input: GuideInput): Guide {
   // The first prompt waits for the browser to load a voice.
   // biome-ignore lint/correctness/useExhaustiveDependencies: said when one of them changes
   useEffect(() => {
-    if (now.current.routeStatus === "ready") tell((rules) => rules.voice(speech()));
+    if (now.current.route?.shape === drive.current?.shape) tell((rules) => rules.voice(speech()));
   }, [voice, mode, tell, speech]);
 
   // As on Android, warn when the only route back takes a restricted or closed road.

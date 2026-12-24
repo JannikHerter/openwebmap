@@ -162,8 +162,6 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     logged.push(args.map(String).join(" "));
   });
   onTestFinished(() => expect(logged, "errors in the console").toEqual([]));
-  // the navigation tests run with the old rules and with the shared ones (ci.yml)
-  if (process.env.OWM_SHARED_RULES) localStorage.setItem("owm:sharedNavigationRules", "true");
   const device = stubDevice(position);
   const speech = stubSpeech();
   if (now !== undefined) {

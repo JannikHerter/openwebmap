@@ -189,8 +189,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
-  and keeps the screen awake with the Wake Lock API. By car it uses live traffic while
-  driving (`src/nav/traffic.ts`): the traffic reports on the route are looked up again every
+  and keeps the screen awake with the Wake Lock API. The rules are shared with the Android app
+  ([`engine/crates/owm-core/src/nav`](development.md#shared-logic-engine)). By car it uses live traffic while
+  driving (`src/nav/guide.ts`): the traffic reports on the route are looked up again every
   2 minutes, the next one ahead (within 30 km) is shown and announced once at 2 km (not over a
   turn instruction); every 3 minutes one `/route` from the current position (live traffic, no
   alternatives) is compared with the rest of the route, and a way that is clearly faster

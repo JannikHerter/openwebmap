@@ -556,6 +556,9 @@ fn a_report_is_announced_once_when_it_is_near_and_no_turn_is() {
     // an open bridge 25 m beside the road may be another road's: not shown, not announced
     let p = d.on.progress.unwrap();
     assert_eq!(d.shown(&p).map(|(i, _)| i).collect::<Vec<_>>(), [0]);
+    let on_it: &[_] = &[(4000.0, 5.0)];
+    d.on.reports = on(&line, &[(jam, 0), (on_it, BLOCKING | POINT)]);
+    assert_eq!(d.shown(&p).map(|(i, _)| i).collect::<Vec<_>>(), [0, 1]);
     // 300 m before a turn it waits; with alerts only it doesn't
     d.announced.clear();
     d.on.reports = on(&line, &[(&[(1950.0, 0.0), (1990.0, 0.0)], 0)]);
@@ -642,8 +645,9 @@ fn a_faster_way_is_another_one_that_saves_enough() {
     assert_eq!(saving(3480.0, &detour, 0.0), None);
     // lighter traffic on the same road
     assert_eq!(saving(3000.0, &road, 0.0), None);
-    // the driver chose a way that was 8 min slower
+    // the driver chose a way that was 8 min slower: 10 min isn't enough, 15 is
     assert_eq!(saving(3000.0, &detour, 480.0), None);
+    assert_eq!(saving(2700.0, &detour, 480.0), Some(900.0));
     // at least three minutes
     assert_eq!(saving_s(600.0, &road, 430.0, &detour, 0.0), None);
 }

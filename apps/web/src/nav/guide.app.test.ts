@@ -36,7 +36,7 @@ const trip = (from: number, stops: number[]) => {
   return { legs, summary: { length: (1500 - from) / 1000, time: (1500 - from) / 10 } };
 };
 
-/** On the way, 200 m from its start, with the rules shared with the Android app. */
+/** On the way, 200 m from its start. */
 async function drive(stops: number[] = []) {
   const asked: number[][] = [];
   const headings: unknown[] = [];
@@ -46,7 +46,6 @@ async function drive(stops: number[] = []) {
   const app = await openApp(
     `/?dir=${points}&names=${["Start", ...stops, "End"].join("|")}&mode=auto`,
     {
-      stored: { sharedNavigationRules: true },
       position: at(0),
       routes: {
         ...driveRoutes,
