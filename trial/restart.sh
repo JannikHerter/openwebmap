@@ -19,6 +19,8 @@ step() { # label, command
 step "container of this version, first start" dc up -d --no-deps --force-recreate transit
 step "docker compose restart" dc restart transit
 step "new container" dc up -d --no-deps --force-recreate transit
+printf 'UID=1002\nGID=1002\n' >infra/.env
+step "new container, other user" dc up -d --no-deps --force-recreate transit
 dc logs transit | grep GTFS-RT | tail -5
 docker exec openwebmap-transit-1 sh -c 'id -u; ls -ld /realtime 2>/dev/null; ls /realtime 2>/dev/null | wc -l' || true
 dc stop -t 1 transit >/dev/null 2>&1; b=$(asked); echo "stopped for 5.5 min"; sleep 330
