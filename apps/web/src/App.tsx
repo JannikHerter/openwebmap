@@ -28,6 +28,7 @@ import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
+import { prepareSearch } from "./search/geocoder.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
@@ -84,6 +85,7 @@ function PreloadViews() {
         void PlaceCard.preload();
         void StreetViewer.preload();
         void DirectionsPanel.preload();
+        void prepareSearch();
       });
     };
     map.once("idle", preload);
