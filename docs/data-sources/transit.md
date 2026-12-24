@@ -457,7 +457,7 @@ downloaded daily, and the import's report calls for a look when most of its trip
   that leaves too little time for the border control. The Dutch file's London trains have the same problem without France.
 - **Delays of a train that is in two files.** The delays reach the copy that stayed by the stop's number in the trip. SNCF's
   and ZOU's feeds have no numbers, only stop ids, which that copy doesn't have: MOTIS had the train, but not its delay. Our build
-  takes the closest stop ([README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)). On one copy of all live feeds
+  goes by the order of the stops, else takes the closest one ([README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)). On one copy of all live feeds
   (2026-12-24, 9:17) that gave delays to 409 of 419 SNCF trains in the Swiss copy (none before), and to 278 instead of 35 of
   ZOU's 316 trips in SNCF's or the Swiss copy. Of the other 20,922 trips asked for only 38 changed, by a few minutes, and not because
   of this: envia and Kicéo send two different updates for some trips at two addresses, and MOTIS shows them in turns.

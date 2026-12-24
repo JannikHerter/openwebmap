@@ -47,7 +47,8 @@ one copy stays, with its feed's stops. The other feed's updates still found the 
 name them by id only (SNCF, ZOU): the train had no delay. Now an update of all stops has them in the train's order, and
 otherwise a stop is the closest of the train's remaining ones. Both only up to 600 m away (as far as two copies' stops may be
 apart). The train keeps its own stop and platform. If both feeds have an update for the train, that of the feed whose copy
-stayed counts, whichever comes first: ZOU's file has stops that SNCF has cancelled.
+stayed counts, whichever comes first: ZOU's file has stops that SNCF has cancelled. The later one still counts when the other
+feed numbers its stops or cancels the whole train, and between two feeds when a third one's copy stayed.
 An update that numbers its stops, and every update for a feed's own copy, works as before (`rt.merged_copy_update_*`).
 
 nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
