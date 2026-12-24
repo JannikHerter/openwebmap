@@ -1,0 +1,37 @@
+name: Trial - timetables of new countries, MOTIS
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/motis.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: c
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, lookup-only: true, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}" }
+      - if: steps.c.outputs.cache-hit != 'true'
+        run: scripts/data/build-transit-motis.sh && docker save -o motis.tar "$MOTIS_IMAGE"
+      - if: steps.c.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "${{ steps.c.outputs.cache-primary-key }}" }
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: nigiri's tests of merged copies, with our patches
+        run: |
+          P=$PWD/scripts/data/transit-motis; I=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          mkdir w; git clone -q https://github.com/motis-project/nigiri.git w/nigiri; git -C w/nigiri checkout -q 18bf63c
+          for p in nigiri nigiri.ticketing nigiri-merge; do git -C w/nigiri apply "$P/$p.patch"; done
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/w/.home -v "$PWD/w:/w" -w /w/nigiri --entrypoint sh "$I" -c "mkdir -p /w/.home; git config --global --add safe.directory '*'
+            /opt/pkg -l; (cmake -G Ninja -S . -B build --preset=linux-amd64-release || cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release) && cmake --build build --target nigiri-test -j4 && ./build/nigiri-test --gtest_filter='*merge*:*dupl*'"
