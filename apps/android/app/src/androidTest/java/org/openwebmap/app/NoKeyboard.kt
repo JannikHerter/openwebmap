@@ -75,9 +75,9 @@ class KeyboardRule : TestRule {
      * Until then `ime enable` and `ime set` refuse it, on stderr only, which [shell] doesn't return.
      */
     private fun waitUntilListed(id: String) {
-        val giveUp = SystemClock.uptimeMillis() + 60_000
+        val giveUp = SystemClock.uptimeMillis() + 30_000
         while (shell("ime list -a -s").lines().none { it.trim() == id }) {
-            check(SystemClock.uptimeMillis() < giveUp) { "Android doesn't list the keyboard $id after 60 s" }
+            check(SystemClock.uptimeMillis() < giveUp) { "Android doesn't list the keyboard $id after 30 s" }
             Thread.sleep(100)
         }
     }
