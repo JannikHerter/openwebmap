@@ -107,7 +107,7 @@ On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too
 that 0 %, computed from the old graph's edges, not from a built one.
 
 It changes routes, not only times. Between the same two graphs 35 of 291 car trips take another way (less than 80 %
-shared), at 3 to 7 % less time. Bikes read a road's speed as stress: 4 of 110 rides changed, with as many
+shared). Over all trips the planned time is 3 to 7 % shorter in the median, by distance. Bikes read a road's speed as stress: 4 of 110 rides changed, with as many
 kilometres on main roads without a bike lane as before. Trucks: 1 of 105.
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
