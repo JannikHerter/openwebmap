@@ -108,10 +108,11 @@ internal class TerrainClient(
         val (_, name, z, x, y) = parts
         if (z.isEmpty()) {
             val h = archives.header(name) ?: return@runBlocking missing()
-            json("""{"tiles":["$STYLE_ORIGIN/tiles/$name/{z}/{x}/{y}"],"minzoom":${h.minZoom},"maxzoom":${h.maxZoom}}""")
+            json("""{"tiles":["$STYLE_ORIGIN/tiles/$name/{z}/{x}/{y}"],"minzoom":${h.minZoom},"maxzoom":${h.maxZoom},"sparse":true}""")
         } else {
-            val bytes = archives.tile(name, z.toInt(), x.toInt(), y.toInt()) ?: return@runBlocking missing()
-            val type = if (name == "terrain.pmtiles") "image/webp" else "application/x-protobuf"
+            val terrain = name == "terrain.pmtiles"
+            val bytes = archives.answer(name, z.toInt(), x.toInt(), y.toInt(), terrain) ?: return@runBlocking missing()
+            val type = if (terrain) "image/webp" else "application/x-protobuf"
             WebResourceResponse(type, null, bytes.inputStream())
         }
     }
