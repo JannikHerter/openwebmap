@@ -66,6 +66,7 @@ dependencies = [
  "owm-core",
  "owm-route",
  "owm-store",
+ "owm-transit",
 ]
 
 [[package]]

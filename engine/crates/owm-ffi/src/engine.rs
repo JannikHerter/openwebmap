@@ -43,6 +43,8 @@ pub struct Engine {
     wants: Vec<u8>,
     #[cfg(feature = "route")]
     route: Option<std::rc::Rc<owm_route::data::Data>>,
+    #[cfg(feature = "transit")]
+    transit: Option<std::rc::Rc<owm_transit::ask::Transit>>,
 }
 
 impl Engine {
@@ -55,6 +57,8 @@ impl Engine {
             wants: Vec::new(),
             #[cfg(feature = "route")]
             route: None,
+            #[cfg(feature = "transit")]
+            transit: None,
         }
     }
 
@@ -71,6 +75,11 @@ impl Engine {
             self.route = self.data.get("graph").zip(self.data.get("hierarchy.car")).map(|(graph, tree)| {
                 std::rc::Rc::new(owm_route::data::Data::new(graph.clone(), tree.clone()))
             });
+        }
+        #[cfg(feature = "transit")]
+        if name == "transit" {
+            let data = self.data[name].clone();
+            self.transit = Some(std::rc::Rc::new(owm_transit::ask::Transit::new(data)));
         }
     }
 
@@ -98,6 +107,20 @@ impl Engine {
             // owm_route::ask
             #[cfg(feature = "route")]
             "route" => Some(Box::new(owm_route::ask::Asked::new(self.route.clone()?, request))),
+            // owm_transit::ask::plan
+            #[cfg(feature = "transit")]
+            "transit" => {
+                let (transit, request) = (self.transit.clone()?, request.to_vec());
+                Some(Box::new(retry(move |s: &Store| transit.plan(s, &request))))
+            }
+            // the newest delays: a file of transit-live
+            #[cfg(feature = "transit")]
+            "transit.live" => {
+                let taken = self.transit.as_ref()?.news(request);
+                Some(Box::new(retry(
+                    move |_: &Store| if taken { Ok(Vec::new()) } else { Err(owm_store::Stop::Damaged) },
+                )))
+            }
             _ => None,
         }
     }

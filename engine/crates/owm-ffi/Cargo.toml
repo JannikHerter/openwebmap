@@ -16,6 +16,8 @@ default = ["engine", "core"]
 engine = ["dep:owm-store"]
 # … the job `route`: a module of its own, see docs/engine-routing.md
 route = ["engine", "dep:owm-route"]
+# … the jobs `transit` and `transit.live`: a module of its own, see docs/engine-transit.md
+transit = ["engine", "dep:owm-transit"]
 # pure functions: opening hours …
 core = ["dep:owm-core"]
 
@@ -23,6 +25,7 @@ core = ["dep:owm-core"]
 owm-core = { path = "../owm-core", optional = true }
 owm-route = { path = "../owm-route", optional = true }
 owm-store = { path = "../owm-store", optional = true }
+owm-transit = { path = "../owm-transit", optional = true }
 
 [dev-dependencies]
 owm-store = { path = "../owm-store", features = ["write"] }

@@ -6,6 +6,7 @@
 //! needs: 1 + depth blocks per end ([`keys`]), all known in advance. From those and the delays
 //! ([`Live`]) it makes a small network of one or two days ([`Net`]) and searches all of it ([`Search`]).
 
+pub mod ask;
 mod block;
 mod lines;
 mod live;
