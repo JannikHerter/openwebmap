@@ -1,4 +1,4 @@
-import { type AskQuery, PRICED, TRAITS, WEEKDAYS } from "@openwebmap/shared/ask";
+import { ASK_MODES, type AskQuery, PRICED, TRAITS, WEEKDAYS } from "@openwebmap/shared/ask";
 import { EATING, KINDS } from "../parse/words.ts";
 
 /**
@@ -43,14 +43,17 @@ A dish or drink that has to be on the menu, as a menu in that place's language w
 ## name
 Only a brand or name the place must have ("the nearest dm", "an Ikea").
 
+## not
+What the place must not be: {"find": [tags], "cuisine": [values], "names": [names]}, only what is needed: "a museum, but no gallery" → {"find": ["tourism=gallery"]}, "not another pizzeria" → {"cuisine": ["pizza"]}, "no McDonald's" → {"names": ["McDonald's"]}. "Not a chain" is the trait independent.
+
 ## traits
-Properties the place must have. "optional": true only for "if possible", "ideally", "would be nice". Ids:
+Properties the place must have. "optional": true only for "if possible", "ideally", "would be nice". "not": true if the place must not have it ("no dogs", "without live music"). Ids:
 ${TRAITS.join(", ")}.
-Meanings that aren't obvious: lunchMenu = a cheap set lunch; outdoorSeating = sit outside, terrace; playArea = a corner for children inside a restaurant or café; toilets = has toilets for its guests; wheelchair = usable with a wheelchair, step free; wheelchairToilet = also a toilet for wheelchair users; laptop = working there with a laptop is fine; view = a view worth coming for; free = costs nothing to enter or use; indoor = good when it rains; lit = lights in the dark; groups = room for a large group; glutenFree also for coeliac disease; wifi only if asked for.
+Meanings that aren't obvious: lunchMenu = a cheap set lunch; outdoorSeating = sit outside, terrace; playArea = a corner for children inside a restaurant or café; toilets = has toilets for its guests; wheelchair = usable with a wheelchair, step free; wheelchairToilet = also a toilet for wheelchair users; laptop = working there with a laptop is fine; view = a view worth coming for; free = costs nothing to enter or use; indoor = good when it rains; lit = lights in the dark; groups = room for a large group; glutenFree also for coeliac disease; wifi only if asked for; independent = no chain, run by its owner.
 Children, a date, friends or a dog on a walk aren't traits by themselves. A dog that comes along into the place is "dogs". A person in a wheelchair needs "wheelchair".
 
 ## price
-{"max": number, "of": ${PRICED.map((p) => `"${p}"`).join(" | ")}}: main = a main course (any price for food without another word), coffee = a cup of coffee, entry = a ticket. Only with a number in the question. "cheap" without a number: sort "price".
+{"max": number, "of": ${PRICED.map((p) => `"${p}"`).join(" | ")}}: main = a main course (any price for food without another word), coffee = a cup of coffee, entry = a ticket. Only with a number in the question. "cheap" without a number: sort "price". "optional": true for "ideally under …".
 
 ## time
 When the place has to be open. Leave it out if the question says nothing about time.
@@ -59,19 +62,30 @@ When the place has to be open. Leave it out if the question says nothing about t
 - "after 6 pm" and "from 6 pm": at "18:00". "around noon": at "12:00". A bare hour in the evening or at night is the later one: "tonight at 8" is "20:00".
 - until: "HH:MM", only if it must still be open then ("until 10 pm"). Midnight is "00:00"; times after midnight belong to the evening before.
 - kitchen: true if warm food has to be served then ("something warm at 11 pm").
+- optional: true if it is only a wish ("ideally open on Sunday").
 In an outing each stop gets the day.
 
 ## nearby
 Something else that must be close to the place, with its own find and traits: "a playground near a café with a changing table" → find playground, nearby [{"find": ["amenity=cafe"], "traits": [{"id": "changingTable"}], "withinM": 300}]. withinM: 300 unless a distance is said. "time" there only if the question says when that place must be open; "optional": true if it is only "if possible". What nearby can't hold (a dish, a price) goes into notUnderstood.
 
+## where of a stop
+Only in an outing, for a stop that is somewhere else than "where" below: "breakfast in Ulm, then a museum in Blaubeuren" → the second stop's where is {"kind": "place", "text": "Blaubeuren"}.
+
 # where
 - {"kind": "map"}: nothing said.
-- {"kind": "me"}: "near me", "here", "nearby", "the nearest", and "closer" in a question that continues another.
+- {"kind": "me"}: "near me", "here", "nearby", "the nearest".
 - {"kind": "place", "text": "…"}: a town, district, street, sight or address, in the question's own words without the preposition: "Ulm Hauptbahnhof". Keep something like "[address 1]" exactly as it is.
 - {"kind": "route", "to": "…", "from": "…", "mode": "car" | "bike" | "walk" | "transit"}: "on the way to …", "between … and …". Keep the user's own words: "my mother". from and mode only if said.
+- {"kind": "reach", "mode": "car" | "bike" | "walk" | "transit", "withinMin": minutes, "from": "…"}: anywhere one gets to so fast: "at most an hour by train", "10 minutes on foot from the station". from only if said, else it is where they are. A day trip by train without a time: transit, 120.
 
 # sort
 "distance" for the nearest, "price" for the cheapest. Otherwise leave it out.
+
+# than
+Only with "previous": "closer" if the new places must be nearer than those before ("something closer?"), "cheaper" if they must cost less. Keep the earlier where.
+
+# back
+"HH:MM", when a day out has to end: "back home by 7 pm" → "19:00". Only with where.kind "reach".
 
 # notUnderstood
 Demands that nothing above can express ("kosher", "with a jukebox"), each in the user's words. Don't drop them: a demand that is silently ignored makes the answer wrong. Leave out words of taste ("good", "nice", "the best") and who comes along, because no fact can prove those. But "safe", "not crowded" or "no queue" is a demand, not taste. Don't list what you did express.
@@ -90,9 +104,12 @@ If it is there, return the whole new query: the earlier one with what the questi
   )}],"cuisine":["ramen","japanese"],"traits":[{"id":"wheelchair"}],"time":{"day":"today","until":"22:00"},"nearby":[]}],"where":{"kind":"place","text":"Leipzig main station"},"sort":"price","notUnderstood":[]}
 "op weg naar mijn zus even tanken en daarna een ijsje, liefst met terras"
 {"stops":[{"find":["amenity=fuel"],"traits":[],"nearby":[]},{"find":["amenity=ice_cream"],"traits":[{"id":"outdoorSeating","optional":true}],"nearby":[]}],"where":{"kind":"route","to":"mijn zus"},"notUnderstood":[]}
+"zondag met de trein naar een kasteel, geen museum, om zes uur weer thuis"
+{"stops":[{"find":["historic=castle"],"not":{"find":["tourism=museum"]},"traits":[],"time":{"day":"su"},"nearby":[]}],"where":{"kind":"reach","mode":"transit","withinMin":120},"back":"18:00","notUnderstood":[]}
 "How high is the Eiffel Tower?"
 {"stops":[],"where":{"kind":"map"},"notUnderstood":[]}`;
 
+const yes = { type: "boolean" };
 const strings = { type: "array", items: { type: "string" } };
 const clock = { type: "string", description: "HH:MM" };
 const object = (properties: Record<string, unknown>, required: string[]) => ({
@@ -103,7 +120,7 @@ const object = (properties: Record<string, unknown>, required: string[]) => ({
 });
 const traits = {
   type: "array",
-  items: object({ id: { type: "string", enum: TRAITS }, optional: { type: "boolean" } }, ["id"]),
+  items: object({ id: { type: "string", enum: TRAITS }, optional: yes, not: yes }, ["id"]),
 };
 
 const time = object(
@@ -111,9 +128,22 @@ const time = object(
     day: { type: "string", enum: ["today", "tomorrow", "weekend", ...WEEKDAYS] },
     at: clock,
     until: clock,
-    kitchen: { type: "boolean" },
+    kitchen: yes,
+    optional: yes,
   },
   ["day"],
+);
+
+const where = object(
+  {
+    kind: { type: "string", enum: ["map", "me", "place", "route", "reach"] },
+    text: { type: "string" },
+    to: { type: "string" },
+    from: { type: "string" },
+    mode: { type: "string", enum: ASK_MODES },
+    withinMin: { type: "number" },
+  },
+  ["kind"],
 );
 
 /** The reply's form. `query.ts` checks it again: what the schema can't say, like lengths. */
@@ -128,11 +158,13 @@ export const SCHEMA = object(
           dish: strings,
           name: { type: "string" },
           traits,
-          price: object({ max: { type: "number" }, of: { type: "string", enum: PRICED } }, [
-            "max",
-            "of",
-          ]),
+          not: object({ find: strings, cuisine: strings, names: strings }, []),
+          price: object(
+            { max: { type: "number" }, of: { type: "string", enum: PRICED }, optional: yes },
+            ["max", "of"],
+          ),
           time,
+          where,
           nearby: {
             type: "array",
             items: object(
@@ -141,7 +173,7 @@ export const SCHEMA = object(
                 traits,
                 withinM: { type: "number" },
                 time,
-                optional: { type: "boolean" },
+                optional: yes,
               },
               ["find", "traits", "withinM"],
             ),
@@ -150,17 +182,10 @@ export const SCHEMA = object(
         ["find", "traits", "nearby"],
       ),
     },
-    where: object(
-      {
-        kind: { type: "string", enum: ["map", "me", "place", "route"] },
-        text: { type: "string" },
-        to: { type: "string" },
-        from: { type: "string" },
-        mode: { type: "string", enum: ["car", "bike", "walk", "transit"] },
-      },
-      ["kind"],
-    ),
+    where,
     sort: { type: "string", enum: ["distance", "price"] },
+    than: { type: "string", enum: ["closer", "cheaper"] },
+    back: clock,
     notUnderstood: strings,
   },
   ["stops", "where", "notUnderstood"],
