@@ -228,10 +228,18 @@ index fc211bf..986a387 100644
      // Add EdgeLabel to the adjacency list. Set the predecessor edge index
      // to invalid to indicate the origin of the path. Make sure the opposing
 diff --git a/src/thor/route_action.cc b/src/thor/route_action.cc
-index b52bc51..295b29e 100644
+index b52bc51..38e2b3c 100644
 --- a/src/thor/route_action.cc
 +++ b/src/thor/route_action.cc
-@@ -239,6 +239,9 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -1,6 +1,7 @@
+ #include "baldr/attributes_controller.h"
+ #include "midgard/logging.h"
+ #include "proto/common.pb.h"
++#include "thor/alternates.h"
+ #include "thor/triplegbuilder.h"
+ #include "thor/worker.h"
+ 
+@@ -239,6 +240,9 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
      alg->set_interrupt(interrupt);
    }
  
@@ -241,7 +249,7 @@ index b52bc51..295b29e 100644
    // Have to use multimodal for transit based routing
    if (routetype == "multimodal" || routetype == "transit") {
      return &multi_modal_transit;
-@@ -257,10 +260,11 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -257,10 +261,11 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
    // If the origin has date_time set use timedep_forward method if the distance
    // between location is below some maximum distance (TBD).
    if (!origin.date_time().empty() && options.date_time_type() != Options::invariant &&
@@ -254,7 +262,7 @@ index b52bc51..295b29e 100644
        return &timedep_forward;
      } else {
        add_warning(request, 402);
-@@ -269,10 +273,12 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -269,10 +274,12 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
  
    // If the destination has date_time set use timedep_reverse method if the distance
    // between location is below some maximum distance (TBD).
@@ -268,23 +276,75 @@ index b52bc51..295b29e 100644
        return &timedep_reverse;
      } else {
        add_warning(request, 214);
-@@ -303,7 +309,14 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -298,12 +305,67 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+   return &bidir_astar;
+ }
+ 
++// By car, the search for alternatives doesn't use the lower bounds up to a distance, and may miss
++// the best route. That one then comes from a search of its own: the same as without alternatives.
+ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm* path_algorithm,
+                                                                  valhalla::Location& origin,
                                                                   valhalla::Location& destination,
                                                                   const std::string& costing,
                                                                   Api& request) {
--  const Options& options = request.options();
-+  // The search from both ends after the one-way search: for the one best route, as that one. Asked
-+  // for alternatives too it wouldn't use the lower bounds, and might find a worse one.
+   const Options& options = request.options();
++  auto& cost = mode_costing[static_cast<uint32_t>(mode)];
++  // (after the one-way search only the best one is looked for, as there)
++  if (one_way_gave_up_ || path_algorithm != &bidir_astar || !options.has_alternates_case() ||
++      options.alternates() == 0 || !cost->UseHierarchyLimits()) {
++    return search(path_algorithm, origin, destination, costing, request, one_way_gave_up_);
++  }
++
++  std::vector<std::vector<PathInfo>> routes;
++  if (PointLL(origin.ll().lng(), origin.ll().lat())
++          .Distance({destination.ll().lng(), destination.ll().lat()}) <
++      BidirectionalAStar::kBoundsAlternativesDistance) {
++    // (a second pass changes the locations and the limits)
++    auto from = origin, to = destination;
++    const auto limits = cost->GetHierarchyLimits();
++    routes = search(path_algorithm, from, to, costing, request, true);
++    cost->SetHierarchyLimits(limits);
++    path_algorithm->Clear();
++  }
++  auto ways = search(path_algorithm, origin, destination, costing, request, false);
++  if (routes.empty()) {
++    if (ways.empty()) {
++      return ways;
++    }
++    routes.push_back(std::move(ways.front()));
++    ways.erase(ways.begin());
++  }
++
++  const Cost best = routes.front().back().elapsed_cost;
++  const float max_sharing = get_max_sharing(origin, destination);
++  std::vector<std::unordered_set<GraphId>> shared_edgeids;
++  for (auto& way : ways) {
++    const Cost& other = way.back().elapsed_cost;
++    if (routes.size() <= options.alternates() && other.cost >= best.cost && other.secs >= best.secs &&
++        validate_alternate_by_sharing(shared_edgeids, routes, way, max_sharing) &&
++        validate_alternate_by_stretch(routes.front(), way)) {
++      routes.push_back(std::move(way));
++    }
++  }
++  return routes;
++}
++
++std::vector<std::vector<thor::PathInfo>> thor_worker_t::search(PathAlgorithm* path_algorithm,
++                                                               valhalla::Location& origin,
++                                                               valhalla::Location& destination,
++                                                               const std::string& costing,
++                                                               Api& request,
++                                                               const bool only_best) {
 +  Options single;
-+  if (one_way_gave_up_) {
++  if (only_best) {
 +    single = request.options();
 +    single.clear_alternates();
 +  }
-+  const Options& options = one_way_gave_up_ ? single : request.options();
++  const Options& options = only_best ? single : request.options();
    // Find the path.
    valhalla::sif::cost_ptr_t cost = mode_costing[static_cast<uint32_t>(mode)];
  
-@@ -329,6 +342,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -329,6 +391,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      }
    }
  
@@ -307,7 +367,7 @@ index b52bc51..295b29e 100644
    // If path is not found try again with relaxed limits (if allowed). Use less aggressive
    // hierarchy transition limits, and retry with more candidate edges (add those filtered
    // by heading on first pass).
-@@ -351,6 +380,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -351,6 +429,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      if (!relaxed_paths.empty()) {
        return relaxed_paths;
      }
@@ -317,7 +377,7 @@ index b52bc51..295b29e 100644
    }
  
    return paths;
-@@ -538,7 +570,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
+@@ -538,7 +619,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
    auto origin = ++correlated.rbegin();
    while (origin != correlated.rend()) {
      auto destination = std::prev(origin);
@@ -328,7 +388,7 @@ index b52bc51..295b29e 100644
        // if routing failed because an intermediate waypoint was snapped to the low reachability road
        // (such road lies in a small connectivity component that is not connected to other locations)
        // we should leave only high reachability candidates and try to route again
-@@ -735,7 +769,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
+@@ -735,7 +818,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
    auto destination = ++correlated.begin();
    while (destination != correlated.end()) {
      auto origin = std::prev(destination);
@@ -469,7 +529,7 @@ index 4c8090d..8e4b781 100644
        config.get<float>("service_limits.max_timedep_distance", kDefaultMaxTimeDependentDistance);
  
 diff --git a/valhalla/thor/bidirectional_astar.h b/valhalla/thor/bidirectional_astar.h
-index 974f618..5210c45 100644
+index 974f618..fd39e71 100644
 --- a/valhalla/thor/bidirectional_astar.h
 +++ b/valhalla/thor/bidirectional_astar.h
 @@ -6,6 +6,7 @@
@@ -480,7 +540,18 @@ index 974f618..5210c45 100644
  #include <valhalla/thor/pathalgorithm.h>
  
  #include <boost/property_tree/ptree.hpp>
-@@ -105,6 +106,78 @@ protected:
+@@ -82,6 +83,10 @@ public:
+    */
+   void Clear() override;
+ 
++  // Alternatives need a look at the roads all around, which the bounds spare the search. Up to
++  // this distance (meters) it finds more of them without the bounds, and still quickly.
++  static constexpr float kBoundsAlternativesDistance = 1000000.f;
++
+ protected:
+   // Access mode used by the costing method
+   uint32_t access_mode_;
+@@ -105,6 +110,75 @@ protected:
    AStarHeuristic astarheuristic_forward_;
    AStarHeuristic astarheuristic_reverse_;
  
@@ -496,9 +567,6 @@ index 974f618..5210c45 100644
 +  static constexpr float kBoundsThresholdDelta = 60.f;
 +  // How much more than the best route a way over small roads may cost to be an alternative.
 +  static constexpr float kBoundsAlternativeSmallRoads = 0.02f;
-+  // Alternatives need a look at the roads all around, which the bounds spare the search. Up to
-+  // this distance (meters) it finds more of them without the bounds, and still quickly.
-+  static constexpr float kBoundsAlternativesDistance = 1000000.f;
 +  // The same as kAlternativeIterationsDelta with the bounds: most of what the search does.
 +  static constexpr uint32_t kBoundsAlternativeIterationsDelta = 200000;
 +
@@ -614,10 +682,23 @@ index d93efdf..48ec9f4 100644
    sif::cost_ptr_t costing_;
  
 diff --git a/valhalla/thor/worker.h b/valhalla/thor/worker.h
-index f0a741b..b474b8f 100644
+index f0a741b..52ac935 100644
 --- a/valhalla/thor/worker.h
 +++ b/valhalla/thor/worker.h
-@@ -116,6 +116,10 @@ protected:
+@@ -69,6 +69,12 @@ protected:
+                                                     Location& destination,
+                                                     const std::string& costing,
+                                                     Api& request);
++  std::vector<std::vector<thor::PathInfo>> search(PathAlgorithm* path_algorithm,
++                                                  Location& origin,
++                                                  Location& destination,
++                                                  const std::string& costing,
++                                                  Api& request,
++                                                  const bool only_best);
+   void log_admin(const TripLeg&);
+   thor::PathAlgorithm* get_path_algorithm(const std::string& routetype,
+                                           const Location& origin,
+@@ -116,6 +122,10 @@ protected:
    MultiModalPathAlgorithm multi_modal_transit;
    TimeDepForward timedep_forward;
    TimeDepReverse timedep_reverse;

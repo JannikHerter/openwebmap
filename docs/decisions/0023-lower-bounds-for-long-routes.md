@@ -48,7 +48,10 @@ Options looked at:
   profile the bounds are scaled. Everything else is searched as before. Beyond the old limits
   that would take minutes, so such a request is refused as too long (`required_beyond` in `valhalla-limits.sh`).
 - **Cars with alternatives below 1,000 km keep the search without bounds.** Alternatives are found by looking around
-  the best route, which is what the bounds save, and at that length the old search is quick.
+  the best route, which is what the bounds save, and at that length the old search is quick. It can miss the best
+  route, so that one comes from a search of its own with the bounds: the same as in an answer without alternatives.
+  Whatever is cheaper or faster than it, or mostly the same, isn't offered as an alternative. Of
+  288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
