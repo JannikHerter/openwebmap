@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead};
 
-use owm_address::geo::{Bounds, Grid, Spot, distance2, units};
+use owm_address::geo::{Bounds, Grid, Spot, distance2, metres_per_unit, units};
 
 use crate::row::{CITY, Row, STREET, Sort, spot};
 
@@ -30,7 +30,8 @@ pub struct Register {
     places: BTreeSet<String>,
 }
 
-pub const ASKED: [&str; 6] = ["street", "postcode", "municipality", "place", "town shown", "no false place"];
+pub const ASKED: [&str; 7] =
+    ["street", "postcode", "municipality", "place", "town shown", "no false place", "number"];
 
 /// For a field: right, wrong, and no answer.
 #[derive(Clone, Copy, Default, Debug)]
@@ -50,7 +51,7 @@ impl Score {
     }
 }
 
-pub type Verdict = [Option<Result<(), bool>>; 6];
+pub type Verdict = [Option<Result<(), bool>>; 7];
 
 /// A name reduced to what two spellings of it share, for judging only: the rules have their own, stricter, comparison.
 pub fn plain(name: &str) -> String {
@@ -165,6 +166,13 @@ impl Register {
         }
     }
 
+    fn beside(&self, at: Spot) -> Option<&Truth> {
+        match self.around(at, 30.0)[..] {
+            [a, b, ..] if a.0 <= 100.0 / metres_per_unit(at).powi(2) && b.0 > 9.0 * a.0 => Some(a.1),
+            _ => None,
+        }
+    }
+
     /// Whether a street spelled differently ("Rue Dr Klein", "Rue Docteur Klein") is the one of `truth`: of all
     /// streets the register has within 500 m, it has to be the most similar, and clearly similar.
     fn means(&self, answer: &[String], truth: &Truth) -> bool {
@@ -227,6 +235,11 @@ impl Register {
                 !names.is_empty() && names.iter().any(known) && !names.iter().any(fine)
             });
             out[5] = verdict(!false_place, true);
+        }
+        // a shop's house number: the register's address beside it, if no other is nearly as close
+        if let (Sort::Poi, Some(of)) = (row.sort, self.beside(row.at)) {
+            let ours = row.number.as_deref().map(number);
+            out[6] = verdict(ours.is_some_and(|n| of.numbers.contains(&n)), row.number.is_some());
         }
         out
     }

@@ -10,9 +10,9 @@ use address_lab::judge::{ASKED, Register, Score, Table, count, held_back};
 use address_lab::osm;
 use address_lab::row::{self, FIELDS, Row, Sort};
 use owm_address::Evidence;
-use owm_address::answer::Rules;
+use owm_address::answer::{Rules, numbers};
 use owm_address::evidence::middle;
-use owm_address::geo::{Bounds, units};
+use owm_address::geo::{Bounds, metres_per_unit, units};
 use owm_address::thing::{Id, Thing, uses};
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
@@ -21,6 +21,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
   fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
                                                one rule changed at a time: how often are we right?
+  show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
@@ -32,6 +33,7 @@ fn main() -> ExitCode {
     let result = match args[..] {
         ["score", register, dump] => score(register, dump),
         ["roads", store] => roads(store),
+        ["show", store, country, ref ids @ ..] => show(store, country, ids),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
         ["compare", register, store, country, dump] => {
@@ -94,6 +96,28 @@ fn roads(store: &str) -> io::Result<()> {
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
     for (kind, (right, all)) in Evidence::new(&things, &groups).road_kinds() {
         println!("{kind:16} {:6.1} % of {all:7}", 100.0 * right as f64 / all as f64);
+    }
+    Ok(())
+}
+
+fn show(store: &str, country: &str, ids: &[&str]) -> io::Result<()> {
+    let ids: Vec<Id> = ids.iter().filter_map(|i| id(i)).collect();
+    let (things, groups) = osm::read(Path::new(store), |id, t| uses(t).any() || ids.contains(&id))?;
+    let evidence = Evidence::new(&things, &groups);
+    for t in things.iter().filter(|t| ids.contains(&t.id)) {
+        let tags: Vec<String> = t.tags.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        println!("{} {}\n  {:?}", t.id, tags.join(" "), evidence.ask(&Rules::default(), t, country));
+        let Some(at) = middle(&t.shape) else { continue };
+        let (text, metres) = (|w| evidence.words.text(w), metres_per_unit(at));
+        for (d, w) in evidence.witnesses_near(at, 100.0, 0.0).into_iter().take(8) {
+            let says: Vec<&str> =
+                [w.number, w.street, w.place, w.town, w.postcode].into_iter().flatten().map(text).collect();
+            let outline = if w.rings.is_empty() { "" } else { " outline" };
+            println!("  {:5.0} m {}{outline} {}", d * metres, w.id, says.join(", "));
+        }
+        for (d, r) in evidence.roads_near(at, 100.0).into_iter().take(6) {
+            println!("  {:5.0} m {} {} {}", d * metres, r.id, text(r.class), text(r.name));
+        }
     }
     Ok(())
 }
@@ -163,6 +187,13 @@ fn load(register: &str, store: &str, dump: &str) -> io::Result<Case> {
         }
     })?;
     let (things, groups) = osm::read(Path::new(store), |id, t| uses(t).any() || rows.contains_key(&id))?;
+    // a shop in a building has the building's number in a dump: it is still a shop
+    for t in things.iter().filter(|t| numbers(&t.tags).is_empty()) {
+        if let Some(row) = rows.get_mut(&t.id).filter(|r| r.sort == Sort::House) {
+            row.sort = Sort::Poi;
+        }
+    }
+    rows.retain(|_, r| r.sort != Sort::Poi || !register.witnesses(r).is_empty());
     let evidence = Evidence::new(&things, &groups);
     Ok(Case { register, rows, things, evidence })
 }
@@ -205,7 +236,8 @@ fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> 
             count(&mut table, row.sort, &verdict.unwrap_or_default());
         }
         print!("{setting:18}");
-        for ((sort, field), s) in table.iter().filter(|(k, s)| s.all() > 0 && [0, 1, 3, 5].contains(&k.1)) {
+        for ((sort, field), s) in table.iter().filter(|(k, s)| s.all() > 0 && [0, 1, 3, 5, 6].contains(&k.1))
+        {
             print!(" {}{:.7} {:6.2}", &format!("{sort:?}")[..1], ASKED[*field], 100.0 * s.share());
         }
         println!();

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::country::{self, Role};
 use crate::evidence::{Area, Evidence, RoadUse, Settlement, Size, Witness, Word, middle};
-use crate::geo::{Spot, distance2, inside, lines_distance2, metres_per_unit, units};
+use crate::geo::{Bounds, Spot, distance2, inside, lines_distance2, metres_per_unit, units};
 use crate::names::key;
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
@@ -81,6 +81,10 @@ pub fn numbers(tags: &Tags) -> Vec<String> {
     else {
         return Vec::new();
     };
+    split_numbers(written)
+}
+
+fn split_numbers(written: &str) -> Vec<String> {
     let mut numbers: Vec<String> = Vec::new();
     for n in written.split([';', ',']).map(str::trim).filter(|n| !n.is_empty()) {
         if !numbers.iter().any(|m| m == n) {
@@ -142,6 +146,9 @@ impl Evidence {
         let town = case.town(&street_keys);
         case.places(&mut answer, town, &parts);
         answer.numbers = numbers(&thing.tags);
+        if let (true, Some(house)) = (answer.numbers.is_empty(), case.house_around(&street_keys)) {
+            answer.numbers = house.number.map_or(Vec::new(), |n| split_numbers(self.words.text(n)));
+        }
         answer.kind = case.kind(&answer, &parts);
         Some(answer)
     }
@@ -184,6 +191,21 @@ impl<'a> Case<'a> {
 
     fn own(&self, keys: &[&str]) -> Option<&'a str> {
         self.thing.tags.first(keys)
+    }
+
+    /// The smallest outline around the object that has a number on its street.
+    fn house_around(&self, street: &[Word]) -> Option<&'a Witness> {
+        if self.is_road || uses(&self.thing.tags).settlement {
+            return None;
+        }
+        let around = self.near(0).iter().map(|(_, w)| *w).filter(|w| {
+            w.number.is_some()
+                && w.street_key.or(w.place_key).is_some_and(|s| street.contains(&s))
+                && w.bounds.has(self.at)
+                && inside(&w.rings, self.at)
+        });
+        let size = |b: Bounds| u64::from(b.max.x - b.min.x) * u64::from(b.max.y - b.min.y);
+        around.min_by_key(|w| (size(w.bounds), w.id))
     }
 
     fn street(&self) -> Option<(Street, Why)> {
