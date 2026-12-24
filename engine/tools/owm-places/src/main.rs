@@ -20,7 +20,6 @@ use std::process::ExitCode;
 
 use owm_living::apply::Delta;
 use owm_living::follow::{follow, open_base, remove, take_with};
-use owm_living::kv::Section;
 use owm_living::store::{Store, compare};
 use serde_json::Value;
 
@@ -77,7 +76,7 @@ fn main() -> ExitCode {
         })(),
         ["records", dir, out @ ..] if out.len() < 2 => (|| {
             let mut store = Store::open(Path::new(dir))?;
-            if store.kv.numbers(Section::Records, 0, u64::MAX).is_empty() {
+            if store.kv.records != Some(living::VERSION) {
                 living::build(&mut store, &SETTINGS)?;
                 store.kv.commit()?;
             }
@@ -96,14 +95,16 @@ fn main() -> ExitCode {
                 let start = std::time::Instant::now();
                 let changes = owm_living::osc::read(Path::new(file))?;
                 let sequence = store.kv.sequence + 1;
-                let taken = take_with(&mut store, base.as_ref(), changes, sequence, &update)?;
+                let taken = take_with(&mut store, base.as_ref(), changes, sequence, Some(&update))?;
                 println!("{file}: {taken}, {} ms", start.elapsed().as_millis());
             }
             Ok(())
         })(),
-        ["follow", dir, region, daily] => follow(Path::new(dir), Path::new(region), daily, false, &update),
+        ["follow", dir, region, daily] => {
+            follow(Path::new(dir), Path::new(region), daily, false, Some(&update))
+        }
         ["follow", dir, region, daily, "once"] => {
-            follow(Path::new(dir), Path::new(region), daily, true, &update)
+            follow(Path::new(dir), Path::new(region), daily, true, Some(&update))
         }
         ["since", mark, dir, out] => (|| {
             // the store can go on meanwhile: what is compared is what the next mark has

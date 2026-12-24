@@ -84,7 +84,7 @@ pub fn take(
     changes: Vec<Change>,
     sequence: u64,
 ) -> io::Result<Taken> {
-    take_with(store, base, changes, sequence, &|_, _| Ok(()))
+    take_with(store, base, changes, sequence, None)
 }
 
 /// Updates what another program keeps in the store. It is told what changed, and is committed with it.
@@ -95,8 +95,14 @@ pub fn take_with(
     base: Option<&Base>,
     changes: Vec<Change>,
     sequence: u64,
-    more: &More,
+    more: Option<&More>,
 ) -> io::Result<Taken> {
+    if more.is_none() && store.kv.records.is_some() {
+        // they would be of older data, and nothing would show it
+        return Err(broken(
+            "the store has the search's records: use owm-places, which updates them too".into(),
+        ));
+    }
     let mut taken = Taken { changes: changes.len(), ..Taken::default() };
     if !changes.is_empty() {
         let delta = apply(store, changes)?;
@@ -106,7 +112,9 @@ pub fn take_with(
             let drawn = tiles::update(store, base, &delta, first_zoom)?;
             (taken.tiles_drawn, taken.tiles_changed) = (drawn.tiles, drawn.changed);
         }
-        more(store, &delta)?;
+        if let Some(more) = more {
+            more(store, &delta)?;
+        }
     }
     store.kv.sequence = sequence;
     (taken.blocks, taken.bytes) = store.kv.commit()?;
@@ -133,7 +141,7 @@ pub fn take_minutes(
     base: Option<&Base>,
     region: &Region,
     files: &[PathBuf],
-    more: &More,
+    more: Option<&More>,
 ) -> io::Result<Taken> {
     let mut sequence = store.kv.sequence;
     let mut picked = Picked::new(store, region);
@@ -159,11 +167,11 @@ pub struct Follow<'a> {
     pub source: &'a dyn Source,
     /// Says what was done.
     pub say: &'a dyn Fn(String),
-    pub more: &'a More<'a>,
+    pub more: Option<&'a More<'a>>,
 }
 
 /// Asks once a minute, and for a new day once an hour. A failure (no network) is said, and tried again.
-pub fn follow(dir: &Path, region: &Path, daily: &str, once: bool, more: &More) -> io::Result<()> {
+pub fn follow(dir: &Path, region: &Path, daily: &str, once: bool, more: Option<&More>) -> io::Result<()> {
     let region = Region::parse(&fs::read_to_string(region)?)?;
     let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     let say = |what: String| println!("{} {what}", now());

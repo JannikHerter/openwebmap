@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io;
 
-use owm_living::apply::Delta;
 use owm_living::follow::{Follow, Source, take};
 use owm_living::osc;
 use owm_living::region::Region;
@@ -82,8 +81,9 @@ fn follows_and_starts_again_from_each_day() {
 
     let said = RefCell::new(Vec::new());
     let say = |what: String| said.borrow_mut().push(what);
-    let (daily, minutely, more) = ("daily", "minute", &|_: &mut Store, _: &Delta| Ok(()));
-    let follow = Follow { dir: &dir, region: &region, daily, minutely, source: &server, say: &say, more };
+    let (daily, minutely) = ("daily", "minute");
+    let follow =
+        Follow { dir: &dir, region: &region, daily, minutely, source: &server, say: &say, more: None };
     // looking at the live store before there is one doesn't make one
     assert!(Store::open(&dir.join("live")).unwrap().kv.keys().is_empty());
     assert!(follow.minutes().is_err() && !dir.join("live").exists());
