@@ -41,11 +41,16 @@ jobs:
         run: |
           mkdir -p recordings
           # not from a pull request: a fork's branch can be called main as well
-          last=$(gh run list --workflow street-weather-record.yml --branch main --status completed --limit 20 \
-            --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId // empty') || true
-          if [[ -n "$last" ]]; then
-            gh run download "$last" --dir last && mv last/*/* recordings/ || echo "::warning::no recordings of run $last"
-          fi
+          for run in $(gh run list --workflow street-weather-record.yml --branch main --status completed --limit 20 \
+              --json databaseId,event --jq 'map(select(.event != "pull_request"))[:5][].databaseId'); do
+            rm -rf last
+            if gh run download "$run" --dir last; then
+              # the newest attempt only: a -wal file next to another attempt's database destroys it
+              mv "$(ls -dv last/* | tail -1)"/* recordings/
+              break
+            fi
+            echo "::warning::no recordings of run $run"
+          done
       - run: pip install --quiet numpy==2.5.5 eccodes==2.51.0 eccodeslib==2.50.2.38
       - name: Leave out the days that earlier artifacts have
         run: |
