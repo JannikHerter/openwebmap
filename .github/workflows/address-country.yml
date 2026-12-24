@@ -22,7 +22,12 @@ env:
   COUNTRY: be
   GH_TOKEN: ${{ github.token }}
 jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 90 }
   country:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:

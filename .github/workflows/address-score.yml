@@ -16,7 +16,12 @@ env:
   REFERENCE: reference-luxembourg-261219
   GH_TOKEN: ${{ github.token }}
 jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 30 }
   score:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
