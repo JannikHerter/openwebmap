@@ -12,6 +12,12 @@
         <item>Map style by OpenWebMap</item>
         <item>Routing by Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Relief and contour lines</string>
+    <string name="aboutTerrainMerged">Elevation models of many publishers, merged by Mapterhorn and changed by OpenWebMap (coarser heights)</string>
+    <!-- the notice the licence asks for, word for word -->
+    <string name="aboutTerrainCopernicus" translatable="false" tools:ignore="TypographyDashes">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved</string>
+    <string name="aboutTerrainLiability">The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">All publishers and licences of the heights</string>
     <string name="aboutImageryTitle">Aerial and satellite imagery</string>
     <string name="attrAerial">Aerial imagery from national and state mapping agencies</string>
     <string name="attrImagery">Satellite imagery – European Union, contains modified Copernicus Sentinel data (%1$d)</string>

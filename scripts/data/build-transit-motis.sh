@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the MOTIS image with two fixes for imports (GTFS ticketing, the same train in two
-# feeds) and OpenWebMap's memory patches for serving (scripts/data/transit-motis/README.md).
+# Builds the MOTIS image with OpenWebMap's patches: for imports two fixes (GTFS ticketing, the
+# same train in two feeds) and the walks between stops, for serving those for memory and speed
+# and the delays of a train in two feeds (scripts/data/transit-motis/README.md).
 #
 #   scripts/data/build-transit-motis.sh     → image localhost/openwebmap-motis:<version>-mmap
 #
@@ -33,7 +34,7 @@ JOBS="${MOTIS_BUILD_JOBS:-4}"
 # the dependency commits the patches were made for (motis v2.11.4's .pkg)
 declare -A DEP_COMMITS=([cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
-patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-search nigiri-rt osr)
+patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-search nigiri-rt nigiri.walks osr)
 disabled=()
 suffix=""
 case ${MOTIS_COMPACT_IMPORT:-0} in

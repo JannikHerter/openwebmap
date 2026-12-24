@@ -1172,8 +1172,8 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    Before downloading feeds, the runner restores the MOTIS image from the Actions cache
    (keyed by `build-transit-motis.sh` and the patches) or builds it on a miss. A cold build
    can delay the morning refresh (35 min to compile locally with four parallel jobs, plus
-   dependency downloads). Every run checks four trips and their ticket links on a tiny
-   local feed. Only an image that passes gets cached. After importing the real feeds, the
+   dependency downloads). Every run checks ticket links and the walks between stops on tiny
+   local feeds. Only an image that passes gets cached. After importing the real feeds, the
    runner checks the addresses in the result with the box's own `refresh-transit.sh check`,
    so a change the box would refuse fails its pull request. With hundreds of feeds the runner's
    disk is too small for their text: `scripts/ci/runner-disk.sh` then makes room first
@@ -1186,6 +1186,14 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    file, so one publisher's outage doesn't hold the other countries back. When somebody should
    look (a watched feed too old or running out, many failures at once), the import names the feeds in
    `.stale-feeds`, and the run fails after the upload.
+4. After the upload it asks the box's own Valhalla (the public `/api/route`) for the
+   [walks between stops](data-sources/transit.md#walks-between-stops) this import lacked, two
+   requests at a time for at most 15 min, and keeps them in the Actions cache (`transit-walks-…`)
+   for the next import. It takes the first few days to collect them all (some 25 requests a
+   second), then seconds a day. A rate limit on `/api/route` ([below](#protecting-the-free-service))
+   ends the day's round early: leave out requests with the user agent
+   `OpenWebMap-data-scripts` until it is done. A lost cache starts over, an unreachable box only skips a day. Runs on
+   main only, not for pull requests.
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
 (also after a reboot). The refresh takes the manifest out of the upload directory, copies the
@@ -1405,7 +1413,7 @@ from the build host: on its 1 Gbit/s line that is faster than any upload, and th
 from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
 
 - **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh`,
-  `regions.sh`, `convert-tiles.sh` and `build-shields.sh` are sent to `data/jobs/tile-scripts`
+  `regions.sh`, `convert-tiles.sh`, `build-shields.sh` and `terrain-sources.json` are sent to `data/jobs/tile-scripts`
   on the serve host, so the region and the tile schema check are this checkout's, whatever the
   serve host's own checkout is. The shield builder goes along bundled with its dependencies into one file
   (`apps/web/scripts/bundle-shield-builder.ts`, so this checkout needs `pnpm install`) and runs

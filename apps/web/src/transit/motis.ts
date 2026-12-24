@@ -389,6 +389,14 @@ export function lineLabel(
 }
 
 /**
+ * A platform word some publishers write into the code ("Gl. 3", "Gl3", "Bstg. B", "Pos. 4",
+ * "Plattform 3"): the label adds one in the user's language. Only before a number or a single
+ * letter, so that "Gleis", "Gl-ZB" and "Post" stay as they are.
+ */
+const PLATFORM_WORD =
+  /^(?:gleis|gl|bussteig|bstg|steig|stg|platt?form|pl|pos|quai)(?:\.?\s*(?=\d)|[.\s]\s*(?=[a-z]$))/i;
+
+/**
  * Platform to show. DELFI's platform_code is sometimes an internal number ("85") while the
  * stop's description has the real one ("Bahnsteig Gleis 1"); "Gleis 17+18" with track 18
  * keeps the more precise "18".
@@ -396,9 +404,9 @@ export function lineLabel(
 export function platformOf(
   p: Pick<MotisPlace, "track" | "scheduledTrack" | "description">,
 ): string | undefined {
-  const track = p.track || p.scheduledTrack || undefined;
+  const track = (p.track || p.scheduledTrack)?.trim().replace(PLATFORM_WORD, "") || undefined;
   // moved to another platform: that one, whatever the stop's description says of the planned one
-  if (p.track && p.scheduledTrack && p.track !== p.scheduledTrack) return p.track;
+  if (p.track && p.scheduledTrack && p.track !== p.scheduledTrack) return track;
   const m = /\bGleis\s+(\d+[a-z]?(?:\s*[+/]\s*\d+[a-z]?)*)/i.exec(p.description ?? "");
   if (m?.[1]) {
     const named = m[1].split(/\s*[+/]\s*/);
@@ -589,6 +597,17 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   if (res.previousPageCursor) plan.earlierCursor = res.previousPageCursor;
   if (res.nextPageCursor) plan.laterCursor = res.nextPageCursor;
   return plan;
+}
+
+/**
+ * The connections to list, by departure: with the walk the whole way when none is faster. One
+ * with steps (wheelchair) only when there is nothing else.
+ */
+export function withWalk({ itineraries, walk }: TransitPlan): TransitItinerary[] {
+  if (!walk || itineraries.some((it) => it.durationS < walk.durationS)) return itineraries;
+  if (itineraries.length && walk.legs.some((l) => l.steps || l.stepsUnchecked)) return itineraries;
+  const after = itineraries.findIndex((it) => it.start >= walk.start);
+  return itineraries.toSpliced(after < 0 ? itineraries.length : after, 0, walk);
 }
 
 export function parseDepartures(res: MotisStopTimesResponse): Departure[] {

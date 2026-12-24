@@ -351,14 +351,25 @@ private val GLEIS = Regex("\\bGleis\\s+(\\d+[a-z]?(?:\\s*[+/]\\s*\\d+[a-z]?)*)",
 private val GLEIS_SPLIT = Regex("\\s*[+/]\\s*")
 
 /**
+ * A platform word some publishers write into the code ("Gl. 3", "Gl3", "Bstg. B", "Pos. 4",
+ * "Plattform 3"): the label adds one in the user's language. Only before a number or a single
+ * letter, so that "Gleis", "Gl-ZB" and "Post" stay as they are.
+ */
+private val PLATFORM_WORD = Regex(
+    "^(?:gleis|gl|bussteig|bstg|steig|stg|platt?form|pl|pos|quai)(?:\\.?\\s*(?=\\d)|[.\\s]\\s*(?=[a-z]$))",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
  * Platform to show. DELFI's platform_code is sometimes an internal number ("85") while the
  * stop's description has the real one ("Bahnsteig Gleis 1"); "Gleis 17+18" with track 18
  * keeps the more precise "18".
  */
 fun platformOf(track: String?, scheduledTrack: String?, description: String?): String? {
-    val known = track?.takeIf { it.isNotEmpty() } ?: scheduledTrack?.takeIf { it.isNotEmpty() }
+    val known = (track?.takeIf { it.isNotEmpty() } ?: scheduledTrack)
+        ?.trim()?.replace(PLATFORM_WORD, "")?.takeIf { it.isNotEmpty() }
     // moved to another platform: that one, whatever the stop's description says of the planned one
-    if (!track.isNullOrEmpty() && !scheduledTrack.isNullOrEmpty() && track != scheduledTrack) return track
+    if (!track.isNullOrEmpty() && !scheduledTrack.isNullOrEmpty() && track != scheduledTrack) return known
     val named = GLEIS.find(description.orEmpty())?.groupValues?.get(1)?.split(GLEIS_SPLIT)
     if (named != null && (known == null || known !in named)) return named.joinToString("/")
     return known

@@ -43,6 +43,8 @@ The list is transit-feeds.jsonl, one feed per line:
     headsigns     "none": they are codes, MOTIS shows the last stop instead
     trip_transfers "drop": its transfers between two trips would change the time to change for
                   everybody (transit-prepare-feed.py, 6.)
+    filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
+                  bus poles next to each other (transit-prepare-feed.py, 8.)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -224,6 +226,8 @@ def shell():
             print("prepare", f"{f['id']}|--headsigns|{f['headsigns']}")
         if f.get("trip_transfers"):
             print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
+        if f.get("filler_transfer"):
+            print("prepare", f"{f['id']}|--filler-transfer|{f['filler_transfer']}")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])

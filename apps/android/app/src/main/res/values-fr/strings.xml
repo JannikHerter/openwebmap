@@ -12,6 +12,10 @@
         <item>Style cartographique d’OpenWebMap</item>
         <item>Calcul des itinéraires avec Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Relief et courbes de niveau</string>
+    <string name="aboutTerrainMerged">Modèles altimétriques de nombreux producteurs, réunis par Mapterhorn et modifiés par OpenWebMap (altitudes plus grossières)</string>
+    <string name="aboutTerrainLiability">Les organisations responsables du programme Copernicus en vertu de la loi ou par délégation n’encourent aucune responsabilité pour toute utilisation du Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">Tous les producteurs et licences des altitudes</string>
     <string name="aboutImageryTitle">Photos aériennes et images satellites</string>
     <string name="attrAerial">Photos aériennes des instituts géographiques nationaux et régionaux</string>
     <string name="attrImagery">Image satellite – Union européenne, contient des données Copernicus Sentinel modifiées (%1$d)</string>

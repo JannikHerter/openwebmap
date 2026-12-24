@@ -869,7 +869,8 @@ directly (matched length within 1 % of the feed geometry).
 # per-source status, match counts, how many edges have live speeds
 curl -s localhost:8090/v1/sources | jq
 
-# shortcuts: a route with prioritize_bidirectional (the search of car routes over 500 km)
+# shortcuts: a route with prioritize_bidirectional (the search of car routes over 500 km, and of
+# shorter ones the other search gave up on)
 # must avoid the same closures as one without; compare both on a road with an active closure
 curl -s localhost:8002/route -d '{"locations":[{"lon":4.3571,"lat":50.8466},{"lon":4.9003,"lat":52.3784}],
   "costing":"auto","date_time":{"type":0},"prioritize_bidirectional":true,
