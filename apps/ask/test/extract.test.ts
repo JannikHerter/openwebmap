@@ -828,6 +828,22 @@ describe("whose website is it", () => {
     expect(read("https://hirsch.example/", parking.replace(" Biberach", ""))[0]).toBe(1);
   });
 
+  it("takes no menu of another outlet of the same house", () => {
+    const menu = "Pizza Pasta Lasagne Salat".split(" ").map((d) => `${d} 9,50 €`);
+    const dishes = (website: string, url: string) => {
+      const [home, karte] = [
+        doc("Panorama in Ulm"),
+        doc(["Speisekarte", ...menu].join("\n"), { url }),
+      ];
+      const tags = { name: "Panorama", amenity: "restaurant", website };
+      return readSite({ ...place, tags }, [home, karte], [], { city: "Ulm" }).dishes.length;
+    };
+    const house = "https://hirsch.example/hotels/hotel-ulm";
+    expect(dishes(`${house}/restaurants`, `${house}/piano-bar`)).toBe(0);
+    expect(dishes(`${house}/restaurants`, `${house}/restaurants/karte-bar.pdf`)).toBe(0);
+    expect(dishes("https://hirsch.example/ulm", "https://hirsch.example/ulm/karte")).toBe(4);
+  });
+
   it("takes the warm kitchen's end, and a day with a stray blank", () => {
     const table = "Öffnungszeiten\nDienstag bis Sonntag 11-23 Uhr\n";
     const said = "Warme Küche täglich 12-20:30 Uhr und die kalte Küche bis 21:30 Uhr";

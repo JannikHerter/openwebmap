@@ -1182,3 +1182,82 @@ it("tells how far from when, and eases the wish behind the French 'de préféren
   });
   expect(sure("breakfast at one of the cafés near the station")).toBeDefined();
 });
+
+it("keeps each day with its own stop, and hands back a second day of the same one", () => {
+  for (const [question, first, second] of [
+    ["dinner tonight and breakfast tomorrow", "today", "tomorrow"],
+    ["Museum am Samstag und Restaurant am Sonntag", "sa", "su"],
+    ["Museum am Samstag, Zoo am Sonntag", "sa", "su"],
+    ["Friday dinner and Saturday brunch", "fr", "sa"],
+    ["Italian on Friday and Greek on Saturday", "fr", "sa"],
+    ["dîner ce soir et petit-déjeuner demain", "today", "tomorrow"],
+    ["museum op zaterdag en restaurant op zondag", "sa", "su"],
+    ["Abendessen und morgen Frühstück", "today", "tomorrow"],
+    ["restaurant op zondag en dan maandag een museum", "su", "mo"],
+    ["Restaurant heute Abend und morgen früh ein Café", "today", "tomorrow"],
+  ]) {
+    const { query, left } = parseRules(question as string, undefined, lexicon);
+    expect(left, question).toEqual([]);
+    expect(
+      query?.stops.map((s) => s.time?.day),
+      question,
+    ).toEqual([first, second]);
+  }
+  for (const question of [
+    ...["Café am Samstag und Sonntag", "Restaurant heute oder morgen", "lunch or dinner"],
+    ...["supermarket open today and tomorrow", "Mittagessen oder Abendessen am Sonntag"],
+  ])
+    expect(sure(question), question).toBeUndefined();
+  // the terrace is the café's
+  const { query } = parseRules("un café en terrasse et ce soir un restaurant", undefined, lexicon);
+  expect(query?.stops.map((s) => s.traits.length)).toEqual([1, 0]);
+});
+
+it("takes a meal in a follow-up for the hour, not for a new question", () => {
+  for (const [question, before, day, at] of [
+    ["for lunch tomorrow", "Italian near the station", "tomorrow", "12:30"],
+    ["for dinner at 8", "Italian near the station", "today", "20:00"],
+    ["zum Mittagessen am Sonntag", "Italiener in Ulm", "su", "12:30"],
+    ["pour dîner ce soir", "restaurant italien", "today", "19:00"],
+    // the hour that was named stays, if it is one of that meal's
+    ["for dinner", "Italian tonight at 8", "today", "20:00"],
+    ["zum Abendessen", "Italiener am Sonntag um 13 Uhr", "su", "19:00"],
+  ]) {
+    const stop = sure(question as string, before);
+    expect(stop?.cuisine, question).toContain("italian");
+    expect(stop?.time, question).toEqual({ day, at });
+  }
+  expect(sure("for lunch", "museum")?.find).toContain("amenity=restaurant");
+});
+
+it("reads the French 'où' as where, and 2h by train as a trip", () => {
+  for (const [question, before, find] of [
+    ["où se garer ?", "restaurant à Ulm", "amenity=parking"],
+    ["ou se garer ?", "musée", "amenity=parking"],
+    ["où sont les toilettes ?", "parc", "amenity=toilets"],
+  ])
+    expect(sure(question as string, before)?.find, question).toEqual([find]);
+  expect(sure("ou un parc", "musée")?.find).toEqual(["tourism=museum", "leisure=park"]);
+  for (const [by, mode] of [
+    ["train", "transit"],
+    ["route", "car"],
+    ["voiture", "car"],
+  ])
+    expect(ask(`un lac à moins de 2h de ${by}`)?.where).toEqual({
+      ...{ kind: "reach", mode, withinMin: 120 },
+    });
+});
+
+it("hands back what a place isn't there for, and the price of a drink", () => {
+  for (const [question, before] of [
+    ["wo man frühstücken kann", "Park"],
+    ["wo man vegan essen kann", "Kino"],
+    ["wo man gut frühstücken kann", "Supermarkt"],
+    ["Cocktails unter 10 €", undefined],
+    ["Bier unter 4 €", undefined],
+  ])
+    expect(sure(question as string, before), question).toBeUndefined();
+  expect(sure("Pizza unter 10 €")?.price?.max).toBe(10);
+  expect(sure("rolstoelvriendelijk restaurant")?.traits).toEqual([{ id: "wheelchair" }]);
+  expect(sure("naar het museum")?.find).toEqual(["tourism=museum"]);
+});

@@ -159,9 +159,32 @@ function hasTown(address: string, city: string): boolean {
  * has other branches, and their menus and car parks don't always say whose they are.
  */
 export function isBranch(place: Place, near: Near = {}): boolean {
-  const link = place.tags.website ?? place.tags["contact:website"] ?? "";
+  const link = linkOf(place);
   const city = place.tags["addr:city"] ?? near.city;
   return !!city && URL.canParse(link) && hasTown(pageOf(link), city);
+}
+
+const linkOf = (place: Place) => place.tags.website ?? place.tags["contact:website"] ?? "";
+const partsOf = (address: string) => readable(new URL(address).pathname).split("/").filter(Boolean);
+/**
+ * "…/hotel-ulm/restaurants": the place is one of several in there, and "…/hotel-ulm/piano-bar" is
+ * another.
+ */
+function isPart(place: Place, city: string): boolean {
+  const link = linkOf(place);
+  if (!URL.canParse(link)) return false;
+  const parts = partsOf(link);
+  return parts.slice(0, -1).some((p) => hasTown(p, city)) && !hasTown(parts.at(-1) ?? "", city);
+}
+
+/** "burger.example/ulm", and what is below it. */
+function isOwnPage(place: Place, url: string, city: string): boolean {
+  if (isPart(place, city)) return false;
+  const [parts, link] = [partsOf(url), linkOf(place)];
+  if (hasTown(pageOf(url).split("/")[0] ?? "", city) || hasTown(parts.at(-1) ?? "", city))
+    return true;
+  const own = URL.canParse(link) ? partsOf(link) : [];
+  return hasTown(own.at(-1) ?? "", city) && own.every((p, i) => parts[i] === p);
 }
 
 /** An address without the site's own name: "ulm./hotels" of "ulm.hotels-ulm.example/hotels". */
@@ -173,7 +196,9 @@ function pageOf(address: string): string {
 /** Whether a sentence or a page's address names another town and not this place's. */
 export function namesOther(place: Place, text: string, near: Near = {}): boolean {
   const own = fold(`${place.tags.name ?? ""} ${place.tags["addr:city"] ?? near.city ?? ""}`);
-  const words = fold(text).match(/[a-z]{5,}/g) ?? [];
+  // (a sentence's towns have a capital)
+  const names = /[\s]/.test(text) ? (text.match(/\p{Lu}\p{L}{4,}/gu) ?? []).join(" ") : text;
+  const words = fold(names).match(/[a-z]{5,}/g) ?? [];
   return (
     !hasTown(text, place.tags["addr:city"] ?? near.city ?? "") &&
     words.some((w) => near.towns?.has(w) && !own.includes(w))
@@ -187,9 +212,10 @@ export function speaksOf(place: Place, doc: Doc, level: Trust, near: Near = {}):
   const s = signs(place, text);
   if (s.street || s.phone) return true;
   const address = readable(doc.url);
-  // (where we only guess the town, "klinik-ulm.example" may be about all there is in it)
   const city = place.tags["addr:city"];
-  if (city ? hasTown(address, city) : hasTown(pageOf(doc.url), near.city ?? "")) return true;
+  if (city && !isPart(place, city) && hasTown(address, city)) return true;
+  // (where we only guess the town, "klinik-ulm.example" may be about all there is in it)
+  if (!city && near.city && isOwnPage(place, doc.url, near.city)) return true;
   if (namesOther(place, address, near)) return false;
   const own = place.tags["addr:postcode"];
   const others = [...postcodes(text)].filter((p) => p !== own);

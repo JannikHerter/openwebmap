@@ -103,12 +103,17 @@ const readPage: ReadPage = (doc) => {
     dishes: model.dishes.length ? model.dishes : rules.dishes,
   };
 };
+const small = new Map<string, number>();
 /** Which towns there are: those of the addresses on all these websites. */
-const towns = new Set<string>();
-for await (const line of textLines(createReadStream(crawlFile)))
-  for (const town of townsIn(line)) towns.add(town);
-for await (const line of textLines(createReadStream(crawlFile)))
-  if (towns.size) for (const word of wordsIn(line)) towns.delete(word);
+const written = new Map<string, number>();
+for await (const line of textLines(createReadStream(crawlFile))) {
+  for (const town of townsIn(line)) written.set(town, (written.get(town) ?? 0) + 1);
+  for (const word of wordsIn(line)) small.set(word, (small.get(word) ?? 0) + 1);
+}
+// (Senden is a town here, though one can "senden" an email as well)
+const towns = new Set(
+  [...written].filter(([t, n]) => (small.get(t) ?? 0) <= 2 * n).map(([town]) => town),
+);
 const read = new Map<string, Read>();
 let slow = 0;
 /** Lines that a crawl which was cut off left, and sites our code stumbles over: one site less. */

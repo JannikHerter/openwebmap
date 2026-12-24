@@ -660,6 +660,8 @@ const MEAL = /mittag|abend|lunch|dinner|diner|d[eé]jeuner/i;
 /** Something to eat, and not only to drink. */
 const DRINK =
   /^(kaffee|coffee|koffie|((einen )?kaffee|koffie) (trinken|drinken)|drink (a )?coffee|boire un cafe)$/;
+const POURED =
+  /^(cocktails?|longdrinks?|drinks?|bier|biere|beers?|biertje|pints?|wein|weine|wines?|vin|vins|wijn|wijntje|aperol|spritz)$/;
 const FED = /mittag|abend|lunch|dinner|diner|d[eé]jeuner|food|essen|\beat\b|eten|manger/i;
 /** "my hotel", "unserer Kita": one of them, and only the user knows which. */
 const MINE = /^(my|our|mein(e[mnrs]?)?|unser(e[mnrs]?)?|mijn|onze?|mon|ma|mes|notre|nos)$/;
@@ -825,7 +827,8 @@ const THERE_ONE = /^(wo|where|waar|which|that|who|qui|ou|dont|die|das|man|one|we
  */
 function isLaterMeal(group: Piece[], all: Piece[], k: number, lexicon: Lexicon): boolean {
   const [word] = all[k]?.words ?? [];
-  const and = /^(und|and|en|et)$/.test(word?.text ?? "");
+  // (not "en terrasse")
+  const and = all[k]?.words.length === 1 && /^(und|and|en|et)$/.test(word?.text ?? "");
   if (!and && !word?.comma) return false;
   const until = all.slice(k).findIndex((q) => has(q, "part") || has(q, "day"));
   const said = all.slice(k, k + until).flatMap((q) => q.words.map((w) => w.text));
@@ -856,6 +859,33 @@ function isLaterMeal(group: Piece[], all: Piece[], k: number, lexicon: Lexicon):
   const before = (q: Piece) => isStop(q) || (!food && isFare(q, lexicon));
   return (isStop(meal) || food) && group.some(before) && !(food && group.some(eats));
 }
+
+/** Which day a piece names: "Sonntag", "tonight". */
+const dayOf = (p: Piece): AskTime["day"] | undefined =>
+  has(p, "day")?.day ?? (has(p, "part")?.today ? "today" : undefined);
+/**
+ * "dinner tonight and breakfast tomorrow", "Museum am Samstag, Zoo am Sonntag": another day is
+ * another stop. But "Café am Samstag und Sonntag" is one place, and "Café und morgen Frühstück"
+ * may be.
+ */
+function isOtherDay(group: Piece[], all: Piece[], k: number, lexicon: Lexicon): boolean {
+  const [word] = all[k]?.words ?? [];
+  const and = all[k]?.words.length === 1 && /^(und|and|en|et)$/.test(word?.text ?? "");
+  if (!and && !word?.comma) return false;
+  const isMealOf = (q: Piece) =>
+    MEALS.has(has(q, "trait")?.id as TraitId) || has(q, "kind")?.find.join() === W.EATING.join();
+  const wish = (q: Piece) =>
+    !!has(q, "kind") || !!has(q, "cuisine") || isDish(q, lexicon) || isMealOf(q);
+  const behind = all.slice(and ? k + 1 : k);
+  const end = behind.findIndex((q) => has(q, "then") || (q.words.length === 1 && isAnd(q)));
+  const rest = end < 0 ? behind : behind.slice(0, end);
+  const [when, what] = [rest.findIndex((q) => !!dayOf(q)), rest.findIndex(wish)];
+  if (when < 0 || what < 0 || !group.some(wish)) return false;
+  const before = group.map(dayOf).findLast((d) => !!d);
+  if (before) return before !== dayOf(rest[when] as Piece);
+  return and && when < what && (group.some(isMealOf) || !!has(rest[what], "kind"));
+}
+const isAnd = (q: Piece) => /^(und|and|en|et)$/.test(q.words[0]?.text ?? "");
 
 const OR = /^(oder|or|of|ou|noch|nor|ni)$/;
 const MEATLESS = new Set<TraitId>(["vegan", "vegetarian"]);
@@ -1632,8 +1662,8 @@ function readStop(
     }
     if (day) {
       // "morgen früh" is tomorrow, "Sonntagmorgen" and "am Morgen" are not
-      const joined = AND.test(parts[i - 1]?.words[0]?.text ?? "");
-      if (time.day && day.day === "tomorrow" && !joined) time.at ??= "09:00";
+      const joined = !!has(parts[i - 1], "day");
+      if (time.day && day.day === "tomorrow" && joined) time.at ??= "09:00";
       // "Saturday and Sunday": a place is only asked about one
       else if (time.day && time.day !== day.day) left.push(rawOf([p]));
       else time.day = day.day;
@@ -1653,6 +1683,10 @@ function readStop(
       continue;
     }
     if (part) {
+      if (part.today && time.day && time.day !== "today") {
+        left.push(rawOf([p]));
+        continue;
+      }
       // "mittags und abends geöffnet": a query asks for one time
       if (time.at && time.at !== part.at) left.push(rawOf([p]));
       time.at ??= part.at;
@@ -1837,6 +1871,11 @@ function readStop(
   const early = [parts[meal - 1]?.words.at(-1), parts[meal + 1]?.words[0]].some((w) =>
     /^(fruh\w*|spat\w*|early|late|vroeg\w*|laat|late|tot|tard|tardif)$/.test(w?.text ?? ""),
   );
+  // ("lunch or dinner": a query asks for one time)
+  const second =
+    meal >= 0 &&
+    parts.findLast((q, i) => (isLunch(parts[meal] as Piece) ? isDinner(parts, i) : isLunch(q)));
+  if (second && !left.includes(rawOf([second]))) left.push(rawOf([second]));
   if (!time.at && meal >= 0 && !early) {
     time.at = isLunch(parts[meal] as Piece) ? "12:30" : "19:00";
     firm = true;
@@ -2037,11 +2076,15 @@ function readSpoken(
   const groups: Piece[][] = [[]];
   /** Another stop without a "then": what a clock or a price is about, nobody knows. */
   let unsaid = false;
+  /** Stops on days of their own. */
+  let apart = false;
   for (const [k, p] of all.entries()) {
     const group = groups.at(-1) as Piece[];
-    if (isLaterMeal(group, all, k, words)) {
-      groups.push(speaks(p) ? [p] : []);
+    const otherDay = isOtherDay(group, all, k, words);
+    if (otherDay || isLaterMeal(group, all, k, words)) {
+      groups.push(speaks(p) || dayOf(p) ? [p] : []);
       unsaid = true;
+      apart ||= otherDay;
       continue;
     }
     if (!has(p, "then") || !group.some(speaks)) {
@@ -2078,9 +2121,15 @@ function readSpoken(
   const reach: { from?: string } | undefined = way.minutes ? {} : undefined;
   // (a talk goes on without an "and" too: "something closer")
   const comparing = all.some((p) => has(p, "closer") || has(p, "cheaper"));
-  const there = !!previous && ABOUT_IT.test(foldWords(spoken.text).join(" "));
-  const more = !!previous && (comparing || there || !startsAnew(all) || addsOn(all));
   const before = previous?.stops.at(-1)?.find ?? [];
+  const talk = foldWords(spoken.text).join(" ");
+  // ("for lunch" after a museum is something new)
+  const eatsThere =
+    FOR_MEAL.test(talk) &&
+    before.some((f) => FOODISH.has(f)) &&
+    all.every((p) => (has(p, "kind")?.find ?? W.EATING).join() === W.EATING.join());
+  const there = !!previous && (eatsThere || ABOUT_IT.test(talk));
+  const more = !!previous && (comparing || there || !startsAnew(all) || addsOn(all));
   /** The places of later stops: each holds until the next one. */
   const later: AskWhere[] = [];
   const stops = groups.map((g, i) => {
@@ -2104,14 +2153,23 @@ function readSpoken(
     const eats = only.find.join() === W.EATING.join();
     const fed = only.dish || only.cuisine || only.traits.some((t) => EATEN.has(t.id));
     const drinks = all.some((p) => DRINK.test(fold(rawOf([p]))));
-    const has1 = drinks
+    const known = drinks
       ? before.every((f) => f === "amenity=cafe")
       : eats
-        ? !!fed || (before.some((f) => FOODISH.has(f)) && !before.every(pours))
+        ? before.some((f) => FOODISH.has(f)) && (!!fed || !before.every(pours))
         : before.every((f) => only.find.includes(f));
-    if (!has1) left.push(...all.filter((p) => has(p, "kind")).map((p) => rawOf([p])));
+    const about = (p: Piece) => !!has(p, "kind") || isFare(p, words);
+    if (!known) left.push(...all.filter(about).map((p) => rawOf([p])));
+    if (!known && eats) only.traits = only.traits.filter((t) => !EATEN.has(t.id));
     only.find = [];
   }
+  // ("at 8", and then "for dinner": it is at eight)
+  const past = previous?.stops.at(-1)?.time;
+  const meal = ["12:30", "19:00"].indexOf(only?.time?.at ?? "");
+  const timed = all.some((p) => has(p, "part"));
+  if (there && only?.time && past?.at && past.at !== "now" && meal >= 0 && !timed)
+    if (meal ? past.at >= "17:00" : past.at >= "11:00" && past.at <= "15:00")
+      only.time = { ...only.time, at: past.at };
   // "ein Café am Wasser": any water, not the village of that name
   if (where.is?.kind === "place" && isNowhere(where.is.text)) {
     left.push(where.is.text);
@@ -2160,6 +2218,9 @@ function readSpoken(
   const priced = atEnd ? groups.length - 1 : 0;
   if (price.max !== undefined && (unsaid || (atEnd && groups.length > 2)))
     left.push(`${price.max}`);
+  // (what a drink costs, nobody asked our facts yet)
+  else if (price.max !== undefined && all.some((p) => p.words.some((w) => POURED.test(w.text))))
+    left.push(`${price.max}`);
   else if (price.max !== undefined) {
     const first = stops[priced] as AskStop;
     const said = (groups[priced] ?? []).flatMap((p) => p.words.map((w) => w.text));
@@ -2189,7 +2250,8 @@ function readSpoken(
   // the day holds for the whole outing, wherever it is said: "breakfast, then a museum on Sunday"
   const said = groups.findIndex((g) => g.some(saysDay));
   const dated = stops[said]?.time;
-  if (dated && said > 0) for (const s of stops.slice(0, said)) s.time = onDay(s.time, dated.day);
+  if (dated && said > 0 && !apart)
+    for (const s of stops.slice(0, said)) s.time = onDay(s.time, dated.day);
   // ("Am Samstag ins Museum und abends in eine Bar": that Saturday's evening)
   for (const [i, s] of stops.entries()) {
     const day = stops[i - 1]?.time?.day;
@@ -2299,7 +2361,10 @@ const ENTRY =
  * "wo kann man essen?" asks for one.
  */
 const ABOUT_IT =
-  /^((und|and|en|et|auch|lieber) )*((wo (auch )?(man|ich|wir|es)|where (one|we|you|i|they|it)|that (serves?|sells?|has|have|offers?)|in (dem|der) (man|ich|wir|es)|waar (je|we|men|ik|ze|jij)|ou (on|je|nous|l on)|qui (sert|vend|a|propose))|(zum|fur|for|pour|voor|au)( an?| ein| le| un| de| het| het)? (lunch|dinner|mittagessen|abendessen|essen|dejeuner|diner|avondeten|eten)$)( |$)/;
+  /^((und|and|en|et|auch|lieber) )*((wo (auch )?(man|ich|wir|es)|where (one|we|you|i|they|it)|that (serves?|sells?|has|have|offers?)|in (dem|der) (man|ich|wir|es)|waar (je|we|men|ik|ze|jij)|ou (on|je|nous|l on)|qui (sert|vend|a|propose)))( |$)/;
+/** "for dinner at 8", "zum Mittagessen am Sonntag" */
+const FOR_MEAL =
+  /^((und|and|en|et|auch|lieber) )*(zum|fur|for|pour|voor|au)( an?| ein| le| un| de| het)? (lunch|dinner|mittagessen|abendessen|essen|dejeuner|diner|avondeten|eten)( |$)/;
 /** Where the question before was about; "is there a bar" isn't. */
 const RIGHT_THERE =
   /(?<!\p{L})(dort|daar|là[- ]?bas|sur place|(?<!(is|are|be|was) )there(?!['’]?s| is| are))(?!\p{L})/iu;
@@ -2330,6 +2395,10 @@ function isNext(all: Piece[]): boolean {
 /** "oder eine Bar", "auch Bars": besides what was looked for. But "oder lieber eine Bar". */
 function isToo(all: Piece[]): boolean {
   const [one, two] = all.flatMap((p) => p.words.map((w) => w.text));
+  // "où se garer ?", also without its accent
+  if (all[0]?.words[0]?.raw.toLowerCase() === "où") return false;
+  if (one === "ou" && /^(se|sont|est|trouver|manger|dormir|boire|puis|peut)$/.test(two ?? ""))
+    return false;
   const too = /^(oder|or|of|ou|auch|also|ook|aussi)$/;
   if (/^(und|and|en|et)$/.test(one ?? "")) return /^(auch|also|ook|aussi)$/.test(two ?? "");
   return too.test(one ?? "") && !/^(doch|lieber|rather|liever|plutot)$/.test(two ?? "");

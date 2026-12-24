@@ -362,7 +362,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   [
     "wheelchair",
-    "rollstuhl|rollstuhlgerecht|barrierefrei|mit rollstuhl|mit dem rollstuhl|stufenlos|wheelchair|wheelchair accessible|wheelchair access|wheelchair friendly|step free|accessible|rolstoel|rolstoeltoegankelijk|rolstoeltoegang|accès handicapé|accès fauteuil roulant|fauteuil roulant|accessible en fauteuil roulant|pmr",
+    "rollstuhl|rollstuhlgerecht|barrierefrei|mit rollstuhl|mit dem rollstuhl|stufenlos|wheelchair|wheelchair accessible|wheelchair access|wheelchair friendly|step free|accessible|rolstoel|rolstoeltoegankelijk|rolstoelvriendelijk|rollstuhlfreundlich|rollstuhltauglich|rolstoeltoegang|accès handicapé|accès fauteuil roulant|fauteuil roulant|accessible en fauteuil roulant|pmr",
   ],
   [
     "wheelchairToilet",
@@ -519,7 +519,7 @@ export const BETWEEN = "zwischen|between|tussen|entre";
 
 /** One stop after the other. */
 export const THEN =
-  "dann|und dann|danach|und danach|anschließend|und anschließend|then|and then|after that|afterwards|and afterwards|daarna|en daarna|vervolgens|puis|et puis|finir par|et finir par|ensuite|et ensuite|et après|après ça|après cela";
+  "dann|und dann|danach|und danach|anschließend|und anschließend|then|and then|after that|afterwards|and afterwards|en dan|daarna|en daarna|vervolgens|puis|et puis|finir par|et finir par|ensuite|et ensuite|et après|après ça|après cela";
 
 /** Turns the wish behind it around. */
 export const NOT =
@@ -529,7 +529,7 @@ export const STOP =
   "for two|für zwei|voor twee|pour deux|à deux|met z n tweeën|aber|but|sondern|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
   "|guten tag|vielen dank|moin|servus|grüß gott|gibts hier|leute|leuten|pls|plz|brauch|brauchen|n|rein|kriegen|super|dringend" +
   "|gerichte|gerichten|speisen|dish|dishes|gerecht|gerechten|plats|accepte|acceptent|acceptant|toegestaan|toegelaten|welkom|welcome|willkommen|bienvenu|bienvenus|acceptés|autorisés|d abord|en ville" +
-  "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
+  "|naar het|naar de|naar een|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
   "|thats|whats|wheres|theres|wollen|wenns|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
   "|één|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +
