@@ -1,7 +1,7 @@
 name: Replay
 
 # Sends travellers through past days, once per way of planning (apps/transit/replay/README.md). Runs on pushes to its research
-# branch that change this file. Run number: 9.
+# branch that change this file. The sealed days: once.
 
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
   # (docs/development.md#experiments-on-githubs-runners; the jobs share two slots, one after the other)
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 80 }
+    with: { jobs: 2, minutes: 150 }
   replay:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
@@ -34,36 +34,103 @@ jobs:
           # (the last day of each part only gives the morning after the one before)
           - country: ch
             slot: 0
-            part: a
+            part: 1
             data: 51596483976
             places: days/gtfs
             learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
-            test: days/2026-11-2[3-5].*
-            questions: 80
+            test: days/2026-12-0[1-4].*
+            questions: 60
           - country: ch
             slot: 1
-            part: b
+            part: 2
             data: 51596483976
             places: days/gtfs
             learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
-            test: days/2026-11-2[5-7].*
-            questions: 80
+            test: days/2026-12-0[4-7].*
+            questions: 60
           - country: ch
             slot: 0
-            part: c
+            part: 3
             data: 51596483976
             places: days/gtfs
             learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
-            test: days/2026-11-2[7-9].* days/2026-11-30.*
-            questions: 80
+            test: days/2026-12-0[7-9].* days/2026-12-10.*
+            questions: 60
+          - country: ch
+            slot: 1
+            part: 4
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-1[0-3].*
+            questions: 60
+          - country: ch
+            slot: 0
+            part: 5
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-1[3-6].*
+            questions: 60
+          - country: ch
+            slot: 1
+            part: 6
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-1[6-9].*
+            questions: 60
+          - country: ch
+            slot: 0
+            part: 7
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-19.* days/2026-12-2[0-3].*
+            questions: 60
           - country: de
             slot: 1
-            part: a
+            part: 1
             data: 51602810285
             places: "-"
             learn: days/2026-10/2026-10-0[1-9].* days/2026-10/2026-10-1?.* days/2026-10/2026-10-2[0-4].*
-            test: days/2026-10/2026-10-2[6-9].* days/2026-10/2026-10-3[01].*
+            test: days/2026-11/2026-11-0?.* days/2026-11/2026-11-1[01].*
             questions: 100
+          - country: de
+            slot: 0
+            part: 2
+            data: 51602810285
+            places: "-"
+            learn: days/2026-10/2026-10-0[1-9].* days/2026-10/2026-10-1?.* days/2026-10/2026-10-2[0-4].*
+            test: days/2026-11/2026-11-1[2-9].* days/2026-11/2026-11-2[0-1].*
+            questions: 100
+          - country: de
+            slot: 1
+            part: 3
+            data: 51602810285
+            places: "-"
+            learn: days/2026-10/2026-10-0[1-9].* days/2026-10/2026-10-1?.* days/2026-10/2026-10-2[0-4].*
+            test: days/2026-11/2026-11-2[1-9].* days/2026-11/2026-11-30.*
+            questions: 100
+          # cancellations known 2 hours before
+          - country: ch
+            slot: 0
+            part: early1
+            notice: 120
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-0[2-5].*
+            questions: 60
+          - country: ch
+            slot: 1
+            part: early2
+            notice: 120
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-1[4-7].*
+            questions: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -86,7 +153,7 @@ jobs:
           NOTICE: ${{ matrix.notice }}
         run: |
           time timeout 55m apps/transit/replay/target/release/transit-replay replay out/${{ matrix.country }}.model ${{ matrix.country }} \
-            ${{ matrix.places }} ${{ matrix.questions }} 2 ${{ matrix.test }} > out/${{ matrix.country }}-${{ matrix.part }}.tsv
+            ${{ matrix.places }} ${{ matrix.questions }} 3 ${{ matrix.test }} > out/${{ matrix.country }}-${{ matrix.part }}.tsv
           python3 apps/transit/replay/score.py out/${{ matrix.country }}-${{ matrix.part }}.tsv | tee "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
