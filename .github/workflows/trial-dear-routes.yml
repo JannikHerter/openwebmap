@@ -1,0 +1,71 @@
+name: Trial - which routes cost the most
+# Not for main. Every route of the load test's requests, one at a time: in the 48 countries' packed graph and in
+# today's twelve (plain). First from an empty cache, then again, then with the search from both ends for cars.
+on: { push: { branches: [t3/europe-dear-routes] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: dear-routes, cancel-in-progress: true }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  IMAGE: ghcr.io/jannikherter/openwebmap/valhalla:a44ebe7ef845ac6cff89880f9c0757deb22a8355
+jobs:
+  dear:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: A serving host
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends libarchive-tools erofs-utils fuse3 libfuse2t64 >/dev/null
+          pip download -q --no-deps --no-binary :all: -d /tmp/f fusepy==3.0.1 && tar xzf /tmp/f/fusepy-*.tar.gz -C /tmp/f
+          sudo cp /tmp/f/fusepy-*/fuse.py /usr/lib/python3/dist-packages/fusepy.py
+          mkdir -p data/valhalla out
+          sudo scripts/setup-packed-files.sh
+          scripts/data/packed-files.sh can data/valhalla-next
+          lscpu | grep "Model name" | tee out/host.txt
+          docker pull -q "$IMAGE"
+      - name: Data
+        run: |
+          get() { # <run id>/<artifact>
+            local id
+            id="$(gh api "repos/$GH_REPO/actions/runs/${1%%/*}/artifacts?name=${1#*/}" --jq '[.artifacts[]|select(.expired|not)][0].id // empty')"
+            [[ -n $id ]] || { echo "::error::no artifact $1"; exit 1; }
+            mkdir -p "$2"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
+          }
+          in="$RUNNER_TEMP/in"; mkdir -p "$in/twelve"
+          get 51400778077/load-test "$in/requests" &
+          get 51558580708/twelve "$in/requests-twelve" &
+          get 51412351388/part-routing "$in/twelve/graph" &
+          get 51536810156/packed-graph "$in/graph"
+          for f in "$in"/graph/graph.tar.*; do cat "$f"; rm "$f"; done | tar -C data/valhalla -xSf -
+          sudo systemctl restart owm-packed-files; findmnt -t erofs
+          wait
+          find "$in/requests" "$in/requests-twelve" -name '*.json'; ls -l "$in/twelve/graph"; df -h /
+      - name: One route at a time
+        run: |
+          in="$RUNNER_TEMP/in"
+          go() { # <name> <set.json>
+            docker rm -f v >/dev/null 2>&1 || true
+            sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+            docker run -d --name v --memory 9.5g --memory-swap 9.5g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" \
+              -e use_tiles_ignore_pbf=True -e build_admins=True -e build_time_zones=True -e build_elevation=False -e use_default_speeds_config=False \
+              -e traffic_name=traffic -e server_threads=6 "$IMAGE" >/dev/null
+            timeout 300 bash -c 'until curl -sf http://127.0.0.1:8002/status >/dev/null; do sleep 1; done' || { docker logs v | tail -50; exit 1; }
+            sudo python3 -I .github/trial/dear.py v "$2" "out/$1.jsonl" first | cut -c1-600 | tee "out/$1.txt"
+            sudo python3 -I .github/trial/cached.py data/valhalla | tee -a "out/$1.txt"
+            sudo python3 -I .github/trial/dear.py v "$2" "out/$1.jsonl" again | cut -c1-600 | tee -a "out/$1.txt"
+            sudo python3 -I .github/trial/dear.py v "$2" "out/$1.jsonl" both-ends bidirectional | cut -c1-600 | tee -a "out/$1.txt"
+          }
+          go 48 "$(find "$in/requests" -name all.json | head -1)"
+          docker rm -f v >/dev/null
+          sudo systemctl stop owm-packed-files; sudo umount -l data/valhalla/packed || true; sudo rm -rf data/valhalla; mkdir data/valhalla; df -h /
+          scripts/bench/stack/run.sh data "$in/twelve/graph"
+          go twelve "$(find "$in/requests-twelve" -name '*-si.json' | head -1)"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: dear, path: out, retention-days: 30 }
