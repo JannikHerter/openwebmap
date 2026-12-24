@@ -17,7 +17,7 @@ use owm_living::{far, places, pmtiles, tiles};
 
 const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
 
-  build <file.osm.pbf> <store> [<parts>]   a new store (more parts: slower, less memory)
+  build <file.osm.pbf> <store> [<MB>]      a new store (more memory for sorting: a little faster)
   apply <store> <changes.osc.gz>…          take change files, in this order, one version each
   fork <store> <new store> <sequence>      a second store that starts as the first one: for the planet's minutely changes, with
                                            the sequence of the last one the first store has for sure
@@ -37,8 +37,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        ["build", pbf, dir] => run_build(pbf, dir, 1),
-        ["build", pbf, dir, parts] => run_build(pbf, dir, parts.parse().unwrap_or(1).max(1)),
+        ["build", pbf, dir] => run_build(pbf, dir, 512),
+        ["build", pbf, dir, mb] => run_build(pbf, dir, mb.parse().unwrap_or(512).max(16)),
         ["apply", dir, ref files @ ..] if !files.is_empty() => run_apply(dir, files),
         ["fork", dir, new, sequence] => run_fork(dir, new, sequence),
         ["minutes", dir, region, n, ref files @ ..] if !files.is_empty() => {
@@ -78,9 +78,9 @@ fn peak_memory() -> Option<u64> {
     Some(line.trim().split(' ').next()?.parse::<u64>().ok()? / 1000)
 }
 
-fn run_build(pbf: &str, dir: &str, parts: usize) -> io::Result<bool> {
+fn run_build(pbf: &str, dir: &str, mb: usize) -> io::Result<bool> {
     let start = Instant::now();
-    let mut store = Store { kv: build(Path::new(pbf), Path::new(dir), parts)? };
+    let mut store = Store { kv: build(Path::new(pbf), Path::new(dir), mb << 20)? };
     places::build(&mut store)?;
     store.kv.commit()?;
     println!("built in {:.1} s", start.elapsed().as_secs_f64());

@@ -193,7 +193,7 @@ fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
         Ok(Header::default())
     };
     let dir = dir(name);
-    let mut store = Store { kv: build_from(read, &dir, 3).unwrap() };
+    let mut store = Store { kv: build_from(read, &dir, 1 << 12).unwrap() };
     places::build(&mut store).unwrap();
     if map {
         far::build(&mut store, tiles::context()).unwrap();
