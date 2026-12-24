@@ -68,7 +68,7 @@ on how big the timetable is. The answers stay the same.
 
 | Patch | Before | Now |
 |---|---|---|
-| `nigiri-search.patch` | Every search fills arrays for all stops: arrival labels per transfer round and via stop, copied once more as PONG's bounds, and a travel time bound to the destination for every stop of the timetable | The labels are copy-on-write pages of a small prefilled file: only touched ones take memory, and only touched blocks of 64 stops are cleared. The bounds are used in place. The lower bounds are searched only as far as the query asks |
+| `nigiri-search.patch` | Every search fills arrays for all stops: arrival labels per transfer round and via stop, copied once more as PONG's bounds, and a travel time bound to the destination for every stop of the timetable | The labels are copy-on-write pages of a small prefilled file: only touched ones take memory, and only touched blocks of 64 stops are cleared. The bounds are used in place. The lower bounds are searched only as far as the query asks. Once a search knows an arrival, it drops the stops it had put aside before that and that can't beat it any more |
 | `nigiri-rt.patch` | Each realtime update (every minute) copies the operating days of all transports: 4 bytes each | It keeps only those that realtime changed |
 
 All of Europe (1,225 feeds, 21.8 M trips, 4.0 M stops, `tt.bin` 10.6 GB), 2026-12-23 on
@@ -100,12 +100,13 @@ like on the server, asked in turns (220 plans, 160 departure boards, 204 trips; 
 
 | | before | now | same answers |
 |---|---|---|---|
-| Plan p50 / p95, no realtime | 817 / 2,703 ms | 821 / 2,844 ms | 584 of 584 |
-| Plan p50 / p95, with realtime | 806 / 2,553 ms | 854 / 2,741 ms | 582 of 582 |
-| Highest heap, without / with realtime | 379 / 478 MB | **200 / 361 MB** | |
+| Plan p50 / p95, no realtime | 760 / 2,548 ms | 709 / 2,718 ms | 584 of 584 |
+| Plan p50 / p95, with realtime | 679 / 2,503 ms | 662 / 2,723 ms | 582 of 582 |
+| Highest heap, without / with realtime | 386 / 465 MB | **204 / 354 MB** | |
 
-Question by question the median is 1-4 % faster and a tenth at least 33 % faster, but the
-long trips across the network are 5-7 % slower.
+In CPU time of the server per plan, all together need 3 % less (1 % with realtime) and the
+shorter half 11 % less (6 %), but the longest fifth 4 % more and the longest twentieth 11 %
+more (7 %).
 
 The CPU work alone, from nigiri's own benchmark, which counts the same instructions on
 every run:
@@ -122,10 +123,10 @@ in `get_earliest_transport`, in a function call, cost 10 % more on the first row
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
 
-Nigiri's own tests pass with both patches (291, on the CPU; the CUDA code only follows the
+Nigiri's own tests pass with both patches (292, on the CPU; the CUDA code only follows the
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
-against the full search on 200 random graphs, the prefilled memory, and the changed
-operating days.
+against the full search on 200 random graphs, the prefilled memory, the changed operating
+days, and that a search leaves out the stops that became too late (it counts the lines).
 
 ## Optional build: compact import
 
