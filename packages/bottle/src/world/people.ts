@@ -270,6 +270,7 @@ export class Driver extends Person {
     yield 4000;
     await this.look();
     this.planned();
+    if (this.elsewhere()) return;
     yield this.random.between(3, 25) * 1000;
     if (!(await phone.click("Start", "button"))) {
       rules.check(
@@ -429,6 +430,26 @@ export class Driver extends Person {
       this.name,
       () => `${this.name} got ${this.switches} new routes on one drive`,
     );
+  }
+
+  /**
+   * Behind a closure on the only road, the router begins the way at the nearest road that leads on,
+   * perhaps kilometres away, or ends it there. Nobody can drive that, so the app has to say it.
+   */
+  private elsewhere(): boolean {
+    const line = this.shown()?.map(spotOf);
+    if (!line) return false;
+    const start = metres(line[0] as Spot, this.spot);
+    const end = metres(line.at(-1) as Spot, this.to);
+    const far = start > 500 || end > 600;
+    this.world.rules.check(
+      "a-route-reaches-both-ends",
+      !far || /The route (starts|ends) /.test(this.phone.text()),
+      this.name,
+      () =>
+        `the way of ${this.name} starts ${Math.round(start)} m from the car and ends ${Math.round(end)} m from the door, without a word`,
+    );
+    return far;
   }
 
   /** A route planned now must not lead over a road known to be closed, unless the app says so. */
