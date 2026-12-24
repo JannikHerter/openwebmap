@@ -14,6 +14,16 @@ const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 /** Behind the data: draws it. */
 const GIVE = `window.__owmFirstData?.(document.getElementById("first-data").textContent)`;
 
+/**
+ * Starts the app when the start map has been on the screen for a frame. With its files on the
+ * device it would start right behind the page's own scripts, and keep that frame back until it
+ * is done. A file, not a script in the page: the app has to start without the header as well.
+ */
+export const startApp = (entry: string) =>
+  `const first=window.__owmFirst,go=()=>import(${JSON.stringify(entry)});` +
+  // a tab in the background has no frames
+  "first&&!first.painted&&!document.hidden?requestAnimationFrame(()=>setTimeout(go)):go();\n";
+
 const TEXTS = ["searchPlaceholder", "settings", "directions"];
 
 /**
@@ -58,6 +68,7 @@ export async function firstScript(): Promise<string> {
 
 export function firstMap(): Plugin {
   let hashes = "";
+  let start = { fileName: "", source: "" };
   let script: Promise<string> | undefined;
   return {
     name: "owm-first-map",
@@ -76,6 +87,16 @@ export function firstMap(): Plugin {
         // The app's styles behind it: a script waits for those before it
         const styles: string[] = [];
         return html
+          .replace(
+            /(<script type="module" crossorigin src=")(\/assets\/main-[^"]+)/,
+            (_, tag, entry) => {
+              const source = startApp(entry);
+              const hash = createHash("sha256").update(source).digest("base64url").slice(0, 8);
+              start = { fileName: `assets/start-${hash}.js`, source };
+              const preload = `<link rel="modulepreload" crossorigin href="${entry}">`;
+              return `${preload}${tag}/${start.fileName}`;
+            },
+          )
           .replace(/\s*<link rel="stylesheet"[^>]*>/g, (link) => {
             styles.push(link.trim());
             return "";
@@ -94,6 +115,8 @@ export function firstMap(): Plugin {
       order: "post",
       handler() {
         this.emitFile({ type: "asset", fileName: "first-csp.txt", source: hashes });
+        if (!start.source) throw new Error("the page has no entry to start");
+        this.emitFile({ type: "asset", ...start });
       },
     },
   };

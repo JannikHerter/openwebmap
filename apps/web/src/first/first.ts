@@ -15,7 +15,7 @@ import { sheetOn } from "./sheet.ts";
 declare const FIRST_STYLE: { light: FirstLayer[]; dark: FirstLayer[] };
 
 export interface FirstMap {
-  /** Something is on the screen. */
+  /** A frame with the map has been on the screen. */
   painted: boolean;
   camera(): { center: [lon: number, lat: number]; zoom: number };
   /** A finger is on the map, or it still glides. */
@@ -182,7 +182,12 @@ function start(texts: Record<string, Texts>) {
       },
       ended: () => ended(),
     });
-    first.painted = true;
+    // the frame with it, and then the task after that
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        first.painted = true;
+      });
+    });
   };
   addEventListener("resize", resized);
 

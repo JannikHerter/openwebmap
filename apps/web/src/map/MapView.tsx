@@ -502,6 +502,8 @@ export function MapView({
     } catch {
       // no WebGL (disabled, blocked or a broken driver): search and directions still work
       started?.remove();
+      // it would stay where it is, whatever somebody looks for
+      firstMap()?.remove();
       setFailed(true);
       void refreshRegion();
       return;

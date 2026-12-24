@@ -1,7 +1,7 @@
 // @vitest-environment page
 import { readFileSync } from "node:fs";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { asText } from "../../first-plugin.ts";
+import { asText, startApp } from "../../first-plugin.ts";
 import { type AppOptions, act, openApp, waitFor } from "../test/app.tsx";
 import { FakeMap } from "../test/fakeMap.ts";
 import { ROOM } from "./gestures.ts";
@@ -89,7 +89,7 @@ const touch = (element: HTMLElement, type: string, ...at: Array<[number, number]
 
 test("draws the default view with its names in the device's language", async () => {
   await openPage({ stored: { language: "de" } });
-  expect(window.__owmFirst?.painted).toBe(true);
+  await waitFor(() => expect(window.__owmFirst?.painted).toBe(true));
   expect(camera().zoom).toBeCloseTo(5.6);
   expect(camera().center[0]).toBeCloseTo(8.6);
   expect(camera().center[1]).toBeCloseTo(51.3);
@@ -307,4 +307,28 @@ test.each([
   });
   await waitFor(() => expect(window.__owmFirst).toBeUndefined());
   expect(app.$("#first-map")).toBeNull();
+});
+
+test("without WebGL the start map goes: it couldn't follow what the app shows", async () => {
+  await openPage();
+  vi.spyOn(FakeMap.prototype, "setStyle").mockImplementation(() => {
+    throw new Error("Failed to initialize WebGL");
+  });
+  const app = await openApp("/", { mobile: true });
+  await waitFor(() => expect(app.$("[role=alert]")?.textContent).toContain("WebGL"));
+  expect(window.__owmFirst).toBeUndefined();
+  expect(app.$("#first-map")).toBeNull();
+});
+
+test("the app starts once the start map has been on the screen", async () => {
+  const load = vi.fn();
+  const run = new Function("load", startApp("/assets/main-A.js").replace("import(", "load("));
+  // no start map: at once
+  run(load);
+  expect(load).toHaveBeenCalledWith("/assets/main-A.js");
+  load.mockClear();
+  await openPage();
+  run(load);
+  expect(load).not.toHaveBeenCalled();
+  await waitFor(() => expect(load).toHaveBeenCalled());
 });
