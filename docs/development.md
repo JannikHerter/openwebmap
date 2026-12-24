@@ -719,8 +719,8 @@ is due, a frame is drawn, a key is pressed. After each of these the tool waits u
 thread of the browser sleeps, counts the instructions they ran in the meantime, and moves the
 clock by the ms a phone or a desktop needs for that many. The main thread and each worker have a
 clock of their own, as they run side by side on a real device. A busy machine only makes this
-take longer. The answers of the backend are recorded for a day and shared by all worktrees, so
-both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
+take longer. The answers of the backend are recorded for a day, as compressed as the gateway
+sends them, and shared by all worktrees, so both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
 CPU time.
 
 **Rounds.** One round (Cologne) is enough when nothing is near its limit. Otherwise it goes on in
