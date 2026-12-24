@@ -861,7 +861,8 @@ class Geocoder(
         }
         if (res.status == 404 || res.status >= 500) return null
         val data = res.checkedData()
-        return PlacesAlong(data.places().filter(::hasName), data.total ?: 0, data.complete ?: false)
+        // (what somebody typed may begin with a number: "7-Eleven")
+        return PlacesAlong(data.places().filter { query.name != null || hasName(it) }, data.total ?: 0, data.complete ?: false)
     }
 
     /**

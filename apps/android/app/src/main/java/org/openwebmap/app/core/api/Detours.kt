@@ -73,6 +73,9 @@ suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, 
     val reach = reachOf(route.mode)
     val cum = cumulative(route.shape)
     val stopsM = route.maneuvers.filter { it.stop != null }.map { cum.getOrElse(it.beginShapeIndex) { 0.0 } }
+    // The matrix doesn't know a speed of one's own on motorways, the route's times do: all without it.
+    val own = route.mode == TravelMode.CAR && options.routeSpeed(route.mode) != null
+    val usual = if (own) options.copy(speeds = emptyMap()) else options
     val slots = Semaphore(AT_ONCE)
     groupAlong(places, reach.spanM, stopsM).map { group ->
         async {
@@ -91,15 +94,16 @@ suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, 
                 }
                 val quickest = times.firstOrNull()?.getOrNull(stops.size)
                 val chosen = timeTo(route, cum, to) - timeTo(route, cum, from)
-                val straight = if (quickest == null || chosen > quickest + SLOWER_S) chosen else quickest
+                val slower = quickest == null || chosen > quickest + SLOWER_S
+                val straight = if (slower && !own) chosen else quickest
                 group.forEachIndexed { i, p ->
                     val there = times.firstOrNull()?.getOrNull(i)
                     val on = times.getOrNull(i + 1)?.getOrNull(stops.size)
                     val through = if (there != null && on != null) there + on
                     // (no answer at all: the router is down or busy, no reason to ask it more)
                     else if (times.isEmpty()) null
-                    else router.tripTime(listOf(before, p.place.lngLat, after), route.mode, options, live)
-                    tell(p.place.id, through?.let { max(0.0, it - straight) })
+                    else router.tripTime(listOf(before, p.place.lngLat, after), route.mode, usual, live)
+                    tell(p.place.id, if (through == null || straight == null) null else max(0.0, through - straight))
                 }
             }
         }

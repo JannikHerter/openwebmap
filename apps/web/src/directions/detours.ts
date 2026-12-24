@@ -4,6 +4,7 @@ import {
   MAX_MATRIX_PAIRS,
   type Route,
   type RouteOptions,
+  routeSpeed,
   type StreetMode,
   travelTimes,
   tripTime,
@@ -72,6 +73,9 @@ export async function findDetours(
   const stopsM = route.maneuvers.flatMap((m) =>
     m.stop === undefined ? [] : [cum[m.beginShapeIndex] ?? 0],
   );
+  // The matrix doesn't know a speed of one's own on motorways, the route's times do: all without it.
+  const own = mode === "auto" && routeSpeed(mode, options) !== undefined;
+  const usual = own ? { ...options, speeds: {} } : options;
   const left = groupAlong(places, spanM, stopsM);
   const work = async () => {
     for (let group = left.shift(); group && !signal.aborted; group = left.shift()) {
@@ -90,19 +94,20 @@ export async function findDetours(
         signal,
       ).catch(() => []);
       if (signal.aborted) return;
-      const quickest = times[0]?.[stops.length];
+      const quickest = times[0]?.[stops.length] ?? null;
       const chosen = timeTo(route, cum, to) - timeTo(route, cum, from);
-      const straight = quickest == null || chosen > quickest + SLOWER_S ? chosen : quickest;
+      const slower = quickest === null || chosen > quickest + SLOWER_S;
+      const straight = slower && !own ? chosen : quickest;
       for (const [i, { id, lngLat }] of group.entries()) {
         const [there, on] = [times[0]?.[i], times[i + 1]?.[stops.length]];
         let through = there != null && on != null ? there + on : null;
         // (no answer at all: the router is down or busy, no reason to ask it more)
         if (through === null && times.length)
-          through = await tripTime([before, lngLat, after], mode, options, live, signal).catch(
+          through = await tripTime([before, lngLat, after], mode, usual, live, signal).catch(
             () => null,
           );
         if (signal.aborted) return;
-        tell(id, through === null ? null : Math.max(0, through - straight));
+        tell(id, through === null || straight === null ? null : Math.max(0, through - straight));
       }
     }
   };

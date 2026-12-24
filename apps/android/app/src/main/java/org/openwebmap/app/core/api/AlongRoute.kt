@@ -132,6 +132,26 @@ suspend fun searchAlongRoute(
     return AlongAnswer(near, found.total, found.complete)
 }
 
+/** How far ahead a driver looks first. */
+private const val NEXT_M = 100_000.0
+
+/**
+ * For a driver, who sees only the first few: what comes in the next 100 km, and only when that is
+ * fewer than `enough` what comes after it. (Spread over a long route, the next one would be missing.)
+ */
+suspend fun searchNextAlongRoute(
+    geocoder: Geocoder, shape: List<LngLat>, query: AlongQuery, aheadOfM: Double, enough: Int, carChargersOnly: Boolean = false,
+): AlongAnswer {
+    val cum = cumulative(shape)
+    val toM = aheadOfM + NEXT_M
+    if (toM < cum.last()) {
+        val next = shape.take(cum.indexOfFirst { it >= toM }) + pointAlong(shape, cum, toM).point
+        val found = searchAlongRoute(geocoder, next, query, aheadOfM, carChargersOnly)
+        if (found.places.size >= enough) return found
+    }
+    return searchAlongRoute(geocoder, shape, query, aheadOfM, carChargersOnly)
+}
+
 /**
  * On a long route the circles leave gaps, and each only has the places nearest to its middle. A
  * point whose search fails adds nothing (the others still count); only when all of them fail is
@@ -152,7 +172,8 @@ private suspend fun searchAroundPoints(
     val places = answers.flatMap { it.places }.filter { !carChargersOnly || isCarCharger(it.tags) }
     val near = if (aheadOfM == null) alongTheLine(shape, places) else placesAhead(shape, aheadOfM, places, MAX_OFF_ROUTE_M)
     val gaps = (lineLength(shape) - (aheadOfM ?: 0.0)) / (points.size - 1) > 2000 * radiusKm
-    val complete = !gaps && answers.size == points.size && answers.none { it.nearbyLimitReached }
+    // (the first ones are answered: of more, the end of the route is missing)
+    val complete = near.size <= MAX_ALONG && !gaps && answers.size == points.size && answers.none { it.nearbyLimitReached }
     return AlongAnswer(near.take(MAX_ALONG), near.size, complete)
 }
 

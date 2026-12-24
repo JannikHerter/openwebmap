@@ -439,7 +439,8 @@ export async function placesAlong(
   if (res.status === 404) return undefined;
   if (!res.ok) throw new Error(`search along the route failed: ${res.status}`);
   const data = (await res.json()) as PhotonResponse & { total: number; complete: boolean };
-  const places = data.features.map(placeFromPhoton).filter(hasName);
+  // (what somebody typed may begin with a number: "7-Eleven")
+  const places = data.features.map(placeFromPhoton).filter((p) => query.name || hasName(p));
   return { places, total: data.total, complete: data.complete };
 }
 

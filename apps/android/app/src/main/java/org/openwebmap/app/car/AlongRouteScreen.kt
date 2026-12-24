@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.AlongQuery
-import org.openwebmap.app.core.api.searchAlongRoute
+import org.openwebmap.app.core.api.searchNextAlongRoute
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
@@ -61,7 +61,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
     private sealed interface State {
         data object Loading : State
         /** `carAlongM`: where the car was on `route` when they were found. */
-        data class Found(val places: List<AlongPlace>, val route: Route, val carAlongM: Double) : State
+        data class Found(val places: List<AlongPlace>, val complete: Boolean, val route: Route, val carAlongM: Double) : State
         data object Failed : State
 
         /** The stop is being added (a new route on its way). */
@@ -87,11 +87,11 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
             val carAlongM = nav.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
             state = try {
                 // only what is still ahead: a fuel station passed is no stop to add
-                val ahead = searchAlongRoute(
+                val ahead = searchNextAlongRoute(
                     env.container.geocoder, route.shape, AlongQuery(category.osmTags), aheadOfM = carAlongM,
-                    carChargersOnly = category == Category.CHARGING,
+                    enough = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST), carChargersOnly = category == Category.CHARGING,
                 )
-                State.Found(ahead.places, route, carAlongM)
+                State.Found(ahead.places, ahead.complete, route, carAlongM)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -130,7 +130,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
             State.Loading, State.Adding -> template.setLoading(true)
             State.Failed -> template.setSingleList(ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.searchError)).build())
             is State.Found -> {
-                val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.nothingAlong))
+                val list = ItemList.Builder().setNoItemsMessage(carContext.getString(if (s.complete) R.string.nothingAlong else R.string.alongPartial))
                 for (found in s.places.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
                     val row = Row.Builder()
                         .setTitle(found.place.name.forCar().ifEmpty { "?" })

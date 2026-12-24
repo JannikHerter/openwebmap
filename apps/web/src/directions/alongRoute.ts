@@ -113,9 +113,11 @@ async function searchAroundPoints(
   );
   const gaps = lineLength(shape) / (points.length - 1) > 2000 * radiusKm;
   return {
+    // (the first ones: of more, the end of the route is missing)
     places: places.slice(0, 40),
     total: places.length,
-    complete: !gaps && found.length === answers.length && !found.some((a) => a.full),
+    complete:
+      places.length <= 40 && !gaps && found.length === answers.length && !found.some((a) => a.full),
   };
 }
 

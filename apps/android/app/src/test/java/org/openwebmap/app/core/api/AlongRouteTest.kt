@@ -163,6 +163,7 @@ class AlongRouteTest {
     /** 1,000 s to each place and on from it, 1,500 s without one: what each place adds, and the ends asked for. */
     private suspend fun detours(
         maneuvers: List<Maneuver>, vararg alongM: Double, missed: Int? = null, router: FakeHttp = FakeHttp(),
+        options: RouteOptions = RouteOptions(),
     ): Pair<List<Double?>, List<String>> {
         router.on("/api/route/sources_to_targets") { r ->
             val (from, to) = listOf("sources", "targets").map { r.json[it]!!.jsonArray.size }
@@ -171,7 +172,7 @@ class AlongRouteTest {
         }
         val route = Route(id = "0", mode = TravelMode.CAR, shape = line, maneuvers = maneuvers, lengthM = 22_000.0, timeS = 1500.0)
         val known = mutableMapOf<String, Double?>()
-        findDetours(Router(router, { "en" }) { "" }, route, alongM.map(::at), RouteOptions()) { id, seconds -> known[id] = seconds }
+        findDetours(Router(router, { "en" }) { "" }, route, alongM.map(::at), options) { id, seconds -> known[id] = seconds }
         fun lat(p: kotlinx.serialization.json.JsonElement) = "%.2f".format(java.util.Locale.ROOT, p.jsonObject["lat"]!!.jsonPrimitive.double)
         return known.values.toList() to router.to("/api/route/sources_to_targets").map { lat(it.json["sources"]!!.jsonArray.first()) + " - " + lat(it.json["targets"]!!.jsonArray.last()) }
     }
@@ -194,6 +195,26 @@ class AlongRouteTest {
         val route = listOf(maneuver(0, 20, 1500.0))
         assertEquals(listOf(600.0, 500.0), detours(route, 5_000.0, 6_000.0, missed = 1, router = router).first)
         assertEquals(3, router.to("/api/route/route").single().json["locations"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun `compares like with like for a driver with a motorway speed of their own`() = runTest {
+        // the route's time has it, the matrix doesn't: 400 s slower is the driver, not the route
+        val own = RouteOptions(speeds = mapOf(TravelMode.CAR to 90.0))
+        assertEquals(listOf(500.0), detours(listOf(maneuver(0, 20, 1900.0)), 5_000.0, options = own).first)
+    }
+
+    @Test
+    fun `a driver gets the next ones, and those far ahead only when there are few`() = runTest {
+        val far = listOf(LngLat(7.0, 45.0), LngLat(7.0, 50.0))
+        // one after 5 km, and one after 500 km when the line goes that far
+        http.on("/api/search/along") { r ->
+            val end = org.openwebmap.app.core.geo.decodePolyline(r.param("line")!!, 5).last()
+            answer(*listOfNotNull("Next" to LngLat(7.0, 45.05), ("Far" to LngLat(7.0, 49.5)).takeIf { end.lat > 49.9 }).toTypedArray())
+        }
+        suspend fun names(enough: Int) = searchNextAlongRoute(geocoder, far, FUEL, 0.0, enough).places.map { it.place.name }
+        assertEquals(listOf("Next"), names(enough = 1))
+        assertEquals(listOf("Next", "Far"), names(enough = 2))
     }
 
     @Test

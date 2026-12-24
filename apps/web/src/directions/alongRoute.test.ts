@@ -125,7 +125,13 @@ describe("what a stop costs", () => {
     ({ beginShapeIndex: from, endShapeIndex: to, timeS, stop }) as Maneuver;
 
   /** 1,000 s to each place and on from it, `straight` without one; no way from source `missed`. */
-  async function detours(ms: Maneuver[], alongM: number[], straight: number, missed?: number) {
+  async function detours(
+    ms: Maneuver[],
+    alongM: number[],
+    straight: number,
+    missed?: number,
+    own = {},
+  ) {
     const ends: string[] = [];
     const matrix = vi.spyOn(router, "travelTimes").mockImplementation(async (from, to) => {
       ends.push(`${from[0]?.[1].toFixed(2)} - ${to.at(-1)?.[1].toFixed(2)}`);
@@ -137,7 +143,7 @@ describe("what a stop costs", () => {
       await findDetours(
         { shape: line, maneuvers: ms },
         alongM.map(at),
-        { mode: "auto", options: {} as RouteOptions, live: true },
+        { mode: "auto", options: own as RouteOptions, live: true },
         (_, s) => void seconds.push(s),
         new AbortController().signal,
       );
@@ -171,5 +177,12 @@ describe("what a stop costs", () => {
     expect(missed.seconds).toEqual([600, 500]);
     expect(trip.mock.calls.map(([points]) => points[1])).toEqual([at(5_000).lngLat]);
     trip.mockRestore();
+  });
+
+  it("compares like with like for a driver with a motorway speed of their own", async () => {
+    // the route's time has it, the matrix doesn't: 400 s slower is the driver, not the route
+    const own = { vehicle: "car", speeds: { auto: 90 } };
+    const { seconds } = await detours([maneuver(0, 20, 1900)], [5_000], 1500, undefined, own);
+    expect(seconds).toEqual([500]);
   });
 });

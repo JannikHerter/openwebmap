@@ -230,7 +230,11 @@ pub fn along(e: &Engine, p: &AlongParams) -> Result<Along, String> {
             let query = BooleanQuery::intersection(vec![chain.query.box_clone(), e.cells(row)]);
             e.all(&searcher, &query, MAX_ROW)
         };
-        found = near_line(e, &corridor, stores, |_, d| (d.kv == chain.class).then_some(0));
+        found = near_line(e, &corridor, stores, |id, d| {
+            let (k, v) = e.kv(d);
+            let asked = d.kv == chain.class && tags_pass(&p.tags, k, v) && extras_pass(e, id, &p.extra).unwrap_or(false);
+            asked.then_some(0)
+        });
     }
     if found.is_empty() {
         found = by_kind_and_words(e, p, &words, &corridor);
