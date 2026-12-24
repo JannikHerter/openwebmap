@@ -318,7 +318,7 @@ export class SimProcess implements Owner {
       getEntriesByName: () => [],
     });
     set("crypto", {
-      subtle: crypto.webcrypto.subtle,
+      subtle: subtleOf(kernel),
       randomUUID: () => random.uuid(),
       getRandomValues: <T extends ArrayBufferView>(array: T): T => {
         new Uint8Array(array.buffer, array.byteOffset, array.byteLength).set(
@@ -656,6 +656,30 @@ export function responseOf(result: WireResponse): Response {
 function decoded(headers: Record<string, string>, body: Uint8Array): Uint8Array {
   if (headers["content-encoding"] === "gzip" && body.length) return zlib.gunzipSync(body);
   return body;
+}
+
+/** Web Crypto works on real threads: the kernel waits for them, a hash is made at once. */
+function subtleOf(kernel: Kernel): SubtleCrypto {
+  const { subtle } = crypto.webcrypto;
+  return new Proxy(subtle, {
+    get(target, name) {
+      if (name === "digest")
+        return async (
+          algorithm: string | { name: string },
+          data: ArrayBufferView | ArrayBuffer,
+        ) => {
+          const hash = typeof algorithm === "string" ? algorithm : algorithm.name;
+          const bytes = ArrayBuffer.isView(data)
+            ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+            : new Uint8Array(data);
+          const made = crypto.createHash(hash.replace("-", "").toLowerCase()).update(bytes);
+          return new Uint8Array(made.digest()).buffer;
+        };
+      const real = Reflect.get(target, name) as unknown;
+      if (typeof real !== "function") return real;
+      return (...args: unknown[]) => kernel.hold(real.apply(target, args) as Promise<unknown>);
+    },
+  }) as SubtleCrypto;
 }
 
 /** A stream that works on everything at once: no thread of zlib's, whose timing is real. */

@@ -43,6 +43,8 @@ export class Kernel {
   current: Owner | undefined;
   /** Work in real time (loading a program) that must be done before the next event. */
   readonly between: Array<() => Promise<void>> = [];
+  /** Answers that come from a real thread (Web Crypto): the event isn't over before them. */
+  private readonly awaited = new Set<Promise<unknown>>();
   private readonly heap: Entry[] = [];
   private seq = 0;
   private readonly hash: Hash = createHash("sha256");
@@ -97,6 +99,14 @@ export class Kernel {
     this.now = Math.max(this.now, until);
   }
 
+  /** Makes the world wait for something that really takes time outside it. */
+  hold<T>(work: Promise<T>): Promise<T> {
+    this.awaited.add(work);
+    const over = () => this.awaited.delete(work);
+    work.then(over, over);
+    return work;
+  }
+
   /** Runs code of an owner now, and all that follows from it in memory. */
   async happen(owner: Owner, label: string, run: () => unknown): Promise<void> {
     this.events++;
@@ -109,6 +119,10 @@ export class Kernel {
     }
     // After the promises and `process.nextTick`s: nothing in here uses a thread or a socket.
     await new Promise<void>((done) => realImmediate(done));
+    while (this.awaited.size) {
+      await Promise.allSettled(this.awaited);
+      await new Promise<void>((done) => realImmediate(done));
+    }
     this.current = undefined;
     for (let work = this.between.shift(); work; work = this.between.shift()) await work();
   }

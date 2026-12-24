@@ -131,6 +131,7 @@ export class Rules {
     );
   }
 
+  private readonly freed = new Map<string, number>();
   /** A jam somebody measures is in the router. */
   private jams(now: number, speeds: (edge: { id: number }) => number | undefined): void {
     const { world } = this;
@@ -144,9 +145,13 @@ export class Rules {
       if (closed.has(key) || !shown.every((at) => (at.get(key) ?? 1) < 0.5)) continue;
       const free = truth.edge(key).speedKph;
       const live = speeds(router?.graph.byKey.get(key) as { id: number });
+      const right = live !== undefined && live < free * 0.75;
+      const since = right ? now : (this.freed.get(key) ?? now);
+      this.freed.set(key, since);
       this.check(
         "jam-is-in-the-router",
-        live !== undefined && live < free * 0.75,
+        // a sensor without a value for one round lets the jam go for that long
+        now - since <= 5 * MIN,
         `${key}@${Math.floor(now / (60 * MIN))}`,
         () =>
           `${this.road(key)}: ${Math.round(ratio * free)} instead of ${free} km/h by its sensor, the router has ${live ?? "nothing"}`,
@@ -264,12 +269,14 @@ export class Rules {
           source,
           () => `${source} was measured at ${at}`,
         );
-        this.check(
-          "speeds-are-fresh",
-          Date.parse(at) > now - FORGET_MS,
-          source,
-          () => `${source} shows speeds of ${at}`,
-        );
+        // (a police report tells only when the jam began)
+        if (source !== "autobahn")
+          this.check(
+            "speeds-are-fresh",
+            Date.parse(at) > now - FORGET_MS,
+            source,
+            () => `${source} shows speeds of ${at}`,
+          );
       }
     }
     const sources = body("sources")?.sources as

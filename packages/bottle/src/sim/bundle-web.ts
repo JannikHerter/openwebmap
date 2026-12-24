@@ -4,7 +4,7 @@ import { join } from "node:path";
 import react from "@vitejs/plugin-react";
 import { build, type Plugin } from "vite";
 import { compactDictionaries } from "../../../../apps/web/dictionaries.ts";
-import { CACHE, type Patch, type Program, REPO } from "./bundle.ts";
+import { CACHE, type Patch, type Program, REPO, shaOf } from "./bundle.ts";
 
 const WEB = join(REPO, "apps/web");
 
@@ -13,19 +13,25 @@ const WEB = join(REPO, "apps/web");
  * by the app tests' stand-in (apps/web/src/test/fakeMap.ts) and without styles. Kept on disk
  * with the files it was made from, as `program` does.
  */
-export async function webProgram(patch?: { name: string; apply: Patch }): Promise<Program> {
+export function webProgram(patch?: { name: string; apply: Patch }): Promise<Program> {
+  const key = patch?.name ?? "";
+  let program = built.get(key);
+  if (!program) {
+    program = make(patch);
+    built.set(key, program);
+  }
+  return program;
+}
+
+const built = new Map<string, Promise<Program>>();
+
+async function make(patch?: { name: string; apply: Patch }): Promise<Program> {
   const name = createHash("sha1")
     .update(`web|${patch?.name ?? ""}`)
     .digest("hex")
     .slice(0, 12);
   const file = join(CACHE, `web-${name}.json`);
-  const sha = (path: string) => {
-    if (!existsSync(path)) return "";
-    const source = readFileSync(path, "utf8");
-    return createHash("sha1")
-      .update(patch ? patch.apply(path, source) : source)
-      .digest("hex");
-  };
+  const sha = (path: string) => shaOf(path, patch);
   if (existsSync(file)) {
     const kept = JSON.parse(readFileSync(file, "utf8")) as Program & {
       from: Record<string, string>;

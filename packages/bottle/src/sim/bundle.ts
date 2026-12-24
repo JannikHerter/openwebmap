@@ -39,19 +39,29 @@ export function program(entry: string, patch?: { name: string; apply: Patch }): 
   return program;
 }
 
+/** Installed packages change with the lockfile only: thousands of files needn't be read. */
+let lockfile: string | undefined;
+export function shaOf(path: string, patch?: { apply: Patch }): string {
+  if (path.includes("/node_modules/")) {
+    lockfile ??= createHash("sha1")
+      .update(readFileSync(join(REPO, "pnpm-lock.yaml")))
+      .digest("hex");
+    return lockfile;
+  }
+  if (!existsSync(path)) return "";
+  const source = readFileSync(path, "utf8");
+  return createHash("sha1")
+    .update(patch ? patch.apply(path, source) : source)
+    .digest("hex");
+}
+
 async function build(entry: string, patch?: { name: string; apply: Patch }): Promise<Program> {
   const name = createHash("sha1")
     .update(`${entry}|${patch?.name ?? ""}`)
     .digest("hex")
     .slice(0, 12);
   const file = join(CACHE, `${name}.json`);
-  const sha = (path: string) => {
-    if (!existsSync(path)) return "";
-    const source = readFileSync(path, "utf8");
-    return createHash("sha1")
-      .update(patch ? patch.apply(path, source) : source)
-      .digest("hex");
-  };
+  const sha = (path: string) => shaOf(path, patch);
   if (existsSync(file)) {
     const kept = JSON.parse(readFileSync(file, "utf8")) as Program & {
       from: Record<string, string>;
