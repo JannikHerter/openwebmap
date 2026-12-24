@@ -435,6 +435,13 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Known limit: check-in for London.** Eurostar's file has a column `checkin_duration` (45 minutes on all lines to and from
   London, 0 on the others). It isn't part of GTFS, and MOTIS doesn't read it: a search can offer a change to a London train
   that leaves too little time for the border control. The Dutch file's London trains have the same problem without France.
+- **Known limit: some French delays don't show** (a copy of all French realtime feeds of 2026-12-24, 05:47 UTC). Where a trip
+  is in two files, the delays reach the copy that stayed only if both number the stops alike: MOTIS matches by the stop's
+  number in the trip or by its id. ZOU's feed sends ids only. Its delays show on its own trips (1,081 of 1,129 late stops),
+  but hardly on its trains whose copy from SNCF's or the Swiss file stayed (24 of 427). Distribus' feed has the numbers: 23 of
+  25 late stops on trips in the Swiss copy. SNCF's own trains have no realtime address in our list yet.
+  Not proven yet: Eurostar's delays. MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
+  new times at that moment, and it wasn't among those checked. The other updates cancelled trains or stops, or had no data.
 
 **What France costs the searches of today's countries** (240 searches, 60 of them near the French border, days
 from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; 2026-12-24).
