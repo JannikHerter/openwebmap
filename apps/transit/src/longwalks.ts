@@ -18,8 +18,6 @@ const CHANGE_MIN = 5;
 const MAX_WINDOW_S = 11 * 3600;
 /** Where little runs, a page covers days: longer walks are looked for in this much of it at once. */
 const STRETCH_S = 21 * 3600;
-/** Trips this long before and after count when a trip is compared: the next page has them. */
-const AROUND_S = 90 * 60;
 /** At most this many trips more than the plain page has. */
 const MAX_ADDED = 5;
 
@@ -134,19 +132,6 @@ export function stretches(page: Page): Page[] {
   return out;
 }
 
-/**
- * A stretch and the time around it, but nothing before the time asked for (after it, with
- * arriveBy): those trips can't be taken.
- */
-export function around(page: Page, asked: Date): Page {
-  const minute = Math.floor(asked.getTime() / 60_000) * 60;
-  let from = page.from - AROUND_S;
-  let to = page.to + AROUND_S;
-  if (!page.arriveBy && minute <= page.from) from = Math.max(from, minute);
-  if (page.arriveBy && minute + 60 >= page.to) to = Math.min(to, minute + 60);
-  return { ...page, from, to };
-}
-
 /** A trip and the time that says which page it is on: MOTIS', before its walks are filled in. */
 export interface PagedTrip {
   it: MotisItinerary;
@@ -188,12 +173,17 @@ export function withLongWalks(
 const RUNNING_MODES =
   "TRAM,SUBWAY,FERRY,AIRPLANE,BUS,COACH,HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN,FUNICULAR,AERIAL_LIFT,CABLE_CAR,OTHER";
 
-/** The searches for trips with longer walks in this time. */
+/**
+ * The searches for trips with longer walks in this time, with at most `maxTransfers` changes.
+ * They take at most `timeoutS`: MOTIS goes on when nobody waits for its answer any more.
+ */
 export function longWalkQueries(
   plain: URLSearchParams,
   { from, to, arriveBy }: Page,
   preMaxS: number,
   postMaxS: number,
+  maxTransfers: number,
+  timeoutS: number,
 ): URLSearchParams[] {
   // MOTIS sees a long walk start that much earlier, or end that much later, than it does
   const early = arriveBy ? 0 : Math.max(0, LONG_WALK_S - preMaxS);
@@ -207,6 +197,8 @@ export function longWalkQueries(
     q.set("searchWindow", String(end - start));
     // only this time, however few there are
     q.set("numItineraries", "0");
+    q.set("maxTransfers", String(maxTransfers));
+    q.set("timeout", String(timeoutS));
     const modes = plain.get("transitModes");
     q.set(
       "transitModes",
