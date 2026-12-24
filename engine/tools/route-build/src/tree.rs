@@ -420,7 +420,7 @@ pub fn write(folder: &str, o: &Options) {
     say(&format!("{} fast turns in {} of {} blocks", fast_turns.len(), fast.len(), keys.len()));
     let mut p = open(&format!("{folder}/hierarchy.car.pack"));
     for ((name, ..), parts) in kinds.iter().zip(parts) {
-        section(&mut p, name, parts.into_iter());
+        section(&mut p, name, parts);
     }
     keyed(&mut p, "links", keys.iter().copied().zip(links));
     keyed(&mut p, "near", near.iter().map(|(k, cells)| (*k, Near::new(cells).to_bytes())));
