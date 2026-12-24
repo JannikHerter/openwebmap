@@ -414,7 +414,8 @@ finishes.
 The branch doesn't have to be up to date with main. With ~40 merges a day that would mean an
 update and another CI run for most pull requests, often several. So two pull requests that
 each pass against an older main can still break it together (#40 and #55 broke `pnpm check`,
-#84 fixed it), or go over a size budget together. Main's own CI shows that a few minutes after the merge:
+#84 fixed it), or go over a size budget together. The [merge train](#merge-train) tests them together first.
+For a merge by hand, main's own CI shows it a few minutes later:
 
 - Merging a pull request whose CI is older than main's last change to the same code (a type,
   a helper, a test fixture both use): `gh pr update-branch <n>` first, then wait for CI.
@@ -425,7 +426,8 @@ Never `--admin`. Renaming or removing one of the five jobs needs the ruleset cha
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web
-e2e suite only with the `ready-to-merge` label. Wait for both before you merge. GitHub's own merge queue would do what the merge train does, but
+e2e suite only on a merge train or with the `ready-to-merge` label. A train waits for both; before a merge
+by hand you do. GitHub's own merge queue would do what the merge train does, but
 GitHub offers it only to repositories owned by an organisation.
 
 ### CI runners
@@ -451,9 +453,10 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   gh workflow run region-data.yml --ref <branch> -f countries=lu -f bbox=5.7,49.4,6.6,50.2 \
     -f health='Luxembourg|lat=49.611&lon=6.13' -F publish=false
   ```
-- **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
-  label only: when it is set, and on every push after that. Set it when the change is finished
-  and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
+- **The UI tests** (`web-e2e`, `android-ui`) run on the merge train, once for all its pull requests. On a
+  pull request they run with the `ready-to-merge` label only: when it is set, and on every push after
+  that. Set it when the change is finished and reviewed, but can't take the train or waits for the
+  user's decision (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
   A push without the label leaves an older run alone. So if you take the label off to go on
   working, cancel the run yourself (`gh run cancel <id>`).
   These tests were three quarters of the runner minutes, mostly for commits that were replaced before
