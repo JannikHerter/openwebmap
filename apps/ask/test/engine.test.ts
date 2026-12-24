@@ -1,4 +1,4 @@
-import type { AskAnswerRequest, AskQuery, AskStop } from "@openwebmap/shared/ask";
+import type { AskAnswerRequest, AskQuery, AskReach, AskStop } from "@openwebmap/shared/ask";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterAll, describe, expect, it } from "vitest";
@@ -376,6 +376,30 @@ describe("answers come from stored facts only", () => {
     expect(ask({ find }).fits).toEqual(["Spielplatz", "Spielplatz weit"]);
     expect(ask({ find }, { nearerThanM: 451 }).fits).toEqual(["Spielplatz"]);
     expect(ask({ find }, { nearerThanM: 449 }).fits).toEqual([]);
+  });
+
+  it("looks in what one gets to in time: an area with a hole, or walks from stops", () => {
+    const find = ["leisure=playground"];
+    const north = (m: number) => 48.4 + m / 111_000;
+    const square = (m1: number, m2: number): string =>
+      encodePolyline(
+        [
+          [9.99, north(m1)],
+          [10.01, north(m1)],
+          [10.01, north(m2)],
+          [9.99, north(m2)],
+          [9.99, north(m1)],
+        ],
+        6,
+      );
+    const names = (reach: AskReach) => ask({ find }, { reach }).fits;
+    // (450 m and 1500 m north)
+    expect(names({ rings: [square(0, 2000)] })).toEqual(["Spielplatz", "Spielplatz weit"]);
+    expect(names({ rings: [square(0, 2000), square(400, 500)] })).toEqual(["Spielplatz weit"]);
+    expect(names({ stops: [[10, north(1400), 150]] })).toEqual(["Spielplatz weit"]);
+    expect(names({ stops: [[10, north(1300), 150]] })).toEqual([]);
+    // the train doesn't get anywhere: nothing is in reach, rather than everything around
+    expect(names({ stops: [] })).toEqual([]);
   });
 
   it("finds a short name only as a word of its own", () => {
