@@ -792,7 +792,10 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     });
   const alone = takeClock(way.rest);
   const clock =
-    talked === undefined || talked === "now" || (kind && startsAnew(asked)) || asked.some(saysDay)
+    talked === undefined ||
+    talked === "now" ||
+    (kind && startsAnew(pieces(tokensOf(alone.rest)))) ||
+    asked.some(saysDay)
       ? alone
       : takeClock(way.rest, talked);
   // "und Frühstück bis 11 Uhr" after an evening: nobody knows which day's eleven

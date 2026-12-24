@@ -325,6 +325,21 @@ describe("traits", () => {
       "Hunde erlaubt | N",
       "Hunde erlaubt N",
       "Dogs allowed: nope",
+      "Hunde erlaubt | n.a.",
+      "Dogs allowed = false",
+      "Hunde erlaubt [N / N]",
+      "Hunde erlaubt\nN, leider",
+      "Hunde erlaubt\nKostenloses WLAN\nNo\nNicht erlaubt",
+      "Dogs allowed\nFree WiFi\nNo\nUnfortunately not",
+      "Hunde erlaubt\nKostenloses WLAN\nNein, leider nicht\nPas possible",
+      "Hunde erlaubt\nKostenloses WLAN\nLivemusik\nWickeltisch\nNein\nNein\nNein\nNein",
+      // whose yes it is nobody knows
+      "Dogs allowed\nFree WiFi\nYes\nN/A",
+      "Hunde erlaubt\nKostenloses WLAN\nJa\nn.a.",
+      "Dogs allowed\nFree WiFi\nN/A\nYes",
+      "Dogs allowed\nFree WiFi\n✓\nNo",
+      "Hunde erlaubt\nKostenloses WLAN\nJa\nN, leider",
+      "Dogs allowed\nFree WiFi\nLive music\nYes\nYes\nN/A",
       "Vegane Gerichte\nJa ____________________________________(45)\nNein ____________________________________(45)",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
