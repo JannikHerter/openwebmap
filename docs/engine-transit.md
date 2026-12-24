@@ -95,7 +95,7 @@ echo '{"from": "000200405060", "to": "000140701022", "time": 29985540, "details"
 | | questions with a journey | the same | MOTIS' journeys | lost | one cold question, middle / 95 % |
 |---|---|---|---|---|---|
 | Netherlands, a sampled day, one sampled day in all | 180 | 180 | 759 | 0 | 243 / 313 kB, 3 round trips |
-| Netherlands, other days than the three sampled ones, somebody else's questions | 267 | 265 | 1,089 | 2 | 445 / 575 kB, 4 round trips |
+| Netherlands, other days than the three sampled ones, somebody else's questions | 458 | 455 | 2,044 | 3 | 445 / 575 kB, 4 round trips |
 | Denmark, asked by somebody else | 269 | 267 | 1,349 | 2 | 128 / 225 kB, 3 round trips |
 | Germany, Netherlands, Luxembourg, Switzerland, three Czech cities in one file | 649 | 630 | 1,874 | 23 | 1.5 to 2.0 / 2.4 MB, 5 round trips |
 
