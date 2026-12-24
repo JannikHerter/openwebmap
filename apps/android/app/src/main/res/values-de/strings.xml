@@ -14,7 +14,7 @@
     </string-array>
     <string name="aboutTerrainTitle">Relief und Höhenlinien</string>
     <string name="aboutTerrainMerged">Höhenmodelle vieler Stellen, von Mapterhorn zusammengeführt und von OpenWebMap verändert (gröbere Höhen)</string>
-    <string name="aboutTerrainLiability">Die Organisationen, die kraft Gesetzes oder durch Übertragung für das Copernicus-Programm zuständig sind, haften nicht für die Nutzung des Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainLiability">Die Organisationen, die kraft Gesetzes oder durch Übertragung für das Copernicus-Programm zuständig sind, übernehmen keinerlei Haftung für jegliche Nutzung des Copernicus WorldDEM-30.</string>
     <string name="aboutTerrainSources">Alle Herausgeber und Lizenzen der Höhendaten</string>
     <string name="aboutImageryTitle">Luft- und Satellitenbilder</string>
     <string name="attrAerial">Luftbilder der staatlichen Vermessungsverwaltungen</string>

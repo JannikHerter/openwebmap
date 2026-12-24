@@ -120,7 +120,7 @@ Mapterhorn's [attribution.json](https://download.mapterhorn.com/attribution.json
 region: the extract's lowest zooms show the whole world. So they stay right when the region grows, and
 only change with a Mapterhorn release. `download-terrain.sh` warns after a download when Mapterhorn
 lists a source, a publisher or a licence that the list doesn't have. The script stops at a licence
-that asks for more than a credit (NC, ND, SA). A licence without a page of its own links to
+that asks for more than a credit (NC, ND, SA, ODbL). A licence without a page of its own links to
 Mapterhorn's copy of it.
 
 <!-- terrain-credits.ts writes this list -->

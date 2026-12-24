@@ -42,7 +42,7 @@ const OWN_TEXT = new Set(["glo30"]);
 
 /** The licence by the name our other credits use, and its text (else Mapterhorn's copy of it). */
 export function licence({ source, license }: Pick<Source, "source" | "license">) {
-  if (/\b(NC|ND|SA)\b|non.?commercial|no.?deriv|share.?alike/i.test(license))
+  if (/\b(NC|ND|SA)\b|non.?commercial|no.?deriv|share.?alike|odbl|open database/i.test(license))
     throw new Error(`${source}: "${license}" asks for more than a credit, look at it first`);
   const by =
     /^(?:CC[ -]BY|(?:Creative Commons )?(?:Attribution|Namensnennung))\b.*?\b(\d\.\d)\b/.exec(
@@ -87,7 +87,7 @@ export function listItems(sources: Source[], rtl = false): string {
     .join("\n");
 }
 
-export function table(sources: Source[]): string {
+function table(sources: Source[]): string {
   const cell = (text: string) => text.replaceAll("|", "\\|").trim();
   const rows = sources.map((s) => {
     const { name, url } = licence(s);
@@ -103,7 +103,7 @@ export function table(sources: Source[]): string {
 const START = "<!-- terrain-credits.ts writes this list -->";
 const END = "<!-- /terrain-credits.ts -->";
 /** The file's text with the list between its two comments. */
-export function withList(text: string, list: string): string {
+function withList(text: string, list: string): string {
   const [before, rest, more] = text.split(START);
   const after = rest?.split(END)[1];
   if (before === undefined || after === undefined || more !== undefined)

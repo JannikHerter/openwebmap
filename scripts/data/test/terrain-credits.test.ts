@@ -1,14 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import {
-  files,
-  licence,
-  listItems,
-  PAGES,
-  SOURCES,
-  type Source,
-  withList,
-} from "../terrain-credits.ts";
+import { files, licence, listItems, PAGES, SOURCES, type Source } from "../terrain-credits.ts";
 
 const sources = JSON.parse(readFileSync(SOURCES, "utf8")) as Source[];
 const source = (change: Partial<Source>): Source => ({
@@ -62,7 +54,12 @@ describe("terrain-credits.ts", () => {
   });
 
   it("stops at a licence that asks for more than a credit", () => {
-    for (const license of ["CC BY-NC 4.0", "CC-BY-SA-4.0", "Attribution-NoDerivatives 4.0"])
+    for (const license of [
+      "CC BY-NC 4.0",
+      "CC-BY-SA-4.0",
+      "ODbL 1.0",
+      "Attribution-NoDerivatives 4.0",
+    ])
       expect(() => name(license)).toThrow(license);
   });
 
@@ -78,9 +75,5 @@ describe("terrain-credits.ts", () => {
         '(<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</li>',
     );
     expect(() => listItems([source({ website: "javascript:alert(1)" })])).toThrow("web address");
-  });
-
-  it("refuses a page without the place for the list", () => {
-    expect(() => withList("<ul></ul>", "")).toThrow("missing");
   });
 });

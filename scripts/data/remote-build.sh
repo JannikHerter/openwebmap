@@ -477,7 +477,10 @@ fi
 # what the stage is for: the scripts (region, tile schema), the files and the terrain settings.
 # A stage of another request is never reused or swapped in (data/tiles/.next/.request)
 tiles_request() {
-  { (cd "$ROOT" && cat "${TILE_SCRIPTS[@]}")
+  local f scripts=()
+  # (the credits have no part in the tiles: bringing them up to date must not cost the stage)
+  for f in "${TILE_SCRIPTS[@]}"; do [[ $f == */terrain-sources.json ]] || scripts+=("$f"); done
+  { (cd "$ROOT" && cat "${scripts[@]}")
     echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|${SLIM_BASEMAP:-1}|$*"; } | sha256sum | cut -c1-16
 }
 upload_request() { tiles_request "${TILE_FILES[*]}|$places_sums|${BUILD_ENV:-}|${TILES_REGION:-}"; }
