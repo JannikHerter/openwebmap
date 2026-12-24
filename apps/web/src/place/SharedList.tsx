@@ -5,7 +5,7 @@ import { readStored } from "../lib/storage.ts";
 import { MAX_QR_LENGTH } from "../lib/transfer.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
-import { useAppState, useDispatch } from "../state.tsx";
+import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -218,11 +218,11 @@ export function SharedListSection() {
 export function SharedListMarkers() {
   const map = useMap();
   const current = useSharedList();
-  const { view } = useAppState();
+  const state = useAppState();
   const dispatch = useDispatch();
   const list = current?.status === "ready" ? current.list : undefined;
   const fromLink = current?.status === "ready" && current.fromLink;
-  const visible = Boolean(list) && view !== "directions" && view !== "navigating";
+  const visible = Boolean(list) && !tripShown(state) && state.view !== "navigating";
 
   useEffect(() => {
     if (!map || !list || !visible) return;

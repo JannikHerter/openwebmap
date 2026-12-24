@@ -155,9 +155,11 @@ function UrlSync() {
     }
     const entry = { owm: snapshotOf(state) };
     // A map POI opens at once under a provisional id and is replaced by its search entry
-    // (OSM id, address, hours) a moment later: the same place, so the same history entry.
+    // (OSM id, address, hours) a moment later: the same place, so the same history entry. A
+    // pin on a building becomes its house likewise (another pin nearby is a page of its own).
     const sameSpot =
-      lastPage.current?.startsWith("place:poi:") &&
+      (lastPage.current?.startsWith("place:poi:") ||
+        (lastPage.current?.startsWith("place:pin:") && !state.place?.isPin)) &&
       page.startsWith("place:") &&
       state.place !== undefined &&
       lastPlace.current !== undefined &&
@@ -211,11 +213,17 @@ function SearchBar({ opening }: { opening: boolean }) {
     return incoming && "query" in incoming ? incoming.query : undefined;
   });
 
-  // Use the list's existing entry so browser Back doesn't reopen the card we just left.
+  // Use the list's existing entry so browser Back doesn't reopen the card we just left. Over
+  // direct rentals too: their own back arrow goes back in history, to the trip.
+  const inHistory = !!(
+    state.nearbyList ||
+    state.fromDirectory ||
+    (state.overTrip && state.rentals)
+  );
   const closePlace = useCallback(() => {
-    if (state.nearbyList || state.fromDirectory) window.history.back();
+    if (inHistory) window.history.back();
     else dispatch({ type: "closePlace" });
-  }, [state.nearbyList, state.fromDirectory, dispatch]);
+  }, [inHistory, dispatch]);
 
   function goBack() {
     if (view === "place") return closePlace();

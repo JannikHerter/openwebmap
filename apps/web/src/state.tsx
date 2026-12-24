@@ -659,7 +659,10 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "place",
         place: action.place,
-        overTrip: tripShown(state),
+        // (also back from what was looked for around such a card)
+        overTrip:
+          tripShown(state) ||
+          ((state.view === "category" || state.view === "reach") && !!state.overTrip),
         directory: undefined,
         fromDirectory: action.fromDirectory ?? false,
         searched: action.searched ?? false,
@@ -969,7 +972,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // faster one found late mustn't take away the turn someone is looking at.
         selectedRoute:
           state.mode === "auto" &&
-          state.view === "directions" &&
+          tripShown(state) &&
           state.routes.length === 1 &&
           !action.inspecting
             ? routeChoices(action.routes).fastest

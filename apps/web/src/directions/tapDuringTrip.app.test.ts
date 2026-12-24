@@ -92,6 +92,39 @@ test("a town's name tapped with a trip planned opens over it, also while it is l
   expect(names()).toBe("Origin|Via|Destination");
 });
 
+test("Back returns to the trip from a tapped house, and from places around a tapped spot", async () => {
+  const [w, s, e, n] = [13.4099, 52.5109, 13.4101, 52.5111];
+  const house = {
+    geometry: { coordinates: SPOT },
+    properties: {
+      ...{ osm_type: "W", osm_id: 7, osm_key: "building", osm_value: "house", type: "house" },
+      ...{ street: "Weg", housenumber: "7" },
+    },
+  };
+  const app = await openApp(trip("auto"), {
+    routes: { ...straightRoutes(), "/api/search/reverse": { features: [house] } },
+  });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  await act(async () => app.map.jumpTo({ center: SPOT, zoom: 17 }));
+  await tap(app, SPOT, {
+    layer: { id: "buildings" },
+    // biome-ignore format: a ring
+    geometry: { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
+    properties: { kind: "building" },
+  });
+  await waitFor(() => expect(heading()).toBe("Weg 7"));
+  await goBack();
+  expect(app.$(".route-summary")).not.toBeNull();
+
+  await tap(app, SPOT);
+  await click(app.$(".search-chips .chip-button"));
+  await waitFor(() => expect(heading()).toBeUndefined());
+  await click(button("Back"));
+  await waitFor(() => expect(heading()).toBe("Dropped pin"));
+  await click(button("Back"));
+  expect(names()).toBe("Origin|Via|Destination");
+});
+
 test("public transport takes no stops: a spot's card doesn't offer it", async () => {
   const app = await openApp(trip("transit"), { routes: straightRoutes() });
   await waitFor(() => expect(app.$(".directions")).not.toBeNull());
