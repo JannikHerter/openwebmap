@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
@@ -14,8 +14,11 @@ use owm_address::answer::{Rules, numbers};
 use owm_address::country::Role;
 use owm_address::evidence::{Size, middle};
 use owm_address::geo::{Bounds, metres_per_unit, units};
+use owm_address::importance::importance;
 use owm_address::names::key;
-use owm_address::thing::{Id, Thing, uses};
+use owm_address::postcodes::{self, Postcodes};
+use owm_address::thing::{Id, Tags, Thing, uses};
+use serde_json::Value;
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
 
@@ -25,11 +28,14 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   sum <counts>…                                the scores of several pieces of a country (country.ts) as one
   fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
                                                one rule changed at a time: how often are we right?
+  important <dump.jsonl> <qrank.csv>           the dump with our importance, to compare the search with both
   slim <dump.jsonl>                            a dump with only what is read here, each name once: a tenth of the size
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   tag <store> <key>                            every object with this tag, and its value
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   towns <store> <country>                      whether addresses name the municipality or the place in it
+  spelled <store>                              streets that houses and roads spell differently
+  postcodes <store> <country>                  the list of postcodes, each at the middle of its houses
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
                                                where we are wrong (never from the held-back third)";
@@ -40,10 +46,13 @@ fn main() -> ExitCode {
     let result = match args[..] {
         ["score", register, dump] => score(register, dump),
         ["sum", ref files @ ..] => sum(files),
+        ["important", dump, views] => important(dump, views),
         ["slim", dump] => slim(dump),
         ["roads", store] => roads(store),
         ["show", store, country, ref ids @ ..] => show(store, country, ids),
         ["towns", store, country] => towns(store, country),
+        ["spelled", store] => spelled(store),
+        ["postcodes", store, country] => list_postcodes(store, country),
         ["tag", store, key] => tag(store, key),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
@@ -101,6 +110,41 @@ fn print(table: &Table) {
             s.missing
         );
     }
+}
+
+/// Photon's dump with our importance instead of its own, everything else as it was, to compare the search with both.
+/// `views` are QRank's lines: `Q64,123456`.
+fn important(dump: &str, views: &str) -> io::Result<()> {
+    let number = |id: &str| id.strip_prefix('Q')?.parse::<u32>().ok();
+    let mut known: Vec<(u32, u32)> = Vec::new();
+    for line in open(views)?.lines() {
+        let line = line?;
+        let (id, n) = line.split_once(',').unwrap_or_default();
+        known
+            .extend(number(id).zip(n.parse::<u64>().ok()).map(|(id, n)| (id, n.min(u32::MAX.into()) as u32)));
+    }
+    known.sort_unstable();
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in open(dump)?.lines() {
+        let line = line?;
+        let (Ok(all), Some(at)) = (serde_json::from_str::<Value>(&line), line.find("\"importance\":")) else {
+            writeln!(out, "{line}")?;
+            continue;
+        };
+        let c = if all["content"].is_array() { &all["content"][0] } else { &all["content"] };
+        let extra = ["wikidata", "population", "admin_level"].map(|k| (k, c["extra"][k].as_str()));
+        let mut tags: Vec<(&str, &str)> = extra.iter().filter_map(|(k, v)| Some((*k, (*v)?))).collect();
+        tags.extend(c["osm_key"].as_str().zip(c["osm_value"].as_str()));
+        tags.push(("name", "."));
+        let id = extra[0].1.and_then(number);
+        let views =
+            id.and_then(|id| known.binary_search_by_key(&id, |k| k.0).ok()).map(|n| known[n].1.into());
+        let number = importance(&Tags::new(tags), views);
+        let (before, rest) = line.split_at(at + "\"importance\":".len());
+        let after = rest.find([',', '}']).map_or("", |end| &rest[end..]);
+        writeln!(out, "{before}{number}{after}")?;
+    }
+    out.flush()
 }
 
 fn slim(dump: &str) -> io::Result<()> {
@@ -173,6 +217,67 @@ fn towns(store: &str, country: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Streets that houses name and no road within 500 m has, and the road within 150 m that is spelled most alike: which
+/// spellings do people mix? Not from the held-back third.
+fn spelled(store: &str) -> io::Result<()> {
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let evidence = Evidence::new(&things, &groups);
+    let pairs = |s: &str| {
+        let c: Vec<char> = key(s).chars().collect();
+        c.windows(2).map(|w| (w[0], w[1])).collect::<BTreeSet<_>>()
+    };
+    let mut found: BTreeMap<(&str, &str), (u64, f64)> = BTreeMap::new();
+    let (mut all, mut without) = (0_u64, 0_u64);
+    for w in evidence.witnesses.iter().filter(|w| !held_back(w.at)) {
+        let (Some(street), Some(key)) = (w.street, w.street_key) else { continue };
+        all += 1;
+        let near = evidence.roads_near(w.at, 500.0);
+        if near.iter().any(|(_, r)| r.keys.contains(&key)) {
+            continue;
+        }
+        without += 1;
+        let (street, metres) = (evidence.words.text(street), metres_per_unit(w.at));
+        let own = pairs(street);
+        let like = near.iter().filter(|(d, _)| d * metres < 150.0).map(|(_, r)| {
+            let road = evidence.words.text(r.name);
+            let of = pairs(road);
+            (2.0 * own.intersection(&of).count() as f64 / (own.len() + of.len()).max(1) as f64, road)
+        });
+        if let Some((like, road)) = like.max_by(|a, b| a.0.total_cmp(&b.0)) {
+            found.entry((street, road)).or_insert((0, like)).0 += 1;
+        }
+    }
+    eprintln!("{without} of {all} houses name a street that no road near has");
+    let mut out = BufWriter::new(io::stdout().lock());
+    for ((street, road), (n, like)) in found {
+        writeln!(out, "{n}\t{like:.2}\t{street}\t{road}")?;
+    }
+    out.flush()
+}
+
+/// The list of postcodes with the places they are in: postcode, x, y, town.
+fn list_postcodes(store: &str, country: &str) -> io::Result<()> {
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let (evidence, rules) = (Evidence::new(&things, &groups), Rules::default());
+    let mut all = Postcodes::default();
+    for t in things.iter().filter(|t| t.tags.get("addr:postcode").is_some()) {
+        let Some(at) = middle(&t.shape) else { continue };
+        all.add(t, evidence.country(&evidence.around(at)).as_deref().unwrap_or(country));
+    }
+    let mut out = BufWriter::new(io::stdout().lock());
+    for (country, code, at) in all.iter() {
+        let answer = evidence.ask(&rules, &postcodes::place(code, at), country);
+        writeln!(
+            out,
+            "{country}\t{code}\t{}\t{}\t{:?}",
+            at.x,
+            at.y,
+            answer.map(|a| (a.kind, a.town, a.postcode))
+        )?;
+    }
+    out.flush()
+}
+
 fn tag(store: &str, key: &str) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     for t in osm::read(Path::new(store), |_, t| t.get(key).is_some())?.0 {
@@ -204,7 +309,7 @@ fn show(store: &str, country: &str, ids: &[&str]) -> io::Result<()> {
 }
 
 /// Every object's answer from all evidence, and again from only what its piece of the map needs. They have to be equal: that
-/// shows both that pieces have no seams, and that nothing beyond `Thing::reach` can change an answer.
+/// shows both that pieces have no seams, and that nothing beyond `Thing::reach` and `Thing::evidence` can change an answer.
 fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
     let (rules, all) = (Rules::default(), Evidence::new(&things, &groups));
@@ -217,11 +322,16 @@ fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
     }
     let squares: Vec<_> = squares.into_values().collect();
     let different = in_parallel(&squares, |asked| {
-        let corners: Vec<_> = asked.iter().filter_map(|t| t.bounds()).flat_map(|b| [b.min, b.max]).collect();
+        let corners: Vec<_> =
+            asked.iter().filter_map(|t| t.looks_at()).flat_map(|b| [b.min, b.max]).collect();
         let Some(piece) = Bounds::of(&corners) else { return Vec::new() };
         // the other way round, so that an order that matters shows
         let needed = things.iter().rev().filter(|t| t.reach().is_some_and(|r| r.meets(piece)));
-        let part = Evidence::new(needed, &groups);
+        let needed: Vec<Thing> = needed.filter_map(Thing::evidence).collect();
+        let here: BTreeSet<Id> = needed.iter().map(|t| t.id).chain(asked.iter().map(|t| t.id)).collect();
+        let groups: Vec<_> =
+            groups.iter().filter(|g| g.members().any(|m| here.contains(&m))).cloned().collect();
+        let part = Evidence::new(&needed, &groups);
         let differs = |t: &&&Thing| all.ask(&rules, t, country) != part.ask(&rules, t, country);
         asked
             .iter()

@@ -14,7 +14,9 @@ pub mod answer;
 pub mod country;
 pub mod evidence;
 pub mod geo;
+pub mod importance;
 pub mod names;
+pub mod postcodes;
 pub mod reach;
 pub mod thing;
 
