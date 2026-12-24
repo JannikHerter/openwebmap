@@ -12,10 +12,10 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 3, minutes: 90 }
+    with: { jobs: 4, minutes: 60 }
   cover:
     needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[3] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 80
     permissions: { contents: write } # (the draft release)
@@ -50,7 +50,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: cover, path: out, retention-days: 1 }
   set:
-    needs: [slots, cover]
+    needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 120

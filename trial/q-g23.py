@@ -7,12 +7,12 @@ for f in sorted(glob.glob(sys.argv[1] + "/*.gtfs.zip")):
     i = os.path.basename(f)[:-9]; c = i.split("-")[0]
     if c not in "fi no se ie gb pt es it pl at".split(): continue
     z = zipfile.ZipFile(f); N = {os.path.basename(n): n for n in z.namelist()}; T = lambda n: csv.reader(io.TextIOWrapper(z.open(N[n]), "utf-8-sig", errors="replace"), skipinitialspace=True)
-    r = T("stop_times.txt"); k = next(r).index("stop_id"); n = collections.Counter(x[k] for x in itertools.islice(r, 4_000_000) if len(x) > k)
-    r = T("stops.txt"); h = next(r); a, b, d = (h.index(x) for x in ("stop_id", "stop_lat", "stop_lon")); P = []; W = []
+    r = T("stop_times.txt"); k = [x.strip() for x in next(r)].index("stop_id"); n = collections.Counter(x[k].strip() for x in itertools.islice(r, 4_000_000) if len(x) > k)
+    r = T("stops.txt"); h = [x.strip() for x in next(r)]; a, b, d = (h.index(x) for x in ("stop_id", "stop_lat", "stop_lon")); P = []; W = []
     for x in r:
         try: p = float(x[b]), float(x[d])
         except (ValueError, IndexError): continue
-        if n[x[a]] and abs(p[0]) > 1: P.append(p); W.append(n[x[a]])
+        if n[x[a].strip()] and abs(p[0]) > 1: P.append(p); W.append(n[x[a].strip()])
     if P: C[c].append((P, W, os.path.getsize(f)))
 out = []
 def ask(name, c, lo, hi):
