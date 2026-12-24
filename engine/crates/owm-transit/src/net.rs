@@ -81,7 +81,8 @@ impl Net {
         for b in &blocks {
             stops.extend(b.stops.iter().copied().zip(b.change.iter().copied()));
         }
-        stops.sort_unstable();
+        // each block has them in order: a sort that merges runs hardly compares
+        stops.sort();
         stops.dedup_by_key(|s| s.0);
         net.numbers = stops.iter().map(|s| s.0).collect();
         net.change = stops.iter().map(|s| s.1.min(i16::MAX as u16) as i16).collect();
@@ -92,8 +93,8 @@ impl Net {
         for (b, block) in blocks.iter().enumerate() {
             lines.extend(block.lines.iter().enumerate().map(|(i, l)| (l.number, b as u32, i as u32)));
         }
-        lines.sort_unstable();
-        let mut maker = Maker { days, window, columns: Vec::new(), rows: Vec::new(), found: Vec::new(), chains: Vec::new() };
+        lines.sort();
+        let mut maker = Maker::new(days, window);
         let mut parts: Vec<(&Line, &[u32])> = Vec::new();
         for same in lines.chunk_by(|a, b| a.0 == b.0) {
             parts.clear();
@@ -125,10 +126,16 @@ impl Net {
 
 /// Puts a line's trips into chains; keeps its buffers between lines.
 struct Maker<'a> {
+    /// first day looked at, how many, and on which of them each set of days has trips
+    first_day: u32,
+    count: u32,
+    runs: Vec<u8>,
     days: &'a Days,
     window: &'a Window,
     columns: Vec<Place>,
-    /// times of the trips found, one trip after the other
+    /// per trip found and part of the line: start, and where its profile begins
+    starts: Vec<(i16, u32)>,
+    /// times of the trips with news, one trip after the other
     rows: Vec<(i16, i16)>,
     found: Vec<Found>,
     chains: Vec<Vec<u32>>,
@@ -144,16 +151,66 @@ struct Place {
 }
 
 struct Found {
+    /// at the first and the last stop
+    departure: i16,
+    arrival: i16,
     name: Name,
-    row: u32,
+    /// first in `rows` if `news`, else in `starts`
+    at: u32,
+    news: bool,
     /// the stops it skips, as a list of flags of its own
     flags: Option<Vec<u8>>,
 }
 
-impl Maker<'_> {
+fn after(start: i16, (a, d): (i16, i16)) -> (i16, i16) {
+    (start.saturating_add(a), start.saturating_add(d))
+}
+
+impl<'a> Maker<'a> {
+    fn new(days: &'a Days, window: &'a Window) -> Maker<'a> {
+        let (first_day, mask) = days.around(window);
+        Maker {
+            first_day,
+            // a window is a few days long
+            count: (u64::BITS - mask.leading_zeros()).min(8),
+            runs: days.sets.iter().map(|s| (s >> first_day & mask) as u8).collect(),
+            days,
+            window,
+            columns: Vec::new(),
+            starts: Vec::new(),
+            rows: Vec::new(),
+            found: Vec::new(),
+            chains: Vec::new(),
+        }
+    }
+
+    fn time(&self, parts: &[(&Line, &[u32])], f: &Found, column: usize) -> (i16, i16) {
+        if f.news {
+            return self.rows[f.at as usize + column];
+        }
+        let c = &self.columns[column];
+        let (start, profile) = self.starts[(f.at + c.part) as usize];
+        after(start, parts[c.part as usize].0.profiles.0[(profile + c.column) as usize])
+    }
+
+    /// Whether `b`, which leaves no sooner than `a`, isn't faster anywhere.
+    fn follows(&self, parts: &[(&Line, &[u32])], a: &Found, b: &Found) -> bool {
+        if !a.news && !b.news {
+            let of = |f: &Found| &self.starts[f.at as usize..f.at as usize + parts.len()];
+            // mostly the same profile, later
+            if of(a).iter().zip(of(b)).all(|(a, b)| a.1 == b.1 && a.0 <= b.0) {
+                return true;
+            }
+        }
+        (0..self.columns.len()).all(|i| {
+            let (a, b) = (self.time(parts, a, i), self.time(parts, b, i));
+            a.0 <= b.0 && a.1 <= b.1
+        })
+    }
+
     fn line(&mut self, net: &mut Net, parts: &[(&Line, &[u32])], news: &[Change]) {
         let line = parts[0].0;
-        let (days, window) = (self.days, self.window);
+        let window = self.window;
         let columns: usize = parts.iter().map(|p| p.0.columns.len()).sum();
         let trips = parts.iter().map(|p| p.0.trips.len()).min().unwrap_or(0);
         if columns < 2 || trips == 0 || window.classes >> line.class.min(31) & 1 == 0 {
@@ -169,97 +226,103 @@ impl Maker<'_> {
                 column: i as u32,
             }));
         }
-        self.columns.sort_unstable_by_key(|c| c.pos);
+        if parts.len() > 1 {
+            self.columns.sort_unstable_by_key(|c| c.pos);
+        }
         // nobody gets off at the first stop or on at the last
         self.columns[0].flags &= 1;
         self.columns[columns - 1].flags &= 2;
+        let (head, tail) = (&self.columns[0], &self.columns[columns - 1]);
+        let (head, tail) = ((head.part as usize, head.column as usize), (tail.part as usize, tail.column as usize));
 
+        self.starts.clear();
         self.rows.clear();
         self.found.clear();
-        let (first_day, mask) = days.around(window);
         // day by day, so that they come nearly in the order they leave
-        for day in (0..64).filter(|d| mask >> d & 1 != 0) {
-            let bit = first_day + day;
-            let day = bit as u8;
-            let midnight = days.midnight(line.zone, day) - window.from;
+        for d in 0..self.count {
+            let day = (self.first_day + d) as u8;
+            let midnight = self.days.midnight(line.zone, day) - window.from;
+            let start = |(part, column): (usize, usize), i: usize| {
+                let line = parts[part].0;
+                let t = &line.trips[i];
+                let (a, d) = line.profiles.0[t.profile as usize * line.columns.len() + column];
+                (midnight + t.start + a as i32, midnight + t.start + d as i32)
+            };
             for (i, trip) in line.trips[..trips].iter().enumerate() {
-                if days.set(trip.days) >> bit & 1 == 0 || trip.able & window.able != window.able {
+                if self.runs.get(trip.days as usize).is_none_or(|r| r >> d & 1 == 0) || trip.able & window.able != window.able {
                     continue;
                 }
-                let t = trip.number;
-                let change = match news.partition_point(|c| (c.trip, c.day) < (t, day)) {
-                    n if n < news.len() => Some(&news[n]).filter(|c| (c.trip, c.day) == (t, day)),
-                    _ => None,
+                let name = Name { trip: trip.number, day };
+                let change = if news.is_empty() {
+                    None
+                } else {
+                    let n = news.partition_point(|c| (c.trip, c.day) < (name.trip, day));
+                    news.get(n).filter(|c| (c.trip, c.day) == (name.trip, day))
                 };
-                if change.is_some_and(|c| c.steps.is_empty()) {
-                    continue;
-                }
-                let at = |c: &Place| {
-                    let part = parts[c.part as usize].0;
-                    let trip = &part.trips[i];
-                    let (a, d) = part.profiles.0[trip.profile as usize * part.columns.len() + c.column as usize];
-                    (midnight + trip.start + a as i32, midnight + trip.start + d as i32)
-                };
-                // most trips run at another time of the day
-                let runs = || at(&self.columns[columns - 1]).0 >= 0 && at(&self.columns[0]).1 <= window.to - window.from;
-                if change.is_none() && !runs() {
-                    continue;
-                }
-                let row = self.rows.len();
-                self.rows.extend(self.columns.iter().map(|c| {
-                    let (a, d) = at(c);
-                    (short(a), short(d))
-                }));
-                let mut flags = None;
-                if let Some(change) = change {
-                    let mut steps = change.steps.iter().peekable();
-                    let mut late = 0;
-                    for (i, c) in self.columns.iter().enumerate() {
-                        while let Some(s) = steps.next_if(|s| s.pos < c.pos) {
-                            late = s.departure;
-                        }
-                        let mut arrival = late;
-                        if let Some(s) = steps.peek().filter(|s| s.pos == c.pos) {
-                            (arrival, late) = (s.arrival, s.departure);
-                            if s.skipped {
-                                flags.get_or_insert_with(|| self.columns.iter().map(|c| c.flags).collect::<Vec<u8>>())[i] = 0;
-                            }
-                        }
-                        let time = &mut self.rows[row + i];
-                        *time = (time.0.saturating_add(arrival), time.1.saturating_add(late));
+                let (departure, arrival) = (start(head, i).1, start(tail, i).0);
+                let Some(change) = change else {
+                    // most trips run at another time of the day
+                    if arrival < 0 || departure > window.to - window.from {
+                        continue;
                     }
-                }
-                let ends = (self.rows[row], self.rows[row + columns - 1]);
-                if ends.1.0 < 0 || ends.0.1 as i32 > window.to - window.from {
-                    self.rows.truncate(row);
+                    let at = self.starts.len() as u32;
+                    self.starts.extend(parts.iter().map(|(line, _)| {
+                        let t = &line.trips[i];
+                        (short(midnight + t.start), t.profile * line.columns.len() as u32)
+                    }));
+                    let (departure, arrival) = (short(departure), short(arrival));
+                    self.found.push(Found { departure, arrival, name, at, news: false, flags: None });
+                    continue;
+                };
+                if change.steps.is_empty() {
                     continue;
                 }
-                self.found.push(Found { name: Name { trip: t, day }, row: row as u32, flags });
+                let at = self.rows.len();
+                let mut flags = None;
+                let mut steps = change.steps.iter().peekable();
+                let mut late = 0;
+                for (k, c) in self.columns.iter().enumerate() {
+                    while let Some(s) = steps.next_if(|s| s.pos < c.pos) {
+                        late = s.departure;
+                    }
+                    let mut arrival = late;
+                    if let Some(s) = steps.peek().filter(|s| s.pos == c.pos) {
+                        (arrival, late) = (s.arrival, s.departure);
+                        if s.skipped {
+                            let all = || self.columns.iter().map(|c| c.flags).collect::<Vec<u8>>();
+                            flags.get_or_insert_with(all)[k] = 0;
+                        }
+                    }
+                    let (a, d) = start((c.part as usize, c.column as usize), i);
+                    self.rows.push((short(a + arrival as i32), short(d + late as i32)));
+                }
+                let (departure, arrival) = (self.rows[at].1, self.rows[at + columns - 1].0);
+                if arrival < 0 || departure as i32 > window.to - window.from {
+                    self.rows.truncate(at);
+                    continue;
+                }
+                self.found.push(Found { departure, arrival, name, at: at as u32, news: true, flags });
             }
         }
-        let rows = &self.rows;
-        let row = |f: &Found| &rows[f.row as usize..f.row as usize + columns];
-        let order = |a: &Found, b: &Found| {
-            (&a.flags, row(a)[0].1, row(a)[columns - 1].0, a.name.day, a.name.trip)
-                .cmp(&(&b.flags, row(b)[0].1, row(b)[columns - 1].0, b.name.day, b.name.trip))
-        };
-        self.found.sort_unstable_by(order);
-        for same in self.found.chunk_by(|a, b| a.flags == b.flags) {
-            self.chains.iter_mut().for_each(|c| c.clear());
+        let mut found = std::mem::take(&mut self.found);
+        let order = |f: &Found| (f.departure, f.arrival, f.name.day, f.name.trip);
+        found.sort_unstable_by(|a, b| a.flags.cmp(&b.flags).then_with(|| order(a).cmp(&order(b))));
+        let mut chains = std::mem::take(&mut self.chains);
+        for same in found.chunk_by(|a, b| a.flags == b.flags) {
             let mut used = 0;
             for (i, f) in same.iter().enumerate() {
-                let fits = |c: &Vec<u32>| {
-                    let last = row(&same[c[c.len() - 1] as usize]);
-                    last.iter().zip(row(f)).all(|(a, b)| a.0 <= b.0 && a.1 <= b.1)
-                };
-                let c = self.chains[..used].iter().position(fits).unwrap_or(used);
-                if c == self.chains.len() {
-                    self.chains.push(Vec::new());
+                let fits = |c: &Vec<u32>| self.follows(parts, &same[c[c.len() - 1] as usize], f);
+                let c = chains[..used].iter().position(fits).unwrap_or(used);
+                if c == chains.len() {
+                    chains.push(Vec::new());
                 }
-                used = used.max(c + 1);
-                self.chains[c].push(i as u32);
+                if c == used {
+                    chains[c].clear();
+                    used += 1;
+                }
+                chains[c].push(i as u32);
             }
-            for chain in &self.chains[..used] {
+            for chain in &chains[..used] {
                 net.chains.push(Chain {
                     first: net.stops.len() as u32,
                     len: columns as u32,
@@ -275,11 +338,20 @@ impl Maker<'_> {
                     None => net.flags.extend(self.columns.iter().map(|c| c.flags)),
                 }
                 net.trips.extend(chain.iter().map(|i| same[*i as usize].name));
-                for column in 0..columns {
-                    net.times.extend(chain.iter().map(|i| rows[same[*i as usize].row as usize + column]));
+                for (k, c) in self.columns.iter().enumerate() {
+                    let profiles = &parts[c.part as usize].0.profiles.0;
+                    net.times.extend(chain.iter().map(|i| {
+                        let f = &same[*i as usize];
+                        if f.news {
+                            return self.rows[f.at as usize + k];
+                        }
+                        let (start, profile) = self.starts[(f.at + c.part) as usize];
+                        after(start, profiles[(profile + c.column) as usize])
+                    }));
                 }
             }
         }
+        (self.found, self.chains) = (found, chains);
     }
 }
 
