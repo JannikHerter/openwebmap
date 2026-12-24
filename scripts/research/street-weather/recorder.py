@@ -27,8 +27,10 @@ import re
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -74,21 +76,22 @@ def log(*parts):
 
 
 class Web:
-    """One connection per host, one request at a time."""
+    """One connection per host and thread."""
 
     def __init__(self):
-        self.open = {}
+        self.local = threading.local()
         self.bytes = 0
 
     def get(self, host, path, headers=None):
         error = None
+        connections = self.local.__dict__
         for attempt in range(4):
             if attempt:
                 time.sleep(3 * 3**attempt)
             try:
-                conn = self.open.get(host)
+                conn = connections.get(host)
                 if conn is None:
-                    conn = self.open[host] = http.client.HTTPSConnection(host, timeout=60)
+                    conn = connections[host] = http.client.HTTPSConnection(host, timeout=60)
                 conn.request("GET", path, headers={"User-Agent": AGENT, "Accept-Encoding": "gzip", **(headers or {})})
                 answer = conn.getresponse()
                 body = answer.read()
@@ -104,7 +107,7 @@ class Web:
                     time.sleep(60)
             except (OSError, http.client.HTTPException, zlib.error) as problem:
                 error = repr(problem)
-                self.open.pop(host, None)
+                connections.pop(host, None)
         raise IOError(f"{host}{path}: {error}")
 
     def list(self, path):
@@ -182,7 +185,7 @@ def record_german(web, store, points):
     for folder, _ in web.list(ROADS):
         if not re.fullmatch(r"[A-Z]{2}/", folder):
             continue
-        latest = None
+        missing = []
         for name, modified in web.list(ROADS + quote(folder)):
             stamp = re.search(r"-(\d{10})-", name)
             if not stamp or "LATEST" in name:
@@ -191,13 +194,18 @@ def record_german(web, store, points):
             db = store.db("de", when.strftime("%Y-%m-%d"))
             if db.execute("select 1 from raw where name=?", (name,)).fetchone():
                 continue
-            body, _ = web.get(DWD, ROADS + quote(folder + name))
-            if body is None:
-                continue
-            with db:
-                db.execute("insert or ignore into raw values(?,?,?)", (name, modified, zlib.compress(body, 9)))
-            new += 1
-            latest = body
+            missing.append((db, name, modified))
+        # The server needs up to 0.4 s per file, and after a pause there are thousands.
+        latest = None
+        with ThreadPoolExecutor(3) as pool:
+            bodies = pool.map(lambda row: web.get(DWD, ROADS + quote(folder + row[1]))[0], missing)
+            for (db, name, modified), body in zip(missing, bodies):
+                if body is None:
+                    continue
+                with db:
+                    db.execute("insert or ignore into raw values(?,?,?)", (name, modified, zlib.compress(body, 9)))
+                new += 1
+                latest = body
         if latest:
             try:
                 for name, lat, lon in bufr_stations(latest):
