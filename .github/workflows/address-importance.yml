@@ -9,12 +9,12 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
-  REGION_COUNTRIES: lu
+  asked: 2
+  REGION_COUNTRIES: be
   OSM_DATE: 261219
   # the names the two sets of questions know the country by
-  FILES: luxemburg
-  COUNTRY: lu
+  FILES: belgium
+  COUNTRY: be
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
@@ -67,6 +67,20 @@ jobs:
           # by kind only; by kind and views; the rules' by kind and population; the rules' with views too
           echo "id,views" > none.csv
           $p compute "" ours.jsonl "$pbf"; build kind < ours.jsonl
+          # which fields and tags do rows have in the dump, and in ours?
+          mkdir tools; cat > tools/keys.py <<'E'
+          import collections, json, sys
+          n = collections.Counter()
+          for line in sys.stdin:
+              o = json.loads(line)
+              for c in o["content"] if o.get("type") == "Place" else []:
+                  n["rows"] += 1
+                  n.update(w + "/" + k for w in ("name", "extra", "address") for k in (c.get(w) or {}))
+                  n.update(k for k in c if k not in ("name", "extra", "address"))
+          for k, v in sorted(n.items()): print(k, v, sep="\t")
+          E
+          zstd -dc "data/photon/$FILES.jsonl.zst" | python3 -I tools/keys.py > out/keys-dump.txt &
+          python3 -I tools/keys.py < ours.jsonl > out/keys-ours.txt; wait $!
           $p compute --views <(zcat qrank.csv.gz) "" ours.jsonl "$pbf"; build views < ours.jsonl
           OWM_IMPORTANCE=rules $p compute --views none.csv "" ours.jsonl "$pbf"; build people < ours.jsonl
           OWM_IMPORTANCE=rules $p compute --views <(zcat qrank.csv.gz) "" ours.jsonl "$pbf"; build rules < ours.jsonl
@@ -84,6 +98,10 @@ jobs:
           if [[ " de nl be lu " == *" $COUNTRY "* ]]; then
             node apps/geocoder/eval/gen.ts --dumps data/photon --countries "$COUNTRY" --out out/four.jsonl | tail -3
             sets+=(four)
+            # well-known places from a list made by hand: not drawn from the dump
+            node apps/geocoder/eval/landmarks.ts --out all.jsonl | tail -1
+            grep "\"country\":\"$COUNTRY\"" all.jsonl > out/landmarks.jsonl
+            sets+=(landmarks)
           fi
           for s in "${sets[@]}"; do
             node apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"
