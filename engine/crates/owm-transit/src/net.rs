@@ -242,7 +242,7 @@ struct Found {
     name: Name,
     /// first in `runs`
     at: u32,
-    /// the stops it skips, as a list of flags of its own
+    /// where it can be used if that isn't as planned: flags of its own
     flags: Option<Vec<u8>>,
 }
 
@@ -396,7 +396,7 @@ impl<'a> Maker<'a> {
                     self.runs.push(Run { start: 0, profile: net.profiles.len() as u32 });
                     net.profiles.resize(net.profiles.len() + line.columns.len(), (0, 0));
                 }
-                let mut flags = None;
+                let mut closed = vec![0; self.places.len()];
                 let mut steps = change.steps.iter().peekable();
                 let mut late = 0;
                 for (k, c) in self.places.iter().enumerate() {
@@ -406,10 +406,7 @@ impl<'a> Maker<'a> {
                     let mut arrival = late;
                     if let Some(s) = steps.peek().filter(|s| s.pos == c.pos) {
                         (arrival, late) = (s.arrival, s.departure);
-                        if s.skipped {
-                            let all = || self.places.iter().map(|c| c.flags).collect::<Vec<u8>>();
-                            flags.get_or_insert_with(all)[k] = 0;
-                        }
+                        closed[k] = s.closed;
                     }
                     let (a, d) = time(c, i);
                     let place = self.runs[at + c.part as usize].profile as usize + c.column as usize;
@@ -424,7 +421,24 @@ impl<'a> Maker<'a> {
                     net.profiles.truncate(own);
                     continue;
                 }
-                self.found.push(Found { departure, arrival, name, at: at as u32, flags });
+                let at = at as u32;
+                if change.steps.iter().all(|s| s.closed == 0 && !s.apart) {
+                    self.found.push(Found { departure, arrival, name, at, flags: None });
+                    continue;
+                }
+                // one for each piece that people can ride through
+                let mut from = 0;
+                for to in change.steps.iter().filter(|s| s.apart).map(|s| s.pos).chain([u16::MAX]) {
+                    let piece =
+                        self.places.iter().zip(&closed).map(|(c, closed)| {
+                            if (from..=to).contains(&c.pos) { c.flags & !closed } else { 0 }
+                        });
+                    let flags: Vec<u8> = piece.collect();
+                    if flags.iter().any(|f| f & 1 != 0) && flags.iter().any(|f| f & 2 != 0) {
+                        self.found.push(Found { departure, arrival, name, at, flags: Some(flags) });
+                    }
+                    from = to.saturating_add(1);
+                }
             }
         }
         if self.found.is_empty() {

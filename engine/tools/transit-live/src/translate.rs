@@ -65,8 +65,9 @@ pub struct Tally {
 struct Said {
     /// per stop, minutes late on arrival and departure, if something was said
     late: Vec<(Option<i32>, Option<i32>)>,
-    /// what doesn't happen there: bit 0 the arrival, bit 1 the departure
-    gone: Vec<u8>,
+    /// see `Step`
+    closed: Vec<u8>,
+    apart: Vec<bool>,
 }
 
 /// Kind of vehicle: something else.
@@ -118,9 +119,8 @@ impl Plan<'_> {
                     if several && clock(&u.start_time).is_some_and(|s| s != t.start) && place.pos == 0 {
                         continue;
                     }
-                    // a part that leaves after midnight may be of a day of its own
-                    let late = place.pos > 0 && t.start + row[place.pos as usize].1 as i32 >= 1440;
-                    let Some(day) = self.day(u, line, number, late, now) else {
+                    let leaves = t.start + row[place.pos as usize].1 as i32;
+                    let Some(day) = self.day(u, line, number, place.pos, leaves, now) else {
                         tally.not_that_day += 1;
                         continue;
                     };
@@ -129,17 +129,20 @@ impl Plan<'_> {
                         continue;
                     }
                     let n = row.len();
-                    let said = said
-                        .entry(day)
-                        .or_insert_with(|| Said { late: vec![(None, None); n], gone: vec![0; n] });
+                    let said = said.entry(day).or_insert_with(|| Said {
+                        late: vec![(None, None); n],
+                        closed: vec![0; n],
+                        apart: vec![false; n],
+                    });
                     // the part's stops: the last one is the next part's first
                     let from = place.pos as usize;
                     let to =
                         parts.iter().map(|p| p.pos as usize).find(|p| *p > from).unwrap_or(n - 1).min(n - 1);
                     // where two parts meet, one of them comes and the other one leaves
-                    let own = |i: usize| (i > from) as u8 | ((i < to) as u8) << 1;
+                    let own = |i: usize| (i < to) as u8 | ((i > from) as u8) << 1;
                     if u.state == State::Cancelled {
-                        (from..=to).for_each(|i| said.gone[i] |= own(i));
+                        (from..=to).for_each(|i| said.closed[i] |= own(i));
+                        said.apart[from..to].fill(true);
                         continue;
                     }
                     let mut at = from;
@@ -155,7 +158,7 @@ impl Plan<'_> {
                                 .or(e.delay.map(|d| d.div_euclid(60)))
                         };
                         if s.at == At::Skipped {
-                            said.gone[i] |= own(i);
+                            said.closed[i] |= own(i);
                         }
                         let silent = (s.at == At::Silent).then_some(0);
                         let a = of(s.arrival, row[i].0 as i32).or(silent);
@@ -178,15 +181,17 @@ impl Plan<'_> {
         (Live::new(self.days.release, made, changes, self.block(extra), platforms), tally)
     }
 
-    /// The service day it is about. `late`: or the one before.
-    fn day(&self, u: &TripUpdate, line: &Line, trip: u32, late: bool, now: i32) -> Option<u8> {
+    /// The service day it is about. `leaves`: when the part from `pos` on does, in minutes of that day.
+    fn day(&self, u: &TripUpdate, line: &Line, trip: u32, pos: u16, leaves: i32, now: i32) -> Option<u8> {
         let t = &line.trips[trip as usize];
         let runs = |d: &i32| (0..64).contains(d) && self.days.set(t.days) >> d & 1 == 1;
         // the run that is on its way now, or the nearest
         let far = |d: &i32| {
-            let start = self.days.midnight(line.zone, *d as u8) + t.start;
+            let start = self.days.midnight(line.zone, *d as u8) + leaves;
             (start - now).max(now - start - 60).max(0)
         };
+        // a part that leaves after midnight may be of a day of its own
+        let late = pos > 0 && leaves >= 1440;
         let day = match date(&u.start_date).map(|date| date - self.days.first) {
             Some(day) => (day - late as i32..=day).filter(runs).min_by_key(far),
             None => (0..self.days.count as i32).filter(runs).min_by_key(far).filter(|d| far(d) <= NEAR),
@@ -336,14 +341,22 @@ struct Extra {
 
 impl Said {
     /// No steps: cancelled as a whole. On time: one step that says so.
-    fn steps(self, row: &[(i16, i16)]) -> Vec<Step> {
-        // nobody comes and nobody leaves
-        let skipped: Vec<bool> = (self.gone.iter().enumerate())
-            .map(|(i, c)| *c == (i > 0) as u8 | ((i + 1 < row.len()) as u8) << 1)
-            .collect();
-        let Some(last) = skipped.iter().rposition(|s| !*s) else {
+    fn steps(mut self, row: &[(i16, i16)]) -> Vec<Step> {
+        let all = |i: usize| (i + 1 < row.len()) as u8 | ((i > 0) as u8) << 1;
+        if self.closed.iter().enumerate().all(|(i, c)| *c == all(i)) {
             return Vec::new();
-        };
+        }
+        // nobody gets on where nobody can get off later
+        let mut off = false;
+        for i in (0..row.len()).rev() {
+            if self.apart[i] {
+                off = false;
+            }
+            if !off {
+                self.closed[i] |= all(i) & 1;
+            }
+            off |= i > 0 && self.closed[i] & 2 == 0;
+        }
         let mut out = Vec::new();
         let (mut late, mut now) = (0, i32::MIN);
         for (i, plan) in row.iter().enumerate() {
@@ -354,16 +367,15 @@ impl Said {
             let arrival = (plan.0 as i32 + a).max(now);
             now = (plan.1 as i32 + d).max(arrival);
             let (a, d) = (arrival - plan.0 as i32, now - plan.1 as i32);
-            let skipped = skipped[i];
-            let ends = i == last && i + 1 < row.len();
-            if (a, d) != (late, late) || skipped || ends {
+            let (closed, apart) = (self.closed[i], self.apart[i]);
+            if (a, d) != (late, late) || closed != 0 || apart {
                 let short = |v: i32| v.clamp(-1440, 1440) as i16;
-                out.push(Step { pos: i as u16, arrival: short(a), departure: short(d), skipped, ends });
+                out.push(Step { pos: i as u16, arrival: short(a), departure: short(d), closed, apart });
                 late = d;
             }
         }
         if out.is_empty() {
-            out.push(Step { pos: 0, arrival: 0, departure: 0, skipped: false, ends: false });
+            out.push(Step { pos: 0, arrival: 0, departure: 0, closed: 0, apart: false });
         }
         out
     }
@@ -454,9 +466,9 @@ mod tests {
         plan().news(&[("x".into(), updates)], made)
     }
 
-    fn steps(live: &Live) -> Vec<(u16, i16, i16, bool)> {
+    fn steps(live: &Live) -> Vec<(u16, i16, i16, u8)> {
         let news = live.of_trip(5, 0, 1).expect("news");
-        news.steps.iter().map(|s| (s.pos, s.arrival, s.departure, s.skipped)).collect()
+        news.steps.iter().map(|s| (s.pos, s.arrival, s.departure, s.closed)).collect()
     }
 
     #[test]
@@ -468,7 +480,7 @@ mod tests {
     #[test]
     fn a_delay_lasts_until_other_news_and_nobody_drives_back_in_time() {
         let (live, tally) = news(vec![update("a", vec![late("1", 185)]), update("b", vec![late("3", -900)])]);
-        assert_eq!(steps(&live), [(1, 3, 3, false), (3, -7, -7, false)]);
+        assert_eq!(steps(&live), [(1, 3, 3, 0), (3, -7, -7, 0)]);
         assert_eq!(tally, Tally { trips: 2, ..Default::default() });
     }
 
@@ -478,7 +490,7 @@ mod tests {
         let departure = Event { delay: None, time };
         let stop = StopUpdate { sequence: Some(2), departure, ..Default::default() };
         let (live, _) = news(vec![update("a", vec![stop])]);
-        assert_eq!(steps(&live), [(1, 0, 3, false)]);
+        assert_eq!(steps(&live), [(1, 0, 3, 0)]);
     }
 
     #[test]
@@ -486,17 +498,31 @@ mod tests {
         let gone = TripUpdate { state: State::Cancelled, ..update("b", vec![]) };
         let (live, _) = news(vec![gone.clone()]);
         // the part before still comes to stop 2, but nobody gets on there
-        assert_eq!(steps(&live), [(2, 0, 0, false), (3, 0, 0, true)]);
-        assert_eq!([1, 2, 3].map(|i| live.of_trip(5, 0, 1).unwrap().no_departure(i)), [false, true, true]);
+        assert_eq!(steps(&live), [(2, 0, 0, 1), (3, 0, 0, 2)]);
         let first = TripUpdate { state: State::Cancelled, ..update("a", vec![]) };
-        assert_eq!(steps(&news(vec![first]).0), [(0, 0, 0, true), (1, 0, 0, true)]);
+        assert_eq!(steps(&news(vec![first]).0), [(0, 0, 0, 1), (1, 0, 0, 3), (2, 0, 0, 2)]);
         let (live, _) = news(vec![gone, TripUpdate { state: State::Cancelled, ..update("a", vec![]) }]);
         assert_eq!(steps(&live), []);
         let (live, _) = news(vec![update("a", vec![StopUpdate { at: At::Skipped, ..late("1", 0) }])]);
-        assert_eq!(steps(&live), [(1, 0, 0, true)]);
+        assert_eq!(steps(&live), [(1, 0, 0, 3)]);
         // the next part leaves without stopping there: this one comes all the same
         let (live, _) = news(vec![update("b", vec![StopUpdate { at: At::Skipped, ..late("2", 0) }])]);
-        assert_eq!(steps(&live), [(0, 0, 0, false)]);
+        assert_eq!(steps(&live), [(2, 0, 0, 1)]);
+    }
+
+    #[test]
+    fn nobody_rides_through_a_part_that_is_cancelled() {
+        let mut plan = plan();
+        plan.trips.insert("x_m".into(), vec![Place { line: 5, trip: 0, pos: 1 }]);
+        plan.lines = Box::new(|_| {
+            let mut block = (self::plan().lines)(0)?;
+            block.labels = vec![[0, 1, 2].map(|pos| Part { pos, ..Default::default() }).into()];
+            Some(block)
+        });
+        let gone = TripUpdate { state: State::Cancelled, ..update("m", vec![]) };
+        let (live, _) = plan.news(&[("x".into(), vec![gone])], ((DAY + 1) as u64 * 1440 + 555) * 60_000);
+        assert_eq!(steps(&live), [(1, 0, 0, 1), (2, 0, 0, 2)]);
+        assert_eq!(live.of_line(5)[0].steps.iter().map(|s| s.apart).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]
@@ -504,9 +530,9 @@ mod tests {
         let leaves = StopUpdate { departure: Event { delay: Some(120), time: None }, ..Default::default() };
         let leaves = StopUpdate { stop: "2".into(), ..leaves };
         let (live, _) = news(vec![update("b", vec![leaves]), update("a", vec![late("2", 600)])]);
-        assert_eq!(steps(&live), [(2, 10, 10, false)]);
+        assert_eq!(steps(&live), [(2, 10, 10, 0)]);
         let (live, _) = news(vec![update("b", vec![late("2", 0)]), update("a", vec![late("2", 60)])]);
-        assert_eq!(steps(&live), [(2, 1, 1, false)]);
+        assert_eq!(steps(&live), [(2, 1, 1, 0)]);
     }
 
     #[test]
@@ -533,7 +559,7 @@ mod tests {
         // one that leaves in the daytime is of the day it says, also the evening before
         let gone = TripUpdate { state: State::Cancelled, ..update("b", vec![]) };
         let (live, _) = self::plan().news(&[("x".into(), vec![gone])], made(-300));
-        assert_eq!(steps(&live), [(2, 0, 0, false), (3, 0, 0, true)]);
+        assert_eq!(steps(&live), [(2, 0, 0, 1), (3, 0, 0, 2)]);
     }
 
     #[test]
@@ -546,12 +572,26 @@ mod tests {
             live.of_line(5).iter().map(|c| c.day).collect::<Vec<_>>()
         };
         assert_eq!([day(540), day(-1440), day(3000)], [vec![1], vec![0], vec![]]);
+        // the last part of a trip that has been on its way since the morning
+        let mut plan = plan();
+        plan.lines = Box::new(|_| {
+            let mut block = (self::plan().lines)(0)?;
+            let l = &mut block.lines.lines[0];
+            let times = Profiles(vec![(0, 0), (10, 11), (600, 600), (900, 900)]);
+            let mut long = Line::new(l.number, l.route, l.class, l.zone, l.columns.clone(), times);
+            long.push(0, 300, 0, 0, 0);
+            *l = long;
+            Some(block)
+        });
+        let u = TripUpdate { trip: "b".into(), stops: vec![late("3", 300)], ..u };
+        let (live, _) = plan.news(&[("x".into(), vec![u])], (((DAY + 1) * 1440 + 1140) as u64) * 60_000);
+        assert_eq!(live.of_line(5).iter().map(|c| c.day).collect::<Vec<_>>(), [1]);
     }
 
     #[test]
     fn on_time_is_news_and_another_platform_is_named() {
         let (live, tally) = news(vec![update("b", vec![late("4", 0)]), update("nobody", vec![])]);
-        assert_eq!(steps(&live), [(0, 0, 0, false)]);
+        assert_eq!(steps(&live), [(0, 0, 0, 0)]);
         assert_eq!(live.platform(5, 0, 1, 3), Some("p4"));
         assert_eq!(tally.unknown_trips, 1);
     }

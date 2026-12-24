@@ -83,13 +83,13 @@ impl Timetable {
             let times = line.profiles.0.iter().skip(t.profile as usize * width);
             let calls = line.columns.iter().zip(times).map(|(c, (a, d))| {
                 let planned = (start + *a as i32, start + *d as i32);
-                let (arrival, departure, skipped) = news.map_or((0, 0, false), |n| n.at(c.pos));
+                let (arrival, departure, closed) = news.map_or((0, 0, 0), |n| n.at(c.pos));
                 Call {
                     stop: block.lines.stops[c.stop as usize],
-                    flags: c.flags,
+                    flags: c.flags & !closed,
                     planned,
                     expected: (planned.0 + arrival as i32, planned.1 + departure as i32),
-                    skipped,
+                    skipped: closed != 0 && c.flags & !closed == 0,
                     platform: live.platform(number, trip, day, c.pos).map(String::from),
                 }
             });
@@ -141,9 +141,9 @@ impl Timetable {
                                 continue;
                             }
                             let news = live.of_trip(line.number, t.number, day);
-                            let (_, late, _) = news.map_or((0, 0, false), |n| n.at(c.pos));
+                            let (_, late, closed) = news.map_or((0, 0, 0), |n| n.at(c.pos));
                             let expected = planned + late as i32;
-                            let cancelled = news.is_some_and(|n| n.no_departure(c.pos));
+                            let cancelled = closed & 1 != 0 || news.is_some_and(|n| n.steps.is_empty());
                             if (window.from..=window.to).contains(&expected) {
                                 let (line, trip, pos) = (line.number, t.number, c.pos);
                                 out.push(Departure {

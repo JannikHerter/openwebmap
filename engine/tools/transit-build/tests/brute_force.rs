@@ -102,17 +102,25 @@ type Found = (i32, i32, usize);
 /// Every trip on every day as it runs: stop, arrival, departure, may get on or off.
 type Runs = Vec<Vec<(u32, i32, i32, u8)>>;
 
-fn runs(tt: &Timetable, late: impl Fn(u32, i32, u16) -> Option<(i32, i32)>) -> Runs {
+/// `news`: minutes late on arrival and departure, `Step::closed`, `Step::apart`.
+fn runs(tt: &Timetable, news: impl Fn(u32, i32, u16) -> Option<(i32, i32, u8, bool)>) -> Runs {
     let mut out = Vec::new();
     for (i, t) in tt.trips.iter().enumerate() {
         for d in 0..DAYS as i32 {
             let p = &tt.patterns[t.pattern as usize];
             let start = (tt.first_day as i32 + d) * 1440 + tt.start(t, d);
-            let calls = tt.profiles[t.profile as usize].iter().enumerate().map(|(k, (a, d2))| {
-                let (x, y) = late(i as u32, d, k as u16)?;
-                Some((p.stops[k], start + *a as i32 + x, start + *d2 as i32 + y, p.flags[k]))
-            });
-            out.extend(calls.collect::<Option<Vec<_>>>());
+            let mut calls = Vec::new();
+            for (k, (a, d2)) in tt.profiles[t.profile as usize].iter().enumerate() {
+                let Some((x, y, closed, apart)) = news(i as u32, d, k as u16) else { break };
+                let flags = p.flags[k] & !closed;
+                calls.push((p.stops[k], start + *a as i32 + x, start + *d2 as i32 + y, flags));
+                if apart {
+                    out.push(std::mem::take(&mut calls));
+                }
+            }
+            if !calls.is_empty() {
+                out.push(calls);
+            }
         }
     }
     out
@@ -188,21 +196,24 @@ fn a_pack_answers_like_trying_every_trip() {
         need.share(&tt, &Basis::default(), &numbers, &cells);
         let mut file = Vec::new();
         let built = write(&mut file, &tt, &walks, &cells, &need, Some((&need, 6)), &numbers).unwrap();
-        // every fifth trip runs late, some are cancelled
+        // every fifth trip runs late, some are cancelled, some between two stops only, some skip a stop
         let mut changes = Vec::new();
         for (p, trips) in numbers.trips.iter().enumerate() {
             for t in 0..trips.len() as u32 {
                 let from = dice.below(3) as u16;
                 let minutes = 1 + dice.below(25) as i16;
+                let step = |pos, closed, apart| Step { pos, arrival: 0, departure: 0, closed, apart };
                 let steps = match dice.below(20) {
                     0 => vec![],
                     1..5 => vec![Step {
                         pos: from,
                         arrival: minutes,
                         departure: minutes,
-                        skipped: false,
-                        ends: false,
+                        closed: 0,
+                        apart: false,
                     }],
+                    5 => vec![step(from, 1, true), step(from + 1, 2, false)],
+                    6 => vec![step(from, 3, false)],
                     _ => continue,
                 };
                 changes.push(Change { line: numbers.line[p], trip: t, day: TODAY as u8, steps });
@@ -214,12 +225,16 @@ fn a_pack_answers_like_trying_every_trip() {
             let mut news = changes.iter();
             match news.find(|c| (c.line, c.trip, c.day as i32) == (numbers.line[line], number, day)) {
                 Some(c) if c.steps.is_empty() => None,
-                Some(c) => Some((c.at(pos).0 as i32, c.at(pos).1 as i32)),
-                None => Some((0, 0)),
+                Some(c) => {
+                    let (arrival, departure, closed) = c.at(pos);
+                    let apart = c.steps.iter().any(|s| s.pos == pos && s.apart);
+                    Some((arrival as i32, departure as i32, closed, apart))
+                }
+                None => Some((0, 0, 0, false)),
             }
         };
         let live = Live::new(numbers.release(&tt), 0, changes.clone(), Default::default(), Vec::new());
-        let (plan, today) = (runs(&tt, |_, _, _| Some((0, 0))), runs(&tt, changed));
+        let (plan, today) = (runs(&tt, |_, _, _| Some((0, 0, 0, false))), runs(&tt, changed));
         let midnight = (tt.first_day as i32 + TODAY) * 1440;
         let store = Store::new(1 << 24);
         let reader = Reader::new(Dataset(vec![store.open(file.len() as u64, built.root)]));
