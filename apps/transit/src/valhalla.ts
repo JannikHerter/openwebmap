@@ -237,7 +237,7 @@ export class Valhalla {
     to: LatLon,
     costing: Costing,
     signal?: AbortSignal,
-  ): Promise<{ timeS: number; distM: number; shape: string } | undefined> {
+  ): Promise<{ timeS: number; distM: number; shape: string; ferry?: boolean } | undefined> {
     const [a, b] = await Promise.all([this.placements(from, signal), this.placements(to, signal)]);
     const tries =
       a[0] || b[0]
@@ -258,11 +258,15 @@ export class Valhalla {
           },
           signal,
         )) as {
-          trip: { summary: { time: number; length: number }; legs: Array<{ shape: string }> };
+          trip: {
+            summary: { time: number; length: number; has_ferry?: boolean };
+            legs: Array<{ shape: string }>;
+          };
         };
         const leg = json.trip.legs[0];
         if (!leg) return undefined;
         return {
+          ...(json.trip.summary.has_ferry ? { ferry: true } : {}),
           timeS: json.trip.summary.time,
           distM: json.trip.summary.length * 1000,
           shape: leg.shape,

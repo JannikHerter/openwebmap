@@ -41,6 +41,8 @@ import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.drivesOnLeft
+import org.openwebmap.app.core.geo.signsInMph
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
@@ -258,42 +260,50 @@ internal fun validatedRoute(response: HttpResponse, summaryOnly: Boolean = false
 /** Points looked up on a stretch without a country. */
 private const val STRETCH_SAMPLES = 40
 
+/** A stretch of a leg in one country (null: not known), from a point of its shape on. */
+private class CountryStretch(val start: Int, val country: String?)
+
 /**
- * The countries of the route: Valhalla lists all areas visited on each leg, including a trip out
- * of a country and back. Some graphs leave a country blank (Austria on Zürich–Bregenz): those
- * stretches are looked up in the borders. A stretch is in one country, so the one most of it is
+ * The countries along a leg. Some graphs leave a country blank (Austria on Zürich–Bregenz): that
+ * stretch is looked up in the borders. A stretch is in one country, so the one most of it is
  * in: right at a border a few points can come out on the wrong side.
  */
-private fun VTrip.countries(): Set<String> = buildSet {
-    for (leg in legs) {
-        val summary = leg.summary ?: continue
-        summary.admins.mapNotNullTo(this) { it.country_code.lowercase().ifBlank { null } }
-        if (summary.admins.none { it.country_code.isBlank() }) continue
-        val crossings = summary.admin_crossings
-        for (i in 0..crossings.size) {
-            val entry = crossings.getOrNull(i - 1)
-            val exit = crossings.getOrNull(i)
-            val admin = entry?.to_admin_index ?: exit?.from_admin_index ?: 0
-            if (summary.admins.getOrNull(admin)?.country_code?.isBlank() != true) continue
-            val start = entry?.end_shape_index ?: 0
-            val end = exit?.begin_shape_index ?: leg.points.lastIndex
-            if (start !in leg.points.indices || end !in start..leg.points.lastIndex) continue
-            val step = maxOf(1, (end - start) / STRETCH_SAMPLES)
-            (start..end step step).mapNotNull { countryAt(leg.points[it]) }
-                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.let { add(it.key) }
-        }
+private fun VLeg.countriesAlong(): List<CountryStretch> {
+    val admins = summary?.admins.orEmpty()
+    val crossings = summary?.admin_crossings.orEmpty()
+    return (0..crossings.size).map { i ->
+        val entry = crossings.getOrNull(i - 1)
+        val exit = crossings.getOrNull(i)
+        val start = entry?.end_shape_index ?: 0
+        val code = admins.getOrNull(entry?.to_admin_index ?: exit?.from_admin_index ?: 0)?.country_code
+        if (code == null || code.isNotBlank()) return@map CountryStretch(start, code?.lowercase())
+        val end = exit?.begin_shape_index ?: points.lastIndex
+        if (start !in points.indices || end !in start..points.lastIndex) return@map CountryStretch(start, null)
+        val step = maxOf(1, (end - start) / STRETCH_SAMPLES)
+        val most = (start..end step step).mapNotNull { countryAt(points[it]) }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }
+        CountryStretch(start, most?.key)
     }
 }
 
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
-    val countries = trip.countries()
+    // Valhalla lists all areas visited on each leg, including a trip out of a country and back
+    val countries = LinkedHashSet<String>()
+    val mph = ArrayList<IntRange>()
     trip.legs.forEachIndexed { legIndex, leg ->
+        val along = leg.countriesAlong()
+        leg.summary?.admins?.mapNotNullTo(countries) { it.country_code.lowercase().ifBlank { null } }
+        along.mapNotNullTo(countries) { it.country }
         val lastLeg = legIndex == trip.legs.size - 1
         val offset = if (shape.isNotEmpty()) shape.size - 1 else 0
         val legShape = leg.points
         shape.addAll(if (shape.isNotEmpty()) legShape.drop(1) else legShape)
+        along.forEachIndexed { i, stretch ->
+            val end = along.getOrNull(i + 1)?.start ?: legShape.lastIndex
+            if (signsInMph(stretch.country)) mph += stretch.start + offset until end + offset
+        }
         for (m in leg.maneuvers) {
             val arrival = m.type == 4 || m.type == 5 || m.type == 6
             // the end of a leg before the last is a stop, not "you have arrived at your
@@ -311,6 +321,8 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
                 beginShapeIndex = m.begin_shape_index + offset,
                 endShapeIndex = m.end_shape_index + offset,
                 roundaboutExit = m.roundabout_exit_count?.takeIf { it > 0 },
+                // a stretch nobody knows the country of (the British bases on Cyprus) keeps to the last one's side
+                driveOnLeft = drivesOnLeft(along.lastOrNull { it.country != null && it.start <= m.begin_shape_index }?.country),
                 sign = toSign(m.sign),
                 highway = m.highway,
             )
@@ -337,6 +349,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasFerry = trip.summary.has_ferry,
         crossesBorder = countries.size > 1,
         countries = countries,
+        mph = mph,
         via = via,
         roads = roads,
         elevation = toElevation(trip),
@@ -706,7 +719,9 @@ internal fun lanesAtManeuvers(traces: List<OsrmTrace?>, route: Route): Map<Int, 
     val out = LinkedHashMap<Int, List<Lane>>()
     route.maneuvers.forEachIndexed { i, m ->
         val point = route.shape.getOrNull(m.beginShapeIndex) ?: return@forEachIndexed
-        atManeuvers.firstOrNull { distanceM(it.first, point) < LANE_MATCH_M }?.let { out[i] = it.second }
+        atManeuvers.firstOrNull { distanceM(it.first, point) < LANE_MATCH_M }?.let { (_, lanes) ->
+            out[i] = if (m.driveOnLeft) lanes.map { it.copy(driveOnLeft = true) } else lanes
+        }
     }
     return out
 }
@@ -891,6 +906,12 @@ internal fun isSlowSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
 
 // Auto waits for these details before enabling Start. Include any retries in one budget.
 private const val ROUTE_DETAIL_WAIT_MS = 5_000L
+
+/** How far from each stop the trip starts, stops or ends (straight line). */
+private fun missedBy(waypoints: List<LngLat>, trip: VTrip): List<Double> = waypoints.mapIndexed { i, stop ->
+    val at = if (i == 0) trip.legs.firstOrNull()?.points?.firstOrNull() else trip.legs.getOrNull(i - 1)?.points?.lastOrNull()
+    if (at == null) 0.0 else distanceM(stop, at)
+}
 
 /** Only the phone's mode tabs may keep a complete, untimed preview. */
 internal class RoutePreview(val routes: List<Route>, val reusable: Boolean)
@@ -1160,6 +1181,26 @@ class Router(
                 noRoute = data.error_code == 442 || data.error_code == 171 || data.error_code == 443,
                 tooFar = data.error_code == 154,
             )
+        }
+        // The same closure can also come back as a route from the far side of it, without a word:
+        // the router moves a stop that hardly any roads can be reached from to the nearest road
+        // that leads on. (The phone's own router knows no live closures.)
+        if (mode == TravelMode.CAR && live && timed && retries && !throughClosures && !res.local) {
+            val missed = missedBy(waypoints, data.trip)
+            if (missed.any { it >= CUT_OFF_M }) {
+                val through = routeDetail {
+                    request(
+                        waypoints, mode, options, live, alternates, headingDeg = headingDeg, exclude = exclude, purpose = purpose,
+                        planned = planned, weights = weights, elevation = elevation, nearby = nearby, throughClosures = true, retries = false,
+                    )
+                }
+                val reached = through?.takeIf { !it.local }?.trip?.let { missedBy(waypoints, it) }
+                if (reached != null && missed.indices.any { missed[it] >= CUT_OFF_M && reached[it] <= missed[it] / 2 }) {
+                    // (the place card can't show the warning)
+                    if (purpose == Purpose.PLACE_TIME) throw RoutingException("No place estimate", noRoute = true)
+                    return through.copy(passesClosure = true)
+                }
+            }
         }
         if (purpose == Purpose.MODE_TIME) bikeTab?.remember(body, res)
         val onPhone = res as? PhoneRouteResponse
@@ -1618,7 +1659,7 @@ class Router(
             val line by lazy(LazyThreadSafetyMode.NONE) { LineIndex(shape) }
             for (e in events.orEmpty()) {
                 // only what the router would enforce then, not display-only reports
-                if (!e.routable || e.id in closures || !eventOnRoute(e.geometry, line)) continue
+                if (!e.routable || e.id in closures || !eventOnRoute(e, line)) continue
                 val found = closureSpots(e.geometry)
                 found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
                 if (found.isNotEmpty()) {

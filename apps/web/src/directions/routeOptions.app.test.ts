@@ -116,11 +116,14 @@ test("a wheelchair walk from a hike's link can still be switched off", async () 
   const app = await openApp(`${TRIP}&mode=pedestrian&walk=hike&wc=1`, { routes });
   await openOptions(app);
   expect(screen.queryByLabelText("Hardest paths")).toBeNull();
-  const wheelchair = screen.getByLabelText<HTMLInputElement>("Wheelchair-accessible route");
+  const wheelchair = screen.getByLabelText<HTMLInputElement>("Wheelchair: avoid steps");
   expect(wheelchair.checked).toBe(true);
+  // the route says what nobody checked
+  expect(await screen.findByText(/^Kerbs, width and slope aren't checked/)).toBeTruthy();
   // (the switch goes away with it: a hike has none)
   await click(wheelchair);
-  expect(screen.queryByLabelText("Wheelchair-accessible route")).toBeNull();
+  expect(screen.queryByLabelText("Wheelchair: avoid steps")).toBeNull();
+  expect(screen.queryByText(/^Kerbs, width and slope aren't checked/)).toBeNull();
   // back to the hike the link asked for
   expect(screen.getByLabelText<HTMLSelectElement>("Hardest paths").value).toBe("3");
 });

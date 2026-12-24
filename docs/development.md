@@ -8,16 +8,17 @@
 - Docker with the Compose plugin (`docker compose version`)
 - On Linux, `pasta` (package `passt`, often installed with Podman): the web e2e tests run in
   a network namespace of their own ([E2e and Docker](#e2e-and-docker))
-- ~75 GB free disk (~100 GB with public transport), 16 GB RAM (32 GB recommended while building the routing graph)
+- ~75 GB free disk (~100 GB with public transport) for the first seven countries, 16 GB RAM (32 GB recommended while building the routing graph)
 
 ## First-time setup
 
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI, FR,
-#    MC, DK, CZ, SI).
-#    ~50 GB (incl. 5.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
+# 1. Download data for the region in scripts/data/regions.sh: 48 countries, ~130 GB, too much for
+#    most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
+#    export OWM_COUNTRIES="de nl be lu at ch li"
+#    The OSM extracts are merged with osmium (in a container).
 #    What no app reads is left out of the basemap while it downloads (convert-tiles.sh,
 #    map-style.md#slim-tiles; ~25 CPU minutes, the tool is built in Docker the first time).
 #    SLIM_BASEMAP=0 keeps all of it. The road shields' own tiles are built from the basemap right
@@ -374,6 +375,31 @@ it finds the stack's containers by their compose project.
 
 ## Merging
 
+### Merge train
+
+Finished pull requests with the label `merge-train` are tested together and merged together
+(`scripts/ci/merge-train.ts`, started by `merge-train.yml`), so that the long tests run once for
+several of them, and main can't go red because two that are fine alone don't fit together:
+
+1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
+   or whose own required checks failed, loses the label. One that conflicts with another in the train takes the next.
+2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (phone and tablet) if one of the
+   pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
+3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
+   gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
+   meanwhile, the pull requests are merged one by one instead.
+4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
+   the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
+
+The commit status `merge train` on a pull request says where it is. A pull request that changes a workflow
+can't go along: GitHub doesn't let a workflow's token push one. One that touches the data scripts first
+needs their trial build to pass (`ready-to-merge` starts it). While main is red no train departs.
+
+If a train seems stuck: `gh workflow run merge-train.yml` looks again and does the next step. To stop one, take the label
+off one of its pull requests.
+
+### Main's rules
+
 Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android`, `images` and
 `budgets` jobs of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
 branch merged with main as it was at the push: a push while main is red goes red too, but a
@@ -399,8 +425,8 @@ Never `--admin`. Renaming or removing one of the five jobs needs the ruleset cha
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web
-e2e suite only with the `ready-to-merge` label. Wait for both before you merge. A merge queue would test each combination without these rules, but GitHub offers
-it only to repositories owned by an organisation.
+e2e suite only with the `ready-to-merge` label. Wait for both before you merge. GitHub's own merge queue would do what the merge train does, but
+GitHub offers it only to repositories owned by an organisation.
 
 ### CI runners
 
@@ -411,9 +437,20 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 `core/` took ~113 runner minutes in 19 jobs, and the required jobs were done after 5.6 hours
 (median; four days before 18 minutes). Hence:
 
-- **The speed jobs** (`web-perf`, `android-perf`) run on a pull request with the `perf` label
-  only. Set it when the change could make something slower or is meant to make it faster:
-  `gh pr edit <n> --add-label perf`.
+- **The speed jobs** (`web-perf`, `android-perf`) run when a pull request gets the `perf` label, and
+  once more when it gets `ready-to-merge`, not on pushes. Set it when the change could make something
+  slower or is meant to make it faster: `gh pr edit <n> --add-label perf`.
+- **The data builds** (`region-data.yml`, `transit-import.yml`, `dev-routing.yml`) try a change of their
+  scripts with the `ready-to-merge` label only, like the UI tests below. On 2026-12-24, when every push
+  started them, they and the speed jobs took as many runner minutes as all required checks together.
+  Before that start one by hand when you need its result:
+
+  ```bash
+  gh workflow run transit-import.yml --ref <branch>
+  gh workflow run dev-routing.yml --ref <branch> -f country=luxembourg
+  gh workflow run region-data.yml --ref <branch> -f countries=lu -f bbox=5.7,49.4,6.6,50.2 \
+    -f health='Luxembourg|lat=49.611&lon=6.13' -F publish=false
+  ```
 - **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
   label only: when it is set, and on every push after that. Set it when the change is finished
   and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
@@ -445,6 +482,11 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   changes nothing they check: they are required, so they always start. `geocoder` and `android`
   list their paths in `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a
   file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
+  `geocoder` and `android` also end early when exactly the same files passed them in the last 7 days, on an
+  earlier push or in another pull request: a job that passes uploads an artifact named after the hash of its
+  files. On 2026-12-23 and 12-24 that was so for 23 % of the pull requests' `android` minutes (mostly pushes that
+  changed something else) and 58 % of `geocoder`'s. Forks' results don't count, and main
+  always does the full work. Delete the artifact `passed-<job>-<hash>` to run a job anyway.
 - **`android`** continues main's newest build on a pull request (`app/build` from the cache,
   ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
   continue an older build and saves its own (only the newest is kept), so a mistake in Gradle's
@@ -864,11 +906,11 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 ### On CI: the web-perf job
 
 `.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
-fails when it is clearly slower. It is advisory, not a required check. It runs on PRs with the
-`perf` label that change the app (`apps/web`, `packages/shared`, the lockfile;
+fails when it is clearly slower. It is advisory, not a required check. It runs when a PR gets
+the `perf` label and once more when it gets `ready-to-merge`, if it changes the app (`apps/web`, `packages/shared`, the lockfile;
 [why not on all](#ci-runners)), and by hand (Actions → Web speed → Run workflow: a branch
-against its merge base with main). A run takes about 15 minutes on one runner, and a newer
-push cancels the older run.
+against its merge base with main). A run takes about 15 minutes on one runner. A push
+doesn't start it: to time a later commit, take `perf` off and set it again.
 
 How it measures (`scripts/ci/bench-ab.sh`):
 
@@ -941,6 +983,41 @@ table above for those runs.
 Locally the same script compares two builds on a quiet machine:
 `scripts/ci/bench-ab.sh <dist A> <dist B> <out folder>`. Its timings on a busy machine say
 nothing.
+
+### Experiments on GitHub's runners
+
+A trial workflow on a branch of its own (a data build, a load test, a benchmark) runs on the same 20
+places as the pull requests' checks, and GitHub starts jobs in the order they came. On 2026-12-23 and
+12-24 such trials took two thirds of all runner minutes, and in the afternoon the checks waited up to 35 minutes
+for them. So all experiments share a few slots: 5 by day, 12 from 23:00 to 7:00 (Berlin). A job without a
+free slot waits, without a runner and without being cancelled. Each trial workflow asks for its slots first:
+
+```yaml
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 3, minutes: 40 }   # how many jobs take a slot, and what the longest takes, roughly
+  build:                             # one job
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+  measure:                           # two at once: the matrix' jobs take the slots after it
+    needs: [slots, build]
+    strategy: { matrix: { index: [1, 2] } }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.index] }}", queue: max }
+```
+
+- **Every job takes a slot**, except ones that take less than a minute. Jobs that wait for each other can
+  share one: use the same index.
+- **`minutes`** decides which slot is free first, and who may start at night. Jobs of up to 20 minutes
+  have a slot that longer ones don't get. Always set `timeout-minutes` too: a hung job holds its slot.
+- **Let a run fail early**: check inputs, disk space and downloads before the hours of work. On each of
+  those two days ~1,450 minutes went into runs that failed or were cancelled.
+- **Long ones at night**: a run of several hours started after 23:00 holds up nobody. One that was
+  started before and still waits keeps its day slot: cancel it and start it again.
+- A new workflow that isn't an experiment goes into the list in `scripts/ci/experiment-slots.test.ts`.
 
 ### Serving load test
 

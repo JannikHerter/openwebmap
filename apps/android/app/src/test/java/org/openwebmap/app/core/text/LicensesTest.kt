@@ -97,6 +97,13 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows the Catalan government's licence`() {
+        val url = "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies"
+        for (name in listOf("Llicència oberta d'ús d'informació - Catalunya", "Llicència oberta d’ús d’informació – Catalunya"))
+            assertEquals(listOf(name to url), urls("Servei Català de Trànsit ($name)"))
+    }
+
+    @Test
     fun `knows the address registers' licences`() {
         val ouverte = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
         assertEquals(listOf("Licence Ouverte 2.0" to ouverte), urls("adresse.data.gouv.fr (Licence Ouverte 2.0)"))

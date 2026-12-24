@@ -175,6 +175,8 @@ data class Maneuver(
     val beginShapeIndex: Int,
     val endShapeIndex: Int,
     val roundaboutExit: Int? = null,
+    /** Where people drive on the left: roundabouts go clockwise. */
+    val driveOnLeft: Boolean = false,
     val sign: ManeuverSign? = null,
     /** On a motorway (Valhalla's `highway`). */
     val highway: Boolean = false,
@@ -199,6 +201,8 @@ data class Route(
     val crossesBorder: Boolean = false,
     /** The countries it goes through ("de"); empty when the router doesn't say. */
     val countries: Set<String> = emptySet(),
+    /** Where the signs say miles per hour: stretches of the shape's segments. */
+    val mph: List<IntRange> = emptyList(),
     /** The most important street names along the route, for "via ..." labels. */
     val via: List<String> = emptyList(),
     /** Metres along each named road ("B31" → 21000), to tell similar routes apart. */
@@ -310,6 +314,8 @@ data class TrafficEvent(
     val maxSpeedKph: Int? = null,
     /** A recommendation, not mandatory. */
     val advisory: Boolean = false,
+    /** The road it closes, each directed stretch as a polyline6 (`packages/shared` `TrafficEvent.closedRoads`). */
+    val closedRoads: List<String> = emptyList(),
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */
@@ -323,8 +329,14 @@ data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
 /**
  * A lane before a maneuver (Valhalla's OSRM-format `intersections[].lanes`; web:
  * directions/routeDetails.ts `Lane`). `indications`: "left", "straight", "slight right" …
+ * `driveOnLeft`: where people drive on the left, a U-turn goes to the right.
  */
-data class Lane(val indications: List<String>, val valid: Boolean, val validIndication: String? = null) {
+data class Lane(
+    val indications: List<String>,
+    val valid: Boolean,
+    val validIndication: String? = null,
+    val driveOnLeft: Boolean = false,
+) {
     /** The arrow to draw: the indication that applies to a lane to take, else its first (web: `laneIcon`). */
     val arrow: String
         get() = (validIndication?.takeIf { valid } ?: indications.firstOrNull() ?: "straight").let {

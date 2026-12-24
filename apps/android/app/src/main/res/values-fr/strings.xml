@@ -12,6 +12,10 @@
         <item>Style cartographique d’OpenWebMap</item>
         <item>Calcul des itinéraires avec Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Relief et courbes de niveau</string>
+    <string name="aboutTerrainMerged">Modèles altimétriques de nombreux producteurs, réunis par Mapterhorn et modifiés par OpenWebMap (altitudes plus grossières)</string>
+    <string name="aboutTerrainLiability">Les organisations responsables du programme Copernicus en vertu de la loi ou par délégation n’encourent aucune responsabilité pour toute utilisation du Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">Tous les producteurs et licences des altitudes</string>
     <string name="aboutImageryTitle">Photos aériennes et images satellites</string>
     <string name="attrAerial">Photos aériennes des instituts géographiques nationaux et régionaux</string>
     <string name="attrImagery">Image satellite – Union européenne, contient des données Copernicus Sentinel modifiées (%1$d)</string>
@@ -23,6 +27,11 @@
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
         <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole et Eurométropole de Strasbourg</item>
+        <item>Finlande – Fintraffic</item>
+        <item>Lituanie – Via Lietuva</item>
+        <item>Islande – Vegagerðin</item>
+        <item>Italie – Autostrada del Brennero</item>
+        <item>Espagne – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">Numéros de maison dans la recherche</string>
     <string name="aboutAddressesIntro">Lorsque des numéros de maison manquent dans OpenStreetMap, OpenWebMap convertit les données des registres officiels d’adresses et ajoute les numéros manquants à l’index de recherche.</string>
@@ -348,6 +357,7 @@
     <string name="skySnow">neige</string>
     <string name="skyThunder">orages</string>
     <string name="speedLimit">Limitation à %1$s km/h</string>
+    <string name="speedLimitMph">Limitation à %1$s mph</string>
     <string name="spokenMetres">%1$s mètres</string>
     <string name="distanceUnits">Unités de distance</string>
     <string name="kilometres">Kilomètres</string>
@@ -360,6 +370,14 @@
     <string name="start">Démarrer</string>
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
+    <string name="recommendedConnection">Recommandé</string>
+    <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>
+    <string name="riskyLastChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, il n’y a pas d’autre trajet dans la journée qui suit.</string>
+    <string name="ifMissedLater">Si vous manquez %1$s : arrivée %2$s, %3$s plus tard</string>
+    <string name="ifMissedOnTime">Si vous manquez %1$s : un autre trajet vous y amène quand même à %2$s</string>
+    <string name="ifMissedNone">Si vous manquez %1$s : aucun autre trajet dans la journée qui suit</string>
+    <string name="ifMissedMidnight">Aucun trajet ultérieur n’arrive avant minuit.</string>
+    <string name="ifMissedLongDistance">Si un retard ou une suppression en est la cause, vous pouvez alors continuer en IC ou ICE même avec un billet valable seulement en transport régional, comme le Deutschlandticket : achetez un billet et demandez le remboursement, jusqu’à 120 €.</string>
     <string name="stepFree">Sans marches</string>
     <string name="regionalOnly">Régional uniquement</string>
     <string name="fewerTransfers">Moins de correspondances</string>
@@ -526,7 +544,7 @@
     <string name="bikeRoad">Vélo de route</string>
     <string name="bikeMountain">VTT</string>
     <string name="bikeEbike">Vélo électrique</string>
-    <string name="wheelchairRoute">Itinéraire accessible en fauteuil roulant</string>
+    <string name="wheelchairAvoidSteps">Fauteuil roulant : éviter les marches</string>
     <string name="walkTypeWalk">Promenade</string>
     <string name="walkTypeHike">Randonnée</string>
     <string name="hikeDifficulty">Sentiers les plus difficiles</string>
@@ -548,7 +566,9 @@
     <string name="routeShortHike">Le chemin est peut-être plus difficile que votre limite ne le permet.</string>
     <string name="hikeDifficultyParts">Difficulté (échelle CAS)</string>
     <string name="wheelchairSteps">Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.</string>
+    <string name="wheelchairUnchecked">Les bordures de trottoir, la largeur et la pente ne sont pas vérifiées : certaines parties de cet itinéraire peuvent être impraticables en fauteuil roulant.</string>
     <string name="wheelchairStepsShort">Cet itinéraire comporte des marches ou un escalator</string>
+    <string name="wheelchairUncheckedShort">Bordures, largeur, pente non vérifiées</string>
     <string name="motorwaySpeed">Vitesse sur autoroute sans limitation (km/h)</string>
     <string name="cyclingSpeed">Vitesse à vélo (km/h)</string>
     <string name="walkingSpeed">Vitesse de marche (km/h)</string>
