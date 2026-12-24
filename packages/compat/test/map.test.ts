@@ -72,6 +72,47 @@ describe("Map", () => {
   });
 });
 
+describe("what lies over the map", () => {
+  it("stays the same element when the engine comes: a site may listen on it", async () => {
+    const div = box();
+    new g.Map(div, { center: berlin, zoom: 10 });
+    // what Terra Draw looks for
+    const find = () => div.querySelector('div[style*="z-index: 3;"]');
+    const surface = find();
+    expect(surface).not.toBeNull();
+    await settle();
+    expect(find()).toBe(surface);
+    expect(StubEngine.all.at(-1)?.surface.contains(surface)).toBe(true);
+  });
+  it("credits the relief's makers where the relief is shown", () => {
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    const credit = () => div.querySelector(".owm-credit")?.textContent;
+    expect(credit()).toContain("OpenStreetMap");
+    expect(credit()).not.toContain("Mapterhorn");
+    map.setMapTypeId("terrain");
+    expect(credit()).toContain("Mapterhorn");
+  });
+  it("has a menu of map types and a camera control for a site that asks for them", () => {
+    const div = box();
+    const map = new g.Map(div, {
+      center: berlin,
+      zoom: 10,
+      cameraControl: true,
+      mapTypeControlOptions: { style: g.MapTypeControlStyle.DROPDOWN_MENU },
+    });
+    const button = (label: string) =>
+      div.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    const camera = button("Map controls");
+    expect(button("Move left")?.closest("[hidden]")).not.toBeNull();
+    camera?.click();
+    expect(button("Move left")?.closest("[hidden]")).toBeNull();
+    button("Map")?.click();
+    button("Terrain")?.click();
+    expect(map.getMapTypeId()).toBe("terrain");
+  });
+});
+
 describe("OverlayView", () => {
   it("leaves an old clusterer's own methods alone, and draws when the map has bounds", async () => {
     // (as MarkerClusterer does it: its methods first, then all of OverlayView's in a loop)

@@ -15,7 +15,8 @@ services:
     build:
       context: ..
       dockerfile: infra/platform/Dockerfile
-    image: openwebmap/platform:local
+    # (here and not in compose.images.yml, which would start it everywhere)
+    image: "${OWM_IMAGES:-openwebmap}/platform:${OWM_VERSION:-local}"
     environment:
       GEOCODER_URL: "http://geocoder:2322"
       VALHALLA_URL: "http://valhalla:8002"

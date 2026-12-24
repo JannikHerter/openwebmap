@@ -30,19 +30,22 @@ export const CSS = `
 :where(.owm-compat .gm-style-iw-d){overflow:auto;padding-inline-end:12px;user-select:text;overflow-wrap:break-word}
 .owm-compat .gm-style-iw-tc{position:absolute;bottom:0;left:0;width:24px;height:13px;transform:translateX(-50%)}
 .owm-compat .gm-style-iw-tc::after{content:"";position:absolute;inset:0;background:#fff;clip-path:polygon(0 0,50% 100%,100% 0)}
-:where(.owm-compat .gm-ui-hover-effect){display:block;margin-inline-start:auto;width:32px;height:32px;padding:0;border:0;background:none;cursor:pointer;opacity:.6;color:#000;flex:none}
-:where(.owm-compat .gm-ui-hover-effect:hover){opacity:1}
+.owm-compat button.gm-ui-hover-effect{box-sizing:border-box;min-width:0;min-height:0;border-radius:0;box-shadow:none;display:block;margin-inline-start:auto;width:32px;height:32px;padding:0;border:0;background:none;cursor:pointer;opacity:.6;color:#000;flex:none}
+.owm-compat button.gm-ui-hover-effect:hover{background:none;opacity:1}
 .owm-compat .owm-controls{position:absolute;inset:0;z-index:1000000;pointer-events:none}
 .owm-compat .owm-corner{position:absolute;display:flex;pointer-events:none}
 .owm-compat .owm-corner>*{pointer-events:auto;flex:none}
-:where(.owm-compat .gmnoprint button,.owm-compat .gm-control-active,.owm-compat .gm-style-mtc button){box-sizing:border-box;background:#fff;color:#444;border:0;margin:0;padding:0;cursor:pointer;font:500 15px/1 Roboto,Arial,sans-serif;display:flex;align-items:center;justify-content:center}
-:where(.owm-compat .gmnoprint button:hover){color:#000;background:#f4f4f4}
+.owm-compat .owm-ctl button{box-sizing:border-box;display:flex;align-items:center;justify-content:center;float:none;position:static;width:40px;min-width:0;max-width:none;height:40px;min-height:0;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:#fff;color:#444;cursor:pointer;font:500 15px/1 Roboto,Arial,sans-serif;letter-spacing:normal;text-transform:none;text-shadow:none}
+.owm-compat .owm-ctl button:hover,.owm-compat .owm-ctl button:focus{color:#000;background:#f4f4f4}
 .owm-compat .owm-ctl{margin:10px;border-radius:4px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.3);background:#fff}
-.owm-compat .owm-ctl button{width:40px;height:40px}
 .owm-compat .gm-style-mtc{display:flex}
-.owm-compat .gm-style-mtc button{width:auto;padding:0 14px}
-.owm-compat .gm-style-mtc button[aria-pressed=true]{font-weight:700;color:#000}
-.owm-compat .owm-zoom button+button{border-block-start:1px solid #e6e6e6}
+.owm-compat .gm-style-mtc[data-menu]{flex-direction:column;align-items:stretch}
+.owm-compat .owm-ctl.gm-style-mtc button{width:auto;padding:0 14px}
+.owm-compat .owm-ctl.gm-style-mtc button[aria-pressed=true]{font-weight:700;color:#000}
+.owm-compat .owm-ctl.owm-zoom button+button{border-block-start:1px solid #e6e6e6}
+.owm-compat .owm-camera-box{display:flex;flex-direction:column;align-items:flex-end}
+.owm-compat .owm-camera{display:grid;grid-template-columns:repeat(3,40px);margin-block-end:0}
+.owm-compat .owm-camera[hidden]{display:none}
 .owm-compat .owm-credit{position:absolute;right:0;bottom:0;z-index:1000001;background:rgba(255,255,255,.75);color:#333;padding:1px 6px;font:400 10px/14px Roboto,Arial,sans-serif;max-width:100%;box-sizing:border-box}
 .owm-compat .owm-credit a{color:inherit;text-decoration:none}
 .owm-compat .owm-credit a:hover{text-decoration:underline}

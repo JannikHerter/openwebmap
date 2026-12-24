@@ -43,7 +43,7 @@ async function buildEngine() {
     ...shared,
     base: "./",
     // the stylesheet goes into the module: another site loads one file less
-    plugins: [inlineCss()],
+    plugins: [inlineCss(), withoutAppTexts()],
     worker: {
       format: "es",
       rolldownOptions: { output: { entryFileNames: "worker-[hash].js" } },
@@ -106,6 +106,16 @@ if (values.sizes)
       `${file}  ${(raw.length / 1000).toFixed(0)} kB, ${(brotliCompressSync(raw).length / 1000).toFixed(1)} kB br`,
     );
   }
+
+/** The app's texts in 13 languages stay out: about 30 kB for each visitor. */
+function withoutAppTexts() {
+  return {
+    name: "owm-without-app-texts",
+    enforce: "pre" as const,
+    resolveId: (id: string) =>
+      id.endsWith("/lib/i18n.ts") ? join(root, "src/engine/i18n.ts") : undefined,
+  };
+}
 
 function inlineCss() {
   return {

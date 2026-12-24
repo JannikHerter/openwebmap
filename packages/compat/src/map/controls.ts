@@ -1,6 +1,6 @@
 import { env, text } from "../base/env.ts";
 import { MVCArray } from "../base/mvc.ts";
-import { ControlPosition as P } from "../constants.ts";
+import { MapTypeControlStyle, ControlPosition as P } from "../constants.ts";
 import type { MapImpl } from "./map.ts";
 
 /** Where each position's elements stand: inset side(s) and how they follow one another. */
@@ -51,6 +51,11 @@ const ICONS = {
   plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
   minus: "M5 11h14v2H5z",
   full: "M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z",
+  camera: "M12 2l4 4h-8zM12 22l-4-4h8zM2 12l4-4v8zM22 12l-4 4V8zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z",
+  up: "M12 8l6 6-1.400 1.400L12 10.800l-4.600 4.600L6 14z",
+  down: "M12 16l-6-6 1.400-1.400L12 13.200l4.600-4.600L18 10z",
+  left: "M8 12l6-6 1.400 1.400L10.800 12l4.600 4.600L14 18z",
+  right: "M16 12l-6 6-1.400-1.400L13.200 12 8.600 7.400 10 6z",
   close:
     "M19 6.400 17.600 5 12 10.600 6.400 5 5 6.400 10.600 12 5 17.600 6.400 19 12 13.400 17.600 19 19 17.600 13.400 12z",
 };
@@ -92,7 +97,7 @@ export class Controls {
     this.credit = this.doc.createElement("div");
     this.credit.className = "owm-credit gmnoprint";
     root.append(this.credit);
-    this.setCredit([]);
+    this.setCredit();
     for (let position = 0; position <= 25; position++) {
       const list = new MVCArray<HTMLElement>();
       this.lists[position] = list;
@@ -101,8 +106,9 @@ export class Controls {
     }
   }
 
-  /** The credit OpenStreetMap's licence asks for: no option turns it off. */
-  setCredit(more: string[]) {
+  /** The credits the data's licences ask for: no option turns them off. */
+  private setCredit() {
+    const relief = this.map.getMapTypeId() === "terrain";
     const link = (href: string, label: string) => {
       const a = this.doc.createElement("a");
       a.href = href;
@@ -119,7 +125,7 @@ export class Controls {
       link("https://protomaps.com", "Protomaps"),
       " · ",
       link(env.origin, "OpenWebMap"),
-      ...more.flatMap((m) => [" · ", m]),
+      ...(relief ? [" · ", link("https://mapterhorn.com/attribution", "Mapterhorn")] : []),
     );
   }
 
@@ -197,6 +203,7 @@ export class Controls {
   }
 
   update() {
+    this.setCredit();
     const get = (key: string) => this.map.get(key) as unknown;
     const none = !!get("disableDefaultUI");
     const wanted = (key: string, normally: boolean) => {
@@ -214,6 +221,12 @@ export class Controls {
         this.button(text("zoomIn"), icon(this.doc, "plus"), () => this.map._zoomBy(1)),
         this.button(text("zoomOut"), icon(this.doc, "minus"), () => this.map._zoomBy(-1)),
       ),
+    );
+    this.show(
+      "camera",
+      wanted("cameraControl", false),
+      position("cameraControl", P.RIGHT_BOTTOM),
+      () => this.cameraBox(),
     );
     const canFull = !!this.doc.fullscreenEnabled;
     this.show(
@@ -240,11 +253,36 @@ export class Controls {
     this.updateScale(wanted("scaleControl", false));
   }
 
+  /** One button that opens the others: move the map and zoom, without dragging. */
+  private cameraBox(): HTMLElement {
+    const pan = (name: "up" | "down" | "left" | "right", x: number, y: number) =>
+      this.button(text(name), icon(this.doc, name), () => {
+        const { width, height } = this.map._view();
+        this.map.panBy((x * width) / 4, (y * height) / 4);
+      });
+    const panel = this.box(
+      "owm-ctl owm-camera",
+      this.button(text("zoomIn"), icon(this.doc, "plus"), () => this.map._zoomBy(1)),
+      pan("up", 0, -1),
+      this.button(text("zoomOut"), icon(this.doc, "minus"), () => this.map._zoomBy(-1)),
+      pan("left", -1, 0),
+      pan("down", 0, 1),
+      pan("right", 1, 0),
+    );
+    panel.hidden = true;
+    const toggle = this.button(text("camera"), icon(this.doc, "camera"), () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    });
+    toggle.setAttribute("aria-expanded", "false");
+    return this.box("owm-camera-box", panel, this.box("owm-ctl", toggle));
+  }
+
   private fillMapTypes() {
     const el = this.own.get("mapType");
     if (!el) return;
     const options = this.map.get("mapTypeControlOptions") as
-      | { mapTypeIds?: string[] | null }
+      | { mapTypeIds?: string[] | null; style?: number | null }
       | undefined;
     const ids = (options?.mapTypeIds ?? ["roadmap", "terrain"]).filter(
       // no aerial images on other people's sites: their publishers haven't agreed to that
@@ -257,13 +295,24 @@ export class Controls {
       if (type?.name) return type.name;
       return id === "terrain" ? text("terrain") : text("map");
     };
-    el.replaceChildren(
-      ...ids.map((id) => {
-        const b = this.button(label(id), label(id), () => this.map.setMapTypeId(id));
-        b.setAttribute("aria-pressed", String(id === current));
-        return b;
-      }),
-    );
+    const buttons = ids.map((id) => {
+      const b = this.button(label(id), label(id), () => this.map.setMapTypeId(id));
+      b.setAttribute("aria-pressed", String(id === current));
+      return b;
+    });
+    const menu = options?.style === MapTypeControlStyle.DROPDOWN_MENU;
+    el.toggleAttribute("data-menu", menu);
+    if (!menu) return el.replaceChildren(...buttons);
+    // one button with the current type, which opens the others below it
+    const now = label(String(current));
+    const rest = this.box("", ...buttons);
+    rest.hidden = true;
+    const open = this.button(now, `${now} ▾`, () => {
+      rest.hidden = !rest.hidden;
+      open.setAttribute("aria-expanded", String(!rest.hidden));
+    });
+    open.setAttribute("aria-expanded", "false");
+    el.replaceChildren(open, rest);
   }
 
   updateScale(on = !!this.scale) {

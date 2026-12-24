@@ -44,7 +44,7 @@
 	# The map's archives, by name: what else is in the folder (offline regions, car parks, zones …)
 	# stays ours until its publishers' terms are checked for this
 	# (docs/research/2026-12-open-platform-law.md, section 4)
-	@tiles path /tiles/basemap.pmtiles /tiles/world-low.pmtiles /tiles/terrain.pmtiles /tiles/shields.pmtiles /tiles/region.json
+	@tiles path /tiles/basemap.pmtiles /tiles/overlays.pmtiles /tiles/world-low.pmtiles /tiles/terrain.pmtiles /tiles/shields.pmtiles /tiles/region.json
 	handle @tiles {
 		uri strip_prefix /tiles
 		root * /srv/tiles
