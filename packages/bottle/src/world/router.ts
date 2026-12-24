@@ -144,9 +144,13 @@ export class Router {
   private route(body: any): object {
     const mode = modeOf(body.costing);
     const excluded = new Set<Edge>();
-    for (const { lon, lat } of body.exclude_locations ?? [])
-      for (const { edge } of this.candidates(spotOf([lon, lat]), 50, () => true).slice(0, 2))
-        excluded.add(edge);
+    // all roads at the nearest spot, with a heading only those that lead there
+    for (const { lon, lat, heading: to, heading_tolerance = 60 } of body.exclude_locations ?? [])
+      for (const { edge, along } of this.nearest(spotOf([lon, lat]), 0.1, (e) => e[mode])) {
+        const off =
+          to === undefined ? 0 : Math.abs(((heading(edge, along) - to + 540) % 360) - 180);
+        if (off <= heading_tolerance) excluded.add(edge);
+      }
     const cost = this.costs(body, mode, excluded);
     const stops = (body.locations as Array<{ lon: number; lat: number; radius?: number }>).map(
       ({ lon, lat, radius = 0 }) => {
