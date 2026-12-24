@@ -44,7 +44,15 @@ import { useModelConsent } from "./consent.ts";
 import { isPast } from "./dayOut.ts";
 import { kindName, useKindNames } from "./kindNames.ts";
 import { useAskStatus } from "./status.ts";
-import { locateAll, type Missing, START, travelMode, withinReach } from "./where.ts";
+import {
+  byTransit,
+  locateAll,
+  type Missing,
+  ownDay,
+  START,
+  travelMode,
+  withinReach,
+} from "./where.ts";
 import {
   type Chip,
   checkDetails,
@@ -91,18 +99,10 @@ const whereOf = ({ where, stops }: AskQuery) =>
 
 /** ... and when: another day the trains reach something else. */
 const whenOf = ({ where, stops }: AskQuery) =>
-  [where, ...stops.map((stop) => stop.where)].some(
-    (w) => w?.kind === "reach" && w.mode === "transit",
-  )
-    ? JSON.stringify(stops[0]?.time ?? null)
+  [where, ...stops.map((stop) => stop.where)].some(byTransit)
+    ? JSON.stringify(stops.map(({ time }) => time ?? null))
     : "";
 const isThere = (a: AskQuery, b: AskQuery) => whereOf(a) === whereOf(b) && whenOf(a) === whenOf(b);
-
-/** The day a later stop names for itself: "a museum on Saturday, then a pool on Sunday". */
-const ownDay = ({ stops }: AskQuery, i: number) => {
-  const day = stops[i]?.time?.day;
-  return day && day !== stops[0]?.time?.day ? day : undefined;
-};
 
 const lookAt = ({ around, radiusM, route, reach }: AskedAt): AskLook => ({
   around,

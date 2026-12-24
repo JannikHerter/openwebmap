@@ -237,7 +237,7 @@ export function chipsOf(
         nearby: stop.nearby.filter((_, k) => k !== j),
       });
     const where = stop.where && whereLabel(stop.where);
-    if (where) add("where", where, omit(stop, "where"));
+    if (where) add("own-where", where, omit(stop, "where"));
     return chips;
   });
   const whole: Chip[] = [];

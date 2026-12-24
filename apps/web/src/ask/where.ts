@@ -140,6 +140,14 @@ async function reachFrom(
   };
 }
 
+/** The day a later stop names for itself: "a museum on Saturday, then a pool on Sunday". */
+export const ownDay = ({ stops }: Pick<AskQuery, "stops">, i: number) => {
+  const day = stops[i]?.time?.day;
+  return day && day !== stops[0]?.time?.day ? day : undefined;
+};
+export const byTransit = (where: AskWhere | undefined) =>
+  where?.kind === "reach" && where.mode === "transit";
+
 /** Where all the stops are: the question's place, and those of stops that have one of their own. */
 export async function locateAll(
   { where, stops }: Pick<AskQuery, "where" | "stops">,
@@ -150,9 +158,11 @@ export async function locateAll(
 ): Promise<AskedAt | Missing> {
   // (two stops in one place are looked up once)
   const found = new Map<string, Promise<AskedAt | Missing>>();
-  const at = (where: AskWhere) => {
-    const key = JSON.stringify(where);
-    const place = found.get(key) ?? locate(where, stops[0]?.time, area, options, known, signal);
+  const at = (where: AskWhere, i = 0) => {
+    // (the trains of that day)
+    const time = stops[ownDay({ stops }, i) ? i : 0]?.time;
+    const key = JSON.stringify([where, byTransit(where) ? time : null]);
+    const place = found.get(key) ?? locate(where, time, area, options, known, signal);
     found.set(key, place);
     return place;
   };
@@ -160,8 +170,9 @@ export async function locateAll(
   if ("need" in all) return all;
   const own: Record<number, AskedAt> = {};
   for (const [i, stop] of stops.entries()) {
-    if (!stop.where) continue;
-    const place = await at(stop.where);
+    const there = stop.where ?? (byTransit(where) && ownDay({ stops }, i) ? where : undefined);
+    if (!there) continue;
+    const place = await at(there, i);
     if ("need" in place) return place;
     own[i] = place;
   }

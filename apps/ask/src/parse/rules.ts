@@ -12,7 +12,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
-import { ideally, TAKEN, type TakenClock, takeClock, wrongEnd } from "./clock.ts";
+import { ideally, TAKEN, type TakenClock, takeClock, withoutIts, wrongEnd } from "./clock.ts";
 import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import * as W from "./words.ts";
@@ -158,6 +158,8 @@ interface Token {
   comma: boolean;
   /** ... and it was a price or hours, which are taken out before the words are read. */
   took: boolean;
+  /** "Fleisch & Fisch", "Hunde/Kinder": a sign that joins like a word does. */
+  sign?: "or" | "and";
 }
 
 const CURRENCIES: Array<[AskCurrency, string]> = [
@@ -201,7 +203,7 @@ function takePrice(text: string): {
   if (least) return { rest: rest.replace(least, " "), unsure: `${least}${m[0]}`.trim() };
   const currency = CURRENCIES.find(([, w]) => new RegExp(`^(?:${w})$`, "iu").test(said ?? ""))?.[0];
   return {
-    rest,
+    rest: withoutIts(rest),
     max: Number(amount.replace(",", ".")),
     ...(currency ? { currency } : {}),
     ...ideally(text.slice(0, m.index), text.slice(m.index + m[0].length)),
@@ -212,7 +214,12 @@ const endOf = (m: RegExpExecArray | undefined) => (m ? m.index + m[0].length : 0
 const gapOf = (gap: string) => {
   const comma = [...gap.matchAll(/[,;!?–—]|\.\s/g)].at(-1)?.index;
   const took = gap.indexOf(TAKEN);
-  return { comma: comma !== undefined, took: took >= 0 && comma !== undefined && took < comma };
+  const sign: Token["sign"] = /[/|]/.test(gap) ? "or" : /[&+]/.test(gap) ? "and" : undefined;
+  return {
+    comma: comma !== undefined,
+    took: took >= 0 && comma !== undefined && took < comma,
+    ...(sign ? { sign } : {}),
+  };
 };
 const tokensOf = (text: string): Token[] =>
   // "d'Ulm", "children's" and "Neu-Ulm" are two words, written together again in a name
@@ -250,6 +257,7 @@ function unglue(t: Token): Token[] {
     joint: " ",
     comma: !i && t.comma,
     took: !i && t.took,
+    ...(!i && t.sign ? { sign: t.sign } : {}),
   }));
 }
 
@@ -483,6 +491,16 @@ const isDish = (p: Piece, lexicon: Lexicon) =>
   !!has(p, "dish") || (!p.meanings.length && lexicon.isDish(p.words[0]?.text ?? ""));
 /** (Else they only say who is coming along.) */
 const CHILDREN = /^(kind|kindern?|kids|children|kinderen|enfants|famil(y|ien?|ies|les?))$/;
+const isMore = (p: Piece | undefined, lexicon: Lexicon) =>
+  !!p && (isDish(p, lexicon) || (p.words.length === 1 && CHILDREN.test(p.words[0]?.text ?? "")));
+/** What joins the piece there to the one before, and where the second thing begins. */
+function linkAt(parts: Piece[], j: number): { by: "or" | "and" | "comma"; at: number } | undefined {
+  const [word, more] = parts[j]?.words ?? [];
+  if (!word) return undefined;
+  if (!more && OR.test(word.text)) return { by: "or", at: j + 1 };
+  if (!more && AND.test(word.text)) return { by: "and", at: j + 1 };
+  return word.sign ? { by: word.sign, at: j } : word.comma ? { by: "comma", at: j } : undefined;
+}
 const isLike = ({ as, values }: Unwanted) => as === "trait" && ADJECTIVES.has(values[0] as TraitId);
 
 /**
@@ -498,16 +516,15 @@ function unwantedFrom(parts: Piece[], from: number, lexicon: Lexicon, found: boo
   const open: Unwanted[] = [];
   for (;;) {
     const last = waiting.at(-1) ?? (all.at(-1) as Unwanted);
-    const q = parts[last.to + 1];
-    const joins = q?.words.length === 1 ? (q.words[0]?.text ?? "") : "";
-    const [or, and] = [OR.test(joins), !OR.test(joins) && AND.test(joins)];
-    if (!or && !and && !q?.words[0]?.comma) break;
-    const next = unwantedAt(parts, last.to + (or || and ? 2 : 1), lexicon);
+    const link = linkAt(parts, last.to + 1);
+    // ("no dogs, with a terrace")
+    if (!link || WITH.test(parts[link.at]?.words[0]?.text ?? "")) break;
+    const [or, and] = [link.by === "or", link.by === "and"];
+    const next = unwantedAt(parts, link.at, lexicon);
     if (!next) {
-      // "ohne Hunde und Kinder", "ohne Musik oder Maultaschen": the second isn't wished for
-      const second = or || and ? parts[last.to + 2] : undefined;
-      if (second && (isDish(second, lexicon) || CHILDREN.test(second.words[0]?.text ?? "")))
-        open.push({ as: "names", values: [], from: last.to + 2, to: last.to + 2 });
+      // "ohne Hunde und Kinder", "ohne Musik, Maultaschen": the second isn't wished for
+      if (isMore(parts[link.at], lexicon))
+        open.push({ as: "names", values: [], from: link.at, to: link.at });
       break;
     }
     if (or) {
@@ -521,11 +538,11 @@ function unwantedFrom(parts: Piece[], from: number, lexicon: Lexicon, found: boo
     const same = next.as === last.as;
     if (and) {
       if (same && next.as !== "trait") all.push(...waiting, next);
-      else if (next.as === "trait" && last.as !== "cuisine") open.push(...waiting, next);
+      else if (next.as === "trait") open.push(...waiting, next);
       else break;
       waiting = [];
       if (open.length) break;
-    } else if (same) waiting.push(next);
+    } else if (same || next.as === "trait") waiting.push(next);
     else break;
   }
   // "kein Museum, Park": before anything was looked for it is what is
@@ -536,6 +553,32 @@ function unwantedFrom(parts: Piece[], from: number, lexicon: Lexicon, found: boo
 
 const OR = /^(oder|or|of|ou|noch|nor|ni)$/;
 const AND = /^(und|and|en|et|oder|or|of|ou)$/;
+/** "ohne Bar" is a hotel that has none, "keine Bar" may be one that is none. */
+const WITHOUT = /^(ohne|without|sans|zonder)$/;
+const WITH = /^(mit|with|met|avec)$/;
+const FOODISH = new Set([...W.EATING, "shop=bakery", "shop=pastry", "shop=confectionery"]);
+/** Whether a place looked for could be the other thing too: else "not a playground" says nothing. */
+function mayBe(find: string[], other: string[]): boolean {
+  if (!find.length || VAGUE.has(find.join())) return true;
+  const sortOf = (f: string) =>
+    FOODISH.has(f) ? "food" : /^(shop|tourism|historic|sport)=/.exec(f)?.[1];
+  const sorts = new Set(find.map(sortOf));
+  return other.some((f) => find.includes(f) || (sortOf(f) && sorts.has(sortOf(f))));
+}
+/** "muss nicht vegan sein", "brauche kein WLAN": it may be, or not. */
+const NEEDS = /^(muss|mussen|musst|brauch\w*|benotig\w*|need|needs|hoeft|hoeven|besoin)$/;
+function isNeedless(parts: Piece[], not: number): boolean {
+  for (let j = not; j > 0 && !parts[j]?.words[0]?.comma; j--) {
+    const q = parts[j - 1] as Piece;
+    if (q.words.some((w) => NEEDS.test(w.text))) return true;
+    if (speaks(q)) return false;
+  }
+  return false;
+}
+/** "a playground, which is fenced": the comma doesn't end what is said about it. */
+const RELATIVE = /^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/;
+const STAYS = /^tourism=(hotel|hostel|guest_house|motel|apartment|chalet)$/;
+
 /** "10 minutes on foot from the station" */
 const FROM = /^(von|vom|from|ab|depuis|vanaf|van|vanuit|de|du)$/;
 
@@ -547,6 +590,8 @@ function readStop(
   left: string[],
   goesOn: boolean,
   reach: { from?: string } | undefined,
+  /** What the question before looked for. */
+  before: string[],
 ) {
   const stop: AskStop = { find: [], traits: [], nearby: [] };
   const time: Partial<AskTime> = {};
@@ -562,10 +607,14 @@ function readStop(
   /** Where the one close by was read, and whether a wish behind it is about it or the place itself. */
   let nearAt = 0;
   const about = (id: TraitId, i: number) => {
-    const [near, own] = [target, stop].map((s) => s.find.some((f) => W.EATING.includes(f)));
-    // ("a restaurant near a playground, vegan")
-    if (FOOD_TRAITS.has(id) && near !== own) return near ? target : stop;
-    return parts.slice(nearAt + 1, i + 1).some((q) => q.words[0]?.comma) ? stop : target;
+    const ended = parts
+      .slice(nearAt + 1, i + 1)
+      .some((q) => q.words[0]?.comma && !RELATIVE.test(q.words[0].text));
+    const [one, other] = ended ? [stop, target] : [target, stop];
+    // ("a restaurant near a playground, vegan", "a playground near a café, vegan")
+    const able = (s: typeof target) =>
+      !FOOD_TRAITS.has(id) || s.find.some((f) => W.EATING.includes(f) || STAYS.test(f));
+    return able(one) || !able(other) ? one : other;
   };
   /** "ideally" holds for what follows, up to here. */
   let idealUntil = 0;
@@ -591,14 +640,17 @@ function readStop(
         continue;
       }
       const rawAt = ({ from, to }: Unwanted) => rawOf(parts.slice(from, to + 1));
-      // "ohne Spielplatz in der Nähe": what must not be close by, no query can say
+      // "ohne Spielplatz (in der Nähe)": what it must not have or be close to, no query can say
+      const behind = parts[not.to + 1];
       const close =
-        (goesOn || stop.find.length > 0) &&
-        not.all.at(-1)?.as === "find" &&
-        has(parts[not.to + 1], "nearMe");
-      if (close) {
-        left.push(rawOf(parts.slice(i, not.to + 2)));
-        i = not.to + 1;
+        has(behind, "nearMe") || /^(nebenan|daneben)$/.test(behind?.words[0]?.text ?? "");
+      const base = stop.find.length ? stop.find : before;
+      const kindOf = not.all.find((u) => u.as === "find")?.values;
+      const vain = kindOf && (close || WITHOUT.test(word) || !mayBe(base, kindOf));
+      if (vain || isNeedless(parts, i)) {
+        const to = vain && close ? not.to + 1 : not.to;
+        left.push(rawOf(parts.slice(i, to + 1)));
+        i = to;
         continue;
       }
       const wishes: AskTrait[] = [];
@@ -608,12 +660,15 @@ function readStop(
           continue;
         }
         const id = u.values[0] as TraitId;
-        if (NEVER_NOT.has(id) || target.traits.some((t) => t.id === id && !t.not))
+        const { traits } = about(id, i);
+        const wish: AskTrait = { id, not: true, ...(optional ? { optional } : {}) };
+        if (NEVER_NOT.has(id) || traits.some((t) => t.id === id && !t.not))
           left.push(rawOf([p]), rawAt(u));
-        else if (!target.traits.some((t) => t.id === id))
-          wishes.push({ id, not: true, ...(optional ? { optional } : {}) });
+        else if (!traits.some((t) => t.id === id)) {
+          traits.push(wish);
+          wishes.push(wish);
+        }
       }
-      target.traits.push(...wishes);
       left.push(...not.open.map(rawAt));
       ease = wishes.length
         ? () => {
@@ -735,22 +790,23 @@ function readStop(
     }
     if (trait) {
       // "ohne Fleisch oder Fisch" is one phrase and a second thing nobody wants
-      const joins = next?.words[0];
       const without =
         p.words.length > 1 && meaningsOf([p.words[0]?.text ?? ""])?.some((m) => m.is === "not");
-      if (without && joins) {
-        const or = OR.test(joins.text);
-        const second = or || AND.test(joins.text) ? i + 2 : joins.comma ? i + 1 : undefined;
-        const q = second === undefined ? undefined : parts[second];
-        const thing = has(q, "trait")?.id;
+      if (without && isNeedless(parts, i)) {
+        left.push(rawOf([p]));
+        continue;
+      }
+      const link = without ? linkAt(parts, i + 1) : undefined;
+      const second = link && parts[link.at];
+      if (link && second && !WITH.test(second.words[0]?.text ?? "")) {
+        const thing = has(second, "trait")?.id;
         const too =
-          q &&
-          (isDish(q, lexicon) ||
-            (or && speaks(q)) ||
-            (second === i + 2 && !!thing && !ADJECTIVES.has(thing)));
+          isMore(second, lexicon) ||
+          (link.by === "or" && speaks(second)) ||
+          (link.by === "and" && !!thing && !ADJECTIVES.has(thing));
         if (too) {
-          left.push(rawOf([q]));
-          i = second as number;
+          left.push(rawOf([second]));
+          i = link.at;
         }
       }
       const target = about(trait.id, i);
@@ -768,7 +824,7 @@ function readStop(
     if (kind) {
       // "Bäcker oder Café", "playground near a café or a bakery"
       const said = parts.slice(0, i).findLast((q) => !/^(ein|a|an|une?|een)/.test(rawOf([q])));
-      if (/^(oder|or|of|ou)$/.test(said?.words[0]?.text ?? ""))
+      if (/^(oder|or|of|ou)$/.test(said?.words[0]?.text ?? "") || p.words[0]?.sign === "or")
         target.find = [...new Set([...target.find, ...kind.find])];
       // "essen beim Italiener", "ein Ausflug ins Museum": the second one says it better
       else if (VAGUE.has(stop.find.join())) stop.find = kind.find;
@@ -778,10 +834,10 @@ function readStop(
     }
     const cuisine = has(p, "cuisine");
     if (cuisine) {
-      // "Italiener oder Grieche" is either
+      // "Italiener oder Grieche", "Italiener & Grieche" is either
       const said = parts.slice(0, i).findLast((q) => !ARTICLE.test(q.words[0]?.text ?? ""));
-      const or = !!stop.cuisine && /^(oder|or|of|ou)$/.test(said?.words[0]?.text ?? "");
-      stop.cuisine = [...new Set([...(or ? (stop.cuisine ?? []) : []), ...cuisine.values])];
+      const either = AND.test(said?.words[0]?.text ?? "") || p.words[0]?.sign || p.words[0]?.comma;
+      stop.cuisine = [...new Set([...(either ? (stop.cuisine ?? []) : []), ...cuisine.values])];
       continue;
     }
     const dish = has(p, "dish");
@@ -906,6 +962,7 @@ function readStop(
       stop.dish = [...(stop.dish ?? []), rawOf([p])];
       continue;
     }
+    if (goesOn && i === 0 && GO_ON.has(word)) continue;
     left.push(rawOf([p]));
   }
   // "Sonntag" alone says when, "offen" alone says now
@@ -987,6 +1044,9 @@ function brandAt(parts: Piece[], at: number, lexicon: Lexicon) {
       return kind && !kind.find.some((f) => brand.find.includes(f));
     });
     const capital = some[0]?.words[0]?.capital && (at > 0 || !other);
+    // ("only open now" isn't about the shops called "Only")
+    const small = GO_ON.has(some[0]?.words[0]?.text ?? "") && parts.length > 1;
+    if (size === 1 && small && (at === 0 || !capital)) continue;
     const more = parts.some((q) => has(q, "kind") || has(q, "trait"));
     if (size === 1 && !capital && more) continue;
     return { ...brand, size };
@@ -995,7 +1055,6 @@ function brandAt(parts: Piece[], at: number, lexicon: Lexicon) {
 }
 
 const VAGUE = new Set([W.EATING.join(), W.TRIP[0]]);
-const isFood = (stop: AskStop) => stop.find.some((f) => W.EATING.includes(f));
 
 export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   const words = lexicon ?? { isDish: () => false };
@@ -1061,12 +1120,13 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const reach: { from?: string } | undefined = way.minutes ? {} : undefined;
   // (a talk goes on without an "and" too: "something closer")
   const comparing = all.some((p) => has(p, "closer") || has(p, "cheaper"));
-  const more = !!previous && (comparing || !startsAnew(all));
+  const more = !!previous && (comparing || !startsAnew(all) || addsOn(all));
+  const before = previous?.stops.at(-1)?.find ?? [];
   /** The places of later stops: each holds until the next one. */
   const later: AskWhere[] = [];
   const stops = groups.map((g, i) => {
     const own: { is?: AskWhere } = {};
-    const read = readStop(g, words, own, left, more, reach);
+    const read = readStop(g, words, own, left, more, reach, before);
     sort ??= read.sort;
     than ??= read.than;
     // the first place said is the whole question's, unless a later stop has one of its own
@@ -1100,7 +1160,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     first.time = {
       ...rest,
       ...(clock.at ? { at: clock.at } : at && at !== "now" && !clock.until ? { at } : {}),
-      ...(clock.optional && !first.time?.day ? { optional: true } : {}),
+      ...(clock.optional && !groups[0]?.some(saysDay) ? { optional: true } : {}),
       ...(clock.until ? { until: clock.until } : {}),
     };
   }
@@ -1109,10 +1169,12 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     const named = W.PRICED.find(([, p]) =>
       p.split("|").some((w) => text.includes(` ${foldWords(w).join(" ")} `)),
     )?.[0];
+    // ("under €10" after a museum is about that museum)
+    const base = first.find.length || stops.length > 1 ? first.find : before;
     const of: AskPrice["of"] =
       named === "coffee" && first.traits.every((t) => t.id === "cake")
         ? "coffee"
-        : named === "entry" || (first.find.length && !isFood(first))
+        : named === "entry" || (base.length && !base.some((f) => W.EATING.includes(f)))
           ? "entry"
           : "main";
     first.price = {
@@ -1120,12 +1182,19 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
       ...(price.currency ? { currency: price.currency } : {}),
       ...(price.optional ? { optional: true } : {}),
     };
-    if (!first.find.length) first.find = W.EATING;
+    if (!base.length) first.find = W.EATING;
   }
-  // the day holds for the whole outing
+  // the day holds for the whole outing, wherever it is said: "breakfast, then a museum on Sunday"
+  const said = groups.findIndex((g) => g.some(saysDay));
+  const dated = stops[said]?.time;
+  if (dated && said > 0)
+    for (const s of stops.slice(0, said)) s.time = { ...s.time, day: dated.day };
   for (const s of stops.slice(1)) if (!s.time && first.time) s.time = { day: first.time.day };
 
-  const goesOn = !!previous && stops.length === 1 && (!first.find.length || more);
+  // "vegan" after a café is about the café, what it says to look for is only our guess
+  const named = kind || first.name || first.cuisine || first.dish || first.time?.kitchen;
+  const guessed = !named && before.some((f) => W.EATING.includes(f) || STAYS.test(f));
+  const goesOn = !!previous && stops.length === 1 && (!first.find.length || more || guessed);
   const aim = where.is ?? (goesOn ? previous?.where : undefined);
   if (back.back && aim?.kind !== "reach") left.push(back.words ?? back.back);
   if (goesOn && previous) {
@@ -1160,6 +1229,15 @@ function bounded(question: string, query: AskQuery, left: string[]): RulesResult
 function startsAnew(all: Piece[]): boolean {
   const words = all.flatMap((p) => p.words.map((t) => t.text));
   return ![1, 2, 3].some((n) => GO_ON.has(words.slice(0, n).join(" ")));
+}
+
+/** "ohne Hunde", "mit Spielplatz": nobody begins with that. (But "mit Kindern ins Museum".) */
+function addsOn(all: Piece[]): boolean {
+  if (has(all[0], "not")) return true;
+  const what = all.some((p) => has(p, "kind") || has(p, "cuisine") || has(p, "dish"));
+  if (!what && WITH.test(all[0]?.words[0]?.text ?? "")) return true;
+  const next = all.slice(1).find((q) => !ARTICLE.test(q.words[0]?.text ?? ""));
+  return !!has(all[0], "beside") && !!has(next, "kind");
 }
 
 const saysDay = (p: Piece) => !!has(p, "day") || !!has(p, "now") || !!has(p, "part")?.today;
@@ -1219,9 +1297,16 @@ function merge(
     traits: [...old.traits.filter((t) => !more.traits.some((m) => m.id === t.id)), ...more.traits],
     nearby: [...old.nearby, ...more.nearby],
   };
+  // "and on Sunday?" moves the whole outing, if it was on one day
+  const moves =
+    day && time && previous.stops.every((s) => s.time && s.time.day === old.time?.day)
+      ? time.day
+      : undefined;
   return {
     ...before,
-    stops: previous.stops.map((s, i) => (i === at ? stop : s)),
+    stops: previous.stops.map((s, i) =>
+      i === at ? stop : moves && s.time ? { ...s, time: { ...s.time, day: moves } } : s,
+    ),
     where: aim,
     ...(sort ? { sort } : {}),
     // "closer to the station" is near the station, not nearer than a place was to here
