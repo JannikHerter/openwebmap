@@ -187,8 +187,9 @@ pub fn update(
     base: Option<&Base>,
     tiles: BTreeSet<TileId>,
     min_zoom: u8,
+    memory: usize,
 ) -> io::Result<Drawn> {
-    draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom), usize::MAX)
+    draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom), memory)
 }
 
 /// A tile, uncompressed, for a test or a server.
