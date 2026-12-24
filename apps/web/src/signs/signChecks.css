@@ -41,10 +41,6 @@
   margin: 8px 0;
 }
 
-.sign-start p:first-child {
-  margin-top: 0;
-}
-
 .sign-photo {
   flex: 0 0 148px;
   margin: 0;
@@ -123,6 +119,15 @@
     inset-inline: 8px;
     width: auto;
     max-height: calc(100dvh - 200px);
+  }
+
+  /* a place's or the directions' sheet lies on it, and the places a search finds need the room */
+  .app:not(.view-home) .sign-card {
+    z-index: 1;
+  }
+
+  body:has(.place-results) .sign-card {
+    display: none;
   }
 
   .sign-photo {

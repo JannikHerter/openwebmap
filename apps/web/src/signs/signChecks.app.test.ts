@@ -114,6 +114,29 @@ test("one question after the other, from the nearest; the answers stay here", as
   expect(answers()).toEqual({ "1 30": "right" });
 });
 
+test("a dot on a measured road opens the sign, not the road's popup", async () => {
+  const app = await open();
+  await waitFor(() => expect(drawn(app)).toHaveLength(3));
+  const [feature] = app.map.data("owm-signs");
+  await act(async () => {
+    app.map.features = ["owm-flow-line", "owm-signs-hit"].map((id) => ({
+      ...feature,
+      layer: { id },
+    }));
+    app.map.pointer("click", near.lngLat);
+  });
+  expect(card().textContent).toContain("Hauptstraße");
+  expect(app.$(".traffic-popup")).toBeNull();
+});
+
+test("the start card goes away, the dots stay", async () => {
+  const app = await open();
+  await screen.findByRole("button", { name: "Start" });
+  await click(button("Close"));
+  expect(screen.queryByRole("region", { name: "Speed limits to check" })).toBeNull();
+  expect(drawn(app)).toHaveLength(3);
+});
+
 test("a tap opens a sign; skipping and undoing keep an answer given before", async () => {
   const app = await open(undefined, { "sign-answers": { "1 30": "right" } });
   await waitFor(() => expect(drawn(app)).toContain("1 30 checked"));

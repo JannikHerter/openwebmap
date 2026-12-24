@@ -4,7 +4,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
 import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
-import { ROUTE_ALTERNATIVES, trafficReportAt } from "../map/MapInteractions.tsx";
+import { dotAt, ROUTE_ALTERNATIVES } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
@@ -316,7 +316,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
-      if (trafficReportAt(map, e.point)) return; // the report on it opens instead
+      if (dotAt(map, e.point)) return; // the dot on it opens instead
       const index = e.features?.[0]?.properties?.index;
       if (typeof index === "number") dispatch({ type: "selectRoute", index });
     };

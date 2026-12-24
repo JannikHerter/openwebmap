@@ -39,7 +39,8 @@ export function signCheck({ geometry, properties: p }: Finding): SignCheck {
   if (!("evidence" in p)) return check;
   check.photos = p.photos;
   const [nearest] = p.evidence;
-  if (nearest) {
+  // lists made before the size was kept: the sign can't be found in the photo without it
+  if (nearest?.size) {
     const { collection, picture, box, size } = nearest;
     check.photo = { collection, id: picture, box, size };
   }

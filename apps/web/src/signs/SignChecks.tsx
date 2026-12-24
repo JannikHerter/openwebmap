@@ -57,6 +57,8 @@ export function SignChecks() {
   /** Answered or skipped since the layer was opened, newest last, with the answer before: for "Undo". */
   const [done, setDone] = useState<Array<{ sign: SignCheck; before?: SignAnswer }>>([]);
   const [photos, setPhotos] = useState(false);
+  /** The start card, put away: the dots stay. */
+  const [away, setAway] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` asks again
   useEffect(() => {
@@ -230,9 +232,21 @@ export function SignChecks() {
       </SignCard>
     );
 
+  if (away || view !== "home") return null;
   const open = signs?.filter((s) => signState(s, answers) === "open").length ?? 0;
   return (
     <section className="sign-card sign-start" aria-label={t("layerSpeedSigns")}>
+      <header>
+        <h2>{t("layerSpeedSigns")}</h2>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("close")}
+          onClick={() => setAway(true)}
+        >
+          <Icon name="close" />
+        </button>
+      </header>
       <p role="status">
         {failed
           ? t("signsFailed")
@@ -321,6 +335,8 @@ function SignCard({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      const target = e.target as Element | null;
+      if (target?.closest("input, textarea, select, [role=dialog], .maplibregl-popup")) return;
       if (document.querySelector("dialog[open]")) return;
       e.preventDefault();
       onClose();

@@ -48,7 +48,7 @@ import { useStored } from "../lib/storage.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
-import { trafficReportAt } from "../map/MapInteractions.tsx";
+import { dotAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
@@ -1197,7 +1197,7 @@ export function CategoryPanel() {
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
-      if (trafficReportAt(map, e.point)) return; // the report on it opens instead
+      if (dotAt(map, e.point)) return; // the dot on it opens instead
       const id = e.features?.[0]?.properties?.id;
       const place = visible.find((p) => p.id === id);
       if (place) openResult(place);

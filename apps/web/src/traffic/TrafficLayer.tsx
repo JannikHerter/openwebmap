@@ -13,6 +13,7 @@ import { formatAgo, formatDateTimeAt } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { loadZones } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
+import { dotAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
@@ -744,7 +745,7 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
     };
     const onFlowClick = (e: MapLayerMouseEvent) => {
       const f = e.features?.[0];
-      if (!f || map.queryRenderedFeatures(e.point, { layers: ["owm-events-icon"] }).length) return;
+      if (!f || dotAt(map, e.point)) return;
       popup.setLngLat(e.lngLat).setDOMContent(flowPopup(f.properties)).addTo(map);
       labelClose(popup);
     };

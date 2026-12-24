@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { gl } from "./gl.ts";
-import { trafficReportAt, transitLineYields } from "./MapInteractions.tsx";
+import { dotAt, transitLineYields } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "./popupFit.ts";
 import { lineName, TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
@@ -46,7 +46,7 @@ export function RoutePopups() {
     const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(300) });
     keepPopupInView(popup, map);
     const onClick = (e: MapLayerMouseEvent) => {
-      if (trafficReportAt(map, e.point)) return;
+      if (dotAt(map, e.point)) return;
       // a click there measures, or nothing happens while navigating (MapInteractions)
       const { view: currentView, measure: measuring } = stateRef.current;
       if (measuring || currentView === "navigating") return;
