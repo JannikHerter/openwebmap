@@ -7,7 +7,7 @@ pub const NONE: u32 = u32::MAX;
 pub struct Cch {
     pub n: usize,
     pub first: Vec<u32>,
-    pub head: Vec<u32>, // sorted per node
+    pub head: Vec<u32>,   // sorted per node
     pub parent: Vec<u32>, // elimination tree
 }
 
@@ -139,7 +139,8 @@ pub fn customize(c: &Cch, up: Vec<u32>, dn: Vec<u32>) -> (Metric, u64) {
 pub fn needed(c: &Cch, m: &Metric) -> Vec<u8> {
     let mut pu = m.up.clone();
     let mut pd = m.dn.clone();
-    let mut keep: Vec<u8> = m.up.iter().zip(&m.dn).map(|(&a, &b)| (a < INF) as u8 | ((b < INF) as u8) << 1).collect();
+    let mut keep: Vec<u8> =
+        m.up.iter().zip(&m.dn).map(|(&a, &b)| (a < INF) as u8 | ((b < INF) as u8) << 1).collect();
     for v in (0..c.n).rev() {
         let r = c.up(v);
         for i in r.clone() {
@@ -153,12 +154,24 @@ pub fn needed(c: &Cch, m: &Metric) -> Vec<u8> {
                 let (uw, wu) = (pu[k], pd[k]); // perfect: u→w, w→u
                 // v→w by u, v→u by w
                 let (a, b) = (m.up[i] + uw, m.up[j] + wu);
-                if a <= m.up[j] { keep[j] &= !1; pu[j] = pu[j].min(a); }
-                if b <= m.up[i] { keep[i] &= !1; pu[i] = pu[i].min(b); }
+                if a <= m.up[j] {
+                    keep[j] &= !1;
+                    pu[j] = pu[j].min(a);
+                }
+                if b <= m.up[i] {
+                    keep[i] &= !1;
+                    pu[i] = pu[i].min(b);
+                }
                 // w→v by u, u→v by w
                 let (a, b) = (wu + m.dn[i], uw + m.dn[j]);
-                if a <= m.dn[j] { keep[j] &= !2; pd[j] = pd[j].min(a); }
-                if b <= m.dn[i] { keep[i] &= !2; pd[i] = pd[i].min(b); }
+                if a <= m.dn[j] {
+                    keep[j] &= !2;
+                    pd[j] = pd[j].min(a);
+                }
+                if b <= m.dn[i] {
+                    keep[i] &= !2;
+                    pd[i] = pd[i].min(b);
+                }
             }
         }
     }

@@ -26,7 +26,11 @@ pub fn cells(c: &Cch, t: &Tree, s: u32) -> Cells {
         loop {
             done[v] = true;
             chain.push(v as u32);
-            let k: Vec<u32> = t.kids[t.kf[v] as usize..t.kf[v + 1] as usize].iter().copied().filter(|&u| overlay(u as usize)).collect();
+            let k: Vec<u32> = t.kids[t.kf[v] as usize..t.kf[v + 1] as usize]
+                .iter()
+                .copied()
+                .filter(|&u| overlay(u as usize))
+                .collect();
             if k.len() != 1 {
                 break;
             }
@@ -75,7 +79,8 @@ pub fn cells(c: &Cch, t: &Tree, s: u32) -> Cells {
 impl Cells {
     /// The overlay nodes next to a cell, ascending.
     pub fn border(&self, c: &Cch, i: u32) -> Vec<u32> {
-        let mut b: Vec<u32> = self.roots[i as usize].iter().flat_map(|&r| c.head[c.up(r as usize)].iter().copied()).collect();
+        let mut b: Vec<u32> =
+            self.roots[i as usize].iter().flat_map(|&r| c.head[c.up(r as usize)].iter().copied()).collect();
         b.sort_unstable();
         b.dedup();
         b

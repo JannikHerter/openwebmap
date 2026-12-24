@@ -77,7 +77,9 @@ impl Cutter<'_> {
         let mut q = vec![];
         for &u in &e.cand {
             if self.mark[u as usize] & e.bit == 0
-                && self.arcs(u).any(|a| self.mark[self.g.head[a] as usize] & e.term != 0 && -self.flow[a] * e.sign < 1)
+                && self
+                    .arcs(u)
+                    .any(|a| self.mark[self.g.head[a] as usize] & e.term != 0 && -self.flow[a] * e.sign < 1)
             {
                 self.mark[u as usize] |= e.bit;
                 q.push(u);
@@ -126,7 +128,8 @@ impl Cutter<'_> {
                         if self.mark[v as usize] & 2 != 0 {
                             break true;
                         }
-                        let next = self.arcs(v)
+                        let next = self
+                            .arcs(v)
                             .filter(|&a| self.flow[a] < 1 && !seen[self.g.head[a] as usize])
                             .min_by_key(|&a| level[self.g.head[a] as usize]);
                         if let Some(a) = next {
@@ -182,7 +185,9 @@ fn flow_cutter(g: &Part, rev: &[u32], key: &[f32], best: &Mutex<f64>) -> Option<
     if flow > limit {
         return None; // another direction has a better cut already
     }
-    if dbg { println!("    first flow {flow} in {sweeps} sweeps after {:.1} s", t0.elapsed().as_secs_f64()); }
+    if dbg {
+        println!("    first flow {flow} in {sweeps} sweeps after {:.1} s", t0.elapsed().as_secs_f64());
+    }
     let (mut steps, mut augs, mut work) = (0u64, 0u64, 0u64);
     c.refresh(&mut s);
     c.refresh(&mut e);
@@ -198,7 +203,10 @@ fn flow_cutter(g: &Part, rev: &[u32], key: &[f32], best: &Mutex<f64>) -> Option<
         let mark = &c.mark;
         x.cand.retain(|&u| mark[u as usize] & x.bit == 0);
         let far = |v: u32| if source { rank[v as usize] } else { n as u32 - rank[v as usize] };
-        let p = x.cand.iter().copied()
+        let p = x
+            .cand
+            .iter()
+            .copied()
             .filter(|&v| c.mark[v as usize] & y.term == 0)
             .min_by_key(|&v| (c.mark[v as usize] & y.bit != 0, far(v)));
         let augment = p.is_some_and(|p| c.mark[p as usize] & y.bit != 0);
@@ -218,7 +226,10 @@ fn flow_cutter(g: &Part, rev: &[u32], key: &[f32], best: &Mutex<f64>) -> Option<
         augs += augment as u64;
         work += x.cand.len() as u64;
         if dbg && (done || steps % 20000 == 0) {
-            println!("    step {steps} ({augs} augmenting, {work} candidates): flow {flow}, sides {sr} {tr}, {:.1} s", t0.elapsed().as_secs_f64());
+            println!(
+                "    step {steps} ({augs} augmenting, {work} candidates): flow {flow}, sides {sr} {tr}, {:.1} s",
+                t0.elapsed().as_secs_f64()
+            );
         }
         if done {
             break;
@@ -267,8 +278,18 @@ fn separator(g: &Part, side: &[bool]) -> Vec<u32> {
     }
     use std::collections::HashMap;
     let mut mate: HashMap<u32, u32> = HashMap::new(); // both ways
-    let across = |v: u32| (g.first[v as usize]..g.first[v as usize + 1]).map(|a| g.head[a as usize]).filter(|&u| side[u as usize] != side[v as usize]).collect::<Vec<_>>();
-    fn try_match(v: u32, across: &dyn Fn(u32) -> Vec<u32>, mate: &mut HashMap<u32, u32>, seen: &mut std::collections::HashSet<u32>) -> bool {
+    let across = |v: u32| {
+        (g.first[v as usize]..g.first[v as usize + 1])
+            .map(|a| g.head[a as usize])
+            .filter(|&u| side[u as usize] != side[v as usize])
+            .collect::<Vec<_>>()
+    };
+    fn try_match(
+        v: u32,
+        across: &dyn Fn(u32) -> Vec<u32>,
+        mate: &mut HashMap<u32, u32>,
+        seen: &mut std::collections::HashSet<u32>,
+    ) -> bool {
         for u in across(v) {
             if seen.insert(u) {
                 let m = mate.get(&u).copied();
@@ -285,7 +306,8 @@ fn separator(g: &Part, side: &[bool]) -> Vec<u32> {
         try_match(v, &across, &mut mate, &mut Default::default());
     }
     // alternating reachability from unmatched left nodes
-    let mut z: std::collections::HashSet<u32> = left.iter().copied().filter(|v| !mate.contains_key(v)).collect();
+    let mut z: std::collections::HashSet<u32> =
+        left.iter().copied().filter(|v| !mate.contains_key(v)).collect();
     let mut st: Vec<u32> = z.iter().copied().collect();
     while let Some(v) = st.pop() {
         if side[v as usize] {
@@ -294,10 +316,10 @@ fn separator(g: &Part, side: &[bool]) -> Vec<u32> {
                     st.push(u);
                 }
             }
-        } else if let Some(&m) = mate.get(&v) {
-            if z.insert(m) {
-                st.push(m);
-            }
+        } else if let Some(&m) = mate.get(&v)
+            && z.insert(m)
+        {
+            st.push(m);
         }
     }
     let mut out: Vec<u32> = left.iter().copied().filter(|v| !z.contains(v)).collect();
@@ -378,7 +400,13 @@ fn reverse_arcs(g: &Part) -> Vec<u32> {
 }
 
 /// One step: ranks of the separator into `rank`, the rest as new parts.
-fn split(g: Part, pos: &[(i32, i32)], dirs: usize, rank: &Mutex<Vec<(u32, u32)>>, par: usize) -> (Vec<Part>, usize) {
+fn split(
+    g: Part,
+    pos: &[(i32, i32)],
+    dirs: usize,
+    rank: &Mutex<Vec<(u32, u32)>>,
+    par: usize,
+) -> (Vec<Part>, usize) {
     let n = g.ids.len();
     if n <= 3 {
         let mut o: Vec<(u32, u32)> = (0..n).map(|v| (g.first[v + 1] - g.first[v], g.ids[v])).collect();
@@ -391,10 +419,14 @@ fn split(g: Part, pos: &[(i32, i32)], dirs: usize, rank: &Mutex<Vec<(u32, u32)>>
     let coslat = (pos[g.ids[0] as usize].0 as f64 * 1e-7).to_radians().cos();
     let run = |k: usize| {
         let a = std::f64::consts::PI * k as f64 / dirs as f64;
-        let key: Vec<f32> = g.ids.iter().map(|&v| {
-            let p = pos[v as usize];
-            (p.1 as f64 * coslat * a.cos() + p.0 as f64 * a.sin()) as f32
-        }).collect();
+        let key: Vec<f32> = g
+            .ids
+            .iter()
+            .map(|&v| {
+                let p = pos[v as usize];
+                (p.1 as f64 * coslat * a.cos() + p.0 as f64 * a.sin()) as f32
+            })
+            .collect();
         flow_cutter(&g, &rev, &key, &best)
     };
     let results: Vec<Option<(f64, Vec<bool>)>> = if par > 1 {
@@ -402,13 +434,15 @@ fn split(g: Part, pos: &[(i32, i32)], dirs: usize, rank: &Mutex<Vec<(u32, u32)>>
         let res = Mutex::new(vec![]);
         std::thread::scope(|s| {
             for _ in 0..par {
-                s.spawn(|| loop {
-                    let k = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    if k >= dirs {
-                        break;
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if k >= dirs {
+                            break;
+                        }
+                        let r = run(k);
+                        res.lock().unwrap().push((k, r));
                     }
-                    let r = run(k);
-                    res.lock().unwrap().push((k, r));
                 });
             }
         });
@@ -427,7 +461,9 @@ fn split(g: Part, pos: &[(i32, i32)], dirs: usize, rank: &Mutex<Vec<(u32, u32)>>
         }
     };
     assert!(!sep.is_empty(), "no separator in a part of {n} nodes");
-    if std::env::var("OWM_DBG").is_ok() && n < 30000 { println!("n {n} sep {}", sep.len()); }
+    if std::env::var("OWM_DBG").is_ok() && n < 30000 {
+        println!("n {n} sep {}", sep.len());
+    }
     let hi = g.lo + (n - sep.len()) as u32;
     rank.lock().unwrap().extend(sep.iter().enumerate().map(|(i, &v)| (g.ids[v as usize], hi + i as u32)));
     let k = sep.len();
@@ -435,7 +471,13 @@ fn split(g: Part, pos: &[(i32, i32)], dirs: usize, rank: &Mutex<Vec<(u32, u32)>>
 }
 
 /// The order of a graph given as undirected edges: node → rank.
-pub fn nested_dissection(n: usize, edges: impl Fn() -> Box<dyn Iterator<Item = (u32, u32)>>, pos: &[(i32, i32)], threads: usize, dirs: usize) -> Vec<u32> {
+pub fn nested_dissection(
+    n: usize,
+    edges: impl Fn() -> Box<dyn Iterator<Item = (u32, u32)>>,
+    pos: &[(i32, i32)],
+    threads: usize,
+    dirs: usize,
+) -> Vec<u32> {
     let mut first = vec![0u32; n + 1];
     for (a, b) in edges() {
         first[a as usize + 1] += 1;
@@ -539,7 +581,12 @@ pub fn nested_dissection(n: usize, edges: impl Fn() -> Box<dyn Iterator<Item = (
     core_edges.sort_unstable();
     core_edges.dedup();
     let ids: Vec<u32> = (0..n as u32).filter(|&v| rank[v as usize] == u32::MAX).collect();
-    println!("order: {n} nodes, {leaves} in dead ends, {} of degree 2, core {} nodes {} edges", next - leaves, ids.len(), core_edges.len());
+    println!(
+        "order: {n} nodes, {leaves} in dead ends, {} of degree 2, core {} nodes {} edges",
+        next - leaves,
+        ids.len(),
+        core_edges.len()
+    );
     let mut local = vec![0u32; n];
     for (i, &v) in ids.iter().enumerate() {
         local[v as usize] = i as u32;
@@ -586,41 +633,43 @@ pub fn nested_dissection(n: usize, edges: impl Fn() -> Box<dyn Iterator<Item = (
     let cv = Condvar::new();
     std::thread::scope(|s| {
         for _ in 0..threads {
-            s.spawn(|| loop {
-                let job = {
+            s.spawn(|| {
+                loop {
+                    let job = {
+                        let mut g = state.lock().unwrap();
+                        loop {
+                            if let Some(p) = g.0.pop() {
+                                g.1 += 1;
+                                break Some(p);
+                            }
+                            if g.1 == 0 {
+                                break None;
+                            }
+                            g = cv.wait(g).unwrap();
+                        }
+                    };
+                    let Some(p) = job else {
+                        cv.notify_all();
+                        break;
+                    };
+                    // depth first, but leave bigger pieces to the others
+                    let mut mine = vec![p];
+                    while let Some(p) = mine.pop() {
+                        let (more, _) = split(p, pos, dirs, &found, 1);
+                        for q in more {
+                            if q.ids.len() > 5000 {
+                                state.lock().unwrap().0.push(q);
+                                cv.notify_one();
+                            } else {
+                                mine.push(q);
+                            }
+                        }
+                    }
                     let mut g = state.lock().unwrap();
-                    loop {
-                        if let Some(p) = g.0.pop() {
-                            g.1 += 1;
-                            break Some(p);
-                        }
-                        if g.1 == 0 {
-                            break None;
-                        }
-                        g = cv.wait(g).unwrap();
-                    }
-                };
-                let Some(p) = job else {
+                    g.1 -= 1;
+                    drop(g);
                     cv.notify_all();
-                    break;
-                };
-                // depth first, but leave bigger pieces to the others
-                let mut mine = vec![p];
-                while let Some(p) = mine.pop() {
-                    let (more, _) = split(p, pos, dirs, &found, 1);
-                    for q in more {
-                        if q.ids.len() > 5000 {
-                            state.lock().unwrap().0.push(q);
-                            cv.notify_one();
-                        } else {
-                            mine.push(q);
-                        }
-                    }
                 }
-                let mut g = state.lock().unwrap();
-                g.1 -= 1;
-                drop(g);
-                cv.notify_all();
             });
         }
     });
@@ -633,4 +682,3 @@ pub fn nested_dissection(n: usize, edges: impl Fn() -> Box<dyn Iterator<Item = (
     }
     rank
 }
-

@@ -40,7 +40,7 @@ pub fn tree(c: &Cch) -> Tree {
 
 pub struct Blocks {
     pub of: Vec<u32>,
-    pub parent: Vec<u32>, // the block above
+    pub parent: Vec<u32>,     // the block above
     pub nodes: Vec<Vec<u32>>, // from high to low
 }
 
@@ -173,4 +173,3 @@ pub fn halves(c: &Cch, m: &Metric, tail: u32, a: u32, up: bool) -> Option<(u32, 
     let (from, to) = if up { (tail, h) } else { (h, tail) };
     Some((mid, [(c.arc(mid, from) as u32, false), (c.arc(mid, to) as u32, true)]))
 }
-

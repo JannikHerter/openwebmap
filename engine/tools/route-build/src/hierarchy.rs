@@ -56,7 +56,9 @@ impl Hierarchy {
         }
         // an order belongs to exactly this numbering of the roads
         let print = position.iter().fold(position.len() as u64, |h, p| {
-            (h ^ u64::from(p.0 as u32) << 32 ^ u64::from(p.1 as u32)).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)
+            (h ^ u64::from(p.0 as u32) << 32 ^ u64::from(p.1 as u32))
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                .rotate_left(29)
         });
         let cache = &format!("{cache}-{print:016x}");
         let order: Vec<u32> = if exists(cache) {
@@ -110,8 +112,7 @@ impl Hierarchy {
     }
 
     pub fn metric(&self, arcs: &[(u32, u32)], w: &[u32]) -> Weighted {
-        let by_rank =
-            arcs.iter().zip(w).map(|(a, &w)| (self.rank[a.0 as usize], self.rank[a.1 as usize], w));
+        let by_rank = arcs.iter().zip(w).map(|(a, &w)| (self.rank[a.0 as usize], self.rank[a.1 as usize], w));
         let (up, dn) = cch::initial(&self.c, by_rank);
         let (m, triangles) = cch::customize(&self.c, up, dn);
         let mut keep = cch::needed(&self.c, &m);
@@ -255,7 +256,11 @@ impl Hierarchy {
         let mut sum = from.iter().filter(|x| x.0 == way[0]).map(|x| x.1).min().unwrap();
         for p in way.windows(2) {
             let range = first[p[0] as usize] as usize..first[p[0] as usize + 1] as usize;
-            sum += range.filter(|&k| arcs[k].1 == p[1]).map(|k| costs[k]).min().expect("a turn that isn't there");
+            sum += range
+                .filter(|&k| arcs[k].1 == p[1])
+                .map(|k| costs[k])
+                .min()
+                .expect("a turn that isn't there");
         }
         sum
     }
@@ -371,7 +376,13 @@ impl Layout {
             let mut got = BTreeSet::new();
             for side in 0..2 {
                 let nodes = h.above(place(rng.below(h.c.n) as u32).into_iter());
-                got.extend(nodes.iter().map(|&v| self.blocks.of[v as usize]).filter(|&b| b != NONE).map(|b| (b, side)));
+                got.extend(
+                    nodes
+                        .iter()
+                        .map(|&v| self.blocks.of[v as usize])
+                        .filter(|&b| b != NONE)
+                        .map(|b| (b, side)),
+                );
             }
             let sum = |from: u32| {
                 let blocks = got.iter().filter(|b| self.level[b.0 as usize] >= from);
@@ -437,7 +448,9 @@ impl Layout {
         println!(
             "above the cells: {other} of {arcs} arcs are different; the difference as one file {:.3} MB, per block {:.1} / {:.1} / {:.1} KB in {} of {}; the blocks with these weights {:.2} MB",
             deflate(&whole).len() as f64 / 1e6,
-            p.0, p.1, p.2,
+            p.0,
+            p.1,
+            p.2,
             parts.len(),
             self.blocks.nodes.len(),
             f64::from(full) / 1e6
@@ -457,7 +470,13 @@ pub struct Ways {
 
 impl Ways {
     /// `place`: the block and the road of a node.
-    pub fn new(h: &Hierarchy, w: &Weighted, l: &Layout, roads: usize, place: &dyn Fn(u32) -> (u32, u32)) -> Self {
+    pub fn new(
+        h: &Hierarchy,
+        w: &Weighted,
+        l: &Layout,
+        roads: usize,
+        place: &dyn Fn(u32) -> (u32, u32),
+    ) -> Self {
         let c = &h.c;
         let n = c.head.len();
         let mut ways = Ways {
@@ -559,7 +578,15 @@ impl Ways {
         let (a, z) = (pct(&lists[0]), pct(&lists[1]));
         println!(
             "blocks behind {} shortcuts: {:.0} / {:.0} / {:.0} each, all lists {:.1} MB deflated ({:.0} / {:.0} KB per search block); {} distinct lists, {:.1} MB raw",
-            lists[0].len(), a.0, a.1, a.2, stored as f64 / 1e6, z.0, z.2, distinct.len(), distinct_bytes as f64 / 1e6
+            lists[0].len(),
+            a.0,
+            a.1,
+            a.2,
+            stored as f64 / 1e6,
+            z.0,
+            z.2,
+            distinct.len(),
+            distinct_bytes as f64 / 1e6
         );
     }
 }

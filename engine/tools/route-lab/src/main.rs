@@ -130,7 +130,12 @@ fn main() {
         .collect();
     let arcs: Vec<(u32, u32)> =
         (0..count as u32).flat_map(|s| turns.out(s).iter().map(move |&t| (s, t))).collect();
-    let task = Task { count, arcs: &arcs, group: &(0..count as u32).map(pair).collect::<Vec<_>>(), position: &position };
+    let task = Task {
+        count,
+        arcs: &arcs,
+        group: &(0..count as u32).map(pair).collect::<Vec<_>>(),
+        position: &position,
+    };
     let h = Hierarchy::new(&task, &format!("{folder}/turns.rank"));
     let tenths = |ms: Vec<u32>| -> Vec<u32> {
         ms.into_iter().map(|w| if w >= INF { INF } else { (w + 50) / 100 }).collect()
@@ -168,8 +173,7 @@ fn main() {
         let into = out(j).map(|r| roads.opposite(r)).filter(|&r| r != NONE);
         into.flat_map(|r| states.all(r)).collect()
     };
-    let in_tenths =
-        |from: &[(u32, u32)]| from.iter().map(|&(s, w)| (s, (w + 50) / 100)).collect::<Vec<_>>();
+    let in_tenths = |from: &[(u32, u32)]| from.iter().map(|&(s, w)| (s, (w + 50) / 100)).collect::<Vec<_>>();
     let mut plain = lab::Plain::new(&turns.first, &turns.head);
     let n = number("--routes", 200);
     let mut asked = Vec::new();
@@ -206,7 +210,8 @@ fn main() {
         let explain = || {
             let Some(f) = Search::new(&roads.d, &store, false).run(at(x), at(y)).unwrap() else { return };
             let way: Vec<u32> = f.roads.iter().map(|&(b, k)| roads.edges[b as usize] + k).collect();
-            let mut now: Vec<(u32, u32)> = from.iter().copied().filter(|x| states.states[x.0 as usize].road == way[0]).collect();
+            let mut now: Vec<(u32, u32)> =
+                from.iter().copied().filter(|x| states.states[x.0 as usize].road == way[0]).collect();
             for (k, &r) in way.iter().enumerate().skip(1) {
                 let mut next: Vec<(u32, u32)> = Vec::new();
                 for &(s, w) in &now {
@@ -221,10 +226,26 @@ fn main() {
                     let (l, e) = (roads.lane(r), roads.edge(r).1);
                     let (b, n) = roads.start(r);
                     let p = place[roads.junction((b, n)) as usize];
-                    format!("{r} {:?} kind {} {} m residents {} nowhere {} {}", p, l.kind, e.length, l.destination_only, e.not_thru, if r == roads.opposite(way[k - 1]) { "U-turn" } else { "" })
+                    format!(
+                        "{r} {:?} kind {} {} m residents {} nowhere {} {}",
+                        p,
+                        l.kind,
+                        e.length,
+                        l.destination_only,
+                        e.not_thru,
+                        if r == roads.opposite(way[k - 1]) { "U-turn" } else { "" }
+                    )
                 };
-                if next.is_empty() || next.iter().all(|x| x.1 >= LAST_RESORT) && now.iter().any(|x| x.1 < LAST_RESORT) {
-                    println!("    turn {k} of {}: {} → {} (states before {:?})", way.len(), show(way[k - 1]), show(r), now.iter().map(|x| states.states[x.0 as usize]).collect::<Vec<_>>());
+                if next.is_empty()
+                    || next.iter().all(|x| x.1 >= LAST_RESORT) && now.iter().any(|x| x.1 < LAST_RESORT)
+                {
+                    println!(
+                        "    turn {k} of {}: {} → {} (states before {:?})",
+                        way.len(),
+                        show(way[k - 1]),
+                        show(r),
+                        now.iter().map(|x| states.states[x.0 as usize]).collect::<Vec<_>>()
+                    );
                 }
                 if next.is_empty() {
                     return;
@@ -244,7 +265,11 @@ fn main() {
         match (theirs, truth) {
             (Some(a), Some(b)) if a == b => same += 1,
             (Some(a), Some(b)) => {
-                if a < b { worse += 1 } else { better += 1 }
+                if a < b {
+                    worse += 1
+                } else {
+                    better += 1
+                }
                 println!("  {x} → {y}: states {b}, yardstick {a}");
                 explain();
             }
@@ -257,13 +282,18 @@ fn main() {
         }
     }
     println!("{n} routes: hierarchy against plain search on the states: {bad} wrong");
-    println!("states against the yardstick: {same} the same, {worse} dearer, {better} cheaper, {only} only one of them; {forced} not possible by the strict rules");
+    println!(
+        "states against the yardstick: {same} the same, {worse} dearer, {better} cheaper, {only} only one of them; {forced} not possible by the strict rules"
+    );
     println!("a query looks at {} states, {} arcs", work.nodes / n, work.arcs / n);
 
     // corridors: the blocks along the hierarchy's best ways, then a search in them with other costs
     let live_now = live.clone().unwrap_or_else(|| vec![Live::Unknown; roads.count()]);
     let block_kb = |b: u32| roads.blocks[b as usize].edges.len() as f64 * 2.9 / 1024.0;
-    println!("a truck of 4 m and 40 t may not use {} roads", narrow.iter().filter(|x| **x == Live::Closed).count());
+    println!(
+        "a truck of 4 m and 40 t may not use {} roads",
+        narrow.iter().filter(|x| **x == Live::Closed).count()
+    );
     let slow = Car { top_speed: 100, ..Car::default() };
     let no_motorway = Car { avoid_motorways: true, ..Car::default() };
     let wishes: [(&str, Car, &[Live]); 4] = [
@@ -280,13 +310,16 @@ fn main() {
             asked.iter().map(|&(x, y)| plain.run(&costs, &begin(x, &car, &state), &finish(y))).collect();
         println!("corridor for \"{name}\"");
         for (more, most) in [(0.0, 1), (0.05, 20), (0.2, 200)] {
-            let (mut right, mut lost, mut over, mut kb, mut count) = (0, 0, Vec::new(), Vec::new(), Vec::new());
+            let (mut right, mut lost, mut over, mut kb, mut count) =
+                (0, 0, Vec::new(), Vec::new(), Vec::new());
             for (&(x, y), truth) in asked.iter().zip(&truths) {
                 let Some(truth) = *truth else { continue };
                 let (from, to) = (begin(x, &Car::default(), &none), finish(y));
                 let mut near = std::collections::HashSet::new();
                 for f in h.ways(&usual, &in_tenths(&from), &to, &mut work, more, most) {
-                    near.extend(h.unpack(&usual, &f).iter().map(|&s| roads.place(states.states[s as usize].road).0));
+                    near.extend(
+                        h.unpack(&usual, &f).iter().map(|&s| roads.place(states.states[s as usize].road).0),
+                    );
                 }
                 near.extend([at(x).0, at(y).0]);
                 let inside = |s: u32| near.contains(&roads.place(states.states[s as usize].road).0);
@@ -303,7 +336,14 @@ fn main() {
             let (o, k, c) = (pct(&over), pct(&kb), pct(&count));
             println!(
                 "  ways up to {:.0} % longer: {right} of {} the best, {lost} none found, dearer by {:.2} / {:.2} / {:.2} %; {:.0} / {:.0} KB in {:.0} blocks",
-                more * 100.0, truths.iter().flatten().count(), o.0, o.1, o.2, k.0, k.1, c.0
+                more * 100.0,
+                truths.iter().flatten().count(),
+                o.0,
+                o.1,
+                o.2,
+                k.0,
+                k.1,
+                c.0
             );
         }
     }
@@ -322,7 +362,11 @@ fn main() {
         });
         ways.report(&h, &l);
         let used = ways.used.iter().filter(|x| **x).count();
-        println!("roads that shortcuts above the cells use: {used} of {} ({:.1} %)", ways.used.len(), used as f64 / ways.used.len() as f64 * 100.0);
+        println!(
+            "roads that shortcuts above the cells use: {used} of {} ({:.1} %)",
+            ways.used.len(),
+            used as f64 / ways.used.len() as f64 * 100.0
+        );
         let mut busy = vec![0u32; roads.blocks.len()];
         for (r, _) in ways.used.iter().enumerate().filter(|x| *x.1) {
             busy[roads.place(r as u32).0 as usize] += 1;
@@ -340,8 +384,17 @@ fn main() {
             less.push(near.iter().map(|&b| f64::from(busy[b as usize]) * 2.9 / 1024.0).sum());
             own.push(way.len() as f64);
         }
-        let show = |v: &[f64]| { let p = pct(v); format!("{:.0} / {:.0} / {:.0}", p.0, p.1, p.2) };
-        println!("a way: {} roads in {} blocks of {} KB (search part), with only the used roads {} KB (estimate: 2.9 bytes a road)", show(&own), show(&count), show(&kb), show(&less));
+        let show = |v: &[f64]| {
+            let p = pct(v);
+            format!("{:.0} / {:.0} / {:.0}", p.0, p.1, p.2)
+        };
+        println!(
+            "a way: {} roads in {} blocks of {} KB (search part), with only the used roads {} KB (estimate: 2.9 bytes a road)",
+            show(&own),
+            show(&count),
+            show(&kb),
+            show(&less)
+        );
     }
 
     if let Some(live) = live.filter(|_| wanted("live")) {

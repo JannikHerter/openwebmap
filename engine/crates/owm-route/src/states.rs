@@ -249,6 +249,17 @@ impl Turns {
     }
 }
 
+/// One turn: the junction, the road onto which it goes and its state.
+struct Leaving<'a> {
+    node: &'a Node,
+    came: usize,
+    turn: Turn,
+    road: u32,
+    edge: &'a Edge,
+    onto: Lane,
+    phase: Phase,
+}
+
 impl<'a> Graph<'a> {
     pub fn new(r: &'a Roads) -> Self {
         Graph {
@@ -388,6 +399,22 @@ impl<'a> Graph<'a> {
     /// The turns a state allows, by the rules of Valhalla's search (`bidirectional_astar.cc`). Nothing if the
     /// block of the junction isn't here.
     pub fn turns(&mut self, s: u32, out: &mut Vec<u32>) {
+        self.leave(s, |t, _| out.push(t));
+    }
+
+    /// [`Graph::turns`] and [`Graph::costs`] at once.
+    pub fn expand(&mut self, s: u32, car: &Car, live: &dyn Fn(u32) -> Live, out: &mut Vec<(u32, u32)>) {
+        let state = self.states[s as usize];
+        let from = self.r.lane(state.road);
+        let before = live(state.road);
+        self.leave(s, |t, x| {
+            let across = car.across(x.node, &from, before, &x.onto, x.edge, x.came, x.turn, state.begun);
+            let last = if state.phase == Phase::End && x.phase == Phase::Through { LAST_RESORT } else { 0 };
+            out.push((t, car.along(&x.onto, x.edge, live(x.road)).saturating_add(across + last).min(INF)));
+        });
+    }
+
+    fn leave(&mut self, s: u32, mut each: impl FnMut(u32, &Leaving)) {
         let r = self.r;
         let s = self.states[s as usize];
         let (_, e) = r.edge(s.road);
@@ -426,8 +453,10 @@ impl<'a> Graph<'a> {
                 (_, true) => Phase::End,
                 (_, false) => Phase::Through,
             };
-            let begun = begins_u_turn(j.node, &onto, next, j.turn(came, slot));
-            out.push(self.state(road, phase, begun, carry));
+            let turn = j.turn(came, slot);
+            let begun = begins_u_turn(j.node, &onto, next, turn);
+            let t = self.state(road, phase, begun, carry);
+            each(t, &Leaving { node: j.node, came, turn, road, edge: next, onto, phase });
         }
     }
 
@@ -449,7 +478,9 @@ impl<'a> Graph<'a> {
         let mut now = Carry::new();
         for (b, n, done) in going {
             // a way through a block that isn't here is a way this search doesn't take
-            let Some(x) = r.find(b).and_then(|b| r.blocks[b as usize].longer.get(n as usize)) else { continue };
+            let Some(x) = r.find(b).and_then(|b| r.blocks[b as usize].longer.get(n as usize)) else {
+                continue;
+            };
             if x.slots.get(usize::from(done)).is_some_and(|&s| usize::from(s) == slot) {
                 if usize::from(done) + 1 == x.slots.len() {
                     return None;

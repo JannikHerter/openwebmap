@@ -8,7 +8,7 @@ use owm_graph::block::{self, Block, CONTEXTS};
 use owm_graph::rans::{Counter, Tables};
 use owm_graph::shapes::{self, Shapes};
 use owm_route::cost::{Car, Live};
-use owm_route::files::{self, Link, Links, Near, NearBlock, Parent, Part, Places, VERSION};
+use owm_route::files::{self, Around, Link, Links, Near, Parent, Part, Places, VERSION};
 use owm_route::snap::{cell_of, small_cell};
 use owm_route::states::{Graph, INF, NONE, Roads, Turns};
 use owm_store::{Built, Codec, Kind, PackWriter, crc32};
@@ -34,7 +34,11 @@ fn section(p: &mut Pack, name: &str, codec: Codec, blocks: impl IntoIterator<Ite
         n = i + 1;
         p.block(i as u64, &b).unwrap();
     }
-    println!("  {name}: {n} blocks, {:.3} MB{}", bytes as f64 / 1e6, if codec == Codec::Raw { "" } else { " before deflating" });
+    println!(
+        "  {name}: {n} blocks, {:.3} MB{}",
+        bytes as f64 / 1e6,
+        if codec == Codec::Raw { "" } else { " before deflating" }
+    );
 }
 
 fn keyed(p: &mut Pack, name: &str, blocks: impl IntoIterator<Item = (u64, Vec<u8>)>) {
@@ -50,8 +54,12 @@ fn keyed(p: &mut Pack, name: &str, blocks: impl IntoIterator<Item = (u64, Vec<u8
 }
 
 /// Which small map cells a block's roads pass through: only the roads whose shape it keeps.
-fn cells_of(b: &Block, s: &Shapes, far: impl Fn(usize) -> Option<(i32, i32)>) -> BTreeSet<(u32, u32)> {
-    let mut out = BTreeSet::new();
+fn cells_of(
+    b: &Block,
+    s: &Shapes,
+    far: impl Fn(usize) -> Option<(i32, i32)>,
+) -> BTreeMap<(u32, u32), Vec<u32>> {
+    let mut out: BTreeMap<_, Vec<u32>> = BTreeMap::new();
     for (n, node) in b.nodes.iter().enumerate() {
         for e in node.first as usize..(node.first + node.count) as usize {
             if !Shapes::keeps(b, e) {
@@ -60,15 +68,18 @@ fn cells_of(b: &Block, s: &Shapes, far: impl Fn(usize) -> Option<(i32, i32)>) ->
             let mut line = vec![s.positions[n]];
             line.extend(s.line(b, e).unwrap());
             line.extend(far(e));
+            let mut cells = BTreeSet::from([small_cell(line[0])]);
             for w in line.windows(2) {
                 let (p, q) = (small_cell(w[0]), small_cell(w[1]));
-                out.extend([p, q]);
+                cells.insert(q);
                 let steps = 8 * p.0.abs_diff(q.0).max(p.1.abs_diff(q.1)) as i64;
                 for i in 1..steps {
-                    let at = |a: i32, b: i32| (i64::from(a) + (i64::from(b) - i64::from(a)) * i / steps) as i32;
-                    out.insert(small_cell((at(w[0].0, w[1].0), at(w[0].1, w[1].1))));
+                    let at =
+                        |a: i32, b: i32| (i64::from(a) + (i64::from(b) - i64::from(a)) * i / steps) as i32;
+                    cells.insert(small_cell((at(w[0].0, w[1].0), at(w[0].1, w[1].1))));
                 }
             }
+            cells.into_iter().for_each(|c| out.entry(c).or_default().push(e as u32));
         }
     }
     out
@@ -156,7 +167,9 @@ impl Tree<'_> {
 
 fn main() {
     let start = Instant::now();
-    let say = |what: &str| println!("[{:.0} s, {} MB] {what}", start.elapsed().as_secs_f32(), route_build::util::rss_mb());
+    let say = |what: &str| {
+        println!("[{:.0} s, {} MB] {what}", start.elapsed().as_secs_f32(), route_build::util::rss_mb())
+    };
     let args: Vec<String> = std::env::args().collect();
     let option = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
     let number = |name: &str, default: usize| option(name).map_or(default, |v| v.parse().unwrap());
@@ -193,7 +206,8 @@ fn main() {
     let more = convert::More::new(&a, &g);
     let mut blocks = Vec::new();
     let mut packed: [Vec<Vec<u8>>; 4] = Default::default();
-    let mut small: BTreeMap<u64, BTreeMap<usize, BTreeSet<u32>>> = BTreeMap::new();
+    // by map cell and small cell: block and road
+    let mut small: BTreeMap<u64, BTreeMap<usize, Vec<(u32, u32)>>> = BTreeMap::new();
     let round = |n: &valhalla::Node| {
         let r = |v: i32| (v + if v < 0 { -5 } else { 5 }) / 10;
         (r(n.lon), r(n.lat))
@@ -211,9 +225,10 @@ fn main() {
             };
             Some(round(&g.nodes[o.nodes[at as usize] as usize]))
         };
-        for cell in cells_of(&x, &s, far) {
+        for (cell, roads) in cells_of(&x, &s, far) {
             let (key, which) = cell_of(cell);
-            small.entry(key).or_default().entry(which).or_default().insert(b as u32);
+            let cell = small.entry(key).or_default().entry(which).or_default();
+            cell.extend(roads.into_iter().map(|e| (b as u32, e)));
         }
         packed[0].push(block::encode(&c.d, &tables, &mut x).unwrap());
         packed[1].push(files::put_border(b as u32, &x.border, size));
@@ -223,17 +238,20 @@ fn main() {
     }
     let crcs: Vec<u32> = packed[0].iter().map(|b| crc32(b)).collect();
     let places: BTreeMap<u64, Places> = small
-        .into_iter()
-        .map(|(key, cells)| {
-            let blocks: BTreeSet<u32> = cells.values().flatten().copied().collect();
-            let blocks: Vec<u32> = blocks.into_iter().collect();
-            let of = |k| cells.get(&k).into_iter().flatten().map(|b| blocks.binary_search(b).unwrap() as u32).collect();
+        .iter()
+        .map(|(&key, cells)| {
+            let only = |roads: &Vec<(u32, u32)>| roads.iter().map(|r| r.0).collect::<BTreeSet<u32>>();
+            let blocks: Vec<u32> =
+                cells.values().flat_map(only).collect::<BTreeSet<_>>().into_iter().collect();
+            let place = |b: u32| blocks.binary_search(&b).unwrap() as u32;
+            let of = |k| cells.get(&k).map(|r| only(r).into_iter().map(place).collect()).unwrap_or_default();
             let cells = (0..256).map(of).collect();
             (key, Places { blocks, cells })
         })
         .collect();
     let d = Rc::new(c.d.clone());
-    let positions: Vec<(i32, i32)> = o.nodes.iter().map(|&n| (g.nodes[n as usize].lat, g.nodes[n as usize].lon)).collect();
+    let positions: Vec<(i32, i32)> =
+        o.nodes.iter().map(|&n| (g.nodes[n as usize].lat, g.nodes[n as usize].lon)).collect();
     let mut p = open(&format!("{folder}/graph.pack"));
     section(&mut p, "shared", Codec::Deflate, [files::put_shared(&d, &tables), shape_tables.to_bytes()]);
     p.meta(release.clone().into_bytes());
@@ -265,10 +283,14 @@ fn main() {
             (p.0 / 2 + q.0 / 2, p.1 / 2 + q.1 / 2)
         })
         .collect();
-    let arcs: Vec<(u32, u32)> = (0..count as u32).flat_map(|s| turns.out(s).iter().map(move |&t| (s, t))).collect();
+    let arcs: Vec<(u32, u32)> =
+        (0..count as u32).flat_map(|s| turns.out(s).iter().map(move |&t| (s, t))).collect();
     let group: Vec<u32> = (0..count as u32).map(pair).collect();
     say(&format!("{count} states, {} turns", arcs.len()));
-    let h = Hierarchy::new(&Task { count, arcs: &arcs, group: &group, position: &position }, &format!("{folder}/order"));
+    let h = Hierarchy::new(
+        &Task { count, arcs: &arcs, group: &group, position: &position },
+        &format!("{folder}/order"),
+    );
     drop((group, position, positions));
     let costs = states.all_costs(&turns, &Car::default(), &|_| Live::Unknown);
     let tenths: Vec<u32> = costs.iter().map(|&w| if w >= INF { INF } else { (w + 50) / 100 }).collect();
@@ -283,34 +305,33 @@ fn main() {
     say("weights are there");
 
     let block_of = |s: u32| roads.place(states.states[s as usize].road).0;
-    // around each cell: its roads, the junctions they lead to, the roads by which one leaves and enters it
-    let mut around: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); l.cells.roots.len()];
-    for v in 0..count {
-        let cell = l.cells.of[v];
-        if cell != NONE {
-            let s = h.node[v];
-            around[cell as usize].insert(block_of(s));
-            around[cell as usize].insert(roads.place(roads.opposite(states.states[s as usize].road)).0);
+    // Below the hierarchy the graph falls into parts. Around each: its roads, the junctions they lead to, the
+    // roads by which one leaves and enters it, and the search blocks above it.
+    let mut part = vec![NONE; count];
+    let mut around: Vec<Around> = Vec::new();
+    for v in (0..count).rev().filter(|&v| l.cells.of[v] != NONE) {
+        let p = h.c.parent[v];
+        part[v] = if p != NONE { part[p as usize] } else { NONE };
+        if part[v] == NONE {
+            part[v] = around.len() as u32;
+            let mut a = Around::default();
+            for i in h.c.up(v) {
+                a.blocks.insert(block_of(h.node[h.c.head[i] as usize]));
+                tree.chain(h.c.head[i], &mut a.search);
+            }
+            around.push(a);
         }
-    }
-    let mut above: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); l.cells.roots.len()];
-    for (i, (blocks, above)) in around.iter_mut().zip(&mut above).enumerate() {
-        for v in l.cells.border(&h.c, i as u32) {
-            blocks.insert(block_of(h.node[v as usize]));
-            tree.chain(v, above);
-        }
+        let road = states.states[h.node[v] as usize].road;
+        around[part[v] as usize].blocks.extend([road, roads.opposite(road)].map(|r| roads.place(r).0));
     }
     let [entered, left] = mainland(&turns, count);
-    let mut near = Vec::new();
     let mut links = Vec::new();
     let mut lost = [0, 0];
     for b in 0..n as u32 {
         let mut x = Links { crc: crcs[b as usize], ..Links::default() };
-        let mut cells = BTreeSet::new();
-        let (mut blocks, mut search) = (BTreeSet::from([b]), BTreeSet::new());
         for road in roads.edges[b as usize]..roads.edges[b as usize + 1] {
             let k = road - roads.edges[b as usize];
-            let mut all: Vec<u32> = states.all(road).collect();
+            let all: Vec<u32> = states.all(road).collect();
             if all.is_empty() {
                 continue;
             }
@@ -320,7 +341,7 @@ fn main() {
             if !all.iter().any(|&s| entered[s as usize]) {
                 x.no_entry.push(k);
             }
-            for &s in &all {
+            for s in all {
                 let v = h.rank[s as usize];
                 if l.cells.of[v as usize] != NONE {
                     continue;
@@ -334,33 +355,48 @@ fn main() {
                     at: (l.blocks.of[v as usize], tree.index[v as usize]),
                 });
             }
-            let other = roads.opposite(road);
-            all.extend(states.all(other));
-            blocks.insert(roads.place(other).0);
-            for s in all {
-                let v = h.rank[s as usize];
-                match l.cells.of[v as usize] {
-                    NONE => tree.chain(v, &mut search),
-                    cell => {
-                        cells.insert(cell);
-                    }
-                }
-            }
-        }
-        for cell in cells {
-            blocks.extend(&around[cell as usize]);
-            search.extend(&above[cell as usize]);
         }
         lost[0] += x.no_exit.len();
         lost[1] += x.no_entry.len();
         links.push(x.to_bytes());
-        near.push(NearBlock { blocks: blocks.into_iter().collect(), search: search.into_iter().collect() });
     }
-    let middle = |f: &dyn Fn(&NearBlock) -> usize| {
-        let v: Vec<f64> = near.iter().map(|x| f(x) as f64).collect();
+    // what is needed around the roads of a small map cell
+    let of_cell = |list: &Vec<(u32, u32)>| {
+        let mut a = Around::default();
+        let mut parts = BTreeSet::new();
+        for &(b, e) in list {
+            let road = roads.edges[b as usize] + e;
+            for r in [road, roads.opposite(road)].into_iter().filter(|&r| r != NONE) {
+                for s in states.all(r) {
+                    a.blocks.insert(roads.place(r).0);
+                    match part[h.rank[s as usize] as usize] {
+                        NONE => tree.chain(h.rank[s as usize], &mut a.search),
+                        p => {
+                            parts.insert(p);
+                        }
+                    }
+                }
+            }
+        }
+        for p in parts {
+            a.blocks.extend(&around[p as usize].blocks);
+            a.search.extend(&around[p as usize].search);
+        }
+        a
+    };
+    let near: Vec<(u64, BTreeMap<usize, Around>)> = small
+        .iter()
+        .map(|(&key, cells)| (key, cells.iter().map(|(&k, list)| (k, of_cell(list))).collect()))
+        .collect();
+    let middle = |f: &dyn Fn(&Around) -> usize| {
+        let v: Vec<f64> = near.iter().flat_map(|x| x.1.values()).map(|x| f(x) as f64).collect();
         route_build::util::pct(&v)
     };
-    println!("an end of a route needs {:?} blocks of the graph, {:?} search blocks (middle, 95 %, most)", middle(&|x| x.blocks.len()), middle(&|x| x.search.len()));
+    println!(
+        "an end of a route needs {:?} blocks of the graph, {:?} search blocks (middle, 95 %, most)",
+        middle(&|x| x.blocks.len()),
+        middle(&|x| x.search.len())
+    );
     println!("roads one can't leave: {}, can't get to: {}", lost[0], lost[1]);
 
     let ways = Ways::new(&h, &w, &l, roads.count(), &|s| {
@@ -374,18 +410,29 @@ fn main() {
         section(&mut p, name, Codec::Deflate, (0..l.blocks.nodes.len()).map(|b| tree.part(b, up).to_bytes()));
     }
     section(&mut p, "links", Codec::Deflate, links);
-    keyed(&mut p, "near", places.iter().map(|(k, x)| {
-        (*k, Near(x.blocks.iter().map(|&b| near[b as usize].clone()).collect()).to_bytes())
-    }));
+    keyed(&mut p, "near", near.iter().map(|(k, cells)| (*k, Near::new(cells).to_bytes())));
     for (_, name, up) in kinds {
-        keyed(&mut p, name, (0..l.blocks.nodes.len()).flat_map(|b| {
-            let lists = ways.of_block(&h, &l.blocks.nodes[b], up);
-            let pieces = lists.chunks(files::LISTS as usize).enumerate();
-            pieces.map(|(i, x)| (files::ways_key(b as u32, i as u32 * files::LISTS).0, files::put_lists(x.iter().copied()))).collect::<Vec<_>>()
-        }));
+        keyed(
+            &mut p,
+            name,
+            (0..l.blocks.nodes.len()).flat_map(|b| {
+                let lists = ways.of_block(&h, &l.blocks.nodes[b], up);
+                let pieces = lists.chunks(files::LISTS as usize).enumerate();
+                pieces
+                    .map(|(i, x)| {
+                        (
+                            files::ways_key(b as u32, i as u32 * files::LISTS).0,
+                            files::put_lists(x.iter().copied()),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        );
     }
     let hierarchy = p.finish().unwrap();
-    let entry = |file: &str, b: &Built| format!("{{\"url\":\"{file}\",\"len\":{},\"root\":{},\"id\":\"{:032x}\"}}", b.len, b.root, b.id);
+    let entry = |file: &str, b: &Built| {
+        format!("{{\"url\":\"{file}\",\"len\":{},\"root\":{},\"id\":\"{:032x}\"}}", b.len, b.root, b.id)
+    };
     let manifest = format!(
         "{{\"release\":\"{release}\",\"box\":[{}],\"graph\":{},\"hierarchy.car\":{}}}\n",
         args[2],

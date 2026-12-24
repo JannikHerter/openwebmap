@@ -91,7 +91,11 @@ impl Data {
     pub fn release(&self, s: &Store) -> Result<String, Stop> {
         let root = s.root(*self.graph.0.last().ok_or(Stop::Damaged)?)?;
         let name = &root.section("shared").ok_or(Stop::Damaged)?.meta;
-        Ok(name.iter().map(|&b| char::from(b)).filter(|c| c.is_ascii_alphanumeric() || "-._".contains(*c)).collect())
+        Ok(name
+            .iter()
+            .map(|&b| char::from(b))
+            .filter(|c| c.is_ascii_alphanumeric() || "-._".contains(*c))
+            .collect())
     }
 
     fn shape_tables(&self, s: &Store) -> Result<Rc<Tables>, Stop> {
@@ -106,7 +110,10 @@ impl Data {
 
     /// Asks for what every route needs first.
     pub fn prefetch(&self, s: &Store) {
-        let _ = (self.shared(s), self.shape_tables(s), self.tree.0.iter().map(|&p| s.root(p)).count());
+        let _ = (self.shared(s), self.shape_tables(s));
+        for &p in &self.tree.0 {
+            let _ = s.root(p);
+        }
     }
 
     pub fn block(&self, s: &Store, key: BlockKey) -> Result<Rc<Block>, Stop> {
@@ -129,6 +136,11 @@ impl Data {
         shapes::decode(&block, &*tables?, &bytes?.ok_or(Stop::Damaged)?).map_err(|_| Stop::Damaged)
     }
 
+    /// Asks for shapes without unpacking them.
+    pub fn prefetch_shapes(&self, s: &Store, keys: &BTreeSet<BlockKey>) {
+        s.prefetch(&self.graph, "shapes", keys.iter().map(|&k| k.into()));
+    }
+
     /// Some blocks as one graph.
     pub fn roads(&self, s: &Store, keys: &BTreeSet<BlockKey>) -> Result<Roads, Stop> {
         let blocks = gather(keys.iter().map(|&k| Ok((k, self.block(s, k)?))))?;
@@ -141,7 +153,7 @@ impl Data {
         let [Some(places), Some(near)] = &gather(both)?[..] else { return Ok(None) };
         let both = (Places::from_bytes(places), Near::from_bytes(near));
         match both {
-            (Some(p), Some(n)) if p.blocks.len() == n.0.len() => Ok(Some((p, n))),
+            (Some(p), Some(n)) => Ok(Some((p, n))),
             _ => Err(Stop::Damaged),
         }
     }

@@ -88,7 +88,13 @@ pub fn write(release: &str, a: &Answer) -> String {
     let mut out = format!("{{\"release\":\"{release}\",\"live\":null,\"route\":");
     let Some(r) = a else { return out + "null}" };
     let seconds = |ms: u32| format!("{}.{}", ms / 1000, ms / 100 % 10);
-    let _ = write!(out, "{{\"time\":{},\"length\":{},\"cost\":{},\"line\":\"", seconds(r.time), r.length, seconds(r.cost));
+    let _ = write!(
+        out,
+        "{{\"time\":{},\"length\":{},\"cost\":{},\"line\":\"",
+        seconds(r.time),
+        r.length,
+        seconds(r.cost)
+    );
     let mut line = String::new();
     polyline(&r.line, &mut line);
     // the only one of its letters JSON wants escaped
@@ -109,13 +115,13 @@ pub fn write(release: &str, a: &Answer) -> String {
 /// A question as the apps ask it.
 pub enum Asked {
     Refused(String),
-    Running(Rc<Data>, RouteJob),
+    Running(Rc<Data>, Box<RouteJob>),
 }
 
 impl Asked {
     pub fn new(data: Rc<Data>, request: &[u8]) -> Self {
         match str::from_utf8(request).map_err(|_| "not a text".into()).and_then(parse) {
-            Ok(r) => Asked::Running(data.clone(), RouteJob::new(data, r)),
+            Ok(r) => Asked::Running(data.clone(), Box::new(RouteJob::new(data, r))),
             Err(e) => Asked::Refused(e),
         }
     }
@@ -144,7 +150,10 @@ mod tests {
 
     #[test]
     fn a_question_is_read() {
-        let r = parse("{\"from\": [6.1296, 49.6116], \"to\":[5.98,-49.4958] , \"top_speed\": 100,\"now\":1.7e12}").unwrap();
+        let r = parse(
+            "{\"from\": [6.1296, 49.6116], \"to\":[5.98,-49.4958] , \"top_speed\": 100,\"now\":1.7e12}",
+        )
+        .unwrap();
         assert_eq!((r.from, r.to, r.car.top_speed), ((6_129_600, 49_611_600), (5_980_000, -49_495_800), 100));
     }
 

@@ -14,7 +14,8 @@ pub fn read_vec<T: Copy + Default>(path: &str) -> Vec<T> {
     let mut f = File::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let n = f.metadata().unwrap().len() as usize / std::mem::size_of::<T>();
     let mut v: Vec<T> = Vec::with_capacity(n);
-    let bytes = unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr() as *mut u8, n * std::mem::size_of::<T>()) };
+    let bytes =
+        unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr() as *mut u8, n * std::mem::size_of::<T>()) };
     f.read_exact(bytes).unwrap();
     unsafe { v.set_len(n) };
     v
@@ -26,7 +27,7 @@ pub fn exists(path: &str) -> bool {
 
 pub struct Rng(pub u64);
 impl Rng {
-    pub fn next(&mut self) -> u64 {
+    pub fn draw(&mut self) -> u64 {
         // splitmix64
         self.0 = self.0.wrapping_add(0x9E3779B97F4A7C15);
         let mut z = self.0;
@@ -35,10 +36,10 @@ impl Rng {
         z ^ (z >> 31)
     }
     pub fn below(&mut self, n: usize) -> usize {
-        ((self.next() as u128 * n as u128) >> 64) as usize
+        ((self.draw() as u128 * n as u128) >> 64) as usize
     }
     pub fn f(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+        (self.draw() >> 11) as f64 / (1u64 << 53) as f64
     }
 }
 
@@ -86,4 +87,3 @@ pub fn pct(v: &[f64]) -> (f64, f64, f64) {
     let at = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
     (at(0.5), at(0.95), v[v.len() - 1])
 }
-

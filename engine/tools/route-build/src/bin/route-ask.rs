@@ -6,7 +6,7 @@
 
 use owm_graph::shapes::Point;
 use owm_route::cost::{Car, Lane};
-use owm_route::data::{Data, gather};
+use owm_route::data::Data;
 use owm_route::route::{Request, RouteJob};
 use owm_store::{Dataset, Job, Store, Traffic, drive, retry};
 use route_build::util::{Rng, pct};
@@ -61,9 +61,11 @@ fn cpu() -> f64 {
 
 /// Seconds and metres of a server's route. `None` if it leaves the box: its graph is larger than ours.
 fn valhalla(host: &str, a: Point, b: Point, bbox: &[f64]) -> Option<(f64, f64)> {
-    let place = |p: Point| format!("{{\"lon\":{:.6},\"lat\":{:.6}}}", f64::from(p.0) * 1e-6, f64::from(p.1) * 1e-6);
+    let place =
+        |p: Point| format!("{{\"lon\":{:.6},\"lat\":{:.6}}}", f64::from(p.0) * 1e-6, f64::from(p.1) * 1e-6);
     let options = "\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"speed_types\":[\"freeflow\",\"constrained\"]}}";
-    let body = format!("{{\"locations\":[{},{}],{options},\"directions_type\":\"none\"}}", place(a), place(b));
+    let body =
+        format!("{{\"locations\":[{},{}],{options},\"directions_type\":\"none\"}}", place(a), place(b));
     let mut s = std::net::TcpStream::connect(host).ok()?;
     write!(s, "POST /route HTTP/1.0\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}", body.len()).ok()?;
     let mut answer = String::new();
@@ -73,7 +75,10 @@ fn valhalla(host: &str, a: Point, b: Point, bbox: &[f64]) -> Option<(f64, f64)> 
         let v = sum.split_once(&format!("\"{name}\":"))?.1;
         v.split([',', '}']).next()?.parse().ok()
     };
-    let inside = get("min_lon")? > bbox[0] && get("min_lat")? > bbox[1] && get("max_lon")? < bbox[2] && get("max_lat")? < bbox[3];
+    let inside = get("min_lon")? > bbox[0]
+        && get("min_lat")? > bbox[1]
+        && get("max_lon")? < bbox[2]
+        && get("max_lat")? < bbox[3];
     inside.then_some(())?;
     Some((get("time")?, get("length")? * 1000.0))
 }
@@ -98,17 +103,35 @@ fn main() {
         let from = cpu();
         let got = files.ask(&mut RouteJob::new(files.data.clone(), ask));
         let Some((Some(r), t)) = got else { return println!("{:?}", got.map(|x| x.1)) };
-        println!("{} s, {} m, cost {}, {} roads, {} points; {t:?}, {:.1} ms of CPU, {:?}", r.time / 1000, r.length, r.cost, r.roads.len(), r.line.len(), cpu() - from, r.work);
+        println!(
+            "{} s, {} m, cost {}, {} roads, {} points; {t:?}, {:.1} ms of CPU, {:?}",
+            r.time / 1000,
+            r.length,
+            r.cost,
+            r.roads.len(),
+            r.line.len(),
+            cpu() - from,
+            r.work
+        );
         if has("--roads") {
             let data = files.data.clone();
             for (road, length, time) in &r.roads {
                 let data = data.clone();
                 let ((b, e), key) = (*road, road.0);
-                let (block, d) = files.ask(&mut retry(move |s| Ok((data.block(s, key)?, data.shared(s)?.0)))).unwrap().0;
+                let (block, d) =
+                    files.ask(&mut retry(move |s| Ok((data.block(s, key)?, data.shared(s)?.0)))).unwrap().0;
                 let edge = &block.edges[e as usize];
                 let node = block.nodes[block.nodes.partition_point(|n| n.first <= e) - 1];
                 let lane = Lane::new(d.way(&block, edge.way), edge.reversed);
-                println!("  {b}/{e}: {length} m, {:.1} s, {} km/h, class {}, kind {}, junction kind {} flags {:b}", f64::from(*time) / 1000.0, lane.speed, lane.class, lane.kind, node.kind, node.flags);
+                println!(
+                    "  {b}/{e}: {length} m, {:.1} s, {} km/h, class {}, kind {}, junction kind {} flags {:b}",
+                    f64::from(*time) / 1000.0,
+                    lane.speed,
+                    lane.class,
+                    lane.kind,
+                    node.kind,
+                    node.flags
+                );
             }
         }
         return;
@@ -140,14 +163,13 @@ fn main() {
         let all = all.clone();
         let mut job = retry(move |s| {
             tree.prefetch(s);
-            let shapes = gather(all.iter().map(|&b| Ok(tree.shapes(s, b))))?;
-            let shapes: BTreeMap<_, _> = all.iter().copied().zip(gather(shapes)?).collect();
-            Ok((tree.roads(s, &all)?, shapes))
+            tree.roads(s, &all)
         });
         truth.ask(&mut job).unwrap().0
     });
     files = Files::open(&args[1]);
-    let (mut trips, mut requests, mut kb, mut ms, mut inside, mut settled) = (vec![], vec![], vec![], vec![], vec![], vec![]);
+    let (mut trips, mut requests, mut kb, mut ms, mut inside, mut settled) =
+        (vec![], vec![], vec![], vec![], vec![], vec![]);
     let (mut none, mut wrong, mut off) = (0, 0, Vec::new());
     let (mut slower, mut longer, mut theirs) = (Vec::new(), Vec::new(), 0);
     for &(a, b) in &asked {
@@ -169,12 +191,18 @@ fn main() {
             inside.push(r.work.blocks as f64);
             settled.push(r.work.states as f64);
             if has("--each") {
-                println!("  {a:?} → {b:?}: {} s, {} m, cost {}, {:?}, {t:?}", r.time / 1000, r.length, r.cost, r.work);
+                println!(
+                    "  {a:?} → {b:?}: {} s, {} m, cost {}, {:?}, {t:?}",
+                    r.time / 1000,
+                    r.length,
+                    r.cost,
+                    r.work
+                );
             }
         }
-        if let Some((roads, shapes)) = &whole {
+        if let Some(roads) = &whole {
             let mut job = RouteJob::new(truth.data.clone(), ask);
-            let best = truth.ask(&mut retry(move |s| job.truth(s, roads, shapes))).unwrap().0;
+            let best = truth.ask(&mut retry(move |s| job.truth(s, roads))).unwrap().0;
             let costs = [&route, &best].map(|r| r.as_ref().map(|r| r.cost));
             if costs[0] != costs[1] {
                 wrong += 1;
@@ -192,7 +220,11 @@ fn main() {
             slower.push((ratio - 1.0) * 100.0);
             longer.push((f64::from(r.length) / length.max(1.0) - 1.0) * 100.0);
             if !(0.95..1.05).contains(&ratio) {
-                println!("  {a:?} → {b:?}: {} s, {} m; the server {time} s, {length} m", r.time / 1000, r.length);
+                println!(
+                    "  {a:?} → {b:?}: {} s, {} m; the server {time} s, {length} m",
+                    r.time / 1000,
+                    r.length
+                );
             }
         }
     }
@@ -203,7 +235,10 @@ fn main() {
     show("ms of CPU", &ms);
     show("blocks in the last search", &inside);
     show("states it came to", &settled);
-    println!("  KB of the graph and the hierarchy, last route: {:?}", files.loaded.iter().map(|b| b / 1024).collect::<Vec<_>>());
+    println!(
+        "  KB of the graph and the hierarchy, last route: {:?}",
+        files.loaded.iter().map(|b| b / 1024).collect::<Vec<_>>()
+    );
     if has("--truth") {
         println!("{wrong} not the best");
         show("% dearer", &off);
@@ -211,7 +246,12 @@ fn main() {
     if theirs > 0 {
         println!("against the server, {theirs} routes:");
         let near = |v: &[f64], x: f64| v.iter().filter(|d| d.abs() <= x).count();
-        println!("  time within 1 %: {}, within 5 %: {}; length within 1 %: {}", near(&slower, 1.0), near(&slower, 5.0), near(&longer, 1.0));
+        println!(
+            "  time within 1 %: {}, within 5 %: {}; length within 1 %: {}",
+            near(&slower, 1.0),
+            near(&slower, 5.0),
+            near(&longer, 1.0)
+        );
         show("% longer time", &slower);
         show("% more metres", &longer);
     }

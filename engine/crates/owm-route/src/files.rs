@@ -17,6 +17,7 @@
 use crate::states::{BlockKey, Phase};
 use owm_graph::block::{self, Block, Border, Dictionary};
 use owm_graph::rans::Tables;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const VERSION: u16 = 0;
 
@@ -160,34 +161,65 @@ impl Places {
     }
 }
 
-/// What a search needs that begins or ends in a block: per block of [`Places`], in the same order.
+/// What a search needs that begins or ends on a road in a map cell.
 #[derive(Default, Debug, PartialEq, Eq)]
-pub struct Near(pub Vec<NearBlock>);
+pub struct Near {
+    pub blocks: Vec<BlockKey>,
+    pub search: Vec<u32>,
+    /// Per small cell as in [`Places`]: places in `blocks`, places in `search`.
+    pub cells: Vec<(Vec<u32>, Vec<u32>)>,
+}
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
-pub struct NearBlock {
-    /// The blocks of the graph that the cells of the hierarchy with a road here lie in.
-    pub blocks: Vec<BlockKey>,
-    /// The search blocks above these cells.
-    pub search: Vec<u32>,
+pub struct Around {
+    /// The blocks of the graph around these roads until the hierarchy is reached.
+    pub blocks: BTreeSet<BlockKey>,
+    /// The search blocks above that.
+    pub search: BTreeSet<u32>,
 }
 
 impl Near {
+    pub fn new(cells: &BTreeMap<usize, Around>) -> Self {
+        let table = |f: &dyn Fn(&Around) -> &BTreeSet<u32>| -> Vec<u32> {
+            cells.values().flat_map(f).copied().collect::<BTreeSet<_>>().into_iter().collect()
+        };
+        let (blocks, search) = (table(&|a| &a.blocks), table(&|a| &a.search));
+        let places = |all: &[u32], set: &BTreeSet<u32>| -> Vec<u32> {
+            set.iter().map(|b| all.binary_search(b).unwrap() as u32).collect()
+        };
+        let of = |k| cells.get(&k).map(|a| (places(&blocks, &a.blocks), places(&search, &a.search)));
+        let cells = (0..256).map(|k| of(k).unwrap_or_default()).collect();
+        Near { blocks, search, cells }
+    }
+
+    /// Adds what one small cell needs.
+    pub fn add(&self, small: usize, to: &mut Around) {
+        to.blocks.extend(self.cells[small].0.iter().map(|&k| self.blocks[k as usize]));
+        to.search.extend(self.cells[small].1.iter().map(|&k| self.search[k as usize]));
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        put(&mut out, self.0.len() as u32);
-        for n in &self.0 {
-            put_set(&mut out, &n.blocks);
-            put_set(&mut out, &n.search);
+        put_set(&mut out, &self.blocks);
+        put_set(&mut out, &self.search);
+        for c in &self.cells {
+            put_set(&mut out, &c.0);
+        }
+        for c in &self.cells {
+            put_set(&mut out, &c.1);
         }
         out
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let mut b = Input(bytes);
-        let n = b.count()?;
-        let near = |_| Some(NearBlock { blocks: get_set(&mut b)?, search: get_set(&mut b)? });
-        Some(Near((0..n).map(near).collect::<Option<_>>()?))
+        let (blocks, search) = (get_set(&mut b)?, get_set(&mut b)?);
+        let mut sets = |all: &[u32]| -> Option<Vec<Vec<u32>>> {
+            let known = |c: &Vec<u32>| c.last().is_none_or(|&k| (k as usize) < all.len());
+            (0..256).map(|_| get_set(&mut b).filter(known)).collect()
+        };
+        let cells = sets(&blocks)?.into_iter().zip(sets(&search)?).collect();
+        Some(Near { blocks, search, cells })
     }
 }
 
@@ -224,9 +256,13 @@ impl Links {
         put(&mut out, self.links.len() as u32);
         let (mut road, mut at) = (0, (0, 0));
         for l in &self.links {
-            let phase = [Phase::Through, Phase::Start, Phase::End].iter().position(|p| *p == l.phase).unwrap();
+            let phase =
+                [Phase::Through, Phase::Start, Phase::End].iter().position(|p| *p == l.phase).unwrap();
             let same = l.at.0 == at.0;
-            let flags = phase | usize::from(l.begun) << 2 | usize::from(l.carry.is_empty()) << 3 | usize::from(same) << 4;
+            let flags = phase
+                | usize::from(l.begun) << 2
+                | usize::from(l.carry.is_empty()) << 3
+                | usize::from(same) << 4;
             out.push(flags as u8);
             put(&mut out, l.road - road);
             if !l.carry.is_empty() {
@@ -411,7 +447,8 @@ mod tests {
 
     #[test]
     fn links_and_near_come_back() {
-        let link = |road, phase, begun, carry: &[_], at| Link { road, phase, begun, carry: carry.to_vec(), at };
+        let link =
+            |road, phase, begun, carry: &[_], at| Link { road, phase, begun, carry: carry.to_vec(), at };
         let l = Links {
             crc: 0xdead_beef,
             links: vec![
@@ -423,8 +460,13 @@ mod tests {
             no_entry: vec![],
         };
         assert_eq!(Links::from_bytes(&l.to_bytes()).as_ref(), Some(&l));
-        let n = Near(vec![NearBlock { blocks: vec![1, 500], search: vec![0, 3] }, NearBlock::default()]);
+        let one = Around { blocks: [1, 500].into(), search: [0, 3].into() };
+        let other = Around { blocks: [2, 500].into(), search: [3].into() };
+        let n = Near::new(&[(4, one.clone()), (255, other)].into());
         assert_eq!(Near::from_bytes(&n.to_bytes()).as_ref(), Some(&n));
+        let mut found = Around::default();
+        n.add(4, &mut found);
+        assert_eq!(found, one);
         let mut cells = vec![vec![]; 256];
         cells[17] = vec![0, 2];
         let p = Places { blocks: vec![4, 5, 90], cells };

@@ -1,13 +1,13 @@
 //! The road next to a point.
 
 use crate::data::{Data, gather};
-use crate::files::{Links, NearBlock, PLACES_ZOOM};
+use crate::files::{Around, Links, PLACES_ZOOM};
 use crate::states::{BlockKey, NONE, Roads};
 use owm_graph::angles::COSINE;
 use owm_graph::block::Block;
 use owm_graph::shapes::{Point, Shapes};
 use owm_store::{Stop, Store};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Web mercator as numbers from 0 to 2^32, without a sine: that could differ between processors.
 /// x to the east, y to the south.
@@ -66,8 +66,8 @@ pub struct Snap {
     pub at: Point,
     /// From the point asked for, in centimetres.
     pub away: u64,
-    /// What a route needs that begins or ends in this block.
-    pub near: NearBlock,
+    /// What a route needs that begins or ends here.
+    pub near: Around,
 }
 
 /// Units of a millionth of a degree of latitude: (east, north) of `from`.
@@ -76,11 +76,27 @@ fn offset(p: Point, from: Point) -> (i64, i64) {
     let rest = i64::from(from.1.unsigned_abs() % 1_000_000);
     let (a, b) = (i64::from(COSINE[d]), i64::from(COSINE[d + 1]));
     let cosine = a + (b - a) * rest / 1_000_000;
-    ((i64::from(p.0) - i64::from(from.0)) * cosine >> 14, i64::from(p.1) - i64::from(from.1))
+    (((i64::from(p.0) - i64::from(from.0)) * cosine) >> 14, i64::from(p.1) - i64::from(from.1))
 }
 
 /// 111.32 km a degree.
 const CENTIMETRES: u64 = 11;
+
+/// The small cells within so many metres, by map cell.
+fn cells_within(p: Point, metres: i32) -> BTreeMap<u64, Vec<usize>> {
+    let north = metres * 9;
+    let east = i64::from(north) * 1_000_000 / offset((p.0 + 1_000_000, p.1), p).0.max(1);
+    let (west_x, north_y) = small_cell((p.0.saturating_sub(east as i32), p.1.saturating_add(north)));
+    let (east_x, south_y) = small_cell((p.0.saturating_add(east as i32), p.1.saturating_sub(north)));
+    let mut cells: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
+    for y in north_y..=south_y {
+        for x in west_x..=east_x {
+            let (key, small) = cell_of((x, y));
+            cells.entry(key).or_default().push(small);
+        }
+    }
+    cells
+}
 
 pub fn root(v: u64) -> u64 {
     // exact enough on every processor: IEEE prescribes the square root
@@ -115,7 +131,9 @@ fn nearest(line: &[Point], p: Point) -> (u64, u32, Point) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let whole = dx * dx + dy * dy;
         let t = if whole == 0 { 0 } else { (-(a.0 * dx + a.1 * dy)).clamp(0, whole) };
-        let part = |from: i64, d: i64| from + if whole == 0 { 0 } else { (i128::from(d) * i128::from(t) / i128::from(whole)) as i64 };
+        let part = |from: i64, d: i64| {
+            from + if whole == 0 { 0 } else { (i128::from(d) * i128::from(t) / i128::from(whole)) as i64 }
+        };
         let (x, y) = (part(a.0, dx), part(a.1, dy));
         let far = (x * x + y * y) as u64;
         let step = root(whole as u64);
@@ -130,41 +148,36 @@ fn nearest(line: &[Point], p: Point) -> (u64, u32, Point) {
     best
 }
 
-/// Looks for the road next to a point, first close by. `ready` is given what each block near it needs and may
+/// Looks for the road next to a point, first close by. `ready` is given what a route from there needs and may
 /// ask for it before the shapes are there. `Ok(None)`: no road within some kilometres.
 pub fn snap(
     data: &Data,
     s: &Store,
     p: Point,
     leaving: bool,
-    ready: &dyn Fn(&NearBlock) -> Result<(), Stop>,
+    ready: &dyn Fn(&Around) -> Result<(), Stop>,
 ) -> Result<Option<Snap>, Stop> {
-    let (cx, cy) = small_cell(p);
-    for ring in [1u32, 4, 16] {
-        let mut cells: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
-        for y in cy.saturating_sub(ring)..=cy + ring {
-            for x in cx.saturating_sub(ring)..=cx + ring {
-                let (key, small) = cell_of((x, y));
-                cells.entry(key).or_default().push(small);
-            }
-        }
-        let mut blocks: BTreeMap<BlockKey, NearBlock> = BTreeMap::new();
+    for within in [150, 600, 2_400, 9_600] {
+        let cells = cells_within(p, within);
+        let mut blocks: BTreeSet<BlockKey> = BTreeSet::new();
+        let mut near = Around::default();
         let found = gather(cells.keys().map(|&key| data.places(s, key)))?;
         for (small, found) in cells.values().zip(found) {
-            let Some((places, near)) = found else { continue };
-            for &k in small.iter().flat_map(|&c| &places.cells[c]) {
-                blocks.entry(places.blocks[k as usize]).or_insert_with(|| near.0[k as usize].clone());
+            let Some((places, around)) = found else { continue };
+            for &c in small {
+                blocks.extend(places.cells[c].iter().map(|&k| places.blocks[k as usize]));
+                around.add(c, &mut near);
             }
         }
-        let ends: Vec<_> = blocks.values().map(ready).collect();
-        let loaded = gather(blocks.keys().map(|&b| Ok((data.block(s, b), data.shapes(s, b), data.links(s, b)))))?;
-        gather(ends)?;
+        let end = ready(&near);
+        let loaded =
+            gather(blocks.iter().map(|&b| Ok((data.block(s, b), data.shapes(s, b), data.links(s, b)))))?;
+        end?;
         // the other ends of roads that leave their block
-        let mut roads = blocks.keys().copied().collect::<std::collections::BTreeSet<_>>();
-        roads.extend(blocks.values().flat_map(|n| &n.blocks));
+        let roads: BTreeSet<BlockKey> = blocks.union(&near.blocks).copied().collect();
         let mut best: Option<Snap> = None;
         let mut parts = Vec::new();
-        for (key, (b, shapes, links)) in blocks.keys().zip(loaded) {
+        for (key, (b, shapes, links)) in blocks.iter().zip(loaded) {
             parts.push((*key, b?, shapes?, links?));
         }
         let all = data.roads(s, &roads)?;
@@ -191,17 +204,17 @@ pub fn snap(
                     }
                     let (far, share, at) = nearest(&l, p);
                     let away = root(far) * CENTIMETRES;
-                    if best.as_ref().is_some_and(|s| s.away <= away) || !usable(&all, &other_links, road, leaving) {
+                    if best.as_ref().is_some_and(|s| s.away <= away)
+                        || !usable(&all, &other_links, road, leaving)
+                    {
                         continue;
                     }
-                    best = Some(Snap { block: *key, edge: e, share, at, away, near: blocks[key].clone() });
+                    best = Some(Snap { block: *key, edge: e, share, at, away, near: near.clone() });
                 }
             }
         }
-        // nothing outside the cells we looked at can be nearer than this
-        let cell = 40_000_000_00u64 >> (PLACES_ZOOM + 4);
-        let edge = offset((p.0 + 1_000_000, p.1), p).0 as u64;
-        if best.as_ref().is_some_and(|b| b.away <= cell * edge / 1_000_000 * u64::from(ring)) || ring == 16 {
+        // a nearer one could be outside the cells we looked at
+        if best.as_ref().is_some_and(|b| b.away <= within as u64 * 100) {
             return Ok(best);
         }
     }
