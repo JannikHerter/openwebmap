@@ -776,7 +776,7 @@ mod tests {
         std::fs::write(&input, bytes).unwrap();
         let reader = Reader::open(&input).unwrap();
         // whole to zoom 3, below that only the east
-        let rule = Rule::parse("3:0.1,-80,179.9,80").unwrap();
+        let rule = Rule::parse("3:0.1,-85,179.9,85").unwrap();
         let read = AtomicU64::new(0);
         let once = |stop: u64| {
             let job = Job { leave_out: Some(&rule), ..job(&output, "x") };
