@@ -748,7 +748,7 @@
   "alongAt": "{dist} sonra",
   "offRoute": "güzergâhtan {dist} uzakta",
   "alongName": "Zincir, ad veya yer türü",
-  "alongSome": "{total} yerden {shown} tanesi, tüm güzergâha yayılmış.",
+  "alongSome": "{shown} / {total}, tüm güzergâha yayılmış.",
   "alongPartial": "Güzergâhın tamamı aranamadı.",
   "addAsStop": "Durak olarak ekle",
   "maxStops": "Yolculuk başına en fazla 6 durak",

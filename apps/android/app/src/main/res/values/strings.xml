@@ -549,7 +549,7 @@
     <string name="alongAt">after %1$s</string>
     <string name="offRoute">%1$s off the route</string>
     <string name="alongName">Chain, name or kind of place</string>
-    <string name="alongSome">%1$d of %2$d places, spread over the whole route.</string>
+    <string name="alongSome">%1$d of %2$d, spread over the whole route.</string>
     <string name="alongPartial">Not all of the route could be searched.</string>
     <string name="addAsStop">Add as stop</string>
     <string name="addListOrNote">Add a list or a note</string>

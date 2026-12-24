@@ -99,7 +99,7 @@ test("a chain typed is searched by name, a kind of place by its tags", async () 
     await waitFor(() => expect(names(app)).toEqual(["Halfway"]));
   }
   expect(asked).toEqual(["Lidl ", "null amenity:fuel"]);
-  screen.getByText("1 of 90 places, spread over the whole route.");
+  screen.getByText("1 of 90, spread over the whole route.");
   // a kind chosen replaces what was typed
   await click(within(await along()).getByRole("button", { name: "Cafés" }));
   expect(typed.value).toBe("");

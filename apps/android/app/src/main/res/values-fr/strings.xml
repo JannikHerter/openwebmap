@@ -535,7 +535,7 @@
     <string name="alongAt">après %1$s</string>
     <string name="offRoute">à %1$s de l\'itinéraire</string>
     <string name="alongName">Enseigne, nom ou type de lieu</string>
-    <string name="alongSome">%1$d lieux sur %2$d, répartis sur tout l\'itinéraire.</string>
+    <string name="alongSome">%1$d sur %2$d, répartis sur tout l\'itinéraire.</string>
     <string name="alongPartial">La recherche n\'a pas pu couvrir tout l\'itinéraire.</string>
     <string name="addAsStop">Ajouter comme étape</string>
     <string name="addListOrNote">Ajouter une liste ou une note</string>

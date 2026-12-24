@@ -748,7 +748,7 @@
   "alongAt": "nach {dist}",
   "offRoute": "{dist} abseits der Route",
   "alongName": "Kette, Name oder Art des Ortes",
-  "alongSome": "{shown} von {total} Orten, über die ganze Route verteilt.",
+  "alongSome": "{shown} von {total}, über die ganze Route verteilt.",
   "alongPartial": "Die Route konnte nicht vollständig durchsucht werden.",
   "addAsStop": "Als Stopp hinzufügen",
   "maxStops": "Höchstens 6 Stopps pro Route",

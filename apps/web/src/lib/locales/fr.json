@@ -748,7 +748,7 @@
   "alongAt": "après {dist}",
   "offRoute": "à {dist} de l'itinéraire",
   "alongName": "Enseigne, nom ou type de lieu",
-  "alongSome": "{shown} lieux sur {total}, répartis sur tout l'itinéraire.",
+  "alongSome": "{shown} sur {total}, répartis sur tout l'itinéraire.",
   "alongPartial": "La recherche n'a pas pu couvrir tout l'itinéraire.",
   "addAsStop": "Ajouter comme étape",
   "maxStops": "6 étapes au maximum par trajet",

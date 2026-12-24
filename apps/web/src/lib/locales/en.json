@@ -748,7 +748,7 @@
   "alongAt": "after {dist}",
   "offRoute": "{dist} off the route",
   "alongName": "Chain, name or kind of place",
-  "alongSome": "{shown} of {total} places, spread over the whole route.",
+  "alongSome": "{shown} of {total}, spread over the whole route.",
   "alongPartial": "Not all of the route could be searched.",
   "addAsStop": "Add as stop",
   "maxStops": "At most 6 stops per trip",
