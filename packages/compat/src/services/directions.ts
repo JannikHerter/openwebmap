@@ -248,6 +248,8 @@ async function route(
     return { status: "ZERO_RESULTS", result };
   }
   const waypoints = (request.waypoints as Array<{ location: PlaceLike; stopover?: boolean }>) ?? [];
+  // our router's limit: start, end and eight between
+  if (waypoints.length > 8) return { status: "MAX_WAYPOINTS_EXCEEDED", result };
   const stops = await Promise.all(
     [
       request.origin as PlaceLike,
@@ -305,12 +307,9 @@ async function route(
 /** What the router says when there is no way, in the API's words. */
 function routingStatus(error: unknown): string {
   if (error instanceof HttpError) {
-    const code = (error.body as { error_code?: number } | undefined)?.error_code;
-    if (code === 442 || code === 441 || code === 170) return "ZERO_RESULTS";
-    if (code === 171) return "ZERO_RESULTS";
-    const ours = (error.body as { error?: { code?: string } } | undefined)?.error?.code;
-    if (ours === "too_far") return "MAX_ROUTE_LENGTH_EXCEEDED";
-    if (code === 154 || code === 150) return "MAX_WAYPOINTS_EXCEEDED";
+    const code = (error.body as { error?: { code?: string } } | undefined)?.error?.code;
+    if (code === "no_route") return "ZERO_RESULTS";
+    if (code === "too_far") return "MAX_ROUTE_LENGTH_EXCEEDED";
   }
   return statusOf(error);
 }
