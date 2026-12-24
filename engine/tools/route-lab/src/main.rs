@@ -1,6 +1,6 @@
 //! How large does a hierarchy get that knows every turn, live speeds and options, and are its routes right?
 //!   route-lab <valhalla_tiles.tar> <west,south,east,north> <work folder> [--traffic traffic.tar] [--routes n]
-//!     [--cell states] [--kb block size]
+//!     [--cell states] [--kb block size] [--block junctions] [--yardstick 0] [--parts corridor,live,options]
 
 mod cch;
 mod cells;
@@ -8,21 +8,13 @@ mod dissect;
 mod layout;
 mod lab;
 mod util;
-#[path = "../../graph-pack/src/convert.rs"]
-#[allow(dead_code)]
-mod convert;
-#[path = "../../graph-pack/src/order.rs"]
-#[allow(dead_code)]
-mod order;
-#[path = "../../graph-pack/src/valhalla.rs"]
-#[allow(dead_code)]
-mod valhalla;
 
+use graph_pack::{convert, order, valhalla};
 use lab::{Hierarchy, Layout, Task};
 use owm_graph::block::Block;
 use owm_graph::search::{Blocks, Search};
 use owm_route::cost::{Car, Live};
-use owm_route::states::{Graph, INF, NONE, Phase, Roads};
+use owm_route::states::{Graph, INF, LAST_RESORT, NONE, Phase, Roads};
 use std::rc::Rc;
 use util::*;
 
@@ -80,7 +72,7 @@ fn main() {
     let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
     let a = valhalla::Archive::new(&map);
     let g = valhalla::Graph::read(&a, bbox.try_into().unwrap());
-    let o = order::order(&g, 4096);
+    let o = order::order(&g, number("--block", 1024));
     let c = convert::Converter::new(&a, &g, &o, 4096);
     let blocks: Vec<Rc<Block>> = (0..c.blocks()).map(|b| Rc::new(c.block(b))).collect();
     let d = c.d.clone();
@@ -114,7 +106,20 @@ fn main() {
         states.banned
     );
     let live = option("--traffic").map(|p| traffic(&p, &g, &ours));
-    drop((g, o));
+    // roads a truck of 4 m and 40 t may not use, by their signs
+    let mut narrow = vec![Live::Unknown; roads.opposite.len()];
+    let by_place: std::collections::HashMap<(u32, u32), u32> =
+        g.edges.iter().zip(&ours).map(|(e, &n)| ((e.tile, e.index), n)).collect();
+    for t in a.tiles.values() {
+        for (e, kind, value) in t.limits() {
+            let (what, whom) = (kind & 63, kind >> 6 & 0xfff);
+            let over = matches!((what, value), (1, 0..400) | (4, 0..4000));
+            if let Some(&n) = by_place.get(&(t.key, e)).filter(|_| whom & 8 != 0 && over) {
+                narrow[n as usize] = Live::Closed;
+            }
+        }
+    }
+    drop((by_place, g, o));
 
     // both directions of a road next to each other: the order is one of roads
     let pair = |s: u32| {
@@ -140,43 +145,54 @@ fn main() {
     let usual = h.metric(&arcs, &tenths(ms.clone()));
     let l = Layout::new(&h, &usual, number("--cell", 2048) as u32, number("--kb", 32) as f32);
 
-    // right? from junction to junction, as the yardstick
+    // from junction to junction, as the yardstick
     let mut rng = Rng(7);
-    let n = number("--routes", 200);
-    let good: Vec<u32> = (0..place.len() as u32).collect();
-    let store = Memory(&roads.blocks);
-    let mut plain = lab::Plain::new(&states.first, &states.head);
-    let (mut asked, mut same, mut worse, mut better, mut only) = (0, 0, 0, 0, 0);
-    let mut work = lab::Work::default();
-    let mut bad = 0;
-    while asked < n {
-        let [x, y] = [0, 1].map(|_| good[rng.below(good.len())]);
-        let at = |j: u32| {
-            let b = roads.nodes.partition_point(|&k| k <= j) as u32 - 1;
-            (b, j - roads.nodes[b as usize])
-        };
-        let out = |j: u32| {
-            let (b, n) = at(j);
-            let first = roads.road(b, n);
-            first..first + roads.blocks[b as usize].nodes[n as usize].count
-        };
-        let car = Car::default();
-        let from: Vec<(u32, u32)> = out(x)
-            .filter(|&r| states.of_road[r as usize] != NONE)
-            .flat_map(|r| {
-                let (_, e) = roads.edge(r);
-                let w = car.along(&roads.lane(r), e, Live::Unknown);
-                states.all(r).filter(|&s| states.states[s as usize].phase != Phase::End && !states.states[s as usize].begun && states.states[s as usize].carry == 0).map(move |s| (s, w))
-            })
-            .collect();
-        let to: Vec<u32> = out(y).filter(|&r| roads.opposite[r as usize] != NONE).flat_map(|r| states.all(roads.opposite[r as usize])).collect();
-        if from.is_empty() || to.is_empty() || x == y {
-            continue;
+    let at = |j: u32| {
+        let b = roads.nodes.partition_point(|&k| k <= j) as u32 - 1;
+        (b, j - roads.nodes[b as usize])
+    };
+    let out = |j: u32| {
+        let (b, n) = at(j);
+        let first = roads.road(b, n);
+        first..first + roads.blocks[b as usize].nodes[n as usize].count
+    };
+    let begin = |j: u32, car: &Car, live: &dyn Fn(u32) -> Live| -> Vec<(u32, u32)> {
+        let open = out(j).filter(|&r| states.of_road[r as usize] != NONE);
+        let mut all = Vec::new();
+        for r in open {
+            let w = car.along(&roads.lane(r), roads.edge(r).1, live(r));
+            let fresh = |s: &u32| {
+                let s = &states.states[*s as usize];
+                s.phase != Phase::End && !s.begun && s.carry == 0
+            };
+            all.extend(states.all(r).filter(fresh).map(|s| (s, w)));
         }
-        asked += 1;
+        all
+    };
+    let finish = |j: u32| -> Vec<u32> {
+        let into = out(j).map(|r| roads.opposite[r as usize]).filter(|&r| r != NONE);
+        into.flat_map(|r| states.all(r)).collect()
+    };
+    let in_tenths =
+        |from: &[(u32, u32)]| from.iter().map(|&(s, w)| (s, (w + 50) / 100)).collect::<Vec<_>>();
+    let mut plain = lab::Plain::new(&states.first, &states.head);
+    let n = number("--routes", 200);
+    let mut asked = Vec::new();
+    while asked.len() < n {
+        let [x, y] = [0, 1].map(|_| rng.below(place.len()) as u32);
+        if x != y && !begin(x, &Car::default(), &none).is_empty() && !finish(y).is_empty() {
+            asked.push((x, y));
+        }
+    }
+
+    // right?
+    let store = Memory(&roads.blocks);
+    let (mut same, mut worse, mut better, mut only, mut forced, mut bad) = (0, 0, 0, 0, 0, 0);
+    let mut work = lab::Work::default();
+    for &(x, y) in &asked {
+        let (from, to) = (begin(x, &Car::default(), &none), finish(y));
         let truth = plain.run(&ms, &from, &to);
-        let tenth: Vec<(u32, u32)> = from.iter().map(|&(s, w)| (s, (w + 50) / 100)).collect();
-        let found = h.query(&usual, &tenth, &to, &mut work);
+        let found = h.query(&usual, &in_tenths(&from), &to, &mut work);
         let ours = found.map(|f| h.price(&usual, &arcs, &states.first, &ms, &f, &from));
         // the hierarchy adds up tenths of seconds, so among equal ways it may take one a little dearer
         match (truth, ours) {
@@ -187,23 +203,115 @@ fn main() {
                 println!("  hierarchy {ours:?}, plain search {truth:?}");
             }
         }
-        let theirs = Search::new(&roads.d, &store, false).run(at(x), at(y)).unwrap().map(|f| f.cost);
+        if number("--yardstick", 1) == 0 {
+            continue;
+        }
+        let ask = |relaxed| Search::new(&roads.d, &store, relaxed).run(at(x), at(y)).unwrap().map(|f| f.cost);
+        // where our rules leave the yardstick's way
+        let explain = || {
+            let Some(f) = Search::new(&roads.d, &store, false).run(at(x), at(y)).unwrap() else { return };
+            let way: Vec<u32> = f.roads.iter().map(|&(b, k)| roads.edges[b as usize] + k).collect();
+            let mut now: Vec<(u32, u32)> = from.iter().copied().filter(|x| states.states[x.0 as usize].road == way[0]).collect();
+            for (k, &r) in way.iter().enumerate().skip(1) {
+                let mut next: Vec<(u32, u32)> = Vec::new();
+                for &(s, w) in &now {
+                    for i in states.first[s as usize]..states.first[s as usize + 1] {
+                        let t = states.head[i as usize];
+                        if states.states[t as usize].road == r {
+                            next.push((t, w + ms[i as usize]));
+                        }
+                    }
+                }
+                let show = |r: u32| {
+                    let (l, e) = (roads.lane(r), roads.edge(r).1);
+                    let (b, n) = roads.start(r);
+                    let p = place[roads.junction((b, n)) as usize];
+                    format!("{r} {:?} kind {} {} m residents {} nowhere {} {}", p, l.kind, e.length, l.destination_only, e.not_thru, if r == roads.opposite[way[k - 1] as usize] { "U-turn" } else { "" })
+                };
+                if next.is_empty() || next.iter().all(|x| x.1 >= LAST_RESORT) && now.iter().any(|x| x.1 < LAST_RESORT) {
+                    println!("    turn {k} of {}: {} → {} (states before {:?})", way.len(), show(way[k - 1]), show(r), now.iter().map(|x| states.states[x.0 as usize]).collect::<Vec<_>>());
+                }
+                if next.is_empty() {
+                    return;
+                }
+                now = next;
+            }
+            println!("    our price for its way: {:?} of {}", now.iter().map(|x| x.1).min(), f.cost);
+        };
+        let mut theirs = ask(false);
+        let mut truth = truth;
+        if theirs.is_none() {
+            theirs = ask(true);
+            forced += usize::from(theirs.is_some());
+            truth = truth.map(|t| t % LAST_RESORT);
+            theirs = theirs.map(|t| t % LAST_RESORT);
+        }
         match (theirs, truth) {
             (Some(a), Some(b)) if a == b => same += 1,
             (Some(a), Some(b)) => {
                 if a < b { worse += 1 } else { better += 1 }
                 println!("  {x} → {y}: states {b}, yardstick {a}");
+                explain();
             }
             (None, None) => same += 1,
             _ => {
                 only += 1;
                 println!("  {x} → {y}: states {truth:?}, yardstick {theirs:?}");
+                explain();
             }
         }
     }
-    println!("{asked} routes: hierarchy against plain search on the states: {bad} wrong");
-    println!("states against the yardstick: {same} the same, {worse} dearer, {better} cheaper, {only} only one of them");
+    println!("{n} routes: hierarchy against plain search on the states: {bad} wrong");
+    println!("states against the yardstick: {same} the same, {worse} dearer, {better} cheaper, {only} only one of them; {forced} not possible by the strict rules");
     println!("a query looks at {} states, {} arcs", work.nodes / n, work.arcs / n);
+
+    // corridors: the blocks along the hierarchy's best ways, then a search in them with other costs
+    let live_now = live.clone().unwrap_or_else(|| vec![Live::Unknown; roads.opposite.len()]);
+    let block_kb = |b: u32| roads.blocks[b as usize].edges.len() as f64 * 2.9 / 1024.0;
+    println!("a truck of 4 m and 40 t may not use {} roads", narrow.iter().filter(|x| **x == Live::Closed).count());
+    let slow = Car { top_speed: 100, ..Car::default() };
+    let no_motorway = Car { avoid_motorways: true, ..Car::default() };
+    let wishes: [(&str, Car, &[Live]); 4] = [
+        ("truck 4 m, 40 t", Car::default(), &narrow),
+        ("live speeds of now", Car::default(), &live_now),
+        ("at most 100 km/h", slow, &[]),
+        ("no motorways", no_motorway, &[]),
+    ];
+    let wanted = |part: &str| option("--parts").is_none_or(|p| p.contains(part));
+    for (name, car, special) in wishes.into_iter().filter(|_| wanted("corridor")) {
+        let state = |r: u32| special.get(r as usize).copied().unwrap_or_default();
+        let costs = states.costs(&roads, &car, &state);
+        let truths: Vec<Option<u32>> =
+            asked.iter().map(|&(x, y)| plain.run(&costs, &begin(x, &car, &state), &finish(y))).collect();
+        println!("corridor for \"{name}\"");
+        for (more, most) in [(0.0, 1), (0.05, 20), (0.2, 200)] {
+            let (mut right, mut lost, mut over, mut kb, mut count) = (0, 0, Vec::new(), Vec::new(), Vec::new());
+            for (&(x, y), truth) in asked.iter().zip(&truths) {
+                let Some(truth) = *truth else { continue };
+                let (from, to) = (begin(x, &Car::default(), &none), finish(y));
+                let mut near = std::collections::HashSet::new();
+                for f in h.ways(&usual, &in_tenths(&from), &to, &mut work, more, most) {
+                    near.extend(h.unpack(&usual, &f).iter().map(|&s| roads.place(states.states[s as usize].road).0));
+                }
+                near.extend([at(x).0, at(y).0]);
+                let inside = |s: u32| near.contains(&roads.place(states.states[s as usize].road).0);
+                match plain.within(&costs, &begin(x, &car, &state), &to, &inside) {
+                    Some(c) => {
+                        right += usize::from(c == truth);
+                        over.push(f64::from(c - truth) / f64::from(truth) * 100.0);
+                    }
+                    None => lost += 1,
+                }
+                kb.push(near.iter().map(|&b| block_kb(b)).sum());
+                count.push(near.len() as f64);
+            }
+            let (o, k, c) = (pct(&over), pct(&kb), pct(&count));
+            println!(
+                "  ways up to {:.0} % longer: {right} of {} the best, {lost} none found, dearer by {:.2} / {:.2} / {:.2} %; {:.0} / {:.0} KB in {:.0} blocks",
+                more * 100.0, truths.iter().flatten().count(), o.0, o.1, o.2, k.0, k.1, c.0
+            );
+        }
+    }
 
     // bytes of a route from a place on a road to another
     l.routes(&h, 1000, &mut rng, &|s| {
@@ -212,7 +320,7 @@ fn main() {
         states.all(r).chain(states.all(o)).collect()
     });
 
-    if let Some(live) = live {
+    if let Some(live) = live.filter(|_| wanted("live")) {
         let known = live.iter().filter(|x| **x != Live::Unknown).count();
         let closed = live.iter().filter(|x| **x == Live::Closed).count();
         println!("\nlive: {known} roads, {closed} of them closed");
@@ -224,7 +332,10 @@ fn main() {
         ("no tolls", Car { avoid_tolls: true, ..Car::default() }),
         ("no ferries", Car { avoid_ferries: true, ..Car::default() }),
         ("at most 100 km/h", Car { top_speed: 100, ..Car::default() }),
-    ] {
+    ]
+    .into_iter()
+    .filter(|_| wanted("options"))
+    {
         println!("\n{name}");
         let m = h.metric(&arcs, &tenths(states.costs(&roads, &car, &none)));
         l.changes(&h, &usual, &m);

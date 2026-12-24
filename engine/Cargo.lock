@@ -72,6 +72,7 @@ dependencies = [
 name = "route-lab"
 version = "0.1.0"
 dependencies = [
+ "graph-pack",
  "libc",
  "memmap2",
  "miniz_oxide",

@@ -54,7 +54,12 @@ impl Hierarchy {
         for (g, p) in group.iter().zip(task.position) {
             position[*g as usize] = *p;
         }
-        let order: Vec<u32> = if exists(cache) && read_vec::<u32>(cache).len() == names.len() {
+        // an order belongs to exactly this numbering of the roads
+        let print = position.iter().fold(position.len() as u64, |h, p| {
+            (h ^ u64::from(p.0 as u32) << 32 ^ u64::from(p.1 as u32)).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)
+        });
+        let cache = &format!("{cache}-{print:016x}");
+        let order: Vec<u32> = if exists(cache) {
             read_vec(cache)
         } else {
             let mut meet: Vec<(u32, u32)> = task
@@ -75,6 +80,7 @@ impl Hierarchy {
                 4,
             );
             write_vec(cache, &r);
+            println!("order kept as {cache}");
             r
         };
         let mut nodes: Vec<u32> = (0..task.count as u32).collect();
@@ -136,8 +142,21 @@ impl Hierarchy {
     }
 
     pub fn query(&self, w: &Weighted, from: &[(u32, u32)], to: &[u32], work: &mut Work) -> Option<Found> {
+        self.ways(w, from, to, work, 0.0, 1).pop()
+    }
+
+    /// The best way and others by way of another highest node that cost at most `more` (a share) more.
+    pub fn ways(
+        &self,
+        w: &Weighted,
+        from: &[(u32, u32)],
+        to: &[u32],
+        work: &mut Work,
+        more: f64,
+        most: usize,
+    ) -> Vec<Found> {
         let c = &self.c;
-        let mut sides = [(true, &w.m.up, 1u8), (false, &w.m.dn, 2)].map(|(forwards, weight, bit)| {
+        let sides = [(true, &w.m.up, 1u8), (false, &w.m.dn, 2)].map(|(forwards, weight, bit)| {
             let ends: Vec<(u32, u32)> =
                 if forwards { from.to_vec() } else { to.iter().map(|&t| (t, 0)).collect() };
             let nodes = self.above(ends.iter().map(|x| x.0));
@@ -165,39 +184,43 @@ impl Hierarchy {
             }
             (nodes, label)
         });
-        let (mut best, mut top) = (INF, NONE);
-        let (down, up) = (sides[1].clone(), &sides[0]);
+        let mut tops = Vec::new();
         let mut j = 0;
-        for (k, v) in up.0.iter().enumerate() {
+        let down = &sides[1];
+        for (k, v) in sides[0].0.iter().enumerate() {
             while j < down.0.len() && down.0[j] < *v {
                 j += 1;
             }
-            if j < down.0.len() && down.0[j] == *v && up.1[k].0 + down.1[j].0 < best {
-                best = up.1[k].0 + down.1[j].0;
-                top = *v;
+            if j < down.0.len() && down.0[j] == *v && sides[0].1[k].0 + down.1[j].0 < INF {
+                tops.push((sides[0].1[k].0 + down.1[j].0, *v));
             }
         }
-        if top == NONE {
-            return None;
-        }
-        let mut ends = [0; 2];
-        let mut arcs = Vec::new();
-        for (side, (nodes, label)) in sides.iter_mut().enumerate() {
-            let mut v = top;
-            loop {
-                let i = label[nodes.binary_search(&v).unwrap()].1;
-                if i == NONE {
-                    break;
+        tops.sort_unstable();
+        let Some(&(best, _)) = tops.first() else { return Vec::new() };
+        let limit = best + (f64::from(best) * more) as u32;
+        let mut out = Vec::new();
+        for &(cost, top) in tops.iter().filter(|x| x.0 <= limit).take(most) {
+            let mut ends = [0; 2];
+            let mut arcs = Vec::new();
+            for (side, (nodes, label)) in sides.iter().enumerate() {
+                let mut v = top;
+                loop {
+                    let i = label[nodes.binary_search(&v).unwrap()].1;
+                    if i == NONE {
+                        break;
+                    }
+                    arcs.push((i, side == 0));
+                    v = self.tail(i);
                 }
-                arcs.push((i, side == 0));
-                v = self.tail(i);
+                ends[side] = self.node[v as usize];
+                if side == 0 {
+                    arcs.reverse();
+                }
             }
-            ends[side] = self.node[v as usize];
-            if side == 0 {
-                arcs.reverse();
-            }
+            out.push(Found { cost, source: ends[0], target: ends[1], arcs });
         }
-        Some(Found { cost: best, source: ends[0], target: ends[1], arcs })
+        out.reverse();
+        out
     }
 
     /// The states a way goes through, from its first to its last.
@@ -252,6 +275,17 @@ impl<'a> Plain<'a> {
     }
 
     pub fn run(&mut self, w: &[u32], from: &[(u32, u32)], to: &[u32]) -> Option<u32> {
+        self.within(w, from, to, &|_| true)
+    }
+
+    /// Only over some of the nodes.
+    pub fn within(
+        &mut self,
+        w: &[u32],
+        from: &[(u32, u32)],
+        to: &[u32],
+        open: &dyn Fn(u32) -> bool,
+    ) -> Option<u32> {
         for v in self.touched.drain(..) {
             self.cost[v as usize] = INF;
         }
@@ -267,12 +301,15 @@ impl<'a> Plain<'a> {
             if d > self.cost[v as usize] {
                 continue;
             }
+            if d >= INF {
+                return None;
+            }
             if to.contains(&v) {
                 return Some(d);
             }
             for a in self.first[v as usize] as usize..self.first[v as usize + 1] as usize {
                 let (u, x) = (self.head[a], d.saturating_add(w[a]));
-                if x < self.cost[u as usize] {
+                if x < self.cost[u as usize] && open(u) {
                     self.cost[u as usize] = x;
                     self.touched.push(u);
                     heap.push(Reverse((x, u)));

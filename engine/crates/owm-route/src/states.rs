@@ -6,7 +6,8 @@
 //! - a turn restriction over several roads that has begun (`carry`),
 //! - the first half of a U-turn on a short road inside a junction (`begun`),
 //! - roads only for residents, and streets that lead nowhere, may be used at the start and at the end of a way,
-//!   not in its middle: such a road has a state for the start and one for the end ([`Phase`]).
+//!   not in its middle: such a road has a state for the start and one for the end ([`Phase`]). Going on from
+//!   an end costs [`LAST_RESORT`].
 
 use crate::cost::{Car, Lane, Live, begins_u_turn, passable};
 use owm_graph::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm};
@@ -17,6 +18,9 @@ use std::rc::Rc;
 pub const NONE: u32 = u32::MAX;
 /// No way: larger than any cost, small enough to add three of them.
 pub const INF: u32 = u32::MAX / 4;
+/// What it costs to use roads for residents or a dead end in the middle of a way, in milliseconds: some
+/// places can't be reached in any other way. (Valhalla searches a second time without these rules.)
+pub const LAST_RESORT: u32 = 3_600_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Phase {
@@ -267,7 +271,10 @@ impl Graph {
                 let onto = Lane::new(r.d.way(j.block, e.way), e.reversed);
                 let turn = j.turn(came, slot);
                 let along = car.along(&onto, e, live(road));
-                let across = car.across(j.node, &from, before, &onto, e, came, turn, s.begun);
+                let mut across = car.across(j.node, &from, before, &onto, e, came, turn, s.begun);
+                if s.phase == Phase::End && self.states[t as usize].phase == Phase::Through {
+                    across += LAST_RESORT;
+                }
                 out.push(along.saturating_add(across).min(INF));
             }
         }
@@ -327,7 +334,6 @@ impl Builder<'_> {
             let phase = match (s.phase, special(&onto, next)) {
                 (Phase::Start, true) => Phase::Start,
                 (_, true) => Phase::End,
-                (Phase::End, false) => continue,
                 (_, false) => Phase::Through,
             };
             let begun = begins_u_turn(j.node, &onto, next, j.turn(came, slot));
