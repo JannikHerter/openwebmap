@@ -382,6 +382,36 @@ describe("preparing a view", () => {
   });
 });
 
+describe("what the start map has downloaded", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("isn't downloaded again, and what failed there is", async () => {
+    const url = "https://x.org/start.pmtiles";
+    const bytes = archiveBytes();
+    const range = (from: number, to: number) => ({
+      data: bytes.slice(from, to + 1).buffer as ArrayBuffer,
+      etag: '"a"',
+    });
+    vi.stubGlobal("window", {
+      __owmFirst: {
+        ranges: new Map<string, Promise<unknown>>([
+          [`${url}?r=0-16383`, Promise.resolve(range(0, 16383))],
+          [`${url}?r=16384-16388`, Promise.resolve(undefined)],
+        ]),
+      },
+    });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const wanted = new Headers(init.headers).get("range") as string;
+      asked.push(wanted);
+      const [from = 0, to = 0] = wanted.slice("bytes=".length).split("-").map(Number);
+      return new Response(range(from, to).data, { status: 206, headers: { etag: '"a"' } });
+    });
+    expect((await pmtilesArchive(url).getZxy(1, 1, 0))?.data).toEqual(new Uint8Array([42]).buffer);
+    expect(asked).toEqual(["bytes=16384-16388", "bytes=16389-16389"]);
+  });
+});
+
 describe("areas saved from different versions", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -508,7 +538,9 @@ describe("the first view from a worker", () => {
     const scope = { onmessage: (_: { data: unknown }) => {}, close: vi.fn() };
     vi.stubGlobal("self", scope);
     await import("./startup.ts");
-    scope.onmessage({ data: { ...view, width: 10, height: 10 } });
+    scope.onmessage({
+      data: { ...view, width: 10, height: 10, archives: ["basemap", "shields", "overlays"] },
+    });
     await ready;
     const inFlight = new Set([rangeUrl(basemap, 16389, 1)]);
     await vi.waitFor(() => expect(messages).toContainEqual({ archive: basemap, inFlight }));

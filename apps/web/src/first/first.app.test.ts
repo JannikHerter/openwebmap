@@ -97,15 +97,65 @@ test("draws the default view with its names in the device's language", async () 
 
 test.each([
   ["a shared place", { url: "/?place=6.95,50.94" }],
-  ["a view elsewhere", { url: "/#map=15/50.94/6.95" }],
   ["a turned map", { url: "/#map=5.6/51.3/8.6/40" }],
-  ["a view partly outside what the page brings", { url: "/#map=5.6/43/8.6" }],
+  ["a view of the world", { url: "/#map=2/50.94/6.95" }],
   ["a wide screen", { width: 1280 }],
   ["aerial images", { stored: { "map-layers": { base: "satellite" } } }],
 ] as Array<[string, Start]>)("leaves %s to the app", async (_, start) => {
   await openPage(start);
   expect(window.__owmFirst).toBeUndefined();
   expect(drawn).toEqual([]);
+});
+
+/** A basemap whose tiles all look like the one the page brings. */
+function serveTiles() {
+  const bytes = file("overview.mvt");
+  const varint = (n: number): number[] => (n < 128 ? [n] : [(n % 128) + 128, ...varint(n >> 7)]);
+  // one entry for every tile there is
+  const root = [1, 0, ...varint(2 ** 31 - 1), ...varint(bytes.length), 1];
+  const start = Buffer.alloc(16384);
+  for (const [at, value] of [
+    [8, 127],
+    [16, root.length],
+    [40, 16384],
+    [56, 16384],
+  ] as const)
+    start.writeBigUInt64LE(BigInt(value), at);
+  // neither the directories nor the tiles are packed
+  start.set([1, 1], 97);
+  start[101] = 15;
+  start.set(root, 127);
+  const archive = Buffer.concat([start, bytes]);
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    asked.push(new URL(url).search);
+    const range = new Headers(init.headers).get("range") as string;
+    const [from = 0, to = 0] = range.slice("bytes=".length).split("-").map(Number);
+    return new Response(archive.subarray(from, to + 1), { status: 206, headers: { etag: '"a"' } });
+  });
+  return asked;
+}
+
+test("downloads the tiles of a view elsewhere, for itself and the app", async () => {
+  const asked = serveTiles();
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<template id="first-app"><link rel="modulepreload" href="/assets/shell.js"></template>',
+  );
+  await openPage({ url: "/#map=15/50.94/6.95" });
+  expect(drawn).toEqual([]);
+  // the app's files wait until the line is free
+  expect(document.querySelector("link[href='/assets/shell.js']")).toBeNull();
+  await waitFor(() => expect(window.__owmFirst?.painted).toBe(true));
+  await waitFor(() =>
+    expect(document.querySelector("link[href='/assets/shell.js']")).not.toBeNull(),
+  );
+  expect(drawn).toContain("fill");
+  expect(camera().zoom).toBe(15);
+  expect(asked).toEqual(["?r=0-16383", expect.stringMatching(/^\?r=16384-/)]);
+  expect([...(window.__owmFirst?.ranges.keys() ?? [])]).toEqual(
+    asked.map((search) => `http://localhost:5173/tiles/basemap.pmtiles${search}`),
+  );
 });
 
 test("reopens near the default view where it was left", async () => {
@@ -130,7 +180,9 @@ test("follows a finger, and draws anew with room on every side when it rests", a
   expect(window.__owmFirst?.active()).toBe(false);
   expect([element.scrollLeft, element.scrollTop]).toEqual([ROOM, ROOM]);
   expect(camera().center[0]).toBeCloseTo(8.6 + degrees, 6);
-  expect(drawn).toContain("text Cologne");
+  // the picture is pushed along, and what is new gets drawn after that
+  expect(drawn).toContain("drawImage");
+  await waitFor(() => expect(drawn).toContain("fill"));
 });
 
 test("zooms around the middle of two fingers", async () => {
