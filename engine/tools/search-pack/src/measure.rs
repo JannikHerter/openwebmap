@@ -369,6 +369,21 @@ pub fn typing(
     Ok(())
 }
 
+/// What whole queries load with nothing loaded: the pasted ones of `typing` without the rest.
+pub fn pasted(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize) -> io::Result<()> {
+    let mut all = Vec::new();
+    for q in queries.iter().filter(|q| TYPED.contains(&q.category.as_str())) {
+        let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+        all.push((host.round(&q.typed(q.get("q")))?.1, q));
+    }
+    table("pasted, nothing loaded", &all.iter().map(|a| a.0).collect::<Vec<_>>());
+    all.sort_by_key(|(t, _)| std::cmp::Reverse(t.bytes));
+    for (t, q) in all.iter().take(worst) {
+        println!("  {} round trips, {} kB: {} {:?}", t.round_trips, t.bytes / 1000, q.id, q.get("q"));
+    }
+    Ok(())
+}
+
 /// Searches typed one after the other in the same town, with what was loaded kept: every `every`th
 /// query and the four nearest others, all at the map of the first.
 pub fn town(file: &Arc<File>, queries: &[Query], limits: Limits, every: usize) -> io::Result<()> {
