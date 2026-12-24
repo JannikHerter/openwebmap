@@ -130,7 +130,7 @@ export function tileOf([lon, lat]: LngLat): [x: number, y: number] {
 export async function stretchesIn(
   tiles: string,
   [x, y]: readonly [number, number],
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<Stretch[]> {
   const archive = pmtilesArchive(`${window.location.origin}${tiles}`);
   const tile = await archive.getZxy(SKY_ZOOM, x, y, signal);

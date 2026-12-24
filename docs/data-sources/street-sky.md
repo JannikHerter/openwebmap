@@ -6,8 +6,8 @@ browser works that out itself from two static files: the server sees which map t
 for the map itself, but not for which time or street someone asks.
 
 **All of it is off without the files.** `/tiles/sky.json` is asked for when someone opens the map
-layers or looks at a place. The gateway answers 204 while it isn't there: then the layer isn't offered
-and the place card has no line.
+layers, looks at a place or plans a way on foot or by bike. The gateway answers 204 while it isn't there: then the layer isn't offered
+and the place card and the routes have no line.
 
 | File | Content |
 |---|---|
@@ -68,7 +68,7 @@ places larger than 300 m have no line, and where no street with data is near, th
 "If it's clear: about 40 % in the sun, 20 % behind trees" is worked out in the browser for each
 alternative: every 20 m the middle of the street that runs the same way within 12 m, with the sun of the
 minute someone is there. There is no line where less than 80 % of the way is known, once the sun is down,
-for a way through more than 16 tiles (~20 km), and on a slow connection.
+where the alternatives together need more than 16 tiles (~20 km), and on a slow connection.
 
 Measured with the app's own code on 78 real walking routes in Münster at 12 times of the year (936 shares),
 against every point's own sky: the share in the sun is 1.5 points off at the median and below 4.7 for 90 %,

@@ -1,6 +1,6 @@
-import { bearingDeg, cumulative, type LngLat, pointAlong, snapToLine } from "../lib/geo.ts";
+import { bboxOf, bearingDeg, cumulative, type LngLat, pointAlong, snapToLine } from "../lib/geo.ts";
 import { type Stretch, stretchesIn, tileOf } from "./outside.ts";
-import type { SkyTable } from "./sky.ts";
+import { covers, type SkyTable } from "./sky.ts";
 import { type Hidden, hiddenAt } from "./sun.ts";
 
 /** How much of a way lies in the sun, and how much behind trees: shares of its length. */
@@ -76,7 +76,7 @@ export function sunAlong(
     let best: { stretch: Stretch; distance: number } | undefined;
     for (const stretch of near(p)) {
       const [a, b] = stretch.line as [LngLat, LngLat];
-      const turn = Math.abs(((bearingDeg(a, b) - bearing + 270) % 180) - 90);
+      const turn = Math.abs(((bearingDeg(a, b) - bearing + 450) % 180) - 90);
       if (turn > PARALLEL_DEG) continue;
       const distance = snapToLine(stretch.line, p)?.distanceM ?? Number.POSITIVE_INFINITY;
       if (distance <= NEAR_M && distance < (best?.distance ?? Number.POSITIVE_INFINITY))
@@ -97,26 +97,55 @@ export function sunAlong(
   return known / steps >= KNOWN ? { sun: sun / known, trees: trees / known } : undefined;
 }
 
-/** The shares of a route and its alternatives, in their order. */
+/** The tiles a way goes through. */
+function tilesOf(shape: LngLat[]) {
+  const tiles = new Map<string, [number, number]>();
+  const lengths = cumulative(shape);
+  let from = 0;
+  for (let m = 0; m <= (lengths.at(-1) ?? 0); m += STEP_M) {
+    const { point, index } = pointAlong(shape, lengths, m, from);
+    from = index;
+    const tile = tileOf(point);
+    tiles.set(String(tile), tile);
+  }
+  return tiles;
+}
+
+/** The streets of the tiles read last, to ask again without reading them again. */
+export type Streets = Map<string, Promise<(p: LngLat) => Stretch[]>>;
+
+/**
+ * The shares of a route and its alternatives, in their order. A way that leaves the area, or
+ * needs too many tiles beside those before it, has none.
+ */
 export async function sunOf(
   sky: SkyTable,
   ways: Way[],
-  signal: AbortSignal,
+  streets: Streets,
 ): Promise<(SunAlong | undefined)[]> {
-  const wanted = new Map<string, [number, number]>();
-  for (const { shape } of ways) {
-    const lengths = cumulative(shape);
-    let from = 0;
-    for (let m = 0; m <= (lengths.at(-1) ?? 0); m += STEP_M) {
-      const { point, index } = pointAlong(shape, lengths, m, from);
-      from = index;
-      wanted.set(String(tileOf(point)), tileOf(point));
-    }
-    if (wanted.size > MAX_TILES) return [];
-  }
-  const parts = await Promise.all(
-    [...wanted.values()].map((tile) => stretchesIn(sky.tiles, tile, signal)),
+  let wanted = new Map<string, [number, number]>();
+  const read = ways.map(({ shape }) => {
+    const [west, south, east, north] = bboxOf(shape);
+    if (!covers(sky, [west, south]) || !covers(sky, [east, north])) return false;
+    const more = new Map([...wanted, ...tilesOf(shape)]);
+    if (more.size > MAX_TILES) return false;
+    wanted = more;
+    return true;
+  });
+  for (const key of streets.keys()) if (!wanted.has(key)) streets.delete(key);
+  const found = new Map(
+    await Promise.all(
+      [...wanted].map(async ([key, tile]) => {
+        let part = streets.get(key);
+        if (!part) {
+          part = stretchesIn(sky.tiles, tile).then(byPlace);
+          streets.set(key, part);
+          part.catch(() => streets.delete(key));
+        }
+        return [key, await part] as const;
+      }),
+    ),
   );
-  const near = byPlace(parts.flat());
-  return ways.map((way) => sunAlong(sky, near, way));
+  const near = (p: LngLat) => found.get(String(tileOf(p)))?.(p) ?? [];
+  return ways.map((way, i) => (read[i] ? sunAlong(sky, near, way) : undefined));
 }

@@ -1,8 +1,10 @@
-import { expect, test } from "vitest";
+// @vitest-environment page
+import { expect, test, vi } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { byPlace, sunAlong } from "./along.ts";
+import { SKY, serveStreets } from "../test/sky.ts";
+import { byPlace, sunAlong, sunOf } from "./along.ts";
 import type { Stretch } from "./outside.ts";
-import type { SkyTable } from "./sky.ts";
+import { parseSky, type SkyTable } from "./sky.ts";
 
 /** Kind 0: open. Kind 1: walls 72° high all around. Kind 2: only trees that high. */
 const kinds = (high: number[]) =>
@@ -37,9 +39,34 @@ const round = (s: ReturnType<typeof sunAlong>) =>
 test("a way's shares of sun and trees", () => {
   const streets = [street(0, 0.5, 0), street(0.5, 0.7, 2), street(0.7, 1, 1)];
   expect(round(sunAlong(sky, byPlace(streets), way))).toEqual([5, 2]);
-  // the other way round it is the same street
-  const back = { ...way, shape: [...shape].reverse() };
-  expect(round(sunAlong(sky, byPlace(streets), back))).toEqual([5, 2]);
+});
+
+test("a way north is the same as south, where the compass jumps from 360° to 0°", () => {
+  // the street leans a bit to the east, the way a bit to the west
+  const line: LngLat[] = [
+    [7.62, 51.95],
+    [7.62002, 51.956],
+  ];
+  const north: LngLat[] = [
+    [7.62002, 51.95],
+    [7.62, 51.956],
+  ];
+  const near = byPlace([{ line, c: 0, t: 0 }]);
+  for (const shape of [north, [...north].reverse()])
+    expect(round(sunAlong(sky, near, { ...way, shape }))).toEqual([10, 0]);
+});
+
+test("asked again, the tiles aren't read again, and a way out of the area doesn't cost the others", async () => {
+  const getZxy = serveStreets([{ line: shape, kind: 0 }]);
+  const table = parseSky(SKY) as SkyTable;
+  const streets = new Map();
+  const away = { ...way, shape: shape.map(([lon, lat]): LngLat => [lon + 5, lat]) };
+  expect((await sunOf(table, [way], streets)).map(round)).toEqual([[10, 0]]);
+  const reads = getZxy.mock.calls.length;
+  expect(reads).toBeGreaterThan(0);
+  expect((await sunOf(table, [way, away], streets)).map(round)).toEqual([[10, 0], undefined]);
+  expect(getZxy).toHaveBeenCalledTimes(reads);
+  vi.restoreAllMocks();
 });
 
 test("streets that cross it, lie beside it or are a pavement don't count", () => {

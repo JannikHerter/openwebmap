@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
-import { bboxOf } from "../lib/geo.ts";
+import { useEffect, useRef, useState } from "react";
 import { savesData, slowConnection } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import type { SunAlong } from "./along.ts";
-import { covers } from "./sky.ts";
+import type { Streets, SunAlong } from "./along.ts";
+import type { SkyTable } from "./sky.ts";
 import { useSky } from "./table.ts";
+
+const STEP_MS = 5 * 60_000;
+const nowInSteps = () => Math.floor(Date.now() / STEP_MS) * STEP_MS;
 
 interface Trip {
   id: string;
@@ -23,32 +25,43 @@ export function useRouteSun(routes: Trip[], wanted: boolean) {
   const on = wanted && routes.length > 0 && !savesData() && !slowConnection();
   const answer = useSky(on);
   const sky = on && typeof answer === "object" ? answer : undefined;
-  const [found, setFound] = useState<{ routes: Trip[]; sun: (SunAlong | undefined)[] }>();
+  // by shape: a route whose labels arrive later, or that gets more alternatives, keeps its line
+  const [found, setFound] = useState(new Map<Trip["shape"], SunAlong | undefined>());
+  const [now, setNow] = useState(nowInSteps);
+  const streets = useRef<{ of?: SkyTable; tiles: Streets }>({ tiles: new Map() });
+
+  // a list left open: no sun after sunset
+  useEffect(() => {
+    if (!sky) return;
+    const update = () => setNow(nowInSteps());
+    update();
+    const timer = setInterval(update, 60_000);
+    return () => clearInterval(timer);
+  }, [sky]);
 
   useEffect(() => {
     if (!sky) return;
-    const covered = routes.every(({ shape }) => {
-      const [west, south, east, north] = bboxOf(shape);
-      return covers(sky, [west, south]) && covers(sky, [east, north]);
-    });
-    if (!covered) return;
-    const controller = new AbortController();
+    if (streets.current.of !== sky) streets.current = { of: sky, tiles: new Map() };
+    const { tiles } = streets.current;
+    let current = true;
     const ways = routes.map(({ shape, timeS, departAt }) => ({
       shape,
       timeS,
-      start: departAt ?? Date.now(),
+      start: departAt ?? now,
     }));
     import("./along.ts")
-      .then(({ sunOf }) => sunOf(sky, ways, controller.signal))
+      .then(({ sunOf }) => sunOf(sky, ways, tiles))
       .then((sun) => {
-        if (!controller.signal.aborted) setFound({ routes, sun });
+        if (current) setFound(new Map(ways.map(({ shape }, i) => [shape, sun[i]])));
       })
       // a line less on the routes: nothing to try again for
       .catch(() => {});
-    return () => controller.abort();
-  }, [sky, routes]);
+    return () => {
+      current = false;
+    };
+  }, [sky, routes, now]);
 
-  const sun = sky && found?.routes === routes ? found.sun : [];
+  const sun = routes.map(({ shape }) => (sky ? found.get(shape) : undefined));
   return { sun, credit: sun.some(Boolean) ? sky?.credit : undefined };
 }
 
