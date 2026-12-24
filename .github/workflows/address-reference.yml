@@ -11,19 +11,21 @@ permissions:
 jobs:
   reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
     env:
-      EXTRACT: europe/slovenia-261219
-      MD5: bfbccec3c5110da7b51429cc87d8820b
+      EXTRACT: europe/belgium-261219
+      MD5: 4f715b5867dc5eb2462059ce8c6ec9ac
       # A file that another run made instead of Geofabrik's (its run, artifact and name), or nothing
       FROM_RUN: ""
       FROM_ARTIFACT: ""
       FROM_FILE: ""
-      NAME: reference-slovenia-261219
+      NAME: reference-belgium-261219
       GH_TOKEN: ${{ github.token }}
       NOMINATIM_DATABASE_DSN: pgsql:dbname=nominatim
       LANGUAGES: af,am,ar,ast,ay,az,be,bg,bi,bn,br,bs,ca,cs,da,de,dv,dz,el,en,es,et,etymology,eu,fa,fi,fo,fr,ga,gl,gn,he,hi,hr,ht,hu,hy,id,is,it,ja,ka,kaa,kk,kl,km,kn,ko,ku,ky,lb,lo,lt,lv,mg,mi,mk,mn,ms,mt,my,na,nb,ne,nl,nn,no,ny,oc,om,pih,pl,pnb,ps,pt,qu,rm,ro,ru,rw,sd,se,sg,si,signed,sk,sl,sm,sn,so,sq,sr,ss,st,sv,sw,ta,tet,tg,th,ti,tk,tl,tn,tr,uk,ur,uz,vi,xh,zh,zu
     steps:
+      - name: Room for the database
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - if: env.FROM_RUN
         run: gh run download "$FROM_RUN" --repo "$GITHUB_REPOSITORY" -n "$FROM_ARTIFACT" -D from && mv "from/$FROM_FILE" map.osm.pbf
       - id: extract
@@ -63,9 +65,10 @@ jobs:
       - name: Dump
         run: |
           psql -d nominatim -c "alter user runner password 'local'"
-          "$JAVA_HOME_21_X64/bin/java" -jar ~/photon.jar dump-nominatim-db -export-file out/dump.jsonl -host localhost -port 5432 \
+          df -h /; mkfifo dump.jsonl; tee >(head -c 600 >&2) < dump.jsonl | zstd -q -T2 -10 -o out/dump.jsonl.zst & packed=$!
+          "$JAVA_HOME_21_X64/bin/java" -jar ~/photon.jar dump-nominatim-db -export-file dump.jsonl -host localhost -port 5432 \
             -database nominatim -user runner -password local -languages "$LANGUAGES" -extra-tags ALL
-          wc -l out/dump.jsonl; head -c 600 out/dump.jsonl; zstd -10 --rm out/dump.jsonl
+          wait $packed; ls -l out; zstd -dc out/dump.jsonl.zst | wc -l
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.NAME }}

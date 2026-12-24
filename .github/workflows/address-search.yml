@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 3
+  asked: 4
   EXTRACT: europe/slovenia-261219
   MD5: bfbccec3c5110da7b51429cc87d8820b
   REFERENCE_RUN: 51610062936
