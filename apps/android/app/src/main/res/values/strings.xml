@@ -378,6 +378,14 @@
     <string name="start">Start</string>
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
+    <string name="recommendedConnection">Recommended</string>
+    <string name="riskyChange">Short change in %1$s (%2$s): miss it and you arrive %3$s later.</string>
+    <string name="riskyLastChange">Short change in %1$s (%2$s): miss it and there is no other connection within a day.</string>
+    <string name="ifMissedLater">If you miss %1$s: arrive %2$s, %3$s later</string>
+    <string name="ifMissedOnTime">If you miss %1$s: another connection still gets you there at %2$s</string>
+    <string name="ifMissedNone">If you miss %1$s: no other connection within a day</string>
+    <string name="ifMissedMidnight">No later connection arrives before midnight.</string>
+    <string name="ifMissedLongDistance">If a delay or cancellation is the reason, you may then go on by IC or ICE even with a ticket for local transport only, such as the Deutschlandticket: buy a ticket and claim up to €120 back.</string>
     <string name="stepFree">Step-free</string>
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>

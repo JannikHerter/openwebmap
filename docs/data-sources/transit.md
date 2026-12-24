@@ -1059,9 +1059,10 @@ one's page covers.
   one took long because it went through days: only the share of the 21 hours counts then (up to 8 s for the
   first one). 3 s after the first search the plan goes out without the longer walks. MOTIS doesn't notice that
   nobody waits any more, so the search tells it the time left (`timeout`).
-- **Slow plans:** if MOTIS' first search took over 3 s, all its others for the plan get 30 % of that time
-  together: the one that puts [walks between stops](#walks-between-stops) right, then this one, which only looks
-  at the first 21 hours then. What isn't done by then is left out. The apps wait 15 s.
+- **Slow plans:** if MOTIS' first search took over 3 s, the next two together get 30 % of that time: the one
+  that puts [walks between stops](#walks-between-stops) right, then this one, which only looks at the first
+  21 hours then. What isn't done by then is left out. The apps wait 15 s. ([Missed changes](#missed-changes)
+  are looked at after that, for up to 2.5 s more.)
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 
@@ -1274,6 +1275,76 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
   tickets, so Swiss trains aren't sorted further.
 
 The app says this next to the option and asks to check the ticket's conditions.
+
+## Missed changes
+
+MOTIS weighs departure, arrival and the number of changes, nothing else. A trip with five
+changes of 6 minutes is as good to it as a direct train a little later, and it doesn't say what
+happens when a change fails. The connection list of both apps therefore asks with
+`missedChanges=true` (ours, `apps/transit/src/changes.ts`), and the service
+
+- **looks for the way on** after every change that may fail: from that station, a minute after
+  the missed train left, to the destination, by any line. The trip's ride gets
+  `ifMissed: { risky, stranded?, itinerary? }`. No `itinerary`: there is no other connection within a day.
+  Ways of missing it that aren't covered: a train so late that the way on is missed too.
+- **marks a change `risky`** when a trip's changes cost 10 minutes or more on average (how often
+  each fails × how much later one arrives, only those that cost half an hour or more): the worst
+  of them, and any that reaches 10 minutes alone. The apps then say so in the list.
+- **suggests one** (`recommended`, first page only): the least of arrival (departure when
+  arriving by a time) + a quarter of the travel time + the changes + what missed changes cost on
+  average. A change is worth 8 % of the quickest trip, 5 to 25 minutes. The apps open that one
+  and label it, unless "Fewer transfers" or a preferred mode says otherwise. None is suggested where
+  [walking](#much-slower-than-walking) is quicker than all of them.
+- **leaves out trips** with more changes that save next to nothing: another trip with fewer
+  changes and no more risk leaves and arrives within half of what the changes are worth.
+
+**How often a change fails is a guess** (`lateChance`), from the class of the arriving train and
+the minutes left after the walk to the platform. We have no delays of German trains. Deutsche
+Bahn reports [60.1 % of long-distance trains](https://www.deutschebahn.com/resource/blob/13792052/bdef59b876537ee9fb47f0e2c59f9270/DB-Presseinformation-Bilanz-2025-data.pdf)
+less than 6 minutes late in 2025, which is where that curve starts. That regional trains (10 %)
+and buses, trams and metros (7 %) are late less often, and how fast it gets less likely with more
+minutes, is assumed, and the same in every country. The way on and its arrival are not a guess:
+they come from the timetable, with live times where a feed has them.
+
+**What it costs.** One MOTIS search per change with `timetableView=false` (one departure time
+instead of an hour of them), first up to 2 hours after the trip's own arrival, the whole day only
+if that finds nothing. Changes that fail in less than 3 % of cases aren't looked at, a train
+several trips change to once, at most 12 per plan (the likeliest to fail), 4 at a time. After 2.5 s the plan goes out
+with what is known. The time on the Transit tab, Outings and designed Tours don't ask for it.
+Measured on 22 trips (17 between cities, 5 in and around one) against openwebmap.org's MOTIS on
+2026-12-24 with `apps/transit/scripts/missed.ts`: 9.1 searches
+more per plan, MOTIS' computing time 0.55 → 1.44 s, the answer after 0.6 → 1.0 s (over an SSH tunnel;
+slowest 3.4 s, Trier–Greifswald). 15 of the trips MOTIS found were left out.
+
+Tried and left out: a second search with at least 15 minutes at every change, for the safer
+trips MOTIS drops. It added one trip in 66 plans.
+
+**With local and regional transport only** (the Deutschlandticket) the way on is looked for with
+the same modes: a missed change never leads to an ICE. That is Deutsche Bahn's rule too: also with
+a delay a long-distance train needs a ticket of its own, except when the last connection of the
+day fails ([bahn.de](https://www.bahn.de/faq/deutschlandticket-verspaetung-ice-nutzung), read
+2026-12-24). [§ 11 EVO](https://www.gesetze-im-internet.de/evo_2023/__11.html) says when: one can't
+get there before midnight any more, or was to arrive between 0:00 and 5:00 and is an hour late or
+more; up to €120 is paid back. The service marks such a change (`ifMissed.stranded`, by the clock at the
+destination), and the apps then name the exception if this option is on and the whole trip is on local
+transport in Germany (`deutschlandticketCovers`). That nothing arrives before midnight any more they
+say to everyone. Regional trips change far more often, so many small
+risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24):
+
+| | All trains | Regional only |
+|---|---|---|
+| Changes per listed trip | 1.1 | 2.8 |
+| Listed trips with a warning, each change judged alone (≥ 20 %, ≥ 30 min) | 41 of 132 | 18 of 135 |
+| … the changes of a trip judged together, as now | 42 of 132 | 45 of 135 |
+| MOTIS' computing time per plan | 0.33 → 0.73 s | 1.07 → 2.36 s |
+| Answer (over an SSH tunnel, without the longer walks) | 0.4 → 0.8 s | 1.2 → 1.8 s |
+
+With the [walks between stops](#walks-between-stops), later that day, 7 of the trips at 9:00 took MOTIS
+0.49 → 1.05 s and 1.35 → 2.91 s.
+
+Of the 202 regional changes that fail in 3 % of cases or more, 24 were left without an answer,
+none of them one that fails in 10 % or more. A second search with 5 minutes more at every change found a better
+trip in 1 of 30 regional plans.
 
 ## Bikes
 
