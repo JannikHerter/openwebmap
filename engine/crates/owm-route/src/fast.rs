@@ -162,14 +162,15 @@ impl Fast {
     }
 }
 
-/// The lines of a block's fast roads, each from its first junction to the point before its last one.
-pub fn put_lines(lines: &[Vec<Point>]) -> Vec<u8> {
-    let mut counts = Vec::new();
-    let mut points = Vec::new();
+/// The lines of a block's fast roads, each from its first junction to the point before its last one. A road whose
+/// other direction comes before it says which one that is, and its own first point.
+pub fn put_lines(lines: &[(Vec<Point>, Option<u32>)]) -> Vec<u8> {
+    let (mut counts, mut points) = (Vec::new(), Vec::new());
     let mut last = (0, 0);
-    for l in lines {
-        put(&mut counts, l.len() as u32);
-        for &p in l {
+    for (i, (l, other)) in (0..).zip(lines) {
+        let own = if other.is_some() { &l[..1] } else { l };
+        put(&mut counts, other.map_or((l.len() as u32) << 1, |o| (i - o) << 1 | 1));
+        for &p in own {
             put_near(&mut points, p.0 as u32, last.0 as u32);
             put_near(&mut points, p.1 as u32, last.1 as u32);
             last = p;
@@ -184,19 +185,26 @@ pub fn put_lines(lines: &[Vec<Point>]) -> Vec<u8> {
 
 pub fn lines(bytes: &[u8]) -> Option<Vec<Vec<Point>>> {
     let mut b = Input(bytes);
-    let counts = (0..b.count()?).map(|_| b.count()).collect::<Option<Vec<_>>>()?;
+    let counts = (0..b.count()?).map(|_| b.get()).collect::<Option<Vec<_>>>()?;
     let mut last = (0u32, 0u32);
-    counts
-        .into_iter()
-        .map(|n| {
-            (0..n)
-                .map(|_| {
-                    last = (b.near(last.0)?, b.near(last.1)?);
-                    Some((last.0 as i32, last.1 as i32))
-                })
-                .collect()
-        })
-        .collect()
+    let mut out: Vec<Vec<Point>> = Vec::with_capacity(counts.len());
+    // a point has two bytes or more, and at most one other road has it too
+    let mut room = bytes.len();
+    for n in counts {
+        let own = if n & 1 == 1 { 1 } else { n >> 1 };
+        let mut line = Vec::new();
+        for _ in 0..own {
+            last = (b.near(last.0)?, b.near(last.1)?);
+            line.push((last.0 as i32, last.1 as i32));
+        }
+        if n & 1 == 1 {
+            let other = out.get(out.len().checked_sub((n >> 1) as usize)?)?;
+            line.extend(other.iter().skip(1).rev());
+        }
+        room = room.checked_sub(line.len())?;
+        out.push(line);
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -221,7 +229,20 @@ mod tests {
         assert_eq!(Fast::from_bytes(&bytes).unwrap(), f);
         // cut off anywhere: nothing, or at least no panic
         (0..bytes.len()).for_each(|n| assert!(Fast::from_bytes(&bytes[..n]).is_none()));
-        let all = vec![vec![(6_000_000, 49_000_000), (6_000_100, 48_999_000)], vec![], vec![(-5, -9)]];
-        assert_eq!(lines(&put_lines(&all)).unwrap(), all);
+        let all = [
+            (vec![(6_000_000, 49_000_000), (6_000_100, 48_999_000), (7, 8)], None),
+            (vec![(-5, -9)], None),
+            (vec![(1, 2), (7, 8), (6_000_100, 48_999_000)], Some(0)),
+        ];
+        let bytes = put_lines(&all);
+        assert_eq!(lines(&bytes).unwrap(), all.map(|l| l.0));
+        (0..bytes.len()).for_each(|n| assert!(lines(&bytes[..n]).is_none()));
+        // the same line again and again: more than a file of this size can hold
+        let long: Vec<Point> = (0..100).map(|i| (i, i)).collect();
+        let copies = (1..100).map(|i| (long.clone(), Some(i - 1)));
+        assert!(
+            lines(&put_lines(&[(long.clone(), None)].into_iter().chain(copies).collect::<Vec<_>>()))
+                .is_none()
+        );
     }
 }

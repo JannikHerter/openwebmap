@@ -369,13 +369,14 @@ pub fn write(folder: &str, o: &Options) {
         let shapes =
             files.ask(&mut retry(move |s| from.iter().map(|&b| Ok((b, data.shapes(s, b)?))).collect()));
         let shapes: BTreeMap<_, _> = shapes.unwrap().0;
-        let line = |r: u32| {
+        let line = |&r: &u32| {
             let (_, n) = roads.start(r);
             let mut l = vec![shapes[&key].positions[n as usize]];
             l.extend(inner(&roads, &shapes, r).unwrap());
-            l
+            let other = all.range(..r).position(|&o| o == roads.opposite(r));
+            (l, other.map(|o| o as u32))
         };
-        lines.push((key, fast::put_lines(&all.into_iter().map(line).collect::<Vec<_>>())));
+        lines.push((key, fast::put_lines(&all.iter().map(line).collect::<Vec<_>>())));
     }
     say(&format!("{} fast turns in {} of {} blocks", turns.len(), fast.len(), keys.len()));
     let mut p = open(&format!("{folder}/hierarchy.car.pack"));
