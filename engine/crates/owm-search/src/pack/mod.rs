@@ -875,21 +875,22 @@ fn by_importance(a: &Place, b: &Place) -> std::cmp::Ordering {
     b.doc.importance.total_cmp(&a.doc.importance).then(a.id.cmp(&b.id))
 }
 
-fn has_words(p: &Place, ask: &Ask) -> bool {
-    let has = |n: &Need, part: Part| -> bool {
-        let word = text::prefix_term(n.word);
-        match part {
-            Part::NamePrefix => p.named(word, true) || n.same.iter().any(|s| p.named(s, false)),
-            Part::NameWord => p.named(n.word, false) || n.same.iter().any(|s| p.named(s, false)),
-            Part::Anywhere => {
-                p.named(word, true)
-                    || p.addressed(word, true)
-                    || n.same.iter().any(|s| p.named(s, false) || p.addressed(s, false))
-            }
+fn has_word(p: &Place, n: &Need, part: Part) -> bool {
+    let word = text::prefix_term(n.word);
+    match part {
+        Part::NamePrefix => p.named(word, true) || n.same.iter().any(|s| p.named(s, false)),
+        Part::NameWord => p.named(n.word, false) || n.same.iter().any(|s| p.named(s, false)),
+        Part::Anywhere => {
+            p.named(word, true)
+                || p.addressed(word, true)
+                || n.same.iter().any(|s| p.named(s, false) || p.addressed(s, false))
         }
-    };
-    ask.words.iter().all(|n| has(n, n.part))
-        && (!ask.one_in_name || ask.words.iter().any(|n| has(n, Part::NamePrefix)))
+    }
+}
+
+fn has_words(p: &Place, ask: &Ask) -> bool {
+    ask.words.iter().all(|n| has_word(p, n, n.part))
+        && (!ask.one_in_name || ask.words.iter().any(|n| has_word(p, n, Part::NamePrefix)))
 }
 
 impl Index for Searcher<'_> {
@@ -1022,8 +1023,7 @@ impl Index for Searcher<'_> {
         pending.check()?;
         self.worked(lists.iter().map(|l| l.len()).sum());
         let fits = |p: &Place| {
-            let exact = ask.exact.iter().all(|n| p.named(n.word, true) || p.addressed(n.word, true));
-            exact
+            ask.exact.iter().all(|n| has_word(p, n, n.part))
                 && ask
                     .words
                     .iter()
