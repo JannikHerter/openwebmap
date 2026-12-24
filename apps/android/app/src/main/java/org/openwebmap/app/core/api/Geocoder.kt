@@ -498,7 +498,8 @@ private val HOUSE_NUMBER_FIRST = Regex("^\\d+\\s?(?:[a-z]|bis|ter|quater)?\\s+\\
  * first (the address itself before shops in it), near before far. French ones are "1 Place
  * Bellecour", however they are typed; a name that only starts with a number ("3 Fonteinen") is
  * no address. The street can be typed by any of its names: "Viru 5" is shown as "Lehmstraße 5"
- * in German.
+ * in German. A town typed after a comma goes before all of that ("Viru 5, Rakvere" with the map
+ * on Tallinn).
  */
 private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Boolean): List<Place> {
     fun key(s: String) = normalize(s).replace(SPACES, "")
@@ -512,8 +513,10 @@ private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Bo
         return p.streetNames.any { key(it + n) in targets || key(n + it) in targets }
     }
     fun at(p: Place) = named(p) || key((p.address ?: "").substringBefore(",")) in targets || byStreetName(p)
+    val town = key(query.substringAfter(",", ""))
+    fun inTown(p: Place) = p.addr?.city?.let { it.isNotBlank() && key(it) in town } == true
     fun rank(p: Place) =
-        (if (p.category == "place=house" || named(p)) 0 else 1) + (if (near(p)) 0 else 2)
+        (if (p.category == "place=house" || named(p)) 0 else 1) + (if (near(p)) 0 else 2) + (if (inTown(p)) 0 else 4)
     val hits = places.filter(::at).sortedBy(::rank)
     return if (hits.isEmpty()) places else hits + places.filterNot(::at)
 }

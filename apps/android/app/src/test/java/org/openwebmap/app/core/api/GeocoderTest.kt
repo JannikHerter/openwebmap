@@ -285,24 +285,26 @@ class GeocoderTest {
     @Test
     fun `a house here comes first when its street was typed by the name on the sign`() {
         // app in German, map on Tallinn: Viru is shown as Lehmstraße, another town has a Viru too
-        fun house(id: Long, street: String, lon: Double, lat: Double, names: List<String>? = null) = placeFromPhoton(
+        fun house(id: Long, street: String, city: String, lon: Double, lat: Double, names: List<String>? = null) = placeFromPhoton(
             PhotonFeature(
                 PhotonGeometry(listOf(lon, lat)),
                 PhotonProperties(
                     osm_type = "N", osm_id = id, osm_key = "place", osm_value = "house", type = "house",
-                    street = street, street_names = names, housenumber = "5", countrycode = "EE",
+                    street = street, street_names = names, housenumber = "5", city = city, countrycode = "EE",
                 ),
             ),
             "de",
         )!!
         val found = listOf(
-            house(3, "Vana-Viru", 24.75, 59.438),
-            house(2, "Viru", 26.14, 59.34),
-            house(1, "Lehmstraße", 24.748, 59.437, listOf("Viru", "Viru Street")),
+            house(3, "Vana-Viru", "Tallinn", 24.75, 59.438),
+            house(2, "Viru", "Rakvere", 26.14, 59.34),
+            house(1, "Lehmstraße", "Tallinn", 24.748, 59.437, listOf("Viru", "Viru Street")),
         )
         val tallinn = SearchView(LngLat(24.75, 59.437), 10.0)
         assertEquals("Lehmstraße 5", mergeResults(found, found, "Viru 5", 8, tallinn)[0].name)
         assertEquals("N1", mergeResults(found, found, "5 Viru", 8, tallinn)[0].id)
+        assertEquals("N1", mergeResults(found, found, "Viru 5, Tallinn", 8, tallinn)[0].id)
+        assertEquals("N2", mergeResults(found, found, "Viru 5, Rakvere", 8, tallinn)[0].id)
         assertEquals("N3", mergeResults(found, found, "Viru 7", 8, tallinn)[0].id)
     }
 

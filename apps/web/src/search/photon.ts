@@ -608,7 +608,8 @@ export function queryAsAirportCode(query: string): string | undefined {
  * "Alexanderplatz 1", "Damrak 1, Amsterdam": someone typing a house number wants that
  * address, not the station or canal of the street's name that Photon ranks first. Results at
  * exactly that address come first (the address itself before shops in it), near before far. The
- * street can be typed by any of its names: "Viru 5" is shown as "Lehmstraße 5" in German.
+ * street can be typed by any of its names: "Viru 5" is shown as "Lehmstraße 5" in German. A
+ * town typed after a comma goes before all of that ("Viru 5, Rakvere" with the map on Tallinn).
  * French ones are "1 Place Bellecour", however they are typed; a name that only starts with a
  * number ("3 Fonteinen") is no address.
  */
@@ -627,7 +628,10 @@ function addressFirst(places: Place[], query: string, near: (p: Place) => boolea
   };
   const at = (p: Place) =>
     named(p) || targets.includes(key(p.address?.split(",")[0])) || byStreetName(p);
-  const rank = (p: Place) => (p.category === "place=house" || named(p) ? 0 : 1) + (near(p) ? 0 : 2);
+  const town = key(query.split(",").slice(1).join(","));
+  const inTown = (p: Place) => !!p.addr?.city && town.includes(key(p.addr.city));
+  const rank = (p: Place) =>
+    (p.category === "place=house" || named(p) ? 0 : 1) + (near(p) ? 0 : 2) + (inTown(p) ? 0 : 4);
   const hits = places.filter(at).sort((a, b) => rank(a) - rank(b));
   return hits.length ? [...hits, ...places.filter((p) => !at(p))] : places;
 }

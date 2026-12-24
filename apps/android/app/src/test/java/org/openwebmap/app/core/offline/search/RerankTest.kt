@@ -67,6 +67,8 @@ class RerankTest {
         val (rr, view) = house("Via Garibaldi 16", giuseppe)
         assertEquals("via garibaldi", view.street)
         assertTrue(rr < house("Via Garibaldi 16", mapOf("default" to "Via Garibaldi")).first)
+        // both names in one tag
+        assertEquals("beta", house("Beta 16", mapOf("default" to "Alpha;Beta")).second.street)
     }
 
     @Test

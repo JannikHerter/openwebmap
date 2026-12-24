@@ -18,7 +18,7 @@ fn put(m: &mut Map<String, Value>, k: &str, v: Option<&String>) {
 /// An address's street in the other languages (not its former names): the apps put the house whose
 /// address was typed first, and people type the name on the sign.
 fn street_names(m: &mut Map<String, Value>, street: Option<&Names>, lang: &str) {
-    let Some(names) = street.filter(|s| s.len() > 1) else { return };
+    let Some(names) = street else { return };
     let shown = localized(names, lang, false).map(|s| s.as_str());
     let others: std::collections::BTreeSet<&str> = names
         .iter()

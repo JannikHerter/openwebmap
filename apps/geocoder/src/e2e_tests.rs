@@ -1316,6 +1316,8 @@ fn address_with_the_streets_name_in_another_language() {
             house(3112, 3102, "Viru", "5", None),
             house(3113, 3103, "Vana-Viru", "5", None),
             house(3114, 3101, "Gedimino pr.", "18", Some("Maxima")),
+            street(3104, "Alpha;Beta", "Alpha;Beta"),
+            house(3115, 3104, "Alpha;Beta", "7", None),
         ],
     );
     for (q, id) in [
@@ -1337,6 +1339,8 @@ fn address_with_the_streets_name_in_another_language() {
         assert_eq!((&p["street"], &p["street_names"]), (&"Gediminas-Prospekt".into(), &serde_json::json!(["Gedimino pr."])), "{q}");
     }
     assert!(first(&e, "q=Vana-Viru+5&lang=de", false).get("street_names").is_none());
+    // both names in one tag
+    assert_eq!(first(&e, "q=Beta+7", false)["street_names"], serde_json::json!(["Alpha", "Beta"]));
 }
 
 /// What the search for the houses of misspelled streets leaves alone.

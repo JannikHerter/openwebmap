@@ -1312,7 +1312,7 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
 /// with the app in German, where the street is Gediminas-Prospekt). `vw.street` is that name then.
 fn rerank_street(w: &Weights, q: &rerank::Query, vw: &mut View, names: &Names) -> f64 {
     let mut rr = rerank::rerank(w, q, vw);
-    if names.len() < 2 {
+    if names.len() < 2 && !names.values().any(|n| n.contains(';')) {
         return rr;
     }
     // (a street's other names in its own language count less, as a place's do: "Via Garibaldi" for

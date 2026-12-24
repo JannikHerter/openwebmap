@@ -339,7 +339,7 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
     }
     // an address's street in the other languages (format.rs `street_names`)
     fun streetNames(street: Map<String, String>?) {
-        if (street == null || street.size < 2) return
+        if (street == null) return
         val shown = localized(street, lang, false)
         val others = street.filterKeys { it != "old" }.values.flatMap { it.split(';') }.map(String::trim)
             .filter { it.isNotEmpty() && it != shown }.toSortedSet()

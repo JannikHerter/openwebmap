@@ -130,7 +130,7 @@ private fun matchAddress(todo: StringBuilder, hn: String?, street: String?): Dou
  */
 fun rerankStreet(q: RerankQuery, vw: View, names: Map<String, String>): Pair<Double, View> {
     var best = rerank(q, vw) to vw
-    if (names.size < 2) return best
+    if (names.size < 2 && names.values.none { ';' in it }) return best
     // (a street's other names in its own language count less, as a place's do: "Via Garibaldi" for
     // Via Giuseppe Garibaldi isn't quite the street that is just called that)
     val others = sortedMapOf<String, Double>()
