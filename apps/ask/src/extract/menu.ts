@@ -59,7 +59,7 @@ const EXTRA = /^(\+|mit\b|zzgl|aufpreis|extra|portion|zusätzlich|pfand|inkl)/i;
 /** What goes into a coffee isn't one: "mit Cappuccino 1,20", "verfeinern Sie Ihren Kaffee mit …". */
 const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|sirup|syrup)s?\b/i;
 const NOT_FOOD =
-  /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied|konzert|concert|live-?musi[ck]|lesung|pubquiz|open mic|karaoke|flohmarkt/i;
+  /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied|konzert(?!men[üu]|teller)|concerts?\b|live-?musi[ck]|lesung|pubquiz|open mic|karaoke|flohmarkt/i;
 
 const TIME_OR_DATE = /\buhr\b|\bjahre?\b|\btel\b|telefon|januar|februar|\bbis\b.*\d|^eur$|öffnung/i;
 

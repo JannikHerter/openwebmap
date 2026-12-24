@@ -786,3 +786,77 @@ it("calls nothing the cheapest where nobody knows a price", () => {
   expect(query?.sort).toBeUndefined();
   expect(query?.where).toEqual({ kind: "map" });
 });
+
+/** The question before a follow-up. */
+const ask = (question: string) => parseRules(question, undefined, lexicon).query;
+
+it("never looks for what somebody wants anything but", () => {
+  for (const what of ["pizza", "Italian", "a museum", "sushi", "a bar"])
+    for (const said of [`anything but ${what}`, `restaurant, anything but ${what}`]) {
+      const { query, left } = parseRules(said, undefined, lexicon);
+      const [stop] = query?.stops ?? [];
+      const wants = stop?.dish || stop?.cuisine || stop?.find.some((f) => /museum|bar/.test(f));
+      expect(left.length > 0 || !wants, said).toBe(true);
+    }
+  for (const said of ["any restaurant but Italian", "any place but a museum"])
+    expect(parseRules(said, undefined, lexicon).left.length, said).toBeGreaterThan(0);
+  expect(parseRules("any café but with wifi", undefined, lexicon).left).toEqual([]);
+});
+
+it("makes a stop of its own of the evening's meal", () => {
+  const evenings = {
+    ...{ und: ["abends", "heute Abend"], and: ["tonight"], en: ["'s avonds"], et: ["le soir"] },
+  };
+  const meals = { und: "essen", and: "dinner", en: "eten", et: "dîner" };
+  for (const [and, whens] of Object.entries(evenings))
+    for (const when of whens)
+      for (const first of ["Museum", "Café", "Frühstück", "erst Museum, dann Café"]) {
+        const said = `${first} ${and} ${when} ${meals[and as "und"]}`;
+        const { query, left } = parseRules(said, undefined, lexicon);
+        expect(left, said).toEqual([]);
+        expect(query?.stops.length, said).toBe(first.startsWith("erst") ? 3 : 2);
+        const last = query?.stops.at(-1);
+        expect([last?.find.includes("amenity=restaurant"), last?.time?.at], said).toEqual([
+          ...[true, "19:00"],
+        ]);
+        expect(query?.stops[0]?.time?.at, said).toBeUndefined();
+      }
+  // one place, that is open in the evening
+  for (const said of ["vegan essen und abends offen", "Restaurant und abends essen"])
+    expect(parseRules(said, undefined, lexicon).query?.stops.length, said).toBe(1);
+  // whose clock or price is it?
+  for (const said of ["Frühstück um 9 und abends essen", "Frühstück und abends essen unter 15 €"])
+    expect(parseRules(said, undefined, lexicon).left.length, said).toBe(1);
+});
+
+it("takes a no to the answer before for no wish without", () => {
+  for (const said of ["no, Greek", "no, a bar", "no I want Greek", "nein, griechisch"]) {
+    const { query, left } = parseRules(said, ask("Italian"), lexicon);
+    expect(left.length, said).toBeGreaterThan(0);
+    expect(query?.stops[0]?.not, said).toBeUndefined();
+  }
+  expect(parseRules("no Greek", ask("Italian"), lexicon).query?.stops[0]?.not).toBeDefined();
+});
+
+it("doesn't look close by for what is in the house, in a follow-up either", () => {
+  for (const said of [
+    "mit Pool",
+    "mit Restaurant und Bar",
+    "with a pool",
+    "met zwembad en sauna",
+  ]) {
+    const { query, left } = parseRules(said, ask("Hotel in Ulm"), lexicon);
+    expect(left, said).toEqual([said]);
+    expect(query?.stops, said).toMatchObject([{ find: ["tourism=hotel"], nearby: [] }]);
+  }
+  const { query, left } = parseRules("mit Restaurant in der Nähe", ask("Hotel in Ulm"), lexicon);
+  expect(left).toEqual([]);
+  expect(query?.stops[0]?.nearby).toHaveLength(1);
+});
+
+it("stays where the question before was, for what is wanted there", () => {
+  for (const said of ["wo kann ich dort parken?", "where can I park there?"])
+    expect(parseRules(said, ask("Restaurant in Ulm"), lexicon).query, said).toMatchObject({
+      ...{ stops: [{ find: ["amenity=parking"] }], where: { kind: "place", text: "Ulm" } },
+    });
+});

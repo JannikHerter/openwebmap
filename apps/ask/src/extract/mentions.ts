@@ -78,6 +78,19 @@ export function everyday(words: Map<string, Spread>, places: Spread): Set<string
   );
 }
 
+/** "Sushi, ein Gyros-Teller vom Griechen, ein Curry vom Inder": what a delivery site has elsewhere. */
+const NOT_OURS =
+  /(?<!\p{L})(vom|beim) (Griechen|Inder|Italiener|Chinesen|Thail[äa]nder|Thai|T[üu]rken|Japaner|Vietnamesen|Mexikaner)(?!\p{L})/iu;
+/** "Eier · Fisch · Erdnüsse · Soja · Sellerie": what the letters behind a dish stand for. */
+const isAllergens = (s: string) =>
+  new Set(
+    [
+      ...s.matchAll(
+        /krebstier|schalenfr[üu]cht|weichtier|lupin|schwefeldioxid|sulfit|erdn[üu]ss|sesam|sellerie|senf|soja|gluten|crustace|mollus|celery|mustard|peanut|arachide|moutarde|c[ée]leri|selderij|mosterd|pinda|schaaldier|weekdier/giu,
+      ),
+    ].map((m) => m[0].toLowerCase()),
+  ).size > 3;
+
 /** The dish words on a place's pages, each with the first sentence that has it and no "no". */
 export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, Source> {
   const out = new Map<string, Source>();
@@ -88,7 +101,7 @@ export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, S
         const w = fold(m[0]);
         if (!known.has(w) || !known.has(umlaut(m[0]) ?? w) || out.has(w)) continue;
         // ("Was ist Ihre Lieblingspizza?" says nothing about the menu)
-        no ??= NEGATED.test(s) || /\?\P{L}*$/u.test(s);
+        no ??= NEGATED.test(s) || /\?\P{L}*$/u.test(s) || NOT_OURS.test(s) || isAllergens(s);
         if (no) break;
         // "Ruff's Burger" is a name, and may be another business's
         if (/\p{Lu}\p{L}*['’`´]s\s+$/u.test(s.slice(0, m.index))) continue;

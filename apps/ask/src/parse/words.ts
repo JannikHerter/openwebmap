@@ -30,7 +30,10 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "amenity=cafe",
     "café|cafe|cafés|cafes|coffee shop|coffee shops|kaffeehaus|coffeeshop|koffietent|koffiezaak|salon de thé|coffee place",
   ],
-  ["amenity=cafe,amenity=fast_food,shop=bakery", "kaffee|coffee|koffie|kaffee trinken"],
+  [
+    "amenity=cafe,amenity=fast_food,shop=bakery",
+    "kaffee|coffee|koffie|kaffee trinken|koffie drinken|drink coffee|drink a coffee|boire un café",
+  ],
   [
     "amenity=ice_cream",
     "eisdiele|eisdielen|eiscafé|eis essen|eis|ice cream|ice cream shop|ice cream parlour|ijssalon|ijsje|ijs|glacier|glace",
@@ -164,7 +167,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   [
     "amenity=charging_station",
-    "mein auto laden|mein auto aufladen|mijn auto opladen|auto laden|auto aufladen|e auto laden|elektroauto laden|auto opladen|elektrische auto opladen|charge my car|charge the car|charge my ev|car charging|recharger ma voiture|recharger la voiture|ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|ev charging|laadpaal|laadpalen|laadstation|borne de recharge|bornes de recharge",
+    "ladestation für mein auto|ladestation für mein e auto|laadpaal voor mijn auto|charging station for my car|mein e auto laden|mein auto laden|mein auto aufladen|mijn auto opladen|auto laden|auto aufladen|e auto laden|elektroauto laden|auto opladen|elektrische auto opladen|charge my car|charge the car|charge my ev|car charging|recharger ma voiture|recharger la voiture|ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|ev charging|laadpaal|laadpalen|laadstation|borne de recharge|bornes de recharge",
   ],
   [
     "amenity=parking",
@@ -398,7 +401,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ["liveMusic", "live musik|livemusik|live music|livemuziek|musique live|concert"],
   [
     "sportsTv",
-    "fußball schauen|fußball gucken|bundesliga|champions league|watch football|watch the game|live sport|voetbal kijken|regarder le foot",
+    "fußball schauen|fußball gucken|bundesliga|champions league|watch football|watch the game|watch the match|showing football|shows football|show football|showing the match|fußball läuft|live sport|voetbal kijken|voetbal op tv|regarder le foot|regarder le match|regarder un match",
   ],
   [
     "view",
@@ -407,7 +410,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ["parking", "mit parkplatz|mit parkplätzen|with parking|met parkeerplaats|avec parking"],
   [
     "free",
-    "kostenlos|kostenlose|gratis|umsonst|freier eintritt|freiem eintritt|freien eintritt|eintritt frei|for free|free|free entry|free admission|gratuit|gratuite|entrée gratuite",
+    "kostenlos|kostenlose|gratis|umsonst|freier eintritt|freiem eintritt|freien eintritt|eintritt frei|for free|free|free entry|free admission|gratuit|gratuitement|gratuite|entrée gratuite",
   ],
   [
     "indoor",
@@ -503,7 +506,7 @@ export const LOC =
   "näher am|näher an|näher an der|näher beim|closer to|closer to the|dichter bij|dichter bij het|dichter bij de|plus près de|plus près du|plus près de la|in|bei|beim|am|an der|an dem|im|rund um|nahe|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|near|near the|around|around the|close to|close to the|next to|by the|at the|at|bij|bij het|bij de|rond|vlakbij|in de buurt van|in de buurt van het|in de buurt van de|à|au|près de|près du|près de la|autour de|autour du|dans|vers";
 /** Two things close to each other. */
 export const BESIDE =
-  "neben|direkt neben|gleich neben|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|close to the|in de buurt van het|in de buurt van de|bij het|bij de|in der nähe|nahe|bei|beim|nebenan|daneben|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près de la|près du|près des|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
+  "neben|direkt neben|gleich neben|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|close to the|in de buurt van het|in de buurt van de|bij het|bij de|in der nähe|nahe|bei|beim|nebenan|daneben|ernaast|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près de la|près du|près des|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
 export const ROUTE_TO =
   "on the way|on my way|auf dem weg zu|auf dem weg zum|auf dem weg zur|auf dem weg nach|auf dem weg in|unterwegs nach|unterwegs zu|on the way to|on my way to|en route to|along the way to|onderweg naar|op weg naar|sur le chemin de|sur la route de|sur le trajet vers|en allant à|en allant chez";
 export const BETWEEN = "zwischen|between|tussen|entre";
@@ -514,7 +517,7 @@ export const THEN =
 
 /** Turns the wish behind it around. */
 export const NOT =
-  "nicht|kein|ohne|außer|nie|weder|no|not|without|except|never|neither|nor|ni|don t|geen|niet|zonder|behalve|pas|sans|sauf|aucun|aucune";
+  "nicht|kein|ohne|außer|nie|weder|no|not|without|except|never|anything but|anywhere but|everything but|all but|neither|nor|ni|don t|geen|niet|zonder|behalve|pas|sans|sauf|aucun|aucune";
 /** They ask, they don't say what for. Words of taste are here too: no fact makes food "good". */
 export const STOP =
   "aber|but|sondern|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +

@@ -163,6 +163,8 @@ export const isNear = (found: Place, near: LngLat | undefined) =>
 export function isMeant(found: Place, words: string, near?: LngLat): boolean {
   const category = found.category ?? "";
   if (isRiver(found)) return false;
+  // (a stone for somebody of that name)
+  if (category === "historic=memorial" && !found.tags?.wikidata) return false;
   if (isAirfield(found, words)) return false;
   const close = isNear(found, near);
   const same = isCalled(found, words);
@@ -188,10 +190,22 @@ export function isMeant(found: Place, words: string, near?: LngLat): boolean {
 }
 
 const isStop = (p: Place) => /^(railway|public_transport|highway)=/.test(p.category ?? "");
+/** What many towns have by the same name: a street, a square, a stop, a hamlet or a quarter. */
+const LOCAL =
+  /^(highway|railway|public_transport)=|^place=(square|village|hamlet|suburb|quarter|neighbourhood|farm|isolated_dwelling|locality)$/;
+const isLocal = (p: Place) =>
+  LOCAL.test(p.category ?? "") || BUSINESS.test(p.category ?? "") || !isKnown(p);
+const SIGHT =
+  /^(water|natural|boundary|historic)=|^tourism=(attraction|theme_park)$|^place=(city|town|island|region|state)$/;
+const isKnown = (p: Place) => isTown(p) || !!p.tags?.wikidata;
+/** "The minster" is this town's; the one of the next town over isn't, if a city has that name. */
+const IN_TOWN_M = 10_000;
 /**
- * The one of the things found that is meant, if any: a town wherever it is, else what has the name
- * near the map in view (the Münsterplatz there, not the one in Bern), else the nearest of the name
- * that is known. `abroad`: whether the first one has the name in another language.
+ * The one of the things found that is meant, if any. The search's first hit is right nearly
+ * always: a town, a region or a sight is it wherever it is. Only what many towns have by the same
+ * name is the one near the map in view (the Münsterplatz there, not the one in Bern), and of
+ * words every town has ("the castle") only that. `abroad`: whether the first hit has the name in
+ * another language.
  */
 export async function pick(
   all: Place[],
@@ -203,25 +217,40 @@ export async function pick(
   const [first] = found;
   if (!first) return undefined;
   const meant = found.filter((p) => isMeant(p, words, near));
+  const called = meant.filter((p) => isCalled(p, words));
   const inView = meant.filter((p) => isNear(p, near));
-  // ("the castle" is no bus stop of that name, if there is a castle)
-  if (isEverywhere(words) && !STATION_WORDS.test(plain(words)))
-    inView.sort((a, b) => Number(isStop(a)) - Number(isStop(b)));
-  if (meant.includes(first) && isBig(first)) return first;
-  const named = isEverywhere(words) ? inView[0] : inView.find((p) => isCalled(p, words));
+  const away = (p: Place) => (near ? distanceM(near, p.lngLat) : Infinity);
+  if (isEverywhere(words)) {
+    const city = called.find((p) => p.category === "place=city");
+    const here = city ? inView.filter((p) => p !== city && away(p) < IN_TOWN_M) : inView;
+    // ("the castle" is no bus stop of that name, if there is a castle)
+    const [best] = STATION_WORDS.test(plain(words))
+      ? here
+      : here.sort((a, b) => Number(isStop(a)) - Number(isStop(b)));
+    return best ?? city;
+  }
   // ("at the Neckar" is no snack bar of that name)
   const river = found.some((p) => isRiver(p) && isCalled(p, words));
-  if (named) return river && BUSINESS.test(named.category ?? "") ? undefined : named;
-  const away = (p: Place) => (near ? distanceM(near, p.lngLat) : 0);
-  const [far] = meant.filter((p) => isCalled(p, words)).sort((a, b) => away(a) - away(b));
-  if (far) return far;
+  const sure = (p: Place | undefined) =>
+    p && river && (BUSINESS.test(p.category ?? "") || !isCalled(p, words)) ? undefined : p;
+  if (meant.includes(first)) {
+    if (!isLocal(first) || (isNear(first, near) && isCalled(first, words))) return sure(first);
+    const other =
+      called.find((p) => away(p) < IN_TOWN_M) ?? called.find((p) => SIGHT.test(p.category ?? ""));
+    if (other) return sure(other);
+    // (three villages of that name, and none is near: we ask)
+    const villages = called.filter((p) =>
+      /^place=(village|suburb|quarter)$/.test(p.category ?? ""),
+    );
+    if (villages.some((p) => distanceM(p.lngLat, first.lngLat) > NEAR_M)) return undefined;
+    if (called[0]) return sure(called[0]);
+  }
   const alias = found.slice(0, 3).find((p) => isAlias(p, words));
   if (alias) return alias;
   // ("Den Bosch" may be 's-Hertogenbosch: then what only has the word in its name isn't sure)
   const within = (p: Place) => plain(p.localName ?? p.name).includes(plain(words));
   if (found.slice(0, 3).some((p) => isBig(p) && !meant.includes(p) && within(p))) return undefined;
-  if (meant.includes(first)) return first;
-  if (first === all[0] && isTown(first) && !isEverywhere(words) && (await abroad())) return first;
-  // (nor is "the Donau" a physiotherapist of that name)
-  return river || isBig(first) ? undefined : (inView[0] ?? meant.find(isTown));
+  if (meant.includes(first)) return sure(first);
+  if (first === all[0] && isTown(first) && (await abroad())) return first;
+  return isBig(first) ? undefined : sure(inView[0] ?? meant.find(isTown));
 }

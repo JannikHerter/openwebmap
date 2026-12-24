@@ -162,6 +162,31 @@ test("the place in view is meant before its namesake elsewhere, but a town where
   expect(await meant("Münsterplatz", [bern])).toBe("bern");
   const town = at("town", "Münster", "place=city", 430, { kind: "city" });
   expect(await meant("Münster", [town, at("cafe", "Münster", "amenity=cafe", 1)])).toBe("town");
+  // ... but the minster of the town in view, by whatever its whole name is
+  const minster = at("minster", "Ulmer Münster", "amenity=place_of_worship", 0);
+  expect(await meant("Münster", [town, minster])).toBe("minster");
+  const bonn = at("bonn", "Bonner Münster", "amenity=place_of_worship", 24);
+  expect(await meant("Münster", [town, bonn])).toBe("town");
+  expect(await meant("Burg", [at("1", "Burg", "place=town", 450)])).toBeUndefined();
+  // no shop, street or hamlet of the name before the town, the region or the sight
+  for (const category of ["shop=gift", "highway=footway", "place=hamlet", "office=estate_agent"])
+    for (const big of ["boundary=administrative", "place=state", "tourism=attraction"])
+      expect(
+        await meant("Utrecht", [
+          at("big", "Utrecht", big, 80, known),
+          at("near", "Utrecht", category, 2),
+        ]),
+      ).toBe("big");
+  // the zoo here, not a village of that name elsewhere; and of three villages none
+  expect(
+    await meant("Tiergarten", [
+      at("zoo", "Tiergarten Ulm", "tourism=zoo", 2, known),
+      at("far", "Tiergarten", "place=village", 130, known),
+    ]),
+  ).toBe("zoo");
+  const villages = [90, 210, 400].map((km) => at(`${km}`, "Lindau", "place=village", km, known));
+  expect(await meant("Lindau", villages)).toBeUndefined();
+  expect(await meant("Lindau", villages.slice(0, 1))).toBe("90");
   // folded words, and names with dots
   expect(await meant("Barfüßer", [at("1", "Barfüßer", "amenity=restaurant", 1)])).toBe("1");
   expect(await meant("Kornhäusle", [at("1", "Kornhäusle", "amenity=restaurant", 1)])).toBe("1");

@@ -81,6 +81,13 @@ describe("opening hours", () => {
       ["Mo | Di | Do 9-18 Uhr", "Mo-Tu 09:00-18:00; Th 09:00-18:00"],
       ["Mo · Di · Do 9-18 Uhr", "Mo-Tu 09:00-18:00; Th 09:00-18:00"],
       ["lundi mardi jeudi vendredi 9h-18h", "Mo-Tu 09:00-18:00; Th-Fr 09:00-18:00"],
+      ["Freitag und Samstag\n11:30-14 Uhr und 17-23 Uhr", "Fr-Sa 11:30-14:00,17:00-23:00"],
+      ["Friday & Saturday\n11:30-14:00 and 17:00-23:00", "Fr-Sa 11:30-14:00,17:00-23:00"],
+      // (a day by appointment, or without times)
+      ["Mo n. V. Di-Fr 9-17 Uhr", "Tu-Fr 09:00-17:00"],
+      ["Mo n.V., Di-Fr 9-17 Uhr", "Tu-Fr 09:00-17:00"],
+      ["Mo: - Di: 9-17 Uhr Mi: 9-17 Uhr", "Tu-We 09:00-17:00"],
+      ["Montag zu, Di-So 11-22 Uhr", "Tu-Su 11:00-22:00"],
       // (columns: which times are whose, a text doesn't say)
       ["Mo Di Mi\n9-18 Uhr 9-12 Uhr 14-18 Uhr", undefined],
     ])
@@ -916,6 +923,16 @@ describe("dishes a page names", () => {
     const found = (text: string) => [...mentions([doc(text)], known).keys()];
     expect(found("Für alle Bürger. Wir planen Küchen")).toEqual([]);
     expect(found("Burger und Kuchen, Gemüsesuppe")).toEqual(["burger", "kuchen", "gemusesuppe"]);
+  });
+
+  it("takes neither the allergens nor what other places cook for the menu", () => {
+    const known = new Set(["sushi", "fisch", "sellerie", "curry"]);
+    const found = (text: string) => [...mentions([doc(text)], known).keys()];
+    expect(found("Sie wählen Sushi, einen Teller vom Griechen und ein Curry vom Inder.")).toEqual(
+      [],
+    );
+    expect(found("C Eier · D Fisch · E Erdnüsse · F Soja · L Sellerie · M Senf")).toEqual([]);
+    expect(found("Fisch mit Sellerie in Senfsoße")).toEqual(["fisch", "sellerie"]);
   });
 
   it("takes no question and no other business's name for the menu", () => {

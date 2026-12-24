@@ -66,10 +66,10 @@ Options looked at:
   read yet, so what a dish costs there is *unknown*.
 - **A place counts only if it has the name that was asked for.** The search always finds something: for a word we misread
   as a name, a shop called like it. What every town has ("the station", "the old town") has to be near the map in view, what is far
-  away has to be a town or well known, and a town may have its name in another language. Of several with the name, a town
-  is meant wherever it is, else the one in view: the square here, not its namesake in Bern. A river is no place to be
-  near, the search only knows one point of it. Else the app asks which place is meant (`pick` in
-  `apps/web/src/ask/ownWords.ts`).
+  away has to be a town or well known, and a town may have its name in another language. Of several with the name the
+  search's first hit counts if it is a town, a region or a sight. Of what many towns have (a street, a square, a village)
+  it is the one in view: the Münsterplatz here, not its namesake in Bern. A river is no place to be near, the search only
+  knows one point of it. Else the app asks which place is meant (`pick` in `apps/web/src/ask/ownWords.ts`).
 - **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
   comma, and where a sentence can mean two things ("no music and dogs") the words are handed back. The same goes for two
   sorts of food in one wish ("an Italian or a burger", "dinner and a bar"), and for two dishes ("schnitzel with fries"): a query

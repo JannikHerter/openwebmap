@@ -225,7 +225,12 @@ function withDish(menu: Dish[], dish: string[]): Dish[] {
 function checkDish(place: Known, dish: string[], now: Date): Says {
   const menu = place.dishes.filter((d) => fresh(d.seen, now));
   const found = withDish(menu, dish)[0];
-  if (found) return { verdict: "yes", evidence: fromSite(found), detail: priced(found) };
+  if (found) {
+    // (what is in it may stand below its name: whoever reads the proof has to find the word)
+    const shows = dish.some((w) => serves(found.quote, w));
+    const proof = shows ? found : { ...found, quote: found.text };
+    return { verdict: "yes", evidence: fromSite(proof), detail: priced(found) };
+  }
   const mention = place.facts.find(
     (f) =>
       f.type === "mention" &&

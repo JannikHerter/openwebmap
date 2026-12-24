@@ -192,6 +192,9 @@ export function closedForNow(
 const OPEN_END_MIN = 120;
 /** The library's own remark. Other vague hours ("by appointment") may be none at all. */
 const OPEN_END = /^Specified as open end/;
+/** `Su open "Notdienst"`: the one pharmacy on duty is, not each of them, and not for everybody. */
+const ONLY_BY =
+  /notdienst|notfall|emergenc|on duty|de garde|urgence|spoed|wachtdienst|termin|vereinbarung|absprache|anmeldung|appointment|request|reservation|rendez|\brdv\b|afspraak/i;
 
 export function openThen(
   value: string,
@@ -237,7 +240,7 @@ function openIn(
         .map(([from, to, vague, remark]) => ({
           from,
           to,
-          vague: !!vague,
+          vague: !!vague || ONLY_BY.test(remark ?? ""),
           openEnd: !!vague && OPEN_END.test(remark ?? ""),
         }));
     } catch {

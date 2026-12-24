@@ -130,6 +130,9 @@ const DAY_HALF =
 const OTHER =
   /telefon|hotline|sekretariat|verwaltung|parkhaus|parkplatz|parken|tarif|parking|b[üu]ro|rezeption|check-?in|sprechzeit|reservierung|liefer|abhol|happy|mittag(stisch|smen|skarte)|lunch|fr[üu]hst[üu]ck|brunch|kasse|einlass|training|kurs|personal|studenten|erreichbar|\btel\b/i;
 
+/** Between a day and the next one: "nach Vereinbarung", "n. V.", "zu", or "Mo: - Di: 9-17 Uhr". */
+const SPOKEN = /\p{L}{3}|(?<!\p{L})(n\. ?[va]\b|nv\b|zu\b)|: ?[-–—]/iu;
+
 type Span = [number, number | "+"];
 /** Mo–Su, then public holidays; undefined: nothing said. */
 type Week = Array<Span[] | undefined>;
@@ -249,7 +252,7 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
     for (const m of line.matchAll(TOKENS)) {
       const g = m.groups ?? {};
       // ("Montag nach Vereinbarung, Dienstag 9-17 Uhr": the comma doesn't join the two days)
-      const words = /\p{L}{3}/u.test(line.slice(end, m.index));
+      const words = SPOKEN.test(line.slice(end, m.index));
       end = m.index + m[0].length;
       spoke ||= words;
       if (g.and) {
@@ -297,7 +300,8 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       else {
         // (that a kitchen cooks until nine is said of every day it is open)
         // the times behind "Montag Ruhetag" are the other days'
-        if (shut && !g.off) {
+        // (but "Küche 11:30-21:30 Uhr" below it is about the days above)
+        if (shut && !g.off && (!inKitchen || days.every((d) => !open[d]?.length))) {
           if (!ELSE.test(line)) break table;
           days = [0, 1, 2, 3, 4, 5, 6].filter((d) => !open[d]);
           timed = false;
@@ -379,7 +383,11 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
     // "Montag und", then "Dienstag" on the next line
     // (a table of columns: "Mo Di Mi", and three times below)
     const ranges = [...(lines[at + 1] ?? "").matchAll(TOKENS)].filter((m) => m.groups?.range);
-    const columns = [...line.matchAll(TOKENS)].filter((m) => m.groups?.day).length;
+    // (but "Freitag und Samstag" and "11:30-14 Uhr und 17-23 Uhr" are one)
+    const heads = [...line.matchAll(TOKENS)];
+    const columns = heads.some((m) => m.groups?.and && !/^\s*[,|/]?\s*$/.test(m[0]))
+      ? 0
+      : heads.filter((m) => m.groups?.day).length;
     if (!hasTimes && columns > 1 && columns === ranges.length && !saysDay(lines[at + 1]))
       return undefined;
     joined = afterAnd && !/\p{L}{3}/u.test(line.slice(end));

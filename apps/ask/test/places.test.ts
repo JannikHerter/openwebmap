@@ -191,6 +191,10 @@ describe("indoors and in season", () => {
     const today = (hours: string) => openThen(hours, { day: "today" }, now, HERE, DE);
     expect(today('"nach Vereinbarung"')).toEqual({ verdict: "unknown" });
     expect(today('Mo-Su "by appointment"')).toEqual({ verdict: "unknown" });
+    // (the one pharmacy on duty is open, and nobody says that it is this one)
+    expect(today('Mo-Su open "Notdienst"').verdict).toBe("unknown");
+    expect(today('Mo-Su 09:00-17:00 "sur rendez-vous"').verdict).toBe("unknown");
+    expect(today('Mo-Su 06:30-24:00 open "warme Küche bis 22:00"').verdict).toBe("yes");
     expect(today("Mo-Su 08:30-24:00+").hours).toBe("08:30–00:00+");
     expect(today("Mo-Su 18:00+").hours).toBe("18:00+");
   });
