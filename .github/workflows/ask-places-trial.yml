@@ -1,0 +1,35 @@
+name: Ask places trial
+# Throwaway branch: cuts what "Ask the map" reads from OSM for a few towns of every country.
+on:
+  push:
+    branches: [t3/ask-places-trial]
+permissions:
+  contents: read
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool
+      - run: |
+          set -euo pipefail
+          for x in $(cut -f2 places.tsv | uniq); do
+            curl -sfL --retry 3 -o in.osm.pbf "https://download.geofabrik.de/$x-latest.osm.pbf"
+            ls -l in.osm.pbf | awk -v x="$x" '{print x, $5}'
+            while IFS=$'\t' read -r name from box; do
+              [[ $from == "$x" ]] || continue
+              apps/ask/scripts/extract-osm.sh in.osm.pbf "$box" "out/$name"
+              wc -l out/$name/*.geojsonl
+            done < places.tsv
+            case $x in *luxembourg|*slovenia) apps/ask/scripts/extract-osm.sh in.osm.pbf all "out/all-${x##*/}";; esac
+            rm in.osm.pbf
+          done
+          tar -c out | zstd -10 -T0 -o places.tar.zst; ls -l places.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: places
+          path: places.tar.zst
+          retention-days: 5
