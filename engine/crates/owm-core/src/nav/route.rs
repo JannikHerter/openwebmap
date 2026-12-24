@@ -175,7 +175,7 @@ impl Route {
     /// Whether the route makes a U-turn as close to there as a stop would have to be.
     fn turns_round_near(&self, along_m: f64) -> bool {
         let Line { shape, metres, .. } = &self.line;
-        let first = self.line.stretch_at(along_m - STOP_REACHED_M).max(1);
+        let first = self.line.stretch_at(along_m - STOP_REACHED_M) + 1;
         (first..shape.len() - 1).take_while(|&i| metres[i] <= along_m + STOP_REACHED_M).any(|i| {
             let (from, at, to) = (shape[i - 1], shape[i], shape[i + 1]);
             from != at && at != to && angle_between(bearing_deg(from, at), bearing_deg(at, to)) > AGAINST_DEG
