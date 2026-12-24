@@ -122,6 +122,7 @@ describe("reading a question by word lists", () => {
       "bis 10 Uhr und Café",
       "mit Hund bis 13 Uhr",
       "mit Hund bis 20 Uhr",
+      "heute bis 10 Uhr",
       "mit Hund mittags bis 2 Uhr",
     ])
       expect(read(q, evening).left, q).not.toEqual([]);
