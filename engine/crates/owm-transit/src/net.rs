@@ -382,7 +382,9 @@ impl<'a> Maker<'a> {
                 let now = |c: &Place| {
                     net.profiles[self.runs[at + c.part as usize].profile as usize + c.column as usize]
                 };
-                let (departure, arrival) = (now(&head).1, now(&tail).0);
+                let departure = now(&head).1;
+                // the last part may be cancelled, and planned to be over before a late one is
+                let arrival = self.places.iter().map(|c| now(c).0).max().unwrap_or(departure);
                 if arrival < 0 || departure as i32 > window.to - window.from {
                     self.runs.truncate(at);
                     net.profiles.truncate(own);
@@ -478,4 +480,37 @@ fn by_stop<T: Copy>(n: usize, items: &[(u32, T)]) -> (Vec<u32>, Vec<T>) {
         at[*s as usize] += 1;
     }
     (first, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::block::{Column, Profiles};
+    use crate::live::Step;
+
+    #[test]
+    fn a_late_trip_whose_last_part_is_cancelled_is_still_on_its_way() {
+        let columns = (0..4).map(|i| Column { stop: i, pos: i as u16, flags: 3 }).collect();
+        let mut line = Line::new(5, 0, 6, 0, columns, Profiles(vec![(0, 0), (15, 15), (30, 30), (50, 50)]));
+        line.push(0, 600, 0, 0, 0);
+        let block = CellBlock {
+            stops: vec![0, 1, 2, 3],
+            change: vec![0; 4],
+            walk_first: vec![0; 5],
+            lines: vec![line],
+            ..Default::default()
+        };
+        let step =
+            |pos, late, closed| Step { pos, arrival: late, departure: late, closed, apart: closed == 1 };
+        let steps = vec![step(0, 40, 0), step(2, 40, 1), step(3, 0, 2)];
+        let news = Change { line: 5, trip: 0, day: 0, steps };
+        let live = Live::new(0, 0, vec![news], Default::default(), Vec::new());
+        let days = Days { count: 1, zones: vec![vec![0]], sets: vec![1], ..Default::default() };
+        // planned until 10:50, and at stop 2 at 11:10
+        let chains = |from| {
+            let window = Window { from, to: from + 600, classes: u32::MAX, able: 0 };
+            Net::new(&[Arc::new(block.clone())], &live, &days, &window).chains.len()
+        };
+        assert_eq!([chains(645), chains(651), chains(671)], [1, 1, 0]);
+    }
 }
