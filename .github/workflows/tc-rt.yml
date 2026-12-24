@@ -17,5 +17,16 @@ jobs:
         run: |
           read -r NEW <trial/rt.run
           gh release download trial-transit-countries -p "with-$NEW.tar.zst" -O - | zstd -dc | tar -x new/gtfsrt-feeds.json
-          python3 -I trial/rt.py fetch new/gtfsrt-feeds.json rt | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I - new/gtfsrt-feeds.json trial/odbl-rt.json <<'P'
+          import json, sys
+          have = json.load(open(sys.argv[1])); more = [{"id": f"{k}-{i}", "url": u} for k, v in json.load(open(sys.argv[2])).items() for i, u in enumerate(v, 1)]
+          assert not {f["id"] for f in have} & {f["id"] for f in more}
+          json.dump(have + more, open("all.json", "w")); print(len(have), "+", len(more))
+          P
+          mkdir out; date -u | tee out/rt.txt
+          python3 -I trial/rt.py fetch all.json rt | tee -a out/rt.txt
+          python3 -I trial/rtlook.py rt | tee -a out/rt.txt | cut -c1-250
+          cat out/rt.txt >>"$GITHUB_STEP_SUMMARY"
           tar -cf "rt-$NEW.tar" rt; gh release upload trial-transit-countries "rt-$NEW.tar" --clobber
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: rt, path: out, retention-days: 1 }
