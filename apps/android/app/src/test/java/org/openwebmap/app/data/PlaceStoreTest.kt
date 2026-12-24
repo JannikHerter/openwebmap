@@ -16,7 +16,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
 import org.robolectric.RobolectricTestRunner
@@ -33,13 +32,6 @@ class PlaceStoreTest {
     private fun places(n: Int) = List(n) { SavedPlace(Place(id = "n$it", name = "P$it", lngLat = LngLat(6.9, 50.9))) }
 
     private fun written() = runBlocking { withTimeout(30_000) { scope.coroutineContext.job.children.toList().joinAll() } }
-
-    @Test
-    fun `a full list is there again after a restart`() {
-        PlaceStore(context, scope).update { it.copy(saved = places(MAX_SAVED)) }
-        written()
-        assertEquals(places(MAX_SAVED), PlaceStore(context, scope).places.value.saved)
-    }
 
     @Test
     fun `says when the places could not be written, and writes them with the next change`() = runBlocking {

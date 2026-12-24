@@ -30,11 +30,11 @@ export function writeStored<T>(key: string, value: T): boolean {
     const raw = JSON.stringify(value);
     localStorage.setItem(`owm:${key}`, raw);
     parsed.set(key, { raw, value });
+    window.dispatchEvent(new CustomEvent("owm-storage", { detail: key }));
+    return true;
   } catch {
     return false;
   }
-  window.dispatchEvent(new CustomEvent("owm-storage", { detail: key }));
-  return true;
 }
 
 export function useStored<T>(key: string, fallback: T): [T, (value: T | ((prev: T) => T)) => void] {

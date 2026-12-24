@@ -19,6 +19,7 @@ import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 
 @Serializable
@@ -43,19 +44,20 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
     /** Changed saved places couldn't be written (a full disk): they last until the app ends. */
     val notStored: Flow<Unit> = _notStored
 
-    private fun read(): Places {
-        val bytes = try {
-            file.readFully()
-        } catch (_: IOException) {
-            return Places() // no file yet
-        }
-        return try {
-            json.decodeFromString(bytes.decodeToString())
-        } catch (_: IllegalArgumentException) {
-            // start empty rather than not start, but the next change must not take the only copy
-            runCatching { unreadable.writeBytes(bytes) }
-            Places()
-        }
+    private fun read(): Places = try {
+        json.decodeFromString(file.readFully().decodeToString())
+    } catch (_: FileNotFoundException) {
+        Places() // no file yet
+    } catch (_: IOException) {
+        setAside()
+    } catch (_: IllegalArgumentException) {
+        setAside()
+    }
+
+    /** Starts empty rather than not at all, but the next change must not overwrite the only copy. */
+    private fun setAside(): Places {
+        file.baseFile.renameTo(unreadable)
+        return Places()
     }
 
     fun update(change: (Places) -> Places) {

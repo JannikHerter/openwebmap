@@ -291,6 +291,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     // (only `savedFull` has a place for it)
                     MAX_SAVED.toString(),
                 ),
+                duration = if (notice == Notice.SAVED_FULL || notice == Notice.SAVED_NOT_STORED) SnackbarDuration.Long
+                else SnackbarDuration.Short,
             )
         }
     }
