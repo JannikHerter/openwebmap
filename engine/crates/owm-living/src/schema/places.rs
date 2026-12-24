@@ -175,6 +175,12 @@ pub fn process(source: &Source, out: &mut Vec<Feature>) {
         }
     }
 
+    // The table gives towns a last zoom of -1. Only countries and regions read it, so this is a country with
+    // a town's Wikidata item
+    if max_zoom < min_zoom {
+        return;
+    }
+
     let mut feature = new_feature(source, Layer::Places, Geom::Point);
     feature.id = feature_id(source);
     feature

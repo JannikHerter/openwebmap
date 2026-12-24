@@ -42,3 +42,9 @@ cases! {
     test_ouidah_with_wikidata_visible_at_zoom6: zoom 6, point(2.0854, 6.3616), ["place" = "city", "name" = "Ouidah", "population" = "160000", "wikidata" = "Q850031"]
         => ["kind" = "locality", "kind_detail" = "city", "population" = 160000];
 }
+
+// Not in the Java's tests: there it has a last zoom before its first
+cases! {
+    country_with_a_towns_wikidata: zoom 6, point(1.0, 1.0),
+        ["place" = "country", "name" = "A", "wikidata" = "Q850031"] => ;
+}
