@@ -39,6 +39,12 @@ The lead goes on from the laptop. Notes and scripts are on the branch `t3/engine
 **Only on the PC**, in `work/engine/`: `search/all4.pack` (4.0 GB, the file Moonshot 11 judged), `search/bin/` (`all-ask-7`, `geocoder-base`, `geocoder-typos2`, `all-build`), the reports and question sets
 (`search/*.jsonl`, `*-report.json`), `route-bytes/`, the toolchain. All can be built again from branches, except that the judged pack must stay as it is: its verdict holds only for that file.
 
+**State at the shutdown:** everything pushed, no process and no GitHub run of this thread going. The move to the laptop waits for the owner's click on the card; without it this thread goes on when the PC is back.
+#901 `t3/search-pack-formats` 3226bb1c1 green and approved (4 rounds). First browser numbers (8 pairs, one run): **the search on the device is slower than the server**, each letter 226 ms against 82 on a fast
+network, 1.1 s against 0.8 on a slow one, second search there 1.2 s against 0.2 (engine-search.md).
+**Next step:** (1) recut `t3/search-pack-reader` from `t3/moonshot-engine` (6805dc516) with the review's fixes, round 2, PR; then the writer. (2) Find where the time of the second search goes, before format 5.
+(3) Tell Moonshot 11: `/reverse` gave up after ~2 km, fixed; 4 answers with `radius=5` differ from `all-ask-7`. (4) The full browser measurement (40 pairs, two runs, first load of the web app).
+
 ## Running now
 
 | who | what | notes |
