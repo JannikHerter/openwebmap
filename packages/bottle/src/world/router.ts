@@ -10,7 +10,9 @@ import { type Edge, type Graph, lonLat, metres, type Spot, spotOf } from "./road
  * A stand-in for Valhalla: the endpoints and the behaviour our services and apps rely on, over a
  * graph of the bottle and the very `traffic.tar` our traffic service writes. What it copies from
  * Valhalla 3.9.3 on purpose:
- * - live speeds count only for a trip that leaves now (`date_time.type` 0) and asks for "current";
+ * - live speeds count only for a trip with a time (`date_time`) that asks for "current", and less
+ *   the later the car gets there; what is closed now is closed whenever it leaves;
+ * - alternatives exist only for trips without a time;
  * - closed edges aren't used, nor can a trip start or end on one, unless `ignore_closures`;
  * - it opens `traffic.tar` when it starts and keeps that file, also when another takes its name;
  * - a place from which less than 50 junctions can be reached (an island, a village behind a closure)
@@ -21,13 +23,15 @@ import { type Edge, type Graph, lonLat, metres, type Spot, spotOf } from "./road
  */
 export class Router {
   readonly graph: Graph;
+  private readonly now: () => number;
   private readonly slots: () => Buffer;
   /** Where each tile's speeds begin in traffic.tar. */
   private readonly tiles = new Map<number, number>();
   private readonly near = new Map<string, Edge[]>();
 
-  constructor(graph: Graph, files: Files, tar: string) {
+  constructor(graph: Graph, files: Files, tar: string, now: () => number) {
     this.graph = graph;
+    this.now = now;
     const path = files.at(tar);
     // the file as it is under this name now: a later one with this name is another file
     const fd = openShared(path);
@@ -94,22 +98,16 @@ export class Router {
 
   // --- routes ------------------------------------------------------------------------------
 
+  /** What an edge costs a trip that gets there `afterS` seconds after it left. */
   // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
-  private route(body: any): object {
-    const costing: string = body.costing ?? "auto";
-    const mode = costing === "pedestrian" ? "foot" : costing === "bicycle" ? "bike" : "car";
-    const options = body.costing_options?.[costing] ?? {};
-    const live =
-      mode === "car" &&
-      options.speed_types?.includes("current") &&
-      (body.date_time?.type === 0 || body.date_time?.type === 3);
+  private costs(body: any, mode: Mode, excluded: Set<Edge> = new Set()): Costs {
+    const options = body.costing_options?.[body.costing ?? "auto"] ?? {};
+    // whenever it leaves: what is closed now is closed, without a time nothing is
+    const live = mode === "car" && options.speed_types?.includes("current") && !!body.date_time;
     const speeds = live ? this.liveSpeeds() : () => undefined;
-    const excluded = new Set<Edge>();
-    for (const { lon, lat } of body.exclude_locations ?? [])
-      for (const { edge } of this.candidates(spotOf([lon, lat]), 50, () => true).slice(0, 2))
-        excluded.add(edge);
+    const leavesInS = live ? this.leavesIn(body.date_time) : 0;
     const usual = Number(options.walking_speed ?? (mode === "foot" ? 5.1 : 18));
-    const cost = (edge: Edge): Cost | undefined => {
+    return (edge, afterS) => {
       if (!edge[mode] || excluded.has(edge)) return undefined;
       if (mode !== "car" && edge.way.use !== "ferry") {
         const seconds = (edge.lengthM / usual) * 3.6;
@@ -118,7 +116,9 @@ export class Router {
       }
       const now = speeds(edge);
       if (now === 0 && !options.ignore_closures) return undefined;
-      let kph = now || edge.speedKph;
+      // the later the car gets there, the less today's jam says
+      const fresh = now ? Math.max(0, 1 - (leavesInS + afterS) / FADE_S) : 0;
+      let kph = edge.speedKph + ((now ?? 0) - edge.speedKph) * fresh;
       if (options.top_speed) kph = Math.min(kph, options.top_speed);
       const seconds = (edge.lengthM / kph) * 3.6 + (edge.way.use === "ferry" ? 300 : 0);
       let weight = seconds;
@@ -127,9 +127,30 @@ export class Router {
       if (edge.way.private) weight += 600;
       return { seconds, weight };
     };
+  }
+
+  /** Seconds until a trip leaves: Valhalla's `date_time`, on the clock of both countries. */
+  private leavesIn({ type, value }: { type: number; value?: string }): number {
+    if (type === 0 || type === 3 || !value) return 0;
+    const here = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Europe/Berlin",
+      dateStyle: "short",
+      timeStyle: "medium",
+    }).format(this.now());
+    return Math.max(0, (Date.parse(`${value}Z`) - Date.parse(`${here.replace(" ", "T")}Z`)) / 1000);
+  }
+
+  // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
+  private route(body: any): object {
+    const mode = modeOf(body.costing);
+    const excluded = new Set<Edge>();
+    for (const { lon, lat } of body.exclude_locations ?? [])
+      for (const { edge } of this.candidates(spotOf([lon, lat]), 50, () => true).slice(0, 2))
+        excluded.add(edge);
+    const cost = this.costs(body, mode, excluded);
     const stops = (body.locations as Array<{ lon: number; lat: number; radius?: number }>).map(
       ({ lon, lat, radius = 0 }) => {
-        const usable = (edge: Edge) => !!cost(edge);
+        const usable = (edge: Edge) => !!cost(edge, 0);
         const found = this.nearest(spotOf([lon, lat]), Math.max(5, radius), usable);
         if (!found.length) throw new Refusal(171, "No suitable edges near location");
         // from roads that lead nowhere (an island, a village cut off) also the nearest that do
@@ -146,16 +167,25 @@ export class Router {
       },
     );
     const trip = (penalty: Map<Edge, number>) => {
+      let seconds = 0;
       const legs = stops.slice(1).map((to, i) => {
-        const path = this.shortest(stops[i] as Candidate[], to, cost, penalty);
+        const begun = seconds;
+        const path = this.shortest(
+          stops[i] as Candidate[],
+          to,
+          (edge, afterS) => cost(edge, begun + afterS),
+          penalty,
+        );
         if (!path) throw new Refusal(442, "No path could be found for input");
+        seconds += path.reduce((sum, s) => sum + s.seconds, 0);
         return path;
       });
       return { legs };
     };
     const best = trip(new Map());
     const alternates: object[] = [];
-    if (body.alternates && stops.length === 2) {
+    // with a time of departure Valhalla looks for one way only
+    if (body.alternates && stops.length === 2 && !body.date_time) {
       const taken = [best];
       const time = timeOf(best);
       const penalty = new Map<Edge, number>();
@@ -180,68 +210,75 @@ export class Router {
   private shortest(
     from: Candidate[],
     to: Candidate[],
-    cost: (edge: Edge) => Cost | undefined,
+    cost: Costs,
     penalty: Map<Edge, number> = new Map(),
     limit = Number.POSITIVE_INFINITY,
   ): Step[] | undefined {
-    const weight = (edge: Edge, share: number): number | undefined => {
-      const c = cost(edge);
-      return c && c.weight * share * (penalty.get(edge) ?? 1);
+    const part = (edge: Edge, share: number, afterS: number): Cost | undefined => {
+      const c = cost(edge, afterS);
+      return (
+        c && {
+          seconds: c.seconds * share,
+          weight: c.weight * share * (penalty.get(edge) ?? 1),
+        }
+      );
     };
     let best: { cost: number; steps: () => Step[] } | undefined;
     // both on one edge, in its direction
     for (const a of from)
       for (const b of to) {
         if (a.edge !== b.edge || b.along < a.along) continue;
-        const share = weight(a.edge, b.along - a.along);
-        if (share === undefined) continue;
-        const all = share + (a.extra ?? 0) + (b.extra ?? 0);
+        const share = part(a.edge, b.along - a.along, 0);
+        if (!share) continue;
+        const all = share.weight + (a.extra ?? 0) + (b.extra ?? 0);
         if (all < (best?.cost ?? limit))
-          best = { cost: all, steps: () => [step(a.edge, a.along, b.along, cost)] };
+          best = { cost: all, steps: () => [step(a.edge, a.along, b.along, cost, 0)] };
       }
-    const done = new Map<number, { cost: number; via?: Edge; start?: Candidate }>();
+    type Label = { cost: number; seconds: number; via?: Edge; start?: Candidate };
+    const done = new Map<number, Label>();
     const heap: Array<{ node: number; cost: number }> = [];
-    const reach = (node: number, value: number, via?: Edge, start?: Candidate) => {
+    const reach = (node: number, label: Label) => {
       const known = done.get(node);
-      if (value >= limit || (known && known.cost <= value)) return;
-      done.set(node, { cost: value, ...(via && { via }), ...(start && { start }) });
-      push(heap, { node, cost: value });
+      if (label.cost >= limit || (known && known.cost <= label.cost)) return;
+      done.set(node, label);
+      push(heap, { node, cost: label.cost });
     };
     for (const a of from) {
-      const w = weight(a.edge, 1 - a.along);
-      if (w !== undefined) reach(a.edge.to, w + (a.extra ?? 0), undefined, a);
+      const w = part(a.edge, 1 - a.along, 0);
+      if (w) reach(a.edge.to, { cost: w.weight + (a.extra ?? 0), seconds: w.seconds, start: a });
     }
     const ends = new Map<number, Candidate[]>();
     for (const b of to) ends.set(b.edge.from, [...(ends.get(b.edge.from) ?? []), b]);
     while (heap.length) {
       const { node, cost: so } = pop(heap);
-      if (so > (done.get(node)?.cost ?? 0)) continue;
+      const label = done.get(node) as Label;
+      if (so > label.cost) continue;
       if (so >= (best?.cost ?? limit)) break;
       for (const b of ends.get(node) ?? []) {
-        const share = weight(b.edge, b.along);
-        if (share === undefined) continue;
-        const all = so + share + (b.extra ?? 0);
+        const share = part(b.edge, b.along, label.seconds);
+        if (!share) continue;
+        const all = so + share.weight + (b.extra ?? 0);
         if (all >= (best?.cost ?? limit)) continue;
         best = {
           cost: all,
           steps: () => {
-            const steps = [step(b.edge, 0, b.along, cost)];
-            for (let n = node; ; ) {
-              const { via, start } = done.get(n) as { via?: Edge; start?: Candidate };
-              if (start) return [step(start.edge, start.along, 1, cost), ...steps];
-              steps.unshift(step(via as Edge, 0, 1, cost));
-              n = (via as Edge).from;
+            const steps = [step(b.edge, 0, b.along, cost, label.seconds)];
+            for (let at = label; ; ) {
+              const { via, start } = at;
+              if (start) return [step(start.edge, start.along, 1, cost, 0), ...steps];
+              at = done.get((via as Edge).from) as Label;
+              steps.unshift(step(via as Edge, 0, 1, cost, at.seconds));
             }
           },
         };
       }
       for (const edge of this.graph.out.get(node) ?? []) {
-        const w = weight(edge, 1);
+        const w = part(edge, 1, label.seconds);
         // no turning round on the road, except where it ends
-        const { via } = done.get(node) as { via?: Edge };
-        if (w === undefined) continue;
+        const { via } = label;
+        if (!w) continue;
         if (via && edge === via.opposite && (this.graph.out.get(node) ?? []).length > 1) continue;
-        reach(edge.to, so + w + 1, edge);
+        reach(edge.to, { cost: so + w.weight + 1, seconds: label.seconds + w.seconds, via: edge });
       }
     }
     return best?.steps();
@@ -397,8 +434,7 @@ export class Router {
         ? decodePolyline(body.encoded_polyline, 6)
         : body.shape.map((p: { lon: number; lat: number }): Position => [p.lon, p.lat])
     ).map(spotOf);
-    const costing: string = body.costing ?? "auto";
-    const mode = costing === "pedestrian" ? "foot" : costing === "bicycle" ? "bike" : "car";
+    const mode = modeOf(body.costing);
     const radius = exact ? 6 : (body.trace_options?.search_radius ?? 40);
     const steps = this.match(line, radius, mode, body.trace_options?.breakage_distance ?? 2000);
     if (!steps.length)
@@ -506,6 +542,7 @@ interface Cost {
   seconds: number;
   weight: number;
 }
+type Costs = (edge: Edge, afterS: number) => Cost | undefined;
 interface Candidate {
   edge: Edge;
   distanceM: number;
@@ -533,6 +570,11 @@ class Refusal extends Error {
   }
 }
 
+const modeOf = (costing = "auto"): Mode =>
+  costing === "pedestrian" ? "foot" : costing === "bicycle" ? "bike" : "car";
+
+/** A live speed counts less the later the car gets there, and not at all after an hour. */
+const FADE_S = 3600;
 const CELL = 250;
 /** Valhalla's `search_cutoff` (m) and `minimum_reachability` (nodes). */
 const SEARCH_CUTOFF = 35_000;
@@ -561,9 +603,9 @@ function readWhole(fd: number): Buffer {
   return data;
 }
 
-function step(edge: Edge, from: number, to: number, cost: (edge: Edge) => Cost | undefined): Step {
+function step(edge: Edge, from: number, to: number, cost: Costs, afterS: number): Step {
   const share = to - from;
-  const { seconds } = cost(edge) as Cost;
+  const { seconds } = cost(edge, afterS) as Cost;
   return { edge, from, to, lengthM: edge.lengthM * share, seconds: seconds * share };
 }
 

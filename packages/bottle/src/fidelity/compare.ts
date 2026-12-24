@@ -158,7 +158,7 @@ for (let seed = from; seed <= (to as number); seed++) {
   const files = new Files(kernel, join(dir, "ours"));
   files.replace("/bottle/valhalla/valhalla_tiles.tar", graph.tilesTar);
   files.replace(TAR, graph.trafficTar);
-  const router = new Router(graph, files, TAR);
+  const router = new Router(graph, files, TAR, Date.now);
   const sides: Record<"real" | "ours", Side> = {
     real: {
       ask: (path, body) => real.ask(path, body),
