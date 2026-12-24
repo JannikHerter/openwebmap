@@ -417,8 +417,8 @@ impl RouteJob {
                     best = best.min((cost, *at));
                 }
             }
-            // no way over the blocks above can be better: it has to go up to them and come down again
-            if least == 0 || up.out.saturating_add(down.out) >= best.0 {
+            // no way over the blocks above can be as good: it has to go up to them and come down again
+            if least == 0 || up.out.saturating_add(down.out) > best.0.min(INF) {
                 break (up, down, best);
             }
             least = tries.next().unwrap_or(0);
