@@ -1279,6 +1279,49 @@ fn address_with_a_typo() {
     assert!(all.iter().all(|f| f["properties"]["housenumber"].is_null()), "{all:?}");
 }
 
+/// What the search for the houses of misspelled streets leaves alone.
+#[test]
+fn address_with_a_typo_or_not() {
+    let house = |id: usize, street: &str, number: &str| {
+        let c = serde_json::json!({
+            "place_id": id, "object_type": "N", "object_id": id, "osm_key": "building", "osm_value": "yes",
+            "categories": ["osm.building.yes"], "address_type": "house", "importance": 0.00001,
+            "housenumber": number, "address": { "street": street, "city": "Köln" }, "postcode": "50667",
+            "country_code": "de", "centroid": [6.95, 50.94],
+        });
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let (_dir, e) = index_of(
+        "address-typo-or-not",
+        vec![
+            house(3001, "Haupstraße", "22"),
+            house(3002, "Am Bachweg", "4"),
+            house(3003, "Bachweg", "4"),
+            house(3004, "Terminals", "2"),
+            house(3006, "Bachstraße", "4"),
+            house(3007, "Dachstraße", "4"),
+            house(3008, "Q7", "4"),
+            dumped("de", 3005, "aeroway=terminal", 0.1, "Terminal 2 Köln", (7.12, 50.88)),
+        ],
+    );
+    // no typo: the street lacks the number, and a similar one that has it is another address
+    assert!(!ids(&e, "q=Hauptstra%C3%9Fe+22+K%C3%B6ln").contains(&3001));
+    // a short word is needed as typed
+    let found = ids(&e, "q=Am+Bachwge+4+K%C3%B6ln");
+    assert!(found.contains(&3002) && !found.contains(&3003), "{found:?}");
+    // a word of the street's name is needed, not only its town
+    let found = ids(&e, "q=K+4+K%C3%B6nl");
+    assert!(!found.contains(&3002) && !found.contains(&3003), "{found:?}");
+    // a number may be part of a name: the house doesn't end the search
+    let found = ids(&e, "q=Terminal+2+K%C3%B6nl");
+    assert!(found.contains(&3005), "{found:?}");
+    // … a short one as a whole
+    assert_eq!(ids(&e, "q=Q7+4+K%C3%B6nl").first(), Some(&3008));
+    // the fewer letters to correct, the better
+    let found = ids(&e, "q=Bachstrase+4+K%C3%B6ln");
+    assert!(found.first() == Some(&3006) && found.contains(&3007), "{found:?}");
+}
+
 /// The typo search compares a short last word with the names the other words found, and goes back
 /// to the word list when there are too many of them.
 #[test]

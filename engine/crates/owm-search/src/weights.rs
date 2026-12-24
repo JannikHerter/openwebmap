@@ -27,6 +27,8 @@ pub struct Weights {
     /// final score: penalty of a street typed as one word and found written apart (the same
     /// name as typed comes first)
     pub split: f64,
+    /// … and of each letter to correct for a house's street (see `slips`)
+    pub slip: f64,
     /// a postcode document whose postcode is in the query
     pub postcode: f64,
     /// pre-selection by the query that found a candidate (see Found.rank)
@@ -120,6 +122,7 @@ impl Default for Weights {
             hn_imp: 0.0,
             fuzzy: 0.5,
             split: 0.2,
+            slip: 0.1,
             postcode: 0.35,
             pre: [0.0, 3.0, 6.0, 10.0],
             pre_n: 8,
@@ -177,6 +180,7 @@ impl Weights {
                     "hn_imp" => w.hn_imp = v,
                     "fuzzy" => w.fuzzy = v,
                     "split" => w.split = v,
+                    "slip" => w.slip = v,
                     "postcode" => w.postcode = v,
                     "pre_n" => w.pre_n = v as usize,
                     "k_global" => w.k_global = v as usize,
