@@ -318,7 +318,7 @@ describe("RtRelay", FILES, () => {
     const t = setup({ feeds: proxied });
     // (unchanged after the first round: a new copy each time is 260 files to pack and write)
     const same = () => new Response(null, { status: 304 });
-    for (const f of proxied) t.answers.set(f.url, [t.ok(TRIPS), same]);
+    for (const f of proxied) t.answers.set(f.url, [t.ok(TRIPS, '"a"'), same]);
     // ten in a row fail, two hang behind the proxy (its 504)
     for (const f of proxied.slice(3, 13))
       t.answers.set(f.url, [() => new Response("", { status: f.id === "fr-4" ? 504 : 404 })]);
@@ -702,7 +702,7 @@ describe("copiesDir", () => {
   });
 });
 
-describe("GET /internal/gtfs-rt/:id", () => {
+describe("GET /internal/gtfs-rt/:id", FILES, () => {
   it("serves MOTIS the relayed feed, 503 without a copy, 404 for unknown feeds", async () => {
     const t = setup();
     const app = createApp({
