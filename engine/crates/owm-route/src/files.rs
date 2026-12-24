@@ -387,10 +387,6 @@ impl Part {
         }
         Some(p)
     }
-
-    pub fn size(&self) -> usize {
-        self.parent.len() * 16 + self.arcs.len() * 8
-    }
 }
 
 /// So many arcs' lists are in one block of `ways-up` and `ways-down`.

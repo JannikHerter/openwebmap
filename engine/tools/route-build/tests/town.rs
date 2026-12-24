@@ -269,12 +269,13 @@ fn routes_are_the_best_and_break_no_rule() {
         let mut files = Files::open(&folder);
         let mut rng = Rng(seed + 100);
         let (mut found, mut far) = (0, 0);
-        for _ in 0..150 {
-            let mut place = || {
-                let p = t.at[rng.below(t.at.len())];
-                (p.0 + rng.below(1200) as i32 - 600, p.1 + rng.below(1200) as i32 - 600)
-            };
-            let ask = Request { from: place(), to: place(), car: Car::default() };
+        for i in 0..300 {
+            let mut near =
+                |p: Point| (p.0 + rng.below(1200) as i32 - 600, p.1 + rng.below(1200) as i32 - 600);
+            let from = near(t.at[(i * 389 + 7) % t.at.len()]);
+            // every other destination is close to the start: often on its road, and behind it
+            let to = if i % 2 == 0 { near(t.at[(i * 601 + 90) % t.at.len()]) } else { near(from) };
+            let ask = Request { from, to, car: Car::default() };
             let got = files.ask(&mut RouteJob::new(files.data.clone(), ask.clone())).unwrap().0;
             let mut job = RouteJob::new(files.data.clone(), ask.clone());
             let truth = files.ask(&mut retry(|s| job.truth(s, &roads))).unwrap().0;
@@ -291,10 +292,13 @@ fn routes_are_the_best_and_break_no_rule() {
                 got.cost,
                 truth.cost
             );
+            if got.roads == truth.roads {
+                assert_eq!(got.line, truth.line, "{ask:?}");
+            }
             found += 1;
             far += usize::from(got.work.expected != u32::MAX);
         }
-        assert!(found > 120, "only {found} routes");
+        assert!(found > 240, "only {found} routes");
         assert!(far > 100, "only {far} by the hierarchy");
     }
 }

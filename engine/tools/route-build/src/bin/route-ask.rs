@@ -1,6 +1,7 @@
 //! Asks for routes from files as an app does, and counts what that loads.
 //!   route-ask <folder> <lon,lat> <lon,lat>                       one route
-//!   route-ask <folder> --routes <n> [--truth] [--valhalla host:port] [--warm]
+//!   route-ask <folder> --routes <n> [--near metres] [--truth] [--valhalla host:port] [--warm]
+//! `--near`: the destination is at most so far from the start, so often on the same road.
 //! `--truth`: also searches the whole graph. `--valhalla`: also asks a server for the same routes.
 //! `--warm`: what one route has loaded is there for the next.
 
@@ -119,7 +120,12 @@ fn main() {
         // a few metres beside the road
         (p.0 + rng.below(400) as i32 - 200, p.1 + rng.below(400) as i32 - 200)
     };
-    let asked: Vec<(Point, Point)> = (0..n).map(|_| (pick(&mut files), pick(&mut files))).collect();
+    let mut asked: Vec<(Point, Point)> = (0..n).map(|_| (pick(&mut files), pick(&mut files))).collect();
+    if let Some(metres) = option("--near") {
+        let far = metres.parse::<usize>().unwrap() * 9;
+        let mut by = |v: i32| v + rng.below(2 * far) as i32 - far as i32;
+        asked.iter_mut().for_each(|(a, b)| *b = (by(a.0), by(a.1)));
+    }
     let mut truth = Files::open(&args[1]);
     let whole = has("--truth").then(|| {
         let all = all.clone();
@@ -132,7 +138,7 @@ fn main() {
     files = Files::open(&args[1]);
     let (mut trips, mut requests, mut kb, mut ms, mut inside, mut settled) =
         (vec![], vec![], vec![], vec![], vec![], vec![]);
-    let (mut none, mut wrong, mut off) = (0, 0, Vec::new());
+    let (mut none, mut wrong, mut lines, mut off) = (0, 0, 0, Vec::new());
     let (mut slower, mut longer, mut theirs) = (Vec::new(), Vec::new(), 0);
     for &(a, b) in &asked {
         if !has("--warm") {
@@ -170,6 +176,13 @@ fn main() {
                 wrong += 1;
                 println!("  {a:?} → {b:?}: {costs:?}");
             }
+            if let [Some(x), Some(y)] = [&route, &best]
+                && x.roads == y.roads
+                && x.line != y.line
+            {
+                lines += 1;
+                println!("  {a:?} → {b:?}: another line");
+            }
             if let [Some(x), Some(y)] = costs {
                 off.push((f64::from(x) / f64::from(y.max(1)) - 1.0) * 100.0);
             }
@@ -203,7 +216,7 @@ fn main() {
         files.loaded.iter().map(|b| b / 1024).collect::<Vec<_>>()
     );
     if has("--truth") {
-        println!("{wrong} not the best");
+        println!("{wrong} not the best, {lines} the same roads with another line");
         show("% dearer", &off);
     }
     if theirs > 0 {

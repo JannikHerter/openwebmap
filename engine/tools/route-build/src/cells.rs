@@ -5,14 +5,12 @@ use crate::layout::Tree;
 pub struct Cells {
     pub of: Vec<u32>,         // cell of a node, NONE = overlay
     pub roots: Vec<Vec<u32>>, // the subtrees of a cell
-    pub low: Vec<u32>,        // the lowest overlay node above the whole cell
-    pub nodes: Vec<u32>,      // how many
 }
 
 pub fn cells(c: &Cch, t: &Tree, s: u32) -> Cells {
     let n = c.n;
     let mut of = vec![NONE; n];
-    let mut out = Cells { of: vec![], roots: vec![], low: vec![], nodes: vec![] };
+    let mut out = Cells { of: vec![], roots: vec![] };
     // overlay chains: runs of overlay nodes without a branch into two overlay children
     let overlay = |v: usize| t.size[v] > s;
     let mut done = vec![false; n];
@@ -39,12 +37,9 @@ pub fn cells(c: &Cch, t: &Tree, s: u32) -> Cells {
         // the small subtrees on it, from the bottom, piled up to S nodes
         let mut pile: Vec<u32> = vec![];
         let mut sum = 0;
-        let mut low = NONE;
-        let mut flush = |pile: &mut Vec<u32>, sum: &mut u32, low: u32| {
+        let mut flush = |pile: &mut Vec<u32>, sum: &mut u32| {
             if !pile.is_empty() {
                 out.roots.push(std::mem::take(pile));
-                out.low.push(low);
-                out.nodes.push(*sum);
                 *sum = 0;
             }
         };
@@ -54,16 +49,13 @@ pub fn cells(c: &Cch, t: &Tree, s: u32) -> Cells {
                     continue;
                 }
                 if sum + t.size[u as usize] > s {
-                    flush(&mut pile, &mut sum, low);
-                }
-                if pile.is_empty() {
-                    low = v;
+                    flush(&mut pile, &mut sum);
                 }
                 pile.push(u);
                 sum += t.size[u as usize];
             }
         }
-        flush(&mut pile, &mut sum, low);
+        flush(&mut pile, &mut sum);
     }
     for (i, r) in out.roots.iter().enumerate() {
         for &u in r {

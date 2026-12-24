@@ -57,7 +57,8 @@ pub fn parse(text: &str) -> Result<Request, String> {
             "from" => from = Some(point(&v).ok_or_else(wrong)?),
             "to" => to = Some(point(&v).ok_or_else(wrong)?),
             "top_speed" => match v[..] {
-                [s] if (10.0..=250.0).contains(&s) => car.top_speed = s as u32,
+                // the hierarchy is made for 140 km/h: with a much lower speed it would look in the wrong places
+                [s] if (100.0..=250.0).contains(&s) => car.top_speed = s as u32,
                 _ => return Err(wrong()),
             },
             // for live speeds, which this answer says it doesn't have

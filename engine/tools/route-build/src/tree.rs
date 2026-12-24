@@ -174,6 +174,8 @@ pub fn write(folder: &str, o: &Options) {
     say("weights are there");
 
     let cell_of = |road: u32| keys[roads.place(road).0 as usize];
+    // a restriction that has begun is described in the block where it did
+    let begun_in = |state: u32| states.carry_of(state).iter().map(|c| c.0);
     // Below the hierarchy the graph falls into parts. Around each: its roads, the junctions they lead to, the
     // roads by which one leaves and enters it, and the search blocks above it.
     let mut part = vec![NONE; count];
@@ -185,13 +187,17 @@ pub fn write(folder: &str, o: &Options) {
             part[v] = around.len() as u32;
             let mut a = Around::default();
             for i in h.c.up(v) {
-                a.blocks.insert(cell_of(states.states[h.node[h.c.head[i] as usize] as usize].road));
+                let state = h.node[h.c.head[i] as usize];
+                a.blocks.insert(cell_of(states.states[state as usize].road));
+                a.blocks.extend(begun_in(state));
                 tree.chain(h.c.head[i], &mut a.search);
             }
             around.push(a);
         }
         let road = states.states[h.node[v] as usize].road;
-        around[part[v] as usize].blocks.extend([road, roads.opposite(road)].map(cell_of));
+        let blocks = &mut around[part[v] as usize].blocks;
+        blocks.extend([road, roads.opposite(road)].map(cell_of));
+        blocks.extend(begun_in(h.node[v]));
     }
     let [entered, left] = mainland(&turns, count);
     let mut links = Vec::new();
@@ -236,8 +242,9 @@ pub fn write(folder: &str, o: &Options) {
         for &(b, e) in list {
             let road = roads.edges[b as usize] + e;
             for r in [road, roads.opposite(road)].into_iter().filter(|&r| r != NONE) {
+                // the junction behind a one-way road too, which has no states there
+                a.blocks.insert(cell_of(r));
                 for s in states.all(r) {
-                    a.blocks.insert(cell_of(r));
                     match part[h.rank[s as usize] as usize] {
                         NONE => tree.chain(h.rank[s as usize], &mut a.search),
                         p => {

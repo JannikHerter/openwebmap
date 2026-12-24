@@ -12,7 +12,7 @@
 use crate::cost::{Car, Live};
 use crate::data::{Data, gather};
 use crate::files::{Around, Parent};
-use crate::snap::{Snap, directions, metres, snap};
+use crate::snap::{Snap, cell_of, directions, metres, small_cell, snap};
 use crate::states::{BlockKey, Graph, INF, NONE, Roads};
 use owm_graph::shapes::{Point, Shapes};
 use owm_store::{Job, Step, Stop, Store};
@@ -59,17 +59,21 @@ pub type Answer = Option<Route>;
 
 /// A state's place in the hierarchy and what it costs to get there.
 type Label = ((u32, u32), u32);
+/// A road, by block and number, and what it costs to begin or end there.
+type Side = ((BlockKey, u32), u32);
 
 /// An end of the route, and the search around it.
 struct End {
     snap: Snap,
     /// Where the route can begin or end: block and road, and what that costs as [`RouteJob::begin`] says.
-    sides: Vec<((BlockKey, u32), u32)>,
+    sides: Vec<Side>,
     /// Where the search met the hierarchy, with the state there.
     labels: Vec<(Label, u32)>,
     /// All states it came to: cost, the one before, block and road.
     reached: Reached,
     roads: Vec<(BlockKey, u32)>,
+    /// The blocks both junctions of the snapped road are in.
+    own: BTreeSet<BlockKey>,
 }
 
 impl End {
@@ -134,14 +138,35 @@ impl RouteJob {
         }
         let snaps = [(self.ask.from, true), (self.ask.to, false)]
             .map(|(p, leaving)| snap(&self.data, s, p, leaving, &|n| self.ask_for(s, n, leaving)));
-        let mut both = [None, None];
-        for ((end, snap), leaving) in both.iter_mut().zip(gather(snaps)?).zip([true, false]) {
-            if let Some(snap) = snap {
-                *end = Some(self.labels(s, snap, leaving)?);
-            }
+        let Ok([Some(mut from), Some(to)]) = <[_; 2]>::try_from(gather(snaps)?) else {
+            self.ends = Some([None, None]);
+            return Ok(());
+        };
+        if (from.block, from.edge) == (to.block, to.edge) {
+            self.behind(s, &mut from, to.share)?;
         }
-        self.ends = Some(both);
+        let to = self.labels(s, to, &[], false)?;
+        let from = self.labels(s, from, &to.sides, true)?;
+        self.ends = Some([Some(from), Some(to)]);
         Ok(())
+    }
+
+    /// The destination is on the road of the start: in one direction it lies behind, and the way there begins at
+    /// the junction this road leads to. Adds what a route from there needs.
+    fn behind(&self, s: &Store, from: &mut Snap, to: u32) -> Result<(), Stop> {
+        let mut keys = from.near.blocks.clone();
+        keys.insert(from.block);
+        let roads = self.data.roads(s, &keys)?;
+        let road = roads.edges[roads.find(from.block).ok_or(Stop::Damaged)? as usize] + from.edge;
+        let junction = if to < from.share { roads.end(road).map(|e| e.0) } else { Some(roads.start(road)) };
+        let Some((block, n)) = junction else { return Ok(()) };
+        let shapes = self.data.shapes(s, roads.keys[block as usize])?;
+        let at = *shapes.positions.get(n as usize).ok_or(Stop::Damaged)?;
+        let (cell, small) = cell_of(small_cell(at));
+        if let Some((_, near)) = self.data.places(s, cell)? {
+            near.add(small, &mut from.near);
+        }
+        self.ask_for(s, &from.near, true)
     }
 
     fn run(&mut self, s: &Store) -> Result<Answer, Stop> {
@@ -160,7 +185,6 @@ impl RouteJob {
                 // over there, not farther than the hierarchy begins
                 (Some((cost, state)), f) if f.as_ref().is_none_or(|f| cost <= f.cost) => {
                     from.way(state, &mut near);
-                    near.extend(to.sides.iter().map(|x| x.0.0));
                 }
                 (_, Some(f)) => {
                     let lists = f.arcs.iter().map(|&(up, block, arc)| self.data.way(s, up, block, arc));
@@ -168,11 +192,11 @@ impl RouteJob {
                     from.way(f.states[0], &mut near);
                     to.way(f.states[1], &mut near);
                 }
-                // the destination lies behind the start on the same road, or there is no way
+                // there is no way
                 _ => near.extend(from.snap.near.blocks.iter().chain(&to.snap.near.blocks)),
             }
             // the shapes of the roads at both ends are there
-            near.extend([from.snap.block, to.snap.block]);
+            near.extend(from.own.iter().chain(&to.own));
             self.corridor = Some(near);
             self.work = work;
         }
@@ -227,8 +251,8 @@ impl RouteJob {
         out
     }
 
-    /// Searches around an end until the hierarchy is reached.
-    fn labels(&self, s: &Store, snap: Snap, leaving: bool) -> Result<End, Stop> {
+    /// Searches around an end until the hierarchy is reached. `goal`: from the start, where the route can end.
+    fn labels(&self, s: &Store, snap: Snap, goal: &[Side], leaving: bool) -> Result<End, Stop> {
         let mut keys = snap.near.blocks.clone();
         keys.insert(snap.block);
         let links: BTreeMap<_, _> =
@@ -249,14 +273,27 @@ impl RouteJob {
         }
         let road = roads.edges[roads.find(snap.block).ok_or(Stop::Damaged)? as usize] + snap.edge;
         let sides = directions(&roads, &links, road, leaving);
+        let place = |road: u32| {
+            let (b, k) = roads.place(road);
+            (roads.keys[b as usize], k)
+        };
+        let own =
+            [road, roads.opposite(road)].into_iter().filter(|&r| r != NONE).map(|r| place(r).0).collect();
         let mut labels = Vec::new();
         let mut reached = Reached::default();
         let ends = self.begin(&mut g, &snap, sides, leaving);
         if leaving {
-            for &(s, x) in &ends {
-                reached.offer(s, x, NONE);
-            }
             let mut next = Vec::new();
+            for &(s, x) in &ends {
+                let road = place(g.states[s as usize].road);
+                if goal.iter().any(|&(r, rest)| r == road && x + rest < ZERO) {
+                    // behind us: only what comes after this road is a place we have reached
+                    g.expand(s, &self.ask.car, &no_news, &mut next);
+                    next.drain(..).for_each(|(t, w)| reached.offer(t, x.saturating_add(w), NONE));
+                } else {
+                    reached.offer(s, x, NONE);
+                }
+            }
             while let Some((d, v)) = reached.next() {
                 if let Some(&at) = above.get(&v) {
                     labels.push(((at, d), v));
@@ -303,15 +340,12 @@ impl RouteJob {
         }
         // the search in the hierarchy counts tenths of seconds
         let labels = labels.into_iter().map(|((at, x), v)| ((at, (x + 50) / 100), v)).collect();
-        let place = |s: u32| {
-            let (b, k) = roads.place(g.states[s as usize].road);
-            (roads.keys[b as usize], k)
-        };
+        let place = |s: u32| place(g.states[s as usize].road);
         let mut sides: Vec<_> = ends.iter().map(|&(s, x)| (place(s), x)).collect();
         sides.dedup();
         reached.fill(g.states.len());
         let all = (0..g.states.len() as u32).map(place).collect();
-        Ok(End { snap, sides, labels, reached, roads: all })
+        Ok(End { snap, sides, labels, reached, roads: all, own })
     }
 
     /// The best way between two ends over the hierarchy.
@@ -326,9 +360,11 @@ impl RouteJob {
                 best = best.min((cost, *at));
             }
         }
-        // below zero: the destination lies behind the start on the same road
-        let Some(cost) = best.0.checked_sub(ZERO / 100).filter(|_| best.0 < INF) else { return Ok(None) };
-        work.expected = cost * 100;
+        if best.0 >= INF {
+            return Ok(None);
+        }
+        // rounding can take a few metres below zero
+        work.expected = best.0.saturating_sub(ZERO / 100).saturating_mul(100);
         let mut arcs = Vec::new();
         let mut states = [NONE; 2];
         for (k, (side, upwards)) in [(up, true), (down, false)].into_iter().enumerate() {
@@ -433,6 +469,7 @@ impl RouteJob {
         let (a, b) = (place(from).ok_or(Stop::Damaged)?, place(to).ok_or(Stop::Damaged)?);
         let ends = self.begin(&mut g, to, directions(roads, &none, b, false), false);
         let goal: HashMap<u32, u32> = ends.iter().map(|&(s, x)| (g.states[s as usize].road, x)).collect();
+        let least = goal.values().copied().min().unwrap_or(0);
         let starts = self.begin(&mut g, from, directions(roads, &none, a, true), true);
         let mut reached = Reached::default();
         let mut best = (u32::MAX, NONE);
@@ -458,7 +495,7 @@ impl RouteJob {
             go(&mut g, &mut reached, s, x, NONE - 1 - k as u32);
         }
         while let Some((d, v)) = reached.next() {
-            if d.saturating_add(ZERO / 2) >= best.0 || d >= INF {
+            if d.saturating_add(least) >= best.0 || d >= INF {
                 break;
             }
             if let Some(&rest) = goal.get(&g.states[v as usize].road) {

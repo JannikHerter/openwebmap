@@ -13,7 +13,10 @@ Not in the apps yet. It answers the car's fastest way without live traffic, by t
 ## How a route is found
 
 A driver has to remember things: a turn restriction that has begun, or that streets for residents are only for the end of the way. So the search doesn't run on junctions but on
-**states**: a directed road plus what is remembered (`states.rs`). All rules are in that graph, and a plain hierarchy on top of it stays exact.
+**states**: a directed road plus what is remembered (`states.rs`). All rules are in that graph, and a plain hierarchy on top of it works.
+
+The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. Its costs are those of a car
+that drives 140 km/h at most: a top speed below 100 km/h is refused, because the best way could be elsewhere.
 
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together.
 2. Search around both ends up to the hierarchy, then climb it from both sides.
@@ -31,6 +34,7 @@ cargo build --release -p route-build
 target/release/route-build valhalla_tiles.tar 5.7,49.4,6.6,50.2 out --name try     # west,south,east,north
 target/release/route-ask out 6.13,49.61 5.98,49.49
 target/release/route-ask out --routes 60 --truth                       # against a search over the whole graph
+target/release/route-ask out --routes 1000 --near 200 --truth          # destinations close to the start, often behind it on its road
 target/release/route-ask out --routes 100 --valhalla localhost:8002    # against a server with the same graph
 ```
 
