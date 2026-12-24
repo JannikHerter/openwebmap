@@ -310,6 +310,8 @@ data class TrafficEvent(
     val maxSpeedKph: Int? = null,
     /** A recommendation, not mandatory. */
     val advisory: Boolean = false,
+    /** The road it closes, each directed stretch as a polyline6 (`packages/shared` `TrafficEvent.closedRoads`). */
+    val closedRoads: List<String> = emptyList(),
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */

@@ -863,6 +863,31 @@ A source marked `optIn` (its licence isn't confirmed) never runs by itself. Nami
 `TRAFFIC_SOURCES` starts it in any case; `all` can stand next to names
 (`TRAFFIC_SOURCES=all,dgt`).
 
+### The closed road, for the apps
+
+An app decides itself whether a report is on its route: the report's line within 40 m of the route
+and in its direction. The feeds' lines need that much room, but it can't tell a closed road from an
+open one beside it. So a closure that is placed carries `closedRoads`: each directed stretch that was
+closed, in the road network's own shape (polylines, from the matched edges). A route on that road has
+the same shape there, so the apps also want the route within 3 m of it for 50 m, or for half of a
+shorter road (`routeEventMatcher`, Android `eventOnRoute`). Closures that are only scheduled get it
+too (`placeScheduled`), for trips planned ahead. Without it (jams, a closure with a line that
+couldn't be placed) the 40 m alone decide.
+
+Measured 2026-12-24 with that morning's 560 different placed closures and 2,114 routes past or over them,
+the edges of each route compared with the closed ones:
+
+| | 40 m only | with `closedRoads` |
+|---|---|---|
+| Routes that use no closed edge, told the road is closed | 165 of 1,685 | 1 (it does drive on the closed ramp, the edge lookup took the motorway beside it) |
+| Routes over a closed edge, told so | 390 of 429 | 371 |
+
+The 19 no longer told share 6–41 m with the closure: they pass a closed side street whose line reaches
+into the junction.
+
+A smaller radius would not do: open roads run 2–5 m from closed ones (slip roads, junctions), and
+one line in ten is at some point more than 6 m (BW) or 50 m (Autobahn) off its road.
+
 ### Lines without a driving direction
 
 The lines of `digitraffic`, `eismoinfo` and `vegagerdin` lie on the road, but nothing says which way they run.

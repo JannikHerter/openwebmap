@@ -102,6 +102,14 @@ export interface TrafficEvent {
    * layout, advisory measures) are left out.
    */
   routable?: boolean;
+  /**
+   * The road the traffic service placed the closure on: each directed stretch the router closes
+   * (or penalizes), in driving direction, as an encoded polyline (precision 6) of the road
+   * network's own shape. `geometry` is the publisher's line, metres off that road and often as
+   * near to an open one beside it (a parallel carriageway, the motorway beside a closed ramp).
+   * Only in full answers, and missing where the closure isn't placed.
+   */
+  closedRoads?: string[];
   geometry: LineStringGeometry | PointGeometry;
   updatedAt: string;
 }
