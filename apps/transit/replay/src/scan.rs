@@ -6,6 +6,8 @@ use crate::model::{Event, Model, PATIENCE, Seen, WEIGHTS, event, overdue, state,
 use crate::world::{DAY, NEVER, Trip, World};
 
 const NO: u32 = u32::MAX;
+/// A walk to another stop has to win this much.
+const WALK: f32 = 60.0;
 /// A train that leaves this long before one is there by the forecast is still looked at: it may be late.
 const MAYBE: i32 = 900;
 /// Connections are looked at until this long after the first possible arrival.
@@ -549,7 +551,7 @@ impl<'a> Scan<'a> {
                 break;
             }
             let room = t.leaves.max(now) - buffer - if t.walk == 0 { ready } else { here + t.walk };
-            let value = t.value + (ROOMY - room).clamp(0, ROOMY) as f32 * tight;
+            let value = t.value + (ROOMY - room).clamp(0, ROOMY) as f32 * tight + if t.walk > 0 { WALK } else { 0.0 };
             if room >= 0 && best.is_none_or(|b| value < b.1) {
                 best = Some((*t, value));
             }
@@ -582,10 +584,26 @@ impl<'a> Scan<'a> {
             // (once here, what counts is whether it can be caught: no buffer)
             return self.roomiest(here.stop, here.ready, here.now, 0, *tight, here.now).map(|(t, _)| (t, 1.0));
         }
-        self.takes[here.stop as usize].iter().rev().find_map(|t| {
-            let need = if t.walk == 0 { here.ready } else { here.now + t.walk };
-            let p = Self::catch(model, t, need, here.now);
-            (p >= if t.walk == 0 { 0.02 } else { 0.5 }).then_some((*t, p))
+        let need = |t: &Take| if t.walk == 0 { here.ready } else { here.now + t.walk };
+        let takes = &self.takes[here.stop as usize];
+        // the value of what is left when one lets the takes up to each one go (the list is by departure, the last one leaves first)
+        let mut rest = Vec::with_capacity(takes.len());
+        let mut left = self.lost;
+        for t in takes {
+            rest.push(left);
+            let p = Self::catch(model, t, need(t), here.now);
+            left = p * t.value + (1.0 - p) * left;
+        }
+        takes.iter().zip(&rest).rev().find_map(|(t, rest)| {
+            let p = Self::catch(model, t, need(t), here.now);
+            // Waiting for a vehicle here costs nothing. On foot one is gone: what counts is what that stop has to offer by then, this
+            // vehicle and all after it. The same bus often passes both stops.
+            let go = t.walk == 0 || {
+                let stop = self.w.calls[t.call as usize].stop;
+                let there = self.wait(model, stop, &[here.now + t.walk - self.w.change[stop as usize]], &[1.0], here.now, f32::MAX);
+                there + WALK < *rest
+            };
+            (p >= 0.02 && go).then_some((*t, p))
         })
     }
 
