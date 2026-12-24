@@ -1,0 +1,85 @@
+name: Trial - search with our own addresses
+# Builds two search indexes of one small country, from the dump of a fresh import (address-reference.yml) and from our
+# own dump with the newest address rules, and asks both the same questions (apps/geocoder/eval).
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-search.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  EXTRACT: europe/luxembourg/luxembourg-261219
+  MD5: f1d56220210756fac9fb61113aff7a48
+  REFERENCE_RUN: 51603768428
+  REFERENCE: reference-luxembourg-261219
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-with-rules
+          persist-credentials: false
+      - name: Take the newest rules
+        run: |
+          git fetch -q --depth 1 origin t3/address-rules-from-scratch
+          git checkout -q FETCH_HEAD -- engine/crates/owm-address
+          echo "Rules: $(git rev-parse --short FETCH_HEAD), around them: $(git rev-parse --short HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: extract
+        uses: actions/cache/restore@v6
+        with:
+          path: map.osm.pbf
+          key: extract-${{ env.EXTRACT }}
+      - if: steps.extract.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/$EXTRACT.osm.pbf"
+      - run: echo "$MD5  map.osm.pbf" | md5sum -c
+      - run: gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+            apps/geocoder/target
+          key: address-search-${{ hashFiles('engine/Cargo.lock', 'apps/geocoder/Cargo.lock') }}
+      - run: cargo build --release --locked -p owm-places
+        working-directory: engine
+      - run: cargo build --release --locked
+        working-directory: apps/geocoder
+      - name: Two indexes
+        run: |
+          mkdir -p dumps ours out
+          mv reference/dump.jsonl.zst dumps/luxemburg.jsonl.zst
+          engine/target/release/owm-places compute "" ours/dump.jsonl map.osm.pbf
+          # the same settings as the real import
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
+          build() {
+            apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+              --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -3
+          }
+          set -o pipefail
+          zstd -dc dumps/luxemburg.jsonl.zst | build dump
+          build ours < ours/dump.jsonl
+          du -sh index-dump index-ours
+      - name: The same questions to both
+        run: |
+          apps/geocoder/target/release/geocoder serve --index index-dump --listen 127.0.0.1:2401 > out/dump.log 2>&1 &
+          apps/geocoder/target/release/geocoder serve --index index-ours --listen 127.0.0.1:2402 > out/ours.log 2>&1 &
+          for p in 2401 2402; do curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$p/status"; echo; done
+          node apps/geocoder/eval/gen.ts --dumps dumps --countries lu --out out/queries.jsonl | tail -5
+          node apps/geocoder/eval/run.ts --queries out/queries.jsonl --engine dump=http://127.0.0.1:2401 --engine ours=http://127.0.0.1:2402 \
+            --out out/report.json | tee out/table.txt
+          { echo '```'; cat out/table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-search
+          path: out/
+          retention-days: 30
