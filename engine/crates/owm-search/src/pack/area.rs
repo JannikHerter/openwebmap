@@ -44,7 +44,7 @@ impl Area {
     /// Distance from a point to the area, in km.
     pub fn distance(&self, lon: f64, lat: f64) -> f64 {
         let [w, s, e, n] = self.bounds.map(crate::model::dec_coord);
-        crate::search::dist_km(lon, lat, lon.clamp(w, e), lat.clamp(s, n))
+        crate::search::dist_km(lon, lat, lon.max(w).min(e), lat.max(s).min(n))
     }
 }
 

@@ -5,6 +5,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::index::{Answer, Index, Stop};
+use crate::json;
 use crate::model::{self, Info, Names};
 use crate::search::{Hit, Target, localized};
 
@@ -104,7 +105,7 @@ pub fn feature(e: &dyn Index, h: &Hit, lang: &str) -> Answer<Value> {
 }
 
 pub fn collection(e: &dyn Index, hits: &[Hit], lang: &str) -> Answer<String> {
-    Ok(collection_value(e, hits, lang)?.to_string())
+    Ok(json::write(&collection_value(e, hits, lang)?))
 }
 
 pub fn collection_value(e: &dyn Index, hits: &[Hit], lang: &str) -> Answer<Value> {
