@@ -1,4 +1,4 @@
-# 4: only the image and nigiri's tests, after the review; before: with the search by rounds after days without service; against main's before the walks (the same search for a timetable without them)
+# 4: only the image and nigiri's tests, after both reviews; before: with the search by rounds after days without service; against main's before the walks (the same search for a timetable without them)
 name: Trial - search from both ends
 on:
   push:
