@@ -80,7 +80,7 @@ the routing engine's live traffic memory.
 | Source | Country | What |
 |---|---|---|
 | Die Autobahn GmbH des Bundes | DE | Closures and roadworks on motorways (no formal licence: see [ADR 0010](docs/decisions/0010-autobahn-traffic-feed.md); INRIX jam warnings off by default) |
-| NDW loop detectors | NL | Measured speeds every minute (~1.5k of ~20k sites matched so far, mostly motorways) |
+| NDW loop detectors | NL | Measured speeds every minute (~20k sites, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
 | NDW bridge openings | NL | Movable bridges open for shipping right now, every minute |
