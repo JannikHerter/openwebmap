@@ -41,6 +41,7 @@ import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.drivesOnLeft
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
@@ -258,38 +259,41 @@ internal fun validatedRoute(response: HttpResponse, summaryOnly: Boolean = false
 /** Points looked up on a stretch without a country. */
 private const val STRETCH_SAMPLES = 40
 
+/** A stretch of a leg in one country (null: not known), from a point of its shape on. */
+private class CountryStretch(val start: Int, val country: String?)
+
 /**
- * The countries of the route: Valhalla lists all areas visited on each leg, including a trip out
- * of a country and back. Some graphs leave a country blank (Austria on Zürich–Bregenz): those
- * stretches are looked up in the borders. A stretch is in one country, so the one most of it is
+ * The countries along a leg. Some graphs leave a country blank (Austria on Zürich–Bregenz): that
+ * stretch is looked up in the borders. A stretch is in one country, so the one most of it is
  * in: right at a border a few points can come out on the wrong side.
  */
-private fun VTrip.countries(): Set<String> = buildSet {
-    for (leg in legs) {
-        val summary = leg.summary ?: continue
-        summary.admins.mapNotNullTo(this) { it.country_code.lowercase().ifBlank { null } }
-        if (summary.admins.none { it.country_code.isBlank() }) continue
-        val crossings = summary.admin_crossings
-        for (i in 0..crossings.size) {
-            val entry = crossings.getOrNull(i - 1)
-            val exit = crossings.getOrNull(i)
-            val admin = entry?.to_admin_index ?: exit?.from_admin_index ?: 0
-            if (summary.admins.getOrNull(admin)?.country_code?.isBlank() != true) continue
-            val start = entry?.end_shape_index ?: 0
-            val end = exit?.begin_shape_index ?: leg.points.lastIndex
-            if (start !in leg.points.indices || end !in start..leg.points.lastIndex) continue
-            val step = maxOf(1, (end - start) / STRETCH_SAMPLES)
-            (start..end step step).mapNotNull { countryAt(leg.points[it]) }
-                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.let { add(it.key) }
-        }
+private fun VLeg.countriesAlong(): List<CountryStretch> {
+    val admins = summary?.admins.orEmpty()
+    val crossings = summary?.admin_crossings.orEmpty()
+    return (0..crossings.size).map { i ->
+        val entry = crossings.getOrNull(i - 1)
+        val exit = crossings.getOrNull(i)
+        val start = entry?.end_shape_index ?: 0
+        val code = admins.getOrNull(entry?.to_admin_index ?: exit?.from_admin_index ?: 0)?.country_code
+        if (code == null || code.isNotBlank()) return@map CountryStretch(start, code?.lowercase())
+        val end = exit?.begin_shape_index ?: points.lastIndex
+        if (start !in points.indices || end !in start..points.lastIndex) return@map CountryStretch(start, null)
+        val step = maxOf(1, (end - start) / STRETCH_SAMPLES)
+        val most = (start..end step step).mapNotNull { countryAt(points[it]) }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }
+        CountryStretch(start, most?.key)
     }
 }
 
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
-    val countries = trip.countries()
+    // Valhalla lists all areas visited on each leg, including a trip out of a country and back
+    val countries = LinkedHashSet<String>()
     trip.legs.forEachIndexed { legIndex, leg ->
+        val along = leg.countriesAlong()
+        leg.summary?.admins?.mapNotNullTo(countries) { it.country_code.lowercase().ifBlank { null } }
+        along.mapNotNullTo(countries) { it.country }
         val lastLeg = legIndex == trip.legs.size - 1
         val offset = if (shape.isNotEmpty()) shape.size - 1 else 0
         val legShape = leg.points
@@ -311,6 +315,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
                 beginShapeIndex = m.begin_shape_index + offset,
                 endShapeIndex = m.end_shape_index + offset,
                 roundaboutExit = m.roundabout_exit_count?.takeIf { it > 0 },
+                driveOnLeft = drivesOnLeft(along.lastOrNull { it.start <= m.begin_shape_index }?.country),
                 sign = toSign(m.sign),
                 highway = m.highway,
             )
@@ -706,7 +711,9 @@ internal fun lanesAtManeuvers(traces: List<OsrmTrace?>, route: Route): Map<Int, 
     val out = LinkedHashMap<Int, List<Lane>>()
     route.maneuvers.forEachIndexed { i, m ->
         val point = route.shape.getOrNull(m.beginShapeIndex) ?: return@forEachIndexed
-        atManeuvers.firstOrNull { distanceM(it.first, point) < LANE_MATCH_M }?.let { out[i] = it.second }
+        atManeuvers.firstOrNull { distanceM(it.first, point) < LANE_MATCH_M }?.let { (_, lanes) ->
+            out[i] = if (m.driveOnLeft) lanes.map { it.copy(driveOnLeft = true) } else lanes
+        }
     }
     return out
 }

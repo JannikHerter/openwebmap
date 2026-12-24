@@ -580,6 +580,31 @@ class RouterTest {
     }
 
     @Test
+    fun `each turn knows the side of the road people drive on there`() {
+        // Calais to Dover: a roundabout on either side of the ferry, then a leg in Kent alone. The
+        // other graph leaves the United Kingdom blank. (web: valhalla.test.ts)
+        val calais = listOf(LngLat(1.85, 50.95), LngLat(1.86, 50.96), LngLat(1.87, 50.965))
+        val kent = listOf(LngLat(1.33, 51.13), LngLat(1.3, 51.14), LngLat(1.2, 51.2))
+        fun leg(points: List<LngLat>, summary: VSummary, vararg turns: Pair<Int, Int>) = VLeg(
+            shape = org.openwebmap.app.core.geo.encodePolyline(points, 6),
+            maneuvers = turns.map { (type, at) -> VManeuver(type = type, begin_shape_index = at, end_shape_index = at + 1) },
+            summary = summary,
+        )
+        for (code in listOf("GB", "")) {
+            val ferry = VSummary(admins = listOf(VAdmin("FR"), VAdmin(code)), admin_crossings = listOf(VCrossing(0, 1, 2, 3)))
+            val trip = VTrip(
+                listOf(
+                    leg(calais + kent, ferry, 26 to 1, 28 to 2, 26 to 3, 4 to 5),
+                    leg(kent.reversed(), VSummary(admins = listOf(VAdmin(code))), 26 to 0, 4 to 2),
+                ),
+            )
+            val route = toRoute(trip, "r", TravelMode.CAR) { "" }
+            assertEquals(listOf(false, false, true, true, true, true), route.maneuvers.map { it.driveOnLeft })
+            assertEquals(setOf("fr", "gb"), route.countries)
+        }
+    }
+
+    @Test
     fun `retrying without the time of day keeps a comparison a summary and directions navigable`() = runTest {
         http.on("/api/route/route") { request ->
             if (request.json["date_time"] != null) error(442)

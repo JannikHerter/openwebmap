@@ -178,6 +178,12 @@ describe("laneIcon", () => {
     ).toBe("arrow-right");
     expect(laneIcon({ indications: ["slight left"], valid: false })).toBe("arrow-slight-left");
   });
+
+  it("turns round to the right where people drive on the left", () => {
+    const lane = { indications: ["uturn"], valid: true };
+    expect(laneIcon(lane)).toBe("uturn-left");
+    expect(laneIcon({ ...lane, driveOnLeft: true })).toBe("uturn-right");
+  });
 });
 
 describe("route profiles", () => {

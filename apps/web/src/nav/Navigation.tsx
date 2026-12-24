@@ -425,7 +425,7 @@ function NavigationSteps({
                 const previous = offset > 0 ? maneuvers[first + offset - 1] : undefined;
                 return (
                   <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-                    <Icon name={maneuverIcon(m.type)} />
+                    <Icon name={maneuverIcon(m)} />
                     <div>
                       <strong>
                         {previous
@@ -521,7 +521,7 @@ function JunctionSign({
     <>
       {name ? (
         <div className="junction-name">
-          <Icon name={maneuverIcon(turn.type)} size={20} />
+          <Icon name={maneuverIcon(turn)} size={20} />
           <bdi>{name}</bdi>
         </div>
       ) : null}
@@ -1373,6 +1373,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     scene ? progress.snap.alongM : undefined,
     arrow && cum[arrow.beginShapeIndex],
     turning && progress ? details?.lanes.get(progress.nextIndex - 1) : lanes,
+    next?.driveOnLeft,
   );
   useTurnArrow(
     map,
@@ -1460,7 +1461,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           </div>
         ) : !live ? null : next ? (
           <div className="nav-instruction">
-            <Icon name={maneuverIcon(next.type)} size={40} />
+            <Icon name={maneuverIcon(next)} size={40} />
             <div>
               {routeStatus === "ready" && progress && progress.snap.distanceM <= OFF_ROUTE_M ? (
                 <NavigationSteps
@@ -1528,7 +1529,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         !isArrival(next?.type ?? 0) &&
         progress.distanceToNext < 600 ? (
           <div className="nav-then">
-            {t("thenLabel")} <Icon name={maneuverIcon(progress.after.type)} size={18} />
+            {t("thenLabel")} <Icon name={maneuverIcon(progress.after)} size={18} />
           </div>
         ) : null}
         {!voice && mode !== "muted" ? (
