@@ -77,7 +77,8 @@ impl Default for Rules {
 /// The house numbers an object states. Several are divided by `;` or `,`
 /// (https://wiki.openstreetmap.org/wiki/Key:addr:housenumber); "5-7" stays one, as people write it so.
 pub fn numbers(tags: &Tags) -> Vec<String> {
-    let Some(written) = tags.first(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"]) else {
+    let Some(written) = tags.first(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"])
+    else {
         return Vec::new();
     };
     let mut numbers: Vec<String> = Vec::new();
@@ -89,9 +90,9 @@ pub fn numbers(tags: &Tags) -> Vec<String> {
     numbers
 }
 
-/// The value most witnesses give, the near ones counting more. Same weight: the one that sorts first.
-fn vote<T: Ord + Copy>(votes: impl Iterator<Item = (f64, T)>) -> Option<T> {
-    let mut sums: Vec<(T, f64)> = Vec::new();
+/// The value most witnesses give, the near ones counting more. Same weight: the text that sorts first.
+fn vote<'a>(votes: impl Iterator<Item = (f64, Word)>, text: impl Fn(Word) -> &'a str) -> Option<Word> {
+    let mut sums: Vec<(Word, f64)> = Vec::new();
     for (metres, value) in votes {
         let weight = 1.0 / (metres + 10.0);
         match sums.iter_mut().find(|s| s.0 == value) {
@@ -99,7 +100,7 @@ fn vote<T: Ord + Copy>(votes: impl Iterator<Item = (f64, T)>) -> Option<T> {
             None => sums.push((value, weight)),
         }
     }
-    sums.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map(|s| s.0)
+    sums.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| text(b.0).cmp(text(a.0)))).map(|s| s.0)
 }
 
 /// What the rules find out about one object before they decide.
@@ -154,7 +155,8 @@ impl<'a> Case<'a> {
     /// The witnesses that can speak for the object; for a road, by their distance to its line.
     fn witnesses(&self, reach: f64) -> Vec<(f64, &'a Witness)> {
         if let (true, Shape::Lines(lines)) = (self.is_road, &self.thing.shape) {
-            let long = lines.iter().flatten().map(|p| distance2(*p, self.at)).fold(0.0, f64::max).sqrt() * self.metres;
+            let long = lines.iter().flatten().map(|p| distance2(*p, self.at)).fold(0.0, f64::max).sqrt()
+                * self.metres;
             let mut near: Vec<(f64, &Witness)> = self
                 .e
                 .witnesses_near(self.at, reach + long.min(5000.0), 1.0)
@@ -230,8 +232,14 @@ impl<'a> Case<'a> {
                     (c.road, c.id) = (far, Some(r.id));
                 }
             }
-            if let (false, Some(key)) = (known, r.keys.first()) {
-                all.push(Candidate { key: *key, name: r.name, house: reach, road: far.min(reach), id: Some(r.id) });
+            if !known {
+                all.push(Candidate {
+                    key: r.key,
+                    name: r.name,
+                    house: reach,
+                    road: far.min(reach),
+                    id: Some(r.id),
+                });
             }
         }
         let cost = |c: &Candidate| c.house + self.rules.road_weight * c.road;
@@ -265,7 +273,7 @@ impl<'a> Case<'a> {
                 break;
             }
         }
-        vote(found.into_iter())
+        vote(found.into_iter(), |w| self.e.words.text(w))
     }
 
     fn on_street(&self, street: &[Word], says: impl Fn(&Witness) -> Option<Word>) -> Option<Word> {
@@ -280,7 +288,9 @@ impl<'a> Case<'a> {
     /// The `postal_code` of the nearest road with this name.
     fn road_postcode(&self, street: &[Word]) -> Option<Word> {
         let near = self.e.roads_near(self.at, STEPS[2]);
-        near.into_iter().filter(|(_, r)| r.keys.iter().any(|k| street.contains(k))).find_map(|(_, r)| r.postcode)
+        near.into_iter()
+            .filter(|(_, r)| r.keys.iter().any(|k| street.contains(k)))
+            .find_map(|(_, r)| r.postcode)
     }
 
     fn postcode(&self, street: &[Word], around: &[&Area]) -> Option<(String, Why)> {
@@ -343,7 +353,8 @@ impl<'a> Case<'a> {
             }
         }
         // parts of a town that have an outline with the object in it
-        let mut inner: Vec<&Settlement> = self.e.settlements_near(self.at, 0.0).into_iter().map(|s| s.1).collect();
+        let mut inner: Vec<&Settlement> =
+            self.e.settlements_near(self.at, 0.0).into_iter().map(|s| s.1).collect();
         inner.sort_by_key(|s| (s.size, s.id));
         for s in inner {
             let role = match s.size {
@@ -362,7 +373,9 @@ impl<'a> Case<'a> {
         if self.is_road {
             return Kind::Street;
         }
-        if let Some(level) = tags.get("admin_level").filter(|_| tags.get("boundary") == Some("administrative")) {
+        if let Some(level) =
+            tags.get("admin_level").filter(|_| tags.get("boundary") == Some("administrative"))
+        {
             return match level.parse().ok().and_then(|l| country::role(&self.country, l)) {
                 Some(Role::Country) => Kind::Country,
                 Some(Role::State) => Kind::State,
@@ -383,7 +396,9 @@ impl<'a> Case<'a> {
                 return if borders.iter().any(seat) { Kind::City } else { Kind::District };
             }
             Some("suburb" | "borough" | "quarter") => return Kind::District,
-            Some("hamlet" | "isolated_dwelling" | "farm" | "neighbourhood" | "locality") => return Kind::Locality,
+            Some("hamlet" | "isolated_dwelling" | "farm" | "neighbourhood" | "locality") => {
+                return Kind::Locality;
+            }
             Some("county" | "district") => return Kind::County,
             Some("state" | "province" | "region") => return Kind::State,
             Some("country") => return Kind::Country,

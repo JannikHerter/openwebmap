@@ -11,6 +11,8 @@ use address_lab::osm;
 use address_lab::row::{self, FIELDS, Row, Sort};
 use owm_address::Evidence;
 use owm_address::answer::Rules;
+use owm_address::evidence::middle;
+use owm_address::geo::{Bounds, units};
 use owm_address::thing::{Id, Thing, uses};
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
@@ -19,6 +21,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
   fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
                                                one rule changed at a time: how often are we right?
+  pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
                                                where we are wrong (never from the held-back third)";
@@ -29,8 +32,11 @@ fn main() -> ExitCode {
     let result = match args[..] {
         ["score", register, dump] => score(register, dump),
         ["roads", store] => roads(store),
+        ["pieces", store, country, metres] => pieces(store, country, metres),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
-        ["compare", register, store, country, dump] => compare(register, store, country, dump, "/dev/null", &[]),
+        ["compare", register, store, country, dump] => {
+            compare(register, store, country, dump, "/dev/null", &[])
+        }
         ["compare", register, store, country, dump, misses, ref rules @ ..] => {
             compare(register, store, country, dump, misses, rules)
         }
@@ -92,10 +98,46 @@ fn roads(store: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Every object's answer from all evidence, and again from only what its piece of the map needs. They have to be equal: that
+/// shows both that pieces have no seams, and that nothing beyond `Thing::reach` can change an answer.
+fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let (rules, all) = (Rules::default(), Evidence::new(&things, &groups));
+    let mut squares: BTreeMap<(u32, u32), Vec<&Thing>> = BTreeMap::new();
+    let first = things.iter().find_map(|t| t.bounds()).ok_or_else(|| io::Error::other("empty"))?;
+    let wide = units(first.min, metres.parse().map_err(io::Error::other)?) as u32;
+    for t in &things {
+        let Some(at) = middle(&t.shape) else { continue };
+        squares.entry((at.x / wide, at.y / wide)).or_default().push(t);
+    }
+    let squares: Vec<_> = squares.into_values().collect();
+    let different = in_parallel(&squares, |asked| {
+        let corners: Vec<_> = asked.iter().filter_map(|t| t.bounds()).flat_map(|b| [b.min, b.max]).collect();
+        let Some(piece) = Bounds::of(&corners) else { return Vec::new() };
+        // the other way round, so that an order that matters shows
+        let needed = things.iter().rev().filter(|t| t.reach().is_some_and(|r| r.meets(piece)));
+        let part = Evidence::new(needed, &groups);
+        let differs = |t: &&&Thing| all.ask(&rules, t, country) != part.ask(&rules, t, country);
+        asked
+            .iter()
+            .filter(differs)
+            .map(|t| (t.id, all.ask(&rules, t, country), part.ask(&rules, t, country)))
+            .collect()
+    });
+    let different: Vec<_> = different.into_iter().flatten().collect();
+    for (id, all, part) in different.iter().take(10) {
+        println!("{id}\n  {all:?}\n  {part:?}");
+    }
+    println!("{} objects in {} pieces, {} different", things.len(), squares.len(), different.len());
+    if different.is_empty() { Ok(()) } else { Err(io::Error::other("seams")) }
+}
+
 /// A row in one line, for reading.
 fn line(row: &Row) -> String {
     let mut out = format!("pc={}", row.postcode.as_deref().unwrap_or(""));
-    for (name, values) in FIELDS.iter().zip(&row.parts).filter(|(n, v)| !v.is_empty() && !["county", "state"].contains(n)) {
+    for (name, values) in
+        FIELDS.iter().zip(&row.parts).filter(|(n, v)| !v.is_empty() && !["county", "state"].contains(n))
+    {
         let mut values = values.clone();
         values.sort();
         values.dedup();
@@ -126,7 +168,8 @@ fn load(register: &str, store: &str, dump: &str) -> io::Result<Case> {
 }
 
 fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
-    let (name, value) = rule.split_once('=').ok_or_else(|| io::Error::other(format!("no value in {rule}")))?;
+    let (name, value) =
+        rule.split_once('=').ok_or_else(|| io::Error::other(format!("no value in {rule}")))?;
     let value: f64 = value.parse().map_err(io::Error::other)?;
     match name {
         "asked" => rules.asked = value as usize,
@@ -142,7 +185,7 @@ fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> 
     let Case { register, rows, things, evidence } = load(register, store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     // houses mostly say themselves where they are: a tenth of them is plenty
-    let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n % 10 == 0);
+    let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n.is_multiple_of(10));
     let list: Vec<(&Id, &Row)> = rows.iter().enumerate().filter(|(n, r)| few(*n, r.1)).map(|r| r.1).collect();
     let mut settings = vec!["asked=5".to_string()];
     for rule in set {
@@ -171,7 +214,14 @@ fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> 
 }
 
 /// Asks our rules about every object of the dump the register knows something about, and scores both.
-fn compare(register: &str, store: &str, country: &str, dump: &str, misses: &str, set: &[&str]) -> io::Result<()> {
+fn compare(
+    register: &str,
+    store: &str,
+    country: &str,
+    dump: &str,
+    misses: &str,
+    set: &[&str],
+) -> io::Result<()> {
     let start = Instant::now();
     let Case { register, rows, things, evidence } = load(register, store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
@@ -239,7 +289,10 @@ fn compare(register: &str, store: &str, country: &str, dump: &str, misses: &str,
             )?;
         }
     }
-    eprintln!("answers, {:.1} s; {gone} objects of the dump aren't in the store", start.elapsed().as_secs_f64());
+    eprintln!(
+        "answers, {:.1} s; {gone} objects of the dump aren't in the store",
+        start.elapsed().as_secs_f64()
+    );
     for (name, [theirs, ours]) in ["seen", "held back"].iter().zip(&tables) {
         println!("{name:24}      n     dump %     ours %");
         for ((sort, field), a) in theirs.iter().filter(|(_, s)| s.all() > 0) {
@@ -265,7 +318,7 @@ fn compare(register: &str, store: &str, country: &str, dump: &str, misses: &str,
 /// `f` of everything, in the same order, on two threads: the machine is shared.
 fn in_parallel<T: Sync, R: Send>(all: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
-    let piece = 1000;
+    let piece = (all.len() / 64).clamp(1, 1000);
     let mut done: Vec<(usize, Vec<R>)> = std::thread::scope(|scope| {
         let work = || {
             let mut done = Vec::new();

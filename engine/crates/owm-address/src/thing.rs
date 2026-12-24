@@ -30,7 +30,8 @@ pub struct Tags(Vec<(Box<str>, Box<str>)>);
 
 impl Tags {
     pub fn new<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Tags {
-        let mut tags: Vec<(Box<str>, Box<str>)> = tags.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+        let mut tags: Vec<(Box<str>, Box<str>)> =
+            tags.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         tags.sort();
         tags.dedup_by(|b, a| a.0 == b.0);
         Tags(tags)
@@ -113,8 +114,18 @@ impl Use {
 
 /// The keys an object states its own address with (https://wiki.openstreetmap.org/wiki/Key:addr:*).
 const ADDRESS: [&str; 13] = [
-    "addr:housenumber", "addr:street", "addr:place", "addr:city", "addr:postcode", "addr:suburb", "addr:village",
-    "addr:hamlet", "addr:district", "addr:municipality", "addr:conscriptionnumber", "addr:streetnumber",
+    "addr:housenumber",
+    "addr:street",
+    "addr:place",
+    "addr:city",
+    "addr:postcode",
+    "addr:suburb",
+    "addr:village",
+    "addr:hamlet",
+    "addr:district",
+    "addr:municipality",
+    "addr:conscriptionnumber",
+    "addr:streetnumber",
     "addr:housename",
 ];
 
