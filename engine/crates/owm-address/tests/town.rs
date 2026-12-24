@@ -279,9 +279,22 @@ fn the_town_is_what_shows_the_written_name() {
     // the settlement has the municipality's name without what is added to it
     assert_eq!(town("Rennweg", "place=village, name=Rennweg"), Named::Object(Id::Node(1)));
     let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Rennweg");
-    let things = [border("Rennweg am Katschberg"), point(1, (100.0, 0.0), "place=village, name=Rennweg")];
-    assert_eq!(ask("at", &things, &[], &shop).town.unwrap().0, its_border);
+    let long = point(9, (0.0, 0.0), "shop=bakery, addr:city=Rennweg am Katschberg");
+    let village = point(1, (900.0, 0.0), "place=village, name=Rennweg");
+    let hamlet = point(2, (50.0, 0.0), "place=hamlet, name=Gries");
+    let things = [border("Rennweg am Katschberg"), village, hamlet];
+    let answer = ask("at", &things, &[], &shop);
+    assert_eq!(answer.parts, ask("at", &things, &[], &long).parts);
+    assert_eq!((answer.town.unwrap().0, answer.parts.len()), (its_border.clone(), 3));
     assert_eq!(ask("be", &things, &[], &shop).town.unwrap().0, its_place);
+    // the post's districts
+    let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Praha 4 - Háje");
+    assert_eq!(ask("cz", &[border("Praha")], &[], &shop).town.unwrap().0, its_border);
+    // but not another village beside the one that the municipality has its name from
+    let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Davos Wiesen");
+    let village = point(1, (100.0, 0.0), "place=village, name=Davos Wiesen");
+    let things = [border("Davos"), village, point(2, (3000.0, 0.0), "place=town, name=Davos")];
+    assert_eq!(ask("ch", &things, &[], &shop).town.unwrap().0, its_place);
     // (" - " stands between two languages too)
     assert_eq!(town("Zlín", "place=suburb, name=Zlín - centrum"), its_border);
     // the state has the name of the city next door: the city is meant
@@ -397,6 +410,16 @@ fn a_border_and_the_settlement_it_is_named_after_are_one_place() {
     assert_eq!(twins("at", 3).0, relation(1));
     assert_eq!(twins("at", 4).0, relation(3));
     assert_eq!([twins("at", 5).0, twins("at", 6).0], [None, None]);
+    // a place lies only in larger ones
+    let parts = |n: usize| ask("at", &town, &[], &town[n]).parts;
+    assert!(parts(0).iter().chain(&parts(3)).all(|p| p.0 <= Role::Municipality));
+    assert!(parts(1).iter().all(|p| p.0 <= Role::Section));
+    let farm = point(9, (0.0, 0.0), "place=farm, name=Hof, addr:place=Weiler");
+    let hamlet = point(1, (50.0, 0.0), "place=hamlet, name=Weiler");
+    let answer = ask("at", &[hamlet, farm.clone()], &[], &farm);
+    assert!(answer.parts.contains(&(Role::Suburb, Named::Object(Id::Node(1)))));
+    assert!(!parts(4).iter().any(|p| p.1 == Named::Object(Id::Node(3))));
+    assert!(parts(5).iter().any(|p| p.1 == Named::Object(Id::Relation(3))));
     // a level that nobody writes in an address is the border of a village too
     assert_eq!((twins("lu", 2), twins("lu", 4).0), ((None, node(2), Kind::District), relation(3)));
 
