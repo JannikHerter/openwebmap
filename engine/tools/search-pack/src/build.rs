@@ -14,7 +14,7 @@ use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write}
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
-use owm_search::pack::place::{Shared, postcode_words};
+use owm_search::pack::place::{RARE, Shared, postcode_words};
 use owm_search::pack::slips::Meant;
 use owm_search::pack::slips::write::{Slips, about};
 use owm_search::pack::tree;
@@ -293,6 +293,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let (kv_list, rare) =
         kv_list.split_at(kv_list.iter().take_while(|i| kv_count[**i] as usize >= o.kind).count());
     log(&format!("{} kinds of places, {} rare ones", kv_list.len(), rare.len()));
+    if rare.len() > RARE as usize {
+        return Err(io::Error::other("more rare kinds of places than a reader keeps"));
+    }
     input.kv.fill(kv_list.len() as u32);
     for (new, old) in kv_list.iter().enumerate() {
         input.kv[*old] = new as u32;
