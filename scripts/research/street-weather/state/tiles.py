@@ -1,12 +1,13 @@
 """From the skies of sky.py to a small map: every stretch of street gets one of 1,024 kinds of sky.
 tiles.py fit <sky folder> <sky.json>                      the table: 1,024 kinds, 16 directions x 2 (solid, with trees)
-tiles.py lines <sky folder> <sky.json> <out.geojsonl>     stretches with the kind `c`, and `s` = -1 / 1 for the left / right pavement
+tiles.py lines <sky folder> <sky.json> <out.geojsonl>     stretches with the kind `c`, `s` = -1 / 1 for the left / right pavement, `m` = 1: has pavements
 Then: tippecanoe -Z14 -z14 (see street-sky-trial.yml). Which kinds are in the sun is a question of date, time and place: the app asks."""
 import base64, json, math, os, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 LEVELS = [0, 2, 4, 6.5, 9, 12, 15, 18.5, 22, 26, 30, 35, 41, 48, 57, 72]
+CREDIT = 'Geobasis NRW (dl-de/zero-2-0)'
 KINDS, KEEP = 1024, 1.25  # a stretch keeps its kind while that fits at most this much worse than the best one
 
 
@@ -96,16 +97,18 @@ def lines(args):
             b = corner[np.searchsorted(corner, a) + 1]
             xy, g = line[a:b], geo[a:b]
             dist = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
-            runs, now = [], -1
+            runs, now = [], None
             for j in range(m):
                 k = ks[j]
-                if k >= 0 and now >= 0 and k != now:
+                if k >= 0 and now is not None and now >= 0 and k != now:
                     x = X[order[p + j]]
                     if ((x - C[now]) ** 2).sum() <= KEEP * ((x - C[k]) ** 2).sum() + 8: k = now
                 if k != now: runs.append([k, j, j + 1])
                 else: runs[-1][2] = j + 1
                 now = k
-            side = int(sides[i])
+            # the middle of a street that has pavements of its own: drawn only from far away
+            two = sides[i] == 0 and i + 1 < len(n) and sides[i + 1] == -1
+            extra = ',"m":1' if two else f',"s":{sides[i]}' if sides[i] else ''
             for k, j0, j1 in runs:
                 if k < 0: continue
                 q0, q1 = j0 * dist[-1] / m, j1 * dist[-1] / m
@@ -113,10 +116,10 @@ def lines(args):
                 pts = [[np.interp(q, dist, g[:, 0]), np.interp(q, dist, g[:, 1])] for q in (q0, q1)]
                 pts[1:1] = g[inner].tolist()
                 c = ','.join(f'[{x:.6f},{y:.6f}]' for x, y in pts)
-                s = f',"s":{side}' if side else ''
-                out.append(f'{{"type":"Feature","properties":{{"c":{k}{s}}},"geometry":{{"type":"LineString","coordinates":[{c}]}}}}\n')
+                out.append(f'{{"type":"Feature","properties":{{"c":{k}{extra}}},"geometry":{{"type":"LineString","coordinates":[{c}]}}}}\n')
         p += m
-    return ''.join(out), len(X), len(out)
+    box = [*geo.min(0), *geo.max(0)] if len(X) else [180, 90, -180, -90]
+    return ''.join(out), len(X), len(out), box
 
 
 if __name__ == '__main__':
@@ -124,9 +127,13 @@ if __name__ == '__main__':
     if what == 'fit':
         fit(folder, js)
     else:
-        t0, C, P, R = time.time(), table(js), 0, 0
+        t0, C, P, R, box = time.time(), table(js), 0, 0, [180, 90, -180, -90]
         with ProcessPoolExecutor() as pool, open(sys.argv[4], 'w') as o:
-            for text, points, runs in pool.map(lines, [(f'{folder}/{f}', C) for f in sorted(os.listdir(folder)) if f.endswith('.npz')]):
+            for text, points, runs, b in pool.map(lines, [(f'{folder}/{f}', C) for f in sorted(os.listdir(folder)) if f.endswith('.npz')]):
                 o.write(text)
                 P, R = P + points, R + runs
+                box = [*map(min, box[:2], b[:2]), *map(max, box[2:], b[2:])]
+        d = json.load(open(js))
+        d |= {'bounds': [round(float(v), 4) for v in box], 'credit': CREDIT}
+        json.dump(d, open(js, 'w'))
         print(f'{P} points, {R} stretches, {time.time() - t0:.0f} s')

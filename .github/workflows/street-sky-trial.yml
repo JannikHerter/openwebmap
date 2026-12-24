@@ -1,6 +1,6 @@
 name: Street sky trial
 
-# Research (docs of the Street weather moonshot, scripts/research/street-weather/state): how much sky every ~10 m of street
+# Research (notes of the Street weather moonshot, scripts/research/street-weather/state): how much sky every ~10 m of street
 # sees, for a state. Runs only on its own branch, when this file changes. Not for main.
 on:
   push:
@@ -75,3 +75,28 @@ jobs:
           path: sky
           retention-days: 30
           compression-level: 0
+
+  tiles:
+    needs: sky
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --quiet numpy==2.5.5 pyproj && docker build -q -t datatools infra/datatools
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: street-sky-?
+          path: sky
+          merge-multiple: true
+      - run: |
+          mkdir out
+          python scripts/research/street-weather/state/tiles.py fit sky out/sky.json
+          python scripts/research/street-weather/state/tiles.py lines sky out/sky.json sky.geojsonl
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" datatools tippecanoe -q -o out/sky.pmtiles -Z14 -z14 -P \
+            --simplification=2 --no-feature-limit --no-tile-size-limit -l sky -y c -y s -y m -n "Street sky" sky.geojsonl
+          ls -l out sky.geojsonl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: street-sky-tiles
+          path: out
+          retention-days: 30
