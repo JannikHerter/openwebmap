@@ -149,8 +149,8 @@ time only.
   numbers, 2.5 kB each: `hours.ts`), and answers the next 24
   hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
   weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
-  weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). A value belongs to the hour before its
-  time stamp. Place cards show it under "Weather": now, on a tap each of the 24 hours with
+  weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). Rain and sky belong to the hour before
+  the time stamp, temperature and wind are at it. Place cards show it under "Weather": now, on a tap each of the 24 hours with
   its rain and wind, and the days. People read "15:00" as the hour from three to four, so the
   apps label an hour by its beginning: rain and sky from the value at its end, temperature and
   wind from the one at its beginning (`hoursAhead`, web `weather/hours.ts`, Android
