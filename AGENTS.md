@@ -235,9 +235,9 @@ then every thread pays for reruns and a fix of its own.
   advisory) times the PR's build against main's on one runner and fails when it is clearly
   slower. Its summary has the table (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
   `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
-  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run only on PRs with
-  the `perf` label: add it when the change could affect speed, not by default (CI runs 20 jobs
-  at once, docs/development.md#ci-runners).
+  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run when
+  a PR gets the `perf` label, not on pushes: add it when the change could affect speed, not by
+  default (CI runs 20 jobs at once, docs/development.md#ci-runners).
 - In dev builds of the web app the map instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
@@ -273,7 +273,8 @@ then every thread pays for reruns and a fix of its own.
 
 ## Merging
 
-The UI tests (`web-e2e`, `android-ui`) run once per pull request, not on every push. When the
+The UI tests (`web-e2e`, `android-ui`) and the trial builds of the data scripts
+(`region-data`, `transit-import`, `dev-routing`) run once per pull request, not on every push. When the
 change is finished and reviewed, set `gh pr edit <n> --add-label ready-to-merge`: the ones for
 the files you changed start, and start again on every later push. **Don't merge before they
 have finished on the last commit**, and explain or fix each failure: they aren't required, so
