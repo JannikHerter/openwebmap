@@ -37,7 +37,7 @@ what it changed. Seven reasons (docs/data-sources/transit.md#import-memory):
    with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
    headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column a name
    MOTIS doesn't read, and it shows the last stop. In every file, a trip whose headsign is a code by
-   its shape ("5802", "R462-03-R", "16h52 A - B": is_code) loses it, for the same reason.
+   its shape ("5802", "R462-03-R", "310_1-4_Retour": is_code) loses it, for the same reason.
    **DELFI codes the long-distance trains of small operators as regional rail** (106), all on a
    line "DRF" (DELFI_LONG_DISTANCE). They get their operator's class, or 102, and its name:
    people would read "DRF" for European Sleeper's night train.
@@ -411,14 +411,17 @@ def csv_line(row, like):
 
 # A word: three letters in a row
 WORD = re.compile(r"[^\W\d_]{3}")
-# What names a run, also next to words: "16h52 A - B", "112S01A_1 - A - B", "12005 - A - B"
-RUN = re.compile(r"(?<!\d)\d{1,2} ?[hH:] ?\d\d(?!\d)|_\d+(?![^\W_])|^\d{4,} - ")
+# A code with words in it: "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"
+WORDY_CODE = re.compile(r"\S*_\S*")
 
 
 def is_code(headsign):
     """Whether a headsign is the operator's code for the run ("5802", "R462-03-R", "L7 13h08")
-    and not a destination."""
-    return bool(re.search(r"\d", headsign)) and (not WORD.search(headsign) or bool(RUN.search(headsign)))
+    and not a destination. One that names places stays, however odd ("7h05 NIORT - LA ROCHELLE"):
+    the last stop may be just "Gare routière"."""
+    return bool(re.search(r"\d", headsign)) and (
+        not WORD.search(headsign) or bool(WORDY_CODE.fullmatch(headsign.strip()))
+    )
 
 
 def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, codes=None):

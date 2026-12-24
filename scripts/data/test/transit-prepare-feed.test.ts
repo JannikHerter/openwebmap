@@ -606,19 +606,12 @@ describe("transit-prepare-feed.py", () => {
   });
 
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
-    const codes = [
-      "5802",
-      "R462-03-R",
-      "S1-1 7h49 13",
-      "310_1-4_Retour",
-      "16h52 SAINT-DENIS - SURGERES",
-      "BOURGANEUF-LA SOUTERRAINE-13H10",
-      "18:38 Lunéville - Rambervillers",
-      "112S01A_1 - POITIERS - CHATELLERAULT",
-      "12005 - Ruffec - Angouleme",
-    ];
+    const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
     const places = [
       "Lyon",
+      "7h05 NIORT - LA ROCHELLE",
+      "112S01A_1 - POITIERS - CHATELLERAULT",
+      "1704 - Terminal Roulier",
       "Eu",
       "HÍ",
       "Place Darche Mercy-E1S",

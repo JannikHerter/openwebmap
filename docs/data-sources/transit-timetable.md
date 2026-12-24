@@ -37,7 +37,9 @@ Before the import, per file
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
    FlixBus and BlaBlaCar Bus call their coaches plain buses (`route_type` 3), which are local transport:
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
-   column gets a name that MOTIS doesn't read (`headsigns`).
+   column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
+   by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
+   One that names places stays as it is ("7h05 NIORT - LA ROCHELLE").
    DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
    all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
    for a line name.
