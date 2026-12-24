@@ -157,7 +157,9 @@ limited amount of work: from a village in the morning that's quick. If nothing g
 one search by rounds that ends with the next vehicle tries the same from the front. If no search back finds
 anything (too many lines for the query's `maxTransfers`), the old full search runs.
 
-The next start time goes on from what is known: whoever starts later isn't there earlier.
+The next start time goes on from what is known: whoever starts later isn't there earlier. That's not true for
+walks and rides to a stop that change with time (`td_start_`, `td_dest_`; our apps send none), so searches with
+those don't do this.
 
 Earlier pages of a "depart at" search and later pages of an "arrive by" one work differently: MOTIS
 runs nigiri's range search for them, which goes through the departures one by one. For the first one
