@@ -318,8 +318,8 @@ memory after a job releases its slot.
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
 - **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 3
-  runners) when the web app changes, on a pull request once it is labelled
-  `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
+  runners) when the web app changes, before a merge on the [merge train](#merge-train) or once the
+  pull request is labelled `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
   backend: the stack's data don't fit a hosted runner. Here run only the specs your change
   touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
@@ -391,12 +391,19 @@ several of them, and main can't go red because two that are fine alone don't fit
 4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
    the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
 
-The commit status `merge train` on a pull request says where it is. A pull request that changes a workflow
-can't go along: GitHub doesn't let a workflow's token push one. One that touches the data scripts first
-needs their trial build to pass (`ready-to-merge` starts it). While main is red no train departs.
+The commit status `merge train` on a pull request says where it is. While main is red no train departs.
+
+- **Not on a train**: a pull request that changes a workflow (GitHub doesn't let a workflow's token push one) loses
+  the label. Drafts and other bases than main are ignored without a comment.
+- **Trial builds**: one that touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml` first
+  needs that trial build to pass (`ready-to-merge` starts it).
+- **A UI test that needs a backend change** of the same pull request fails on the train too, until the change is
+  deployed: merge that one by hand.
+- **The label stays on after a push.** The push ends the train, and the new commit takes a later one once its CI is
+  green. So take the label off before you change something.
 
 If a train seems stuck: `gh workflow run merge-train.yml` looks again and does the next step. To stop one, take the label
-off one of its pull requests.
+off one of its pull requests and start that workflow.
 
 ### Main's rules
 
@@ -426,8 +433,8 @@ Never `--admin`. Renaming or removing one of the five jobs needs the ruleset cha
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web
-e2e suite only on a merge train or with the `ready-to-merge` label. A train waits for both; before a merge
-by hand you do. GitHub's own merge queue would do what the merge train does, but
+e2e suite only on a merge train or with the `ready-to-merge` label. A train waits for those it needs; before a
+merge by hand you do. GitHub's own merge queue would do what the merge train does, but
 GitHub offers it only to repositories owned by an organisation.
 
 ### CI runners
@@ -453,10 +460,11 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   gh workflow run region-data.yml --ref <branch> -f countries=lu -f bbox=5.7,49.4,6.6,50.2 \
     -f health='Luxembourg|lat=49.611&lon=6.13' -F publish=false
   ```
-- **The UI tests** (`web-e2e`, `android-ui`) run on the merge train, once for all its pull requests. On a
-  pull request they run with the `ready-to-merge` label only: when it is set, and on every push after
-  that. Set it when the change is finished and reviewed, but can't take the train or waits for the
-  user's decision (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
+- **The UI tests** (`web-e2e`, `android-ui`) run on the merge train, once for all its pull requests, if one of
+  them touches their paths. On a pull request they run with the `ready-to-merge` label only: when it is
+  set, and on every push after that. Set it when the change is finished and reviewed, but can't take the
+  train or waits for the user's decision (`gh pr edit <n> --add-label ready-to-merge`). When they have
+  finished, the first is merged by hand. The second gets `merge-train` when the user agrees.
   A push without the label leaves an older run alone. So if you take the label off to go on
   working, cancel the run yourself (`gh run cancel <id>`).
   These tests were three quarters of the runner minutes, mostly for commits that were replaced before
@@ -465,7 +473,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 - **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
   runs on the JVM in the `android` job, at a phone's and a tablet's width:
   [android.md](android.md#where-a-ui-test-runs)) run on the phone in a pull request, on phone
-  and tablet on main. When your change is about the map on a wide screen, run both before merging:
+  and tablet on the merge train and on main. When your change is about the map on a wide screen, run both
+  before you merge by hand:
   `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
   merge, the fix is yours.
 - **`check`** runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
@@ -493,7 +502,7 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   next to it (`apps/android/scripts/emulator-test.sh`). On main their build continues none either.
 - **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
   the next run is for the newest merge. The ones in between show as cancelled, which is no
-  failure. If a run fails and the last green one is several merges back, look at all of them.
+  failure. After a merge train only `ci.yml` runs: the UI tests ran on the train. If a run fails and the last green one is several merges back, look at all of them.
   A commit whose `ci.yml` run was cancelled has no images: `update-stack.sh` goes on with the
   newer main, a deploy takes the newest commit that has them
   ([hosting.md](hosting.md#deploying)). (On 2026-12-22 every merge still had a run of its own:
