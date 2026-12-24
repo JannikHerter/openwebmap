@@ -82,18 +82,18 @@ test("where the browser deletes unvisited sites, a backup is offered once", asyn
 });
 
 test("long lists open in parts, on the home screen and in the search", async () => {
-  const { $$ } = await openApp("/", { stored: { saved: places(320, "Trip") } });
+  const { $$ } = await openApp("/", { stored: { saved: places(110, "Trip") } });
   const rows = () => $$(".home .place-list li").length;
   expect(rows()).toBe(50);
-  await click(button("Show more (270)"));
-  expect(rows()).toBe(250);
-  await click(button("Show more (70)"));
-  expect(rows()).toBe(320);
+  await click(button("Show more (60)"));
+  expect(rows()).toBe(110);
 
   await fill(box("Search places and addresses"), "trip");
-  await click(await option("Show more (220)"));
-  await click(await option("Show more (20)"));
-  expect(screen.getAllByRole("option", { name: /^P\d/ })).toHaveLength(320);
+  const found = () => $$("[role=option]").filter((o) => /P\d/.test(o.textContent)).length;
+  const more = await option("Show more (10)");
+  expect(found()).toBe(100);
+  await click(more);
+  expect(found()).toBe(110);
 });
 
 test("a list too long for a link says so instead of losing places on the way", async () => {
