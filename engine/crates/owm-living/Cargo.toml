@@ -1,0 +1,16 @@
+[package]
+name = "owm-living"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "Keeps OSM as a store of objects, applies its minutely changes, and maintains what is made from it"
+publish = false
+
+# Every dependency needs a reason (AGENTS.md):
+[dependencies]
+# OSM's files: PBF blocks are zlib, change files gzip. libdeflate is the fastest for both
+libdeflater = "1"
+# packs the store's blocks: a third smaller than zlib and several times faster to read
+zstd = { version = "0.13", default-features = false }
+# reads change files (osmChange XML)
+quick-xml = "0.38"
