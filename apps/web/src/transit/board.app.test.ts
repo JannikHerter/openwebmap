@@ -55,7 +55,9 @@ function answer(url: URL) {
 
 async function openStation(route: (url: URL) => Response | object = answer, routes: Routes = {}) {
   const app = await openApp("/?place=6.9583,50.943&name=Köln Hbf&cat=railway=station", {
-    now: NOW,
+    // (off the full and the half minute, where rows leave and "in 2 min" becomes "in 1 min":
+    // the clock also runs on with the test)
+    now: Date.parse(NOW) + 10_000,
     routes: { ...routes, [BOARD]: (_, url) => route(url) },
   });
   await waitFor(() => expect(app.$(".departures .departure-list")).not.toBeNull());
@@ -148,9 +150,9 @@ test("a chosen time is on the stop's clock, and another day is named", async () 
   const { $$, query, rows, texts } = await openStation();
   expect($$(".departure-list h4")).toHaveLength(0);
   await click(button("Choose a time"));
-  const field = screen.getByLabelText<HTMLInputElement>("Date and time");
-  await fill(field, "2026-11-21T23:55");
-  await waitFor(() => expect(query().time).toBe(new Date(field.value).toISOString()));
+  await fill(screen.getByLabelText("Date and time"), "2026-11-21T23:55");
+  // in Cologne, wherever the device is
+  await waitFor(() => expect(query().time).toBe("2026-11-21T22:55:00.000Z"));
   await waitFor(() => expect(texts(".departure-list h4")).toHaveLength(2));
   expect(texts(".departure-list h4")).toEqual(["Saturday, November 21", "Sunday, November 22"]);
   expect(rows()[0]?.querySelector("h4")).not.toBeNull();
@@ -170,7 +172,7 @@ test("a failed refresh keeps the rows still to come and says so", async () => {
   const stale = await screen.findByText(/Couldn’t be updated/);
   expect(rows()).toHaveLength(12);
   await tick(4 * 60_000);
-  await waitFor(() => expect(places()[0]).toBe("To 2"));
+  await waitFor(() => expect(places()[0]).toBe("To 3"));
   // a kind chosen meanwhile: those of the rows that are there
   await click(button("Tram"));
   await waitFor(() => expect(screen.queryByText(/Couldn’t be updated/)).not.toBeNull());
