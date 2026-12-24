@@ -2,7 +2,8 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, densify, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { speechLocale } from "../lib/i18n.ts";
-import type { Maneuver, Route } from "./valhalla.ts";
+import { toMph } from "../lib/roadRules.ts";
+import { type Maneuver, mphAt, type Route } from "./valhalla.ts";
 
 /**
  * Details for turn-by-turn navigation that Valhalla's native route response doesn't carry:
@@ -45,6 +46,7 @@ export interface Street {
   toM: number;
   lanes: number;
   signal: boolean;
+  /** The number on the sign where the limit changes (mph where signs say that). */
   limit?: number;
 }
 
@@ -163,7 +165,7 @@ export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, of
   return spans;
 }
 
-type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers">;
+type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers" | "mph">;
 
 /** Edge indices refer to the returned line. Valhalla may repeat a stop or
  * drop points we added on straights. Reject a match onto a different road. */
@@ -243,6 +245,11 @@ async function roadDetailsOf(
             ? e.speed_limit
             : undefined;
         previous = e.speed_limit;
+        // a metre into the edge: at a border its start still belongs to the country before
+        const mph =
+          limit &&
+          route.mph &&
+          mphAt(route.mph, pointAlong(route.shape, cum, offset + from + 1).index);
         if (lanes >= 2 || e.traffic_signal || limit)
           streets.push({
             roadClass:
@@ -251,7 +258,7 @@ async function roadDetailsOf(
             toM: offset + to,
             lanes,
             signal: !!e.traffic_signal,
-            ...(limit && { limit }),
+            ...(limit && { limit: mph ? toMph(limit) : limit }),
           });
       }
     }

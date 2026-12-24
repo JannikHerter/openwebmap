@@ -11,7 +11,7 @@ import {
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { type CountryAt, loadCountryAt } from "../lib/region.ts";
-import { drivesOnLeft } from "../lib/roadRules.ts";
+import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
@@ -179,6 +179,13 @@ export interface Maneuver {
   highway?: boolean;
 }
 
+type MphStretches = Array<[from: number, to: number]>;
+
+/** Whether the signs say miles per hour on the shape's segment that starts at `index`. */
+export function mphAt(stretches: MphStretches | undefined, index: number): boolean {
+  return !!stretches?.some(([from, to]) => index >= from && index < to);
+}
+
 export interface Route {
   id: string;
   /** Valhalla costing the route was computed with (for follow-up requests). */
@@ -205,6 +212,8 @@ export interface Route {
   crossesBorder: boolean;
   /** The countries it goes through ("de"), if the router says. */
   countries?: string[];
+  /** Where the signs say miles per hour: stretches of the shape, by index. */
+  mph?: MphStretches;
   /**
    * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
    * hours): this is the route outside those hours.
@@ -479,6 +488,7 @@ function countriesAlong(
 function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: CountryAt): Route {
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
+  const mph: MphStretches = [];
   // All areas visited, including trips that leave a country and come back.
   const countries = new Set(
     trip.legs
@@ -491,7 +501,11 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     const offset = shape.length > 0 ? shape.length - 1 : 0;
     const points = appendLeg(shape, leg.shape);
     const along = countriesAlong(leg.summary, points, countryAt);
-    for (const { country } of along) if (country) countries.add(country);
+    for (const [i, { start, country }] of along.entries()) {
+      if (country) countries.add(country);
+      if (signsInMph(country))
+        mph.push([start + offset, (along[i + 1]?.start ?? points.length - 1) + offset]);
+    }
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
@@ -556,6 +570,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     hasToll: !!trip.summary.has_toll,
     crossesBorder: countries.size > 1,
     ...(countries.size && { countries: [...countries] }),
+    ...(mph.length && { mph }),
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
     via,

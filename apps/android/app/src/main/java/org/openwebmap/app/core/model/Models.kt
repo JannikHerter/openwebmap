@@ -201,6 +201,8 @@ data class Route(
     val crossesBorder: Boolean = false,
     /** The countries it goes through ("de"); empty when the router doesn't say. */
     val countries: Set<String> = emptySet(),
+    /** Where the signs say miles per hour: stretches of the shape's segments. */
+    val mph: List<IntRange> = emptyList(),
     /** The most important street names along the route, for "via ..." labels. */
     val via: List<String> = emptyList(),
     /** Metres along each named road ("B31" → 21000), to tell similar routes apart. */

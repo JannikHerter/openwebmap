@@ -667,6 +667,7 @@
   "exitNumber": "Afrit {n}",
   "lanes": "Rijstroken",
   "speedLimit": "Maximumsnelheid {speed} km/u",
+  "speedLimitMph": "Maximumsnelheid {speed} mijl per uur",
   "noSpeedLimit": "Geen snelheidslimiet",
   "currentSpeed": "Huidige snelheid",
   "vehicle": "Voertuig",

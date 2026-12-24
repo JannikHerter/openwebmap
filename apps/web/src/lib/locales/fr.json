@@ -667,6 +667,7 @@
   "exitNumber": "Sortie {n}",
   "lanes": "Voies",
   "speedLimit": "Limitation à {speed} km/h",
+  "speedLimitMph": "Limitation à {speed} mph",
   "noSpeedLimit": "Pas de limitation de vitesse",
   "currentSpeed": "Vitesse actuelle",
   "vehicle": "Véhicule",

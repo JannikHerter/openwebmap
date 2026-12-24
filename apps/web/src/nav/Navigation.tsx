@@ -18,12 +18,14 @@ import {
   isMotorised,
   type Maneuver,
   type ManeuverSign,
+  mphAt,
   type Route,
 } from "../directions/valhalla.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration, formatTime, isElsewhere } from "../lib/format.ts";
 import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
+import { toMph } from "../lib/roadRules.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
@@ -116,6 +118,7 @@ type Guidance = Pick<
   | "timeS"
   | "lengthM"
   | "costing"
+  | "mph"
   | "departAt"
   | "timeRestricted"
   | "passesClosure"
@@ -132,6 +135,7 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.timeS,
       selected?.lengthM,
       selected?.costing,
+      selected?.mph,
       selected?.departAt,
       selected?.timeRestricted,
       selected?.passesClosure,
@@ -329,13 +333,13 @@ function useWakeLock() {
 /** Speed limits + lanes for the route being navigated (motorised modes only). */
 function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined {
   // A late route label or comparison time doesn't change the roads the router must match.
-  const { shape, costing, maneuvers } = route ?? {};
+  const { shape, costing, maneuvers, mph } = route ?? {};
   const trace = useMemo(
     () =>
       shape && maneuvers && costing && isMotorised(costing)
-        ? { shape, costing, maneuvers }
+        ? { shape, costing, maneuvers, ...(mph && { mph }) }
         : undefined,
-    [shape, costing, maneuvers],
+    [shape, costing, maneuvers, mph],
   );
   const [result, setResult] = useState<{ trace: typeof trace; details: RouteDetails }>();
   useEffect(() => {
@@ -447,29 +451,37 @@ function NavigationSteps({
   );
 }
 
-/** Round speed-limit sign + current speed (red when clearly above the limit). */
-function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?: number }) {
-  const kmh = speedMps !== undefined && speedMps >= 0 ? Math.round(speedMps * 3.6) : undefined;
-  const over = typeof limit === "number" && kmh !== undefined && kmh > limit * 1.05 + 2;
+/**
+ * Round speed-limit sign + current speed (red when clearly above the limit), both in the unit of
+ * the signs at the road, whatever unit distances are shown in.
+ */
+function SpeedDisplay({
+  limit,
+  speedMps,
+  mph,
+}: {
+  limit?: number | "none";
+  speedMps?: number;
+  mph: boolean;
+}) {
+  const kmh = speedMps !== undefined && speedMps >= 0 ? speedMps * 3.6 : undefined;
+  const over = typeof limit === "number" && kmh !== undefined && Math.round(kmh) > limit * 1.05 + 2;
   if (limit === undefined && kmh === undefined) return null;
+  const posted = typeof limit === "number" && mph ? toMph(limit) : limit;
+  const label = posted !== undefined && t(mph ? "speedLimitMph" : "speedLimit", { speed: posted });
   return (
     <div className="nav-speed">
       {limit === "none" ? (
         <span className="speed-sign none" role="img" aria-label={t("noSpeedLimit")} />
-      ) : limit !== undefined ? (
-        <span
-          className="speed-sign"
-          role="img"
-          aria-label={t("speedLimit", { speed: limit })}
-          title={t("speedLimit", { speed: limit })}
-        >
-          {limit}
+      ) : label ? (
+        <span className="speed-sign" role="img" aria-label={label} title={label}>
+          {posted}
         </span>
       ) : null}
       {kmh !== undefined ? (
         <span className={`speedometer${over ? " over" : ""}`} title={t("currentSpeed")}>
-          <strong>{kmh}</strong>
-          <small>km/h</small>
+          <strong>{mph ? toMph(kmh) : Math.round(kmh)}</strong>
+          <small>{mph ? "mph" : "km/h"}</small>
         </span>
       ) : null}
     </div>
@@ -1537,7 +1549,13 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         ) : null}
       </div>
 
-      {!arrived ? <SpeedDisplay limit={limit} speedMps={fix?.speedMps} /> : null}
+      {!arrived ? (
+        <SpeedDisplay
+          limit={limit}
+          speedMps={fix?.speedMps}
+          mph={!!progress && mphAt(route?.mph, progress.snap.index)}
+        />
+      ) : null}
 
       <div className="nav-footer">
         {progress ? (

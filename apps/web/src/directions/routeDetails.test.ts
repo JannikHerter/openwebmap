@@ -162,6 +162,22 @@ describe("fetchRouteDetails", () => {
     expect(speedLimitAt(speedLimits, 334_000)).toBe("none");
   });
 
+  it("gives the signs along the road their number, in mph up to the border", async () => {
+    const line: LngLat[] = [50, 50.005, 50.01, 50.015].map((lat) => [7, lat]);
+    const at = (begin_shape_index: number, speed_limit: number) => ({
+      ...{ begin_shape_index, end_shape_index: begin_shape_index + 1 },
+      ...{ speed_limit, length: 0.556 },
+    });
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) =>
+      Response.json({
+        shape: JSON.parse(String(init.body)).encoded_polyline,
+        edges: [at(0, 97), at(1, 48), at(2, 80)],
+      }),
+    );
+    const { streets } = await fetchRouteDetails({ ...route, shape: line, mph: [[0, 2]] });
+    expect(streets.map((s) => s.limit)).toEqual([30, 80]);
+  });
+
   it("stops publishing when navigation cancels even if the remaining responses still arrive", async () => {
     const controller = new AbortController();
     vi.stubGlobal("fetch", async () => Response.json({ edges: [{ speed_limit: 30, length: 1 }] }));
