@@ -248,8 +248,9 @@ Tried and left out (129 plans with 1,025 departures, the timetable with France, 
 - **30 minutes first, then two hours:** 3 to 18 % more work.
 - **Keeping the lower bounds** for the second request of a plan: 2 to 3 % less.
 
-nigiri's test asks for random departures on 150 random timetables, half of them with delayed and
-cancelled trips, and compares each with a search of its own.
+The ways on after those 1,025 departures were all as good as with a search each, in two thirds of
+the processor time. nigiri's test asks for random departures on 150 random timetables, half of them
+with delayed and cancelled trips, and compares each with a search of its own.
 
 ## Optional build: compact import
 
