@@ -16,3 +16,7 @@ serve({ fetch: app.fetch, port: config.port }, ({ port }) =>
     `${new Date().toISOString()} platform on :${port}, offers ${[...config.offers].join(", ") || "nothing"}`,
   ),
 );
+
+// node as a container's first process ignores SIGTERM without a handler: every deploy would wait
+// for Docker's ten seconds. Nothing here has to be saved
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => process.exit(0));
