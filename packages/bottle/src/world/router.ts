@@ -680,7 +680,7 @@ const FAR_COST = 43_200;
 const SIGMA = 4.07;
 const BETA = 3;
 /** Bikes rather take small roads. */
-const LEVEL_PENALTY = [3, 1.6, 1];
+const LEVEL_PENALTY = [1.5, 1.25, 1];
 
 const opened = new Set<number>();
 function openShared(path: string): number {
