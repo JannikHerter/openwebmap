@@ -21,12 +21,14 @@ The list is transit-feeds.jsonl, one feed per line:
     licence, licence_at    its licence, and the publisher's page where it was read
     credit, credit_url     who to name (/api/transit/v1/credits, the line under every result:
                   run transit-credits.ts after a change)
-    required      the import doesn't run without it, and is reported as failed once its
-                  last confirmed copy is older than max_age_days
+    required      a country's main file. The import doesn't run without it, and is reported as failed
+                  once its last confirmed copy is older than max_age_days. Of a trip that is in two
+                  files its copy stays, unless the other one allows more
     max_age_days  (7). Without `required`: the import runs without the feed, and only reports it
     drop_agencies operators left out of the import: another feed has them
     replaces      {feed id: operators}: left out of that feed while this one is used, because
-                  this file has their trips too
+                  this file has their trips too. Once this one is missing or ends within
+                  REPLACES_DAYS, the other feed's are back
     replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
@@ -123,6 +125,8 @@ HORIZON = 120
 COMPARE_DAYS = 14
 # a file that broke the import is tried again after this long (MOTIS may have been updated)
 RETRY_BROKEN_DAYS = 7
+# another feed's trips are left out only while the file with the same ones goes on for this long
+REPLACES_DAYS = 14
 
 
 class Bad(Exception):
@@ -178,11 +182,20 @@ def hosts():
         return json.load(f)
 
 
+def replaces(f, state):
+    """Whether this feed can stand for another one's trips: not without a file, or with one about to end."""
+    if not state:  # (nothing was downloaded here: the list alone counts)
+        return True
+    end = (today() + dt.timedelta(days=REPLACES_DAYS)).isoformat()
+    return os.path.exists(zip_of(f["id"])) and state.get(f["id"], {}).get("last_day", "9999") >= end
+
+
 def shell():
-    """Lines for transit-feeds.sh: "feed id|url|licence|credit", "rt id|url|gap" and
-    "prepare id|option|value" (of transit-prepare-feed.py)."""
+    """Lines for transit-feeds.sh: "feed id|url|licence|credit", "rt id|url|gap",
+    "prepare id|option|value" (of transit-prepare-feed.py) and "keep id"."""
     known = hosts()
-    feeds = active()
+    feeds, state = active(), load_state()
+    stands = [f for f in feeds if (f.get("replaces") or f.get("replaces_lines")) and replaces(f, state)]
     for f in feeds:
         print("feed", "|".join((f["id"], f["url"], f.get("licence", ""), f.get("credit", ""))))
     for f in feeds:
@@ -190,10 +203,10 @@ def shell():
             gap = known.get(urllib.parse.urlparse(url).netloc, {}).get("rt_gap_s", "")
             print("rt", f"{f['id']}|{url}|{gap}")
     for f in feeds:
-        others = [name for g in feeds for name in g.get("replaces", {}).get(f["id"], [])]
+        others = [name for g in stands for name in g.get("replaces", {}).get(f["id"], [])]
         for name in f.get("drop_agencies", []) + others:
             print("prepare", f"{f['id']}|--drop-agency|{name}")
-        for line in [line for g in feeds for line in g.get("replaces_lines", {}).get(f["id"], [])]:
+        for line in [line for g in stands for line in g.get("replaces_lines", {}).get(f["id"], [])]:
             print("prepare", f"{f['id']}|--drop-line|{line}")
         for name in f.get("only_agencies", []):
             print("prepare", f"{f['id']}|--only-agency|{name}")
@@ -207,6 +220,9 @@ def shell():
             print("prepare", f"{f['id']}|--headsigns|{f['headsigns']}")
         if f.get("trip_transfers"):
             print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
+    for f in feeds:
+        if f.get("required"):
+            print("keep", f["id"])
 
 
 def publishers():
