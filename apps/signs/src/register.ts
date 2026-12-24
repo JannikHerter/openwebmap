@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { compareSign, type Finding, type Outcome } from "./compare.ts";
 import { flandersSigns, type RegisterSign } from "./flanders.ts";
-import { osmWays, type Standing, standing } from "./osm.ts";
+import { editedSince, osmWays, type Standing, standing } from "./osm.ts";
 import { valhallaRoads } from "./roads.ts";
 
 /**
@@ -14,7 +14,7 @@ import { valhallaRoads } from "./roads.ts";
 
 const PARALLEL = 4;
 
-export function feature(f: Finding<RegisterSign>) {
+export function feature(f: Finding<RegisterSign>, edited?: string) {
   return {
     type: "Feature" as const,
     geometry: { type: "Point" as const, coordinates: f.sign.lngLat.map((v) => +v.toFixed(6)) },
@@ -27,6 +27,7 @@ export function feature(f: Finding<RegisterSign>) {
       code: f.sign.code,
       facing: Math.round(f.sign.facing),
       last: f.sign.lastSeen.slice(0, 10),
+      ...(edited ? { edited } : {}),
       register: f.sign.id,
     },
   };
@@ -87,7 +88,7 @@ async function main() {
   });
   await writeFile(
     output,
-    `${JSON.stringify({ type: "FeatureCollection", features: list.map(feature) })}\n`,
+    `${JSON.stringify({ type: "FeatureCollection", features: list.map((f) => feature(f, editedSince(f, ways.get(f.wayId)))) })}\n`,
   );
   console.log(`${signs.length} speed signs put up in ${year}`);
   for (const [outcome, n] of outcomes) console.log(`${n}\t${outcome}`);

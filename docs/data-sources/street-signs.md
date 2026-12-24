@@ -48,12 +48,13 @@ answers 429.
 3. **Sign to road** (`roads.ts`, `compare.ts`). The road beside the sign that runs the way its
    readers drive. The limit is looked up at five points 3 to 45 m after the sign, because a sign
    speaks for the road after it and the map's limit may start a little later.
-4. **What is left out**: signs in fewer than 3 photos; under 0.42 m (car parks, roadworks); with
-   a panel below ("lorries", "22–6 h"); beyond the road's end; at a fork or
+4. **What is left out**: signs in fewer than 3 photos; under 0.42 m (car parks, roadworks); limits
+   below 20 km/h (yards); beyond the road's end; at a fork or
    beside a parallel road, when the other road has the sign's limit; signs the cameras saw while
    they drove on another road.
-5. **The road in OSM today** (`osm.ts`). Left out when it has the sign's limit by now, or when
-   somebody edited it after the last photo.
+5. **The road in OSM today** (`osm.ts`). Left out when it has the sign's limit by now. `edited`
+   says when somebody edited the road after the last photo. That is no proof that it is right: of
+   75 errors confirmed by eye in Amsterdam, 56 had survived a later edit.
 
 German photos are read with Panoramax' French sign model. Speed limits look the same in both
 countries; for other signs its codes are not reliable there.

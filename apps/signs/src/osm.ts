@@ -9,25 +9,30 @@ export type OsmWay = {
 };
 
 export type Standing =
-  /** Nobody touched the road since the photo: the sign is the newer source. */
+  /** The road still has no limit or another one. */
   | "open"
   /** The road says the sign's limit by now, or in one direction, or at some hours. */
   | "already mapped"
-  /** Somebody edited the road after the photo. They may have seen a newer sign. */
-  | "edited since"
   | "road is gone";
 
-export function standing(
-  { signKph, sign }: Finding<StandingSign>,
-  way: OsmWay | undefined,
-): Standing {
+export function standing({ signKph }: Finding<StandingSign>, way: OsmWay | undefined): Standing {
   if (!way || way.visible === false) return "road is gone";
   const known = Object.entries(way.tags ?? {}).some(
     ([key, value]) =>
       key.includes("maxspeed") && value.split(/\D+/).some((n) => Number(n || NaN) === signKph),
   );
   if (known) return "already mapped";
-  return Date.parse(way.timestamp) > Date.parse(sign.lastSeen) ? "edited since" : "open";
+  return "open";
+}
+
+/**
+ * The day of the road's last edit, if it came after the sign was seen. A hint for the person who
+ * looks, no more: of 75 errors confirmed by eye in Amsterdam, 56 had survived a later edit.
+ */
+export function editedSince({ sign }: Finding<StandingSign>, way: OsmWay | undefined) {
+  return way && Date.parse(way.timestamp) > Date.parse(sign.lastSeen)
+    ? way.timestamp.slice(0, 10)
+    : undefined;
 }
 
 const WAYS_PER_REQUEST = 200;

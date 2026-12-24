@@ -114,10 +114,14 @@ describe("checkSign", () => {
       asked.push(...queries);
       return queries.map(() => [road()]);
     });
-    expect(asked.map((q) => q.heading)).toEqual([270, 270, 270, 270, 270]);
-    const west = asked.map((q) => q.lngLat[0]);
+    expect(asked.map((q) => q.heading)).toEqual([
+      ...[270, 270, 270, 270, 270],
+      ...[235, 305, 235, 305], // round a bend
+    ]);
+    const straight = asked.slice(0, 5);
+    const west = straight.map((q) => q.lngLat[0]);
     expect(west).toEqual(west.toSorted((a, b) => b - a));
-    expect(asked.map((q) => q.lngLat[1].toFixed(6))).toEqual(asked.map(() => "49.603200"));
+    expect(straight.map((q) => q.lngLat[1].toFixed(6))).toEqual(straight.map(() => "49.603200"));
   });
 
   it("asks nothing about signs that are too small or seen too rarely", async () => {
@@ -126,6 +130,9 @@ describe("checkSign", () => {
       outcome: "too small for a road sign",
     });
     expect(await checkSign(sign({ photos: 2 }), never)).toEqual({ outcome: "seen too rarely" });
+    expect(await checkSign(sign({ code: "FR:B14[10]" }), never)).toEqual({
+      outcome: "too low for a public road",
+    });
     expect(await checkSign(sign({ code: "FR:B1" }), never)).toBeUndefined();
   });
 });

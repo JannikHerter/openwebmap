@@ -32,6 +32,7 @@ export type Outcome =
   | "finding"
   | "seen too rarely"
   | "too small for a road sign"
+  | "too low for a public road"
   | "no road along it"
   | "not beside the road"
   | "seen from another road";
@@ -54,10 +55,14 @@ const CAMERA_RADIUS_M = 9;
 const AHEAD_M = [3, 10, 18, 30, 45];
 /** The road is known from the first of them, the others only show where its limit starts. */
 const NEAR = 3;
+/** Bends to either side: only to see whether the map has the limit there. */
+const BENDS = [30, 45].flatMap((m) => [-35, 35].map((turn) => ({ m, turn })));
 /** The finding names the road this many steps ahead: the way at the sign itself may end there. */
 const NAMED = 4;
 const MAX_PAST_END_M = 4;
 const CAMERAS = 4;
+/** Lower limits are for yards, car parks and works entrances. */
+const MIN_KPH = 20;
 const RAD = Math.PI / 180;
 
 function ahead([lng, lat]: Position, heading: number, m: number): Position {
@@ -89,17 +94,21 @@ export async function compareSign<S extends StandingSign>(
   cameras: Position[],
   find: FindRoads,
 ): Promise<Verdict<S>> {
+  if (limit.kph < MIN_KPH) return { outcome: "too low for a public road" };
   // the traffic it speaks to drives against its face
   const heading = (sign.facing + 180) % 360;
+  const roadsAt = (m: number, turn: number) => ({
+    lngLat: ahead(sign.lngLat, heading + turn, m),
+    heading: (heading + turn + 360) % 360,
+    radiusM: ROAD_RADIUS_M,
+  });
   const found = await find([
-    ...AHEAD_M.map((m) => ({
-      lngLat: ahead(sign.lngLat, heading, m),
-      heading,
-      radiusM: ROAD_RADIUS_M,
-    })),
+    ...AHEAD_M.map((m) => roadsAt(m, 0)),
+    ...BENDS.map(({ m, turn }) => roadsAt(m, turn)),
     ...cameras.map((lngLat) => ({ lngLat, heading, radiusM: CAMERA_RADIUS_M })),
   ]);
-  return judge(sign, limit, found.slice(0, AHEAD_M.length), found.slice(AHEAD_M.length));
+  const cameraAt = AHEAD_M.length + BENDS.length;
+  return judge(sign, limit, found.slice(0, cameraAt), found.slice(cameraAt));
 }
 
 export function judge<S extends StandingSign>(

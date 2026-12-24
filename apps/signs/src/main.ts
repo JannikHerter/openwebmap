@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { checkSign, type Finding, type Outcome } from "./compare.ts";
 import { speedSign } from "./limits.ts";
-import { osmWays, type Standing, standing } from "./osm.ts";
+import { editedSince, osmWays, type Standing, standing } from "./osm.ts";
 import { type DumpRow, photoFromDump } from "./panoramax.ts";
 import { type PlacedSign, placeSigns } from "./place.ts";
 import { valhallaRoads } from "./roads.ts";
@@ -32,7 +32,7 @@ export function cellsOf([lng, lat]: readonly [number, number]): string[] {
   return [...keys];
 }
 
-export function feature(f: Finding) {
+export function feature(f: Finding, edited?: string) {
   const { sign } = f;
   return {
     type: "Feature" as const,
@@ -49,6 +49,7 @@ export function feature(f: Finding) {
       runs: sign.runs,
       first: sign.firstSeen.slice(0, 10),
       last: sign.lastSeen.slice(0, 10),
+      ...(edited ? { edited } : {}),
       // what a person looks at: the nearest photos, and where in them the sign is
       evidence: sign.seen.slice(0, 3).map((s) => ({
         collection: s.sighting.run,
@@ -136,7 +137,7 @@ async function main() {
   });
   await writeFile(
     output,
-    `${JSON.stringify({ type: "FeatureCollection", features: list.map(feature) })}\n`,
+    `${JSON.stringify({ type: "FeatureCollection", features: list.map((f) => feature(f, editedSince(f, ways.get(f.wayId)))) })}\n`,
   );
   console.log(`${photos} photos with signs, ${signs.length} speed signs placed`);
   for (const [outcome, n] of [...outcomes].sort((a, b) => b[1] - a[1]))

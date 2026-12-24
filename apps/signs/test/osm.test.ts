@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding } from "../src/compare.ts";
-import { type OsmWay, standing } from "../src/osm.ts";
+import { editedSince, type OsmWay, standing } from "../src/osm.ts";
 
 const finding = {
   wayId: 1,
@@ -23,10 +23,18 @@ describe("standing", () => {
     ["already mapped", way({ "maxspeed:backward": "30", "maxspeed:forward": "50" })],
     ["already mapped", way({ maxspeed: "50", "maxspeed:conditional": "30 @ (22:00-06:00)" })],
     ["already mapped", way({ "zone:maxspeed": "DE:30" })],
-    ["edited since", way({ maxspeed: "50" }, { timestamp: "2026-06-01T00:00:00Z" })],
+    ["open", way({ maxspeed: "50" }, { timestamp: "2026-06-01T00:00:00Z" })],
     ["road is gone", way({}, { visible: false })],
     ["road is gone", undefined],
   ])("%s: %o", (expected, w) => {
     expect(standing(finding, w)).toBe(expected);
+  });
+});
+
+describe("editedSince", () => {
+  it("says when somebody edited the road after the sign was seen", () => {
+    expect(editedSince(finding, way({}, { timestamp: "2026-06-01T00:00:00Z" }))).toBe("2026-06-01");
+    expect(editedSince(finding, way({}))).toBeUndefined();
+    expect(editedSince(finding, undefined)).toBeUndefined();
   });
 });
