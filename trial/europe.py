@@ -54,6 +54,20 @@ def ask(url, body, kind):   # "later": the list, then two pages in each directio
             p = json.loads(raw); pages.append(p)
     return t, 200, json.dumps(dict(itineraries=[i for p in pages for i in p["itineraries"]], cursors=[(p.get("nextPageCursor"), p.get("previousPageCursor")) for p in pages])).encode()
 req = {(s[0], k): request(s[1], q, k.split('-')[0]) for s in servers for k, q in qs.items()}
+if os.environ.get("PAGES"):   # instead: the first two pages against the search's direction ("earlier" for depart-at), each as a question of its own
+    old, req, keys = req, {}, []
+    for tt in dict.fromkeys(s[0].split("-")[0] for s in servers):
+        same = [s[0] for s in servers if s[0].split("-")[0] == tt]
+        for k, q in qs.items():
+            url, body = old[same[0], k]; c = None
+            for i in (1, 2):
+                _, st, raw = get(url + (f"&pageCursor={urllib.parse.quote(c)}" if c else ""), body)
+                c = json.loads(raw).get("nextPageCursor" if q[3] else "previousPageCursor") if st == 200 else None
+                if not c: break
+                for s in same: u = old[s, k][0]; req[s, f"{k}/{i}"] = (f"{u}&pageCursor={urllib.parse.quote(c)}", old[s, k][1])
+                keys.append(f"{k}/{i}")
+    qs = {k: None for k in dict.fromkeys(keys) if all((s[0], k) in req for s in servers)}
+    print(len(qs), "pages")
 def clean(raw):
     try: j = json.loads(raw); j.pop("debugOutput", None); j.pop("requestParameters", None); return j
     except ValueError: return raw.decode(errors="replace")
