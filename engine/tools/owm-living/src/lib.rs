@@ -16,6 +16,7 @@ pub mod far;
 pub mod feature;
 pub mod geometry;
 pub mod kv;
+pub mod lines;
 pub mod model;
 pub mod mvt;
 pub mod osc;

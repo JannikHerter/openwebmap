@@ -315,6 +315,13 @@ fn compare_ways(name: &str, list: &[(&str, &str)], old: &[i64], new: &[i64]) {
 
 const FOREST: &[(&str, &str)] = &[("landuse", "forest")];
 
+/// A forest whose edges are these ways.
+fn forest_of(ways: &[i64]) -> Object {
+    let member = |id: &i64| Member { object: ObjId { kind: Kind::Way, id: *id }, role: String::new() };
+    let tags = tags(&[("type", "multipolygon"), ("landuse", "forest")]);
+    Object::Relation(Relation { id: 1, version: 1, tags, members: ways.iter().map(member).collect() })
+}
+
 #[test]
 fn a_spike_that_goes_away_is_a_change() {
     // seen in Luxembourg, way 457990378 in December 2026: there and back again
@@ -344,25 +351,34 @@ fn the_same_edges_in_another_order_are_a_change() {
 #[test]
 fn a_part_far_away_changes_nothing_here() {
     // an area of two parts, 10 km apart, the first one with a spike. The second one goes away
-    let parts = |ways: &[i64]| {
-        let member = |id: &i64| Member { object: ObjId { kind: Kind::Way, id: *id }, role: "outer".into() };
-        let tags = tags(&[("type", "multipolygon"), ("landuse", "forest")]);
-        Object::Relation(Relation { id: 1, version: 1, tags, members: ways.iter().map(member).collect() })
-    };
     let mut old = vec![node(1, 0, 0), node(2, 9_000, 0), node(3, 9_000, 9_000), node(4, 15_000, 12_000)];
     old.extend([node(5, 0, 9_000), node(6, 1_400_000, 0), node(7, 1_409_000, 0), node(8, 1_409_000, 9_000)]);
-    old.extend([way(1, &[], &[1, 2, 3, 4, 3, 5, 1]), way(2, &[], &[6, 7, 8, 6]), parts(&[1, 2])]);
-    compare_states("far-part", &old, &[parts(&[1])]);
+    old.extend([way(1, &[], &[1, 2, 3, 4, 3, 5, 1]), way(2, &[], &[6, 7, 8, 6]), forest_of(&[1, 2])]);
+    compare_states("far-part", &old, &[forest_of(&[1])]);
 }
 
 #[test]
 fn a_far_end_can_make_the_whole_thing_large_enough() {
     // a strip of 30 pixels at zoom 12, on both sides of a tile's edge, with a little less than the four square
-    // pixels a forest needs. Its right end grows: the tile on the left shows it now too
+    // pixels a forest needs. Its last three pixels on the right grow, too far away for the tile on the left to
+    // have an edge that changes: it shows the strip now all the same. The forest has a second, large part, which
+    // is why all of it is drawn from zoom 7 on, before and after
     let (left, right) = (523_437 - 51_500, 523_437 + 51_500);
     let mut old = vec![node(1, left, 0), node(2, right, 0), node(3, right, 285), node(4, left, 285)];
+    old.push(node(5, right - 10_300, 285));
+    old.extend([node(6, 0, 900_000), node(7, 900_000, 900_000), node(8, 0, 1_800_000)]);
+    old.extend([way(1, &[], &[1, 2, 3, 5, 4, 1]), way(2, &[], &[6, 7, 8, 6]), forest_of(&[1, 2])]);
+    compare_states("far-end", &old, &[node(3, right, 4_000)]);
+}
+
+#[test]
+fn a_tile_in_the_middle_of_a_change_has_none_of_its_edges() {
+    // a forest of seven by seven tiles of zoom 15: it is planted, and then a corner of it is felled
+    let mut old = vec![node(1, 0, 0), node(2, 800_000, 0), node(3, 800_000, 500_000), node(4, 0, 500_000)];
+    old.push(node(5, 100, 100));
+    compare_states("planted", &old, &[way(1, FOREST, &[1, 2, 3, 4, 1])]);
     old.push(way(1, FOREST, &[1, 2, 3, 4, 1]));
-    compare_states("far-end", &old, &[node(3, right, 700)]);
+    compare_states("felled", &old, &[way(1, FOREST, &[1, 2, 5, 4, 1])]);
 }
 
 #[test]
@@ -373,10 +389,7 @@ fn where_a_ring_starts_is_no_change() {
     old.extend((0..10).map(|n| node(10 + n, 10_000 + n as i32 * 900, 5_000 + n as i32 * 10)));
     old.extend((0..10).map(|n| node(20 + n, 30_000 - n as i32 * 900, 9_000 + n as i32 * 10)));
     let ring = |from: i64| (0..=20).map(|n| 10 + (from + n) % 20).collect::<Vec<_>>();
-    let member = |id| Member { object: ObjId { kind: Kind::Way, id }, role: String::new() };
-    let tags = tags(&[("type", "multipolygon"), ("landuse", "forest")]);
-    old.push(Object::Relation(Relation { id: 1, version: 1, tags, members: vec![member(1), member(2)] }));
-    old.extend([way(1, &[], &[1, 2, 3, 4, 5, 6, 1]), way(2, &[], &ring(0))]);
+    old.extend([way(1, &[], &[1, 2, 3, 4, 5, 6, 1]), way(2, &[], &ring(0)), forest_of(&[1, 2])]);
     for from in [5, 10, 15] {
         compare_states("ring-start", &old, &[way(2, &[], &ring(from))]);
     }

@@ -17,10 +17,11 @@ use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
 use crate::base::Ready;
 use crate::bytes::Writer;
 use crate::cell::World;
-use crate::draw::{Drawing, Form, Reader, is_kept, tolerance_of};
+use crate::draw::{Drawing, Form, MAX_ZOOM, Reader, is_kept, tolerance_of};
 use crate::far;
 use crate::feature::{Attr, Feature, Grid, Layer};
 use crate::geometry::{self, Path, Polygon, Window};
+use crate::lines::{self, Rules};
 use crate::model::ObjId;
 use crate::mvt::{self, EXTENT, LayerWriter, Point, Shape};
 use crate::schema::post::{self, Step};
@@ -212,6 +213,19 @@ fn cut(drawing: &Drawing, tile: TileId) -> Option<Shape> {
     match &drawing.form {
         Form::Point(p) => window.has(*p).then(|| Shape::Points(vec![step(p)])),
         Form::Line(line) => {
+            // rounded twice, as Planetiler does: it keeps lines on zoom 15's grid at first
+            let finer = MAX_ZOOM as u32 - z as u32;
+            let at = |v: u32, o: i64| {
+                let fine = (v as i64 - o + (1i64 << (shift - finer) >> 1)) >> (shift - finer);
+                ((fine + (1i64 << finer >> 1)) >> finer) as i32
+            };
+            let steps = |path: &[World]| -> Vec<Point> {
+                let path = geometry::simplify(path, tolerance);
+                let mut points: Vec<Point> =
+                    path.iter().map(|p| (at(p.x, origin.0), at(p.y, origin.1))).collect();
+                points.dedup();
+                points
+            };
             let mut lines: Vec<Vec<Point>> =
                 geometry::clip_line(line, &window).iter().map(|part| steps(part)).collect();
             lines.retain(|l| l.len() >= 2);
@@ -378,12 +392,12 @@ fn merge(
     out
 }
 
-fn world(p: &Point) -> World {
+pub fn world(p: &Point) -> World {
     // room for the buffer left of the tile: the tile's steps become positions on a sheet of their own
     World { x: (p.0 + (1 << 24)) as u32, y: (p.1 + (1 << 24)) as u32 }
 }
 
-fn point(p: &World) -> Point {
+pub fn point(p: &World) -> Point {
     (p.x as i32 - (1 << 24), p.y as i32 - (1 << 24))
 }
 
@@ -394,61 +408,21 @@ fn merge_lines(shapes: Vec<Shape>, min_length: f64, tolerance: f64, buffer: f64)
             lines.extend(more);
         }
     }
-    let lines = join_lines(lines);
-    let edge = (1i64 << 24) - (buffer * STEPS) as i64;
-    let far = (1i64 << 24) + EXTENT as i64 + (buffer * STEPS) as i64;
-    let window = Window { min: (edge, edge), max: (far, far) };
-    let mut out: Vec<Vec<Point>> = Vec::new();
-    for line in lines {
-        let line: Path = line.iter().map(world).collect();
-        if geometry::length(&line) < min_length * STEPS {
-            continue;
-        }
-        for part in geometry::clip_line(&geometry::simplify(&line, tolerance * STEPS), &window) {
-            out.push(part.iter().map(point).collect());
-        }
-    }
+    let rules = Rules {
+        min_length: min_length * STEPS,
+        min_stub: min_length.min(0.5) * STEPS,
+        tolerance: tolerance * STEPS,
+    };
+    let edge = |v: i32| v as f64 >= -buffer * STEPS && v as f64 <= EXTENT as f64 + buffer * STEPS;
+    let mut out: Vec<Vec<Point>> = lines::join(&lines, rules);
+    out.retain(|line| line.len() >= 2 && line.iter().any(|p| edge(p.0) && edge(p.1)));
+    // where they start along a curve that fills the tile, as in Planetiler: neighbours pack better
+    let place = |p: Point| {
+        let zigzag = |v: i32| (v << 1 ^ v >> 31) as u32 & 0x7fff;
+        TileId { z: 15, x: zigzag(p.0), y: zigzag(p.1) }.number()
+    };
+    out.sort_by_key(|line| place(line[0]));
     (!out.is_empty()).then_some(Shape::Lines(out))
-}
-
-/// Joins lines at every point where exactly two ends meet.
-fn join_lines(lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
-    let mut ends: BTreeMap<Point, Vec<usize>> = BTreeMap::new();
-    for (at, line) in lines.iter().enumerate() {
-        for end in [line.first(), line.last()].into_iter().flatten() {
-            ends.entry(*end).or_default().push(at);
-        }
-    }
-    let mut used = vec![false; lines.len()];
-    let mut out = Vec::new();
-    // from the ends of chains first, then what is left: closed loops
-    for pass in 0..2 {
-        for start in 0..lines.len() {
-            let (Some(first), Some(last)) = (lines[start].first(), lines[start].last()) else { continue };
-            let is_end = |p: &Point| ends.get(p).is_none_or(|e| e.len() != 2);
-            if used[start] || (pass == 0 && !is_end(first) && !is_end(last)) {
-                continue;
-            }
-            used[start] = true;
-            let mut path = lines[start].clone();
-            if pass == 0 && !is_end(first) {
-                path.reverse();
-            }
-            while let Some(end) = path.last().copied() {
-                let Some(list) = ends.get(&end).filter(|e| e.len() == 2) else { break };
-                let Some(&next) = list.iter().find(|n| !used[**n]) else { break };
-                used[next] = true;
-                let line = &lines[next];
-                if line.first() == Some(&end) {
-                    path.extend(&line[1..]);
-                } else {
-                    path.extend(line.iter().rev().skip(1));
-                }
-            }
-            out.push(path);
-        }
-    }
-    out
 }
 
 /// Joining works on a grid so many times finer than the tile's, because growing and shrinking round twice.
@@ -597,20 +571,6 @@ mod tests {
         for n in (0..2_000_000).step_by(977) {
             assert_eq!(TileId::from_number(n).number(), n);
         }
-    }
-
-    #[test]
-    fn lines_join_where_two_ends_meet() {
-        let joined = join_lines(vec![
-            vec![(0, 0), (10, 0)],
-            vec![(20, 0), (10, 0)],
-            vec![(20, 0), (30, 5)],
-            vec![(20, 0), (30, -5)],
-        ]);
-        assert_eq!(
-            joined,
-            vec![vec![(0, 0), (10, 0), (20, 0)], vec![(20, 0), (30, 5)], vec![(20, 0), (30, -5)],]
-        );
     }
 
     #[test]
