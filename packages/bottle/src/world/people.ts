@@ -174,7 +174,7 @@ export class Planner extends Person {
     );
     const names = new Set(closures.flatMap((c) => truth.closes(c)));
     const over = way.edges.find((e) => e.to - e.from > 5 && names.has(e.edge.key));
-    const said = /roadworks sites? or closure|passes it|closures? on/i.test(phone.text());
+    const said = /roadworks( site)? or closures? planned|passes it/.test(phone.text());
     rules.check(
       "planned-drive-knows-closures",
       !over || said || now - this.calm() < KNOWN_MS,
