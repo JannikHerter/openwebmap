@@ -55,6 +55,19 @@ nigiri's `master` still has the old rule (2026-12-23). An image built before thi
 images, for imports and on the server. The patch has tests (`loader.merge_inter_src_*`, `rt.merged_copy_update_*`); the image
 build doesn't run them.
 
+## Alerts for a train without its day
+
+`nigiri-alerts.patch` (`src/rt/gtfsrt_alert.cc`, for the server only) finds the trains that SNCF's alerts name. Such an alert has only
+the beginning of the trip id ("OCESN7375F", in the timetable "OCESN7375F1187_F:OUI:…") and no day, so nigiri found none of the 4,534
+trains of a feed (2026-12-24, [#837](https://github.com/JannikHerter/openwebmap/issues/837)). Its active period doesn't say the day either: it starts when the alert was
+written, often the evening before.
+
+When an alert's trip isn't found and it has no day or time, the patch looks at the trips of the same feed whose ids begin that way
+(never cutting a number in two). If exactly **one run** of them is in the alert's period, with the period's last day counted whole,
+the alert belongs to it. With several, or without a period, nothing is shown: a train that runs must not look cancelled.
+Alerts for weeks (works, carriage positions) are left out that way. An alert alone doesn't make a train "on time" (`has_rt_data`).
+Tests: `alert_id_start.*`.
+
 ## Memory patches
 
 MOTIS 2.11.4 (the latest release, and `master` as of 2026-11-18) reads its two biggest files
