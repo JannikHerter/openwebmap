@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
-use super::place::{Address, Parts, Place, Shared, addresses, places, string};
+use super::place::{Addresses, Place, Shared, addresses, places, string};
 
 /// A key and value ("amenity=restaurant") among the words.
 pub fn tag_word(kv: &str) -> String {
@@ -90,7 +90,7 @@ pub struct Bucket {
 #[derive(Debug)]
 pub struct Header {
     pub first_id: u32,
-    pub addresses: Vec<Rc<Address>>,
+    pub addresses: Rc<Addresses>,
     pub buckets: Vec<Bucket>,
     /// the best known places, for one or two letters
     pub top: Link,
@@ -105,15 +105,15 @@ pub struct Header {
 }
 
 impl Header {
-    pub fn parse(bytes: &[u8], area: &Area, shared: &Shared, parts: &mut Parts) -> Option<Header> {
+    pub fn parse(bytes: &[u8], area: &Area, shared: &Shared) -> Option<Header> {
         let mut r = Reader(bytes);
         let country = r.varint()?.try_into().ok()?;
         let border = r.u8()? != 0;
         // the blocks follow the header
-        let mut at = area.header.at + area.header.len as u64;
+        let mut at = area.header.at.checked_add(area.header.len as u64)?;
         let mut link = |r: &mut Reader| -> Option<Link> {
             let l = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
-            at += l.len as u64;
+            at = at.checked_add(l.len as u64)?;
             Some(l)
         };
         let top = link(&mut r)?;
@@ -137,7 +137,7 @@ impl Header {
             }
             sheets.push((first_sheet.checked_add(i)?, b));
         }
-        let addresses = addresses(&mut r, shared, parts)?;
+        let addresses = addresses(&mut r, shared)?;
         Some(Header { first_id: area.first_id, addresses, buckets, top, points, sheets, country, border })
     }
 

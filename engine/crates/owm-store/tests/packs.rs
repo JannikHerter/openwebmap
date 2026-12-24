@@ -1,5 +1,6 @@
 use owm_store::{
-    Built, Codec, Dataset, Kind, Link, PackId, PackWriter, Range, SHEET, Stop, Store, Trailer, drive, merge, retry,
+    Built, Codec, Dataset, Kind, Link, PackId, PackWriter, Range, SHEET, Stop, Store, Trailer, crc32, drive, merge,
+    retry,
 };
 
 fn block(i: u64) -> Vec<u8> {
@@ -138,6 +139,26 @@ fn a_damaged_pack_never_panics() {
             assert_eq!((a.unwrap().to_vec(), b.unwrap().to_vec()), (b"new four".to_vec(), b"five".to_vec()));
             assert!(c.is_none());
         }
+    }
+}
+
+/// Its checksums fit: whoever wrote it computed them.
+#[test]
+fn a_block_outside_the_file_is_damage() {
+    for offset in [u64::MAX - 3, u64::MAX, 1 << 40] {
+        let (mut file, built) = delta();
+        let root = built.root as usize;
+        // the directory's first entry: where its blocks start
+        file[root..root + 8].copy_from_slice(&offset.to_le_bytes());
+        let end = file.len() - 4;
+        let crc = crc32(&file[root..end]);
+        file[end..].copy_from_slice(&crc.to_le_bytes());
+        let store = Store::new(1 << 20);
+        let data = Dataset(vec![store.open(built.len, built.root)]);
+        let files = Files(vec![file]);
+        let mut job = retry(|s: &Store| s.block(&data, "cells", 5));
+        assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
+        assert_eq!(store.block(&data, "cells", 5), Err(Stop::Damaged));
     }
 }
 

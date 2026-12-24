@@ -2,6 +2,7 @@
 #![cfg(feature = "write")]
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use owm_search::model::{self, Doc, House, Info, Names};
 use owm_search::pack::houses::Sheet;
@@ -25,7 +26,7 @@ fn shared() -> Shared {
         kv: list(&["highway=residential", "amenity=cafe"]),
         countries: list(&["lu", "de"]),
         country_terms: vec![list(&["luxemburg", "lu"]), list(&["deutschland", "de"])],
-        country_words: vec![list(&["luxemburg", "lu"]), list(&["deutschland", "de"])],
+        country_words: Arc::new(vec![list(&["luxemburg", "lu"]), list(&["deutschland", "de"])]),
     }
 }
 
@@ -81,23 +82,24 @@ fn places_come_back_as_they_were() {
     let bytes = block(&shared, &sources);
     let mut r = Reader(&bytes);
     let mut parts = Parts::default();
-    let table = addresses(&mut r, &shared, &mut parts).unwrap();
+    let table = addresses(&mut r, &shared).unwrap();
     let back = places(&mut r, &shared, 100, &table).unwrap();
     assert!(r.0.is_empty());
     for (i, (p, s)) in back.iter().zip(&sources).enumerate() {
         assert_eq!((p.id, p.primary), (100 + i as u32 * 5, i == 0));
         assert_eq!(p.doc, s.doc);
-        assert_eq!((&p.info.n, &p.info.s, &p.info.hn), (&s.info.n, &s.info.s, &s.info.hn));
-        assert_eq!((&p.info.o, &p.info.x, p.info.h, &p.info.pts), (&s.info.o, &s.info.x, s.info.h, &s.info.pts));
-        assert_eq!(p.info.pc, s.address.postcode);
-        assert_eq!(p.info.cc, "LU");
-        assert_eq!(parts.get(p.info.a[2]), Some(&s.address.parts[2]));
-        match (p.info.e, s.info.e) {
+        let info = p.info(&shared, &mut parts).unwrap();
+        assert_eq!((&info.n, &info.s, &info.hn), (&s.info.n, &s.info.s, &s.info.hn));
+        assert_eq!((&info.o, &info.x, info.h, &info.pts), (&s.info.o, &s.info.x, s.info.h, &s.info.pts));
+        assert_eq!(info.pc, s.address.postcode);
+        assert_eq!(info.cc, "LU");
+        assert_eq!(parts.get(info.a[2]), Some(&s.address.parts[2]));
+        match (info.e, s.info.e) {
             (Some(a), Some(b)) => assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6)),
             (a, b) => assert_eq!(a, b),
         }
     }
-    assert_eq!(back[0].info.r, ["4001", "esch sur alzette", "lu", "luxemburg"]);
+    assert_eq!(back[0].info(&shared, &mut parts).unwrap().r, ["4001", "esch sur alzette", "lu", "luxemburg"]);
     // found by its names, in one word too, and by its address
     assert!(back[0].named("eglise", false) && back[0].named("kirchstr", true) && !back[0].named("kirchstr", false));
     assert!(back[0].addressed("esch", false) && back[0].addressed("4001", false));
@@ -115,8 +117,11 @@ fn damaged_places_dont_panic() {
             b[i] = v;
             for b in [&b[..], &b[..i]] {
                 let mut r = Reader(b);
-                if let Some(t) = addresses(&mut r, &shared, &mut Parts::default()) {
-                    let _ = places(&mut r, &shared, 100, &t);
+                if let Some(t) = addresses(&mut r, &shared) {
+                    for p in places(&mut r, &shared, 100, &t).unwrap_or_default() {
+                        let _ = (p.named("a", true), p.addressed("a", true));
+                        let _ = p.info(&shared, &mut Parts::default());
+                    }
                 }
                 let _ = Sheet::parse(b, &shared);
                 let _ = Page::parse(b);

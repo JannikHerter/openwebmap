@@ -51,6 +51,8 @@ pub struct Host {
     pack: SearchPack,
     /// bytes by section
     pub by_section: BTreeMap<String, (usize, usize)>,
+    /// prints each round trip
+    trace: bool,
 }
 
 impl Host {
@@ -61,7 +63,7 @@ impl Host {
         let root = Trailer::parse(&tail).ok_or_else(|| io::Error::other("no pack"))?.root;
         let store = Rc::new(Store::new(budget));
         let id = store.open(len, root);
-        Ok(Host { file, len, root, store, id, pack: SearchPack::new(id, limits), by_section: BTreeMap::new() })
+        Ok(Host { file, len, root, store, id, pack: SearchPack::new(id, limits), by_section: BTreeMap::new(), trace: false })
     }
 
     fn read(&self, r: Range) -> io::Result<Vec<u8>> {
@@ -117,10 +119,16 @@ impl Host {
         }
         t.round_trips += 1;
         if let Ok(root) = store.root(self.id) {
+            let mut now: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
             for r in &wants {
                 let name = root.sections.iter().rfind(|s| s.start() <= r.offset).map_or("?", |s| &s.name);
                 let e = self.by_section.entry(name.to_string()).or_default();
                 *e = (e.0 + 1, e.1 + r.len);
+                let e = now.entry(name).or_default();
+                *e = (e.0 + 1, e.1 + r.len);
+            }
+            if self.trace {
+                println!("  load {}: {now:?}", t.round_trips);
             }
         }
         for r in merge(&wants, GAP, 4 << 20) {
@@ -315,9 +323,62 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
     Ok(())
 }
 
+/// Answers questions, a JSON object per line: `q`, and if wanted `lat`, `lon`, `zoom` (14),
+/// `lang`, `limit` (5), `id`. A line each: `id`, `q` and the results in order.
+pub fn answers(file: &Arc<File>, limits: Limits, from: impl BufRead, mut to: impl Write) -> io::Result<()> {
+    let mut host = Host::open(file.clone(), 256 << 20, limits)?;
+    for line in from.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let question: Value = serde_json::from_str(&line)?;
+        let text = |k: &str| match &question[k] {
+            Value::String(s) => Some(s.clone()),
+            Value::Null => None,
+            v => Some(v.to_string()),
+        };
+        let mut url = format!("/api?limit={}&q=", text("limit").unwrap_or("5".into()));
+        url += &encode(&text("q").unwrap_or_default());
+        if let (Some(lon), Some(lat)) = (text("lon"), text("lat")) {
+            url += &format!("&lon={lon}&lat={lat}&zoom={}", text("zoom").unwrap_or("14".into()));
+        }
+        if let Some(lang) = text("lang") {
+            url += &format!("&lang={}", encode(&lang));
+        }
+        let (status, body) = host.round(&[url])?.0.remove(0);
+        let body: Value = serde_json::from_str(&body)?;
+        let mut out = json!({ "id": question["id"], "q": question["q"] });
+        if status == 200 {
+            let results = body["features"].as_array().into_iter().flatten().map(|f| {
+                let (p, at) = (&f["properties"], &f["geometry"]["coordinates"]);
+                let mut r = json!({ "name": p["name"], "lon": at[0], "lat": at[1] });
+                if let (Some(t), Some(id)) = (p["osm_type"].as_str(), p["osm_id"].as_u64()) {
+                    r["osm"] = format!("{t}{id}").into();
+                }
+                for k in ["street", "housenumber", "postcode", "city", "district", "locality", "countrycode"]
+                    .into_iter()
+                    .chain(["osm_key", "osm_value", "type", "extent"])
+                {
+                    if !p[k].is_null() {
+                        r[k] = p[k].clone();
+                    }
+                }
+                r
+            });
+            out["results"] = results.collect();
+        } else {
+            out["error"] = body["message"].clone();
+        }
+        writeln!(to, "{out}")?;
+    }
+    Ok(())
+}
+
 /// Answers one request, and says what it took.
 pub fn ask(file: &Arc<File>, url: &str, limits: Limits) -> io::Result<()> {
     let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+    host.trace = true;
     let (answers, t) = host.round(&[url.to_string()])?;
     let v: Value = serde_json::from_str(&answers[0].1).unwrap_or(Value::Null);
     for f in v["features"].as_array().into_iter().flatten() {

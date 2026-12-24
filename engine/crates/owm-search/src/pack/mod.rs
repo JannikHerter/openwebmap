@@ -30,6 +30,7 @@ pub mod words;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use owm_store::{Codec, Link, PackId, Reader, Stop, Store, unpack};
 
@@ -130,10 +131,12 @@ impl Pack {
                 .iter()
                 .map(|cc| named(cc).iter().map(|n| text::norm_phrase(n)).collect())
                 .collect(),
-            country_words: countries
-                .iter()
+            country_words: Arc::new(
+                countries
+                    .iter()
                 .map(|cc| named(cc).iter().flat_map(|n| text::words(n)).collect())
                 .collect(),
+            ),
             countries,
         };
         let rules = Rules::of(&meta.country_codes).with_country_words(country_words(&meta));
@@ -143,7 +146,7 @@ impl Pack {
         // (they follow the tree's pages in the same section)
         let after = pages.0.last().map_or(0, |(_, l)| l.at + l.len as u64);
         for (_, l) in &mut words.0 {
-            l.at += after;
+            l.at = l.at.checked_add(after)?;
         }
         let (weights, limits) = (Weights::default(), Limits::default());
         Some(Pack { id, meta, shared, rules, weights, areas, pages, words, limits })
@@ -263,7 +266,7 @@ impl Searcher<'_> {
         let a = &self.pack.areas[area];
         let bytes = self.store.linked(self.pack.id, "areas", a.header)?;
         let mut session = self.session.borrow_mut();
-        let h = Header::parse(&bytes, a, &self.pack.shared, &mut session.parts).ok_or(Stop::Damaged)?;
+        let h = Header::parse(&bytes, a, &self.pack.shared).ok_or(Stop::Damaged)?;
         let h = Rc::new(h);
         session.headers.insert(area, h.clone());
         Ok(h)
@@ -289,7 +292,7 @@ impl Searcher<'_> {
         let bytes = self.store.linked(self.pack.id, "tree", link)?;
         let mut r = Reader(&bytes);
         let shared = &self.pack.shared;
-        let table = place::addresses(&mut r, shared, &mut self.session.borrow_mut().parts);
+        let table = place::addresses(&mut r, shared);
         let places = table.and_then(|t| place::places(&mut r, shared, 0, &t)).ok_or(Stop::Damaged)?;
         let places = self.known(places);
         self.session.borrow_mut().blocks.insert(link.at, places.clone());
@@ -301,7 +304,7 @@ impl Searcher<'_> {
         let mut session = self.session.borrow_mut();
         let mut out = Vec::with_capacity(places.len());
         for p in places {
-            if let Some((first, n)) = p.info.h {
+            if let Some((first, n)) = p.houses {
                 session.streets.insert(first, n);
             }
             out.push(session.by_id.entry(p.id).or_insert_with(|| Rc::new(p)).clone());
@@ -708,7 +711,8 @@ impl Index for Searcher<'_> {
     }
 
     fn info(&self, id: u32) -> Answer<Option<Info>> {
-        Ok(self.place(id)?.map(|p| p.info.clone()))
+        let Some(p) = self.place(id)? else { return Ok(None) };
+        p.info(&self.pack.shared, &mut self.session.borrow_mut().parts).map(Some).ok_or(Stop::Damaged)
     }
 
     fn part(&self, id: u32) -> Answer<Option<Names>> {

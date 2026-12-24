@@ -3,6 +3,7 @@
 //! ```text
 //! search-pack build --index DIR --out FILE [--bbox W,S,E,N] [--threads 2] [--area 8000] …
 //! search-pack ask --pack FILE '/api?q=…'          one answer, and what it loaded
+//! search-pack answer --pack FILE < questions.ndjson > answers.ndjson    (measure.rs: `answers`)
 //! search-pack typing --pack FILE --queries FILE [--every 10] [--worst 20]
 //! search-pack serve --pack FILE [--listen 127.0.0.1:2333] [--workers 2]
 //! ```
@@ -69,11 +70,15 @@ fn main() -> std::io::Result<()> {
                 println!("{name:<24} {raw:>12} {stored:>12}");
             }
         }
-        Some(c @ ("ask" | "typing" | "serve")) => {
+        Some(c @ ("ask" | "answer" | "typing" | "serve")) => {
             let file = Arc::new(File::open(arg(&args, "--pack").expect("--pack FILE"))?);
             let limits = limits(&args);
             match c {
                 "ask" => measure::ask(&file, args.last().expect("a request"), limits)?,
+                "answer" => {
+                    let out = std::io::BufWriter::new(std::io::stdout().lock());
+                    measure::answers(&file, limits, std::io::stdin().lock(), out)?;
+                }
                 "serve" => {
                     let listen = arg(&args, "--listen").unwrap_or("127.0.0.1:2333".into());
                     measure::serve(file, &listen, number(&args, "--workers", 2), limits)?;

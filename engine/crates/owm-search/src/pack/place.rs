@@ -9,6 +9,7 @@
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use owm_store::Reader;
 
@@ -30,17 +31,52 @@ pub(crate) const HAS_HOUSES: u8 = 32;
 /// Stands in an area under its rarest word: the copy that is found by its id.
 pub(crate) const PRIMARY: u8 = 64;
 
-/// An address that places share. Its parts are numbers in the session's table.
-#[derive(Clone, Debug, Default)]
-pub struct Address {
-    /// locality, district, city, county, state (0: none)
-    pub parts: [u32; 5],
-    pub postcode: Option<String>,
-    pub country: u16,
-    /// `Info.r`
-    pub terms: Vec<String>,
-    /// its words, as `text::words` makes them
-    pub words: Vec<String>,
+/// The addresses that the places of a block or an area share. A search loads thousands and shows
+/// ten, so words and lists of names are made when somebody asks.
+#[derive(Debug, Default)]
+pub struct Addresses {
+    parts: Vec<PartOf>,
+    list: Vec<Address>,
+    country_words: Arc<Vec<Vec<String>>>,
+}
+
+#[derive(Debug, Default)]
+struct PartOf {
+    names: Keyed,
+    /// as `text::words` makes them
+    words: OnceCell<Vec<String>>,
+}
+
+#[derive(Debug, Default)]
+struct Address {
+    /// locality, district, city, county, state: their place in `parts` + 1 (0: none)
+    parts: [u32; 5],
+    /// ("": none)
+    postcode: String,
+    postcode_words: OnceCell<Vec<String>>,
+    country: u16,
+}
+
+/// Names by the number of their key in `Shared`.
+type Keyed = Vec<(u32, String)>;
+
+impl Addresses {
+    fn part(&self, i: u32) -> Option<&PartOf> {
+        self.parts.get((i as usize).checked_sub(1)?)
+    }
+
+    fn has(&self, address: u32, fits: &impl Fn(&String) -> bool) -> bool {
+        let Some(a) = self.list.get(address as usize) else { return false };
+        let words = |p: &'_ PartOf| p.words.get_or_init(|| words_of(&p.names)).iter().any(fits);
+        a.parts.iter().filter_map(|p| self.part(*p)).any(words)
+            || self.country_words.get(a.country as usize).is_some_and(|w| w.iter().any(fits))
+            || !a.postcode.is_empty()
+                && a.postcode_words.get_or_init(|| postcode_words(&a.postcode)).iter().any(fits)
+    }
+}
+
+fn words_of(names: &Keyed) -> Vec<String> {
+    names.iter().flat_map(|(_, n)| text::words(n)).collect()
 }
 
 /// The words of a postcode: as written, and in one.
@@ -56,8 +92,17 @@ pub struct Place {
     pub id: u32,
     pub primary: bool,
     pub doc: Doc,
-    pub info: Info,
-    address: Rc<Address>,
+    /// `Info.h`: its first house and how many
+    pub houses: Option<(u64, u32)>,
+    names: Keyed,
+    street: Option<Keyed>,
+    number: Option<String>,
+    osm: u64,
+    extra: Keyed,
+    extent: Option<[f64; 4]>,
+    points: Vec<[f32; 2]>,
+    address: u32,
+    table: Rc<Addresses>,
     words: OnceCell<Words>,
 }
 
@@ -70,8 +115,8 @@ struct Words {
 impl Place {
     fn words(&self) -> &Words {
         self.words.get_or_init(|| Words {
-            name: self.info.n.values().flat_map(|n| text::words(n)).collect(),
-            street: self.info.s.iter().flat_map(|s| s.values()).flat_map(|n| text::words(n)).collect(),
+            name: words_of(&self.names),
+            street: self.street.as_ref().map(words_of).unwrap_or_default(),
         })
     }
 
@@ -94,7 +139,48 @@ impl Place {
     /// A word of its address is this one, or starts with it.
     pub fn addressed(&self, word: &str, prefix: bool) -> bool {
         let fits = |w: &String| w == word || prefix && w.starts_with(word);
-        self.words().street.iter().any(fits) || self.address.words.iter().any(fits)
+        self.words().street.iter().any(fits) || self.table.has(self.address, &fits)
+    }
+
+    /// Everything about it, as the server's index has it. `None` if the pack is damaged.
+    pub fn info(&self, shared: &Shared, parts: &mut Parts) -> Option<Info> {
+        let (k, v) = shared.kv.get(self.doc.kv as usize)?.split_once('=')?;
+        let names = |list: &Keyed, keys: &[String]| -> Option<Names> {
+            list.iter().map(|(k, n)| Some((keys.get(*k as usize)?.clone(), n.clone()))).collect()
+        };
+        let address = self.table.list.get(self.address as usize)?;
+        let mut a = [0; 5];
+        let mut terms = shared.country_terms.get(address.country as usize)?.clone();
+        for (to, i) in a.iter_mut().zip(address.parts) {
+            if let Some(p) = self.table.part(i) {
+                *to = parts.number(names(&p.names, &shared.name_keys)?);
+                terms.extend(p.names.iter().map(|(_, n)| text::norm_phrase(n)));
+            }
+        }
+        let postcode = Some(address.postcode.clone()).filter(|p| !p.is_empty());
+        Some(Info {
+            n: names(&self.names, &shared.name_keys)?,
+            s: match &self.street {
+                Some(s) => Some(names(s, &shared.name_keys)?),
+                None => None,
+            },
+            hn: self.number.clone(),
+            o: match self.osm {
+                0 => String::new(),
+                v => format!("{}{}", ["N", "W", "R"].get((v & 3) as usize)?, v >> 2),
+            },
+            k: k.into(),
+            v: v.into(),
+            a,
+            cc: shared.countries.get(address.country as usize)?.to_uppercase(),
+            r: model::rescoring_terms(terms, postcode.as_deref()),
+            pc: postcode,
+            x: names(&self.extra, &shared.extra_keys)?,
+            e: self.extent,
+            pts: self.points.clone(),
+            h: self.houses,
+            ..Info::default()
+        })
     }
 }
 
@@ -136,7 +222,7 @@ pub struct Shared {
     /// country codes, and the folded names by which a place's country is found
     pub countries: Vec<String>,
     pub country_terms: Vec<Vec<String>>,
-    pub country_words: Vec<Vec<String>>,
+    pub country_words: Arc<Vec<Vec<String>>>,
 }
 
 pub(crate) fn string(r: &mut Reader) -> Option<String> {
@@ -153,42 +239,45 @@ pub(crate) fn names(r: &mut Reader, keys: &[String]) -> Option<Names> {
     Some(out)
 }
 
-/// A table of addresses: the parts' names, then the addresses with their numbers.
-pub fn addresses(r: &mut Reader, shared: &Shared, parts: &mut Parts) -> Option<Vec<Rc<Address>>> {
-    let mut numbers = vec![0u32];
-    let mut folded: Vec<Vec<String>> = vec![Vec::new()];
-    let mut words: Vec<Vec<String>> = vec![Vec::new()];
-    for _ in 0..r.count()? {
-        let n = names(r, &shared.name_keys)?;
-        folded.push(n.values().map(|n| text::norm_phrase(n)).collect());
-        words.push(n.values().flat_map(|n| text::words(n)).collect());
-        numbers.push(parts.number(n));
-    }
+/// Names with their keys' numbers; `keys`: how many there are.
+fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
     let mut out = Vec::new();
     for _ in 0..r.count()? {
-        let mut a = Address { country: r.count()?.try_into().ok()?, ..Address::default() };
-        let mut terms = shared.country_terms.get(a.country as usize)?.clone();
-        for p in &mut a.parts {
-            let i = r.count()?;
-            *p = *numbers.get(i)?;
-            terms.extend(folded[i].iter().cloned());
-            a.words.extend(words[i].iter().cloned());
+        let k = r.count()?;
+        if k >= keys {
+            return None;
         }
-        a.words.extend(shared.country_words.get(a.country as usize)?.iter().cloned());
-        a.postcode = Some(string(r)?).filter(|p| !p.is_empty());
-        a.words.extend(a.postcode.iter().flat_map(|p| postcode_words(p)));
-        a.terms = model::rescoring_terms(terms, a.postcode.as_deref());
-        out.push(Rc::new(a));
+        out.push((k as u32, string(r)?));
     }
     Some(out)
 }
 
-/// The places of a block. `area`: the id of the area's first place and its addresses.
+/// A table of addresses: the parts' names, then the addresses with their numbers.
+pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
+    let mut out = Addresses { country_words: shared.country_words.clone(), ..Addresses::default() };
+    for _ in 0..r.count()? {
+        out.parts.push(PartOf { names: keyed(r, shared.name_keys.len())?, words: OnceCell::new() });
+    }
+    for _ in 0..r.count()? {
+        let country = r.count()?.try_into().ok()?;
+        let mut parts = [0; 5];
+        for p in &mut parts {
+            *p = r.count()?.try_into().ok()?;
+            if *p as usize > out.parts.len() {
+                return None;
+            }
+        }
+        out.list.push(Address { parts, postcode: string(r)?, country, ..Address::default() });
+    }
+    Some(Rc::new(out))
+}
+
+/// The places of a block. `first_id`, `table`: the id of the area's first place, its addresses.
 pub fn places(
     r: &mut Reader,
     shared: &Shared,
     first_id: u32,
-    table: &[Rc<Address>],
+    table: &Rc<Addresses>,
 ) -> Option<Vec<Place>> {
     let n = r.count()?;
     // (a place takes several bytes: a damaged count can't fill the memory)
@@ -213,47 +302,52 @@ pub fn places(
     let (lon, lat) = (axis(lon0)?, axis(lat0)?);
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
-        let a = table.get(address[i] as usize)?;
-        let (k, v) = shared.kv.get(kv[i] as usize)?.split_once('=')?;
-        let info = Info {
-            k: k.into(),
-            v: v.into(),
-            a: a.parts,
-            pc: a.postcode.clone(),
-            cc: shared.countries.get(a.country as usize)?.to_uppercase(),
-            r: a.terms.clone(),
-            ..Info::default()
-        };
+        let country = table.list.get(address[i] as usize)?.country;
         let doc = Doc {
             lon: lon[i],
             lat: lat[i],
             importance: importance[i] as f32 / IMPORTANCE,
             kv: kv[i],
-            country: a.country,
+            country,
             kind: kinds[i] & 15,
             flags: kinds[i] >> 4,
         };
         let id = first_id.checked_add(ids[i])?;
         let primary = has[i] & PRIMARY != 0;
-        out.push(Place { id, primary, doc, info, address: a.clone(), words: OnceCell::new() });
+        out.push(Place {
+            id,
+            primary,
+            doc,
+            houses: None,
+            names: Vec::new(),
+            street: None,
+            number: None,
+            osm: 0,
+            extra: Vec::new(),
+            extent: None,
+            points: Vec::new(),
+            address: address[i],
+            table: table.clone(),
+            words: OnceCell::new(),
+        });
     }
     for p in &mut out {
-        p.info.n = names(r, &shared.name_keys)?;
+        p.names = keyed(r, shared.name_keys.len())?;
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_STREET != 0) {
-        p.info.s = Some(names(r, &shared.name_keys)?);
+        p.street = Some(keyed(r, shared.name_keys.len())?);
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_NUMBER != 0) {
-        p.info.hn = Some(string(r)?);
+        p.number = Some(string(r)?);
     }
     for p in &mut out {
-        p.info.o = match r.varint()? {
-            0 => String::new(),
-            v => format!("{}{}", ["N", "W", "R"].get((v & 3) as usize)?, v >> 2),
-        };
+        p.osm = r.varint()?;
+        if p.osm & 3 == 3 {
+            return None;
+        }
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_EXTRA != 0) {
-        p.info.x = names(r, &shared.extra_keys)?;
+        p.extra = keyed(r, shared.extra_keys.len())?;
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_EXTENT != 0) {
         let mut e = [0.0; 4];
@@ -261,7 +355,7 @@ pub fn places(
             let at = if i % 2 == 0 { p.doc.lon } else { p.doc.lat } as i64;
             *e = (at + r.signed()?.checked_mul(STEP as i64)?) as f64 / model::COORD_SCALE;
         }
-        p.info.e = Some(e);
+        p.extent = Some(e);
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_POINTS != 0) {
         for _ in 0..r.count()? {
@@ -270,11 +364,11 @@ pub fn places(
                 let from = if i == 0 { p.doc.lon } else { p.doc.lat } as i64;
                 *a = ((from + r.signed()?.checked_mul(STEP as i64)?) as f64 / model::COORD_SCALE) as f32;
             }
-            p.info.pts.push(at);
+            p.points.push(at);
         }
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_HOUSES != 0) {
-        p.info.h = Some((r.varint()?, r.count()?.try_into().ok()?));
+        p.houses = Some((r.varint()?, r.count()?.try_into().ok()?));
     }
     Some(out)
 }

@@ -97,7 +97,7 @@ impl Section {
     pub(crate) fn page_range(&self, page: usize) -> (u64, usize) {
         let full = 8 + PAGE * self.kind.entry();
         let n = (self.count - page * PAGE).min(PAGE);
-        (self.dir + (page * full) as u64, 8 + n * self.kind.entry())
+        (self.dir.wrapping_add((page * full) as u64), 8 + n * self.kind.entry())
     }
 
     /// The page that has the key, if one can.
@@ -139,7 +139,7 @@ impl Section {
         if i >= n {
             return None;
         }
-        let offset = base + (0..i).map(|i| len_at(i) as u64).sum::<u64>();
+        let offset = base.wrapping_add((0..i).map(|i| len_at(i) as u64).sum());
         let crc = &entries[(i + 1) * size - 4..(i + 1) * size];
         Some(Entry { offset, len: len_at(i), crc: u32::from_le_bytes(crc.try_into().unwrap()) })
     }

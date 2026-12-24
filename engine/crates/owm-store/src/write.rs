@@ -77,6 +77,10 @@ impl<W: Write> PackWriter<W> {
             return Err(io::Error::other(format!("a block of {} bytes", data.len())));
         }
         let packed = self.packed(data);
+        if packed.is_empty() {
+            // (a stored length of 0 is a removed block)
+            return Err(io::Error::other("an empty block in a raw section"));
+        }
         self.stored(key, &packed)
     }
 

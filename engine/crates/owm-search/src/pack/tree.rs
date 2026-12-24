@@ -230,7 +230,7 @@ impl Page {
         }
         if let Some(Entry { kind: Kind::Node { pairs, bytes }, link, .. }) = own {
             b.pairs = prefix.then_some(*pairs);
-            b.bytes = bytes - link.len as u64;
+            b.bytes = bytes.saturating_sub(link.len as u64);
         }
         let in_reach = |e: &Entry| -> bool {
             match &e.kind {
