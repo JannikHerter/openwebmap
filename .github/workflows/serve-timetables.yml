@@ -1,0 +1,97 @@
+name: Trial - the 48 countries with larger timetables, two splits of the memory
+# Not for main. The load test of 24 December (run 51664387013) again, with other timetables. To start it:
+#   cp .github/trial/serve.env.example .github/trial/serve.run   (edit it), commit, push
+# After it: is there a "killed by the kernel", what does MOTIS read again, how long do plans take?
+on: { push: { branches: [t3/europe-serve-timetables], paths: [.github/trial/serve.run] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  GENERATION: data-europe48-20261224
+  OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+  TWELVE: "de nl be lu at ch li fr mc dk cz si"
+  EUROPE: "de nl be lu at ch li fr mc gb ie es pt ad it mt dk se no fi is ee lv lt pl cz sk hu si hr ba rs me mk al gr bg ro md cy"
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 110 }
+  load:
+    needs: slots
+    # (a draft release can't be read with less)
+    permissions: { contents: write, actions: read }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Is everything there?
+        run: |
+          grep -E '^(TIMETABLE|MOTIS|OWM_VERSION|DAY|SPLITS|PLAN_FACTOR)=[A-Za-z0-9 ./:_-]+$' .github/trial/serve.run | tee -a "$GITHUB_ENV"
+          set -a; . <(sed 's/=\(.*\)/="\1"/' "$GITHUB_ENV"); set +a
+          for v in TIMETABLE MOTIS OWM_VERSION DAY SPLITS PLAN_FACTOR; do [[ -n ${!v:-} ]] || { echo "::error::no $v in serve.run"; exit 1; }; done
+          for a in "$MOTIS" 51558580708/twelve 51575832412/lasts; do
+            n="$(gh api "repos/$GH_REPO/actions/runs/${a%%/*}/artifacts?name=${a#*/}" --jq '[.artifacts[]|select(.expired|not)]|length')"
+            ((n > 0)) || { echo "::error::no artifact $a"; exit 1; }
+          done
+          gh release view "${TIMETABLE%%/*}" --json assets -q '.assets[].name' | grep -qE "^${TIMETABLE#*/}(\.[0-9]+)?$" ||
+            { echo "::error::no $TIMETABLE"; exit 1; }
+          docker manifest inspect "$OWM_IMAGES/valhalla:$OWM_VERSION" >/dev/null
+      - name: A serving host
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          docker image prune -af >/dev/null
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends libarchive-tools fio >/dev/null
+          mkdir -p out
+          { cat .github/trial/serve.run; lscpu | grep "Model name"; uname -r; df -h /; } | tee out/host.txt
+          for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
+      - name: Requests and timetable
+        run: |
+          get() { # <run id>/<artifact> <folder>
+            local id
+            id="$(gh api "repos/$GH_REPO/actions/runs/${1%%/*}/artifacts?name=${1#*/}" --jq '[.artifacts[]|select(.expired|not)][0].id // empty')"
+            [[ -n $id ]] || { echo "::error::no artifact $1"; exit 1; }
+            mkdir -p "$2"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
+          }
+          in="$RUNNER_TEMP/in"; mkdir -p "$in" requests
+          get "$MOTIS" "$in/motis"
+          image="$(find "$in/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
+          [[ -n $image ]] || { echo "::error::no MOTIS image"; exit 1; }
+          echo "MOTIS_IMAGE=$image" >>"$GITHUB_ENV"; rm -r "$in/motis"
+          get 51558580708/twelve "$in/twelve"; get 51575832412/lasts "$in/europe"
+          cp "$(find "$in/twelve" -name "${TWELVE// /-}.json" | head -1)" "$(find "$in/europe" -name "${EUROPE// /-}.json" | head -1)" requests/
+          python3 -I .github/trial/mix.py "requests/${TWELVE// /-}.json" "requests/${EUROPE// /-}.json" requests/mix.json "$DAY"
+          mkdir "$in/parts" "$in/timetable"
+          gh release download "${TIMETABLE%%/*}" -p "${TIMETABLE#*/}*" -D "$in/parts"
+          find "$in/parts" -type f | sort -V | xargs cat | tar -C "$in/timetable" --zstd -xf -; rm -r "$in/parts"
+          scripts/bench/stack/run.sh data "$in/timetable"
+          grep -E "first_day|num_days" data/transit/live/config.yml | tee -a out/host.txt
+      - name: The generation's graph and search index
+        run: |
+          in="$RUNNER_TEMP/in"
+          scripts/data/region-release.py wait "$GH_REPO" "$GENERATION" none.json "$in/generation.json"
+          for part in search routing; do
+            scripts/data/region-release.py fetch "$in/generation.json" "$part" "$in/$part"
+            scripts/bench/stack/run.sh data "$in/$part"
+          done
+          { ls -l data/valhalla data/valhalla/lower-bounds; du -sh data/transit/live data/geocoder/index; df -h /; } | tee -a out/host.txt
+          [[ -s data/valhalla/lower-bounds/road.bounds ]]
+      - name: The splits, one after another
+        run: |
+          failed=0
+          for split in $SPLITS; do
+            IFS=: read -r name valhalla motis <<<"$split"
+            echo "::group::$name: Valhalla $valhalla, MOTIS $motis"
+            VALHALLA_MEMORY=$valhalla MOTIS_MEMORY=$motis COUNTRIES=mix RATES=1 SECONDS_PER_RATE=1200 PLAN_SECONDS=240 .github/trial/go.sh "$name" || failed=1
+            echo "::endgroup::"
+          done
+          exit $failed
+      # reports and requests, no timetable
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: serve-timetables, path: out, retention-days: 30 }

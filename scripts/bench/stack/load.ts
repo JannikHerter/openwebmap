@@ -62,6 +62,8 @@ const { positionals, values: opts } = parseArgs({
     seed: { type: "string", default: "1" },
     trips: { type: "string", default: "400" },
     factor: { type: "string", default: "1" },
+    /** (trial) connection searches and departure boards: so many times the usual ones */
+    plans: { type: "string", default: "1" },
     seconds: { type: "string", default: "120" },
     "tile-file": { type: "string" },
     before: { type: "string" },
@@ -89,7 +91,7 @@ const PASS: Record<Stream, number> = {
  */
 const MAX_WAITING = 300;
 
-async function send(call: Call): Promise<{ error?: string; json?: unknown }> {
+async function send(call: Call): Promise<{ error?: string; answer?: string; json?: unknown }> {
   try {
     const res = await fetch((call.direct ? opts.valhalla : opts.gateway) + call.path, {
       method: call.body ? "POST" : "GET",
@@ -102,7 +104,7 @@ async function send(call: Call): Promise<{ error?: string; json?: unknown }> {
       return {};
     }
     const text = await res.text();
-    if (!res.ok) return { error: `HTTP ${res.status}` };
+    if (!res.ok) return { error: `HTTP ${res.status}`, answer: text.slice(0, 500) };
     return { json: JSON.parse(text) };
   } catch (e) {
     return { error: (e as Error).name === "TimeoutError" ? "timeout" : "no answer" };
@@ -264,6 +266,13 @@ async function phase(mode: "pass" | "rate") {
     const results = await Promise.all(a.calls.map(send));
     waiting[a.stream] = (waiting[a.stream] ?? 1) - 1;
     const error = results.find((r) => r.error)?.error;
+    // (trial) which request it was: the services' logs don't say
+    results.forEach((r, i) => {
+      if (!r.error) return;
+      const failed = { at: new Date().toISOString(), phase: opts.label, error: r.error };
+      const line = JSON.stringify({ ...failed, answer: r.answer, call: a.calls[i] });
+      appendFileSync(`${opts.out}.failed`, `${line}\n`);
+    });
     if (error) errors[`${a.kind}: ${error}`] = (errors[`${a.kind}: ${error}`] ?? 0) + 1;
     const found = results[0]?.json as { itineraries?: unknown[] } | undefined;
     if (a.stream === "plan" && found && !found.itineraries?.length) empty++;
@@ -283,7 +292,12 @@ async function phase(mode: "pass" | "rate") {
     const position = readPosition(opts.set);
     const plan = schedule(
       rng(Number(opts.seed)),
-      Object.fromEntries(streams.map((s) => [s, PER_MINUTE[s]])),
+      Object.fromEntries(
+        streams.map((s) => [
+          s,
+          PER_MINUTE[s] * (s === "plan" || s === "board" ? Number(opts.plans) : 1),
+        ]),
+      ),
       Number(opts.factor),
       Number(opts.seconds),
     );
