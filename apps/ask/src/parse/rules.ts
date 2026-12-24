@@ -10,7 +10,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
-import { ideally, takeClock, tooLong } from "./clock.ts";
+import { ideally, type TakenClock, takeClock, wrongEnd } from "./clock.ts";
 import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import * as W from "./words.ts";
@@ -891,7 +891,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   if (goesOn && previous)
     return bounded(
       question,
-      merge(previous, first, where.is, { sort, than }, left, all.some(saysDay), clock.vague),
+      merge(previous, first, where.is, { sort, than }, left, all.some(saysDay), clock),
       left,
     );
   if (stops.some((s) => !s.find.length)) return { left: left.length ? left : [question] };
@@ -944,8 +944,7 @@ function merge(
   { sort, than }: Pick<AskQuery, "sort" | "than">,
   left: string[],
   day: boolean,
-  /** The words for an end that may be in the morning or in the evening. */
-  vague: string | undefined,
+  clock: TakenClock,
 ): AskQuery {
   // (what was cheaper or closer then is in the earlier answer)
   const { than: _then, ...before } = previous;
@@ -953,13 +952,12 @@ function merge(
   const old = previous.stops[at] as AskStop;
   let time = more.time && mergeTime(old.time, more.time, day);
   // "heute bis 10 Uhr" after an evening at eight: nobody means until the next morning
-  if (more.time?.until && !more.time.at && vague && time?.at && time.at !== "now") {
-    const { until, optional: _too, ...rest } = more.time;
-    if (tooLong(time.at, until, 12 * 60)) {
-      left.push(vague);
+  if (more.time?.until && !more.time.at && time?.at && time.at !== "now")
+    if (wrongEnd(time.at, clock)) {
+      const { until, optional: _too, ...rest } = more.time;
+      left.push(clock.said.find((s) => s.as === "until")?.text ?? until);
       time = mergeTime(old.time, rest, day);
     }
-  }
   const same = !more.find.length || more.find.join() === W.EATING.join();
   const stop: AskStop = {
     ...old,

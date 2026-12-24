@@ -19,8 +19,8 @@ export interface TakenClock {
   until?: string;
   /** "ideally at eight" */
   optional?: boolean;
-  /** The end's words when it was taken as typed, without knowing: "10 Uhr", not "22 Uhr" or "10 pm". */
-  vague?: string;
+  /** The end was taken as typed, without knowing: "10 Uhr", not "22 Uhr" or "10 pm". */
+  vague?: boolean;
   /** Where in the question the hours stand that were understood. */
   said: Array<{ index: number; text: string; as: "at" | "until" }>;
   /** Hours nobody can place: a second one, or an eight that an evening elsewhere may mean. */
@@ -162,8 +162,12 @@ const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock
 /** Nobody means from eight in the evening until one the next afternoon. */
 export const tooLong = (from: string, until: string, most = LONG_MIN) =>
   ((minutes(until) - minutes(from) + 1440) % 1440 || 1440) > most;
-/** Whether an end lies in the next morning; until midnight is still today. */
-const nextDay = (from: string, until: string) => until !== "00:00" && until <= from;
+/** An end in the next morning that is too far off; until midnight is still today. */
+const farOff = (from: string, until: string) =>
+  until !== "00:00" && until <= from && tooLong(from, until);
+/** Whether an end can't belong to the hour a question before was about. */
+export const wrongEnd = (from: string, { until, vague }: Pick<TakenClock, "until" | "vague">) =>
+  !!until && (vague ? tooLong(from, until, 12 * 60) : farOff(from, until));
 
 /** `talked`: the hour the question before was about, for "and at nine?". */
 export function takeClock(text: string, talked?: string): TakenClock {
@@ -226,8 +230,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
     }
     Object.assign(out, ideally(before, after));
     // "mit Hund bis 13 Uhr" after an evening: nobody means the whole next morning
-    if (until && !out.at && talked && h !== undefined)
-      if (nextDay(talked, clock(h)) && tooLong(talked, clock(h))) h = undefined;
+    if (until && !out.at && talked && h !== undefined) if (farOff(talked, clock(h))) h = undefined;
     // "12:00 - 2:00 am Bahnhof" or "12:00 - 2:00 am Near Me"
     if (m[3] === "am" && !german && /[-–]\s*$/.test(before) && CAPITAL.test(after))
       if (!/[ap]\.?m\.?\s*[-–]\s*$/i.test(before)) h = undefined;
@@ -241,7 +244,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
       out.until = clock(h);
       // ("01:00" is a 24 hour clock)
       const typedOnly = /^([1-9]|1[0-2])$/.test(said) && !/^[ap]m$/.test(unit) && !part;
-      if (typedOnly && !out.at && !talked) out.vague = m[0].trim();
+      if (typedOnly && !out.at && !talked) out.vague = true;
       // "heute Nacht bis 8 Uhr (morgens)": tomorrow's eight, so the night is in it
       const night = [...before.matchAll(ANY)].some((w) => /evening|night/.test(partOf(w) ?? ""));
       if (!out.at && night && h >= 5 && h < 12) out.at = "23:00";
@@ -249,7 +252,12 @@ export function takeClock(text: string, talked?: string): TakenClock {
       out.at = clock(h);
     }
     if (h !== undefined && !out.unsure.includes(m[0].trim()))
-      out.said.push({ index: m.index, text: m[0].trim(), as: until ? "until" : "at" });
+      out.said.push({
+        index: m.index,
+        // (the German "am" isn't the hour's)
+        text: (german ? taken : m[0]).trim(),
+        as: until ? "until" : "at",
+      });
   }
   return out;
 }
