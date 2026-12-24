@@ -222,13 +222,13 @@ impl Pack {
 
     /// The areas around a point with about so many places, the nearest first.
     fn around(&self, lon: f64, lat: f64, most: u32) -> Vec<usize> {
-        let mut near: Vec<(f64, usize)> =
-            self.areas.iter().enumerate().map(|(i, a)| (a.distance(lon, lat), i)).collect();
+        let all = self.areas.iter().enumerate().map(|(i, a)| (a.distance(lon, lat), i));
+        let mut near: Vec<(f64, usize)> = all.filter(|(km, _)| *km <= MAX_KM).collect();
         sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut places = 0;
         let mut out = Vec::new();
-        for (km, i) in near {
-            if km > MAX_KM || out.len() == self.limits.near_areas || places >= most {
+        for (_, i) in near {
+            if out.len() == self.limits.near_areas || places >= most {
                 break;
             }
             places += self.areas[i].places;
