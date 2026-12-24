@@ -139,9 +139,11 @@ function startSearch(
 
 type Searches = Map<string, ReturnType<typeof startSearch>>;
 
-function cancelAll(searches: Searches) {
-  for (const { controller } of searches.values()) controller.abort();
-  searches.clear();
+function cancelAll(searches: Searches, except = 0) {
+  for (const [key, { controller }] of [...searches].slice(except)) {
+    controller.abort();
+    searches.delete(key);
+  }
 }
 
 /** Around the user while on the map, else its middle, even before the style has loaded. */
@@ -322,8 +324,9 @@ export function PlaceInput({
         const searches = pending.current;
         let request = searches.get(key);
         if (!request) {
-          // there they would compute one after the other, and this one last
-          if (searchesHere()) cancelAll(searches);
+          // There they would compute one after the other, and this one last. (The oldest goes
+          // on: else someone who types faster than it computes would see no new results.)
+          if (searchesHere()) cancelAll(searches, 1);
           if (!cached) lastSent.current = performance.now();
           request = startSearch(words, !town, locate, bias);
           searches.set(key, request);
