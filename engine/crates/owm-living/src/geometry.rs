@@ -211,6 +211,21 @@ fn distance2(p: World, a: World, b: World) -> f64 {
     x * x + y * y
 }
 
+/// The squared distance of two segments.
+pub fn segments_distance2(a: (World, World), b: (World, World)) -> f64 {
+    let side = |p: World, s: (World, World)| {
+        let (p, a, b) =
+            ((p.x as i128, p.y as i128), (s.0.x as i128, s.0.y as i128), (s.1.x as i128, s.1.y as i128));
+        ((b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0)).signum()
+    };
+    if side(a.0, b) * side(a.1, b) < 0 && side(b.0, a) * side(b.1, a) < 0 {
+        return 0.0;
+    }
+    [distance2(a.0, b.0, b.1), distance2(a.1, b.0, b.1), distance2(b.0, a.0, a.1), distance2(b.1, a.0, a.1)]
+        .into_iter()
+        .fold(f64::INFINITY, f64::min)
+}
+
 pub fn length(path: &[World]) -> f64 {
     path.windows(2)
         .map(|s| {

@@ -130,11 +130,11 @@ fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
     let base = base_of(dir)?;
     far::build(&mut store, tiles::context())?;
     println!("the map from far away: {:.1} s", start.elapsed().as_secs_f64());
-    for z in min_zoom..=MAX_ZOOM {
+    for zooms in [min_zoom..=far::NEAR - 1, min_zoom.max(far::NEAR)..=MAX_ZOOM] {
         let start = Instant::now();
-        let drawn = tiles::build(&mut store, base.as_ref(), z..=z)?;
+        let drawn = tiles::build(&mut store, base.as_ref(), zooms.clone())?;
         let time = start.elapsed().as_secs_f64();
-        println!("zoom {z}: {} tiles, {} with content, {time:.1} s", drawn.tiles, drawn.changed);
+        println!("zooms {zooms:?}: {} tiles, {} with content, {time:.1} s", drawn.tiles, drawn.changed);
     }
     store.kv.commit()?;
     println!("all tiles drawn in {:.1} s", start.elapsed().as_secs_f64());

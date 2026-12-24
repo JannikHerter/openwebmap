@@ -101,8 +101,12 @@ fn draw(
 ) -> io::Result<Drawn> {
     let mut drawn = Drawn::default();
     let mut order: Vec<TileId> = tiles.into_iter().collect();
-    // neighbours after each other: they need the same blocks
-    order.sort_by_key(|t| (t.z, t.number()));
+    // what needs the same blocks after each other: the close zooms of a place together
+    order.sort_by_key(|t| {
+        let up = t.z.saturating_sub(far::NEAR);
+        let above = TileId { z: t.z - up, x: t.x >> up, y: t.y >> up };
+        (above.z, above.number(), t.z, t.number())
+    });
     for part in order.chunks(1024) {
         let mut done = Vec::with_capacity(part.len());
         let mut reader = Reader::new(store, context());

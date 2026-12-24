@@ -10,9 +10,10 @@ use std::io;
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::Overlay;
 use i_overlay::core::overlay_rule::OverlayRule;
+use i_overlay::i_float::int::angle::Angle;
 use i_overlay::i_float::int::point::IntPoint;
 use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
-use i_overlay::mesh::int::style::IntOutlineStyle;
+use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
 
 use crate::base::Ready;
 use crate::bytes::Writer;
@@ -105,7 +106,8 @@ struct Item {
     shape: Shape,
 }
 
-/// The tile, uncompressed; empty if there is nothing in it.
+/// The tile, uncompressed. Empty if no object of the store is in it: then the base's own tile is the right one,
+/// if it has one, and it needn't be kept here.
 pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     let wide = tile.window(pixels(tile.z, WIDEST_BUFFER) as i64);
     let mut layers: BTreeMap<Layer, Vec<Item>> = BTreeMap::new();
@@ -141,6 +143,9 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     }
     for (layer, item) in thin_out(points, tile.z) {
         layers.entry(layer).or_default().push(item);
+    }
+    if layers.is_empty() {
+        return Ok(Vec::new());
     }
     let mut ready: BTreeMap<Layer, Vec<Ready>> = match reader.base {
         Some(base) => base.features(tile)?.into_iter().collect(),
@@ -447,7 +452,13 @@ fn join_lines(lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
     out
 }
 
-/// Joins polygons that touch or nearly do. In whole numbers, so that every machine gets the same.
+/// Joining works on a grid so many times finer than the tile's, because growing and shrinking round twice.
+const FINER: i32 = 16;
+
+type Rings = Vec<Vec<IntPoint<i32>>>;
+
+/// Joins polygons that touch or nearly do: those less than `min_distance` apart grow by `buffer`, become one
+/// where they meet, and shrink again. In whole numbers, so that every machine gets the same.
 fn merge_polygons(
     shapes: Vec<Shape>,
     min_area: f64,
@@ -455,50 +466,115 @@ fn merge_polygons(
     min_distance: f64,
     buffer: f64,
 ) -> Option<Shape> {
-    let several = shapes.len() > 1;
-    let mut polygons: Vec<Vec<Vec<IntPoint<i32>>>> = Vec::new();
+    let mut polygons: Vec<Vec<Vec<Point>>> = Vec::new();
     for shape in shapes {
         if let Shape::Polygons(more) = shape {
-            for polygon in more {
-                polygons.push(polygon.iter().map(|r| open_ring(r)).collect());
-            }
+            polygons.extend(more);
         }
     }
-    let union = |shapes: &Vec<Vec<Vec<IntPoint<i32>>>>| {
-        Overlay::<i32>::from_subj(shapes).overlay(OverlayRule::Subject, FillRule::NonZero)
-    };
-    // outer rings one way round and holes the other, as the outline needs them
-    let mut joined = Vec::new();
-    for polygon in &polygons {
-        joined.extend(Overlay::<i32>::from_subj(polygon).overlay(OverlayRule::Subject, FillRule::EvenOdd));
-    }
-    let grow = (min_distance.min(buffer) * STEPS / 2.0 * 2.0) as i32;
-    if several && grow > 0 {
-        let grown = joined.outline(&IntOutlineStyle::new(grow)).unwrap_or_else(|_| joined.clone());
-        joined = grown.outline(&IntOutlineStyle::new(-grow)).unwrap_or(grown);
-    } else if several {
-        joined = union(&joined);
-    }
-    let step_area = STEPS * STEPS;
-    let area = |ring: &Vec<Point>| mvt::area2(ring).unsigned_abs() as f64 / 2.0 / step_area;
+    let grow = (buffer * STEPS) as i32 * FINER;
+    // corners stay corners (those of 30 degrees and more), or a small house would come back smaller
+    let style =
+        |by: i32| IntOutlineStyle::new(by).line_join(IntLineJoin::Miter(Angle::from_bits(u32::MAX / 12)));
+    let area = |ring: &[Point]| mvt::area2(ring).unsigned_abs() as f64 / 2.0 / (STEPS * STEPS);
     let mut out: Vec<Vec<Vec<Point>>> = Vec::new();
-    for polygon in joined {
-        let mut rings = polygon.iter().map(|r| closed_ring(r));
-        let Some(outer) = rings.next().filter(|r| r.len() >= 4 && area(r) >= min_area) else { continue };
-        let mut holes: Vec<_> = rings.filter(|r| r.len() >= 4 && area(r) >= min_hole_area).collect();
-        holes.sort_unstable();
-        out.push(std::iter::once(outer).chain(holes).collect());
+    for group in groups_within(&polygons, min_distance * STEPS) {
+        let joined: Vec<Vec<Vec<Point>>> = if let [alone] = group[..] {
+            vec![polygons[alone].clone()]
+        } else {
+            // outer rings one way round and holes the other, as growing needs them
+            let mut shapes: Vec<Rings> = Vec::new();
+            for &at in &group {
+                let rings: Rings = polygons[at].iter().map(|r| open_ring(r)).collect();
+                shapes.extend(Overlay::from_subj(&rings).overlay(OverlayRule::Subject, FillRule::EvenOdd));
+            }
+            let union = Overlay::from_subj(&shapes).overlay(OverlayRule::Subject, FillRule::NonZero);
+            let grown = union.outline(&style(grow)).and_then(|grown| grown.outline(&style(-grow)));
+            let joined = grown.unwrap_or(union);
+            joined.iter().map(|p| p.iter().map(|r| closed_ring(r)).collect()).collect()
+        };
+        if envelope(&joined) < min_area {
+            continue;
+        }
+        for polygon in joined {
+            let mut rings = polygon.into_iter();
+            let Some(outer) = rings.next().filter(|r| r.len() >= 4 && area(r) >= min_area) else { continue };
+            let mut holes: Vec<_> = rings.filter(|r| r.len() >= 4 && area(r) >= min_hole_area).collect();
+            holes.sort_unstable();
+            out.push(std::iter::once(outer).chain(holes).collect());
+        }
     }
     out.sort_unstable();
     (!out.is_empty()).then_some(Shape::Polygons(out))
 }
 
+/// Groups of polygons in which each has another one at most so many steps away.
+fn groups_within(polygons: &[Vec<Vec<Point>>], distance: f64) -> Vec<Vec<usize>> {
+    let boxes: Vec<[i32; 4]> = polygons
+        .iter()
+        .map(|p| {
+            p.iter().flatten().fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |b, p| {
+                [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]
+            })
+        })
+        .collect();
+    // each polygon points to an earlier one of its group, the first one to itself
+    let mut group: Vec<usize> = (0..polygons.len()).collect();
+    fn first(group: &mut [usize], mut at: usize) -> usize {
+        while group[at] != at {
+            group[at] = group[group[at]];
+            at = group[at];
+        }
+        at
+    }
+    let mut order = group.clone();
+    order.sort_by_key(|&p| boxes[p]);
+    let far = distance.ceil() as i32;
+    for (n, &a) in order.iter().enumerate() {
+        for &b in order[n + 1..].iter().take_while(|&&b| boxes[b][0] <= boxes[a][2] + far) {
+            if boxes[b][1] > boxes[a][3] + far || boxes[a][1] > boxes[b][3] + far {
+                continue;
+            }
+            let (x, y) = (first(&mut group, a), first(&mut group, b));
+            if x != y && near(&polygons[a], &polygons[b], distance) {
+                group[x.max(y)] = x.min(y);
+            }
+        }
+    }
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for at in 0..polygons.len() {
+        groups.entry(first(&mut group, at)).or_default().push(at);
+    }
+    groups.into_values().collect()
+}
+
+/// Whether two polygons are at most `distance` apart.
+fn near(a: &[Vec<Point>], b: &[Vec<Point>], distance: f64) -> bool {
+    let edges = |p: &[Vec<Point>]| -> Vec<(World, World)> {
+        p.iter().flat_map(|r| r.windows(2)).map(|s| (world(&s[0]), world(&s[1]))).collect()
+    };
+    let (ea, eb) = (edges(a), edges(b));
+    let inside = |p: &[Vec<Point>], edges: &[(World, World)]| {
+        p.first().and_then(|r| r.first()).is_some_and(|p| {
+            edges.iter().fold(false, |inside, e| inside ^ geometry::crosses(e.0, e.1, world(p)))
+        })
+    };
+    let limit = distance * distance;
+    ea.iter().any(|x| eb.iter().any(|y| geometry::segments_distance2(*x, *y) <= limit))
+        || inside(a, &eb)
+        || inside(b, &ea)
+}
+
 fn open_ring(ring: &[Point]) -> Vec<IntPoint<i32>> {
-    ring[..ring.len().saturating_sub(1)].iter().map(|p| IntPoint::new(p.0, p.1)).collect()
+    ring[..ring.len().saturating_sub(1)].iter().map(|p| IntPoint::new(p.0 * FINER, p.1 * FINER)).collect()
 }
 
 fn closed_ring(ring: &[IntPoint<i32>]) -> Vec<Point> {
-    let mut points: Vec<Point> = ring.iter().map(|p| (p.x, p.y)).collect();
+    let mut points: Vec<Point> = {
+        let coarse = |v: i32| (v + FINER / 2).div_euclid(FINER);
+        ring.iter().map(|p| (coarse(p.x), coarse(p.y))).collect()
+    };
+    points.dedup();
     let first = points.iter().enumerate().min_by_key(|(_, p)| **p).map_or(0, |(at, _)| at);
     points.rotate_left(first);
     points.extend(points.first().copied());
@@ -548,6 +624,7 @@ mod tests {
             _ => 0,
         };
         assert_eq!(count(merge_polygons(vec![house(0), house(104)], 1.0, 1.0, 0.5, 0.5)), 1);
-        assert_eq!(count(merge_polygons(vec![house(0), house(150)], 1.0, 1.0, 0.5, 0.5)), 2);
+        // growing by half a pixel each they would meet, but they are more than half a pixel apart
+        assert_eq!(count(merge_polygons(vec![house(0), house(112)], 1.0, 1.0, 0.5, 0.5)), 2);
     }
 }
