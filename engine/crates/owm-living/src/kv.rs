@@ -1,0 +1,329 @@
+//! The files under the store: blocks of bytes by section and number.
+//!
+//! Nothing is changed in place. A commit writes the changed blocks as a new pack next to the old ones, then
+//! switches the manifest, a small file that lists the packs. A block in a newer pack hides the older
+//! one. So a crash leaves the old version whole, a reader never sees half an update, and an older
+//! manifest is an older version of everything at once.
+
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write};
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::bytes::{Reader, Writer};
+
+/// Which kind of block. The numbers are in the files.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[repr(u8)]
+pub enum Section {
+    /// By cell: the ways and nodes that live there.
+    Objects = 1,
+    /// By relation id.
+    Relations = 2,
+    /// By node id: the cells it appears in.
+    NodeCells = 3,
+    /// By way id: its cell.
+    WayCells = 4,
+    /// By object: the relations it is a member of.
+    Parents = 5,
+}
+
+pub const SECTIONS: [Section; 5] =
+    [Section::Objects, Section::Relations, Section::NodeCells, Section::WayCells, Section::Parents];
+
+pub type Key = (Section, u64);
+
+const MAGIC: &[u8; 8] = b"OWMLIV01";
+/// More packs than this are merged into one.
+const MOST_PACKS: usize = 8;
+
+#[derive(Clone, Copy)]
+struct Place {
+    offset: u64,
+    /// 0: the block is gone.
+    len: u32,
+}
+
+struct Pack {
+    name: String,
+    file: File,
+    blocks: Vec<(Key, Place)>,
+}
+
+impl Pack {
+    fn find(&self, key: Key) -> Option<Place> {
+        let at = self.blocks.binary_search_by_key(&key, |b| b.0).ok()?;
+        Some(self.blocks[at].1)
+    }
+
+    fn read(&self, place: Place) -> io::Result<Vec<u8>> {
+        let mut data = vec![0; place.len as usize];
+        self.file.read_exact_at(&mut data, place.offset)?;
+        Ok(data)
+    }
+}
+
+pub struct Kv {
+    dir: PathBuf,
+    /// Oldest first.
+    packs: Vec<Pack>,
+    /// Written since the last commit. `None`: removed.
+    changed: BTreeMap<Key, Option<Arc<[u8]>>>,
+    next: u64,
+    /// The change file the data includes.
+    pub sequence: u64,
+}
+
+fn broken(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, format!("broken store: {what}"))
+}
+
+impl Kv {
+    /// Opens the store in `dir`, an empty one if there is none.
+    pub fn open(dir: &Path) -> io::Result<Kv> {
+        fs::create_dir_all(dir)?;
+        let mut kv =
+            Kv { dir: dir.to_owned(), packs: Vec::new(), changed: BTreeMap::new(), next: 1, sequence: 0 };
+        let manifest = match fs::read_to_string(dir.join("manifest")) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(kv),
+            other => other?,
+        };
+        for line in manifest.lines() {
+            match line.split_once(' ') {
+                Some(("sequence", v)) => kv.sequence = v.parse().map_err(|_| broken("the manifest"))?,
+                Some(("next", v)) => kv.next = v.parse().map_err(|_| broken("the manifest"))?,
+                Some(("pack", name)) => kv.packs.push(open_pack(dir, name)?),
+                _ => return Err(broken("the manifest")),
+            }
+        }
+        Ok(kv)
+    }
+
+    pub fn get(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
+        if let Some(changed) = self.changed.get(&key) {
+            return Ok(changed.clone());
+        }
+        self.get_committed(key)
+    }
+
+    /// The block as of the last commit.
+    pub fn get_committed(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
+        for pack in self.packs.iter().rev() {
+            if let Some(place) = pack.find(key) {
+                return if place.len == 0 { Ok(None) } else { Ok(Some(pack.read(place)?.into())) };
+            }
+        }
+        Ok(None)
+    }
+
+    /// Sets a block. An empty one is removed. One that is what it was before isn't written again.
+    pub fn put(&mut self, key: Key, data: Vec<u8>) -> io::Result<()> {
+        let data: Option<Arc<[u8]>> = if data.is_empty() { None } else { Some(data.into()) };
+        if self.get_committed(key)? == data {
+            self.changed.remove(&key);
+        } else {
+            self.changed.insert(key, data);
+        }
+        Ok(())
+    }
+
+    /// Every block's key, in order.
+    pub fn keys(&self) -> Vec<Key> {
+        let mut keys: BTreeMap<Key, bool> = BTreeMap::new();
+        for pack in &self.packs {
+            keys.extend(pack.blocks.iter().map(|(key, place)| (*key, place.len > 0)));
+        }
+        keys.extend(self.changed.iter().map(|(key, data)| (*key, data.is_some())));
+        keys.into_iter().filter(|(_, there)| *there).map(|(key, _)| key).collect()
+    }
+
+    /// Writes what changed. Gives the number of blocks and bytes.
+    pub fn commit(&mut self) -> io::Result<(usize, u64)> {
+        let changed = std::mem::take(&mut self.changed);
+        let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
+        // the first pack hides nothing: a removed block needs no mark
+        for (key, data) in changed.iter().filter(|(_, data)| data.is_some() || !self.packs.is_empty()) {
+            writer.add(*key, data.as_deref().unwrap_or(&[]))?;
+        }
+        let (pack, size) = writer.finish(&self.dir)?;
+        let written = (pack.blocks.len(), size);
+        self.packs.push(pack);
+        if self.packs.len() > MOST_PACKS {
+            self.merge()?;
+        }
+        self.write_manifest()?;
+        Ok(written)
+    }
+
+    /// For the first pack, which is written block by block: a whole country doesn't fit into memory.
+    pub fn start_pack(&mut self) -> io::Result<PackWriter> {
+        PackWriter::create(&self.dir, &mut self.next)
+    }
+
+    pub fn finish_first(&mut self, writer: PackWriter) -> io::Result<()> {
+        self.packs = vec![writer.finish(&self.dir)?.0];
+        self.write_manifest()
+    }
+
+    /// Puts all packs into one.
+    fn merge(&mut self) -> io::Result<()> {
+        let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
+        for key in self.keys() {
+            let data = self.get_committed(key)?.ok_or_else(|| broken("a block is gone"))?;
+            writer.add(key, &data)?;
+        }
+        self.packs = vec![writer.finish(&self.dir)?.0];
+        Ok(())
+    }
+
+    fn write_manifest(&self) -> io::Result<()> {
+        let mut text = format!("sequence {}\nnext {}\n", self.sequence, self.next);
+        for pack in &self.packs {
+            text += &format!("pack {}\n", pack.name);
+        }
+        let new = self.dir.join("manifest.new");
+        let mut file = File::create(&new)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&new, self.dir.join("manifest"))?;
+        File::open(&self.dir)?.sync_all()?;
+        // packs no manifest names any more (an open reader keeps its own)
+        for entry in fs::read_dir(&self.dir)? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".pack") && !self.packs.iter().any(|p| p.name == name) {
+                fs::remove_file(self.dir.join(name))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Bytes in the packs, by section.
+    pub fn sizes(&self) -> BTreeMap<Section, (u64, u64)> {
+        let mut sizes = BTreeMap::new();
+        for pack in &self.packs {
+            for ((section, _), place) in &pack.blocks {
+                let size: &mut (u64, u64) = sizes.entry(*section).or_default();
+                size.0 += 1;
+                size.1 += place.len as u64;
+            }
+        }
+        sizes
+    }
+}
+
+/// Writes one pack: the blocks in order of their keys, then the list of them.
+pub struct PackWriter {
+    name: String,
+    file: BufWriter<File>,
+    blocks: Vec<(Key, Place)>,
+    size: u64,
+}
+
+impl PackWriter {
+    fn create(dir: &Path, next: &mut u64) -> io::Result<PackWriter> {
+        let name = format!("{next:08}.pack");
+        *next += 1;
+        let file = BufWriter::with_capacity(1 << 20, File::create(dir.join(&name))?);
+        Ok(PackWriter { name, file, blocks: Vec::new(), size: 0 })
+    }
+
+    pub fn add(&mut self, key: Key, data: &[u8]) -> io::Result<()> {
+        debug_assert!(self.blocks.last().is_none_or(|b| b.0 < key), "blocks out of order");
+        self.blocks.push((key, Place { offset: self.size, len: data.len() as u32 }));
+        self.file.write_all(data)?;
+        self.size += data.len() as u64;
+        Ok(())
+    }
+
+    fn finish(mut self, dir: &Path) -> io::Result<(Pack, u64)> {
+        let mut list = Writer::default();
+        let mut last = (0, 0);
+        for ((section, key), place) in &self.blocks {
+            let section = *section as u64;
+            list.u(section - last.0);
+            list.u(if section == last.0 { key - last.1 } else { *key });
+            list.u(place.len as u64);
+            last = (section, *key);
+        }
+        self.file.write_all(&list.0)?;
+        self.file.write_all(&(list.0.len() as u64).to_le_bytes())?;
+        self.file.write_all(MAGIC)?;
+        self.file.flush()?;
+        self.file.get_ref().sync_all()?;
+        let size = self.size + list.0.len() as u64 + 16;
+        Ok((Pack { file: File::open(dir.join(&self.name))?, name: self.name, blocks: self.blocks }, size))
+    }
+}
+
+fn open_pack(dir: &Path, name: &str) -> io::Result<Pack> {
+    let file = File::open(dir.join(name))?;
+    let size = file.metadata()?.len();
+    let mut end = [0; 16];
+    file.read_exact_at(&mut end, size.checked_sub(16).ok_or_else(|| broken(name))?)?;
+    let list_size = u64::from_le_bytes(*end.first_chunk().unwrap_or(&[0; 8]));
+    if &end[8..] != MAGIC || list_size > size - 16 {
+        return Err(broken(name));
+    }
+    let data_size = size - 16 - list_size;
+    let mut list = vec![0; list_size as usize];
+    file.read_exact_at(&mut list, data_size)?;
+    let mut r = Reader::new(&list);
+    let (mut blocks, mut section, mut key, mut offset) = (Vec::new(), 0, 0, 0);
+    while !r.is_empty() {
+        let step = r.u();
+        section += step;
+        key = if step == 0 { key + r.u() } else { r.u() };
+        let len = r.u();
+        let kind = SECTIONS.into_iter().find(|s| *s as u64 == section).ok_or_else(|| broken(name))?;
+        blocks.push(((kind, key), Place { offset, len: len as u32 }));
+        offset += len;
+    }
+    if !r.ok() || offset != data_size {
+        return Err(broken(name));
+    }
+    Ok(Pack { name: name.to_owned(), file, blocks })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("owm-living-kv-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_newer_block_hides_the_older_one() {
+        let dir = dir("newer");
+        let mut kv = Kv::open(&dir).unwrap();
+        for i in 0..20u64 {
+            kv.put((Section::Objects, 7), vec![i as u8 + 1]).unwrap();
+            kv.put((Section::Objects, 100 + i), vec![9]).unwrap();
+            if i > 0 {
+                kv.put((Section::Objects, 100 + i - 1), Vec::new()).unwrap();
+            }
+            kv.sequence = i;
+            kv.commit().unwrap();
+            kv = Kv::open(&dir).unwrap();
+            assert_eq!(kv.sequence, i);
+            assert_eq!(kv.get((Section::Objects, 7)).unwrap().as_deref(), Some(&[i as u8 + 1][..]));
+            assert_eq!(kv.keys(), vec![(Section::Objects, 7), (Section::Objects, 100 + i)]);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_did_not_change_is_not_written() {
+        let dir = dir("same");
+        let mut kv = Kv::open(&dir).unwrap();
+        kv.put((Section::Relations, 1), vec![1, 2, 3]).unwrap();
+        kv.commit().unwrap();
+        kv.put((Section::Relations, 1), vec![1, 2, 3]).unwrap();
+        assert_eq!(kv.commit().unwrap().0, 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -13,7 +13,10 @@ use crate::model::{ObjId, Tags};
 pub enum Shape {
     Point,
     /// A way. `polygon`: closed, and not `area=no`. `line`: open, or not `area=yes`.
-    Way { line: bool, polygon: bool },
+    Way {
+        line: bool,
+        polygon: bool,
+    },
     /// A relation of type multipolygon or boundary whose rings close.
     MultiPolygon,
 }
@@ -79,6 +82,8 @@ pub enum Geom {
     Polygon,
     Centroid,
     PointOnSurface,
+    /// The middle of the largest circle that fits into the polygon.
+    InnermostPoint,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -151,7 +156,12 @@ impl Feature {
     }
 
     /// Sets an attribute from a zoom on. Setting it again replaces it.
-    pub fn attr_from(&mut self, key: impl Into<Cow<'static, str>>, value: Option<Value>, min_zoom: u8) -> &mut Self {
+    pub fn attr_from(
+        &mut self,
+        key: impl Into<Cow<'static, str>>,
+        value: Option<Value>,
+        min_zoom: u8,
+    ) -> &mut Self {
         let key = key.into();
         self.attrs.retain(|a| a.key != key);
         if let Some(value) = value {

@@ -14,3 +14,5 @@ libdeflater = "1"
 zstd = { version = "0.13", default-features = false }
 # reads change files (osmChange XML)
 quick-xml = "0.38"
+# mercator: the standard library asks the system, which rounds differently from machine to machine
+libm = "0.2"
