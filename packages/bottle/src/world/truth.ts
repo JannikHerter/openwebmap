@@ -73,7 +73,16 @@ export class Truth {
   line(closure: Closure): Spot[] {
     const edges = closure.edges.map((key) => this.edge(key));
     const line = along(edges, closure.cut);
-    const drawn = closure.coarse ? [line[0] as Spot, line.at(-1) as Spot] : line;
+    // the ends only; our service places no line with more than 6 km between two points
+    let kept = line[0] as Spot;
+    const drawn = closure.coarse
+      ? line.filter((p, i) => {
+          const next = line[i + 1];
+          if (i && next && metres(kept, next) < 5000) return false;
+          kept = p;
+          return true;
+        })
+      : line;
     return closure.against ? drawn.toReversed() : drawn;
   }
 }
