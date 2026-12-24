@@ -1,0 +1,20 @@
+{
+  "name": "@openwebmap/compat",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "maplibre-gl": "6.19.0"
+  },
+  "devDependencies": {
+    "@types/google.maps": "3.67.1",
+    "@types/geojson": "7946.0.16",
+    "happy-dom": "21.0.4",
+    "vite": "8.3.8"
+  }
+}

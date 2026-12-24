@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Basic</title>
+<style>#map{height:480px;width:800px} img{max-width:100%}</style></head><body>
+<h3>Restaurant</h3><div id="map"></div><pre id="log"></pre>
+<script src="http://127.0.0.1:18200/compat/v1/js?key=abc&libraries=places,geometry"></script>
+<script>
+  // synchronous use right after the script, as most old pages do
+  const log = (...a) => { document.getElementById("log").textContent += a.join(" ") + "\n"; };
+  const berlin = new google.maps.LatLng(52.5163, 13.3777);
+  const map = new google.maps.Map(document.getElementById("map"), { zoom: 15, center: berlin, mapTypeId: google.maps.MapTypeId.ROADMAP });
+  window.map = map;
+  const marker = new google.maps.Marker({ position: berlin, map, title: "Brandenburger Tor" });
+  const info = new google.maps.InfoWindow({ content: "<h4>Brandenburger Tor</h4><p>Pariser Platz, 10117 Berlin</p>" });
+  marker.addListener("click", () => info.open(map, marker));
+  new google.maps.Marker({ position: { lat: 52.5186, lng: 13.3762 }, map, label: "R" });
+  new google.maps.Marker({ position: { lat: 52.5145, lng: 13.3501 }, map, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: "#0a0", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } });
+  new google.maps.Marker({ position: { lat: 52.5125, lng: 13.3880 }, map, icon: "http://maps.google.com/mapfiles/ms/icons/blue-dot.png" });
+  new google.maps.Polyline({ map, path: [{ lat: 52.5145, lng: 13.3501 }, { lat: 52.5163, lng: 13.3777 }, { lat: 52.5177, lng: 13.3989 }], strokeColor: "#f00", icons: [{ icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW }, offset: "50%" }] });
+  new google.maps.Circle({ map, center: { lat: 52.5096, lng: 13.3759 }, radius: 200, fillColor: "#00f", fillOpacity: .2, strokeWeight: 1 });
+  for (const n of ["idle", "tilesloaded", "click", "zoom_changed", "dragend"]) map.addListener(n, (e) => log(n, e ? e.latLng : ""));
+  window.ready = new Promise((r) => google.maps.event.addListenerOnce(map, "tilesloaded", r));
+  window.google = google;
+</script></body></html>
