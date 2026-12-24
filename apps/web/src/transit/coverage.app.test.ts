@@ -23,7 +23,7 @@ test("public transport in Belgium says why there is no connection, or not all of
 
 test("public transport in Czechia says that many timetables are missing", async () => {
   const PRAGUE_BRNO = "/?dir=14.4353,50.083;16.6128,49.1908&names=Praha|Brno&mode=transit";
-  const note = /Czechia: only the timetables of some regions and cities are included so far/;
+  const note = /Czechia: only some timetables are included so far/;
   await openApp(PRAGUE_BRNO, { routes: driveRoutes });
   expect(await screen.findByText("No route found.")).toBeTruthy();
   expect(await screen.findByText(note)).toBeTruthy();

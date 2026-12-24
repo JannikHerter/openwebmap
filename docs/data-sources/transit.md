@@ -109,7 +109,7 @@ publishers the apps name under every result (a test compares them). A new licenc
 `LICENCES` in `transit-feeds.py` once someone has read it.
 
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
-runs today. `data.public.lu:DATASET` and `ckan:https://PORTAL#DATASET` take a dataset's newest
+runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
 zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web directory.
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day.
@@ -280,7 +280,7 @@ it). The legal notices link to the page too.
 ### ATP (LU)
 
 - data.public.lu lists one resource per weekly upload; the script takes the newest
-  (`data.public.lu:` addresses, see [Feeds](#feeds)).
+  (`udata:` addresses, see [Feeds](#feeds)).
 - mobiliteit.lu has realtime departure boards, but only through an API that needs a key
   (see "Not included").
 
@@ -530,7 +530,7 @@ only the trains', and the apps say so under a result (`PARTLY` in the coverage l
 | | Has | Valid until | Compared with the publisher's site |
 |---|---|---|---|
 | SK | Bratislava's city transport | 31 Dec 2027, **starts on 1 January 2027** | not possible: it refuses automated visits |
-| SI | trains and the buses between places, not the city lines of Ljubljana and Maribor | 2 Jan 2028 | Ljubljana to Bled, 5 January: the first 17 of 35 buses the same |
+| SI | trains and the buses between places, not the city lines (Ljubljana, Maribor and others) | 2 Jan 2028 | Ljubljana to Bled, 5 January: the first 17 of 35 buses the same |
 | HR | Zagreb's trams and buses | 31 Mar 2027 | tram 6, holiday timetable: the first hours the same to the minute |
 | RS | Belgrade, its suburbs, Niš | Belgrade 2029, Niš **31 Dec 2026** | tram 14 on a working day: the same |
 | AL | Tirana | 31 Dec 2027 | not possible: the site has no timetable |
@@ -541,9 +541,12 @@ only the trains', and the apps say so under a result (`PARTLY` in the coverage l
 - **Belgrade has no public holidays in its file for 2027:** on 1 January it shows the weekday timetable. We take it as published.
 - **Niš** publishes one file a year. The import takes the dataset's newest one; until the city has put up 2027's, there
   is nothing after 31 December.
+- **Cyprus:** the files are the Republic's. No stop is in the north, and the apps don't say so there.
 - **Zagreb** gives white as the colour of all its lines: white counts as no colour.
 - **Slovenia** writes the train's number behind the class ("EC 114"): `transit-prepare-feed.py` reads the class from it. About
   three trains a day stand twice on the boards of Ljubljana and Jesenice, Germany's copy with the number and the destination.
+- **None is `required`:** if one can't be loaded, the import goes on without it.
+- **Cyprus' portal** also asks to show CYNAP's logo. We name CYNAP in the credits; the logo is an open question for the owner.
 - **Off:** Lithuania's and Sofia's files, whose licence we couldn't read at the publisher (the portal answers 403, the
   page shows a CAPTCHA), and Latvia's buses: the server answers GitHub's runners, where the import runs, with 403.
 

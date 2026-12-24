@@ -112,6 +112,12 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows the licences of Serbia's and Iceland's timetables`() {
+        assertEquals(listOf("SODL" to "https://data.gov.rs/sr/pages/legal/terms/"), urls("Grad Beograd (SODL)"))
+        assertEquals(listOf("Strætó open data" to "https://www.straeto.is/en/open-data"), urls("ASHB (Strætó open data)"))
+    }
+
+    @Test
     fun `knows the Overture places' licences`() {
         val apache = "https://www.apache.org/licenses/LICENSE-2.0"
         assertEquals(

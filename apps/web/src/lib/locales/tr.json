@@ -83,7 +83,7 @@
   "placeVoiceError": "Metin seslendirilemiyor. Tarayıcınızda bu dil için çevrimdışı bir ses olup olmadığını kontrol edin.",
   "transitNotIn": "{country}: toplu taşıma henüz kullanılamıyor, tarifeleri OpenWebMap'te yok.",
   "transitPartlyIn": "{country}: ülke içi otobüsler, tramvaylar ve trenler henüz dahil değil. Burada yalnızca sınırı geçen hatlar ve bazı şehirlerarası otobüsler gösteriliyor.",
-  "transitIncomplete": "{country}: şimdilik yalnızca bazı bölge ve şehirlerin tarifeleri dahil, bir kısmı yalnızca önümüzdeki iki hafta için. Bazı bağlantılar eksik olabilir.",
+  "transitIncomplete": "{country}: şimdilik yalnızca bazı tarifeler dahil, çoğu zaman tek tek bölge ve şehirlerin ya da yalnızca trenlerin; bir kısmı yalnızca önümüzdeki iki hafta için. Bazı bağlantılar eksik olabilir.",
   "routeError": "Güzergâh hesaplama şu anda kullanılamıyor.",
   "transitError": "Toplu taşıma planlaması şu anda kullanılamıyor.",
   "fastest": "En hızlı",
