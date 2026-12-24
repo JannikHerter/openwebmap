@@ -184,15 +184,20 @@ impl Plan<'_> {
     /// The service day it is about. `leaves`: when the part from `pos` on does, in minutes of that day.
     fn day(&self, u: &TripUpdate, line: &Line, trip: u32, pos: u16, leaves: i32, now: i32) -> Option<u8> {
         let t = &line.trips[trip as usize];
+        let date = date(&u.start_date);
+        // some feeds keep this morning's trips until the evening, when tomorrow's are nearer
+        let told =
+            u.stops.iter().find_map(|s| s.departure.time.or(s.arrival.time)).filter(|_| date.is_none());
+        let now = told.map_or(now, |t| t.div_euclid(60).clamp(0, 1 << 30) as i32);
         let runs = |d: &i32| (0..64).contains(d) && self.days.set(t.days) >> d & 1 == 1;
-        // the run that is on its way now, or the nearest
+        // the run that is on its way then, or the nearest
         let far = |d: &i32| {
             let start = self.days.midnight(line.zone, *d as u8) + leaves;
             (start - now).max(now - start - 60).max(0)
         };
         // a part that leaves after midnight may be of a day of its own
         let late = pos > 0 && leaves >= 1440;
-        let day = match date(&u.start_date).map(|date| date - self.days.first) {
+        let day = match date.map(|date| date - self.days.first) {
             Some(day) => (day - late as i32..=day).filter(runs).min_by_key(far),
             None => (0..self.days.count as i32).filter(runs).min_by_key(far).filter(|d| far(d) <= NEAR),
         };
@@ -360,6 +365,10 @@ impl Said {
         let mut out = Vec::new();
         let (mut late, mut now) = (0, i32::MIN);
         for (i, plan) in row.iter().enumerate() {
+            // a delay doesn't outlast a part that is cancelled
+            if i > 0 && self.apart[i - 1] {
+                (late, now) = (0, i32::MIN);
+            }
             // what was said about the stop before holds until something else is
             let a = self.late[i].0.unwrap_or(late);
             let d = self.late[i].1.unwrap_or(a);
@@ -523,6 +532,12 @@ mod tests {
         let (live, _) = plan.news(&[("x".into(), vec![gone])], ((DAY + 1) as u64 * 1440 + 555) * 60_000);
         assert_eq!(steps(&live), [(1, 0, 0, 1), (2, 0, 0, 2)]);
         assert_eq!(live.of_line(5)[0].steps.iter().map(|s| s.apart).collect::<Vec<_>>(), [true, false]);
+        // the delay before it says nothing about what comes after it
+        let gone = TripUpdate { state: State::Cancelled, ..update("m", vec![]) };
+        let late = update("a", vec![late("1", 900)]);
+        let (live, _) =
+            plan.news(&[("x".into(), vec![gone, late])], ((DAY + 1) as u64 * 1440 + 555) * 60_000);
+        assert_eq!(steps(&live), [(1, 15, 15, 1), (2, 0, 0, 2)]);
     }
 
     #[test]
@@ -572,6 +587,16 @@ mod tests {
             live.of_line(5).iter().map(|c| c.day).collect::<Vec<_>>()
         };
         assert_eq!([day(540), day(-1440), day(3000)], [vec![1], vec![0], vec![]]);
+        // this morning's trip is over in the evening, and tomorrow's is on time
+        let time = Some((((DAY + 1) * 1440 + 551) * 60) as i64);
+        let told = StopUpdate { arrival: Event { delay: None, time }, ..late("1", 0) };
+        let told = TripUpdate { stops: vec![told], ..u.clone() };
+        let days = |minute: i32| {
+            let made = (((DAY + 1) * 1440 + minute) as u64) * 60_000;
+            let (live, _) = plan().news(&[("x".into(), vec![told.clone()])], made);
+            live.of_line(5).iter().map(|c| c.day).collect::<Vec<_>>()
+        };
+        assert_eq!([days(540), days(540 + 13 * 60)], [vec![1], vec![]]);
         // the last part of a trip that has been on its way since the morning
         let mut plan = plan();
         plan.lines = Box::new(|_| {
