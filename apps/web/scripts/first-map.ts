@@ -19,9 +19,12 @@ import { LANGUAGES } from "../src/lib/languages.ts";
 const upstream = process.argv[2] ?? "https://openwebmap.org";
 /** The tiles' zoom, and the one tile above them that holds them all. */
 const Z = 5;
-const PARENT = { z: 4, x: 8, y: 5 };
+const PARENT = { z: 3, x: 4, y: 2 };
+const TILES = 2 ** (Z - PARENT.z);
 /** In tiles of zoom 5: a phone's screen around [8.6, 51.3] at 5.6, and some room to move. */
-const AREA = { left: 16.36, top: 10, right: 17.17, bottom: 11.45 };
+const AREA = { left: 16.23, top: 9.81, right: 17.3, bottom: 11.53 };
+/** What is on the screen at first. The rest may be coarser. */
+const SCREEN = { left: 16.5, top: 10.1, right: 17.03, bottom: 11.25 };
 /** Units of the result in one of the tiles: a unit is 0.6 px of a phone at zoom 5.6. */
 const UNITS = 2048;
 const COARSE = new Set(["landcover"]);
@@ -174,7 +177,7 @@ if (places) {
       order(a.props) - order(b.props),
   );
   for (const [key, { parts, props }] of sorted) {
-    const [x, y] = parts[0]?.[0] as Point;
+    const [x, y] = (parts[0] as Point[])[0] as Point;
     const near = kept.some(([a, b]) => Math.abs(a - x) * PX < 76 && Math.abs(b - y) * PX < 30);
     const outside = x < AREA.left || x > AREA.right || y < AREA.top || y > AREA.bottom;
     if (outside || (near && props.kind !== "country")) places.delete(key);
@@ -226,8 +229,12 @@ for (const layer of layers) {
       const inside = ([x, y]: Point) =>
         x > AREA.left && x < AREA.right && y > AREA.top && y < AREA.bottom;
       if (!points.some(inside)) continue;
-      points = points.map(([x, y]) => [(x - PARENT.x * 2) * units, (y - PARENT.y * 2) * units]);
-      const tolerance = COARSE.has(name) ? 1.6 : 1.3;
+      points = points.map(([x, y]) => [(x - PARENT.x * TILES) * units, (y - PARENT.y * TILES) * units]);
+      const seen = part.some(
+        ([x, y]) =>
+          x > SCREEN.left && x < SCREEN.right && y > SCREEN.top && y < SCREEN.bottom,
+      );
+      const tolerance = (COARSE.has(name) ? 1.6 : 1.3) * (seen ? 1 : 2);
       if (type === 3) {
         if (Math.abs(area(points)) < (COARSE.has(name) ? 40 : 12)) continue;
         // a ring begins and ends at the same point: simplify its halves
@@ -259,7 +266,7 @@ for (const layer of layers) {
     for (const part of [varint(2 * 8 + 2), varint(whole.length), whole])
       for (const b of part) body.push(b);
   }
-  const head = [...field(1, utf8(name)), 15 * 8, 2, 5 * 8, ...varint(units * 2)];
+  const head = [...field(1, utf8(name)), 15 * 8, 2, 5 * 8, ...varint(units * TILES)];
   const tail = [
     ...keys.flatMap((k) => field(3, utf8(k))),
     ...values.flatMap((v) =>

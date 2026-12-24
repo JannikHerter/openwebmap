@@ -34,12 +34,19 @@
 #first-map {
   position: fixed;
   inset: 0;
-  touch-action: none;
+  overflow: scroll;
+  overscroll-behavior: none;
+  touch-action: pan-x pan-y;
+  scrollbar-width: none;
 }
+#first-map::-webkit-scrollbar {
+  display: none;
+}
+/* larger than the screen by ROOM (gestures.ts) on every side */
 #first-map canvas {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: calc(100% + 400px);
+  height: calc(100% + 400px);
 }
 #first-credit {
   position: fixed;

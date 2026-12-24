@@ -6,7 +6,7 @@
  * Built into index.html by first-plugin.ts, so every byte here is one before the first picture.
  */
 import { type Camera, Drawing, type FirstLayer, WORLD } from "./draw.ts";
-import { type Gestures, listen } from "./gestures.ts";
+import { type Gestures, listen, ROOM } from "./gestures.ts";
 import { type FirstSearch, startSearch } from "./search.ts";
 
 /** Put here by the build. */
@@ -34,8 +34,10 @@ const stored = (key: string): unknown => {
   }
 };
 
-/** Tiles of zoom 5 around the default view (scripts/first-map.ts), as one of zoom 4. */
-const OVERVIEW = [4, 8, 5] as const;
+/** The tile that covers what is drawn (scripts/first-map.ts). */
+const OVERVIEW = [3, 4, 2] as const;
+/** … and its part with something in it, in the world's square. */
+const AREA = { left: 16.23 / 32, top: 9.81 / 32, right: 17.3 / 32, bottom: 11.53 / 32 };
 const CENTER = [8.6, 51.3] as const;
 const ZOOM = 5.6;
 
@@ -85,30 +87,21 @@ function start(texts: Record<string, Texts>) {
     '"Noto Sans", Roboto, system-ui, sans-serif',
   );
   const camera: Camera = { x: CENTER[0] / 360 + 0.5, y: mercatorY(CENTER[1]), zoom: ZOOM };
-  const initial = { ...camera };
-
   let moved = () => {};
   let ended = () => {};
   let hidden = false;
-  let frame = 0;
-  const draw = () => {
-    frame = 0;
-    if (hidden) return;
-    const { clientWidth: width, clientHeight: height } = element;
-    const ratio = devicePixelRatio;
-    if (
-      canvas.width !== Math.round(width * ratio) ||
-      canvas.height !== Math.round(height * ratio)
-    ) {
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-    }
-    drawing.draw(context, camera, width, height, ratio);
-  };
-  const redraw = () => {
-    frame ||= requestAnimationFrame(draw);
-  };
   let gestures: Gestures | undefined;
+  const draw = (middle: Camera) => {
+    if (hidden) return;
+    const width = element.clientWidth + 2 * ROOM;
+    const height = element.clientHeight + 2 * ROOM;
+    const ratio = devicePixelRatio;
+    const size = [Math.round(width * ratio), Math.round(height * ratio)] as const;
+    if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
+    canvas.style.transform = "";
+    drawing.draw(context, middle, width, height, ratio);
+  };
+  const resized = () => gestures?.resized();
   const first: FirstMap = {
     painted: false,
     camera: () => ({
@@ -127,7 +120,7 @@ function start(texts: Record<string, Texts>) {
       hidden = true;
     },
     remove() {
-      removeEventListener("resize", redraw);
+      removeEventListener("resize", resized);
       gestures?.stop();
       document.getElementById("first")?.remove();
       delete html.dataset.first;
@@ -136,29 +129,32 @@ function start(texts: Record<string, Texts>) {
     search: startSearch(texts[language] as Texts, language, () => first.camera()),
   };
   window.__owmFirst = first;
-  addEventListener("resize", redraw);
+  addEventListener("resize", resized);
 
   window.__owmFirstData = (base64) => {
     const text = atob(base64);
     const bytes = new Uint8Array(text.length);
     for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i);
     drawing.add(bytes, ...OVERVIEW, 5);
-    draw();
-    first.painted = true;
-    gestures = listen(
+    gestures = listen({
       element,
       camera,
-      () => {
-        // what is drawn here ends not far from the screen's edge
-        camera.zoom = Math.max(ZOOM - 0.6, Math.min(ZOOM + 3, camera.zoom));
-        const far = 500 / WORLD(ZOOM);
-        camera.x = Math.max(initial.x - far, Math.min(initial.x + far, camera.x));
-        camera.y = Math.max(initial.y - far, Math.min(initial.y + far, camera.y));
-        redraw();
-        moved();
+      limit(c) {
+        c.zoom = Math.max(ZOOM - 0.4, Math.min(ZOOM + 3, c.zoom));
+        const world = WORLD(c.zoom);
+        const [x, y] = [element.clientWidth / 2 / world, element.clientHeight / 2 / world];
+        c.x = Math.max(AREA.left + x, Math.min(AREA.right - x, c.x));
+        c.y = Math.max(AREA.top + y, Math.min(AREA.bottom - y, c.y));
       },
-      () => ended(),
-    );
+      draw,
+      stretch(scale, x, y) {
+        canvas.style.transformOrigin = `${x}px ${y}px`;
+        canvas.style.transform = `scale(${scale})`;
+      },
+      moved: () => moved(),
+      ended: () => ended(),
+    });
+    first.painted = true;
   };
 }
 
