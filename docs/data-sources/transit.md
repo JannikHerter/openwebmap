@@ -926,7 +926,8 @@ one's page covers.
   type 3). If the first search has one of those, the stops beyond the limit are searched on their own, or
   MOTIS would drop the walk for the on-call bus. The apps don't say yet that such a bus has to be booked.
 - **Pages:** a trip is also compared with those up to 90 min before and after the page, so that a trip that
-  isn't worth it doesn't show up only because the better one is on the page before. A page has at most 5
+  isn't worth it doesn't show up only because the better one is on the page before. (Rarely that better one
+  is a bus the page before doesn't show, for an on-call one: then a walk is missing.) A page has at most 5
   trips more than the first search found. Where little runs, a page can cover a week: then longer walks
   are looked for in 21 hours at a time until some are found, and the page ends there. The next one goes on.
 - **Time:** after 5 s the plan goes out without them.
