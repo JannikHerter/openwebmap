@@ -94,7 +94,7 @@ class Module {
       }
     };
 
-    return {
+    const core: Core = {
       call: (kind, request) =>
         guarded(() =>
           having(utf8.encode(kind), (kind, kindLength) =>
@@ -116,10 +116,14 @@ class Module {
                   answerOf((out) => wasm.owm_ask(handle, at, length, out)),
                 ),
               ),
-            drop: () => wasm.owm_drop(handle),
+            // (after a panic the module is gone, and what it kept with it)
+            drop: () => {
+              if (this.loaded === core) wasm.owm_drop(handle);
+            },
           };
         }),
     };
+    return core;
   }
 }
 

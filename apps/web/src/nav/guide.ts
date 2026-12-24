@@ -204,7 +204,8 @@ export function useGuide(input: GuideInput): Guide {
   const speech = useCallback(
     (): Speech => ({
       mode: now.current.mode,
-      ready: !!now.current.voice,
+      // (while a new route is asked for, what is due on the one before stays due)
+      ready: !!now.current.voice && now.current.routeStatus === "ready",
       speaking: speaking(),
     }),
     [],

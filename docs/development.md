@@ -623,7 +623,7 @@ the drive between two positions (`owm_keep`, `owm_ask`, `owm_drop`): sending a r
 position would take hundreds of times as long as the answer. The apps keep what the platform has: timers, requests, texts, the voice, the
 screen. Both have the old rules and the shared ones, for comparing them on the road, until the old ones go:
 
-- Web: open the app with `?rules=shared` once (it is remembered; `?rules=old` goes back). `useGuide` (`nav/guide.ts`) asks the shared
+- Web: open the app with `?rules=shared` and start navigation once (it is remembered; `?rules=old` goes back). `useGuide` (`nav/guide.ts`) asks the shared
   rules, `useOldGuide` (`nav/oldGuide.ts`) has the old ones. `OWM_SHARED_RULES=1` runs the app tests with them.
 - Android: Settings → "Shared navigation rules" in a debug build, from the next trip on. `CoreDrive` and `OldDrive` are the two `DriveRules`;
   `SharedNavigationSessionTest` runs every test of `NavigationSessionTest` with the shared ones.
