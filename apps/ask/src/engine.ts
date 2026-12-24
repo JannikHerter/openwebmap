@@ -20,7 +20,7 @@ import { currencyAt } from "./area.ts";
 import { fold } from "./extract/match.ts";
 import { mains } from "./extract/menu.ts";
 import type { Dish, Place, Source } from "./facts.ts";
-import { kindsOf, NAMESAKES } from "./places.ts";
+import { EDGE_M, kindsOf, NAMESAKES } from "./places.ts";
 import { type Box, type Known, type Row, type Spot, SQUARE, type Store } from "./store.ts";
 import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
 import { closedForNow, type Holidays, openThen } from "./time.ts";
@@ -308,38 +308,68 @@ const CUISINE_NAMES: Record<string, RegExp> = {
   ice_cream: /\beis|gelat/i,
 };
 
-const [FAR_EAST, MIDDLE_EAST, SOUTH] = [
-  "chinese japanese sushi ramen thai vietnamese korean indonesian malaysian noodle",
-  "turkish lebanese arab persian syrian kebab falafel",
-  "italian pizza greek spanish tapas portuguese",
-].map((names) => names.split(" ")) as [string[], string[], string[]];
-/** What mappers write for more than one kitchen. */
-const BROADER = new Map(
-  Object.entries({
-    asian: [...FAR_EAST, "indian", "nepalese", "pakistani", ...MIDDLE_EAST],
-    oriental: [...FAR_EAST, "indian", ...MIDDLE_EAST],
-    middle_eastern: MIDDLE_EAST,
-    arab: MIDDLE_EAST,
-    mediterranean: [...SOUTH, ...MIDDLE_EAST, "french", "moroccan"],
-    latin_american: ["mexican", "tex-mex", "brazilian", "peruvian", "argentinian"],
-    balkan: ["croatian", "serbian", "greek", "bosnian"],
-    european: [...SOUTH, "french", "german", "austrian", "croatian", "polish", "hungarian"],
-  }),
-);
-const ANY_CUISINE = /^(international|fusion|regional|local|traditional)$/;
+const table = (lines: string[]) =>
+  new Map(
+    lines.map((line) => {
+      const [name = "", ...others] = line.split(" ");
+      return [name, new Set(others)] as const;
+    }),
+  );
+/** What surely belongs to a kitchen: ramen is Japanese, and Asian. */
+const PART_OF = table([
+  "asian chinese japanese sushi ramen udon thai vietnamese pho korean indonesian malaysian cambodian taiwanese filipino mongolian wok dim_sum",
+  "chinese dim_sum cantonese sichuan",
+  "japanese sushi ramen udon teppanyaki okonomiyaki",
+  "vietnamese pho",
+  "turkish doner lahmacun pide",
+  "spanish tapas",
+  "german swabian bavarian franconian currywurst",
+  "fish seafood",
+]);
+/** What may be one, or not: many an Italian is a pizzeria, and "mediterranean" is anything. */
+const PERHAPS = table([
+  "asian indian nepalese pakistani tibetan sri_lankan oriental noodle curry poke bubble_tea turkish lebanese arab persian syrian kebab falafel middle_eastern",
+  "chinese noodle wok oriental",
+  "japanese noodle bento poke curry",
+  "thai noodle wok curry",
+  "vietnamese noodle wok",
+  "korean noodle barbecue chicken",
+  "indian curry nepalese pakistani sri_lankan oriental",
+  "italian pizza pasta mediterranean",
+  "pizza pasta mediterranean kebab doner",
+  "turkish kebab falafel oriental middle_eastern mediterranean balkan",
+  "kebab doner falafel arab lebanese syrian persian oriental middle_eastern",
+  "lebanese arab oriental middle_eastern mediterranean falafel",
+  "greek gyros souvlaki balkan mediterranean",
+  "spanish mediterranean",
+  "tapas mediterranean portuguese",
+  "french mediterranean crepe breton brasserie bistro fondue",
+  "crepe breton pancake waffle",
+  "mexican tex-mex tacos burrito latin_american",
+  "burger american chicken sandwich barbecue diner",
+  "steak_house american argentinian barbecue burger brazilian",
+  "fish mediterranean portuguese fish_and_chips",
+  "seafood mediterranean portuguese",
+  "friture belgian burger chips",
+  "german austrian schnitzel alsatian",
+]);
+const ANY_CUISINE =
+  /^(international|fusion|regional|local|traditional|european|fast_food|snack|grill|buffet|diverse|various|mixed|world|yes)$/;
+const joined = (all: Map<string, Set<string>>, a: string, b: string) =>
+  !!all.get(a)?.has(b) || !!all.get(b)?.has(a);
 
 function checkCuisine(place: Place, cuisine: string[]): Says {
-  const has = (place.tags.cuisine ?? "").split(";").map((c) => c.trim().toLowerCase());
-  if (has.some((c) => cuisine.some((w) => c === w || c.startsWith(`${w}_`) || c.endsWith(`_${w}`))))
+  const has = (place.tags.cuisine ?? "").split(/[;,]/).map((c) => c.trim().toLowerCase());
+  const is = (c: string, w: string) =>
+    c === w || c.startsWith(`${w}_`) || c.endsWith(`_${w}`) || !!PART_OF.get(w)?.has(c);
+  if (has.some((c) => cuisine.some((w) => is(c, w))))
     return { verdict: "yes", evidence: fromTag(place, `cuisine=${place.tags.cuisine}`) };
   if (cuisine.some((c) => CUISINE_NAMES[c]?.test(place.tags.name ?? "")))
     return { verdict: "yes", evidence: fromTag(place, `name=${place.tags.name}`) };
   // ("asian" may be Chinese, or not)
-  if (
-    !place.tags.cuisine ||
-    has.some((c) => ANY_CUISINE.test(c) || BROADER.get(c)?.some((w) => cuisine.includes(w)))
-  )
-    return { verdict: "unknown" };
+  const may = (c: string) =>
+    ANY_CUISINE.test(c) || cuisine.some((w) => joined(PART_OF, c, w) || joined(PERHAPS, c, w));
+  if (!place.tags.cuisine || has.some(may)) return { verdict: "unknown" };
   return { verdict: "no", evidence: fromTag(place, `cuisine=${place.tags.cuisine}`) };
 }
 
@@ -419,6 +449,18 @@ interface Work {
   measured: number;
   read: number;
 }
+/**
+ * The same for finding the places, shared by the stops: how many are read, how many parts of a
+ * way or an outline they are held against, and how many of the nearest are looked at.
+ */
+const SHARE: Share = { spots: 200_000, parts: 8_000_000, places: 20_000 };
+/** Looking up one kind in one square is as much work as so many distances. */
+const A_LOOK = 20;
+interface Share {
+  spots: number;
+  parts: number;
+  places: number;
+}
 
 /** A place close by, seen for itself: the same for everything it is close to. */
 interface Neighbour {
@@ -426,14 +468,12 @@ interface Neighbour {
   cost: number;
 }
 
-/** So many of the nearest places are looked at, shared by the stops. */
-const MOST_PLACES = 30_000;
-
 /** What one request has looked up already: places share their neighbours, and rings their places. */
 export class Lookups {
   private readonly store: Store;
   private readonly left: Work;
-  private readonly squares = new Map<string, Row[]>();
+  private readonly squares = new Map<string, Spot[]>();
+  private readonly edges = new Map<number, Array<{ lon: number; lat: number }>>();
   private readonly rows = new Map<number, Row>();
   private readonly places = new Map<number, Known>();
   private readonly offs = new Map<Where, Map<number, number>>();
@@ -445,15 +485,11 @@ export class Lookups {
     this.left = { ...MOST, ...most };
   }
 
-  /** (The edge of a big one is another spot of the same place.) */
-  private row(spot: Spot): Row {
-    const known = this.rows.get(spot.row);
-    if (known) return { ...known, lon: spot.lon, lat: spot.lat };
-    this.left.read--;
-    const row = this.store.read(spot);
-    this.rows.set(spot.row, row);
-    return row;
-  }
+  private row = ({ row }: Spot): Row =>
+    once(this.rows, row, () => {
+      this.left.read--;
+      return this.store.read(row);
+    });
 
   known = (p: Row): Known => once(this.places, p.row, () => this.store.known(p));
 
@@ -467,50 +503,76 @@ export class Lookups {
   neighboursOf = (wish: AskNearby): Map<number, Neighbour> =>
     once(this.neighbours, wish, () => new Map());
 
-  /** The places in reach with how far they are, the nearest first, `most` at most. */
+  /** The places in reach with how far they are, the nearest first; `share` is what it may cost. */
   *within(
     kinds: string[],
     where: Where,
     nearer: number,
-    most: number,
+    share: Share,
   ): Generator<{ p: Row; off: number }> {
     const offs = once(this.offs, where, () => new Map());
     const near: Array<Spot & { off: number }> = [];
-    for (const spot of this.store.spots(kinds, where.boxes)) {
+    for (const spot of this.store.spots(kinds, where.boxes, { work: share })) {
+      if (share.parts <= where.parts) break;
       const off = once(offs, spot.row, () => where.distance(spot.lon, spot.lat) ?? -1);
       // (as the client was told it: "52 m" isn't closer than 52 m)
       if (off >= 0 && Math.round(off) < nearer) near.push({ ...spot, off });
     }
+    share.parts -= where.parts;
+    where.parts = 0;
     near.sort((a, b) => a.off - b.off);
-    for (const { off, ...spot } of near.slice(0, most)) yield { p: this.row(spot), off };
+    for (const spot of near.slice(0, share.places)) yield { p: this.row(spot), off: spot.off };
   }
 
-  /** The places of these kinds around another one; undefined if that is too much work. */
-  around(find: string[], { id, lon, lat }: Place, within: number) {
-    const [w, s, e, n] = box(lon, lat, within);
-    const out: Array<{ p: Row; m: number }> = [];
-    for (let x = Math.floor(w / SQUARE); x <= Math.floor(e / SQUARE); x++)
-      for (let y = Math.floor(s / SQUARE); y <= Math.floor(n / SQUARE); y++) {
-        if (this.left.measured < 0 || this.left.read < 0) return undefined;
-        const square = once(this.squares, `${x} ${y} ${find.join()}`, () =>
-          this.square(find, x, y),
-        );
-        this.left.measured -= square.length;
-        for (const p of square) {
-          const m = distanceLonLatM(lon, lat, p.lon, p.lat);
-          if (p.id !== id && m <= within) out.push({ p, m });
+  /**
+   * The places of these kinds around another one, and where they come closest; undefined if that is
+   * too much work. Both can be big: a café at the gate of a park isn't far from the park. What is
+   * smaller is known by its middle only, and an edge by its points: `about` says that one may
+   * still be close enough.
+   */
+  around(find: string[], place: Known, within: number) {
+    const own = [place, ...once(this.edges, place.row, () => this.store.edgeOf(place.row))];
+    this.left.measured -= own.length;
+    // the squares it comes close to, each with the points of it that do
+    const squares = new Map<string, Array<{ lon: number; lat: number }>>();
+    for (const at of own) {
+      const [w, s, e, n] = box(at.lon, at.lat, within + EDGE_M / 2);
+      for (let x = Math.floor(w / SQUARE); x <= Math.floor(e / SQUARE); x++)
+        for (let y = Math.floor(s / SQUARE); y <= Math.floor(n / SQUARE); y++)
+          once(squares, `${x} ${y}`, () => []).push(at);
+    }
+    const best = new Map<number, Spot & { m: number }>();
+    for (const [key, points] of squares) {
+      if (this.left.measured < 0 || this.left.read < 0) return undefined;
+      const [x, y] = key.split(" ").map(Number) as [number, number];
+      const square = once(this.squares, `${key} ${find.join()}`, () => this.square(find, x, y));
+      this.left.measured -= square.length * points.length;
+      for (const spot of square) {
+        if (spot.row === place.row) continue;
+        for (const { lon, lat } of points) {
+          const m = distanceLonLatM(lon, lat, spot.lon, spot.lat);
+          if (m <= within + EDGE_M / 2 && m < (best.get(spot.row)?.m ?? Infinity))
+            best.set(spot.row, { ...spot, m });
         }
       }
-    return this.left.measured < 0 ? undefined : out;
+    }
+    if (this.left.measured < 0) return undefined;
+    const all = [...best.values()];
+    const near = all.filter((spot) => spot.m <= within);
+    return {
+      near: near.map((spot) => ({ ...spot, p: this.row(spot) })),
+      about: all.length > near.length,
+    };
   }
 
-  private square(find: string[], x: number, y: number): Row[] {
+  private square(find: string[], x: number, y: number): Spot[] {
     // (a little more for what rounds; one on the line belongs to one square only)
     const [w, s, more] = [x * SQUARE, y * SQUARE, SQUARE / 1000];
     const box: Box = [w - more, s - more, w + SQUARE + more, s + SQUARE + more];
-    return [...this.store.spots(find, [box]), ...this.store.spots(find, [box], true)]
-      .filter((p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y)
-      .map((spot) => this.row(spot));
+    this.left.measured -= find.length * A_LOOK;
+    return this.store
+      .spots(find, [box], { edges: true })
+      .filter((p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y);
   }
 }
 
@@ -542,26 +604,25 @@ export class Engine {
   }
 
   /** `when`: the time of the whole question, a place that is closed then is no use. */
-  private nearby(place: Place, wish: AskNearby, clock: Clock, look: Lookups, when?: AskTime): Says {
+  private nearby(place: Known, wish: AskNearby, clock: Clock, look: Lookups, when?: AskTime): Says {
     const around = look.around(wish.find, place, wish.withinM);
     if (!around) return { verdict: "unknown" };
-    let best: (Neighbour & { p: Place; m: number }) | undefined;
+    let best: (Neighbour & { p: Place; m: number; lon: number; lat: number }) | undefined;
     const seen = look.neighboursOf(wish);
-    for (const { p, m } of around) {
+    for (const { p, m, lon, lat } of around.near) {
       const n = once(seen, p.row, () => this.neighbour(look.known(p), wish, clock, look, when));
       if (best && (best.cost < n.cost || (best.cost === n.cost && best.m <= m))) continue;
-      best = { ...n, p, m };
+      best = { ...n, p, m, lon, lat };
     }
-    if (!best) return { verdict: "no" };
-    const { says, p, m } = best;
+    if (!best) return { verdict: around.about ? "unknown" : "no" };
+    const { says, p, m, lon, lat } = best;
     return {
       ...says,
       detail: {
         place: {
           ...(p.tags.name ? { name: p.tags.name } : {}),
           id: p.id,
-          lat: p.lat,
-          lon: p.lon,
+          ...{ lat, lon },
           distanceM: Math.round(m),
         },
       },
@@ -674,7 +735,7 @@ export class Engine {
       return { ...stop, price: { currency, ...stop.price } };
     });
     const look = new Lookups(this.store);
-    const before = request.except === undefined ? undefined : this.store.byRef(request.except);
+    const before = (request.except ?? []).flatMap((id) => this.store.byRef(id) ?? []);
     const ways = new Map<AskLook, Where | undefined>();
     let inside = false;
     const stops = asked.map((stop, i): AskStopAnswer => {
@@ -683,6 +744,8 @@ export class Engine {
       const last = i === asked.length - 1;
       const than = last ? { nearer: request.nearerThanM, before } : {};
       const { nearer } = than;
+      const n = asked.length;
+      const share = { spots: SHARE.spots / n, parts: SHARE.parts / n, places: SHARE.places / n };
       if (!ways.has(at)) {
         const line = at.route && decodePolyline(at.route.polyline, 6);
         const reached = at.reach && reachOf(at.reach, at.around);
@@ -695,8 +758,7 @@ export class Engine {
         ways.set(at, reached ?? (line && at.route && corridor(line, at.route.withinM, area)));
       }
       const along = ways.get(at);
-      const most = Math.floor(MOST_PLACES / asked.length);
-      if (along) return this.stop(stop, request, clock, look, along, most, than);
+      if (along) return this.stop(stop, request, clock, look, along, share, than);
       const [lon, lat] = at.around;
       const seen = at.radiusM;
       const rings = (seen ? [seen, seen * 3] : [2000, 5000, 15_000]).filter(
@@ -705,7 +767,7 @@ export class Engine {
       let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
       let further = false;
       for (const [n, radius] of rings.entries()) {
-        answer = this.stop(stop, request, clock, look, circle(lon, lat, radius), most, than);
+        answer = this.stop(stop, request, clock, look, circle(lon, lat, radius), share, than);
         const { fits } = answer;
         // one good answer in the view is an answer; without a view a choice is better, but
         // not one from the next town
@@ -731,8 +793,8 @@ export class Engine {
     clock: Clock,
     look: Lookups,
     where: Where,
-    most: number,
-    { nearer = Infinity, before }: { nearer?: number | undefined; before?: Place | undefined },
+    share: Share,
+    { nearer = Infinity, before = [] }: { nearer?: number | undefined; before?: Place[] },
   ): AskStopAnswer {
     const limit = Math.min(50, request.limit ?? 20);
     const kinds = kindsFor(stop);
@@ -758,9 +820,9 @@ export class Engine {
     const { sort } = request.query;
     // an hour by train away everything is in reach: what is known for something comes first
     const trip = !!where.stops && !sort;
-    for (const { p, off: distance } of look.within(kinds, where, nearer, most)) {
+    for (const { p, off: distance } of look.within(kinds, where, nearer, share)) {
       if (outOfSeason(p.tags, clock.now) || (name !== undefined && !called(p, name))) continue;
-      if (before && (p.id === before.id || isTwin(p, before))) continue;
+      if (before.some((b) => p.id === b.id || isTwin(p, b))) continue;
       if (notNames.some((n) => called(p, n))) continue;
       if (notKinds.length && kindsOf(p.tags).some((k) => notKinds.includes(k))) continue;
       looked++;
@@ -869,10 +931,13 @@ interface Where {
   stops?: true;
   /** How many parts of a way or an outline each distance looks at, at most. */
   bends?: number;
+  /** How many all distances so far looked at. */
+  parts: number;
   distance: (lon: number, lat: number) => number | undefined;
 }
 
 const circle = (lon: number, lat: number, radius: number): Where => ({
+  parts: 0,
   boxes: [box(lon, lat, radius)],
   distance: (x, y) => {
     const m = distanceLonLatM(lon, lat, x, y);
@@ -892,15 +957,19 @@ export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [numbe
       for (let j = square(s1); j <= square(n1); j++)
         once(squares, `${i} ${j}`, () => []).push([x, y, r]);
   }
-  const inside = (x: number, y: number) =>
+  const inside = (x: number, y: number) => {
     // (an area in an area is a hole)
-    outlines.reduce(
-      (odd, { box, ring }) => odd !== (isIn(box, x, y) && within(ring, x, y)),
-      false,
-    ) ||
-    !!squares
-      .get(`${square(x)} ${square(y)}`)
-      ?.some(([a, b, r]) => distanceLonLatM(a, b, x, y) <= r);
+    let odd = false;
+    for (const { box, ring } of outlines) {
+      if (!isIn(box, x, y)) continue;
+      where.parts += ring.length;
+      if (within(ring, x, y)) odd = !odd;
+    }
+    if (odd) return true;
+    const near = squares.get(`${square(x)} ${square(y)}`) ?? [];
+    where.parts += near.length;
+    return near.some(([a, b, r]) => distanceLonLatM(a, b, x, y) <= r);
+  };
   // (between two towns on the line nothing has to be read: only the squares, joined to columns)
   const columns = new Map<number, number[]>();
   for (const key of squares.keys()) {
@@ -927,12 +996,14 @@ export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [numbe
         (i + 1) * REACH_SQUARE,
         (to + 1) * REACH_SQUARE,
       ]);
-  return {
+  const where: Where = {
     boxes,
+    parts: 0,
     bends: outlines.reduce((sum, { ring }) => sum + ring.length, 0),
     ...(stops.length ? { stops: true as const } : {}),
     distance: (x, y) => (inside(x, y) ? distanceLonLatM(lon, lat, x, y) : undefined),
   };
+  return where;
 }
 const REACH_SQUARE = 0.02;
 
@@ -1065,15 +1136,17 @@ export function corridor(line: Array<[number, number]>, within: number, area: Bo
   }
   parts = parts.slice(0, BENDS);
   const pieces = piecesOf(parts, within);
-  return {
+  const where: Where = {
     boxes: pieces.map((p) => p.box),
     bends: parts.length,
+    parts: 0,
     distance: (x, y) => {
       const kx = Math.cos((y * Math.PI) / 180) * 111_195;
       const ky = 111_195;
       let best = Infinity;
       for (const { box, parts } of pieces) {
-        if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) continue;
+        if (!isIn(box, x, y)) continue;
+        where.parts += parts.length;
         for (const [ax, ay, bx, by] of parts) {
           const [px, py] = [(x - ax) * kx, (y - ay) * ky];
           const [dx, dy] = [(bx - ax) * kx, (by - ay) * ky];
@@ -1086,4 +1159,5 @@ export function corridor(line: Array<[number, number]>, within: number, area: Bo
       return m <= within ? m : undefined;
     },
   };
+  return where;
 }

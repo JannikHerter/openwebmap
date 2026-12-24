@@ -109,6 +109,8 @@ function thenAt(text: string): number {
   );
   return then?.index ?? Number.POSITIVE_INFINITY;
 }
+/** "… um 18 Uhr dann essen", not "… um 18 Uhr und dann essen" or "…, dann essen" */
+const LONE_THEN = /^\s*(dann|then|daarna|puis|ensuite)(?!\p{L})/iu;
 const GO_ON = new Set(W.GO_ON.split("|").map((p) => foldWords(p).join(" ")));
 
 /** German, Dutch and French endings: "vegane", "ruhiges", "barrierefreien". */
@@ -185,7 +187,7 @@ export function moneyIn(text: string): AskCurrency | undefined {
 }
 /** "ab 20 Euro", "more than €20": not what it may cost at most. */
 const AT_LEAST =
-  /(?<!\p{L})(?:ab|über|mehr als|mindestens|from|over|above|more than|at least|vanaf|boven|meer dan|minstens|minimaal|à partir de|plus de|au moins)\s*$/iu;
+  /(?<!\p{L})(?:ab|nicht|not|niet|pas|über|mehr als|mindestens|from|over|above|more than|at least|vanaf|boven|meer dan|minstens|minimaal|à partir de|plus de|au moins)\s*$/iu;
 
 function takePrice(text: string): {
   rest: string;
@@ -560,11 +562,19 @@ function unwantedFrom(parts: Piece[], from: number, lexicon: Lexicon, found: boo
 }
 
 const OR = /^(oder|or|of|ou|noch|nor|ni)$/;
+const EITHER = /^(oder|or|of|ou)$/;
+const MEATLESS = new Set<TraitId>(["vegan", "vegetarian"]);
 const AND = /^(und|and|en|et|oder|or|of|ou)$/;
 /** "ohne Bar" is a hotel that has none, "keine Bar" may be one that is none. */
 const WITHOUT = /^(ohne|without|sans|zonder)$/;
 const WITH = /^(mit|with|met|avec)$/;
 const FOODISH = new Set([...W.EATING, "shop=bakery", "shop=pastry", "shop=confectionery"]);
+/** Whether one gets something to eat there: else a cuisine is about another place. */
+const cooks = (find: string[]) =>
+  find.some(
+    (f) =>
+      FOODISH.has(f) || /^(craft|amenity=(ice_cream|marketplace)|shop=(deli|butcher|farm))/.test(f),
+  );
 /** Whether a place looked for could be the other thing too: else "not a playground" says nothing. */
 function mayBe(find: string[], other: string[]): boolean {
   if (!find.length || VAGUE.has(find.join())) return true;
@@ -724,6 +734,13 @@ function readStop(
     // two things close to each other: "playground near a café", "Café mit Spielplatz"
     if ((stop.find.length || goesOn) && has(p, "beside") && kindNext !== undefined) {
       const kind = has(parts[kindNext], "kind") as { find: string[] };
+      // "eine Bar mit gutem Essen" isn't one with a restaurant close by
+      if (kind.find.join() === W.EATING.join() && WITH.test(word)) {
+        if (!stop.find.length || !stop.find.every((f) => /restaurant|food/.test(f)))
+          left.push(rawOf(parts.slice(i, kindNext + 1)));
+        i = kindNext;
+        continue;
+      }
       const nearby: AskNearby = {
         ...{ find: kind.find, traits: [], withinM: 300 },
         ...(optional ? { optional } : {}),
@@ -806,6 +823,13 @@ function readStop(
     if (kind || has(p, "cuisine") || has(p, "dish")) ease = undefined;
     if (kind && !stop.find.length) {
       stop.find = kind.find;
+      // "Pizza nach dem Kino", but "ein asiatischer Supermarkt"
+      if ((stop.cuisine || stop.dish) && !cooks(stop.find))
+        if (
+          !stop.find[0]?.startsWith("shop=") ||
+          !(has(parts[i - 1], "cuisine") || has(parts[i - 1], "dish"))
+        )
+          left.push(word);
       continue;
     }
     if (trait) {
@@ -829,6 +853,19 @@ function readStop(
           i = link.at;
         }
       }
+      // "WLAN oder Steckdosen": one of them is enough, a query can't say that
+      if (!has(p, "not") && EITHER.test(parts[i - 1]?.words[0]?.text ?? "")) {
+        const other = has(parts[i - 2], "trait")?.id;
+        if (MEATLESS.has(trait.id) && other && MEATLESS.has(other)) {
+          // (what is vegan is vegetarian)
+          for (const t of about(trait.id, i).traits) if (MEATLESS.has(t.id)) t.id = "vegetarian";
+          continue;
+        }
+        if (other) {
+          left.push(rawOf([p]));
+          continue;
+        }
+      }
       const target = about(trait.id, i);
       // (a dog is brought along, not taken away: "meinen Hund mitnehmen")
       const dog = trait.id === "takeaway" && target.traits.some((t) => t.id === "dogs");
@@ -847,12 +884,27 @@ function readStop(
       if (/^(oder|or|of|ou)$/.test(said?.words[0]?.text ?? "") || p.words[0]?.sign === "or")
         target.find = [...new Set([...target.find, ...kind.find])];
       // "essen beim Italiener", "ein Ausflug ins Museum": the second one says it better
-      else if (VAGUE.has(stop.find.join())) stop.find = kind.find;
-      else if (kind.find.some((f) => stop.find.includes(f))) continue;
-      else if (!VAGUE.has(kind.find.join())) left.push(word);
+      else if (VAGUE.has(stop.find.join())) {
+        // (but "essen nach dem Kino" is about both)
+        if (stop.find.join() === W.EATING.join() && !kind.find.some((f) => FOODISH.has(f)))
+          left.push(word);
+        stop.find = kind.find;
+      } else if (kind.find.some((f) => stop.find.includes(f))) continue;
+      // ("nach dem Kino essen" is about both, "ein Restaurant zum Essen" isn't)
+      else if (
+        kind.find.join() === W.EATING.join()
+          ? !stop.find.every((f) => FOODISH.has(f))
+          : !VAGUE.has(kind.find.join())
+      )
+        left.push(rawOf([p]));
       continue;
     }
     const cuisine = has(p, "cuisine");
+    if ((cuisine || has(p, "dish")) && stop.find.length && !cooks(stop.find)) {
+      // "erst Kino, Pizza": nobody looks for an Italian cinema
+      left.push(rawOf([p]));
+      continue;
+    }
     if (cuisine) {
       // "Italiener oder Grieche", "Italiener & Grieche" is either
       const said = parts.slice(0, i).findLast((q) => !ARTICLE.test(q.words[0]?.text ?? ""));
@@ -1126,13 +1178,28 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   // one stop after the other: "Frühstück, dann Museum"
   const groups: Piece[][] = [[]];
   for (const p of all) {
-    if (has(p, "then") && (groups.at(-1) as Piece[]).some(speaks)) groups.push([]);
-    else (groups.at(-1) as Piece[]).push(p);
+    const group = groups.at(-1) as Piece[];
+    if (!has(p, "then") || !group.some(speaks)) {
+      group.push(p);
+      continue;
+    }
+    // "Museum, abends dann eine Bar": the evening is the bar's; "Museum abends dann Bar" can be both
+    const from = group.findLastIndex((q) => !has(q, "part") && !has(q, "day")) + 1;
+    const evening = p.words[0]?.comma || p.words.length > 1 ? [] : group.slice(from);
+    if (!from || !evening.some((q) => has(q, "part"))) groups.push([]);
+    else {
+      group.length = from;
+      const apart = evening[0]?.words[0]?.comma || AND.test(group.at(-1)?.words[0]?.text ?? "");
+      groups.push(apart ? evening : []);
+      if (!apart) left.push(rawOf(evening));
+    }
   }
   // "Kino, dann Bar bis 2 Uhr": the hours are the first stop's, another one's have no place here
   const then = thenAt(way.rest);
   for (const { as, text, index } of clock.said) {
-    if (groups.length < 2 || index < then) continue;
+    // ("und um 18 Uhr dann essen": it stands in front of "dann", but is the dinner's)
+    const own = LONE_THEN.test(way.rest.slice(index + text.length));
+    if (groups.length < 2 || (index < then && !own)) continue;
     delete clock[as];
     clock.unsure.push(text);
   }
@@ -1166,6 +1233,16 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     if (read.stop.where) later.push(read.stop.where);
     return read.stop;
   });
+  // "ein Café am Wasser": any water, not the village of that name
+  if (where.is?.kind === "place" && ANYWHERE.test(fold(where.is.text))) {
+    left.push(where.is.text);
+    delete where.is;
+  }
+  for (const s of stops)
+    if (s.where?.kind === "place" && ANYWHERE.test(fold(s.where.text))) {
+      left.push(s.where.text);
+      delete s.where;
+    }
   if (way.mode && way.minutes) {
     if (where.is && where.is.kind !== "me") left.push(way.words ?? way.mode);
     else
@@ -1209,11 +1286,15 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
         : named === "entry" || (base.length && !base.some((f) => W.EATING.includes(f)))
           ? "entry"
           : "main";
-    first.price = {
-      ...{ max: price.max, of },
-      ...(price.currency ? { currency: price.currency } : {}),
-      ...(price.optional ? { optional: true } : {}),
-    };
+    // (nobody pays to get into a hotel or a shop: what is it that may cost that much?)
+    if (of === "entry" && named !== "entry" && !base.some((f) => ENTRY.test(f)))
+      left.push(`${price.max}`);
+    else
+      first.price = {
+        ...{ max: price.max, of },
+        ...(price.currency ? { currency: price.currency } : {}),
+        ...(price.optional ? { optional: true } : {}),
+      };
     if (!base.length) first.find = W.EATING;
   }
   // the day holds for the whole outing, wherever it is said: "breakfast, then a museum on Sunday"
@@ -1233,7 +1314,17 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     const whole = { sort, than, back: back.back };
     return bounded(
       question,
-      merge(previous, first, where.is, whole, left, all.some(saysDay), clock, isToo(all)),
+      merge(
+        previous,
+        first,
+        where.is,
+        whole,
+        left,
+        all.some(saysDay),
+        clock,
+        isToo(all),
+        rawOf(all),
+      ),
       left,
     );
   }
@@ -1256,6 +1347,14 @@ function bounded(question: string, query: AskQuery, left: string[]): RulesResult
   const read = readQuery({ ...small, notUnderstood });
   return read ? { query: read, left: rest } : { left: [question] };
 }
+
+/** Words for what is in many places. */
+const ANYWHERE =
+  /^(das |dem |the |het |de |la |l )?(fluss|wasser|meer|ufer|bach|kanal|kuste|natur|grunen|wald|berg|river|riverside|water|waterfront|sea|seaside|shore|coast|canal|nature|forest|eau|riviere|mer|bord|cote|foret|zee|rivier|kust|gracht|natuur|bos)$/;
+
+/** What one can pay to get into. */
+const ENTRY =
+  /^(tourism=(museum|gallery|zoo|theme_park|aquarium|attraction|viewpoint)|historic=.*|leisure=(?!fitness_centre|dance|hackerspace).*|amenity=(cinema|theatre|arts_centre|planetarium|nightclub|public_bath|toilets|parking|music_venue|events_venue|concert_hall|sauna|place_of_worship)|natural=.*|sport=.*|building=.*|attraction=.*)$/;
 
 /** false: it begins like the second half of a talk ("und …", "what about …"). */
 function startsAnew(all: Piece[]): boolean {
@@ -1297,6 +1396,15 @@ function mergeTime(old: AskTime | undefined, more: AskTime, day: boolean): AskTi
   };
 }
 
+/** Whether what is asked for besides can be said in one query: kinds, cuisines or dishes alone. */
+function isEither(old: AskStop, more: AskStop, same: boolean): boolean {
+  if (more.name) return false;
+  const asks = [same ? [] : "find", more.cuisine ? "cuisine" : [], more.dish ? "dish" : []].flat();
+  if (!asks.length) return true;
+  const was = old.dish ? "dish" : old.cuisine ? "cuisine" : "find";
+  return asks.join() === was && !old.name && !(old.dish && old.cuisine);
+}
+
 /** The earlier query with what the new words change. */
 function merge(
   previous: AskQuery,
@@ -1306,7 +1414,9 @@ function merge(
   left: string[],
   day: boolean,
   clock: TakenClock,
+  /** "oder eine Bar" adds to what is looked for. */
   too: boolean,
+  words: string,
 ): AskQuery {
   // (what was cheaper or closer then is in the earlier answer)
   const { than: _then, back: was, ...before } = previous;
@@ -1322,6 +1432,11 @@ function merge(
     }
   const aim = where ?? previous.where;
   const same = !more.find.length || more.find.join() === W.EATING.join();
+  // "oder Rewe" after Aldi, "oder ein Burger" after an Italian: a query can't say either of them
+  const either = !too || isEither(old, more, same);
+  // (nor is there an Italian cinema)
+  const eats = !more.cuisine && !more.dish;
+  if (!either || (same && !eats && !cooks(old.find))) left.push(words);
   const { not: _not, cuisine: _cuisine, name: _name, ...rest } = old;
   const not = notToo(takenBack(old.not, more), more.not);
   const cuisine = old.cuisine?.filter((c) => !more.not?.cuisine?.includes(c));
@@ -1333,7 +1448,7 @@ function merge(
     ...(more.cuisine
       ? { cuisine: [...new Set([...(too ? (cuisine ?? []) : []), ...more.cuisine])] }
       : {}),
-    ...(more.dish ? { dish: more.dish } : {}),
+    ...(more.dish ? { dish: [...new Set([...(too ? (old.dish ?? []) : []), ...more.dish])] } : {}),
     ...(more.price ? { price: more.price } : {}),
     ...(time ? { time } : {}),
     ...(more.name ? { name: more.name, find: more.find } : {}),

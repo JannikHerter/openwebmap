@@ -808,6 +808,55 @@ describe("reading a question by word lists", () => {
     expect(read("Museum, dann Café, danach Bar unter 10 €").left).toEqual(["10"]);
   });
 
+  it("drops neither of two things that don't go together", () => {
+    for (const q of [
+      "nach dem Kino etwas essen gehen",
+      "vegan essen nach dem Kino",
+      "nach dem Zoo Mittagessen",
+      "nach dem Museum essen unter 15 €",
+      "Pizza nach dem Kino",
+      "Kino und Italiener",
+      "Bar mit gutem Essen",
+      "Restaurant mit Hochstuhl oder Kinderkarte",
+      "nicht unter 15 € essen",
+      "Hotel unter 100 €",
+      "Friseur unter 20 €",
+      "Café am Wasser",
+      "café by the river",
+    ])
+      expect(read(q).left, q).toHaveLength(1);
+    expect(first("Restaurant zum Essen")?.find).toEqual(["amenity=restaurant"]);
+    expect(first("asiatischer Supermarkt")?.cuisine).toContain("asian");
+    expect(first("vegan oder vegetarisch")?.traits).toEqual([{ id: "vegetarian" }]);
+    expect(first("Schwimmbad unter 10 €")?.price?.of).toBe("entry");
+  });
+
+  it('gives an hour in front of a lone "dann" to what follows', () => {
+    const times = (q: string) => sure(q).stops.map((s) => s.time?.at);
+    expect(read("Museum und um 18 Uhr dann essen").left).toEqual(["18 Uhr"]);
+    expect(times("Museum um 18 Uhr, dann essen")).toEqual(["18:00", undefined]);
+    expect(times("Museum, abends dann eine Bar")).toEqual([undefined, "19:00"]);
+    expect(times("Museum am Abend, dann eine Bar")).toEqual(["19:00", undefined]);
+    expect(read("Museum abends dann Bar").left).toEqual(["abends"]);
+  });
+
+  it("knows the limit behind the time too", () => {
+    for (const q of [
+      "a pool, an hour by train at most",
+      "een museum, een uur met de trein hooguit",
+      "un musée, une heure en train au maximum",
+    ])
+      expect(sure(q).where, q).toEqual({ kind: "reach", mode: "transit", withinMin: 60 });
+  });
+
+  it("says that one query can't ask for either of two chains, or a chain and a dish", () => {
+    const more = (q: string, before: string) => read(q, sure(before)).left;
+    expect(more("oder Burger", "Italiener")).toEqual(["oder Burger"]);
+    expect(more("oder eine Bar", "Restaurant beim Griechen")).toEqual(["oder eine Bar"]);
+    expect(more("und Pizza", "Kino")).toEqual(["und Pizza"]);
+    expect(next("oder Maultaschen", "Pizza")?.dish).toEqual(["Pizza", "Maultaschen"]);
+  });
+
   it("keeps where one is apart from what is close by", () => {
     for (const q of [
       "Restaurant near a playground, near me",

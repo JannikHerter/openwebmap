@@ -219,11 +219,42 @@ test("something closer than that, and something cheaper", async () => {
   await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(3));
   const [first, closer, cheaper] = await sent<AskAnswerRequest>(app, ANSWER);
   // (measured from where the first was)
-  expect(closer).toMatchObject({ around: first?.around, nearerThanM: 350, except: "n1" });
-  expect(cheaper?.except).toBe("n1");
+  expect(closer).toMatchObject({ around: first?.around, nearerThanM: 350, except: ["n1"] });
+  expect(cheaper?.except).toEqual(["n1"]);
   expect(first).not.toHaveProperty("except");
   expect(cheaper?.nearerThanM).toBeUndefined();
   expect(cheaper?.query.stops[0]?.price?.max).toBeCloseTo(12.49);
+});
+
+test("cheaper, and cheaper still: what was compared with doesn't come back", async () => {
+  const menu = [
+    ["n1", "Linde", 12.5],
+    ["n2", "Krone", 11],
+    ["n3", "Hirsch", 9],
+  ] as const;
+  const price = (max: number): AskCheck => ({
+    wish: { type: "price", price: { max: 15, of: "main" } },
+    verdict: "yes",
+    detail: { dish: "Curry", price: max },
+  });
+  const pricey = asks({ stops: [stop({ price: { max: 15, of: "main" } })] });
+  const app = await ask(
+    QUESTION,
+    service(
+      ({ previous }) => byRules({ ...pricey, ...(previous ? { than: "cheaper" } : {}) }),
+      ({ except = [] }) => {
+        const [id, name, max] = menu.find(([id]) => !except.includes(id)) ?? menu[0];
+        return answers({ fits: [found(id, name, [price(max)])] });
+      },
+    ),
+  );
+  await result("Linde");
+  await followUp("Something cheaper");
+  await result("Krone");
+  await followUp("And cheaper still?");
+  await result("Hirsch");
+  const requests = await sent<AskAnswerRequest>(app, ANSWER);
+  expect(requests.map((r) => r.except)).toEqual([undefined, ["n1"], ["n2", "n1"]]);
 });
 
 test("cheaper than a place whose price nobody knows: nothing is, and it says so", async () => {

@@ -51,11 +51,13 @@ Options looked at:
   along. The day out itself (the way there, the hours that day, the last way back) is put together on the device from
   two plans, like an Outing (ADR 0019).
 - **"Something closer" and "cheaper"** compare with the first place of the answer before; the app fills in the number,
-  the query only says which, and which place it was, so the same one isn't the answer again. If the price of that place
+  the query only says which, and which places were compared so far, so none of them is the answer again. If the price of that place
   isn't known, the app says so and nothing fits.
 - **One request has one budget of work** (`Lookups` in `engine.ts`): however many stops, routes and neighbours it asks
   for, places read and distances measured are counted together, the nearest places first. What is left when it is used up is
-  *unknown*. Everybody waits for one thread, and a made-up request took 40 seconds of it before (now under 2).
+  *unknown*. Everybody waits for one thread: made-up requests took 40 seconds of it before, the worst we found now takes 3.
+- **Something big is more than its middle.** A park, a wood or a car park has points along its edge, so "a park near a café"
+  and "a café near a park" are the same distance. Where the nearest one is just out of reach, the answer is *unknown*, not *no*.
 - **A price keeps its money.** "Under €15" is only held against prices in euros: nobody converts a Czech ticket.
 - **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
   comma, and where a sentence can mean two things ("no music and dogs") the words are handed back.

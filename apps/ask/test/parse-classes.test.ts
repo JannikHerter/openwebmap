@@ -127,7 +127,7 @@ const EASED: Array<{
     ],
   },
   {
-    place: "hotel",
+    place: "museum",
     before: ["ideally", "if possible"],
     behind: "if possible",
     wishes: [

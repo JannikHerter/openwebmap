@@ -401,7 +401,7 @@ describe("answers come from stored facts only", () => {
   it("doesn't take a wide word for a cuisine for a no", () => {
     const kitchens = new Store(":memory:", true);
     kitchens.setMeta("area", "[9.9,48.3,10.1,48.5]");
-    for (const [i, cuisine] of ["asian", "international", "regional", "italian"].entries())
+    for (const [i, cuisine] of ["asian", "international", "regional", "italian", "ramen"].entries())
       kitchens.add({
         ...{ id: `n${i}`, lon: 10, lat: 48.4 + i / 1000 },
         tags: { name: cuisine, amenity: "restaurant", cuisine },
@@ -413,10 +413,41 @@ describe("answers come from stored facts only", () => {
       return [one?.fits.map((p) => p.name), one?.closest.map((p) => p.name)];
     };
     const wide = ["asian", "international", "regional"];
-    expect(sureOf({ not: { cuisine: ["chinese"] } })).toEqual([["italian"], wide]);
+    expect(sureOf({ not: { cuisine: ["chinese"] } })).toEqual([["italian", "ramen"], wide]);
+    // many an Italian bakes pizza, and ramen is Asian
+    expect(sureOf({ not: { cuisine: ["pizza"] } })[0]).toEqual(["asian", "ramen"]);
+    expect(sureOf({ not: { cuisine: ["asian"] } })[0]).toEqual(["italian"]);
+    expect(sureOf({ cuisine: ["asian"] })[0]).toEqual(["asian", "ramen"]);
     // … and for one who looks for it, it may be
     expect(sureOf({ cuisine: ["chinese"] })).toEqual([[], wide]);
     kitchens.close();
+  });
+
+  it("measures from the edge of something big, both ways, and isn't sure just out of reach", () => {
+    const green = new Store(":memory:", true);
+    green.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const north = (m: number) => 48.4 + m / 111_195;
+    green.add({
+      ...{ id: "w1", lon: 10, lat: north(0), tags: { name: "Park", leisure: "park" } },
+      edge: [-400, 400].map((m) => [10, north(m)] as [number, number]),
+    });
+    const between = (m: number, find: string, near: string) => {
+      const id = `n${m}`;
+      green.add({ id, lon: 10, lat: north(m), tags: { name: id, amenity: "cafe" } });
+      const stop = {
+        ...{ find: [find], traits: [] },
+        nearby: [{ find: [near], traits: [], withinM: 300 }],
+      };
+      const place = green.byRef(find === "leisure=park" ? "w1" : id);
+      if (!place) throw new Error("no place");
+      const [check] = new Engine(green).checks(place, stop, clock, new Lookups(green));
+      return [check?.verdict, check?.detail?.place?.distanceM];
+    };
+    expect(between(900, "leisure=park", "amenity=cafe")).toEqual(["no", undefined]);
+    expect(between(730, "leisure=park", "amenity=cafe")).toEqual(["unknown", undefined]);
+    expect(between(600, "leisure=park", "amenity=cafe")).toEqual(["yes", 200]);
+    expect(between(590, "amenity=cafe", "leisure=park")).toEqual(["yes", 190]);
+    green.close();
   });
 
   it("reads each place once for a whole request, however many stops and looks it has", () => {
@@ -503,7 +534,10 @@ describe("answers come from stored facts only", () => {
     // the place itself isn't closer than itself, nor cheaper
     const [near] = answer.stops[0]?.fits ?? [];
     expect(ask({ find }, { nearerThanM: near?.distanceM }).fits).toEqual([]);
-    expect(ask({ find }, { except: near?.id }).fits).toEqual(["Spielplatz weit"]);
+    expect(ask({ find }, { except: [near?.id ?? ""] }).fits).toEqual(["Spielplatz weit"]);
+    const far = store.byRef(`n${n}`);
+    expect(far?.tags.name).toBe("Spielplatz weit");
+    expect(ask({ find }, { except: [near?.id ?? "", far?.id ?? ""] }).fits).toEqual([]);
     // "something closer" is about the last stop only
     const both = engine.answer(
       {
@@ -695,7 +729,7 @@ describe("the service", () => {
     expect((await post(a, "parse", { question: "y", previous: { stops: 1 } })).status).toBe(400);
     expect((await post(a, "parse", { question: "restaurant" })).status).toBe(429);
     expect((await post(a, "answer", { query: {}, around: [10, 48] })).status).toBe(400);
-    expect((await post(a, "answer", "x".repeat(100_000))).status).toBe(413);
+    expect((await post(a, "answer", "x".repeat(250_000))).status).toBe(413);
   });
 
   it("counts an outing's stops as so many questions", async () => {

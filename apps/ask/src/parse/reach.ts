@@ -59,7 +59,7 @@ const AT_MOST =
 const BETWEEN =
   "(?:\\s*,?\\s*(?:entfernt|away|weg|erreichbar|reachable|fahrt|ride|journey|or less|max\\.?|maximal|with|de|d['’])\\s*)*";
 const AFTER =
-  "(?:\\s*(?:entfernt|weg|away|erreichbar|zu erreichen|erreichen|reachable|fahrt|or less|from here|von hier|d['’]ici|hiervandaan|van hier|bereikbaar|maximal|max\\.?|maximum|höchstens))*";
+  "(?:\\s*(?:at most|at the most|at max|tops|au maximum|hooguit|hoogstens|maximaal|entfernt|weg|away|erreichbar|zu erreichen|erreichen|reachable|fahrt|or less|from here|von hier|d['’]ici|hiervandaan|van hier|bereikbaar|maximal|maximum|max\\.?|höchstens)(?![\\p{L}\\p{N}]))*";
 const EDGE = "(?<![\\p{L}\\p{N}])";
 const END = "(?![\\p{L}\\p{N}])";
 const anyMode = [...MODES, ...WITH_TIME].map(([, words]) => words).join("|");

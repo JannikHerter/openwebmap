@@ -11,7 +11,7 @@ import { type BrandWords, foldedWords, kindsOf } from "./places.ts";
  */
 
 /** Another form of the file: it has to be built again. */
-const FORMAT = "2";
+const FORMAT = "3";
 
 /**
  * `spot`: where the places of a kind are, by squares of the map, so that a look for cafés in
@@ -28,6 +28,7 @@ const SCHEMA = `
     kind INTEGER NOT NULL, square INTEGER NOT NULL, place INTEGER NOT NULL, n INTEGER NOT NULL,
     lon REAL NOT NULL, lat REAL NOT NULL, PRIMARY KEY (kind, square, place, n)
   ) STRICT, WITHOUT ROWID;
+  CREATE INDEX edge ON spot (place) WHERE n > 0;
   CREATE TABLE fact (
     place INTEGER NOT NULL, type TEXT NOT NULL, trait TEXT NOT NULL, value TEXT NOT NULL,
     url TEXT NOT NULL, quote TEXT NOT NULL, seen TEXT NOT NULL,
@@ -57,7 +58,7 @@ export interface Spot {
 }
 
 /** A place with everything we know about it. */
-export interface Known extends Place {
+export interface Known extends Row {
   facts: Fact[];
   dishes: Dish[];
 }
@@ -196,14 +197,15 @@ export class Store {
 
   /** Places of these kinds in a box, without their facts. */
   find(kinds: string[], box: Box): Row[] {
-    return this.spots(kinds, [box]).map((spot) => this.read(spot));
+    return this.spots(kinds, [box]).map(({ row }) => this.read(row));
   }
 
   /**
-   * Where they are, each once; `edge`: the points on the edge of the big ones and in them instead. Nothing is
-   * read of the places themselves: that is most of the work.
+   * Where they are, each once; `edges`: with the points on the edge of the big ones and in them. Nothing is
+   * read of the places themselves: that is most of the work. `work` is how many may be read, each
+   * look for one kind in one column counts like ten: it is over when that is used up.
    */
-  spots(kinds: string[], boxes: Box[], edge = false): Spot[] {
+  spots(kinds: string[], boxes: Box[], { edges = false, work = { spots: Infinity } } = {}): Spot[] {
     const [w, s, e, n] = this.reach;
     const out: Spot[] = [];
     // (a place can be of two of the kinds, and in two of the boxes)
@@ -223,25 +225,33 @@ export class Store {
             column * COLUMN + rowOf(north),
           ) as unknown as Array<Spot & { n: number }>;
           for (const { row, n, lon, lat } of found) {
-            if (n > 0 !== edge) continue;
+            if (n > 0 && !edges) continue;
             if (lon < west || lon > east || lat < south || lat > north) continue;
-            const key = edge ? `${row} ${n}` : row;
+            const key = n ? `${row} ${n}` : row;
             if (seen.has(key)) continue;
             seen.add(key);
             out.push({ row, lon, lat });
           }
+          work.spots -= found.length + 10;
+          if (work.spots < 0) return out;
         }
       }
     }
     return out;
   }
 
-  read({ row, lon, lat }: Spot): Row {
-    const { ref, tags } = this.sql("SELECT ref, tags FROM place WHERE id = ?").get(row) as {
-      ref: string;
-      tags: string;
-    };
+  read(row: number): Row {
+    const { ref, lon, lat, tags } = this.sql(
+      "SELECT ref, lon, lat, tags FROM place WHERE id = ?",
+    ).get(row) as { ref: string; lon: number; lat: number; tags: string };
     return { row, id: ref, lon, lat, tags: JSON.parse(tags) as Record<string, string> };
+  }
+
+  /** The points on the edge of a big one and in it. */
+  edgeOf(row: number): Array<{ lon: number; lat: number }> {
+    return this.sql(
+      "SELECT DISTINCT n, lon, lat FROM spot INDEXED BY edge WHERE place = ? AND n > 0",
+    ).all(row) as Array<{ n: number; lon: number; lat: number }>;
   }
 
   /** Everything, for the evals. */

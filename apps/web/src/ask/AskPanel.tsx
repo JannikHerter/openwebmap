@@ -127,6 +127,9 @@ function bestOf(answer: AskAnswer | undefined): Omit<AskedBefore, "at"> | undefi
   };
 }
 
+/** "Cheaper", and cheaper still: what was compared with before doesn't come back. */
+const pastOf = ({ id, past = [] }: AskedBefore) => [...new Set([id, ...past])].slice(0, 19);
+
 const omitOptional = ({ optional: _, ...price }: AskPrice): AskPrice => price;
 
 /** Cheaper than what costs nothing, or a cent, is nothing. */
@@ -301,7 +304,9 @@ function Question({ asked }: { asked: Asked }) {
               : {}),
             ...(query.than === "closer" && before && near ? { nearerThanM: before.distanceM } : {}),
             // (its other dish for a euro less isn't "something cheaper")
-            ...(query.than && before ? { except: before.id } : {}),
+            ...(query.than && before
+              ? { except: [...new Set([before.id, ...(before.past ?? [])])] }
+              : {}),
           }
         : undefined,
     [query, at, stale, before, near, unsure, undecided],
@@ -479,7 +484,15 @@ function Question({ asked }: { asked: Asked }) {
               question: next,
               previous: query,
               ...(picked ? { picked } : {}),
-              ...(best && at ? { before: { ...best, at } } : {}),
+              ...(best && at
+                ? {
+                    before: {
+                      ...best,
+                      at,
+                      ...(query.than && before ? { past: pastOf(before) } : {}),
+                    },
+                  }
+                : {}),
             })
           }
         />

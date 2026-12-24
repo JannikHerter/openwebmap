@@ -170,12 +170,15 @@ function middle(geometry: Feature["geometry"]): [number, number] | undefined {
 }
 
 /** So far apart are the points that stand for the edge of something big, and at most so many. */
-const EDGE_M = 100;
-const MOST_EDGE = 200;
+export const EDGE_M = 100;
+const MOST_EDGE = 600;
 /** Smaller things are their middle. */
 const BIG_M = 150;
 const BIG =
   /^(natural=(water|beach|wood)|leisure=(park|nature_reserve|garden|golf_course|marina)|tourism=(zoo|theme_park)|landuse=.*)$/;
+
+/** Nobody asks for what is beside one of these. */
+const NO_EDGE = /^(man_made=(clearcut|cutline|pipeline)|place=.*)$/;
 
 /** Where the street decides whether it is quiet (traffic-noise.ts). */
 export const HEARS_IT =
@@ -248,9 +251,11 @@ export function osmPlace(feature: Feature): Place | undefined {
   if (!kindsOf(tags).length || closedOff(tags)) return undefined;
   const at = middle(feature.geometry);
   if (!at) return undefined;
-  const big = kindsOf(tags).some((k) => BIG.test(k) || HEARS_IT.test(k));
-  const edge = big ? edgeOf(feature.geometry) : undefined;
-  const inner = edge && tags.natural !== "water" ? innerOf(feature.geometry) : [];
+  const edge = kindsOf(tags).every((k) => NO_EDGE.test(k)) ? undefined : edgeOf(feature.geometry);
+  const inner =
+    edge && kindsOf(tags).some((k) => BIG.test(k)) && tags.natural !== "water"
+      ? innerOf(feature.geometry)
+      : [];
   return {
     ...{ id: `${String(type)[0]}${id}`, lon: at[0], lat: at[1], tags },
     ...(edge ? { edge } : {}),

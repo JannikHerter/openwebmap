@@ -233,8 +233,8 @@ export interface AskAnswerRequest extends AskLook {
   looks?: Array<AskLook | null>;
   /** For `than` "closer": the last stop is nearer than this. What is cheaper, the client writes into the price. */
   nearerThanM?: number;
-  /** For `than`: the place compared with, by its `AskPlace.id`. It isn't an answer itself. */
-  except?: string;
+  /** For `than`: the places compared with so far, by `AskPlace.id`. None is an answer again. */
+  except?: string[];
   limit?: number;
 }
 

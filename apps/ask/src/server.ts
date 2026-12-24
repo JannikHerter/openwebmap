@@ -74,7 +74,7 @@ export function createApp({ ask, clock, limits }: AppDeps): Hono {
     );
   });
 
-  v1.post("/answer", limited(limits.answer), body(80), async (c) => {
+  v1.post("/answer", limited(limits.answer), body(200), async (c) => {
     if (!ask) return c.json({ error: "no facts here" }, 503);
     const request = readAnswerRequest(await json(c));
     if (!request) return c.json({ error: "no query" }, 400);

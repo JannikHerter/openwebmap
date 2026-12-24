@@ -106,6 +106,8 @@ export interface AskedBefore {
   name: string;
   distanceM: number;
   price?: AskPrice;
+  /** The places before it, in a row of "cheaper" or "closer". */
+  past?: string[];
   /** What that distance is from. */
   at: AskedAt;
 }

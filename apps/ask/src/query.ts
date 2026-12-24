@@ -32,6 +32,7 @@ const MAX = {
   words: 8,
   traits: 12,
   nearby: 3,
+  compared: 20,
   text: 100,
   radiusM: 25_000,
   reachMin: 480,
@@ -297,7 +298,7 @@ export const readAnswerRequest = (v: unknown): AskAnswerRequest | undefined =>
       ...(looks.some(Boolean) ? { looks } : {}),
       ...(r.unsure === true ? { unsure: true as const } : {}),
       ...(r.nearerThanM != null ? { nearerThanM: number(r.nearerThanM, 0, 1_000_000) } : {}),
-      ...(r.except != null ? { except: text(r.except) } : {}),
+      ...(r.except != null ? { except: list(r.except, MAX.compared, "except", text) } : {}),
       ...(r.limit != null ? { limit: Math.round(number(r.limit, 1, 50)) } : {}),
     };
   });

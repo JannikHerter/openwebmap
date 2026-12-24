@@ -205,9 +205,9 @@ http://:8080 {$OWM_SITE} {
 	# service isn't running: the app then shows no sign of it. Questions are POST bodies, so no
 	# log or cache in between sees them.
 	handle_path /api/ask/* {
-		# (a route's line is the biggest thing it is sent)
+		# (the stops one gets to on each day of an outing are the biggest thing it is sent)
 		request_body {
-			max_size 96KB
+			max_size 220KB
 		}
 		reverse_proxy {$ASK_UPSTREAM} {
 			header_up X-Client-IP {client_ip}

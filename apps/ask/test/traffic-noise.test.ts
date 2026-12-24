@@ -62,7 +62,7 @@ it("says nothing where the street doesn't decide, and at the edge of what it kno
 
 it("calls a place far from traffic probably quiet, and one beside it not quiet", () => {
   const check = (tags: Record<string, string>) =>
-    checkTrait({ ...at(tags), facts: [], dishes: [] }, "quiet", new Date("2026-12-24"));
+    checkTrait({ ...at(tags), row: 1, facts: [], dishes: [] }, "quiet", new Date("2026-12-24"));
   const evidence = { source: "osm", url: "https://www.openstreetmap.org/node/1" };
   expect(check({ ...PARK, [TRAFFIC]: "clear" })).toEqual({
     verdict: "yes",
