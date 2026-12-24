@@ -79,15 +79,20 @@ the line and `lengthAffected`. A stretch without a current time has `-1`.
 A stretch gets a live speed only when it is slower than usual (`reference / current` below 0.85).
 Its edges are then slowed by one factor, so that together they take the time measured. Until
 2026-12 the factor was `reference / current` itself, which counted the usual waits in town
-twice: Valhalla's speeds there are averages that already hold them. The number plate cameras in
-Rotterdam, which routing doesn't use, judged both on 2026-12-24 (56 camera times on a quiet
-morning, some of them the same camera a minute later):
+twice: Valhalla's speeds there are averages that already hold them. The time Valhalla adds for
+turns and crossings still comes on top. Where several stretches run over an edge, the one that covers most of
+it decides, slow or not: a stretch that ends at a light would otherwise slow the whole street behind it.
+
+The number plate cameras in Rotterdam, which routing doesn't use, judged both on 2026-12-24 (36 stretches, one to
+three minutes each, on a quiet morning; edge speeds only, without Valhalla's time for turns):
 
 | Our time against the cameras | Bias (median) | Typical miss (median) | Off by more than 25 % |
 |---|---|---|---|
-| Without live traffic | +3 % | 21 % | 41 % |
-| Scaled by `reference / current` | +23 % | 24 % | 46 % |
-| As long as measured, only when slower than usual | +7 % | 19 % | 38 % |
+| Without live traffic | 0 % | 22 % | 44 % |
+| Scaled by `reference / current` | +21 % | 24 % | 47 % |
+| As long as measured, only when slower than usual | +8 % | 22 % | 42 % |
+
+So on a quiet morning live traffic doesn't make the time through a town better yet; a rush hour wasn't measured.
 
 **The old files.** Until 2026-12 we read the same data in DATEX II 2.3 (`measurement_current`,
 `trafficspeed`, `traveltime`), which NDW switches off on **9 February 2027**. Site ids, speeds and reference

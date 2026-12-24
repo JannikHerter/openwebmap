@@ -333,6 +333,18 @@ describe("NDW flow polls", () => {
     // a stretch we plan slower than that already, delay included, stays as it is
     edges = [[1, 730, measuredKph - 1]];
     expect((await createNdwTravelTimeSource().poll(ctx)).edgeSpeeds.size).toBe(0);
+
+    // the stretch that covers most of an edge decides about it, whichever comes first
+    for (const [slowM, otherM] of [
+      [100, 600],
+      [600, 100],
+    ] as const) {
+      const isSlow = (req: MatchRequest) => req.coords[0]?.[0] === site?.line[0]?.[0];
+      const cached = (req: MatchRequest) => match([[1, isSlow(req) ? slowM : otherM, 85]]);
+      Object.assign(ctx.matcher, { cached });
+      const { edgeSpeeds } = await createNdwTravelTimeSource().poll(ctx);
+      expect(edgeSpeeds.size).toBe(slowM > otherM ? 1 : 0);
+    }
   });
 
   it("drops the speeds when a feed goes stale", async () => {
