@@ -115,7 +115,9 @@ fn follows_and_starts_again_from_each_day() {
 
     // the same as a store that took the region's day and then the last minute
     let mut fresh = Store::open(&dir.join("fresh")).unwrap();
-    [&first, &day, &node(1, 2, 6.15)].iter().for_each(|c| drop(take(&mut fresh, None, parse(c), 0).unwrap()));
+    for changes in [&first, &day, &node(1, 2, 6.15)] {
+        take(&mut fresh, None, parse(changes), 0).unwrap();
+    }
     assert_eq!(compare(&live(), &fresh).unwrap().different, vec![]);
     // what isn't needed any more is gone
     let there = |name: &str| dir.join(name).exists();

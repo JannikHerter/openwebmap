@@ -28,8 +28,12 @@ Looked at:
   What Planetiler does to the shapes after the schema (what is too small, how lines are joined and rounded)
   is done the same way, so that the same street names have room as on today's map.
 - The first zooms (0–11) are drawn from simplified copies in larger cells, kept up to date the same way.
+- **Minutes are taken by a fork.** The minutely changes are the planet's; a region's own daily files know
+  better what happens at its border. So one store takes the daily files (the base), and the one that is used is a
+  fork of it that takes the minutes since. It starts again from each new base, so an error can't stay
+  or add up. Packs are never changed, so both share them.
 - The ocean, the land and the landcover aren't single OSM objects. They come from Protomaps' archive.
-- It is a program for our own machines: files and C code (zstd, libdeflate) are fine here, and so is memory
+- It is a program for our own machines: files, `curl` and C code (zstd, libdeflate) are fine here, and so is memory
   (1 GB to build Luxembourg; a large country needs far more until the build is done in parts). Nothing in a client
   depends on it.
 
