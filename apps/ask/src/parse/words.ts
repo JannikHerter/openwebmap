@@ -163,7 +163,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   [
     "amenity=charging_station",
-    "ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|laadpaal|laadpalen|borne de recharge",
+    "ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|ev charging|laadpaal|laadpalen|laadstation|borne de recharge|bornes de recharge",
   ],
   [
     "amenity=parking",
@@ -174,11 +174,34 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "amenity=bicycle_repair_station",
     "reparaturstation|fahrradpumpe|luftpumpe|bike pump|bike repair station|fietspomp",
   ],
-  ["amenity=doctors", "arzt|ärzte|hausarzt|doctor|doctors|huisarts|dokter|médecin"],
+  ["amenity=doctors", "arzt|ärzte|hausarzt|doctor|doctors|huisarts|dokter|médecin|généraliste"],
+  ["amenity=veterinary", "tierarzt|tierärzte|tierärztin|tierklinik|vet|vets|dierenarts|vétérinaire"],
+  [
+    "shop=laundry",
+    "waschsalon|waschsalons|laundromat|laundromats|laundrette|launderette|wasserette|laverie|laverie automatique",
+  ],
+  [
+    "amenity=bicycle_rental",
+    "fahrradverleih|radverleih|fahrrad leihen|fahrräder leihen|bike hire|bike rental|bicycle hire|rent a bike|fietsverhuur|fiets huren|fietsen huren|location de vélos|louer des vélos|louer un vélo",
+  ],
+  [
+    "shop=shoe_repair,craft=shoemaker",
+    "schuster|schuhmacher|schuhreparatur|shoe repair|cobbler|schoenmaker|cordonnier",
+  ],
+  [
+    "natural=beach,leisure=bathing_place,leisure=swimming_area",
+    "strand|strände|badestrand|badesee|badeseen|badestelle|badestellen|baggersee|beach|beaches|bathing spot|swimming spot|swimming lake|stranden|zwemplek|zwemplas|plage|plages|lieu de baignade",
+  ],
+  ["shop=fabric", "stoffladen|stoffgeschäft|fabric shop|stoffenwinkel|magasin de tissus"],
+  ["amenity=bar,amenity=pub", "weinbar|weinstube|wine bar|wijnbar|bar à vin"],
+  ["man_made=tower,tourism=viewpoint", "aussichtsturm|aussichtstürme|uitkijktoren|observation tower"],
+  ["waterway=waterfall,natural=waterfall", "wasserfall"],
   ["amenity=dentist", "zahnarzt|zahnärzte|dentist|dentists|tandarts|dentiste"],
   ["amenity=hospital", "krankenhaus|klinik|hospital|ziekenhuis|hôpital"],
   ["amenity=kindergarten", "kindergarten|kita|kinderdagverblijf|crèche"],
-  ["amenity=place_of_worship", "kirche|kirchen|church|churches|moschee|mosque|kerk|kerken|église"],
+  ["religion=christian", "kirche|kirchen|church|churches|kerk|kerken|église|églises"],
+  ["religion=muslim", "moschee|moscheen|mosque|mosques|moskee|moskeeën|mosquée"],
+  ["religion=jewish", "synagoge|synagogen|synagogue|synagogues"],
   ["leisure=indoor_play", "indoorspielplatz|indoor playground|soft play|binnenspeeltuin"],
   [
     "shop=second_hand,shop=charity",
@@ -207,8 +230,49 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ],
   ["steak_house", "steakhaus|steakhouse"],
   ["burger", "burgerladen|burger restaurant"],
+  ["crepe", "crêperie|creperie|crêperies"],
+  ["pancake", "pannenkoekenhuis|pannenkoekenrestaurant"],
+  ["friture", "frituur|frietkot|frietkraam|friterie"],
+  ["fish,seafood", "fischrestaurant|fish restaurant|visrestaurant|restaurant de poisson"],
   ["lebanese", "libanese|libanesisch|lebanese|libanais"],
   ["korean", "koreaner|koreanisch|korean|koreaans|coréen"],
+];
+
+/**
+ * Food people ask for by name everywhere: `also` are the words of OSM's `cuisine` for it. That a
+ * place has it still needs a proof.
+ */
+export const DISHES: Array<[also: string, phrases: string]> = [
+  ["burger", "burger|burgers|hamburger"],
+  ["sushi", "sushi"],
+  ["ramen", "ramen"],
+  ["pho", "pho|phở"],
+  ["noodle", "nudeln|noodles|noedels"],
+  ["pasta", "pasta|pâtes"],
+  ["pizza", "pizza|pizzas|pizze"],
+  ["kebab", "dürüm"],
+  ["falafel", "falafel"],
+  ["tapas", "tapas"],
+  ["fondue", "fondue|käsefondue"],
+  ["raclette", "raclette"],
+  ["curry", "curry|currys|curries"],
+  ["couscous", "couscous"],
+  ["steak", "steak|steaks"],
+  ["schnitzel", "schnitzel"],
+  ["fish_and_chips", "fish and chips"],
+  ["fish", "fisch|vis eten|poisson"],
+  ["friture|fries|chips", "pommes|friet|frites|patat"],
+  ["pancake|crepe", "pfannkuchen|pannenkoek|pannenkoeken|pancake|pancakes"],
+  ["crepe", "crêpe|crêpes"],
+  ["waffle", "waffel|waffeln|waffle|waffles|wafel|wafels|gaufre|gaufres"],
+  ["soup", "suppe|suppen|soup|soups|soep"],
+  ["salad", "salat|salate|salad|salads|salade|salades"],
+  ["sandwich", "sandwich|sandwiches"],
+  ["bagel", "bagel|bagels"],
+  ["dumpling|dumplings", "dumplings|teigtaschen"],
+  ["poke", "poke bowl"],
+  ["seafood", "meeresfrüchte|seafood|fruits de mer"],
+  ["bubble_tea", "bubble tea"],
 ];
 
 /** "a day out by train": somewhere worth the way. */
@@ -320,7 +384,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   [
     "independent",
-    "keine kette|kein kettenrestaurant|keine ladenkette|inhabergeführt|unabhängig|no chain|no chains|not a chain|not chains|independent|family run|locally owned|geen keten|zelfstandig|pas une chaîne|pas de chaîne|indépendant",
+    "keine kette|kein kettenrestaurant|keine ketten|keine ladenkette|inhabergeführt|unabhängig|no chain|no chains|not a chain|not chains|independent|family run|locally owned|geen keten|zelfstandig|pas une chaîne|pas de chaîne|indépendant",
   ],
   ["shade", "schatten|schattig|im schatten|shade|shady|in the shade|schaduw|ombre|ombragé"],
   [
@@ -412,6 +476,8 @@ export const NOT =
 /** They ask, they don't say what for. Words of taste are here too: no fact makes food "good". */
 export const STOP =
   "aber|but|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
+  "|guten tag|vielen dank|moin|servus|grüß gott|gibts hier|leute|leuten|pls|plz|brauch|brauchen|n|rein|kriegen|super|dringend" +
+  "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
   "|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
   "|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +
