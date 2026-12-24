@@ -28,6 +28,11 @@
       "unit": "bytes",
       "what": "The logic shared with the Android app as WebAssembly, Brotli: loaded before the first opening hours, not at the start"
     },
+    "web.nav": {
+      "budget": 26000,
+      "unit": "bytes",
+      "what": "The rules of a drive, shared with the Android app, as WebAssembly, Brotli: loaded when navigation starts"
+    },
     "web.embed.initial": {
       "budget": 434000,
       "unit": "bytes",
