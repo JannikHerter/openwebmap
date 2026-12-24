@@ -15,7 +15,7 @@ use std::sync::mpsc::sync_channel;
 use owm_address::Evidence;
 use owm_address::answer::Rules;
 use owm_address::geo::{self, Spot};
-use owm_address::reach::NEAR;
+use owm_address::reach::{NEAR, SEAT};
 use owm_address::thing::{self, Group, Id, Thing};
 use owm_living::apply::Delta;
 use owm_living::blocks::{Index, encode_index, pack, unpack};
@@ -837,7 +837,7 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
                     if is_felt {
                         touched.felt.push(item.reach);
                     } else if item.settlement {
-                        touched.towns.push(item.reach);
+                        touched.towns.extend(item.thing.bounds().map(|b| b.wider(SEAT)));
                     }
                 }
                 let piece = home_of(&raw.lines).ok_or_else(|| broken("shapes"))?.up_to(PIECE);
@@ -1215,7 +1215,10 @@ mod tests {
         let around = |t: &[(&str, &str)]| way(1, &[1, 2, 3, 4, 1], t);
         let village = [("place", "village"), ("name", "Dorf")];
         let border = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "8")];
-        let border = relation(1, &[(Kind::Way, 1)], &[&border[..], &[("name", "Dorf")]].concat());
+        let border = [&border[..], &[("name", "Dorf")]].concat();
+        let island = relation(1, &[(Kind::Way, 1)], &[&border[..], &[("place", "island")]].concat());
+        let border = relation(1, &[(Kind::Way, 1)], &border);
+        let known = node(9, 500, 500, &[&village[..], &[("population", "90")]].concat());
         let cases = [
             // it has its number from the building around it
             (
@@ -1247,10 +1250,8 @@ mod tests {
                 house(1, "6"),
             ),
             // the line of a town's border says what its point says
-            (
-                vec![around(&[]), border, node(9, 500, 500, &village)],
-                node(9, 500, 500, &[&village[..], &[("population", "90")]].concat()),
-            ),
+            (vec![around(&[]), border, node(9, 500, 500, &village)], known.clone()),
+            (vec![around(&[]), island, node(9, 500, 500, &village)], known),
         ];
         let settings = Settings { home: "lu", views: &Views::NONE };
         for (n, (objects, new)) in cases.into_iter().enumerate() {
@@ -1264,7 +1265,7 @@ mod tests {
             change(&mut store, vec![Change::Set(new)], &settings);
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "case {n}: {:?}", difference.different);
-            if n == 3 {
+            if n >= 3 {
                 let mut out = vec![];
                 export(&store, "", &mut out).unwrap();
                 let out = String::from_utf8(out).unwrap();

@@ -154,6 +154,9 @@ impl Knowledge<'_> {
             rows.retain(|r| !is_place(&r.0));
         }
         if let Some(seat) = answer.seat.and_then(|id| self.by_id.get(&id)) {
+            // (an island's border can have a row for the island too; the border comes first)
+            let mut first = true;
+            rows.retain(|r| !is_place(&r.0) || std::mem::take(&mut first));
             for (row, at, known) in rows.iter_mut().filter(|r| is_place(&r.0)) {
                 *row = Cow::Owned(town(row, o.admin_level, seat));
                 *at = center(seat).unwrap_or(*at);
