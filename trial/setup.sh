@@ -6,8 +6,8 @@ mkdir -p w out; source <(grep -v '^#' trial/run.txt)
 sudo swapoff -a
 jobs=()
 docker load -qi motis.tar & jobs+=($!)
-(gh release download trial-transit-countries -p with-fr.tar.zst -O - | tar -C w --zstd -x) & jobs+=($!)
-(gh release download trial-transit-countries -p rt-fr.tar -O - | tar -C w -x) & jobs+=($!)
+(for i in 1 2 3; do gh release download trial-transit-countries -p with-fr.tar.zst -O - | tar -C w --zstd -x && break; [[ $i != 3 ]]; done) & jobs+=($!)
+(for i in 1 2 3; do gh release download trial-transit-countries -p rt-fr.tar -O - | tar -C w -x && break; [[ $i != 3 ]]; done) & jobs+=($!)
 npm i -g pnpm@12 >/dev/null 2>&1; pnpm install --frozen-lockfile >/dev/null
 read -r -a svcs <<<"$SVCS"; list=()
 for s in "${svcs[@]}"; do git worktree add -q "../lw-${s%%=*}" "${s#*=}"; done

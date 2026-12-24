@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       # each part compares the services with each other on its own runner
-      matrix: { part: [wait-0, wait-1] }
+      matrix: { part: [serial-0, serial-1, serial-2, serial-3, load, wait-0, wait-1] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
