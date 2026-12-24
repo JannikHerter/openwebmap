@@ -4,6 +4,11 @@ import json, sys, urllib.parse, urllib.request
 def get(path, **q): return json.load(urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/api/{path}?{urllib.parse.urlencode(q, safe=',')}", timeout=60))
 F = dict(Amiens="49.8907,2.3083", Creil="49.2639,2.4686", Compiegne="49.4217,2.8243", SaintQuentin="49.8397,3.3007", ParisNord="48.8809,2.3553", Lille="50.6366,3.0700")
 G = dict(Rotterdam="51.9250,4.4692", Amsterdam="52.3791,4.9003")
+def stop(c, feed):
+    la, lo = map(float, c.split(",")); s = [x for x in get("v6/map/stops", min=f"{la-.004},{lo-.006}", max=f"{la+.004},{lo+.006}", grouped="false") if x["stopId"].startswith(feed)]
+    s.sort(key=lambda x: abs(x["lat"] - la) + abs(x["lon"] - lo)); return s
+F = {k: next(x["stopId"] for x in stop(v, "fr-sncf") if "Gare" in x["name"] or k[:4] in x["name"].replace("è", "e")) for k, v in F.items()}
+G = {k: next(x["stopId"] for x in stop(v, "nl_") if "entraal" in x["name"]) for k, v in G.items()}; print(F, G)
 def show(l): return " > ".join(f"{g.get('displayName') or g['mode']}[{(g.get('tripId') or '--').split('_')[2][:14] if g.get('tripId') else ''}] {g['from']['name'][:16]} {g['startTime'][11:16]}-{g['endTime'][11:16]} {g['to']['name'][:16]}" for g in l if g["mode"] != "WALK" or g["duration"] > 60)
 for back in (False, True):
     for a, p in F.items():
