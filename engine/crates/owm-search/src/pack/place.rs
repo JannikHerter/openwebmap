@@ -196,7 +196,7 @@ impl Place {
             k: k.into(),
             v: v.into(),
             a,
-            cc: shared.countries.get(address.country as usize)?.to_uppercase(),
+            cc: shared.countries.get(address.country as usize)?.to_ascii_uppercase(),
             r: model::rescoring_terms(terms, postcode.as_deref()),
             pc: postcode,
             x: names(&self.extra, &shared.extra_keys)?,

@@ -173,7 +173,7 @@ impl Entry {
         let Kind::Part { at: Some(at), .. } = &self.kind else { return None };
         let [w, s, e, n] = at.map(|v| crate::model::dec_coord(v as i32 * AROUND));
         // (a damaged box may be the wrong way round)
-        (w <= e && s <= n).then(|| crate::search::dist_km(lon, lat, lon.clamp(w, e), lat.clamp(s, n)))
+        (w <= e && s <= n).then(|| crate::search::dist_km(lon, lat, lon.max(w).min(e), lat.max(s).min(n)))
     }
 
     /// Whether it may have places of the word, or with `prefix` of words that start with it.

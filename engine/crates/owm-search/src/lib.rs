@@ -13,6 +13,7 @@ pub mod api;
 pub mod countries;
 pub mod format;
 pub mod index;
+mod json;
 pub mod model;
 pub mod pack;
 pub mod rerank;
