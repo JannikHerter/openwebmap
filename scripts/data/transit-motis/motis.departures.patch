@@ -1,25 +1,11 @@
 diff --git a/openapi.yaml b/openapi.yaml
-index 11c039d..2195c2b 100644
+index 11c039d..87c2895 100644
 --- a/openapi.yaml
 +++ b/openapi.yaml
-@@ -5745,6 +5745,38 @@ components:
-           type: array
-           items:
-             $ref: '#/components/schemas/PlanOffset'
-+        departures:
-+          description: |
-+            Several departures to `toPlace` in one request: each one is
-+            searched as if it were the only one (with
-+            `timetableView=false&arriveBy=false`), but together they cost
-+            much less. `time`, `maxTravelTime` and `fromOffsets` of the
-+            request don't matter then. Needs `toOffsets`.
-+
-+            They are searched in this order until `timeout`: `n_departures`
-+            in `debugOutput` is the number of those that were.
-+          type: array
-+          items:
-+            $ref: '#/components/schemas/PlanDeparture'
-+
+@@ -5721,6 +5721,25 @@ components:
+           $ref: '#/components/schemas/Mode'
+           default: WALK
+ 
 +    PlanDeparture:
 +      type: object
 +      required:
@@ -38,6 +24,27 @@ index 11c039d..2195c2b 100644
 +          type: array
 +          items:
 +            $ref: '#/components/schemas/PlanOffset'
++
+     PlanPostBody:
+       description: |
+         Body for the `planPost` endpoint. Carries only the optional offset
+@@ -5745,6 +5764,19 @@ components:
+           type: array
+           items:
+             $ref: '#/components/schemas/PlanOffset'
++        departures:
++          description: |
++            Several departures to `toPlace` in one request: each one is
++            searched as if it were the only one (with
++            `timetableView=false&arriveBy=false`), but together they cost
++            much less. `time`, `maxTravelTime` and `fromOffsets` of the
++            request don't matter then. Needs `toOffsets`.
++
++            They are searched in this order until `timeout`: `n_departures`
++            in `debugOutput` is the number of those that were.
++          type: array
++          items:
++            $ref: '#/components/schemas/PlanDeparture'
  
      Itinerary:
        type: object
