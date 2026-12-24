@@ -8,11 +8,17 @@ use serde_json::Value;
 const FIELDS: [&str; 9] =
     ["name", "address_type", "street", "neighbourhood", "suburb", "city", "county", "state", "postcode"];
 
+/// What is written on a letter, next to the house number.
+const LETTER: [&str; 3] = ["street", "city", "postcode"];
+
 #[derive(Default)]
 struct Count {
     rows: u64,
     equal: u64,
     missing: u64,
+    letter: u64,
+    /// by field: the dump has a value and we don't, we have one and it doesn't, both have another
+    differ: [[u64; 3]; FIELDS.len()],
     fields: [u64; FIELDS.len()],
 }
 
@@ -75,7 +81,21 @@ impl Score {
                     };
                     let differs = differs(ours);
                     count.equal += u64::from(!differs.contains(&true));
-                    (0..FIELDS.len()).for_each(|f| count.fields[f] += u64::from(!differs[f]));
+                    count.letter +=
+                        u64::from((0..FIELDS.len()).all(|f| !differs[f] || !LETTER.contains(&FIELDS[f])));
+                    for (f, field) in FIELDS.iter().enumerate() {
+                        count.fields[f] += u64::from(!differs[f]);
+                        if differs[f] {
+                            let how = if text(ours, field).is_empty() {
+                                0
+                            } else if text(theirs, field).is_empty() {
+                                1
+                            } else {
+                                2
+                            };
+                            count.differ[f][how] += 1;
+                        }
+                    }
                 }
                 match &best {
                     None => writeln!(
@@ -99,11 +119,30 @@ impl Score {
                 writeln!(out, "more\t{}\t{object}\t{}\t{number}", text(r, "address_type"), r["id"])?;
             }
         }
-        println!("{:<10} {:>8} {:>8} {:>8}  {}", "kind", "rows", "equal %", "missing", FIELDS.join(" "));
+        println!(
+            "{:<10} {:>8} {:>8} {:>8} {:>8}  {}",
+            "kind",
+            "rows",
+            "equal %",
+            "letter %",
+            "missing",
+            FIELDS.join(" ")
+        );
         for (kind, c) in by_kind.iter().chain([(&"all".to_string(), &all)]) {
             let share = |n: u64| format!("{:.2}", 100.0 * n as f64 / c.rows as f64);
             let fields: Vec<_> = c.fields.iter().map(|n| share(*n)).collect();
-            println!("{kind:<10} {:>8} {:>8} {:>8}  {}", c.rows, share(c.equal), c.missing, fields.join(" "));
+            let (equal, letter) = (share(c.equal), share(c.letter));
+            println!(
+                "{kind:<10} {:>8} {equal:>8} {letter:>8} {:>8}  {}",
+                c.rows,
+                c.missing,
+                fields.join(" ")
+            );
+        }
+        println!("letter: {} are equal. Where fields differ:", LETTER.join(", "));
+        println!("{:<14} {:>10} {:>10} {:>10}", "", "only dump", "only we", "both");
+        for (field, [dump, we, both]) in FIELDS.iter().zip(all.differ) {
+            println!("{field:<14} {dump:>10} {we:>10} {both:>10}");
         }
         println!("rows only we have: {more}; the dump's postcode rows, not compared: {postcodes}");
         Ok(())
