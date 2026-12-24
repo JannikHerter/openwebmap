@@ -148,6 +148,13 @@ describe("indoors and in season", () => {
       true,
     );
     expect(isOutdoorPool({ leisure: "water_park", name: "Freibad Ost" })).toBe(true);
+    // the name says it of an indoor pool, too, and a shop for swimmers is none
+    expect(says({ leisure: "sports_centre", sport: "swimming", name: "Hallenbad West" })).toBe(
+      true,
+    );
+    expect(says({ leisure: "swimming_pool", name: "Freibad Ost" })).toBe(false);
+    expect(says({ leisure: "swimming_pool", name: "Westbad" })).toBeUndefined();
+    expect(kindsOf({ shop: "sports", sport: "swimming" })).toEqual(["shop=sports"]);
     expect(isOutdoorPool({ leisure: "water_park", name: "Hallen- und Freibad" })).toBe(false);
   });
 

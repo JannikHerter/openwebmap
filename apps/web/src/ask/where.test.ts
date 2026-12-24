@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import type { SavedPlace } from "../place/saved.ts";
 import type { Bounds } from "../search/pivot.ts";
 import { alongWay, aroundView } from "./around.ts";
-import { ownWords, savedFor } from "./ownWords.ts";
+import { isMeant, ownWords, savedFor } from "./ownWords.ts";
 
 const saved = (id: string, name: string, extra: Partial<SavedPlace> = {}): SavedPlace => ({
   id,
@@ -104,4 +104,19 @@ test("a long way is cut down to what the service reads, with both its ends", () 
   const kept = decodePolyline(polyline, 6);
   expect(kept[0]).toEqual(line[0]);
   expect(kept.at(-1)?.[0]).toBeCloseTo(line.at(-1)?.[0] ?? 0, 5);
+});
+
+test.each([
+  // [asked for, what the search found, whether that is it]
+  ["munich", { name: "München", kind: "city" }, true],
+  ["main station", { name: "Ulm Hauptbahnhof", category: "railway=station" }, true],
+  ["münster", { name: "Ulmer Münster", category: "amenity=place_of_worship" }, true],
+  ["söflingen", { name: "Söflingen", kind: "district" }, true],
+  ["lindenweg 3", { name: "Lindenweg 3", kind: "house", address: "89077 Ulm" }, true],
+  ["krone", { name: "Krone", category: "amenity=restaurant" }, true],
+  ["fancy", { name: "Fancy Nails", category: "shop=beauty" }, false],
+  ["weihnachtstag", { name: "Weihnachtsgasse", kind: "street" }, false],
+  ["fußnähe", { name: "Fußbergweg", kind: "street" }, false],
+] as const)("whether the search found what was meant: %s", (words, found, meant) => {
+  expect(isMeant({ id: "1", lngLat: [10, 48], ...found }, words)).toBe(meant);
 });

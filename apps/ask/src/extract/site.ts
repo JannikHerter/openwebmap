@@ -1,4 +1,5 @@
 import vm from "node:vm";
+import type { AskCurrency } from "@openwebmap/shared/ask";
 import { currencyAt, moneysOn } from "../area.ts";
 import type { Doc } from "../crawl/site.ts";
 import type { Dish, Fact, Place } from "../facts.ts";
@@ -7,6 +8,9 @@ import { extractJsonLd } from "./jsonld.ts";
 import { signs, speaksOf, trust } from "./match.ts";
 import { extractMenu } from "./menu.ts";
 import { extractTraits } from "./traits.ts";
+
+/** What is cheap, and what an extra costs, menu.ts knows in these. */
+const READ = new Set<AskCurrency>(["EUR", "CHF", "GBP"]);
 
 /** What a website says about one place, out of all its pages. */
 export interface Read {
@@ -63,7 +67,7 @@ export function readSite(
         hours[f.type].push({ ...f, quote: shown(doc, f.quote) });
     }
     // (a menu for guests from over the border: which of its prices are in our money, nobody knows)
-    if (!paidIn || moneysOn(text).some((m) => m !== paidIn)) continue;
+    if (!paidIn || !READ.has(paidIn) || moneysOn(text).some((m) => m !== paidIn)) continue;
     for (const d of said.dishes) {
       const key = `${d.name.toLowerCase()} ${d.price}`;
       if (!dishes.has(key)) dishes.set(key, { ...d, quote: shown(doc, d.quote) });

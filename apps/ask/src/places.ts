@@ -68,6 +68,8 @@ const ELSEWHERE: Record<string, RegExp> = {
 /** These say more about another tag, and nothing without it. */
 const DETAIL: Record<string, (t: Record<string, string>) => boolean> = {
   religion: (t) => t.amenity === "place_of_worship",
+  // (a shop for swimmers is no pool)
+  sport: (t) => !t.shop,
   water: (t) => t.natural === "water",
   castle_type: (t) => t.historic === "castle",
   recycling_type: (t) => t.amenity === "recycling",

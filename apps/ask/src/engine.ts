@@ -918,7 +918,9 @@ export class Engine {
     }
     found.sort((a, b) => a.cost - b.cost || a.order - b.order);
     // what we didn't understand nobody checked: then no place is sure to fit
-    const all = !request.query.notUnderstood.length && !request.unsure;
+    // (and "cheapest first" is no answer where no price is asked about: none is known then)
+    const vain = sort === "price" && !request.query.stops.some((s) => s.price);
+    const all = !request.query.notUnderstood.length && !request.unsure && !vain;
     const fits = (f: (typeof found)[number]) =>
       all && f.checks.every((c) => c.verdict === "yes" || isOptional(c));
     const show = (f: (typeof found)[number]) => toPlace(f.p, kinds, f.distance, f.checks);

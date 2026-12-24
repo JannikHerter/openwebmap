@@ -97,11 +97,16 @@ const OUTSIDE = first(
   is("location", /^outdoor$/),
   is("name", /freilicht|freiluft|open[- ]?air|openlucht|plein[- ]air|skanzen|freibad|naturbad/i),
 );
+const POOL_KIND = is("leisure", /^(swimming_pool|water_park|swimming_area|bathing_place)$/);
+const INDOOR_NAME = /hallen|indoor|therm|binnen|couvert/i;
+/** "Hallenbad Westbad" says it in its name. */
+const INDOOR_POOL = (t: Tags) =>
+  POOL_KIND(t) || t.sport === "swimming" ? is("name", INDOOR_NAME)(t) : undefined;
 /** Has its water under the open sky: closed when it is cold. */
 export const isOutdoorPool = (t: Tags) =>
   /^(swimming_pool|water_park|swimming_area|bathing_place)$/.test(t.leisure ?? "") &&
   t.indoor !== "yes" &&
-  !/hallen|indoor|therm|binnen|couvert/i.test(t.name ?? "") &&
+  !INDOOR_NAME.test(t.name ?? "") &&
   !!OUTSIDE(t);
 
 const READERS: Record<TraitId, Reader> = {
@@ -201,13 +206,16 @@ const READERS: Record<TraitId, Reader> = {
   indoor: (t) => {
     const said = keys("indoor")(t);
     if (said) return said;
-    const outside = OUTSIDE(t);
+    const [outside, pool] = [OUTSIDE(t), INDOOR_POOL(t)];
+    // ("Hallen- und Freibad" is both)
+    if (pool) return pool;
     return outside ? { ...outside, value: false } : INDOOR_KIND(t);
   },
   outdoor: (t) => {
     const inside = keys("indoor")(t);
     if (inside?.value) return { ...inside, value: false };
-    return first(OUTSIDE, OUTDOOR_KIND)(t);
+    const [outside, pool] = [first(OUTSIDE, OUTDOOR_KIND)(t), INDOOR_POOL(t)];
+    return outside ?? (pool && { ...pool, value: false });
   },
   fenced: (t) => first(keys("fenced"), is("barrier", /^(fence|wall|hedge)$/))(t),
   // (a bus shelter has a roof, but nobody means that by shade)

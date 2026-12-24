@@ -62,7 +62,8 @@ Options looked at:
   and "a café near a park" are the same distance. Where the nearest one is just out of reach, the answer is *unknown*, not *no*.
 - **A price keeps its money.** "Under €15" is only held against prices in euros: nobody converts a Czech ticket.
   "kr" means the kroner of the country asked about. A menu that names another country's money is left out, and what counts
-  as a main dish's or a coffee's price is only tried with euros: look at menus from Sweden or Hungary before reading them there.
+  as a main dish's or a coffee's price is only tried with euros, francs and pounds: menus in crowns, złoty or forints aren't
+  read yet, so what a dish costs there is *unknown*.
 - **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
   comma, and where a sentence can mean two things ("no music and dogs") the words are handed back. The same goes for two
   sorts of food in one wish ("an Italian or a burger", "dinner and a bar"), and for two dishes ("schnitzel with fries"): a query

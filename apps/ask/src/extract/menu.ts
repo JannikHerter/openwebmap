@@ -7,10 +7,14 @@ import { type Course, type Dish, quote } from "../facts.ts";
  * the words around it are the dish. Pure.
  */
 
-/** "12,90", "€ 12.90", "12,–"; whole euros ("11 €") only with their sign, "3, 11" are allergens. */
+/**
+ * "12,90", "€ 12.90", "12,–"; whole euros ("11 €") only with their sign, "3, 11" are allergens.
+ * Francs and pounds are worth about as much; what a crown or a złoty buys these rules don't know.
+ * ("Fr. 11.30" is a Friday.)
+ */
 const PRICE =
-  /(?<![\d.,])(?:(?:€\s?)?(\d{1,3})[.,](\d{2}|\s?-{1,2}|\s?–)(?:\s?(?:€|eur\b|euro\b))?|(\d{1,3})\s?(?:€|euro\b))(?![\d.,]*\d)/giu;
-const MONEY = /€|\beur(o)?\b/i;
+  /(?<![\d.,])(?:(?:(?:€|£|\bchf|\bsfr\.)\s?)?(\d{1,3})[.,](\d{2}|\s?-{1,2}|\s?–)(?:\s?(?:€|eur\b|euro\b|chf\b))?|(\d{1,3})\s?(?:€|euro\b|chf\b)|(?:£|\bchf)\s?(\d{1,3}))(?![\d.,]*\d)/giu;
+const MONEY = /€|\beur(o)?\b|£|\bchf\b|\bsfr\./i;
 
 /** Headings of a menu's parts, in the languages menus here are printed in. */
 const COURSES: Array<[RegExp, Course]> = [
@@ -175,7 +179,7 @@ export function extractMenu(doc: Doc): Dish[] {
     for (const m of hits) {
       const before = clean(line.slice(at, m.index));
       at = m.index + m[0].length;
-      const price = Number(m[1] ?? m[3]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
+      const price = Number(m[1] ?? m[3] ?? m[4]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
       const near = gap.slice(-3);
       const own = before.replace(/[^\p{L}]/gu, "").length >= 3 && !EXTRA.test(before);
       // the name: on the price's line, else the first line since the last price that is short

@@ -334,7 +334,10 @@ export const TRAITS: Array<[TraitId, string]> = [
     "outdoorSeating",
     "terrasse|mit terrasse|draußen sitzen|draußen|im freien|außenplätze|außenbereich|outdoor seating|outside seating|sit outside|terrace|outside|patio|terras|terrasje|buiten zitten|buiten|en terrasse|dehors",
   ],
-  ["beerGarden", "mit biergarten"],
+  [
+    "beerGarden",
+    "mit biergarten|mit einem biergarten|mit nem biergarten|with a beer garden|with beer garden|with a nice beer garden|met biertuin|met een biertuin|avec un biergarten",
+  ],
   [
     "playArea",
     "spielecke|kinderecke|spielbereich|play area|kids corner|kids area|speelhoek|coin enfants|coin jeux",
@@ -512,7 +515,7 @@ export const STOP =
   "|guten tag|vielen dank|moin|servus|grüß gott|gibts hier|leute|leuten|pls|plz|brauch|brauchen|n|rein|kriegen|super|dringend" +
   "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
-  "|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
+  "|thats|whats|wheres|theres|wollen|wenns|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
   "|één|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +
   "|voudrait|voudrions|voir|par|aller|visiter|quelque part|frais|fraîche|notre|nos|bonjour|merci" +
   "|where|what|which|who|how|is|are|there|can|could|i|we|me|us|my|a|an|the|to|for|of|and|or|with|some|any|that|has|have|having|please|find|show|looking|look|want|need|would|like|get|good|great|nice|best|decent|place|places|spot|spots|somewhere|somebody|on|do|does|you|it|its|be|go|serves|serve|serving|offers|also|still|just|from|by|at|allowed|friendly|shop|store|option|options|buy" +

@@ -12,7 +12,7 @@ import { type Place, searchPlaces } from "../search/photon.ts";
 import { type Bounds, lastPosition, PIVOT_POSITION_MAX_AGE_MS } from "../search/pivot.ts";
 import type { AskedAt } from "../state.tsx";
 import { alongWay, aroundView, outlines, reach, rounded } from "./around.ts";
-import { ownWords, savedFor } from "./ownWords.ts";
+import { isMeant, ownWords, savedFor } from "./ownWords.ts";
 
 /**
  * Where to look for the answers. It is found out here, on the device: the service that reads the
@@ -48,7 +48,7 @@ async function findPlace(
   // the search would find some bar called "Mother"
   if (among.length || ownWords(text).own) return { need: "place", text, among };
   const [found] = await searchPlaces(text, { ...searchBias(), limit: 1, signal });
-  return found ?? { need: "place", text, among };
+  return found && isMeant(found, ownWords(text).words) ? found : { need: "place", text, among };
 }
 
 /** Where the user is; undefined if they don't say. A recent position at once, as in the search. */

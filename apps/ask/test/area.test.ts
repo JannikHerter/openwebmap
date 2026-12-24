@@ -27,6 +27,7 @@ it("knows what every country of the map pays with, and guesses nowhere", () => {
   expect(currencyAt(32.85, 39.93)).toBeUndefined();
   expect(moneysOn("Pizza 12,50 €, CHF 13")).toEqual(["EUR", "CHF"]);
   expect(moneysOn("Szarlotka 14 zł")).toEqual(["PLN"]);
+  expect(moneysOn("RON ZACAPA 9,50, BAM BAM BURGER 12")).toEqual([]);
   expect(moneysOn("ALL DAY breakfast 9.50, Euroschnitzel")).toEqual([]);
 });
 

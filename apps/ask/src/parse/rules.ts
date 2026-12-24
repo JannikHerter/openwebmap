@@ -57,6 +57,13 @@ const foldWords = (text: string) =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
+/** Words as `fold` leaves them: "goed" is "god" there, and "noel" "nol". */
+const folded = (words: RegExp) =>
+  new RegExp(
+    words.source.replace(/ae|oe|ue/g, (two) => two.slice(0, 1)),
+    words.flags,
+  );
+
 /** As it is spelled, "Kuechen" like "Küchen". */
 const spelled = (word: string) =>
   word
@@ -131,6 +138,9 @@ const LONE_THEN = /^\s*(dann|then|daarna|puis|ensuite)(?!\p{L})/iu;
 const GO_ON = new Set(W.GO_ON.split("|").map((p) => foldWords(p).join(" ")));
 
 /** German, Dutch and French endings: "vegane", "ruhiges", "barrierefreien". */
+const TASTE = folded(
+  /^(kind|leut|gut|schon|nett|lecker|toll|richtig|frisch|super|dringend|welch|mein|dein|unser|ihr|ein|best|leuk|goed|lekker|vers|bon|beau|meilleur|frais|quel)/,
+);
 const ENDINGS = ["en", "er", "es", "em", "e", "s", "n"];
 function meaningsOf(words: string[], raws?: string[]): Meaning[] | undefined {
   const known = lookUp(words, raws);
@@ -143,7 +153,10 @@ function meaningsOf(words: string[], raws?: string[]): Meaning[] | undefined {
         raws && [...raws.slice(0, -1), (raws.at(-1) as string).slice(0, -end.length)],
       );
       // (a "Burger" is no castle, "Burg")
-      if (stem && !(/^e[rsm]$/.test(end) && stem.every((m) => m.is === "kind"))) return stem;
+      if (!stem || (/^e[rsm]$/.test(end) && stem.every((m) => m.is === "kind"))) continue;
+      // (small words have no endings, the Dutch "haven" is no "have"; those of taste do)
+      if (stem.every((m) => m.is === "stop") && !TASTE.test(last)) continue;
+      return stem;
     }
   return undefined;
 }
@@ -427,7 +440,7 @@ const VIA = new Set(["über", "via", "over"].map(fold));
 const PLACE_WORDS = new Set(
   (
     "station|airport|centre|center|cathedral|university|hospital|main|central|city|old|town|hall|" +
-    "gate|river|harbour|gare|ville|vieille|vieux|centraal|centrum|oude|stad|noord|zuid|oost|" +
+    "gate|river|harbour|minster|cathédrale|binnenstad|haven|gare|ville|vieille|vieux|centraal|centrum|oude|stad|noord|zuid|oost|" +
     "hauptbahnhof|hbf|bahnhof|altstadt|innenstadt|stadtmitte|mitte|zentrum|flughafen|münster|dom|" +
     "uni|messe|nord|süd|sud|ost|est|west|střed|město"
   )
@@ -538,14 +551,22 @@ const ON = /^(am|an|an dem|an der|by the|at the|at|by|aan)$/;
 /** "Kaffee beim Bäcker", "coffee at a bakery": there, and not near it. */
 const THERE = /^(bei|beim|bij|at|in|im|ins|chez|dans|à|a|au)( (der|dem|den|het|de|the|la))?$/;
 /** "in a small place": one of many, and no name follows. */
-const ONE_OF = /^(an|any|another|some|one|ein(e[mnrs]?)?|een|une?)$/;
+const ONE_OF =
+  /^(an|any|another|some|one|ein(e[mnrs]?)?|een|une?|this|that|these|dies(e[mnrs]?)?|jede[mnrs]?|every|each|cet(te)?|ce|deze|dit)$/;
+/** With a small letter they are about what follows: "dinner in small places", "à petit prix". */
+const ADJECTIVE = folded(
+  /^((small|little|big|large|old|quiet|cheap|good|cosy|cozy|fancy)|(klein|gross|alt|ruhig|gunstig|billig)(e[mnrs]?)?|(groot|grote|oude?|rustige?|goedkope?)|(petit|grand|vieux|vieille|joli|bas|moindre)(es?)?)$/,
+);
+/** "am ersten Weihnachtstag", "in two hours": a time, whatever stands around it. */
+const DAY_OR_HOURS =
+  /^((\p{L}*feier|weihnachts|sonn|mon|diens|donners|frei|sams)tage?n?s?|mittwochs?|karfreitag|heiligabend|(oster|pfingst)(sonn|mon)tag|fronleichnam|allerheiligen|xmas|pentecote|toussaint|ascension|kerstdag|pinksteren|hemelvaart|koningsdag|stunden?|minuten?|tage?n?|wochen?|monate?n?|hours?|minutes?|days?|weeks?|months?|uur|uren|dagen|weken|heures?|jours?|semaines?|mois)$/u;
 const isOneOf = ({ raw, text }: Token) => raw.toLowerCase() === "a" || ONE_OF.test(text);
 const DEFINITE = /^(the|der|die|das|dem|den|des|de|het|la|le|les)$/;
 /** ... at the end of "near the", "près de la". (But "près de paris".) */
 const ENDS_DEFINITE = / (the|der|het|la)$/;
 /** Where nobody can say which one is meant: "im Innenhof", "in Laufweite". */
 const NOWHERE =
-  /^(laufweite|gehweite|laufnahe|fussweite|reichweite|walking|innenhof|hinterhof|hof|garten|umgebung|gegend|umkreis|viertel|stadtviertel|stadtteil|kiez|nachbarschaft|ruhe|freien|grunen|keller|erdgeschoss|neighbou?rhood|area|region|vicinity|courtyard|backyard|basement|buurt|wijk|omgeving|loopafstand|quartier|coin|environs|alentours|cour)$/;
+  /^(.{3,}(nahe|distanz|weite|afstand)|(.*[^b])?lage|walking|innenhof|hinterhof|hof|garten|umgebung|gegend|umkreis|viertel|stadtviertel|stadtteil|kiez|nachbarschaft|ruhe|freien|grunen|keller|erdgeschoss|neighbou?rhood|area|region|vicinity|courtyard|backyard|basement|buurt|wijk|omgeving|loopafstand|quartier|coin|environs|alentours|cour)$/;
 /** An outdoor pool and an indoor one are both pools, and not the same. */
 const poolOf = (word: string): TraitId | undefined =>
   /^(freib[ae]d(er)?|outdoor .*pool|buitenbad|piscine en plein air)$/.test(word)
@@ -554,8 +575,9 @@ const poolOf = (word: string): TraitId | undefined =>
       ? "indoor"
       : undefined;
 /** Kinds of places by what one gets there: "Kaffee", "Eis", "Mittagessen". */
-const GOODS =
-  /^(kaffee|coffee|koffie|eis|ice cream|ijs|ijsje|glace|brotchen|brot|bread|brood|broodjes|pain|food|lunch|dinner|diner|dejeuner|manger|eat|to eat|eten|.*(essen|to eat|trinken|eten)|schuhe|shoes|schoenen|chaussures|kleidung|klamotten|clothes|clothing|kleding|vetements|bucher|books|blumen|flowers|bloemen|fleurs|spielzeug|toys|speelgoed|jouets)$/;
+const GOODS = folded(
+  /^(kaffee|coffee|koffie|eis|ice cream|ijs|ijsje|glace|brotchen|brot|bread|brood|broodjes|pain|food|lunch|dinner|diner|dejeuner|manger|eat|to eat|eten|.*(essen|to eat|trinken|eten)|schuhe|shoes|schoenen|chaussures|kleidung|klamotten|clothes|clothing|kleding|vetements|bucher|books|blumen|flowers|bloemen|fleurs|spielzeug|toys|speelgoed|jouets)$/,
+);
 /** A meal of its own, that not everybody has who sells food. */
 const MEAL = /mittag|abend|lunch|dinner|diner|d[eé]jeuner/i;
 /** "my hotel", "unserer Kita": one of them, and only the user knows which. */
@@ -768,7 +790,7 @@ function mayBe(find: string[], other: string[]): boolean {
   return other.some((f) => find.includes(f) || (sortOf(f) && sorts.has(sortOf(f))));
 }
 /** "muss nicht vegan sein", "brauche kein WLAN": it may be, or not. */
-const NEEDS = /^(muss|mussen|musst|brauch\w*|benotig\w*|need|needs|hoeft|hoeven|besoin)$/;
+const NEEDS = folded(/^(muss|mussen|musst|brauch\w*|benotig\w*|need|needs|hoeft|hoeven|besoin)$/);
 function isNeedless(parts: Piece[], not: number): boolean {
   for (let j = not; j > 0 && !parts[j]?.words[0]?.comma; j--) {
     const q = parts[j - 1] as Piece;
@@ -777,12 +799,12 @@ function isNeedless(parts: Piece[], not: number): boolean {
   }
   // "ohne WLAN geht auch", "without wifi is fine too"
   const said = parts.slice(not + 1).flatMap((q) => q.words.map((w) => w.text));
-  return /(^| )((geht|ginge|ist|ware|passt|reicht) (auch|egal|ok|okay|in ordnung|kein problem|nicht schlimm)|(is|would be|s) (also |totally |perfectly )?(ok|okay|fine|alright|no problem)|(mag|kan|is) ook|(is|kan) (ook )?(goed|prima|ok)|(ca va|c est bon|convient) aussi)( |$)/.test(
-    said.join(" "),
-  );
+  return folded(
+    /(^| )((geht|ginge|ist|ware|passt|reicht) (auch|egal|ok|okay|in ordnung|kein problem|nicht schlimm)|(is|would be|s) (also |totally |perfectly )?(ok|okay|fine|alright|no problem)|(mag|kan|is) ook|(is|kan) (ook )?(goed|prima|ok)|(ca va|c est bon|convient) aussi)( |$)/,
+  ).test(said.join(" "));
 }
 /** "a playground, which is fenced": the comma doesn't end what is said about it. */
-const RELATIVE = /^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/;
+const RELATIVE = folded(/^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/);
 const STAYS = /^tourism=(hotel|hostel|guest_house|motel|apartment|chalet)$/;
 
 /** "10 minutes on foot from the station" */
@@ -1083,7 +1105,9 @@ function readStop(
       if (!name.length) left.push(word);
       // "in Ulm auf dem Weg nach …": both can't be looked at
       if (where.is?.kind === "place") left.push(where.is.text);
-      where.is = { kind: "route", to: rawOf(name) };
+      // "on the way to the museum": to which one?
+      if (name.length && name.every((q) => has(q, "stop"))) left.push(rawOf([p, ...name]));
+      else where.is = { kind: "route", to: rawOf(name) };
       ease = undefined;
       i += name.length;
       continue;
@@ -1372,6 +1396,8 @@ function readStop(
       continue;
     }
     if (has(p, "nearest")) {
+      // "nächsten Sonntag"
+      if (has(next, "day")) continue;
       sort = "distance";
       where.is ??= { kind: "me" };
       continue;
@@ -1391,30 +1417,47 @@ function readStop(
     ) {
       // "in der Friedrichsau", but "in Den Haag"
       const rest = parts.slice(i + 1);
-      const articles = Math.max(
+      let articles = Math.max(
         0,
         rest.findIndex(
           (q) => !has(q, "stop") || q.words[0]?.capital || /['’]/.test(q.words[0]?.joint ?? ""),
         ),
       );
+      // "im Stadtteil Söflingen"
+      const town = NOWHERE.test(rest[articles]?.words[0]?.text ?? "")
+        ? rest[articles + 1]
+        : undefined;
+      if (town?.words[0]?.capital && !town.meanings.length) articles++;
       const from = rest.slice(articles);
       const front = [...p.words.slice(1), ...rest.slice(0, articles).flatMap((q) => q.words)];
       const [head, after] = [from[0]?.words[0], from[1]];
       const small = !head?.capital && /^\p{L}/u.test(head?.raw ?? "") && !has(from[0], "kind");
       const nameless =
-        front.some(isOneOf) ||
-        NOWHERE.test(head?.text ?? "") ||
+        [...front, ...(small && head ? [head] : [])].some(isOneOf) ||
+        isNowhere(rawOf(from.slice(0, nameLength(from)))) ||
+        // (Hof is a town as well)
+        (NOWHERE.test(head?.text ?? "") && !(word === "in" && !articles && head?.raw === "Hof")) ||
+        from.slice(0, nameLength(from)).some((q) => DAY_OR_HOURS.test(q.words[0]?.text ?? "")) ||
+        (small &&
+          ADJECTIVE.test(head?.text ?? "") &&
+          !PLACE_WORDS.has(after?.words[0]?.text ?? "")) ||
         (small &&
           !townAt(from, 0, lexicon) &&
-          !PLACE_WORDS.has(head?.text ?? "") &&
+          !from.slice(0, 3).some((q) => PLACE_WORDS.has(q.words[0]?.text ?? "")) &&
           // "in the shadow", but "in ulm"; "in small restaurants"
           (rest.slice(0, articles).some((q) => DEFINITE.test(q.words[0]?.text ?? "")) ||
             ENDS_DEFINITE.test(word) ||
             (!!has(after, "kind") && !after?.words[0]?.comma)));
       // (a dish's word in a place's name, "Alte Fischerei", has a capital in front of it)
-      const name = lexicon.isDish(from[0]?.words[0]?.text ?? "")
-        ? []
-        : from.slice(0, nameLength(from));
+      // and in "in Gouda" it is no cheese
+      const dish = lexicon.isDish(head?.text ?? "");
+      const inIt = !articles && !nameless && /^(in|near|nahe|dans|vlakbij)$/.test(word);
+      if (dish && inIt && !head?.capital && !townAt(from, 0, lexicon)) {
+        left.push(rawOf(from.slice(0, 1)));
+        i++;
+        continue;
+      }
+      const name = dish && !inIt ? [] : from.slice(0, nameLength(from));
       // (not "in 10 Minuten", but "in 89073 Ulm")
       const known = name.every((n) => n.meanings.length) && !(bare && isTown(name[0], name[1]));
       if (!known && !nameless && /^(['’]?\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
@@ -1801,7 +1844,14 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
 }
 
 /** A query may only be so big; what doesn't fit in counts as not understood, it isn't dropped. */
-function bounded(question: string, query: AskQuery, left: string[]): RulesResult {
+function bounded(question: string, asked: AskQuery, understood: string[]): RulesResult {
+  // "the cheapest petrol station": what nobody knows a price of has no cheapest
+  const { sort, ...unsorted } = asked;
+  const vain = sort === "price" && !asked.stops.some((s) => s.price);
+  const word = vain && pieces(tokensOf(question)).find((p) => has(p, "cheapest"));
+  const more = vain ? [word ? rawOf([word]) : question] : [];
+  const left = [...understood, ...more];
+  const query = vain ? { ...unsorted, notUnderstood: [...asked.notUnderstood, ...more] } : asked;
   const { query: small, whole } = fitting(query);
   const rest = whole ? left : [...left, question];
   const notUnderstood = shorten(whole ? small.notUnderstood : [...small.notUnderstood, question]);
@@ -1813,8 +1863,9 @@ function bounded(question: string, query: AskQuery, left: string[]): RulesResult
 const ANYWHERE =
   /^(das |dem |the |het |de |la |l )?(fluss|wasser|meer|ufer|bach|kanal|kuste|natur|grunen|wald|berg|river|riverside|water|waterfront|sea|seaside|shore|coast|canal|nature|forest|eau|riviere|mer|bord|cote|foret|zee|rivier|kust|gracht|natuur|bos|see|lake|lac|tag|stunde|stadt|city|town|stad|ville)$/;
 /** "im Winter", "in den Ferien", "in the rain": when, and not where. */
-const WHEN =
-  /^(der |den |dem |the |de |het |la |les |l |mein(e[mnrs]?)? |unser(e[mnrs]?)? |my |our )?(winter|sommer|fruhling|fruhjahr|herbst|\p{L}*ferien|urlaub|feiertage?n?|weihnachten|ostern|pfingsten|silvester|neujahr|advent|fasching|karneval|schnee|sonne|schatten|dunkeln?|dunkelheit|\p{L}*pause|summer|spring|autumn|fall|holidays?|vacation|christmas|easter|snow|sun|rain|dark|shade|zomer|lente|herfst|vakantie|kerst|pasen|regen|zon|donker|hiver|ete|printemps|automne|vacances|noel|paques|pluie|soleil|neige|noir|ombre|januar|februar|marz|april|mai|juni|juli|august|september|oktober|november|dezember|january|february|march|may|june|july|october|december|januari|februari|maart|mei|augustus|janvier|fevrier|mars|avril|juin|juillet|aout|septembre|octobre|novembre|decembre)$/u;
+const WHEN = folded(
+  /^(der |den |dem |the |de |het |la |les |l |mein(e[mnrs]?)? |unser(e[mnrs]?)? |my |our )?(winter|sommer|fruhling|fruhjahr|herbst|\p{L}*ferien|urlaub|feiertage?n?|weihnachten|ostern|pfingsten|silvester|neujahr|advent|fasching|karneval|schnee|sonne|schatten|dunkeln?|dunkelheit|\p{L}*pause|summer|spring|autumn|fall|holidays?|vacation|christmas|easter|snow|sun|rain|dark|shade|zomer|lente|herfst|vakantie|kerst|pasen|regen|zon|donker|hiver|ete|printemps|automne|vacances|noel|paques|pluie|soleil|neige|noir|ombre|januar|februar|marz|april|mai|juni|juli|august|september|oktober|november|dezember|january|february|march|may|june|july|october|december|januari|februari|maart|mei|augustus|janvier|fevrier|mars|avril|juin|juillet|aout|septembre|octobre|novembre|decembre)$/u,
+);
 const isNowhere = (name: string) => {
   const words = foldWords(name).join(" ");
   return ANYWHERE.test(words) || WHEN.test(words);
@@ -1875,7 +1926,10 @@ function addsOn(pieces: Piece[]): boolean {
   // "Ich möchte an den See", "in den Zoo": they go there. (But "ich möchte etwas am See".)
   const before = pieces.slice(0, Math.max(0, begins)).flatMap((p) => p.words.map((w) => w.text));
   const goes =
-    before.some((w) => /^(ich|wir|i|we|je|on|nous|ik|wij|we|take|bring|let|lass|lasst)$/.test(w)) &&
+    !/^(am|an der|an dem|by|by the|at|at the|aan)$/.test(
+      all[0]?.words.map((w) => w.text).join(" ") ?? "",
+    ) &&
+    before.some((w) => /^(go|going|take|bring|gehen|fahren|gaan|aller)$/.test(w)) &&
     !before.some((w) => /^(etwas|was|something|one|eins|eine[ns]?|iets|chose|place|gern)$/.test(w));
   const into = /^(an|in|auf)$/.test(all[0]?.words.map((w) => w.text).join(" ") ?? "");
   if (goes || (into && /^(den|die|das)$/.test(all[1]?.words[0]?.text ?? ""))) return false;

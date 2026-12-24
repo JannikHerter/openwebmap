@@ -1,5 +1,6 @@
 import { type SavedPlace, sameName } from "../place/saved.ts";
 import { normalize } from "../search/intent.ts";
+import type { Place } from "../search/photon.ts";
 
 /** What "home" or "my mother" means: looked up among the places saved on this device. Pure. */
 
@@ -61,4 +62,29 @@ export function savedFor(
   if (listed.length || !own) return { among: listed, sure: true };
   const among = saved.filter((p) => [p.name, p.list, p.note].some((own) => hasWords(own, words)));
   return { among, sure: false };
+}
+
+/** Shops and the like: somebody who means one says its name. */
+const BUSINESS =
+  /^(shop|office|craft)=|^amenity=(restaurant|cafe|fast_food|bar|pub|biergarten|ice_cream|nightclub)$/;
+/** Known by what they are, in any language: "main station" is "Ulm Hauptbahnhof". */
+const LANDMARK = /^(railway|public_transport|aeroway|place|boundary|natural|waterway)=/;
+const TOWN = /^(city|county|state|country)$/;
+/**
+ * The search always finds something: for a word we misread as a place's name ("somewhere fancy")
+ * a nail studio. So what it found has to have that name, else we ask. (Towns have one in every
+ * language: "Munich" is München.)
+ */
+export function isMeant(found: Place, words: string): boolean {
+  const category = found.category ?? "";
+  if (sameName(found.name, words)) return true;
+  if (BUSINESS.test(category)) return false;
+  if (TOWN.test(found.kind ?? "") || LANDMARK.test(category)) return true;
+  const its = ` ${normalize([found.name, found.localName, found.address].join(" "))} `.replace(
+    /[^\p{L}\p{N}]+/gu,
+    " ",
+  );
+  return normalize(words)
+    .split(/[^\p{L}\p{N}]+/u)
+    .every((word) => its.includes(` ${word}`));
 }

@@ -39,7 +39,7 @@ const TOKENS = new RegExp(
     `(?<from>\\b(?:${DAY})${END}\\.?)${TO}(?<to>(?:einschl(?:ie(?:ß|ss)lich|\\.)\\s*)?\\b(?:${DAY})${END}\\.?)`,
     `(?<day>\\b(?:${DAY})${END}\\.?)`,
     `(?<holiday>\\b(?:${HOLIDAY})\\b)`,
-    `(?<range>(?:(?:von|from|ab)\\s+)?(?<![\\d.:,])${TIME}${TO}${TIME}(?![\\d%€]))`,
+    `(?<range>(?:(?:von|from|ab)\\s+)?(?<![\\d.,]|(?<!\\p{L}):)${TIME}${TO}${TIME}(?![\\d%€]))`,
     `(?<open>\\b(?:ab|from|vanaf|dès)\\s+${TIME}(?![\\d%€]))`,
     `(?<until>\\b(?:bis|until|tot|jusqu'à)\\s+${TIME}(?![\\d%€]))`,
     "(?<off>\\b(?:geschlossen|ruhetage?|closed|gesloten|ferm[ée]|dicht)\\b)",
@@ -95,6 +95,13 @@ const byNow = (text: string, day: string) =>
   });
 /** "Heute geöffnet 10-18 Uhr": today's hours are no table. */
 const TODAY = /(?<!\p{L})(heute|morgen|today|tomorrow|tonight|vandaag|aujourd['’]hui)(?!\p{L})/iu;
+/** One week, and not every one. */
+const ONCE =
+  /(?<!\p{L})(diese[ns]?|nächste[ns]?|kommende[ns]?|verlängerte[ns]?|this|next|coming|(a |the )?long|bank holiday|dit|deze|volgend|komend|lang|ce|prochain) (woche|wochenende|week|week-?end)(?!\p{L})|(?<!\p{L})(week-?end|semaine) prochaine?(?!\p{L})/iu;
+/** Hours in words that we don't read. */
+const IN_WORDS =
+  /\d|rund um die uhr|around the clock|round the clock|24\s?\/\s?7|jour et nuit|dag en nacht/i;
+const DATED = new RegExp(`\\d\\. ?(?:\\d{1,2}\\.|${MONTHS}|mai)|(?<!\\d)20\\d\\d(?!\\d)`, "i");
 /** Monday to Friday, or to Saturday? */
 const WORKDAYS = /(?<!\p{L})(werktags|an werktagen|werktäglich)(?!\p{L})/iu;
 /** "Mittwoch Nachmittag geschlossen": half a day. */
@@ -192,7 +199,10 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       EXCEPT.test(line) ||
       NOT_WEEKLY.test(line) ||
       DAY_HALF.test(line) ||
-      (WORKDAYS.test(line) && /\d/.test(line))
+      ONCE.test(line) ||
+      (WORKDAYS.test(line) &&
+        /\d/.test(line) &&
+        !hasTokens.some((m) => m.groups?.from || m.groups?.day))
     )
       return "unclear";
     apart ||= misses > 0;
@@ -207,6 +217,8 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
     // the kitchen's times under a whole table are for every day of it
     if (!hasDay && rows > 1 && /k[üu]che/i.test(`${used.at(-1)} ${line}`) && !kitchen.some(Boolean))
       days = open.flatMap((spans, d) => (spans?.length ? [d] : []));
+    /** ... with times that we could read. */
+    let hasTimes = false;
     for (const m of line.matchAll(TOKENS)) {
       const g = m.groups ?? {};
       if (g.and) {
@@ -271,6 +283,7 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
               if (from !== undefined && from < a) kitchen[d] = [[from, a]];
             }
             used.push(written);
+            hasTimes = true;
             continue;
           } else if (g.until && a !== undefined) {
             // "Freitag und Samstag bis 1 Uhr": from the same time as the other days
@@ -297,11 +310,20 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
           week[d] = span?.length && old?.length ? [...old, ...span] : span;
         }
         any = true;
+        hasTimes = true;
         apart = false;
         if (!timed) rows++;
         timed = true;
       }
       afterAnd = false;
+    }
+    // "Mo-Fr von 7 Uhr morgens bis 18 Uhr", "Mo-Fr 24 Stunden": its days aren't the next line's
+    if (hasDay && !hasTimes && IN_WORDS.test(line)) {
+      if (!DATED.test(line) && !days.every((d) => open[d])) return "unclear";
+      // "Neueröffnung am Mittwoch, den 07.01.2026" is news
+      if (any) break;
+      days = [];
+      continue;
     }
     // "Montag und", then "Dienstag" on the next line
     joined = afterAnd;

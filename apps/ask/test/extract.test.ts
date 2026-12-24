@@ -35,6 +35,29 @@ describe("opening hours", () => {
       "Öffnungszeiten Parkhaus\nKulturtarif: ab 19:00 2.- Euro",
     ])
       expect(hours(said), said).toEqual({});
+    expect(hours("Öffnungszeiten\nMo:12:00 bis 18:00 Uhr\nDi:9:00 bis 18:00 Uhr")).toEqual({
+      hours: "Mo 12:00-18:00; Tu 09:00-18:00",
+    });
+    // (news with a date is no part of the table)
+    expect(
+      hours("Öffnungszeiten\nMo-Fr 9-18 Uhr\nWir öffnen am Mittwoch, den 07.01.2027 neu"),
+    ).toEqual({ hours: "Mo-Fr 09:00-18:00" });
+    // this weekend isn't every weekend
+    for (const said of [
+      ...["Dieses Wochenende geschlossen", "Nächstes Wochenende 10-16 Uhr", "closed this weekend"],
+      ...[
+        "verlängertes Wochenende 10-16 Uhr",
+        "dit weekend gesloten",
+        "le week-end prochain fermé",
+      ],
+    ])
+      expect(hours(`Öffnungszeiten\nMo-Fr 9-18 Uhr\n${said}`), said).toEqual({});
+    // and a day whose times we can't read doesn't get the next line's
+    for (const said of ["von 7 Uhr morgens bis 18 Uhr", "24 Stunden", "rund um die Uhr"])
+      expect(hours(`Öffnungszeiten\nMo-Fr ${said}\nSa 8-12 Uhr`), said).toEqual({});
+    expect(hours("Öffnungszeiten\nMontag bis Freitag (werktags) 9-18 Uhr")).toEqual({
+      hours: "Mo-Fr 09:00-18:00",
+    });
     expect(hours("Täglich geöffnet von 10-22 Uhr")).toEqual({ hours: "Mo-Su 10:00-22:00" });
     expect(hours("Opening hours\nWeekdays 9am-5pm\nWeekends 10am-4pm")).toEqual({
       hours: "Mo-Fr 09:00-17:00; Sa-Su 10:00-16:00",
@@ -681,6 +704,10 @@ describe("whose website is it", () => {
       readSite({ ...place, lon, lat }, [menu(sign)]).dishes.length;
     expect(at(9.99, 48.4, "€")).toBe(dishes.length);
     expect(at(9.17, 47.64, "€")).toBe(0);
+    // Kreuzlingen and London in their own; what a crown buys the rules don't know
+    expect(at(9.17, 47.64, "CHF")).toBe(dishes.length);
+    expect(at(-0.12, 51.5, "")).toBe(0);
+    expect(at(18.07, 59.33, "SEK")).toBe(0);
     expect(at(32.85, 39.93, "€")).toBe(0);
   });
 

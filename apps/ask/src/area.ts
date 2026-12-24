@@ -40,9 +40,12 @@ const SIGNS: Array<[AskCurrency, RegExp]> = [
   ["CZK", /\bCZK\b|\bKč/],
   ["PLN", /\bPLN\b|\bzł(?!\p{L})/u],
   ["CHF", /\bCHF\b/],
-  ...(["DKK", "SEK", "NOK", "ISK", "HUF", "RON", "MDL", "RSD", "MKD", "BAM"] as const).map(
+  ...(["DKK", "SEK", "NOK", "ISK", "HUF", "MDL", "RSD", "MKD"] as const).map(
     (code): [AskCurrency, RegExp] => [code, new RegExp(`\\b${code}\\b`)],
   ),
+  // (a bar has "RON ZACAPA" and a "BAM BAM BURGER")
+  ["RON", /\d\s?RON\b|^RON$/],
+  ["BAM", /\d\s?BAM\b|^BAM$/],
 ];
 /** The moneys a text names by sign or code. */
 export const moneysOn = (text: string): AskCurrency[] =>

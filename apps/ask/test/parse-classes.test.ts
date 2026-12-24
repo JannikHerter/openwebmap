@@ -529,6 +529,10 @@ it("takes no adjective for a town: after an 'a' comes no name", () => {
     ...["petit", "vieux", "joli"].map((w) => `dans un ${w} restaurant`),
     ...["klein", "oud", "knus"].map((w) => `in een ${w} restaurant`),
     ...["in Laufweite", "im Innenhof", "in the neighbourhood", "dans le quartier", "in de buurt"],
+    ...["in schöner Lage", "in Strandnähe", "in Gehdistanz", "in dieser Stadt", "in small places"],
+    // when, and not where
+    ...["am ersten Weihnachtstag", "am Karfreitag", "am Ostermontag", "à Noël", "in two hours"],
+    ...["in zwei Stunden", "over drie uur", "dans deux heures", "in a few days"],
   ];
   for (const where of kinds) {
     const question = `dinner ${where}`;
@@ -544,6 +548,10 @@ it("takes no adjective for a town: after an 'a' comes no name", () => {
     ["restaurant près de paris", "paris"],
     ["Restaurant in der Friedrichsau", "Friedrichsau"],
     ["a cafe near the old town", "old town"],
+    ["a cafe near the train station", "train station"],
+    ["restaurant près de la cathédrale", "cathédrale"],
+    ["Restaurant in Hof", "Hof"],
+    ["Café im Stadtteil Söflingen", "Söflingen"],
   ] as const)
     expect(parseRules(question, undefined, lexicon).query?.where, question).toEqual({
       ...{ kind: "place", text },
@@ -595,14 +603,17 @@ it("goes to the lake when somebody wants to go there, and by it when they want s
   const next = (question: string) => parseRules(question, before, lexicon);
   for (const question of [
     ...["Ich möchte an den See", "Ich will an den Strand", "Wir möchten in den Zoo"],
-    ...["take me to a museum", "je veux aller à la plage"],
+    ...["take me to a museum", "je veux aller à la plage", "can we go to the zoo"],
   ]) {
     const { query, left } = next(question);
     const [stop] = query?.stops ?? [];
     expect(left.length || !stop?.find.includes("amenity=cafe"), question).toBeTruthy();
     if (!left.length) expect(stop, question).toMatchObject({ traits: [], nearby: [] });
   }
-  for (const question of ["am See", "something by the lake", "ich hätte gern etwas am See"])
+  for (const question of [
+    ...["am See", "something by the lake", "ich hätte gern etwas am See"],
+    ...["ich möchte am See sitzen", "I want to sit by the lake", "can we sit by the lake?"],
+  ])
     expect(next(question).query?.stops[0], question).toMatchObject({ find: ["amenity=cafe"] });
   // "it needn't have any" is no wish for a place without
   for (const question of ["ohne WLAN geht auch", "without wifi is fine too"])
@@ -619,4 +630,36 @@ it("knows an outdoor pool from an indoor one", () => {
   // which of two pools, or a pool or a lake, no query can say
   for (const question of ["Schwimmbad, kein Freibad", "Freibad oder See", "Café oder Hallenbad"])
     expect(parseRules(question, undefined, lexicon).left.length, question).toBeGreaterThan(0);
+});
+
+it("takes no town for the cheese that is named after it", () => {
+  const menus: Lexicon = {
+    ...lexicon,
+    isDish: (word) => ["gouda", "nizza", "parma", "napoli"].includes(word) || lexicon.isDish(word),
+  };
+  for (const town of ["Gouda", "Nizza", "Parma", "Napoli"])
+    for (const kind of ["Restaurant", "Hotel", "Café"])
+      expect(parseRules(`${kind} in ${town}`, undefined, menus).query, town).toMatchObject({
+        ...{ stops: [{ traits: [] }], where: { kind: "place", text: town }, notUnderstood: [] },
+      });
+  const { query, left } = parseRules("restaurant in gouda", undefined, menus);
+  expect(query?.stops[0]?.dish ?? left).toEqual(["gouda"]);
+  expect(left).toEqual(["gouda"]);
+});
+
+it("loses no word because it looks like a small one with an ending", () => {
+  for (const word of ["haven", "haves", "wases", "nots", "fores", "youes"])
+    expect(parseRules(`restaurant ${word}`, undefined, lexicon).left, word).toEqual([word]);
+});
+
+it("calls nothing the cheapest where nobody knows a price", () => {
+  for (const question of ["billigste Tankstelle", "cheapest restaurant"])
+    expect(parseRules(question, undefined, lexicon).left.length, question).toBe(1);
+  expect(parseRules("cheapest pizza under €10", undefined, lexicon)).toMatchObject({
+    ...{ query: { sort: "price" }, left: [] },
+  });
+  // "next Sunday" isn't the nearest
+  const { query } = parseRules("Museum nächsten Sonntag", undefined, lexicon);
+  expect(query?.sort).toBeUndefined();
+  expect(query?.where).toEqual({ kind: "map" });
 });
