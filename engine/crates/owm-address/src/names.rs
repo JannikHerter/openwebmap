@@ -57,15 +57,39 @@ pub fn alike(a: &str, b: &str) -> bool {
     if numbers(&a) != numbers(&b) {
         return false; // Souběžná II and III
     }
-    let same = |(a, b): (&(String, bool), &(String, bool))| {
-        a.0 == b.0 || (a.1 && shortens(&a.0, &b.0)) || (b.1 && shortens(&b.0, &a.0))
-    };
-    if a.len() == b.len() && a.iter().zip(&b).all(same) {
+    if a.len() == b.len() && a.iter().zip(&b).all(same_word) {
         return true;
     }
     let (a, b) = (pairs(&a), pairs(&b));
     let both = a.iter().filter(|p| b.contains(p)).count();
     2.0 * both as f64 >= ALIKE * (a.len() + b.len()) as f64
+}
+
+fn same_word((a, b): (&(String, bool), &(String, bool))) -> bool {
+    a.0 == b.0 || (a.1 && shortens(&a.0, &b.0)) || (b.1 && shortens(&b.0, &a.0))
+}
+
+/// Whether one name is the other with something added at the end: "Rennweg" and "Rennweg am Katschberg", "St. Jakob" and
+/// "Sankt Jakob in Defereggen".
+pub fn extends(a: &str, b: &str) -> bool {
+    let (a, b) = (words(a), words(b));
+    !a.is_empty() && !b.is_empty() && a.len() != b.len() && a.iter().zip(&b).all(same_word)
+}
+
+/// Whether a name is another one with words shortened: "St. Jakob" for "Sankt Jakob", not the other way round.
+pub fn abbreviates(short: &str, full: &str) -> bool {
+    let (short, full) = (words(short), words(full));
+    let same = |(s, f): (&(String, bool), &(String, bool))| s.0 == f.0 || (s.1 && shortens(&s.0, &f.0));
+    let keys = |words: &[(String, bool)]| words.iter().map(|w| w.0.clone()).collect::<Vec<_>>();
+    keys(&short) != keys(&full) && short.len() == full.len() && short.iter().zip(&full).all(same)
+}
+
+/// Whether a name is another one and then a number: "Praha 4", "Praha 4 - Háje".
+pub fn numbered(name: &str, town: &str) -> bool {
+    let (name, town) = (words(name), words(town));
+    let same = !town.is_empty() && name.iter().zip(&town).all(same_word);
+    // (in digits: "Kostelec v Horách" isn't Kostelec the fifth)
+    same && name.get(town.len()).is_some_and(|w| w.0.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// As many of their pairs of letters have two spellings of one name in common.
@@ -113,6 +137,23 @@ mod tests {
         ] {
             assert_eq!(key(a), key(b));
         }
+    }
+
+    #[test]
+    fn a_name_with_an_addition() {
+        for (a, b) in [("Rennweg", "Rennweg am Katschberg"), ("Sankt Jakob in Defereggen", "St. Jakob")] {
+            assert!(extends(a, b) && extends(b, a), "{a} and {b}");
+        }
+        for (a, b) in
+            [("Wien", "Wiener Neudorf"), ("Zell am See", "Zell am Ziller"), ("Zell", "Zell"), ("", "Zell")]
+        {
+            assert!(!extends(a, b), "{a} and {b}");
+        }
+        assert!(abbreviates("St. Jakob", "Sankt Jakob") && !abbreviates("Sankt Jakob", "St. Jakob"));
+        assert!(!abbreviates("Zell", "Zell"));
+        assert!(numbered("Praha 4 - Háje", "Praha") && !numbered("Praha", "Praha"));
+        assert!(!numbered("Praha-Kunratice", "Praha") && !numbered("Lyon 3", "Praha"));
+        assert!(!numbered("Kostelec v Horách", "Kostelec"));
     }
 
     #[test]

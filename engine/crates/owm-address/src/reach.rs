@@ -11,6 +11,9 @@ pub const NEAR: f64 = 500.0;
 pub const ALONG: f64 = 5_000.0;
 /// Metres in which the village or town is looked for.
 pub const FAR: f64 = 15_000.0;
+/// Metres from a border's middle in which the settlement is looked for that it is the border of. Half of [`FAR`]: two that could be
+/// it are never farther apart than one of them reaches.
+pub const SEAT: f64 = FAR / 2.0;
 /// Metres in which the middle of a city is looked for inside its border: Berlin is 45 km wide.
 pub const CITY: f64 = 40_000.0;
 
