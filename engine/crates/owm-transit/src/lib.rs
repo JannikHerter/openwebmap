@@ -21,7 +21,7 @@ pub use lines::{EXTRA, LINES, LineBlock, Part};
 pub use live::{Change, Live, MAX_AGE, Platform, Step};
 pub use net::{Chain, Name, Net, Window};
 pub use query::{
-    Answer, CELLS, Days, INFO, Journey, LINE_BLOCKS, Leg, Near, Query, SOON, SQUARES, STOP_BLOCKS, Timetable,
+    Answer, CELLS, Days, INFO, Journey, LINE_BLOCKS, Leg, Near, PATCHES, Query, SOON, STOP_BLOCKS, Timetable,
     When,
 };
 pub use rides::{Call, Departure, TripView};

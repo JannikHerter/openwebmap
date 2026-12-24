@@ -217,6 +217,7 @@ fn question(q: &Value, number: &HashMap<&str, u32>) -> Option<Query> {
         now: q["now"].as_u64().unwrap_or(0),
         count: q["count"].as_u64().unwrap_or(5) as usize,
         classes: q["classes"].as_u64().map_or(u32::MAX, |c| c as u32),
+        cells: Vec::new(),
         able: q["able"].as_u64().unwrap_or(0) as u8,
     })
 }

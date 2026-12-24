@@ -254,6 +254,7 @@ fn a_pack_answers_like_trying_every_trip() {
                     count: 4,
                     classes: u32::MAX,
                     able: 0,
+                    cells: Vec::new(),
                 };
                 drive(&store, &mut retry(|s| reader.ask(s, &query, live)), 0, read).unwrap().0
             };

@@ -288,19 +288,26 @@ pub fn plan(timetable: &Timetable, store: &Store, live: &Live, request: &[u8]) -
         Ok(plan) => plan,
         Err(why) => return Ok(error(&why)),
     };
-    let near = |at, minutes: i32| timetable.near(store, at, minutes * PACE);
-    let (from, to) = (near(plan.from, plan.walk[0]), near(plan.to, plan.walk[1]));
-    let (from, to) = (from?, to?);
-    let on_foot = |list: &[Near]| list.iter().map(|n| (n.number, minutes(n.metres) as u16)).collect();
-    let query = Query {
-        from: on_foot(&from),
-        to: on_foot(&to),
+    let ends = [(plan.from, plan.walk[0] * PACE), (plan.to, plan.walk[1] * PACE)];
+    let mut cells = Vec::new();
+    for (at, metres) in ends {
+        cells.extend(timetable.patches(store, at, metres)?.iter().map(|p| p.cell));
+    }
+    let mut query = Query {
+        from: Vec::new(),
+        to: Vec::new(),
+        cells,
         when: plan.when,
         now: plan.now,
         count: plan.count,
         classes: plan.classes,
         able: plan.able,
     };
+    // the stops and the timetable in one go
+    timetable.prefetch(store, &query)?;
+    let [from, to] = ends.map(|(at, metres)| timetable.near(store, at, metres));
+    let on_foot = |list: Vec<Near>| list.iter().map(|n| (n.number, minutes(n.metres) as u16)).collect();
+    (query.from, query.to) = (on_foot(from?), on_foot(to?));
     let answer = timetable.ask(store, &query, live)?;
     let legs = answer.journeys.iter().flat_map(|j| &j.legs);
     let trips: Vec<_> = legs.map(|l| (l.line, l.trip, l.day)).collect();

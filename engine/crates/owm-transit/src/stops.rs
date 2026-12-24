@@ -2,6 +2,8 @@
 
 use owm_store::Reader;
 
+use crate::block::few;
+
 /// Stops per block.
 pub const STOPS: u32 = 256;
 
@@ -24,23 +26,29 @@ pub struct Stop {
     pub classes: u32,
 }
 
-/// The stops of one block that lie in one square: block, and south, west, north, east in hundredths of a degree from the square's corner.
-pub type Part = (u32, [u8; 4]);
-
-/// Key of the square of one degree with this corner.
-pub fn square(lat: i32, lon: i32) -> u64 {
-    ((lat + 90).clamp(0, 180) * 360 + (lon + 180).clamp(0, 359)) as u64
+/// Where the stops with service are that share a block and a leaf cell. South, west, north and east in hundredths of a degree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Patch {
+    pub block: u32,
+    pub cell: u32,
+    pub area: [i32; 4],
 }
 
-pub fn read_square(bytes: &[u8]) -> Option<Vec<Part>> {
+pub fn read_patches(bytes: &[u8]) -> Option<Vec<Patch>> {
     let mut r = Reader(bytes);
-    let mut block = 0u32;
-    (0..r.count()?)
-        .map(|_| {
-            block = block.checked_add(r.varint()?.try_into().ok()?)?;
-            Some((block, [r.u8()?, r.u8()?, r.u8()?, r.u8()?]))
-        })
-        .collect()
+    let count = few(r.count()?, &r)?;
+    let (mut block, mut cell, mut south, mut west) = (0u32, 0i64, 0i64, 0i64);
+    let one = |_| {
+        block = block.checked_add(r.varint()?.try_into().ok()?)?;
+        for v in [&mut cell, &mut south, &mut west] {
+            *v = v.checked_add(r.signed()?).filter(|v| v.abs() <= i32::MAX as i64)?;
+        }
+        let north = south.checked_add(r.varint()?.try_into().ok()?)?;
+        let east = west.checked_add(r.varint()?.try_into().ok()?)?;
+        let area = [south as i32, west as i32, north.try_into().ok()?, east.try_into().ok()?];
+        Some(Patch { block, cell: cell.try_into().ok()?, area })
+    };
+    (0..count).map(one).collect()
 }
 
 /// Metres between two places given in degrees times 100,000. Right within 1 % for a few kilometres.
@@ -121,28 +129,34 @@ pub fn write(stops: &[Stop]) -> Vec<u8> {
     out
 }
 
-/// The squares of a block of stops with their parts.
+/// The patches of a block of stops.
 #[cfg(feature = "write")]
-pub fn squares(block: u32, stops: &[Stop]) -> std::collections::BTreeMap<u64, Part> {
+pub fn patches(block: u32, stops: &[Stop]) -> Vec<Patch> {
     let mut out = std::collections::BTreeMap::new();
     for s in stops.iter().filter(|s| s.classes != 0) {
-        let split = |v: i32| (v.div_euclid(100_000), (v.rem_euclid(100_000) / 1000) as u8);
-        let ((lat, y), (lon, x)) = (split(s.lat), split(s.lon));
-        let (_, a) = out.entry(square(lat, lon)).or_insert((block, [y, x, y + 1, x + 1]));
+        let (y, x) = (s.lat.div_euclid(1000), s.lon.div_euclid(1000));
+        let a = out.entry(s.cell).or_insert([y, x, y + 1, x + 1]);
         *a = [a[0].min(y), a[1].min(x), a[2].max(y + 1), a[3].max(x + 1)];
     }
-    out
+    out.into_iter().map(|(cell, area)| Patch { block, cell, area }).collect()
 }
 
 #[cfg(feature = "write")]
-pub fn write_square(parts: &[Part]) -> Vec<u8> {
+pub fn write_patches(patches: &[Patch]) -> Vec<u8> {
+    use owm_store::{put_varint, zigzag};
     let mut out = Vec::new();
-    owm_store::put_varint(&mut out, parts.len() as u64);
-    let mut last = 0;
-    for (block, area) in parts {
-        owm_store::put_varint(&mut out, (block - last) as u64);
-        out.extend(area);
-        last = *block;
+    put_varint(&mut out, patches.len() as u64);
+    let mut last = Patch { block: 0, cell: 0, area: [0; 4] };
+    for p in patches {
+        put_varint(&mut out, (p.block - last.block) as u64);
+        for (a, b) in
+            [(p.cell as i32, last.cell as i32), (p.area[0], last.area[0]), (p.area[1], last.area[1])]
+        {
+            put_varint(&mut out, zigzag(a as i64 - b as i64));
+        }
+        put_varint(&mut out, (p.area[2] - p.area[0]) as u64);
+        put_varint(&mut out, (p.area[3] - p.area[1]) as u64);
+        last = *p;
     }
     out
 }

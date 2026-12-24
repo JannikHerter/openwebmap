@@ -8,7 +8,7 @@ use std::path::Path;
 use owm_store::{Built, Codec, Kind, PackWriter};
 use owm_transit::stops::{self, STOPS};
 use owm_transit::{
-    CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, Part, Profiles, SOON, SQUARES,
+    CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, PATCHES, Part, Profiles, SOON,
     STOP_BLOCKS, Walk, key,
 };
 
@@ -319,7 +319,7 @@ pub fn write<W: Write>(
     for p in &tt.patterns {
         p.stops.iter().for_each(|s| classes[*s as usize] |= 1 << tt.routes[p.route as usize].class.min(31));
     }
-    let mut squares: BTreeMap<u64, Vec<stops::Part>> = BTreeMap::new();
+    let mut patches = Vec::new();
     pack.section(STOP_BLOCKS, 1, Kind::Dense, Codec::Deflate);
     for (b, part) in places(&numbers.stop).chunks(STOPS as usize).enumerate() {
         let list = part.iter().map(|s| {
@@ -339,13 +339,11 @@ pub fn write<W: Write>(
             }
         });
         let list: Vec<_> = list.collect();
-        stops::squares(b as u32, &list).into_iter().for_each(|(k, p)| squares.entry(k).or_default().push(p));
+        patches.extend(stops::patches(b as u32, &list));
         pack.block(b as u64, &stops::write(&list))?;
     }
-    pack.section(SQUARES, 1, Kind::Keyed, Codec::Deflate);
-    for (key, parts) in squares {
-        pack.block(key, &stops::write_square(&parts))?;
-    }
+    pack.section(PATCHES, 1, Kind::Dense, Codec::Deflate);
+    pack.block(0, &stops::write_patches(&patches))?;
 
     pack.section(LINE_BLOCKS, 1, Kind::Dense, Codec::Deflate);
     let mut parts_of: HashMap<u32, Vec<&model::Part>> = HashMap::new();

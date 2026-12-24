@@ -11,7 +11,7 @@ use crate::lines::EXTRA;
 use crate::live::Live;
 use crate::net::{Net, Window};
 use crate::search::{Found, Search, Work};
-use crate::stops::{self, STOPS, Stop};
+use crate::stops::{self, Patch, STOPS, Stop};
 
 /// Sections of the pack.
 pub const INFO: &str = "info";
@@ -19,8 +19,8 @@ pub const CELLS: &str = "cells";
 /// the same with the trips of the first `Days::soon` days only: much less to read for who leaves soon
 pub const SOON: &str = "soon";
 pub const STOP_BLOCKS: &str = "stops";
-/// which blocks have stops in a square of one degree
-pub const SQUARES: &str = "squares";
+/// one block: which blocks of stops and which cells there are around a place
+pub const PATCHES: &str = "patches";
 pub const LINE_BLOCKS: &str = "lines";
 
 /// The days of a timetable, the time zones and the sets of days trips run on.
@@ -118,6 +118,8 @@ pub struct Query {
     /// stops (numbers) near the start with the minutes to get there
     pub from: Vec<(u32, u16)>,
     pub to: Vec<(u32, u16)>,
+    /// `Patch::cell`s whose blocks are read even if none of the stops is there: see `Timetable::prefetch`
+    pub cells: Vec<u32>,
     /// minutes since 1970, UTC
     pub when: When,
     /// ms since 1970: too old news aren't used
@@ -219,8 +221,8 @@ impl Timetable {
         numbers.iter().map(one).collect()
     }
 
-    /// Stops with service around a place (degrees times 100,000), the nearest first.
-    pub fn near(&self, store: &Store, at: (i32, i32), metres: i32) -> Result<Vec<Near>, Halt> {
+    /// Where there may be stops with service around a place (degrees times 100,000).
+    pub fn patches(&self, store: &Store, at: (i32, i32), metres: i32) -> Result<Vec<Patch>, Halt> {
         // any question that follows needs them
         store.prefetch(&self.data, INFO, [0]);
         let metres = metres.clamp(0, FAR);
@@ -229,25 +231,18 @@ impl Timetable {
         // how much a degree to the east is shorter than one to the north, at the end nearer to the pole
         let wide = |lat: i32| stops::metres((lat, 0), (lat, 1000)).max(20);
         let side = (metres as i64 * 1000 / wide(at.0 - up).min(wide(at.0 + up)) as i64) as i32 + 1;
-        let (from, to) = ((at.0 - up, at.1 - side), (at.0 + up, at.1 + side));
-        let degree = |v: i32| v.div_euclid(100_000);
-        let mut keys = Vec::new();
-        for lat in degree(from.0)..=degree(to.0) {
-            keys.extend((degree(from.1)..=degree(to.1)).map(|lon| (lat, lon)));
-        }
-        store.prefetch(&self.data, SQUARES, keys.iter().map(|k| stops::square(k.0, k.1)));
-        let mut blocks = Vec::new();
-        for (lat, lon) in keys {
-            let Some(b) = store.block(&self.data, SQUARES, stops::square(lat, lon))? else { continue };
-            for (block, [south, west, north, east]) in stops::read_square(&b).ok_or(Halt::Damaged)? {
-                let (y, x) =
-                    (|v: u8| lat * 100_000 + v as i32 * 1000, |v: u8| lon * 100_000 + v as i32 * 1000);
-                if y(south) <= to.0 && y(north) >= from.0 && x(west) <= to.1 && x(east) >= from.1 {
-                    blocks.push(block);
-                }
-            }
-        }
-        blocks.sort_unstable();
+        let to = [at.0 - up, at.1 - side, at.0 + up, at.1 + side].map(|v| v.div_euclid(1000));
+        let block = store.block(&self.data, PATCHES, 0)?.ok_or(Halt::Damaged)?;
+        let mut out = stops::read_patches(&block).ok_or(Halt::Damaged)?;
+        out.retain(|Patch { area: [south, west, north, east], .. }| {
+            *south <= to[2] && *north > to[0] && *west <= to[3] && *east > to[1]
+        });
+        Ok(out)
+    }
+
+    /// Stops with service around a place, the nearest first.
+    pub fn near(&self, store: &Store, at: (i32, i32), metres: i32) -> Result<Vec<Near>, Halt> {
+        let mut blocks: Vec<u32> = self.patches(store, at, metres)?.iter().map(|p| p.block).collect();
         blocks.dedup();
         store.prefetch(&self.data, STOP_BLOCKS, blocks.iter().map(|b| *b as u64));
         let mut out = Vec::new();
@@ -264,6 +259,17 @@ impl Timetable {
         Ok(out)
     }
 
+    /// Asks for the blocks that a question with these `cells` reads, before its stops are known.
+    pub fn prefetch(&self, store: &Store, query: &Query) -> Result<(), Halt> {
+        let days = self.days(store)?;
+        let days_of = days.around(&window(query, HOURS[1] * 60));
+        let mut cells = query.cells.clone();
+        cells.sort_unstable();
+        cells.dedup();
+        store.prefetch(&self.data, section(&days, days_of), keys(days.depth, &cells));
+        Ok(())
+    }
+
     pub(crate) fn cells(
         &self,
         store: &Store,
@@ -276,8 +282,7 @@ impl Timetable {
             *seen = (first, mask);
             read.clear();
         }
-        let last_day = first + 63u32.saturating_sub(mask.leading_zeros());
-        let section = if last_day < days.soon { SOON } else { CELLS };
+        let section = section(days, (first, mask));
         // the last question's blocks are often the next one's too
         read.retain(|k, _| wanted.contains(k));
         let (mut out, mut miss) = (Vec::new(), false);
@@ -307,7 +312,7 @@ impl Timetable {
         let (days, stops) = (self.days(store), self.stops(store, &ends));
         let (days, stops) = (days?, stops?);
         let live = self.news(&days, live, query.now);
-        let mut leaves: Vec<u32> = stops.iter().map(|s| s.cell).collect();
+        let mut leaves: Vec<u32> = stops.iter().map(|s| s.cell).chain(query.cells.iter().copied()).collect();
         leaves.sort_unstable();
         leaves.dedup();
         let keys = keys(days.depth, &leaves);
@@ -326,6 +331,12 @@ impl Timetable {
         out.news = (!live.is_empty()).then_some(live.made);
         Ok(out)
     }
+}
+
+/// Where the blocks for these days are.
+fn section(days: &Days, (first, mask): (u32, u64)) -> &'static str {
+    let last_day = first + 63u32.saturating_sub(mask.leading_zeros());
+    if last_day < days.soon { SOON } else { CELLS }
 }
 
 /// The time in which the journeys have to take place, `horizon` minutes long.
@@ -455,6 +466,7 @@ mod tests {
             lat: (i * 7919) % 260_000 - 130_000,
             lon: (i * 104_729) % 260_000 - 130_000,
             classes: (i % 10 != 0) as u32,
+            cell: (i % 3) as u32,
             ..Default::default()
         };
         let mut list: Vec<Stop> = (0..3000).map(stop).collect();
@@ -463,16 +475,14 @@ mod tests {
         let mut pack = PackWriter::new(&mut file);
         pack.section(INFO, 1, Kind::Dense, Codec::Raw);
         pack.block(0, &[1]).unwrap();
-        let mut squares = std::collections::BTreeMap::<u64, Vec<stops::Part>>::new();
+        let mut patches = Vec::new();
         pack.section(STOP_BLOCKS, 1, Kind::Dense, Codec::Raw);
         for (b, part) in list.chunks(STOPS as usize).enumerate() {
             pack.block(b as u64, &stops::write(part)).unwrap();
-            for (k, p) in stops::squares(b as u32, part) {
-                squares.entry(k).or_default().push(p);
-            }
+            patches.extend(stops::patches(b as u32, part));
         }
-        pack.section(SQUARES, 1, Kind::Keyed, Codec::Raw);
-        squares.iter().for_each(|(k, p)| pack.block(*k, &stops::write_square(p)).unwrap());
+        pack.section(PATCHES, 1, Kind::Dense, Codec::Raw);
+        pack.block(0, &stops::write_patches(&patches)).unwrap();
         let built = pack.finish().unwrap();
         for (at, metres) in [
             ((0, 0), 9_000),

@@ -4,7 +4,7 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 
 use owm_store::{Dataset, Range, Store, drive, retry};
-use owm_transit::{CELLS, Days, INFO, LINE_BLOCKS, LINES, SOON, SQUARES, STOP_BLOCKS, key, stops};
+use owm_transit::{CELLS, Days, INFO, LINE_BLOCKS, LINES, PATCHES, SOON, STOP_BLOCKS, key, stops};
 
 struct Pack {
     file: File,
@@ -47,7 +47,7 @@ fn main() {
     let mut lists: Vec<(String, &str, Vec<u64>)> = vec![
         ("days".into(), INFO, vec![0]),
         ("stops".into(), STOP_BLOCKS, (0..=numbers("stops.tsv") / stops::STOPS as u64).collect()),
-        ("squares".into(), SQUARES, (0..=stops::square(90, 179)).collect()),
+        ("patches".into(), PATCHES, vec![0]),
         ("lines".into(), LINE_BLOCKS, (0..=numbers("trips.tsv") / LINES as u64).collect()),
     ];
     for level in 0..=depth {
