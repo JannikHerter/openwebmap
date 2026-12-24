@@ -90,8 +90,8 @@ Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times
 | Limit of 50 or less | 354 | +21 % | +20 % | 47 % → 44 % |
 | Links | 160 | +26 % | +26 % | 56 % → 56 % |
 
-The times of the first two rows, the last two and part of the fit come from cars' positions, which miss some of
-the waiting at lights: against cameras they are 9 % too short in town. Links are the next cause to look at.
+Except on the motorways the measured times come from cars' positions, which miss some of the waiting at
+lights: against cameras they are 9 % too short in town. Links are the next cause to look at.
 On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
 that 0 %, computed from the old graph's edges, not from a built one.
 
