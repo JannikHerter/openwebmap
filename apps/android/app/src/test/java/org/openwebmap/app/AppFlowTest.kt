@@ -2976,9 +2976,18 @@ open class AppFlowTest : AppTest() {
         // the recorded connections: RB 48, then ICE 118, with whose timetables they are
         waitForText("RB 48")
         waitForTag("transitAttribution")
+        // the fixture's change to the ICE is short: what missing it costs, in the list and the trip
+        compose.onNodeWithTag("itinerary-0").assertTextContains("Short change in", substring = true)
+        assertEquals("true", fakeHttp().planQueries.last { "missedChanges" in it }["missedChanges"])
         tap("itinerary-0")
         waitForTag("transitTripPanel")
+        tap("ifMissed-3")
+        scrollToInSheet("ifMissed-3")
+        saveScreen("transit-missed")
         waitForText("Köln Messe/Deutz Bf")
+        // (so the fixture says; an ICE is nothing for a ticket for local transport only)
+        assertEquals(1, compose.onAllNodesWithText(app.getString(R.string.ifMissedMidnight)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(app.getString(R.string.ifMissedLongDistance)).fetchSemanticsNodes().size)
         // Only the first ride has a forecast in this fixture.
         compose.onNodeWithTag("seatForecast-1", useUnmergedTree = true).assertTextContains(app.getString(R.string.transitFewSeats))
         assertEquals(0, shown("seatForecast-3"))
