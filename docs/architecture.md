@@ -746,6 +746,13 @@ A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around D
 LU). One static file,
 cacheable by any CDN; no tile server process.
 
+### OSM as a store that takes changes (`engine/tools/owm-living`, not in use yet)
+
+A command line program that keeps OSM's data by place, takes OSM's change files into it and redraws only the
+map tiles that look different after them. Its rule: a store that took changes equals, byte by byte, one
+built from nothing (`owm-living compare`). It is the first part of taking edits over within minutes instead of
+once a month ([ADR 0028](decisions/0028-osm-as-a-store-that-takes-changes.md)).
+
 ## Data flow of a traffic report
 
 1. Autobahn API returns a closure on the A1 with a LineString in driving direction.

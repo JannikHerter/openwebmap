@@ -217,14 +217,30 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
                     changes.push(Change::Set(object));
                 }
             }
-            let delta = apply(&mut store, changes).unwrap();
-            places::update(&mut store, &delta).unwrap();
-            if map {
-                let result = tiles::update(&mut store, None, &delta, MIN_ZOOM).unwrap();
-                drawn += result.tiles;
-                changed += result.changed;
+            let mut take = |store: &mut Store| {
+                let delta = apply(store, changes.clone()).unwrap();
+                places::update(store, &delta).unwrap();
+                if map {
+                    let result = tiles::update(store, None, &delta, MIN_ZOOM).unwrap();
+                    drawn += result.tiles;
+                    changed += result.changed;
+                }
+            };
+            if !map {
+                // it stops before the commit: nothing of it is there, and it can be taken again
+                let was = store.kv.keys();
+                take(&mut store);
+                store = Store::open(&at).unwrap();
+                assert!(store.kv.keys() == was, "seed {seed}, step {step}: half a change is there");
             }
+            take(&mut store);
             store.kv.commit().unwrap();
+            if !map {
+                // the same changes a second time are none
+                take(&mut store);
+                let written = store.kv.commit().unwrap().0;
+                assert_eq!(written, 0, "seed {seed}, step {step}: taken twice");
+            }
             let clean = rebuilt(&state, format!("clean-{map}-{seed}"), map);
             let result = compare(&store, &clean).unwrap();
             let tile = |k: &Key| (k.0 == Section::Tiles).then(|| TileId::from_number(k.1));
