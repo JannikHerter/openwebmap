@@ -73,17 +73,17 @@ Options looked at:
 | 20 people behind one address, all starting within a minute | 48 % |
 
 `scripts/bench/limits.ts` lets a script with 150 connections loose on the real gateway and the real service, in front of a
-stand-in for the router (six places, 0.1 to 0.2 s per route), while 25 people behind one address use the map. On a GitHub
-runner (2026-12-24):
+stand-in for the router (six places, 0.2 s for a drive of 500 km, 3 and 13 s for a ride of 290 km with and without lower
+bounds), while 20 people behind one address use the map. On a GitHub runner (2026-12-25):
 
-| somebody else's short route (median) | without limits | with |
+| somebody else's short route | without limits | with |
 |---|---|---|
 | before the script | 0.1 s | 0.1 s |
-| its first 15 s | 5.9 s | 0.9 s |
-| after that | 5.3 s | 0.1 s |
+| its first 15 s | no answer in 15 s | 0.1 s (95 %: 0.4 s) |
+| after that | no answer in 15 s | 0.1 s |
 
-The script got 599 routes and 46,903 refusals, and none of the 25 people's 4,240 requests was refused. A tile took
-0.49 ms without the question to the limits and 0.47 ms with it: no difference that can be measured.
+The script got 119 routes and 57,653 refusals, and none of the 20 people's 2,042 requests was refused. A tile took
+0.61 ms without the question to the limits and 0.59 ms with it: no difference that can be measured.
 
 ## Consequences
 - A script still gets a lot: all of the router for its first seconds (3,000 points are 60 s of one thread), then a
