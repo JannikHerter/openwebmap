@@ -12,7 +12,7 @@ index 8eb332b..683b687 100644
          // Name continuity - on the directededge.
          uint32_t ntrans = nodeinfo.local_edge_count();
 diff --git a/src/mjolnir/speed_assigner.h b/src/mjolnir/speed_assigner.h
-index 526d5cb..bbce6f8 100644
+index 526d5cb..74bbba7 100644
 --- a/src/mjolnir/speed_assigner.h
 +++ b/src/mjolnir/speed_assigner.h
 @@ -6,7 +6,9 @@
@@ -84,14 +84,15 @@ index 526d5cb..bbce6f8 100644
  
      // See if we can get a valid speed loaded from configuration
      auto configured_speed = FromConfig(directededge, density, country_code, state_code);
-@@ -264,7 +302,11 @@ public:
+@@ -264,7 +302,12 @@ public:
          valhalla::mjolnir::build_stats::get().increment(
              valhalla::mjolnir::build_stats::kExceededMaxAssignerSpeed);
        }
 -      directededge.set_speed(configured_speed);
 +      const uint32_t speed = WithLimit(directededge, configured_speed, speed_limit);
 +      // measured for cars: trucks keep the average
-+      if (speed != configured_speed && !directededge.truck_speed())
++      const uint32_t truck_speed = directededge.truck_speed();
++      if (speed != configured_speed && (!truck_speed || truck_speed > configured_speed))
 +        directededge.set_truck_speed(configured_speed);
 +      directededge.set_speed(speed);
        directededge.set_speed_type(valhalla::baldr::SpeedType::kClassified);

@@ -73,17 +73,21 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 
     speed = limit^0.7 · average^0.3, at least the average, at most the limit
 
-- Up to 50 km/h the average stays: in Rotterdam it is within 8 % of what number plate cameras measure.
+- Up to 50 km/h the average stays: in Rotterdam it is in the median within 8 % of what number plate cameras measure.
+- Where the average is above the limit the limit counts. On motorways with a limit of 90 that made the typical miss
+  larger (3 to 7 %, 59 stretches).
 - "No limit" counts as 130 on motorways and trunk roads.
 - Below tertiary roads the average stays: a lane's 100 is only the general limit of the countryside.
-- Trucks keep the average (as the edge's truck speed, unless `maxspeed:hgv` is tagged): only cars were
-  measured.
+- Trucks never get more than the average (as the edge's truck speed), nor more than a tagged `maxspeed:hgv`: only
+  cars were measured.
 - Links, roundabouts, driveways and rough surfaces keep their own values.
 - Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
   only one of them is tagged.
 
 **The router's own image has to be newer than such a graph**: without `infra/valhalla/speed-penalty.patch` the
-eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph.
+eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph. The same goes for the
+Android app and new offline regions: its release has to send `speed_penalty_factor` (`RoutingHttp.kt`) first.
+Don't run Valhalla's `valhalla_assign_speeds` on such a graph, it would put the averages back.
 
 Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
 12:15). Checked with `apps/truth` on two graphs of the Netherlands, with and without the patch, against NDW's times of
