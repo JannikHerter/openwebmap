@@ -30,7 +30,7 @@ concurrency:
     merge-train-${{ (github.event_name == 'workflow_dispatch'
     || github.event.label.name == 'merge-train'
     || (github.event.workflow_run.name == 'CI' && github.event.workflow_run.head_branch == 'main')
-    || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'))
+    || (github.event.workflow_run.event == 'pull_request' && contains(fromJSON('["success", "failure"]'), github.event.workflow_run.conclusion)))
     && 'main' || github.run_id }}
 
 jobs:
@@ -40,7 +40,7 @@ jobs:
       github.event_name == 'workflow_dispatch'
       || github.event.label.name == 'merge-train'
       || (github.event.workflow_run.name == 'CI' && github.event.workflow_run.head_branch == 'main')
-      || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success')
+      || (github.event.workflow_run.event == 'pull_request' && contains(fromJSON('["success", "failure"]'), github.event.workflow_run.conclusion))
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     env:

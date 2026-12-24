@@ -91,6 +91,7 @@ export function touches(files: string[], paths: string[]): boolean {
 interface Run {
   id: number;
   event: string;
+  head_branch: string;
   path: string;
   status: string;
   conclusion: string | null;
@@ -98,11 +99,12 @@ interface Run {
 }
 
 /** The newest run of a workflow that did something (a label it doesn't want skips all its jobs). */
-export function lastRun(runs: Run[], workflow: string): Run | undefined {
+export function lastRun(runs: Run[], workflow: string, branch?: string): Run | undefined {
   return runs
     .filter(
       (run) => run.path.split("@")[0]?.endsWith(`/${workflow}`) && run.conclusion !== "skipped",
     )
+    .filter((run) => !branch || run.head_branch === branch)
     .sort((a, b) => b.id - a.id)[0];
 }
 
@@ -338,12 +340,15 @@ function carsOf(head: string, base: string): Car[] {
  * run that a workflow's token has started. So the run counts as over when all its other jobs are.
  */
 function settled(run: Run | undefined): Run | undefined {
-  if (!run || run.status === "completed") return run;
+  if (!run || run.conclusion === "success") return run;
   const { jobs } = api<{ jobs: { name: string; status: string; conclusion: string | null }[] }>(
     `actions/runs/${run.id}/jobs?per_page=100`,
   );
   const tests = jobs.filter((job) => job.name !== "train");
-  if (tests.length === jobs.length || tests.some((job) => job.status !== "completed")) return run;
+  // (a workflow GitHub refuses to start fails without a job)
+  if (tests.length === 0) return run;
+  if (run.status !== "completed" && tests.length === jobs.length) return run;
+  if (tests.some((job) => job.status !== "completed")) return run;
   const passed = tests.every((job) => ["success", "skipped"].includes(job.conclusion ?? ""));
   return { ...run, status: "completed", conclusion: passed ? "success" : "failure" };
 }
@@ -351,6 +356,12 @@ function settled(run: Run | undefined): Run | undefined {
 /** Looks after the train on `name`. True when it has left the track. */
 function follow(name: string, head: string, main: string): boolean {
   const base = git("merge-base", main, head);
+  if (base === head) {
+    // it has arrived, and the script stopped after that
+    if (!lastRun(runsOf(head), "ci.yml", "main")) startTest("ci.yml", "main");
+    git("push", "origin", "--delete", name);
+    return true;
+  }
   const cars = carsOf(head, base);
   const all = runsOf(head);
   const runs = testsFor(changedFiles(base, head)).map((test) => ({

@@ -330,7 +330,8 @@ jobs:
   # The end of a merge train's test: the train takes its next step (scripts/ci/merge-train.ts, which knows this
   # job by its name). GitHub sends no event for a run that a workflow's token has started.
   train:
-    if: ${{ always() && startsWith(github.ref, 'refs/heads/train/') }}
+    # (and on main after a train: while it is red, no train departs)
+    if: ${{ always() && (startsWith(github.ref, 'refs/heads/train/') || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     needs: [check, geocoder, android, images, budgets]
     runs-on: ubuntu-26.04-arm
     permissions:

@@ -79,7 +79,7 @@ const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
 const args = process.argv.slice(2), file = __dirname + "/state.json", s = JSON.parse(readFileSync(file, "utf8"));
 appendFileSync(__dirname + "/calls", args.join(" ").replaceAll(/[0-9a-f]{40}/g, "SHA") + "\\n");
 const answer = (x) => console.log(JSON.stringify(x));
-const runs = (sha) => Object.entries(s.runs[sha] ?? {}).map(([name, conclusion], id) => ({ id, path: ".github/workflows/" + name, status: conclusion ? "completed" : "in_progress", conclusion, html_url: "url" }));
+const runs = (sha) => Object.entries(s.runs[sha] ?? {}).map(([name, conclusion], id) => ({ id, head_branch: "train/7", path: ".github/workflows/" + name, status: conclusion ? "completed" : "in_progress", conclusion, html_url: "url" }));
 const path = (args[1] ?? "").replace("repos/o/r/", ""), field = (name) => args.find((a) => a.startsWith(name + "="))?.slice(name.length + 1);
 if (args[0] === "pr") answer(s.pulls.map((p) => ({ title: "t", isDraft: false, isCrossRepository: false, labels: [{ name: "merge-train" }], ...p })));
 else if (/^commits\\//.test(path)) answer([{ context: "merge train", description: s.statuses[path.split("/")[1]] ?? "" }]);
@@ -180,6 +180,12 @@ it("tests two pull requests together, and main becomes the commit that was teste
   // GitHub still lists the two as open: they don't go again
   expect(step()).toEqual(["workflow run ci.yml --ref main"]);
   expect(git("rev-parse", "origin/main")).toBe(tested);
+  expect(trains()).toBe("");
+
+  // had the script stopped right after moving main, the next look finishes: main's CI, no new test
+  git("push", "-q", "origin", `${tested}:refs/heads/train/7`);
+  expect(step()).toEqual(["workflow run ci.yml --ref main"]);
+  expect(trains()).toBe("");
 }, 60_000);
 
 it("splits a train that failed and takes the pull request off that fails alone", () => {
