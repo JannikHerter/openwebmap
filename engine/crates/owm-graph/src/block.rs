@@ -1,0 +1,805 @@
+//! One block: the junctions of a map cell and the roads that start there.
+
+use crate::rans::{Coder, Counter, Decoder, Encoder, Tables};
+use crate::turns::{Arm, Turn, heading_degrees, turn};
+
+/// In [`Edge::to`]: the road leaves the block, the rest is its number in [`Block::border`].
+pub const BORDER: u32 = 1 << 31;
+/// Junctions keep headings, names and turns for their first 8 roads, as in Valhalla.
+pub const ARMS: usize = 8;
+
+/// What the roads of a way have in common, for one direction (`[u64; 3]`) and the other. The bits are
+/// Valhalla's: its third and fourth word of a directed edge, and [`COMMON`]'s bits of the others.
+pub type Way = [u64; 6];
+
+pub mod mask {
+    //! Which bits of Valhalla's six words of a directed edge go where.
+    pub const WAY_1: u64 = 0xfff << 25;
+    /// "Destination only" is kept in bit 0: the last word has its place in use.
+    pub const DESTINATION: u32 = 62;
+    pub const WAY_2: u64 = !(0xff << 32 | 0xf << 50);
+    pub const WAY_3: u64 = (1 << 24) - 1 | 0xfff << 34 & !(1 << 45) | 0b111 << 48 | 0b1111 << 57;
+    pub const WAY_5: u64 = 0b111 << 61;
+    pub const RARE_0: u64 = 1 << 63;
+    pub const RARE_1: u64 = 0xff_ffff << 37 | 1 << 61;
+    pub const RARE_3: u64 = 0b111 << 45 | 0b11 << 51 | 0b111 << 54 | 0b111 << 61;
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Edge {
+    /// The junction it leads to (its number in the block), or [`BORDER`] + a number.
+    pub to: u32,
+    /// Which road of that junction it is, seen from there.
+    pub back: u8,
+    /// Against the direction of the way.
+    pub reversed: bool,
+    pub not_thru: bool,
+    pub way: u32,
+    pub length: u32,
+    pub grade: u8,
+    pub up: u8,
+    pub down: u8,
+    pub curvature: u8,
+    pub density: u8,
+    /// Bit i: no turn onto road i of the end junction.
+    pub restrictions: u8,
+    pub heading: u8,
+    pub same_name: u8,
+    /// Signs, turn restrictions over several roads and other things few roads have ([`pack_rare`]).
+    pub rare: u64,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Node {
+    pub first: u32,
+    pub count: u32,
+    pub access: u16,
+    pub kind: u8,
+    pub intersection: u8,
+    pub density: u8,
+    /// signal, mode change, named, drive on the right, tagged access, private, cash only
+    pub flags: u8,
+    pub time_zone: u16,
+    pub admin: u16,
+    /// Two bits per road: cars may leave by it, may come from it. Valhalla notes it before a country's
+    /// rules change the access, so it can differ from the ways'.
+    pub drivable: u16,
+}
+
+pub const DEAD_END: u8 = 2;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Border {
+    /// The other block and the junction's number there.
+    pub block: u32,
+    pub node: u32,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+    pub border: Vec<Border>,
+    /// Ways that the table doesn't have; [`Edge::way`] counts on from the table's length.
+    pub extra_ways: Vec<Way>,
+    /// Junctions whose turns aren't what [`crate::turns`] computes: per road Valhalla's two words.
+    pub odd_turns: Vec<(u32, Vec<u64>)>,
+}
+
+/// Tables shared by all blocks of a data set.
+#[derive(Default, Clone)]
+pub struct Dictionary {
+    /// The most frequent first.
+    pub ways: Vec<Way>,
+    pub rare: Vec<u64>,
+    /// Who may pass a junction.
+    pub access: Vec<u16>,
+}
+
+impl Dictionary {
+    pub fn way<'a>(&'a self, b: &'a Block, way: u32) -> &'a Way {
+        let w = way as usize;
+        if w < self.ways.len() { &self.ways[w] } else { &b.extra_ways[w - self.ways.len()] }
+    }
+}
+
+/// The three words of the direction a road runs in.
+pub fn side(w: &Way, reversed: bool) -> [u64; 3] {
+    if reversed { [w[3], w[4], w[5]] } else { [w[0], w[1], w[2]] }
+}
+
+fn bits(w: u64, at: u32, n: u32) -> u32 {
+    ((w >> at) & ((1 << n) - 1)) as u32
+}
+
+/// A road at a junction as [`turn`] wants it.
+pub fn arm(d: &Dictionary, b: &Block, node: &Node, slot: usize) -> Arm {
+    let e = &b.edges[node.first as usize + slot];
+    let s = side(d.way(b, e.way), e.reversed);
+    Arm {
+        heading: heading_degrees(e.heading),
+        length: e.length,
+        class: bits(s[0], 54, 3) as u8,
+        kind: bits(s[0], 40, 6) as u8,
+        out: s[1] & 1 == 1,
+        into: s[1] >> 12 & 1 == 1,
+        roundabout: bits(s[0], 61, 1) == 1,
+        link: bits(s[2], 63, 1) == 1,
+        internal: bits(s[1], 48, 1) == 1,
+        signal: e.rare >> SIGNAL & 1 == 1,
+        stop: e.rare >> STOP & 1 == 1,
+        out_before: node.drivable >> (2 * slot) & 1 == 1,
+        into_before: node.drivable >> (2 * slot + 1) & 1 == 1,
+        same_name: e.same_name,
+    }
+}
+
+const SIGNAL: u32 = 28;
+const STOP: u32 = 31;
+
+/// Valhalla's rare bits next to each other: country crossing, the two masks of turn restrictions over
+/// several roads and their flag, then from bit 26 lane connectivity, turn lanes, [`SIGNAL`]…
+/// Bit 37 says that the dead end flag isn't what the end junction says. From bit 38 on: 1 + the road that
+/// Valhalla takes for the other direction, where that isn't the right one (twin roads).
+pub fn pack_rare(w: &[u64; 6], odd_dead_end: bool) -> u64 {
+    let f = |v: u64, at: u32, n: u32| u64::from(bits(v, at, n));
+    f(w[0], 63, 1)
+        | f(w[1], 37, 24) << 1
+        | f(w[1], 61, 1) << 25
+        | f(w[3], 45, 2) << 26
+        | f(w[3], 51, 1) << SIGNAL
+        | f(w[3], 52, 1) << 29
+        | f(w[3], 54, 3) << 30
+        | f(w[3], 47, 1) << 33
+        | f(w[3], 61, 3) << 34
+        | u64::from(odd_dead_end) << 37
+}
+
+/// The other way round: the words with these bits set.
+pub fn unpack_rare(r: u64) -> [u64; 6] {
+    let f = |at: u32, n: u32| u64::from(bits(r, at, n));
+    let w3 = f(26, 2) << 45 | f(SIGNAL, 1) << 51 | f(29, 1) << 52 | f(30, 3) << 54 | f(33, 1) << 47 | f(34, 3) << 61;
+    [f(0, 1) << 63, f(1, 24) << 37 | f(25, 1) << 61, 0, w3, 0, 0]
+}
+
+// The contexts: which table of frequencies a value uses.
+macro_rules! contexts {
+    ($($name:ident $n:expr;)*) => { contexts!(@ 0; $($name $n;)*); };
+    (@ $at:expr; $name:ident $n:expr; $($rest:tt)*) => {
+        const $name: usize = $at;
+        contexts!(@ $at + $n; $($rest)*);
+    };
+    (@ $at:expr;) => { pub const CONTEXTS: usize = $at; };
+}
+const GROUPS: usize = 8;
+contexts! {
+    DEGREE GROUPS + 1;
+    SLOT 9;
+    KIND 5 * 3;
+    WAY 6;
+    WAY_ID 1;
+    REVERSED 2;
+    LENGTH GROUPS;
+    CURVATURE 24;
+    EDGE_DENSITY 17;
+    GRADE 17;
+    GRADE_BACK 16;
+    UP 16;
+    DOWN 16;
+    UP_BACK 32;
+    DOWN_BACK 32;
+    NOT_THRU GROUPS * 3;
+    NOT_THRU_BACK GROUPS * 2;
+    RARE GROUPS;
+    RESTRICTIONS 2;
+    NODE_ACCESS 1;
+    NODE_KIND 1;
+    INTERSECTION 8;
+    NODE_DENSITY 17;
+    FLAGS 1;
+    TIME_ZONE 1;
+    ADMIN 1;
+    HEADING_OPPOSITE 4 * 4;
+    HEADING_NEXT 6 * 4;
+    HEADING_FIRST 1;
+    DRIVABLE 4;
+    NAMES 8;
+    ODD_NAMES 1;
+    ODD_TURNS 1;
+}
+
+/// Names of the contexts, for reports.
+pub const CONTEXT_NAMES: &[(&str, usize)] = &[
+    ("degree", DEGREE),
+    ("slot of the road we came by", SLOT),
+    ("where roads lead", KIND),
+    ("way", WAY),
+    ("way from the table", WAY_ID),
+    ("against the way", REVERSED),
+    ("length", LENGTH),
+    ("curvature", CURVATURE),
+    ("road density", EDGE_DENSITY),
+    ("slopes", GRADE),
+    ("not through", NOT_THRU),
+    ("rare", RARE),
+    ("restrictions", RESTRICTIONS),
+    ("junction: access", NODE_ACCESS),
+    ("junction: kind", NODE_KIND),
+    ("junction: intersection", INTERSECTION),
+    ("junction: density", NODE_DENSITY),
+    ("junction: flags, zone, country", FLAGS),
+    ("headings", HEADING_OPPOSITE),
+    ("junction: drivable", DRIVABLE),
+    ("names", NAMES),
+    ("odd turns", ODD_TURNS),
+];
+
+/// A number of any size: small ones as they are, larger ones as their leading three bits and plain rest.
+fn number<C: Coder>(c: &mut C, context: usize, v: &mut u32) {
+    let mut s = *v;
+    if !C::DECODES && *v >= 8 {
+        let e = 31 - v.leading_zeros();
+        s = 8 + (e - 3) * 4 + (*v >> (e - 2) & 3);
+    }
+    c.symbol(context, &mut s);
+    if s < 8 {
+        *v = s;
+        return;
+    }
+    let e = ((s - 8) / 4 + 3).min(31);
+    let mut rest = *v & ((1 << (e - 2)) - 1);
+    c.raw(e - 2, &mut rest);
+    *v = (4 | (s - 8) % 4) << (e - 2) | rest;
+}
+
+fn symbol8<C: Coder>(c: &mut C, context: usize, v: &mut u8) {
+    let mut s = u32::from(*v);
+    c.symbol(context, &mut s);
+    *v = s as u8;
+}
+
+fn flag<C: Coder>(c: &mut C, context: usize, v: &mut bool) {
+    let mut s = u32::from(*v);
+    c.symbol(context, &mut s);
+    *v = s != 0;
+}
+
+fn raw16<C: Coder>(c: &mut C, v: &mut u16) {
+    let mut s = u32::from(*v);
+    c.raw(16, &mut s);
+    *v = s as u16;
+}
+
+fn raw64<C: Coder>(c: &mut C, v: &mut u64) {
+    let (mut low, mut high) = (*v as u32, (*v >> 32) as u32);
+    c.raw(32, &mut low);
+    c.raw(32, &mut high);
+    *v = u64::from(low) | u64::from(high) << 32;
+}
+
+/// Roads that behave alike: motorways, main roads, streets, service roads, tracks, cycle ways, paths, others.
+fn group(w: &Way) -> usize {
+    match (bits(w[0], 40, 6), bits(w[0], 54, 3)) {
+        (3, _) => 4,
+        (20 | 21, _) => 5,
+        (24..=36, _) => 6,
+        (0..=2, 0 | 1) => 0,
+        (0..=2, 2..=4) => 1,
+        (0 | 10 | 12, _) => 2,
+        (4..=9 | 11, _) => 3,
+        _ => 7,
+    }
+}
+
+/// How many ways a block remembers to say "one of those again".
+const RECENT: usize = 14;
+
+struct Model<'a> {
+    d: &'a Dictionary,
+    recent: Vec<u32>,
+    /// Roads whose other end wasn't reached yet (junction, road).
+    open: Vec<(u32, u32)>,
+    /// While decoding, per open road: its other direction, which belongs to a junction still to come.
+    back: Vec<(u32, Edge)>,
+}
+
+const DAMAGED: &str = "damaged block";
+type Checked<T> = Result<T, &'static str>;
+const UNSET: u32 = u32::MAX;
+
+impl Model<'_> {
+    /// Runs over a whole block in the order in which it is stored.
+    fn block<C: Coder>(&mut self, b: &mut Block, c: &mut C) -> Checked<()> {
+        let mut count = b.nodes.len() as u32;
+        c.raw(16, &mut count);
+        if C::DECODES {
+            b.nodes.resize(count as usize, Node::default());
+        }
+        let mut borders = 0;
+        for n in 0..count as usize {
+            self.node(b, n, &mut borders, c)?;
+        }
+        if self.open.is_empty() { Ok(()) } else { Err(DAMAGED) }
+    }
+
+    fn node<C: Coder>(&mut self, b: &mut Block, n: usize, borders: &mut u32, c: &mut C) -> Checked<()> {
+        let from = self.open.pop();
+        let came = from.map(|(m, s)| (b.nodes[m as usize].first + s) as usize);
+        let came_group = came.map_or(GROUPS, |e| group(self.d.way(b, b.edges[e].way)));
+        number(c, DEGREE + came_group, &mut b.nodes[n].count);
+        let degree = b.nodes[n].count as usize;
+        if C::DECODES {
+            if degree > 127 || (degree == 0 && came.is_some()) {
+                return Err(DAMAGED);
+            }
+            b.nodes[n].first = b.edges.len() as u32;
+            b.edges.resize(b.edges.len() + degree, Edge { to: UNSET, ..Edge::default() });
+        }
+        let first = b.nodes[n].first as usize;
+
+        let mut came_slot = usize::MAX;
+        if let (Some(e), Some(there)) = (came, from) {
+            let mut slot = u32::from(b.edges[e].back);
+            c.symbol(SLOT + degree.min(8), &mut slot);
+            came_slot = slot as usize;
+            self.close::<C>(b, n, came_slot, there)?;
+        }
+
+        let mut opened = Vec::new();
+        let mut previous = came.map(|e| b.edges[e]);
+        for s in 0..degree {
+            if s == came_slot || (C::DECODES && b.edges[first + s].to != UNSET) {
+                continue;
+            }
+            // 0: to a junction we haven't seen, 1: into another block, 2: back to this junction,
+            // from 3 on: to a junction we have seen, by the n-th last of the open roads
+            let mut kind = 0;
+            if !C::DECODES {
+                let e = &b.edges[first + s];
+                kind = if e.to & BORDER != 0 {
+                    1
+                } else if e.to == n as u32 {
+                    if usize::from(e.back) < s {
+                        continue;
+                    }
+                    2
+                } else if e.to > n as u32 {
+                    0
+                } else {
+                    let there = (e.to, u32::from(e.back));
+                    let depth = self.open.iter().rev().position(|&o| o == there);
+                    3 + depth.ok_or("roads that don't match")? as u32
+                };
+            }
+            number(c, KIND + self.open.len().min(4).div_ceil(2) * 5 + degree.min(4), &mut kind);
+            // the other direction of the road, if this block has it
+            let mut back = None;
+            match kind {
+                0 => {
+                    let e = b.edges[first + s];
+                    back = Some(if C::DECODES { Edge::default() } else { b.edges[self.other(b, &e)] });
+                }
+                1 => {
+                    if C::DECODES {
+                        b.edges[first + s].to = BORDER | *borders;
+                        b.border.push(Border::default());
+                    }
+                    *borders += 1;
+                }
+                2 => {
+                    let mut slot = u32::from(b.edges[first + s].back);
+                    c.raw(7, &mut slot);
+                    let slot = slot as usize;
+                    if slot <= s || slot >= degree {
+                        return Err(DAMAGED);
+                    }
+                    if C::DECODES {
+                        if b.edges[first + slot].to != UNSET {
+                            return Err(DAMAGED);
+                        }
+                        b.edges[first + s].to = n as u32;
+                        b.edges[first + s].back = slot as u8;
+                    }
+                    back = Some(b.edges[first + slot]);
+                }
+                k => {
+                    let k = k as usize - 3;
+                    if k >= self.open.len() {
+                        return Err(DAMAGED);
+                    }
+                    let there = self.open.remove(self.open.len() - 1 - k);
+                    self.close::<C>(b, n, s, there)?;
+                    continue;
+                }
+            }
+            let mut e = b.edges[first + s];
+            self.road(b, &mut e, back.as_mut(), previous.as_ref(), c)?;
+            if C::DECODES {
+                b.edges[first + s] = e;
+                if let Some(o) = back {
+                    let o = Edge {
+                        way: e.way,
+                        reversed: !e.reversed,
+                        length: e.length,
+                        curvature: e.curvature,
+                        density: e.density,
+                        ..o
+                    };
+                    if kind == 2 {
+                        b.edges[first + usize::from(e.back)] = Edge { to: n as u32, back: s as u8, ..o };
+                    } else {
+                        self.back.push(((first + s) as u32, o));
+                    }
+                }
+            }
+            if kind == 0 {
+                opened.push((n as u32, s as u32));
+            }
+            if previous.is_none() {
+                previous = Some(e);
+            }
+        }
+        self.open.extend(opened.iter().rev());
+        self.junction(b, n, came_slot, c)
+    }
+
+    fn other(&self, b: &Block, e: &Edge) -> usize {
+        b.nodes[e.to as usize].first as usize + usize::from(e.back)
+    }
+
+    /// Road `s` of junction `n` is the other direction of an open one.
+    fn close<C: Coder>(&mut self, b: &mut Block, n: usize, s: usize, there: (u32, u32)) -> Checked<()> {
+        if !C::DECODES {
+            return Ok(());
+        }
+        let e = b.nodes[n].first as usize + s;
+        let o = b.nodes[there.0 as usize].first + there.1;
+        if s >= b.nodes[n].count as usize || b.edges[e].to != UNSET {
+            return Err(DAMAGED);
+        }
+        let k = self.back.iter().rposition(|x| x.0 == o).ok_or(DAMAGED)?;
+        b.edges[e] = Edge { to: there.0, back: there.1 as u8, ..self.back.swap_remove(k).1 };
+        b.edges[o as usize].to = n as u32;
+        b.edges[o as usize].back = s as u8;
+        Ok(())
+    }
+
+    /// What a road is like, in both directions. `previous`: the road the walk came by, or the junction's first.
+    fn road<C: Coder>(
+        &mut self,
+        b: &mut Block,
+        e: &mut Edge,
+        mut back: Option<&mut Edge>,
+        previous: Option<&Edge>,
+        c: &mut C,
+    ) -> Checked<()> {
+        // the way: one of the recent ones, or from the table, or spelled out
+        if let Some(p) = previous {
+            self.recall(p.way);
+        }
+        let known = self.d.ways.len() as u32;
+        let mut again = 0;
+        if !C::DECODES {
+            again = match self.recent.iter().position(|&w| w == e.way) {
+                Some(p) => p as u32,
+                None if e.way < known => RECENT as u32,
+                None => RECENT as u32 + 1,
+            };
+        }
+        let after = previous.map_or(5, |p| match group(self.d.way(b, p.way)) {
+            0 | 1 => 0,
+            2 => 1,
+            3 => 2,
+            4 | 5 => 3,
+            _ => 4,
+        });
+        c.symbol(WAY + after, &mut again);
+        match again as usize {
+            RECENT => number(c, WAY_ID, &mut e.way),
+            k if k > RECENT => {
+                let mut w = if C::DECODES { Way::default() } else { *self.d.way(b, e.way) };
+                w.iter_mut().for_each(|v| raw64(c, v));
+                if C::DECODES {
+                    e.way = known + b.extra_ways.len() as u32;
+                    b.extra_ways.push(w);
+                }
+            }
+            k => e.way = *self.recent.get(k).ok_or(DAMAGED)?,
+        }
+        if e.way as usize >= self.d.ways.len() + b.extra_ways.len() {
+            return Err(DAMAGED);
+        }
+        self.recall(e.way);
+        let same = previous.is_some_and(|p| p.way == e.way);
+        let expected = same && previous.is_some_and(|p| p.reversed);
+        let mut turned = e.reversed != expected;
+        flag(c, REVERSED + usize::from(same), &mut turned);
+        e.reversed = turned != expected;
+
+        let g = group(self.d.way(b, e.way));
+        number(c, LENGTH + g, &mut e.length);
+        symbol8(c, CURVATURE + (32 - e.length.leading_zeros()).min(23) as usize, &mut e.curvature);
+        symbol8(c, EDGE_DENSITY + previous.map_or(16, |p| p.density as usize & 15), &mut e.density);
+        symbol8(c, GRADE + previous.map_or(16, |p| p.grade as usize & 15), &mut e.grade);
+        symbol8(c, UP + (e.grade as usize & 15), &mut e.up);
+        symbol8(c, DOWN + (e.grade as usize & 15), &mut e.down);
+        let before = if same { 1 + usize::from(previous.is_some_and(|p| p.not_thru)) } else { 0 };
+        flag(c, NOT_THRU + g * 3 + before, &mut e.not_thru);
+        self.rare(&mut e.rare, g, c);
+        symbol8(c, RESTRICTIONS, &mut e.restrictions);
+        if let Some(o) = back.as_mut() {
+            symbol8(c, GRADE_BACK + (e.grade as usize & 15), &mut o.grade);
+            symbol8(c, UP_BACK + (e.down as usize & 31), &mut o.up);
+            symbol8(c, DOWN_BACK + (e.up as usize & 31), &mut o.down);
+            flag(c, NOT_THRU_BACK + g * 2 + usize::from(e.not_thru), &mut o.not_thru);
+            self.rare(&mut o.rare, g, c);
+            symbol8(c, RESTRICTIONS + 1, &mut o.restrictions);
+        }
+        Ok(())
+    }
+
+    fn recall(&mut self, way: u32) {
+        match self.recent.iter().position(|&w| w == way) {
+            Some(p) => self.recent[..=p].rotate_right(1),
+            None => {
+                self.recent.insert(0, way);
+                self.recent.truncate(RECENT);
+            }
+        }
+    }
+
+    fn rare<C: Coder>(&self, v: &mut u64, g: usize, c: &mut C) {
+        const SPELLED: u32 = 250;
+        let mut id = 0;
+        if !C::DECODES {
+            id = self.d.rare.iter().take(SPELLED as usize).position(|r| r == v).map_or(SPELLED, |p| p as u32);
+        }
+        c.symbol(RARE + g, &mut id);
+        if id < SPELLED {
+            *v = self.d.rare.get(id as usize).copied().unwrap_or(0);
+        } else {
+            raw64(c, v);
+        }
+    }
+
+    fn junction<C: Coder>(&mut self, b: &mut Block, n: usize, came_slot: usize, c: &mut C) -> Checked<()> {
+        let before = if n == 0 { Node::default() } else { b.nodes[n - 1] };
+        let (first, degree) = (b.nodes[n].first as usize, b.nodes[n].count as usize);
+        let nearest = if came_slot != usize::MAX { came_slot } else { 0 };
+        let density = b.edges.get(first + nearest).filter(|_| degree > 0).map_or(16, |e| e.density as usize & 15);
+        let node = &mut b.nodes[n];
+        const SPELLED: u32 = 250;
+        let mut id = 0;
+        if !C::DECODES {
+            let table = self.d.access.iter().take(SPELLED as usize);
+            id = table.zip(0..).find(|(a, _)| **a == node.access).map_or(SPELLED, |x| x.1);
+        }
+        c.symbol(NODE_ACCESS, &mut id);
+        if id < SPELLED {
+            node.access = self.d.access.get(id as usize).copied().unwrap_or(0);
+        } else {
+            raw16(c, &mut node.access);
+        }
+        symbol8(c, NODE_KIND, &mut node.kind);
+        symbol8(c, INTERSECTION + degree.min(7), &mut node.intersection);
+        symbol8(c, NODE_DENSITY + density, &mut node.density);
+        symbol8(c, FLAGS, &mut node.flags);
+        for (context, now, was) in
+            [(TIME_ZONE, &mut node.time_zone, before.time_zone), (ADMIN, &mut node.admin, before.admin)]
+        {
+            let mut other = *now != was;
+            flag(c, context, &mut other);
+            if other {
+                raw16(c, now);
+            } else {
+                *now = was;
+            }
+        }
+
+        // headings: opposite to the other end of the road where it is straight, else compared to the first one
+        let arms = degree.min(ARMS);
+        let mut base = None;
+        let mut coded = 0;
+        let order = (came_slot < arms).then_some(came_slot).into_iter().chain((0..arms).filter(|&s| s != came_slot));
+        for s in order {
+            let e = b.edges[first + s];
+            let known = e.to < n as u32 && usize::from(e.back) < ARMS;
+            let (context, guess) = if known {
+                let o = &b.edges[self.other(b, &e)];
+                let long = [12, 40, 150].iter().filter(|&&l| e.length > l).count();
+                (HEADING_OPPOSITE + (e.curvature.min(3) as usize) * 4 + long, o.heading.wrapping_add(128))
+            } else {
+                match base {
+                    Some(h) => (HEADING_NEXT + arms.min(5) * 4 + coded.min(3), h),
+                    None => (HEADING_FIRST, 0),
+                }
+            };
+            let mut off = e.heading.wrapping_sub(guess);
+            symbol8(c, context, &mut off);
+            let h = guess.wrapping_add(off);
+            b.edges[first + s].heading = h;
+            base = base.or(Some(h));
+            coded += 1;
+        }
+
+        for s in 0..arms {
+            let e = b.edges[first + s];
+            let access = side(self.d.way(b, e.way), e.reversed)[1];
+            let mut v = u32::from(b.nodes[n].drivable >> (2 * s) & 3);
+            c.symbol(DRIVABLE + (access & 1 | (access >> 12 & 1) << 1) as usize, &mut v);
+            if C::DECODES {
+                b.nodes[n].drivable |= ((v & 3) as u16) << (2 * s);
+            }
+        }
+
+        // which roads have a name in common
+        let expected = |b: &Block, i: usize, k: usize| {
+            let [x, y] = [i, k].map(|s| b.edges[first + s]);
+            let [p, q] = [&x, &y].map(|e| side(self.d.way(b, e.way), e.reversed)[2] >> 62 & 1 == 1);
+            (usize::from(p) + usize::from(q)) * 2 + usize::from(x.way == y.way)
+        };
+        let mut odd = false;
+        if !C::DECODES {
+            let has = |i: usize, k: usize| b.edges[first + i].same_name >> k & 1 == 1;
+            odd = degree > ARMS || (0..arms).any(|i| !has(i, i) || (0..i).any(|k| has(i, k) != has(k, i)));
+        }
+        flag(c, ODD_NAMES, &mut odd);
+        if odd {
+            for s in 0..degree {
+                let mut v = u32::from(b.edges[first + s].same_name);
+                c.raw(8, &mut v);
+                b.edges[first + s].same_name = v as u8;
+            }
+        } else {
+            for i in 0..arms {
+                if C::DECODES {
+                    b.edges[first + i].same_name |= 1 << i;
+                }
+                for k in 0..i {
+                    let mut same = b.edges[first + i].same_name >> k & 1 == 1;
+                    flag(c, NAMES + expected(b, i, k), &mut same);
+                    if C::DECODES && same {
+                        b.edges[first + i].same_name |= 1 << k;
+                        b.edges[first + k].same_name |= 1 << i;
+                    }
+                }
+            }
+        }
+
+        let mut odd = !C::DECODES && b.odd_turns.binary_search_by_key(&(n as u32), |x| x.0).is_ok();
+        flag(c, ODD_TURNS, &mut odd);
+        if odd {
+            if C::DECODES {
+                b.odd_turns.push((n as u32, vec![0; degree]));
+            }
+            let at = b.odd_turns.binary_search_by_key(&(n as u32), |x| x.0).map_err(|_| DAMAGED)?;
+            for v in &mut b.odd_turns[at].1 {
+                raw64(c, v);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn run<C: Coder>(d: &Dictionary, b: &mut Block, c: &mut C) -> Checked<()> {
+    Model { d, recent: Vec::with_capacity(RECENT + 1), open: Vec::new(), back: Vec::new() }.block(b, c)
+}
+
+/// Counts what a block holds, to train the tables with.
+pub fn count(d: &Dictionary, b: &mut Block, c: &mut Counter) -> Checked<()> {
+    run(d, b, c)
+}
+
+/// The junctions have to be in the order of the walk: see [`walk`].
+pub fn encode(d: &Dictionary, t: &Tables, b: &mut Block) -> Checked<Vec<u8>> {
+    let mut e = Encoder::new(t);
+    run(d, b, &mut e)?;
+    Ok(e.finish())
+}
+
+/// The block without [`Block::border`]'s contents, which are stored apart: they change when a neighbour does.
+pub fn decode(d: &Dictionary, t: &Tables, bytes: &[u8]) -> Checked<Block> {
+    let mut b = Block::default();
+    let mut c = Decoder::new(t, bytes);
+    run(d, &mut b, &mut c)?;
+    if c.finished() { Ok(b) } else { Err(DAMAGED) }
+}
+
+/// Where the roads of a block lead: the blocks next to it, then per road which of them and the junction there.
+/// `sizes`: how many junctions a block has.
+pub fn encode_border(border: &[Border], sizes: impl Fn(u32) -> u32) -> Vec<u8> {
+    let mut near: Vec<u32> = border.iter().map(|x| x.block).collect();
+    near.sort_unstable();
+    near.dedup();
+    let mut out = Bits::default();
+    out.put(near.len() as u64, 16);
+    let mut last = 0;
+    for &n in &near {
+        let step = n - last;
+        let w = 32 - step.leading_zeros();
+        out.put(u64::from(w), 5);
+        out.put(u64::from(step), w);
+        last = n;
+    }
+    let w = width(near.len() as u32);
+    for x in border {
+        out.put(near.binary_search(&x.block).unwrap() as u64, w);
+        out.put(u64::from(x.node), width(sizes(x.block)));
+    }
+    out.bytes
+}
+
+/// Bits for a number below `n`.
+fn width(n: u32) -> u32 {
+    32 - n.saturating_sub(1).leading_zeros()
+}
+
+#[derive(Default)]
+struct Bits {
+    bytes: Vec<u8>,
+    used: u32,
+}
+
+impl Bits {
+    fn put(&mut self, v: u64, n: u32) {
+        for i in 0..n {
+            if self.used % 8 == 0 {
+                self.bytes.push(0);
+            }
+            *self.bytes.last_mut().unwrap() |= ((v >> i & 1) as u8) << (self.used % 8);
+            self.used += 1;
+        }
+    }
+}
+
+/// All turns at a junction: per road the two words Valhalla stores there, in one: turn types (24 bits), roads to
+/// the left (8), stop impacts (24), roads to the right (8). Position i in each is the turn from road i.
+pub fn turns(d: &Dictionary, b: &Block, n: usize, out: &mut Vec<u64>) {
+    out.clear();
+    if let Ok(at) = b.odd_turns.binary_search_by_key(&(n as u32), |x| x.0) {
+        out.extend_from_slice(&b.odd_turns[at].1);
+        return;
+    }
+    computed_turns(d, b, n, out);
+}
+
+pub fn computed_turns(d: &Dictionary, b: &Block, n: usize, out: &mut Vec<u64>) {
+    let node = &b.nodes[n];
+    let edges = &b.edges[node.first as usize..(node.first + node.count) as usize];
+    let mut arms = [Arm::default(); ARMS];
+    let count = edges.len().min(ARMS);
+    for (slot, a) in arms[..count].iter_mut().enumerate() {
+        *a = arm(d, b, node, slot);
+    }
+    let (signal, right) = (node.flags & 1 == 1, node.flags >> 3 & 1 == 1);
+    for to in 0..edges.len() {
+        let mut w = 0u64;
+        for from in 0..if to < ARMS { count } else { 0 } {
+            let Turn { kind, left, right, stop_impact } = turn(&arms[..count], from, to, right, signal);
+            w |= u64::from(kind) << (3 * from)
+                | u64::from(left) << (24 + from)
+                | u64::from(stop_impact) << (32 + 3 * from)
+                | u64::from(right) << (56 + from);
+        }
+        out.push(w);
+    }
+}
+
+/// The order of a block's junctions: from each seed that wasn't reached yet, along the first road of each
+/// junction as far as it goes, then back to the last one with roads left. `roads` gives the junctions of
+/// the same block that a junction's roads lead to, in order.
+pub fn walk<I: DoubleEndedIterator<Item = u32>>(count: u32, roads: impl Fn(u32) -> I) -> Vec<u32> {
+    let mut seen = vec![false; count as usize];
+    let mut out = Vec::with_capacity(count as usize);
+    let mut stack = Vec::new();
+    for seed in 0..count {
+        stack.push(seed);
+        while let Some(n) = stack.pop() {
+            if !std::mem::replace(&mut seen[n as usize], true) {
+                out.push(n);
+                stack.extend(roads(n).rev().filter(|&m| !seen[m as usize]));
+            }
+        }
+    }
+    out
+}

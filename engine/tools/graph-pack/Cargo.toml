@@ -1,0 +1,12 @@
+[package]
+name = "graph-pack"
+description = "Makes the engine's road graph from a Valhalla graph, and checks it against it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+memmap2 = "0.9"
+owm-graph = { path = "../../crates/owm-graph" }
+libc = "0.2"
