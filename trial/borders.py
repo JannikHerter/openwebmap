@@ -62,7 +62,7 @@ def paged(port, stop, day):
 FEED = re.compile(r"^\d{8}_\d\d:\d\d_([^_]+)_"); feed = lambda t: (FEED.match(t) or [0, "?"])[1]
 kind = lambda m: "rail" if m in ("REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "LONG_DISTANCE", "HIGHSPEED_RAIL", "NIGHT_RAIL", "SUBURBAN") else "bus" if m in ("BUS", "COACH") else m
 num = lambda s: re.sub(r"^\D*0*(?=\d)", "", s or "").lower()
-often_ = []; copied = set(); tot = collections.defaultdict(lambda: collections.Counter()); ex = collections.defaultdict(list)
+tw = collections.defaultdict(list); often_ = []; copied = set(); tot = collections.defaultdict(lambda: collections.Counter()); ex = collections.defaultdict(list)
 for day in days:
     (A, MA), (B, MB) = events(tp, ZT, day), events(np, ZN, day)
     if day == days[0]:
@@ -78,7 +78,15 @@ for day in days:
     n = collections.Counter()
     for t, v in A.items():
         key = (feed(t), MA[t][1], MA[t][2], MA[t][0]); T = tot[key]; T["trips"] += 1
-        if t in B and set(v) <= set(B[t]): T["same"] += 1; n["same"] += 1; continue
+        if t in B and set(v) <= set(B[t]):
+            T["same"] += 1; n["same"] += 1; o2 = collections.Counter()
+            for (arr, s, m), p in v.items():
+                c = cell(p); o2.update({o for d in (0, 1, -1) for i in (-1, 0, 1) for j in (-1, 0, 1) for o, q in at.get((arr, m + d, (c[0] + i, c[1] + j)), ()) if feed(o) != feed(t) and num(MB[o][2]) == num(MA[t][2]) and kind(MB[o][0]) == kind(MA[t][0]) and dist(p, q) <= 700})
+            if o2 and len(v) > 1 and max(o2.values()) >= .9 * len(v):
+                w = [o for o, k in o2.items() if k >= .9 * len(v)]; T["twice"] += 1; n["twice"] += 1
+                if any(o in A for o in w): T["twice today"] += 1; n["twice today"] += 1
+                else: tw[(*key, feed(w[0]))].append((day, t, w[0]))
+            continue
         # who else runs there then? the nearest event of each other trip, within 3 minutes and 700 m
         hits = collections.defaultdict(dict)
         for (arr, s, m), p in v.items():
@@ -120,7 +128,7 @@ for day in days:
             allt = [m for i in (-1, 0, 1) for j in (-1, 0, 1) for (q, m) in OA.get((l, mode, (c[0] + i, c[1] + j)), ()) if dist(p, q) <= 200]
             often_.append((day, l, mode, names.get((round(p[0], 6), round(p[1], 6))), today, len(allt), len(there)))
     say(day, f"trips today {len(A)}, events {sum(map(len, A.values()))}; new {len(B)}, events {sum(map(len, B.values()))}:", dict(n))
-json.dump(dict(days=days, zone=[list(p[:2]) for p in ZT.values()], replaced=sorted(copied), often=often_, total=[[*k, dict(v)] for k, v in tot.items()], examples=[[*k, v] for k, v in ex.items()]), open(out, "w"))
+json.dump(dict(twice=[[*k, v[:5], len(v)] for k, v in tw.items()], days=days, zone=[list(p[:2]) for p in ZT.values()], replaced=sorted(copied), often=often_, total=[[*k, dict(v)] for k, v in tot.items()], examples=[[*k, v] for k, v in ex.items()]), open(out, "w"))
 S = lambda c: sum(v[c] for v in tot.values())
 print(f"\nall days: trips {S('trips')}, same {S('same')}, another file's copy at all stops {S('whole')}, by two {S('whole in parts')}, only a part {S('part')}, gone {S('gone')}; copies with a stop moved over 200 m {S('moved')}, with a minute or more {S('minutes')}")
 print("\nlines with trips that are gone or only there in part: feed | operator | line | mode | trips, same, whole, part, gone")
@@ -134,3 +142,5 @@ for k, v in sorted(tot.items(), key=lambda z: -(z[1]["moved"] + z[1]["minutes"])
 print("\nlines of those with gaps, departures within 200 m of each stop: day, line, mode, stop | today, with the country")
 for d, l, m, n, _, a, b in dict.fromkeys((d, l, m, n, 0, a, b) for d, l, m, n, _, a, b in often_):
     if a != b: print("  ", d, l, m, n, "|", a, b)
+print("\ntrips that are there twice now and weren't: line, other file | trips, e.g.")
+for k, v in sorted(tw.items(), key=lambda z: -len(z[1]))[:60]: print("  ", " | ".join(map(str, k)), "|", len(v), v[0])

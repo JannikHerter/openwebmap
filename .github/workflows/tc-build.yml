@@ -84,7 +84,7 @@ jobs:
           P
           docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/kept/new:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
           scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
-          timeout 600 python3 -I trial/look.py 8095 out/look.json "$TAG" 2>&1 | tee out/look.txt | head -150
+          timeout 600 python3 -I trial/look.py 8095 out/look.json "$TAG" 2>&1 | tee out/look.txt | sed -n '1,150p'
           docker rm -f look >/dev/null
       - name: Keep the timetables for the measurements (a draft release, never published)
         env: { GH_TOKEN: "${{ github.token }}" }

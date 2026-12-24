@@ -30,14 +30,16 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
+      - run: docker load -qi motis.tar; rm motis.tar; docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/motis:production
+      # this branch's image (faster search, whose copy stays), built by tc-motis.yml
+      - if: matrix.image != 'production'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
       - name: Data and image
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir -p w out; read -r NEW FASTER RT <trial/measure.run
-          docker load -qi motis.tar; rm motis.tar; docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/motis:production
-          if [[ ${{ matrix.image }} != production ]]; then
-            gh run download "$FASTER" -n image -D w/image; zstd -dc w/image/image.tar.zst | docker load -q; docker tag localhost/openwebmap-motis:sparse localhost/motis:faster; rm -r w/image
-          fi
+          mkdir -p w out; read -r NEW _ RT <trial/measure.run
+          if [[ -f motis.tar ]]; then docker load -qi motis.tar; rm motis.tar; docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/motis:faster; fi; docker images | tee out/images.txt
           for f in today with; do gh release download trial-transit-countries -p "$f-$NEW.tar.zst" -O - | tar -C w --zstd -x & done; wait
           if [[ -n $RT ]]; then # with realtime, from one copy of each feed
             gh release download trial-transit-countries -p "rt-$NEW.tar" -O - | tar -C w -x

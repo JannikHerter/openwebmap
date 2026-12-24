@@ -3,7 +3,8 @@
 country: is every connection of today's list still there, or one as good (leaves no earlier, arrives no later, no more changes)?
 One that isn't in the new list is asked for again at its own time. Half the questions start at a stop of a line that got another file's copy."""
 import concurrent.futures as cf, collections, datetime as dt, json, math, os, random, subprocess, sys, urllib.parse, urllib.request
-tp, np, bj, out, N, seed, *DAYS = sys.argv[1:]; random.seed(int(seed)); J = json.load(open(bj)); iso = lambda t: dt.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
+tp, np, bj, out, N, seed, *DAYS = sys.argv[1:]; random.seed(int(seed)); J = json.load(open(bj)); SAME = isinstance(J, list)   # a list of questions: part `seed` of 3
+iso = lambda t: dt.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
 def get(port, path, body=None, **q):
     r = urllib.request.Request(f"http://127.0.0.1:{port}/api/{path}?{urllib.parse.urlencode(q, safe=',')}", data=None if body is None else json.dumps(body).encode(), headers={"content-type": "application/json"})
     with urllib.request.urlopen(r, timeout=90) as f: return json.load(f)
@@ -19,13 +20,13 @@ def plan(port, a, b, t, n=5):
         l = [x for x in i["legs"] if x["mode"] != "WALK"]
         o.append((iso(i["startTime"]) // 60, iso(i["endTime"]) // 60, len(l) - 1, "+".join(f"{x.get('displayName')}" for x in l), [(x.get("displayName"), x["from"]["name"], x["startTime"][11:16], x["to"]["name"], x["endTime"][11:16], x["tripId"].split("_")[2]) for x in l]))
     return o
-Z = [tuple(p) for p in J["zone"]]; R = [tuple(p) for p in J["replaced"]]
+if not SAME: Z = [tuple(p) for p in J["zone"]]; R = [tuple(p) for p in J["replaced"]]
 def question():
     a = random.choice(R if random.random() < .5 else Z); c = [b for b in Z if 2000 < dist(a, b) < 40000]
     if not c: return question()
     b = random.choice(c); day = random.choice(DAYS or J["days"]); h = random.uniform(5, 21)
     return (a, b) if random.random() < .5 else (b, a), dt.datetime.fromisoformat(day + "T00:00:00+00:00").timestamp() + h * 3600
-Q = [question() for _ in range(int(N))]
+Q = [((tuple(a), tuple(b)), t) for (a, b), t in J[int(seed) - 1::3]] if SAME else [question() for _ in range(int(N))]
 good = lambda t, l, s: any(n[0] >= t[0] - s and n[1] <= t[1] + s and n[2] <= t[2] for n in l)
 def one(q):
     (a, b), t = q
