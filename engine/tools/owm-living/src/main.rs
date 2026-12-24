@@ -124,7 +124,8 @@ fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
     let mut store = Store::open(Path::new(dir))?;
     let path = base;
     let base = path.map(|path| Base::open(Path::new(path))).transpose()?;
-    let from = path.zip(base.as_ref()).map(|(path, base)| (base.fingerprint, path.to_owned()));
+    let path = path.map(std::fs::canonicalize).transpose()?.map(|path| path.to_string_lossy().into_owned());
+    let from = path.zip(base.as_ref()).map(|(path, base)| (base.fingerprint, path));
     store.kv.tiles = Some(TilesFrom { first_zoom: min_zoom, base: from });
     // all of them again: none of an earlier run stays
     for old in store.kv.numbers(Section::Tiles, 0, u64::MAX) {

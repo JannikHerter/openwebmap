@@ -129,6 +129,8 @@ fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, ti
     // What is left of an area's edges encloses exactly what one has and the other hasn't, holes and all: a point
     // is inside if a line from it crosses them an odd number of times. Edges that are there twice, there
     // and back, enclose nothing, but where they cross others the overlay rounds
+    // (known gap: in a broken area whose rings share an edge that a third one crosses, the rounding also depends on
+    // the rings' directions, by a 32nd of a step at zoom 15)
     let odd = |e: &(&Edge, &i32)| filled && e.1 % 2 != 0;
     let outline: Vec<Edge> = edges.iter().filter(odd).map(|(e, _)| *e).collect();
     let any = !filled && [Some(a), b].into_iter().flatten().any(has_an_edge_twice);
