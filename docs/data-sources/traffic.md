@@ -573,6 +573,14 @@ Rules (`src/sources/sct.ts`), from the readings of 23 and 24 December 2026:
   and comes as closed since 2 November, another one is from February 2024 and lets residents through.
 - `Circulació intensa` (busy, not queued) and fog are only shown.
 
+Measured on a graph of Catalonia (2026-12-24) with the 140 different reports of three readings between 12:30 and
+14:18: 118 have a stretch between posts, among them 10 of 11 queues. Per direction 146 of the 196 different stretches
+find their road, among them the closure and 6 of the 10 queues. None runs against the compass direction or shares an edge
+with a stretch of the other direction, and they are 0.91 to 1.04 times as long as their kilometres (5th to 95th percentile).
+The other queues are around Barcelona, where the trace leaves the road at a post or OSM lacks its number for a while
+(514 m on the B-10). The compass directions of 7 queues that had ended before the RSS was read were filled in from their
+destination. How long queues stay in the feed on a normal working day hasn't been seen.
+
 The posts change rarely. `scripts/data/catalonia-posts.ts` makes the file anew and says how to download them.
 
 ### Digitraffic messages and roadworks (FI) — `digitraffic`
