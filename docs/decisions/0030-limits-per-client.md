@@ -92,8 +92,8 @@ The script got 599 routes and 46,903 refusals, and none of the 25 people's 4,240
   version (`LIMIT_ROUTE`, `LIMIT_SEARCH`, `LIMIT_TILES`).
 - The price is an estimate from the question. Where a car's destination can't be reached (closed off, a private road), the
   router looks at up to 500,000 roads before it gives up ([ADR 0023](0023-lower-bounds-for-long-routes.md)), which takes 0.5 to 3 s of a
-  thread _(estimate)_ and costs as little as any short route. Somebody who builds such questions on purpose can still keep the
-  router busy. That has to be solved in the router, for example with a patience that grows with the distance.
+  thread _(estimate)_ and costs as little as any short route. One script that builds
+  such questions on purpose can still take routing down for everybody. That has to be solved in the router, for example with a patience that grows with the distance.
 - This isn't protection against an attack from many addresses, or with thousands of open connections.
   There is no limit on how many downloads one client runs at the same time either.
 - Behind a proxy the gateway doesn't trust, or Docker's userland proxy, all visitors would share one client's

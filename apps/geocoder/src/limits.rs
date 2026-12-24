@@ -263,8 +263,8 @@ impl Ride {
         self.others.is_empty()
             && [self.use_roads, self.use_hills, self.avoid_bad_surfaces] == weights
             && self.use_ferry.unwrap_or(0.5) <= 0.5
-            // (0.85 to 1.4 there, in single precision)
-            && (0.851..=1.399).contains(&(self.cycling_speed.unwrap_or(speed) / speed))
+            // (in single precision, as there)
+            && (0.85f32..=1.4).contains(&(self.cycling_speed.unwrap_or(speed) as f32 / speed as f32))
     }
 }
 
@@ -525,7 +525,7 @@ mod tests {
         };
         for usual in [
             r#""use_ferry":0.5,"bicycle_type":"Hybrid""#,
-            r#""use_ferry":0,"bicycle_type":"Road","use_roads":0.6,"cycling_speed":28"#,
+            r#""use_ferry":0,"bicycle_type":"Road","use_roads":0.6,"cycling_speed":35"#,
             r#""bicycle_type":"Mountain","avoid_bad_surfaces":0"#,
             r#""bicycle_type":"Hybrid","cycling_speed":22,"use_hills":0.8"#,
         ] {
