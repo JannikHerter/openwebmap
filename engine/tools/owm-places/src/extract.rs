@@ -1,6 +1,6 @@
 // Which relations are read, the shapes they and ways get, and the longest line that counts are ported from
 // Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/init.lua, licensed under the Apache License,
-// Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
+// Version 2.0 (see LICENSE-APACHE; Nominatim's README says so, the file doesn't):
 // Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
 // Changed: another language, and it reads OSM's files itself instead of being called by osm2pgsql.
 //! Which OSM objects are places, and their shapes: the first of the files between the programs.
@@ -122,9 +122,12 @@ impl Region {
         ways.filter_map(|m| self.line(self.ways.get(&m.object.id)?)).collect()
     }
 
-    /// A member that isn't there leaves a hole in a border.
+    /// A member that isn't there, or a part of it, leaves a hole in a border.
     pub fn has_gaps(&self, r: &Relation) -> bool {
-        self.lines(r).len() < r.members.iter().filter(|m| m.object.kind == Kind::Way).count()
+        let whole =
+            |w: &Way| self.line(w).is_some() && w.nodes.iter().all(|(n, _)| self.nodes.contains_key(n));
+        let mut ways = r.members.iter().filter(|m| m.object.kind == Kind::Way);
+        !ways.all(|m| self.ways.get(&m.object.id).is_some_and(whole))
     }
 }
 

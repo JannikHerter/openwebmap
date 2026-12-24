@@ -1,7 +1,7 @@
 // Ported to Rust from Photon (https://github.com/komoot/photon), the classes AddressType, NameMap, PhotonDoc,
 // PhotonDocAddressSet, PlaceRowMapper, NominatimImporter and JsonDumper, licensed under the Apache License,
-// Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Changed: another language, only what the dumps have.
-//! The records of the search index, in the format of Photon's dumps.
+// Version 2.0 (see LICENSE-APACHE). Changed: another language, only what the dumps have.
+//! The records of the search index: names and addresses as in Photon's dumps, in a simpler format.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -52,14 +52,19 @@ pub struct Part {
 
 type Names = BTreeMap<String, String>;
 
+/// Whether a place is shown when this is its only name.
+fn is_shown(key: &str) -> bool {
+    let others = ["name", "alt_name", "int_name", "loc_name", "old_name", "reg_name", "addr:housename"];
+    others.contains(&key) || key.starts_with("name:")
+}
+
 /// "name" is under "", "name:de" under "de".
 fn local_names(name: &Tags) -> Names {
     let mut out = Names::new();
     for (k, v) in name {
-        let Some(l) = k.strip_prefix("_place_").unwrap_or(k).strip_prefix("name") else { continue };
+        let Some(l) = k.strip_prefix("name") else { continue };
         if (l.is_empty() || l.starts_with(':')) && !v.trim().is_empty() {
-            // (a linked place's own name sorts first and is kept)
-            out.entry(l.trim_start_matches(':').into()).or_insert_with(|| v.trim().into());
+            out.insert(l.trim_start_matches(':').into(), v.trim().into());
         }
     }
     out
@@ -108,7 +113,8 @@ impl Parts {
                 "neighbourhood" => "neighbourhood",
                 "county" => "county",
                 "state" | "province" => "state",
-                "district" | "hamlet" | "subdistrict" | "municipality" | "region" | "ward" => "other",
+                "district" | "hamlet" | "subdistrict" | "municipality" | "region" | "ward" | "village"
+                | "subward" | "block" | "quarter" => "other",
                 b if b.starts_with("other") => "other",
                 _ => continue,
             };
@@ -244,7 +250,7 @@ impl Maker {
             let street = block.or(place_name.filter(|_| !address.contains_key("street")));
             all.extend(numbers(address, "housenumber").into_iter().map(|n| with(Some(n), street)));
         }
-        if all.is_empty() && place.name.iter().any(|(k, _)| k.contains("name")) {
+        if all.is_empty() && place.name.iter().any(|(k, v)| is_shown(k) && !v.trim().is_empty()) {
             all.push(with(None, None));
         }
         all
@@ -285,10 +291,10 @@ mod tests {
 
     #[test]
     fn what_an_object_says_itself_counts_more() {
-        let all = house(json!({"housenumber": "5", "street": "Rue B", "city": "Town"}));
+        let all = house(json!({"housenumber": "5", "street": "Rue B", "city": "Town", "quarter": "North"}));
         assert_eq!(all[0]["address"]["street"], "Rue B");
         assert_eq!(all[0]["address"]["city"], "Town");
-        assert_eq!(all[0]["address"]["other"], json!(["XX-T", "Old town", "Rue A"]));
+        assert_eq!(all[0]["address"]["other"], json!(["XX-T", "Old town", "North", "Rue A"]));
     }
 
     #[test]
