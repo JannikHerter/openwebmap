@@ -231,7 +231,8 @@ const rawOf = (p: Piece[]) =>
   p
     .flatMap((x) => x.words.map((t) => t.joint + t.raw))
     .join("")
-    .replace(/^[-'’ ]/, "");
+    // (but "'s-Hertogenbosch" and "'t Zand")
+    .replace(/^(?:[- ]|['’](?![st][- ]))/, "");
 const has = <T extends Meaning["is"]>(p: Piece | undefined, is: T) =>
   p?.meanings.find((m): m is Extract<Meaning, { is: T }> => m.is === is);
 /** Words that say what is wanted: a place's name ends in front of them. */
@@ -254,7 +255,9 @@ const speaks = (p: Piece) =>
   );
 
 /** "Weil der Stadt", "gare d'Ulm", "Museum of Bread": a name goes on behind these. */
-const IN_NAMES = /^(d|de|du|des|der|of|van|von)$/;
+const IN_NAMES = /^(d|de|du|des|der|of|van|von|aan|op|den)$/;
+/** "Bad Essen", "La Terrasse", "De Haven": what stands behind these is a name, whatever else it means. */
+const OPENS_NAME = /^(Bad|La|Le|Les|De|Den|Het|Sankt|Saint|St)$/;
 /** "Langenau über Elchingen": the way, not the place. */
 const VIA = new Set(["über", "via", "over"].map(fold));
 
@@ -264,13 +267,13 @@ const PLACE_WORDS = new Set(
     "station|airport|centre|center|cathedral|university|hospital|main|central|city|old|town|hall|" +
     "gate|river|harbour|gare|ville|vieille|vieux|centraal|centrum|oude|stad|noord|zuid|oost|" +
     "hauptbahnhof|hbf|bahnhof|altstadt|innenstadt|stadtmitte|mitte|zentrum|flughafen|münster|dom|" +
-    "uni|messe|nord|süd|sud|ost|est|west"
+    "uni|messe|nord|süd|sud|ost|est|west|střed|město"
   )
     .split("|")
     .map(fold),
 );
 /** "Rothenburg ob der Tauber", "Stratford upon Avon", "Boulogne sur Mer" */
-const LINKS = /^(ob|upon|sur|sous)$/;
+const LINKS = /^(ob|upon|sur|sous|nad|pod)$/;
 /** "zwischen acht und zehn", "between noon and 2 pm" */
 const HOURS = new Set(
   (
@@ -299,13 +302,24 @@ const HOURS = new Set(
 function nameLength(parts: Piece[]): number {
   let named = false;
   for (const [j, q] of parts.entries()) {
-    if (j === 0 && isTown(q)) {
+    const front = parts[j - 1]?.words.at(-1);
+    if (
+      (j === 0 && isTown(q, parts[1])) ||
+      // "Noordwijk-Binnen", "Bad Essen"
+      (j > 0 && /[-'’]/.test(q.words[0]?.joint ?? "")) ||
+      (OPENS_NAME.test(front?.raw ?? "") && q.words[0]?.capital)
+    ) {
       named = true;
       continue;
     }
     if (speaks(q) || has(q, "ideally") || has(q, "between")) return j;
     const word = q.words[0] as Token;
-    const small = has(q, "stop") || has(q, "loc") || has(q, "beside") || VIA.has(word.text);
+    const small =
+      // ("Marne La Vallée")
+      (has(q, "stop") && !OPENS_NAME.test(word.raw)) ||
+      has(q, "loc") ||
+      has(q, "beside") ||
+      VIA.has(word.text);
     if (named && small && !/^[-'’]/.test(word.joint)) {
       const next = parts.slice(j + 1).find((n) => !has(n, "stop"));
       const name = next?.words[0];
@@ -337,10 +351,14 @@ function nameLength(parts: Piece[]): number {
 }
 
 /** "in Essen", "à Nice": a capital makes these words a name where one is expected. */
-const isTown = (q: Piece | undefined) =>
+const isTown = (q: Piece | undefined, next?: Piece) =>
   q?.words.length === 1 &&
   !!q.words[0]?.capital &&
-  (q.words[0].raw === "Essen" || q.meanings.every((m) => m.is === "stop"));
+  (q.words[0].raw === "Essen" ||
+    // "Schwäbisch Gmünd"
+    (!!has(q, "cuisine") && !!next?.words[0]?.capital && !next.meanings.length) ||
+    // "Au", "Nahe"
+    q.meanings.every((m) => ["stop", "loc", "beside", "not"].includes(m.is)));
 
 /** An end of a way: "Essen" is a town too, "zwischen Zoo und Bahnhof" is one, "between meals" isn't. */
 const isPlace = (q: Piece) =>
@@ -505,13 +523,15 @@ function readStop(
       has(p, "loc") &&
       p.words[0]?.raw !== "a" &&
       next &&
-      (!speaks(next) || (bare && isTown(next)))
+      (!speaks(next) || (bare && isTown(next, parts[i + 2])))
     ) {
       // "in der Friedrichsau", but "in Den Haag"
       const rest = parts.slice(i + 1);
       const articles = Math.max(
         0,
-        rest.findIndex((q) => !has(q, "stop") || q.words[0]?.capital),
+        rest.findIndex(
+          (q) => !has(q, "stop") || q.words[0]?.capital || /['’]/.test(q.words[0]?.joint ?? ""),
+        ),
       );
       const from = rest.slice(articles);
       // (a dish's word in a place's name, "Alte Fischerei", has a capital in front of it)
@@ -519,8 +539,8 @@ function readStop(
         ? []
         : from.slice(0, nameLength(from));
       // (not "in 10 Minuten", but "in 89073 Ulm")
-      const known = name.every((n) => n.meanings.length) && !(bare && isTown(name[0]));
-      if (!known && /^(\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
+      const known = name.every((n) => n.meanings.length) && !(bare && isTown(name[0], name[1]));
+      if (!known && /^(['’]?\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
         // "am See | in Konstanz": there are many
         if (name[0]?.words[0]?.raw === "See" && (!name[1] || has(name[1], "loc"))) {
           left.push("See");

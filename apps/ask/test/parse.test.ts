@@ -250,6 +250,19 @@ describe("reading a question by word lists", () => {
     });
   });
 
+  it("loses no part of a town's name", () => {
+    // (all 38,000 of GeoNames in our countries were tried once; these are the odd ones)
+    const odd =
+      "'s-Hertogenbosch|'t Zand|Noordwijk-Binnen|Saint-Martin-d'Hères|Bad Essen|Schwäbisch Gmünd|" +
+      "Schwäbisch Hall|La Terrasse|De Haven|Marne La Vallée|Alphen aan den Rijn|Bergen op Zoom|" +
+      "Ústí nad Labem|Brno střed|Fontaine-Française|Au|Aue|Nahe|Nevers|Tours|Halle|Weil der Stadt";
+    for (const text of odd.split("|"))
+      expect(parseRules(`Restaurant in ${text} mit Terrasse`), text).toMatchObject({
+        query: { where: { kind: "place", text }, stops: [{ traits: [{ id: "outdoorSeating" }] }] },
+        left: [],
+      });
+  });
+
   it("tells a lake and a river from small words", () => {
     expect(parseRules("Café am See").left).toEqual(["See"]);
     for (const text of [
