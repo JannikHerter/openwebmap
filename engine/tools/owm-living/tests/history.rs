@@ -123,6 +123,42 @@ impl Random {
         }
     }
 
+    /// Most edits change one small thing about something that is there.
+    fn small_edit(&mut self, state: &BTreeMap<ObjId, Object>) -> Option<Object> {
+        let at = self.below(state.len().max(1) as u64) as usize;
+        let mut object = state.values().nth(at)?.clone();
+        match &mut object {
+            Object::Node(node) => node.pos = self.pos(),
+            Object::Way(way) if way.nodes.len() > 1 => {
+                let at = self.below(way.nodes.len() as u64 - 1) as usize;
+                let closed = way.nodes.first() == way.nodes.last();
+                let node = (1 + self.below(60) as i64, None);
+                match self.below(6) {
+                    0 => way.nodes.insert(at + 1, node),
+                    // there and back again: mappers leave such spikes
+                    1 | 2 => drop(way.nodes.splice(at..at, [way.nodes[at], node])),
+                    3 if at > 0 => drop(way.nodes.remove(at)),
+                    4 => way.nodes.reverse(),
+                    // the same ring from another node on
+                    5 if closed => {
+                        way.nodes.pop();
+                        way.nodes.rotate_left(at);
+                        way.nodes.push(way.nodes[0]);
+                    }
+                    // a spike goes away, if there is one
+                    _ => {
+                        let spike = way.nodes.windows(3).position(|n| n[0] == n[2]);
+                        spike.into_iter().for_each(|at| drop(way.nodes.drain(at..at + 2)));
+                    }
+                }
+            }
+            Object::Way(way) => way.tags = self.tags(Kind::Way),
+            Object::Relation(relation) if relation.members.len() > 1 => relation.members.rotate_left(1),
+            Object::Relation(relation) => relation.tags = self.tags(Kind::Relation),
+        }
+        Some(object)
+    }
+
     fn id(&mut self) -> ObjId {
         match self.below(3) {
             0 => ObjId { kind: Kind::Node, id: 1 + self.below(60) as i64 },
@@ -165,15 +201,18 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
         let mut state: BTreeMap<ObjId, Object> = BTreeMap::new();
         let at = dir(format!("history-{map}-{seed}"));
         let mut store = Store::open(&at).unwrap();
-        for step in 0..12 {
+        for step in 0..if map { 40 } else { 12 } {
             let mut changes = Vec::new();
-            for _ in 0..1 + random.below(30) {
+            // after a large batch alone ones: in a crowd one that is missed isn't noticed
+            let most = if map && step % 10 > 0 { 1 } else { 30 };
+            for _ in 0..1 + random.below(most) {
                 if random.below(4) == 0 {
                     let id = random.id();
                     state.remove(&id);
                     changes.push(Change::Delete(id));
                 } else {
-                    let object = random.object();
+                    let small = if map && random.below(2) == 0 { random.small_edit(&state) } else { None };
+                    let object = small.unwrap_or_else(|| random.object());
                     state.insert(object.id(), object.clone());
                     changes.push(Change::Set(object));
                 }
@@ -211,7 +250,55 @@ fn any_history_ends_in_the_same_store_as_a_rebuild() {
 
 #[test]
 fn any_history_ends_in_the_same_tiles_as_a_rebuild() {
-    compare_histories(100..130, true);
+    compare_histories(100..200, true);
+}
+
+/// Two states of a way one after the other, and the comparison with a rebuild of the second.
+fn compare_ways(name: &str, tags: &[(&str, &str)], old: &[i64], new: &[i64]) {
+    let at = |n: i64| Pos {
+        lon: 61_000_000 + (n * 7919 % 97) as i32 * 200,
+        lat: 496_000_000 + (n * 3571 % 89) as i32 * 150,
+    };
+    let mut state: BTreeMap<ObjId, Object> = (1..=9)
+        .map(|id| Object::Node(Node { id, version: 1, pos: at(id), tags: Tags::default() }))
+        .map(|node| (node.id(), node))
+        .collect();
+    let dir = dir(name.to_owned());
+    let mut store = Store::open(&dir).unwrap();
+    let mut changes: Vec<Change> = state.values().cloned().map(Change::Set).collect();
+    for (version, nodes) in [old, new].into_iter().enumerate() {
+        let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        let nodes = nodes.iter().map(|n| (*n, None)).collect();
+        let way = Object::Way(Way { id: 1, version: version as u32 + 1, tags, nodes });
+        state.insert(way.id(), way.clone());
+        changes.push(Change::Set(way));
+        let delta = apply(&mut store, std::mem::take(&mut changes)).unwrap();
+        places::update(&mut store, &delta).unwrap();
+        tiles::update(&mut store, None, &delta, MIN_ZOOM).unwrap();
+        store.kv.commit().unwrap();
+    }
+    let result = compare(&store, &rebuilt(&state, format!("{name}-clean"), true)).unwrap();
+    assert!(result.different.is_empty(), "{name}: {} blocks differ", result.different.len());
+}
+
+#[test]
+fn a_spike_that_goes_away_is_a_change() {
+    // seen in Luxembourg, way 457990378 in December 2026: there and back again encloses nothing, but it is drawn
+    let forest = [("landuse", "forest")];
+    compare_ways("spike", &forest, &[1, 2, 3, 4, 3, 5, 1], &[1, 2, 3, 5, 1]);
+    compare_ways("new-spike", &forest, &[1, 2, 3, 5, 1], &[1, 2, 3, 4, 3, 5, 1]);
+}
+
+#[test]
+fn the_same_edges_in_another_order_are_a_change() {
+    // two loops that meet in node 1, the second one the other way round
+    let loops =
+        [&[1, 2, 3, 1, 4, 5, 1][..], &[1, 2, 3, 1, 5, 4, 1], &[1, 4, 5, 1, 2, 3, 1], &[3, 1, 4, 5, 1, 2, 3]];
+    for tags in [("landuse", "forest"), ("highway", "residential")] {
+        for new in &loops[1..] {
+            compare_ways("loops", &[tags], loops[0], new);
+        }
+    }
 }
 
 #[test]

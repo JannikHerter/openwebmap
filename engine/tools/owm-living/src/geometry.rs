@@ -165,13 +165,17 @@ pub fn from_first_corner(ring: &[World]) -> Path {
     if ring.len() < 4 {
         return ring;
     }
-    ring.pop();
-    let first = ring.iter().enumerate().min_by_key(|(_, p)| **p).map_or(0, |(at, _)| at);
-    ring.rotate_left(first);
-    ring.push(ring[0]);
     if area2(&ring) < 0 {
         ring.reverse();
     }
+    ring.pop();
+    // a ring can touch itself there: then what follows decides
+    let from = |at: usize| ring[at..].iter().chain(&ring[..at]);
+    let smallest = ring.iter().min().copied();
+    let starts = (0..ring.len()).filter(|at| Some(ring[*at]) == smallest);
+    let first = starts.min_by(|a, b| from(*a).cmp(from(*b))).unwrap_or(0);
+    ring.rotate_left(first);
+    ring.push(ring[0]);
     ring
 }
 

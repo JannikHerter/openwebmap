@@ -51,7 +51,15 @@ describe("one-to-all", () => {
   });
 
   describe("from a server that ends its answer by closing the connection", () => {
-    const server = createServer((req, res) => {
+    const server = createServer(async (req, res) => {
+      if (req.url === "/api/v6/plan?numItineraries=5") {
+        // the offsets it got, as the trips
+        let body = "";
+        for await (const c of req) body += c;
+        res.writeHead(200, { connection: "close" });
+        res.write('{"itineraries":');
+        return res.end(`[${body}]}`);
+      }
       if (!req.url?.startsWith("/api/v1/one-to-all")) {
         res.statusCode = 400;
         res.end("bad");
@@ -82,6 +90,17 @@ describe("one-to-all", () => {
         { stop: { stopId: "a", name: 'Burgstraße "{[x]}"', lat: 50.12, lon: 8.7 }, minutes: 23 },
         { stop: { stopId: "b", name: "Back\\slash é", lat: 50.2, lon: 8.8 }, minutes: 41 },
       ]);
+    });
+
+    it("posts a plan's offsets, and passes on an error", async () => {
+      const motis = new Motis(base);
+      const to = [{ stopId: "b", duration: 60, mode: "WALK" as const }];
+      const plan = await motis.plan(new URLSearchParams({ numItineraries: "5" }), [], to);
+      expect(plan).toEqual({ itineraries: [{ fromOffsets: [], toOffsets: to }] });
+      await expect(motis.plan(new URLSearchParams(), [], [])).rejects.toMatchObject({
+        status: 400,
+        body: "bad",
+      });
     });
 
     it("rejects a partial list even if it already contains whole stops", async () => {

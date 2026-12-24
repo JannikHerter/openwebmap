@@ -23,8 +23,9 @@ use crate::schema::Context;
 use crate::store::Store;
 use crate::tile::pixels;
 
-/// The last zoom of each set, and the level of its cells: a tile of that zoom is a quarter of a cell.
-const BANDS: [(u8, u8); 4] = [(3, 2), (6, 5), (9, 8), (11, 10)];
+/// The last zoom of each set, and the level of its cells: four to a tile of that zoom. Larger ones pack a little
+/// better, but an edit writes a whole one again.
+const BANDS: [(u8, u8); 4] = [(3, 4), (6, 7), (9, 10), (11, 12)];
 /// From here on tiles are drawn from the objects.
 pub const NEAR: u8 = 12;
 /// Of what a tile's own simplifying may move a line, so much may already be gone here.

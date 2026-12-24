@@ -1,13 +1,42 @@
+# The engine that runs search, routing and public transport on the user's device
+# (docs/decisions/0026-engine-on-the-device.md). Library crates build for wasm32-unknown-unknown: no
+# files, threads, clocks, sockets or C code in them. `tools/` holds programs that run on our machines: they may.
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "tools/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+# inflating blocks; pure Rust, 11 kB of WASM (Brotli)
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+# A number that overflows stops the program instead of going on with a wrong one: this data stays for years
+[profile.release.package.owm-living]
+overflow-checks = true
+
+# (its tests build hundreds of small worlds)
+[profile.dev.package.owm-living]
+opt-level = 2
+
+# (the tests unpack a lot of blocks)
+[profile.dev.package.miniz_oxide]
+opt-level = 3
 
 [profile.release]
 opt-level = 3
 lto = "thin"
 codegen-units = 4
-debug = 1
 
-# a number that overflows stops the program instead of going on with a wrong one: this data stays for years
-[profile.release.package.owm-living]
-overflow-checks = true
+# what browsers download
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
