@@ -337,3 +337,29 @@ fn a_section_is_the_town_of_an_address_only_if_it_is_a_place() {
     assert_eq!(ask_in("place=hamlet, name=Ort"), Named::Object(Id::Node(1)));
     assert_eq!(ask_in("place=suburb, name=Ort"), Named::Object(Id::Relation(1)));
 }
+
+#[test]
+fn beside_a_hamlet_the_village_is_named_too_but_not_beside_a_suburb() {
+    let has_village = |section: &str, own: &str| {
+        let border = "boundary=administrative, admin_level";
+        let town = [
+            area(Id::Relation(1), (-5000.0, -5000.0), (5000.0, 5000.0), &format!("{border}=8, name=Stadt")),
+            area(
+                Id::Relation(2),
+                (-3000.0, -3000.0),
+                (3000.0, 3000.0),
+                &format!("{border}=9, name={section}"),
+            ),
+            point(1, (100.0, 0.0), "place=hamlet, name=Weiler"),
+            point(2, (0.0, 100.0), "place=suburb, name=Vorstadt"),
+            point(3, (2000.0, 0.0), "place=village, name=Dorf"),
+        ];
+        let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city=Stadt{own}"));
+        ask("at", &town, &[], &shop).parts.iter().any(|p| p.1 == Named::Object(Id::Node(3)))
+    };
+    assert!(has_village("Nord", ", addr:suburb=Weiler"));
+    assert!(has_village("Nord", ", addr:suburb=Not on the map"));
+    assert!(!has_village("Nord", ", addr:suburb=Vorstadt"));
+    // the hamlet that the section is called after
+    assert!(has_village("Weiler", ""));
+}
