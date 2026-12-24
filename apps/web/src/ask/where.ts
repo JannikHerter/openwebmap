@@ -203,10 +203,9 @@ async function locate(
   if (where.kind === "reach" || !to) {
     let [leave, day]: [leave?: number, day?: AskTime["day"]] = [];
     if (where.kind === "reach" && where.mode === "transit") {
-      const { leaveAt, dayOf } = await import("./dayOut.ts");
+      const { startOf } = await import("./dayOut.ts");
       const zone = (await loadZones([from.lngLat]))(from.lngLat);
-      leave = leaveAt(time, where.withinMin, Date.now(), zone);
-      day = dayOf(leave, zone);
+      ({ leave, day } = startOf(time, where.withinMin, Date.now(), zone));
     }
     return {
       around: rounded(from.lngLat),

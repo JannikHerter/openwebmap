@@ -1,5 +1,5 @@
 // @vitest-environment page
-import type { AskAnswerRequest, AskCheck } from "@openwebmap/shared/ask";
+import type { AskAnswerRequest, AskCheck, AskQuery, AskTime } from "@openwebmap/shared/ask";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test, vi } from "vitest";
 import {
@@ -240,6 +240,37 @@ test("cheaper than a place whose price nobody knows: nothing is, and it says so"
   expect(cheaper?.unsure).toBe(true);
 });
 
+test("cheaper, and under ten: the lower one counts", async () => {
+  const main = (max: number) => stop({ price: { max, of: "main" } });
+  const app = await ask(
+    QUESTION,
+    service(
+      ({ question }) =>
+        byRules(
+          question === QUESTION
+            ? asks({ stops: [main(15)] })
+            : asks({ stops: [main(10)], than: "cheaper" }),
+        ),
+      answers({
+        fits: [
+          found("n1", "Linde", [
+            {
+              wish: { type: "price", price: { max: 15, of: "main" } },
+              verdict: "yes",
+              detail: { dish: "Curry", price: 12.5 },
+            },
+          ]),
+        ],
+      }),
+    ),
+  );
+  await result("Linde");
+  await followUp("Something cheaper, under €10");
+  await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(2));
+  const [, cheaper] = await sent<AskAnswerRequest>(app, ANSWER);
+  expect(cheaper?.query.stops[0]?.price?.max).toBe(10);
+});
+
 test("words nobody understood stay here: only that there are some goes out", async () => {
   const app = await ask(
     "A quiet place that aunt Ida likes",
@@ -465,6 +496,57 @@ test("a day out: what a train reaches in time, the way there and the last one ba
   expect(day.textContent).toMatch(/(18:00|6:00\sPM)–(18:50|6:50\sPM)/);
   // the hours are those of the day one goes there
   expect(request?.query.stops[0]?.time).toEqual({ day: "sa" });
+});
+
+test("a day out: another day is another way there, and closer than the same place", async () => {
+  const REACH = "/api/transit/v1/reach";
+  const byTrain = (time?: AskTime, more: Partial<AskQuery> = {}) =>
+    asks({
+      stops: [stop(time ? { time } : {})],
+      where: { kind: "reach", withinMin: 60, mode: "transit" },
+      ...more,
+    });
+  const app = await ask(
+    "Museums on Saturday, an hour by train",
+    {
+      ...service(
+        ({ question }) =>
+          byRules(
+            question === "Something closer on Sunday"
+              ? byTrain({ day: "su" }, { than: "closer" })
+              : question === "And then a pool on Sunday"
+                ? byTrain(
+                    { day: "sa" },
+                    {
+                      stops: [stop({ time: { day: "sa" } }), stop({ time: { day: "su" } })],
+                    },
+                  )
+                : byTrain({ day: "sa" }),
+          ),
+        answers({ fits: [LINDE] }),
+      ),
+      [REACH]: { stops: [[10.1, 48.5, 900]] },
+      "/api/transit/v6/plan": trains,
+    },
+    { position: [10.001234, 48.401234], now: "2026-06-10T08:00:00Z" },
+  );
+  const left = () => app.asked(REACH).map((url) => new Date(Number(url.searchParams.get("time"))));
+  const days = async () =>
+    (await sent<AskAnswerRequest>(app, ANSWER)).map((r) => r.query.stops.map((s) => s.time?.day));
+  await result("Linde");
+  await followUp("Something closer on Sunday");
+  await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(2));
+  expect(left().map((d) => d.getDate())).toEqual([13, 14]);
+  expect((await sent<AskAnswerRequest>(app, ANSWER))[1]?.nearerThanM).toBe(350);
+  // the day taken away: today's trains
+  await click(await screen.findByRole("button", { name: /^Remove Open .*Sunday/ }));
+  await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(3));
+  expect(left().map((d) => d.getDate())).toEqual([13, 14, 10]);
+  await followUp("And then a pool on Sunday");
+  await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(4));
+  expect(await days()).toEqual([["sa"], ["su"], ["we"], ["sa", "su"]]);
+  // (one day's plan doesn't do for two)
+  expect(screen.queryByRole("region", { name: "Day out by public transport" })).toBeNull();
 });
 
 test("a day out: hours nobody is sure of plan nothing, and the way is as long as we can look", async () => {

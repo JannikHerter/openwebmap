@@ -611,10 +611,14 @@ export class Engine {
     const area = this.store.area;
     const currency = currencyAt(...request.around);
     const { query } = request;
-    // ("under 15" is in the money of where one asks)
-    const asked = query.stops.map((stop) =>
-      stop.price ? { ...stop, price: { currency, ...stop.price } } : stop,
-    );
+    const isInside = ([x, y]: [number, number]) =>
+      x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3];
+    // ("under 15" is in the money of where that stop is)
+    const asked = query.stops.map((stop, i) => {
+      if (!stop.price) return stop;
+      const currency = currencyAt(...(request.looks?.[i] ?? request).around);
+      return { ...stop, price: { currency, ...stop.price } };
+    });
     // (each place to look at has its own distances)
     const lookups = new Map<AskLook, Lookups>();
     const ways = new Map<AskLook, Where | undefined>();
@@ -627,12 +631,11 @@ export class Engine {
         const line = at.route && decodePolyline(at.route.polyline, 6);
         const reached = at.reach && reachOf(at.reach, at.around);
         inside ||= reached
-          ? reached.boxes.some(
+          ? isInside(at.around) ||
+            reached.boxes.some(
               ([w, s, e, n]) => w <= area[2] && e >= area[0] && s <= area[3] && n >= area[1],
             )
-          : (line ?? [at.around]).some(
-              ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
-            );
+          : (line ?? [at.around]).some(isInside);
         ways.set(at, reached ?? (line && at.route && corridor(line, at.route.withinM, area)));
       }
       const along = ways.get(at);
@@ -941,7 +944,7 @@ function within(ring: Array<[number, number]>, x: number, y: number): boolean {
 /** Bends closer together than this don't change what is on the way. */
 const BEND_M = 20;
 /** So many are measured for every place. A real way through a region has a few hundred. */
-const BENDS = 3000;
+const BENDS = 1500;
 
 type Part = [ax: number, ay: number, bx: number, by: number];
 /** A long way is read in pieces: the box around Munich to Hamburg is all of Germany. */

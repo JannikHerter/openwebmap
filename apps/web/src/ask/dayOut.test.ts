@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { DEFAULT_ROUTE_OPTIONS } from "../directions/valhalla.ts";
 import type { TransitItinerary, TransitPlan } from "../transit/motis.ts";
-import { dayOf, leaveAt, openBetween, planDay } from "./dayOut.ts";
+import { openBetween, planDay, startOf } from "./dayOut.ts";
 
 const ZONE = "Europe/Berlin";
 /** A Wednesday, 10:00 in Berlin. */
@@ -34,16 +34,45 @@ test.each([
   ],
   ["open now", { day: "today", at: "now" } as const, NOW, "2027-01-13T10:00"],
 ])("when a day out begins: %s", (_, time, now, leave) => {
-  expect(new Date(leaveAt(time, 60, now, ZONE)).toISOString()).toBe(
+  expect(new Date(startOf(time, 60, now, ZONE).leave).toISOString()).toBe(
     new Date(at(leave)).toISOString(),
   );
 });
 
 test("the day after a change of the clocks begins at nine too", () => {
   // the clocks go forward on 2027-03-28
-  const leave = leaveAt({ day: "tomorrow" }, 60, at("2027-03-27T12:00"), ZONE);
+  const { leave, day } = startOf({ day: "tomorrow" }, 60, at("2027-03-27T12:00"), ZONE);
   expect(new Date(leave).toISOString()).toBe("2027-03-28T07:00:00.000Z");
-  expect(dayOf(leave, ZONE)).toBe("su");
+  expect(day).toBe("su");
+});
+
+test("half past midnight on Saturday is the night after Saturday", () => {
+  const { leave, day } = startOf({ day: "sa", at: "00:30" }, 60, NOW, ZONE);
+  expect(new Date(leave).toISOString()).toBe(new Date(at("2027-01-16T23:30")).toISOString());
+  expect(day).toBe("sa");
+});
+
+test("home by one is in the night after, not before one leaves", async () => {
+  const plan = vi.fn(
+    async (_: { time: number }) => ({ itineraries: [] }) as unknown as TransitPlan,
+  );
+  const { signal } = new AbortController();
+  for (const back of ["01:00", "00:00", "19:00"])
+    await planDay(
+      TO,
+      { leave: LEAVE, back, timeZone: ZONE },
+      DEFAULT_ROUTE_OPTIONS,
+      signal,
+      plan as never,
+    );
+  expect(plan.mock.calls.map(([asked]) => asked.time)).toEqual([
+    LEAVE,
+    at("2027-01-17T01:00"),
+    LEAVE,
+    at("2027-01-17T00:00"),
+    LEAVE,
+    at("2027-01-16T19:00"),
+  ]);
 });
 
 test.each([
