@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Every dependency needs a reason, and its size in WASM counts (contract, section 2):
+# Every dependency needs a reason, and its size in WASM counts:
 [dependencies]
 # Stop::Miss, and the packs
 owm-store = { path = "../owm-store" }
@@ -15,7 +15,3 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # diacritics folding (NFKD) for matching "Köln" = "Koln", as the index was built with
 unicode-normalization = "0.1"
-
-[features]
-# writing packs (tools/search-pack; not in the apps)
-write = ["owm-store/write"]

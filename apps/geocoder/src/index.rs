@@ -197,14 +197,11 @@ impl Index for Engine {
     }
 
     fn country(&self, d: &Doc) -> &str {
-        self.meta.country_codes.get(d.country as usize).map(String::as_str).unwrap_or("")
+        self.country(d)
     }
 
     fn kv(&self, d: &Doc) -> (&str, &str) {
-        match self.meta.kv.get(d.kv as usize) {
-            Some(kv) => kv.split_once('=').unwrap_or((kv, "")),
-            None => ("", ""),
-        }
+        self.kv(d)
     }
 
     fn importance(&self, d: &Doc) -> f64 {

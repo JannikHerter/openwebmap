@@ -504,7 +504,7 @@ private class Found(var rank: Int, var hn: Boolean)
 class OfflineSearch(val index: RegionIndex) {
     private val nDocs = index.docs
 
-    /** Where a search spent its time (GEOCODER_TRACE of the server), for measurements. */
+    /** Where a search spent its time, for measurements. */
     var trace: ((String) -> Unit)? = null
 
     // ---- cells ---------------------------------------------------------------------------------

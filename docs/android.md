@@ -1428,7 +1428,7 @@ and a second or two to build; it runs on the serving box. Run it again after the
 routing graph was rebuilt:
 the app offers "Update" for a region whose build changed. On a development machine, set
 `GEOCODER_IMAGE` (e.g. build `docker build -t owm-geocoder-offline:dev -f
-infra/geocoder/Dockerfile apps/geocoder` first): without it, the script builds and tags
+infra/geocoder/Dockerfile .` first): without it, the script builds and tags
 `openwebmap/geocoder:local`, the image the local Docker stack runs, and the next restart of the
 stack would run that checkout's geocoder. The script is read by bash while it runs: don't edit
 it in place during a run. `update-region.sh` does not run

@@ -1,5 +1,4 @@
-//! The geocoder's parts, for its program (main.rs) and for tools that read its index
-//! (engine/tools/search-pack). How places are ranked, how a query is read and what an answer
+//! The geocoder's parts, for its program (main.rs) and for tools that read its index. How places are ranked, how a query is read and what an answer
 //! looks like is in `owm_search` (engine/crates/owm-search), which the apps share.
 
 pub mod at_least;

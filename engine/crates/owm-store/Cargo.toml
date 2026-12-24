@@ -15,7 +15,3 @@ miniz_oxide.workspace = true
 
 [dev-dependencies]
 owm-store = { path = ".", features = ["write"] }
-
-[[example]]
-name = "demo"
-required-features = ["write"]

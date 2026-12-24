@@ -1,7 +1,7 @@
 //! Photon's requests: the query strings of `/api` and `/reverse`, answered as GeoJSON.
 
 use crate::format;
-use crate::index::{Answer, Index, Stop};
+use crate::index::{Index, Stop};
 use crate::model::KINDS;
 use crate::search::{self, ExtraFilter, ReverseParams, SearchParams, TagFilter};
 
@@ -250,22 +250,6 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
     let mut answer = format::collection_value(e, &hits, &lang)?;
     answer["radius_km"] = rp.radius.into();
     Ok(answer.to_string())
-}
-
-/// The HTTP status and body of a request that this crate answers, None for any other path.
-pub fn route(e: &dyn Index, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
-    let result = match path {
-        "/api" | "/api/" => search(e, query),
-        "/reverse" | "/reverse/" => reverse(e, query),
-        _ => return Ok(None),
-    };
-    match result {
-        Ok(body) => Ok(Some((200, body))),
-        Err(Error::Request(message)) => {
-            Ok(Some((400, serde_json::json!({ "message": message }).to_string())))
-        }
-        Err(Error::Stop(stop)) => Err(stop),
-    }
 }
 
 #[cfg(test)]

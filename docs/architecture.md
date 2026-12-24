@@ -538,8 +538,8 @@ typed) is searched written apart as well ("Rastatter Straße", as German writes 
 after a place; the two words next to each other in the name, a complete street word as a whole
 word, the last word as a prefix like every last word); those results rank 0.2 below the same
 name as typed.
-How addresses are written differs by country and is one table, `src/countries.json`, a row per
-country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
+How addresses are written differs by country and is one table,
+`engine/crates/owm-search/src/countries.json`, a row per country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
 languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers

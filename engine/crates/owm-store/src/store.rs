@@ -186,7 +186,9 @@ impl Store {
 
     fn want(&self, pack: PackId, offset: u64, len: usize, what: What) -> Stop {
         let range = Range { pack, offset, len };
-        if self.damaged.borrow().contains(&range) {
+        let inside =
+            offset.checked_add(len as u64).is_some_and(|end| end <= self.packs.borrow()[pack.0 as usize].len);
+        if !inside || self.damaged.borrow().contains(&range) {
             return Stop::Damaged;
         }
         self.wants.borrow_mut().insert(range);
@@ -207,7 +209,7 @@ impl Store {
         let p = packs.get(id.0 as usize).ok_or(Stop::Damaged)?;
         match &p.root {
             Some(r) => Ok(r.clone()),
-            None => Err(self.want(id, p.root_at, (p.len - p.root_at) as usize, What::Root)),
+            None => Err(self.want(id, p.root_at, p.len.wrapping_sub(p.root_at) as usize, What::Root)),
         }
     }
 
@@ -219,7 +221,7 @@ impl Store {
             let packs = self.packs.borrow();
             let p = &packs[id.0 as usize];
             if let Some(at) = offset.checked_sub(p.root_at) {
-                let bytes = p.head.get(at as usize..at as usize + len).ok_or(Stop::Damaged)?;
+                let bytes = p.head.get(at as usize..).and_then(|b| b.get(..len)).ok_or(Stop::Damaged)?;
                 return Ok(s.find(bytes, key));
             }
         }

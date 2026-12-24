@@ -18,8 +18,8 @@ Looked at:
 
 ## Decision
 - One Rust workspace, `engine/`, is built for browsers (WASM), Android and the server. Its library
-  crates have no files, threads, clock, random numbers or C code: the same question on the same
-  data gives the same bytes everywhere.
+  crates have no files, threads, clock or C code, so an answer depends on the question and the
+  data, not on the machine's speed or what is loaded.
 - **Data are packs** (`engine/crates/owm-store`): immutable files of blocks, each with a checksum.
   A reader never waits for the network. It answers, or says which ranges are missing
   (`Stop::Miss`); the app loads all of them at once and asks again. So the same code runs over

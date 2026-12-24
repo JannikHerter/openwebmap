@@ -8,8 +8,6 @@ WORKDIR /src
 ENV CARGO_BUILD_JOBS=6
 COPY engine/Cargo.toml engine/
 COPY engine/crates/owm-store/Cargo.toml engine/crates/owm-store/
-# (its manifest names one)
-COPY engine/crates/owm-store/examples engine/crates/owm-store/examples
 COPY engine/crates/owm-search/Cargo.toml engine/crates/owm-search/
 COPY apps/geocoder/Cargo.toml apps/geocoder/Cargo.lock apps/geocoder/
 # dependencies first (own layer, cached while only our sources change)

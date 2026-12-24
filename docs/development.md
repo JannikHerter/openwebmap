@@ -128,7 +128,7 @@ images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
 dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
 
 Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
-`apps/traffic`, `apps/transit`, `infra` or `packages`; a T3 scheduled task runs it every
+`apps/traffic`, `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`; a T3 scheduled task runs it every
 evening on the desktop. `wait-stack.sh` and the e2e tests print a notice when the stack is
 behind origin/main there (as of the last fetch), or runs images of unknown version: ones that
 `pnpm infra:up` or a data script built (`import-geocoder.sh` recreates the geocoder from the
