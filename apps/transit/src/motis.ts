@@ -146,13 +146,37 @@ export class MotisError extends Error {
   }
 }
 
+/**
+ * fetch with node:http, for MOTIS: undici's (Node 24) fails an assertion that ends the process when
+ * a large answer is ended by closing the connection, as MOTIS' are (no Content-Length).
+ */
+const httpFetch = ((url: string, init: RequestInit = {}) =>
+  new Promise<Response>((resolve, reject) => {
+    const { method = "GET", headers, body, signal } = init;
+    const request = url.startsWith("https:") ? httpsRequest : httpRequest;
+    const req = request(
+      url,
+      { method, headers: headers as Record<string, string>, ...(signal ? { signal } : {}) },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("error", reject);
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () =>
+          resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 502 })),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  })) as typeof fetch;
+
 export class Motis {
   private readonly base: string;
   private readonly fetch: typeof fetch;
   /** MOTIS' `stops_max_results` limit (data/transit/live/config.yml). */
   private readonly maxStops: number;
 
-  constructor(base: string, fetchFn: typeof fetch = fetch, maxStops = 2000) {
+  constructor(base: string, fetchFn: typeof fetch = httpFetch, maxStops = 2000) {
     this.base = base;
     this.fetch = fetchFn;
     this.maxStops = maxStops;
@@ -166,10 +190,9 @@ export class Motis {
   }
 
   /**
-   * A GET whose answer is tens of megabytes, with node:http: undici's fetch (Node 24) fails an
-   * assertion that ends the process when a large answer is ended by closing the connection, as
-   * MOTIS' are (no Content-Length). The elements of the answer's array are handed to `item` as
-   * they arrive (JsonArrayItems): the whole answer is never held at once.
+   * A GET whose answer is tens of megabytes, with node:http (see httpFetch). The elements of the
+   * answer's array are handed to `item` as they arrive (JsonArrayItems): the whole answer is
+   * never held at once.
    */
   private getItems(
     path: string,
@@ -319,32 +342,15 @@ export class Motis {
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
   ): Promise<MotisPlan> {
-    const url = `${this.base}/api/v6/plan?${query}`;
-    const request = url.startsWith("https:") ? httpsRequest : httpRequest;
-    // not with fetch: a plan can be large enough for the failed assertion too (getItems)
-    const [status, text] = await new Promise<[number, string]>((resolve, reject) => {
-      const req = request(
-        url,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          // MOTIS itself stops at routing_max_timeout_seconds (20 s)
-          signal: withTimeout(signal, 30_000),
-        },
-        (res) => {
-          let text = "";
-          res.setEncoding("utf8");
-          res.on("error", reject);
-          res.on("data", (c: string) => {
-            text += c;
-          });
-          res.on("end", () => resolve([res.statusCode ?? 0, text]));
-        },
-      );
-      req.on("error", reject);
-      req.end(JSON.stringify({ fromOffsets, toOffsets }));
+    const res = await this.fetch(`${this.base}/api/v6/plan?${query}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fromOffsets, toOffsets }),
+      // MOTIS itself stops at routing_max_timeout_seconds (20 s)
+      signal: withTimeout(signal, 30_000),
     });
-    if (status < 200 || status > 299) throw new MotisError(status, text);
+    const text = await res.text();
+    if (!res.ok) throw new MotisError(res.status, text);
     return JSON.parse(text) as MotisPlan;
   }
 }
