@@ -87,10 +87,12 @@ impl Addresses {
 pub(crate) fn about(typed: &str, word: &str, max: u8, typing: bool) -> Option<usize> {
     // an edit explains one letter that the other word doesn't have (nearly all words fail here)
     let letters = |w: &str| w.chars().fold(0u64, |all, c| all | 1 << (c as u32 % 64));
-    if (letters(typed) & !letters(word)).count_ones() > max.max(1) as u32 {
+    let (a, b) = (letters(typed), letters(word));
+    if (a & !b).count_ones() > max.max(1) as u32 {
         return None;
     }
-    let whole = text::edit_distance(typed, word, max as usize, false);
+    let near = (b & !a).count_ones() <= max as u32;
+    let whole = if near { text::edit_distance(typed, word, max as usize, false) } else { None };
     let start = if typing { text::edit_distance(typed, word, 1, true) } else { None };
     whole.into_iter().chain(start).min()
 }

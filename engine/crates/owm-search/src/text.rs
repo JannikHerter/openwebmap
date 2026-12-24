@@ -213,15 +213,17 @@ pub fn norm_phrase(s: &str) -> String {
 /// Levenshtein distance (with adjacent transpositions) of `a` and `b`, or of `a` and the
 /// closest prefix of `b` when `prefix` is set; None if above `max`.
 pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize> {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if !prefix && a.len().abs_diff(b.len()) > max {
+    if !prefix && a.chars().count().abs_diff(b.chars().count()) > max {
         return None;
     }
-    let mut prev2: Vec<usize> = Vec::new();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    // (three rows in turn: this runs for thousands of words)
+    let mut rows: Vec<usize> = (0..=b.len()).cycle().take(3 * (b.len() + 1)).collect();
+    let (mut prev2, rest) = rows.split_at_mut(b.len() + 1);
+    let (mut prev, mut cur) = rest.split_at_mut(b.len() + 1);
     for i in 1..=a.len() {
-        let mut cur = vec![i; b.len() + 1];
+        cur[0] = i;
         for j in 1..=b.len() {
             let cost = usize::from(a[i - 1] != b[j - 1]);
             cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
@@ -232,7 +234,7 @@ pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize
         if cur.iter().min().copied().unwrap_or(0) > max {
             return None;
         }
-        prev2 = std::mem::replace(&mut prev, cur);
+        (prev2, prev, cur) = (prev, cur, prev2);
     }
     let d = if prefix { prev.iter().copied().min().unwrap_or(0) } else { prev[b.len()] };
     (d <= max).then_some(d)

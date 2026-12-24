@@ -222,13 +222,13 @@ impl Pack {
 
     /// The areas around a point with about so many places, the nearest first.
     fn around(&self, lon: f64, lat: f64, most: u32) -> Vec<usize> {
-        let mut near: Vec<(f64, usize)> =
-            self.areas.iter().enumerate().map(|(i, a)| (a.distance(lon, lat), i)).collect();
+        let all = self.areas.iter().enumerate().map(|(i, a)| (a.distance(lon, lat), i));
+        let mut near: Vec<(f64, usize)> = all.filter(|(km, _)| *km <= MAX_KM).collect();
         sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut places = 0;
         let mut out = Vec::new();
-        for (km, i) in near {
-            if km > MAX_KM || out.len() == self.limits.near_areas || places >= most {
+        for (_, i) in near {
+            if out.len() == self.limits.near_areas || places >= most {
                 break;
             }
             places += self.areas[i].places;
@@ -293,6 +293,8 @@ struct Session {
     streets: BTreeMap<u64, u32>,
     /// the places that have the words of a question
     asked: HashMap<AskKey, Rc<Found>>,
+    /// … and those that have them with typos
+    asked_about: HashMap<TyposKey, Rc<About>>,
     /// how often `route` began
     pass: u32,
 }
@@ -310,6 +312,18 @@ struct Found {
 
 /// The words of a question, how they are meant, the ways to write them.
 type AskKey = (Vec<(String, u8, Vec<String>)>, bool, bool, Option<String>, Option<usize>);
+
+/// The places that have the words of a question with typos.
+struct About {
+    places: Places,
+    /// it is clear which words have a slip: those that no place has
+    clear: bool,
+    work: u64,
+}
+
+/// The exact words of a question, those with typos, how many are needed, whether it is for streets,
+/// and whether all words may have a slip.
+type TyposKey = (Vec<(String, u8, Vec<String>)>, Vec<(String, u8, bool)>, usize, bool, bool);
 
 /// The index for one request (`request.rs`).
 pub struct Searcher<'a> {
@@ -898,8 +912,26 @@ impl Searcher<'_> {
 
     /// The places that have the words with typos. Words that are some word as typed are taken for
     /// right, or with `all` for typos too ("Luba" for Louba).
-    /// Also whether it is clear which words have a slip: those that no place has.
-    fn about(&self, ask: &Typos, all: bool) -> Answer<(Places, bool)> {
+    /// (Found once for all passes: to compare the words is most of a search's work.)
+    fn about(&self, ask: &Typos, all: bool) -> Answer<Rc<About>> {
+        let key = (
+            ask.exact.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect(),
+            ask.words.iter().map(|t| (t.word.to_string(), t.max, t.typing)).collect(),
+            ask.required,
+            ask.streets,
+            all,
+        );
+        let known = self.session.borrow().asked_about.get(&key).cloned();
+        let found = match known {
+            Some(f) => f,
+            None => Rc::new(self.find_about(ask, all)?),
+        };
+        self.work.set(self.work.get() + found.work);
+        self.session.borrow_mut().asked_about.insert(key, found.clone());
+        Ok(found)
+    }
+
+    fn find_about(&self, ask: &Typos, all: bool) -> Answer<About> {
         let pending = Pending::default();
         let mut lists: Vec<Rc<Places>> = Vec::new();
         // the names that start like each word, wherever they are
@@ -1005,7 +1037,7 @@ impl Searcher<'_> {
             }
         }
         pending.check()?;
-        self.worked(lists.iter().map(|l| l.len()).sum());
+        let work = lists.iter().map(|l| l.len() as u64).sum();
         let fits = |p: &Place| {
             ask.exact.iter().all(|n| has_word(p, n, n.part))
                 && ask
@@ -1021,7 +1053,7 @@ impl Searcher<'_> {
         let mut found: Places = lists.iter().flat_map(|l| l.iter()).filter(|p| fits(p)).cloned().collect();
         sort_by(&mut found, |a, b| by_importance(a, b));
         found.dedup_by_key(|p| p.id);
-        Ok((found, clear && known.contains(&Typed::Unknown)))
+        Ok(About { places: found, clear: clear && known.contains(&Typed::Unknown), work })
     }
 
     /// A town that the query names, and the areas where it is: the word that many addresses in few
@@ -1366,16 +1398,16 @@ impl Index for Searcher<'_> {
     /// Around the map and in the query's town every word there is is compared. Elsewhere one slip is
     /// found wherever it is in the word, two only if the first letters are right.
     fn typos(&self, ask: &Typos) -> Answer<Vec<u32>> {
-        let (mut found, slip) = self.about(ask, false)?;
-        if found.is_empty() && !slip {
-            found = self.about(ask, true)?.0;
+        let mut found = self.about(ask, false)?;
+        if found.places.is_empty() && !found.clear {
+            found = self.about(ask, true)?;
         }
         let mut out = Vec::new();
         for pool in &ask.pools {
             let (country, cells) = (pool.country, pool.cells);
             let (words, streets) = (Vec::new(), ask.streets);
             let q = Ask { words, one_in_name: false, streets, filter: ask.filter, country, cells };
-            out.extend(found.iter().filter(|p| self.fits(p, &q)).map(|p| p.id).take(pool.k));
+            out.extend(found.places.iter().filter(|p| self.fits(p, &q)).map(|p| p.id).take(pool.k));
         }
         Ok(out)
     }
