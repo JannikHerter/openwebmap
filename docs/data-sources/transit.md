@@ -1040,7 +1040,8 @@ one's page covers.
   MOTIS would drop the walk for the on-call bus. The apps don't say yet that such a bus has to be booked.
 - **Pages:** a trip is also compared with those up to 90 min before and after the page, so that a trip that
   isn't worth it doesn't show up only because the better one is on the page before. (Rarely that better one
-  is a bus the page before doesn't show, for an on-call one: then a walk is missing.) A page has at most 5
+  is a bus the page before doesn't show, for an on-call one: then a walk is missing. And if it changes with a
+walk between stops, this search doesn't know it: then there is a walk too many.) A page has at most 5
   trips more than the first search found. Where little runs, a page can cover a week: then longer walks
   are looked for in 21 hours at a time until some are found, and the page ends there. The next one goes on.
 - **Changes** don't use the [walks between stops](#walks-between-stops): MOTIS would drop trips for ones
@@ -1178,8 +1179,9 @@ find one of the 35, with more long walks in the results.
 | plan, 62 rural trips, mean / p50 / p95 | 69 / 37 / 359 ms | 83 / 43 / 399 ms |
 | plan, 40 trips in and between cities, mean / p50 / p95 | 47 / 45 / 103 ms | 63 / 51 / 163 ms |
 
-The plans were timed on 2026-12-24 on a laptop, one at a time, four rounds in turns. Nearly all of the
-extra time is the second search (~40 ms), in a third of the plans. MOTIS' [quick
+The plans were timed on 2026-12-24 on a laptop, one at a time, four rounds in turns, before plans also
+looked for [longer walks](#longer-walks): with those both columns are higher. Nearly all of the
+extra time is the search without our walks (~40 ms), in a third of the plans. MOTIS' [quick
 search](../../scripts/data/transit-motis/README.md#quick-search-first) works with the walks too.
 
 For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. The daily run
