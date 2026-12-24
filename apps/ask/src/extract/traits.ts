@@ -181,12 +181,18 @@ const ONLY_NO =
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
- * Hunde ✗": how the line begins says which. (A dash is only a dash: "Täglich Mittagstisch –")
+ * Hunde ✗": how the line begins or ends says which. If neither does, a cross on either side is a
+ * no. (A dash is only a dash: "Täglich Mittagstisch –")
  */
 function crossed(s: string, from: number, to: number): boolean {
   if (/^\P{L}*[✓✔✅☑✗✘✕✖❌]/u.test(s)) return /[✗✘✕✖❌][^✓✔✅☑]*$/u.test(s.slice(0, from));
-  return /^\P{L}*[✗✘✕✖❌]/u.test(s.slice(to));
+  const behind = /^\P{L}*[✗✘✕✖❌]/u.test(s.slice(to));
+  if (/[✓✔✅☑✗✘✕✖❌]\P{L}*$/u.test(s)) return behind;
+  return behind || /[✗✘✕✖❌][^✓✔✅☑]*$/u.test(s.slice(0, from));
 }
+
+const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌]\P{L}*$/u;
+const ONLY_TICK = /^\P{L}*[✓✔✅☑]\P{L}*$/u;
 
 /** The first thing said in the affirmative. */
 function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
@@ -240,7 +246,10 @@ export function extractTraits(doc: Doc): Fact[] {
       let m = rule.no?.exec(s);
       if (m) value = false;
       else {
-        m = ONLY_NO.test(all[i + 1] ?? "") ? null : affirmed(rule.yes, s);
+        const next = all[i + 1] ?? "";
+        // the mark in a cell of its own, behind the claim or, if there is none, in front of it
+        const no = ONLY_NO.test(next) || (ONLY_CROSS.test(before) && !ONLY_TICK.test(next));
+        m = no ? null : affirmed(rule.yes, s);
         if (m) value = QUESTION.test(s) ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"
         else if (QUESTION.test(before) && before.length < 160 && (YES.test(s) || NO.test(s))) {

@@ -266,7 +266,7 @@ const LINKS = /^(ob|upon|sur|sous)$/;
 /** "zwischen acht und zehn", "between noon and 2 pm" */
 const HOURS = new Set(
   (
-    "eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|halb|mittag|mitternacht|" +
+    "heure|heures|viertel|dreiviertel|quarter|kwart|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|halb|mittag|mitternacht|" +
     "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|noon|midnight|" +
     "een|twee|drie|vijf|zes|zeven|negen|tien|twaalf|middernacht|" +
     "une|deux|trois|quatre|cinq|sept|huit|neuf|dix|onze|douze|midi|minuit"
@@ -284,7 +284,7 @@ const HOURS = new Set(
 function nameLength(parts: Piece[]): number {
   let named = false;
   for (const [j, q] of parts.entries()) {
-    if (speaks(q) || has(q, "ideally")) return j;
+    if (speaks(q) || has(q, "ideally") || has(q, "between")) return j;
     const word = q.words[0] as Token;
     const small = has(q, "stop") || has(q, "loc") || has(q, "beside") || VIA.has(word.text);
     if (named && small && !/^[-'’]/.test(word.joint)) {
@@ -296,13 +296,16 @@ function nameLength(parts: Piece[]): number {
       if (!goesOn && !(IN_NAMES.test(word.text) && name.capital)) return j;
     }
     if (
-      parts[j - 1]?.words.at(-1)?.capital &&
+      // (what stands behind the last capital, or behind "Ulm | main station")
+      (parts[j - 1]?.words.at(-1)?.capital ||
+        (PLACE_WORDS.has(parts[j - 1]?.words.at(-1)?.text ?? "") &&
+          parts.slice(0, j).some((n) => n.words[0]?.capital))) &&
       word.joint === " " &&
       !word.capital &&
       !small &&
       !q.meanings.length &&
       !PLACE_WORDS.has(word.text) &&
-      !(LINKS.test(word.text) && parts.slice(j + 1).some((n) => n.words[0]?.capital))
+      !(LINKS.test(word.text) && parts.slice(j + 1).some((n) => n.words[0]?.capital && !speaks(n)))
     )
       return j;
     named ||= word.capital || !q.meanings.length;
@@ -373,9 +376,10 @@ function readStop(
       // (not "zwischen 14 und 16 Uhr", but "zwischen 89073 Ulm und …")
       const place =
         start &&
-        !speaks(start) &&
+        // ("Essen" is a town too, "zwischen Zoo und Bahnhof" is a way)
+        (!speaks(start) || !!has(start, "kind")) &&
         !HOURS.has(start.words[0]?.text ?? "") &&
-        /^(\p{L}|\d{4,5}(?!\d))/u.test(rawOf(from));
+        /^(\p{L}|\d{4,5} \p{L})/u.test(rawOf(from));
       if (and > 0 && place) {
         const to = parts.slice(and + 1, and + 1 + nameLength(parts.slice(and + 1)));
         if (!to.length) left.push(word);
