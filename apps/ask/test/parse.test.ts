@@ -416,7 +416,6 @@ describe("reading a question by word lists", () => {
       "Ulm am See",
       "Velden am Wörther See",
       "Frankfurt an der Oder",
-      "London near the station",
     ])
       expect(parseRules(`Restaurant in ${text}`), text).toMatchObject({
         query: { where: { kind: "place", text } },

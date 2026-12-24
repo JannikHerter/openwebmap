@@ -95,10 +95,18 @@ const GERMAN_AM = /^\s+(?:\p{L}*(?:tag|abend|morgen|nacht|mittag)|mittwoch|woche
 const CAPITAL = /^\s+\p{Lu}/u;
 const GERMAN = /(?<!\p{L})(?:um|gegen|ab|bis|von|nach)\s*$/iu;
 /** "à 1h30 de Nantes en train" says how far, not when. */
-const TRIP = /^\s*(?:de|d['’]|en)(?!\p{L})/iu;
-/** "Kinder ab 3", "kids until 6" is an age. */
-const AGE =
-  /(?:kind(?:er[nes]*)?|kids?|children|kinderen|enfants?|bab(?:y|ys|ies))\s*(?:ab|from|vanaf|dès|bis|until|till|tot|jusqu'à)\s*$/i;
+const TRIP = /^\s*(?:(?:de|en)(?!\p{L}| l['’]apr)|d['’]|du (?!soir|matin))/iu;
+/** "un lac à 2 heures": how far, unless something says that it is a time. */
+const FRENCH_TIME =
+  /ouvert|soir|matin|midi|nuit|d[îi]ner|déjeuner|demain|aujourd|\p{L}{3,}di(?!\p{L})/iu;
+export const isFar = (lead: string, h: number, text: string, after: string) =>
+  /(^|\s)[àa]\s*$/iu.test(lead) && (TRIP.test(after) || (h < 5 && !FRENCH_TIME.test(text)));
+/** "Kinder ab 3", "kids until 6" is an age, "Gruppen ab 6" a number of people. */
+export const AGE =
+  /(?:kind(?:er[nes]*)?|kids?|children|kinderen|enfants?|bab(?:y|ys|ies)|gruppen?|groups?|groep(?:en)?|groupes?|part(?:y|ies)|personen|people|leuten?)\s*(?:ab|von|from|vanaf|van|dès|à partir de|bis|until|till|tot|jusqu['’]à)\s*$/i;
+/** "dinner for around ten": o'clock, or people? */
+export const FOR_MANY =
+  /(?<!\p{L})(?:for|für|voor|pour)\s+(?:um|gegen|etwa|around|about|rond|vers)\s*$/iu;
 /** With one of these a twelve may be midnight. */
 const EVENING = /abend|nacht(?!isch|smarkt)|avond|evening|night(?!club)|soir|nuit|dinner|dîner/iu;
 /** Nothing is open from nine until five the next morning. */
@@ -245,6 +253,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
         h = undefined;
     }
     Object.assign(out, ideally(before, after));
+    if (/^h(eures?)?$/.test(unit) && isFar(before, typed, text, after)) h = undefined;
+    if (!unit && !m[2] && !m[4] && FOR_MANY.test(before)) h = undefined;
     // "before 6 am": from when, nobody said
     if (/(?<!\p{L})(vor|before|voor|avant)\s*$/iu.test(before)) h = undefined;
     // "mit Hund bis 13 Uhr" after an evening: nobody means the whole next morning

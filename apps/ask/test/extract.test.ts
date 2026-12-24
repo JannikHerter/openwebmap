@@ -9,7 +9,7 @@ import { extractMenu, mains, outdated } from "../src/extract/menu.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { readSite, withinMs } from "../src/extract/site.ts";
 import { extractTraits } from "../src/extract/traits.ts";
-import { type Dish, type Place, QUOTE_MAX, quote } from "../src/facts.ts";
+import { type Dish, namesPerson, type Place, QUOTE_MAX, quote } from "../src/facts.ts";
 
 const doc = (text: string, more: Partial<Doc> = {}): Doc => ({
   url: "https://gasthof.example/",
@@ -844,6 +844,9 @@ describe("whose website is it", () => {
     for (const who of ["Inhaber:", "Geschäftsführer:", "Küchenchef:", "Unser Koch", "Gastgeberin"])
       expect(read(`Hunde sind bei uns willkommen, ${who} Maria Muster`), who).toEqual([""]);
     expect(read("Hunde sind willkommen, sagt Sterneköchin Maria Muster.")).toEqual([""]);
+    expect(read("Maria Muster, Inhaberin: Hunde sind bei uns willkommen.")).toEqual([""]);
+    expect(namesPerson("Küchenmeister Max Muster")).toBe(true);
+    expect(namesPerson("Jägermeister Red Bull")).toBe(false);
     expect(read("Hunde sind bei unserem Koch willkommen.")).not.toContain("");
     // nor in the proof of what is in a dish, which is cut when somebody asks for it
     const proof = (text: string, more: Partial<Doc> = {}) => {

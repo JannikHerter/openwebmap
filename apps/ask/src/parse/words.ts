@@ -24,7 +24,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   [
     EATING.join(),
-    "essen|essen gehen|was essen|was zu essen|etwas zu essen|something to eat|place to eat|places to eat|to eat|eat|food|dinner|abendessen|mittagessen|lunch|zu abend essen|zu mittag essen|eten|uit eten|iets eten|diner|manger|déjeuner|dîner|wo kann ich essen",
+    "essen|essen gehen|was essen|was zu essen|etwas zu essen|something to eat|place to eat|places to eat|to eat|eat|food|dinner|abendessen|avondeten|uit eten|mittagessen|lunch|zu abend essen|zu mittag essen|eten|uit eten|iets eten|diner|manger|déjeuner|dîner|wo kann ich essen",
   ],
   [
     "amenity=cafe",
@@ -156,7 +156,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   [
     "amenity=atm",
-    "geldautomat|geldautomaten|bankomat|geld abheben|atm|atms|cash machine|cashpoint|pinautomaat|geldautomaat|distributeur|distributeur de billets",
+    "geldautomat|geldautomaten|bankomat|geld abheben|bankautomat|bankautomaten|atm|atms|cash machine|cashpoint|pinautomaat|geldautomaat|distributeur|distributeur de billets",
   ],
   ["amenity=bank", "banken|bankfiliale|sparkasse|banque"],
   ["amenity=post_office", "post|postfiliale|post office|postkantoor|bureau de poste|la poste"],
@@ -261,7 +261,7 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ["kebab,doner", "dönerladen|dönerbude|dönerimbiss|kebab shop|kebab house|kebabzaak|dönerzaak"],
   ["crepe", "crêperie|creperie|crêperies"],
   ["pancake", "pannenkoekenhuis|pannenkoekenrestaurant"],
-  ["friture", "frituur|frietkot|frietkraam|friterie"],
+  ["friture", "patatzaak|patatkraam|snackbar met friet|frituur|frietkot|frietkraam|friterie"],
   ["fish,seafood", "fischrestaurant|fish restaurant|visrestaurant|restaurant de poisson"],
   ["lebanese", "libanese|libanesisch|lebanese|libanais"],
   ["korean", "koreaner|koreanisch|korean|koreaans|coréen"],
@@ -478,10 +478,10 @@ export const DAY_PARTS: Array<[string, string]> = [
     "09:00",
     "früh|morgens|am morgen|am frühen morgen|früh am morgen|frühmorgens|jeden morgen|vormittag|vormittags|morning|in the morning|this morning|ochtend|s ochtends|vanochtend|vanmorgen|matin|le matin|ce matin",
   ],
-  ["12:30", "mittag|mittags|noon|at noon|middag|tussen de middag|midi|à midi|ce midi"],
+  ["12:30", "mittag|mittags|noon|at noon|tussen de middag|midi|à midi|ce midi"],
   [
     "15:00",
-    "nachmittag|nachmittags|afternoon|in the afternoon|this afternoon|namiddag|vanmiddag|après midi|cet après midi",
+    "nachmittag|nachmittags|afternoon|in the afternoon|this afternoon|namiddag|middag|middags|s middags|vanmiddag|après midi|cet après midi",
   ],
   [
     "19:00",
@@ -489,7 +489,7 @@ export const DAY_PARTS: Array<[string, string]> = [
   ],
   [
     "23:00",
-    "nacht|nachts|bis spät|bis spät abends|bis spät in die nacht|bis in die nacht|until late|till late|open late|tot laat|jusque tard|jusqu à tard|spät|spätabends|spät abends|late|late at night|at night|night|laat|s nachts|vannacht|tard|la nuit|cette nuit",
+    "nacht|nachts|spät am abend|late in the evening|laat op de avond|s avonds laat|tard le soir|bis spät|bis spät abends|bis spät in die nacht|bis in die nacht|until late|till late|open late|tot laat|jusque tard|jusqu à tard|spät|spätabends|spät abends|late|late at night|at night|night|laat|s nachts|vannacht|tard|la nuit|cette nuit",
   ],
 ];
 /** These say "today" as well. */
@@ -523,7 +523,7 @@ export const NOT =
   "nicht|kein|ohne|außer|nie|weder|no|not|without|except|never|anything but|anywhere but|everything but|all but|neither|nor|ni|don t|geen|niet|zonder|behalve|pas|sans|sauf|aucun|aucune|isn t|isnt|aren t|anstatt|statt|instead of|in plaats van|au lieu de|au lieu d|free of";
 /** They ask, they don't say what for. Words of taste are here too: no fact makes food "good". */
 export const STOP =
-  "eine nacht|one night|a night|één nacht|une nuit|aber|but|sondern|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
+  "for two|für zwei|voor twee|pour deux|à deux|met z n tweeën|aber|but|sondern|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
   "|guten tag|vielen dank|moin|servus|grüß gott|gibts hier|leute|leuten|pls|plz|brauch|brauchen|n|rein|kriegen|super|dringend" +
   "|gerichte|gerichten|speisen|dish|dishes|gerecht|gerechten|plats|accepte|acceptent|acceptant|toegestaan|toegelaten|welkom|welcome|willkommen|bienvenu|bienvenus|acceptés|autorisés|d abord|en ville" +
   "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
@@ -531,7 +531,7 @@ export const STOP =
   "|thats|whats|wheres|theres|wollen|wenns|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
   "|één|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +
   "|voudrait|voudrions|voir|par|aller|visiter|quelque part|frais|fraîche|notre|nos|bonjour|merci" +
-  "|where|what|which|who|how|is|are|there|can|could|i|we|me|us|my|a|an|the|to|for|of|and|or|with|some|any|that|has|have|having|please|find|show|looking|look|want|need|would|like|get|good|great|nice|best|decent|place|places|spot|spots|somewhere|somebody|on|do|does|takes|allows|offer|prendre|you|it|its|be|go|serves|serve|serving|offers|also|still|just|from|by|at|allowed|friendly|shop|store|option|options|buy" +
+  "|where|what|which|who|how|is|are|there|can|could|i|we|me|us|my|a|an|the|to|for|of|and|or|with|some|any|that|has|have|having|please|find|show|looking|look|want|need|would|like|get|good|great|nice|best|decent|place|places|spot|spots|somewhere|somebody|on|do|does|takes|allows|offer|prendre|you|it|its|be|go|serves|sells|sell|serve|serving|offers|also|still|just|from|by|at|allowed|friendly|shop|store|option|options|buy" +
   "|waar|wat|welke|kan|kun|ik|we|wij|er|een|het|de|met|en|of|voor|van|ook|nog|mijn|zoek|zoeken|vind|goede|goed|leuke|leuk|lekker|lekkere|beste|plek|is|zijn|die|dat|te|om|aan|op|wil|graag|heeft|hebben|kopen|winkel" +
   "|où|là|ou|quel|quelle|quels|quelles|est|sont|il|y|a|je|on|nous|un|une|le|la|les|l|d|du|de|des|et|avec|pour|peut|peux|puis|trouver|trouve|cherche|bon|bonne|bons|bonnes|beau|belle|meilleur|meilleure|endroit|qui|que|à|au|aux|en|mon|ma|mes|veux|voudrais|encore|aussi|ouvre|magasin|acheter";
 

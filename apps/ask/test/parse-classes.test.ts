@@ -1006,3 +1006,71 @@ it("turns 'isn't', '-free' and 'instead of' around", () => {
   expect(sure("a dog-free café")?.traits).toEqual([{ id: "dogs", not: true }]);
   expect(sure("gluten-free bakery")?.traits).toEqual([{ id: "glutenFree" }]);
 });
+
+it("keeps 'late' late, and a night pharmacy open at night", () => {
+  for (const question of ["supermarket open late on Friday night", "I need a night pharmacy"])
+    expect(sure(question)?.time?.at, question).toBe("23:00");
+  expect(sure("zwembad dat op woensdagmiddag open is")?.time).toEqual({ day: "we", at: "15:00" });
+  expect(sure("lunch tussen de middag")?.time?.at).toBe("12:30");
+  const night = { day: "fr", at: "23:00" };
+  expect(parseRules("on Friday night", ask("pub"), lexicon).query?.stops[0]?.time).toEqual(night);
+  expect(
+    parseRules("und ein Hotel", ask("Restaurant heute Abend"), lexicon).query?.stops[0]?.time,
+  ).toBeUndefined();
+});
+
+it("takes a distance, an age and a group for no hour", () => {
+  for (const question of [
+    ...["un lac à une heure d'ici", "une plage à deux heures", "lac à 2 heures"],
+    ...["Spielplatz für Kinder ab sechs am Nachmittag", "Restaurant für Gruppen ab zehn am Abend"],
+    ...["restaurant for groups from eight tonight", "Gruppen ab 6 am Abend Restaurant"],
+    ...["dinner for around ten", "a restaurant for around eight tonight", "restaurant at one"],
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left.length, question).toBe(1);
+    expect(query?.stops[0]?.time?.at ?? "19:00", question).toMatch(/^(19|15):00$/);
+  }
+  for (const question of ["lunch at one", "lunch om een", "lunch um eins"])
+    expect(sure(question)?.time?.at, question).toBe("13:00");
+});
+
+it("reads keywords with commas as one place", () => {
+  for (const [question, trait] of [
+    ...[["Brunch, Sonntag vormittags, Café mit Terrasse", "outdoorSeating"] as const],
+    ...[["breakfast, tomorrow morning, café with wifi", "wifi"] as const],
+    ...[["petit-déjeuner, dimanche matin, café avec terrasse", "outdoorSeating"] as const],
+  ])
+    expect(sure(question), question).toMatchObject({
+      ...{ find: ["amenity=cafe"], traits: [expect.anything(), { id: trait }] },
+    });
+});
+
+it("looks for no shop when a place is to have something", () => {
+  for (const question of [
+    ...["Burgerladen mit glutenfreien Brötchen", "Italiener mit veganem Eis"],
+    ...["Italian with vegan ice cream", "café with books", "Restaurant mit frischem Brot"],
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left.length, question).toBe(1);
+    expect(query?.stops[0]?.nearby, question).toEqual([]);
+    expect(query?.stops[0]?.find.join(), question).not.toMatch(/shop=|ice_cream$/);
+  }
+  expect(sure("Restaurant mit Supermarkt in der Nähe")?.nearby.length).toBe(1);
+  expect(sure("Spielplatz mit Bäckerei")?.nearby.length).toBe(1);
+});
+
+it("hands back the person's own words", () => {
+  for (const [question, words] of [
+    ...[
+      ["dinner before eight", "eight"] as const,
+      ["dîner avant huit heures", "huit heures"] as const,
+    ],
+    ...[["a hotel in Ulm within walking distance of the station", "station"] as const],
+    ...[["Italian at half seven tomorrow", "at half seven"] as const],
+  ])
+    expect(parseRules(question, undefined, lexicon).left, question).toContain(words);
+  expect(ask("Hotel vom Bahnhof aus zu Fuß erreichbar")?.where).toEqual({
+    ...{ kind: "place", text: "Bahnhof" },
+  });
+  expect(ask("restaurant within 10 minutes' walk")?.where).toMatchObject({ withinMin: 10 });
+});
