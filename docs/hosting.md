@@ -386,6 +386,25 @@ are staged, swapped and rolled back with the graph's folder.
   countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
   container's limit only as page cache.
 
+### After a start of Valhalla
+
+With nothing in memory, the first long drives wait for the disk: one from London to Rome looks at
+24,000 places of the lower bounds, one after another. So the container reads the parts that every long
+drive needs right after its start, in the background and several at once (`infra/valhalla/warm-up.py`):
+
+- the first page of every tile (the first route that uses a file of lower bounds compares it with all of them),
+- the arcs of the lower bounds for cars, trucks and motorcycles (`road.bounds`),
+- the motorways of the graph (level 0).
+
+@@NUMBERS@@
+
+- It happens after every start: a swap, a deploy, a crash, a reboot. `docker logs openwebmap-valhalla-1 | grep Warm-up` says
+  what it read and how long it took.
+- It is page cache, within the container's memory limit, and at most 40 % of that. With a smaller limit it
+  reads less, in the order above. Requests are answered meanwhile, and what they need stays longer than what nobody asks for.
+- Bikes have a file of their own per kind of bike, too large to read them all. Their first long ride after a start stays slow.
+- `VALHALLA_WARM_UP=0` in `infra/.env` turns it off (from the container's next start: `docker compose … up -d valhalla`).
+
 ### Router queue
 
 Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
