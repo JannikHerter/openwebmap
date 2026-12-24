@@ -10,7 +10,7 @@ const file = openSync(packFile), size = fstatSync(file).size;
 const read = (at, n) => { const b = Buffer.alloc(n); readSync(file, b, 0, n, at); return b; };
 const root = read(size - 32, 32).readBigUInt64LE(8);
 // where the sections begin: after its name a section has version (2 bytes), codec, kind, count, start
-const POLICY = process.env.POLICY ?? "", table = read(Number(root.readBigUInt64LE(16)), size - 32 - Number(root.readBigUInt64LE(16)));
+const POLICY = process.env.POLICY ?? "", tableAt = Number(read(size - 32, 32).readBigUInt64LE(16)), table = read(tableAt, size - 32 - tableAt);
 const starts = ["areas", "tree", "pages", "houses", "slips"].map((name) => {
   let i = table.indexOf(Buffer.from([name.length, ...Buffer.from(name)])); if (i < 0) throw new Error(`no section ${name}`);
   i += 1 + name.length + 4; const varint = () => { let v = 0, m = 1, b; do { b = table[i++]; v += (b & 127) * m; m *= 128; } while (b & 128); return v; };
