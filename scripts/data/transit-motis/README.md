@@ -187,8 +187,8 @@ walks and rides to a stop that change with time (`td_start_`, `td_dest_`; our ap
 those don't do this.
 
 Earlier pages of a "depart at" search and later pages of an "arrive by" one work differently: MOTIS
-runs nigiri's range search for them, which goes through the departures one by one. For the first one
-it tries short time limits: twice the lower bound of the travel time plus an hour, then three times as much,
+runs nigiri's range search for them, which goes through the departures one by one, further and further
+away ([below](#earlier-and-later-pages)). For the first one it tries short time limits: twice the lower bound of the travel time plus an hour, then three times as much,
 after a day the full limit. If no vehicle gets to the destination within the longest travel time (a village with only
 a school bus, in the holidays), it skips the departure. Searches with a station on the way (`via`) or with
 nigiri's wheelchair profile use none of this.
@@ -213,7 +213,7 @@ timetables, three CPUs per server, p50 / p95. "Slow" are ten questions chosen be
   park and ride, long walks, `via`, one connection only, two pages later and two earlier): all 440 answers are identical.
   Each kind needs less CPU in total, from 7 % less (one connection only) to 50 % (villages). 44 of the 440 cost over 10 % and
   50 ms more, at worst 0.4 s.
-- **Still slow:** `via` (p95 5.2 s) and earlier and later pages (9.8 s for the slowest of the four pages, p95).
+- **Still slow:** `via` (p95 5.2 s).
 
 The CPU work alone, from nigiri's own benchmark, which counts the same instructions on every run (24 trips each, in
 today's countries, with France, walks at both ends):
@@ -235,7 +235,7 @@ Look at this again after changing `raptor.h`: asking for the lower bound at ever
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
 
-Nigiri's own tests pass with all patches (300, on the CPU; the CUDA code only follows the
+Nigiri's own tests pass with all patches (310, on the CPU; the CUDA code only follows the
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
 against the full search on 200 random graphs, the prefilled memory, the changed operating
 days, that a search leaves out the stops that became too late (it counts the lines), and
@@ -252,6 +252,50 @@ timetable with 350,000 walks, 254 questions with them (depart at, arrive by, nig
 and realtime data, the old search stopped riding a live trip at the
 first stop that it thought had no way to the destination. It judged that by the default walks, so
 it could miss a connection. The new one finds it.
+
+### Earlier and later pages
+
+The range search asks for every departure near the start: is one there sooner than with the departures after it? Each
+question is cheap, because it keeps the times of the last one. But where few of them lead to a connection, it asks
+hundreds: from a city centre to a village it searched for up to 20 seconds.
+
+So it stops when it doesn't get ahead: after 200,000 lines, once each connection it has found cost more than its first
+departure did. A search from the other end goes on (`page_search()`). It takes the arrivals of what is known so
+far, and asks, as above by time and then back: who leaves last to be there before that? It never looks at a departure that isn't
+part of a connection.
+
+1. The first turn only finds the quickest connection for each arrival. That tells how far the page goes.
+2. The second turn finds those with fewer lines within the page.
+
+A page can reach further than the five days a trip may take. So at a stop, this search looks for the next ride as many
+days ahead as the page may need (`set_max_wait()`, at least 6). Otherwise it can miss a trip on a line without service
+for days.
+
+A page that the range search finishes quickly costs the same as before. It also does the whole page if one can walk
+to the destination, or for queries with `via`, `slowDirect`, a wheelchair or walks that change with time.
+
+Measured as above on one GitHub runner against the image before it (2026-12-24): the first two earlier pages of the
+same trips (later ones for "arrive by"), each asked alone, p50 / p95. For the slow ones p50 / highest:
+
+| | without France, before | now | with France, before | now |
+|---|---|---|---|---|
+| in a city (80) | 26 / 1,323 ms | 25 / **597 ms** | 32 / 1,595 ms | 29 / **823 ms** |
+| 30–300 km (80) | 301 / 1,795 ms | 320 / **1,214 ms** | 303 / 1,980 ms | 315 / **1,359 ms** |
+| 300–900 km (80) | 776 / 3,114 ms | 800 / **2,106 ms** | 872 / 3,590 ms | 850 / **2,193 ms** |
+| slow, depart at (20) | 1.1 / 6.5 s | 1.1 / **3.4 s** | 1.3 / 7.6 s | 1.3 / **3.7 s** |
+| slow, arrive by (20) | 0.9 / 19.1 s | 0.9 / **2.0 s** | 1.1 / 20.1 s | 1.0 / **2.2 s** |
+| all 280 from four clients | 125 s | **77 s** | 148 s | **89 s** |
+| highest heap | 172 MiB | 231 MiB | 199 MiB | 285 MiB |
+
+- **Same answers:** all 280 without France and 278 with it are identical. For the other two, the old search gave up after
+  MOTIS's 20 seconds, so its page ended earlier; the trips on it are the same.
+- **Hard cases** (the 440 questions from above): all identical. Two pages in each direction took 10.1 s before and take 2.0 s
+  now (p95 of the slowest of the four); the other kinds cost the same as before.
+- **Dearer:** 16 of the 280 with France cost over 10 % and 50 ms more, at worst 0.5 s (1.7 instead of 1.2 s). The range
+  search was close to its end when the other one took over.
+- With a walk to the destination that limits the travel time, and a stop at one end (our apps always send
+  places), the page can end at another departure: the range search counts a connection that takes too long and drops it
+  afterwards. No connection is lost, the next page has it (8 of 232,000 random questions, all with a stop at one end or a longest travel time).
 
 ## Optional build: compact import
 
