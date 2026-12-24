@@ -80,6 +80,11 @@ of its cancelled trains ran again. The other way
 round, a train cancelled after its alert was read was still offered. The patch keeps an alert with the scheduled train (`alerts::transport_`),
 for all GTFS-RT feeds, and makes no copy (VDV AUS and SIRI, which we have none of, still do). `motis.patch` is the one line of MOTIS that asks for it. Tests: `alert_id_start.*`.
 
+The same happened without an alert, when a train had a real-time copy from a delay and was then cancelled in the same round, by the same
+feed or another one: `cancel_run` only set a flag on the copy, which the search doesn't read. `nigiri-rt.patch` closes the copy's
+stops too, as nigiri does with a skipped stop. Boards still list the train as cancelled. Should another feed report a delay for it after that, in the same round, it
+stays out of the trips. Tests: `cancel_after_delay.*` (two of its three fail without the change).
+
 ## Memory patches
 
 MOTIS 2.11.4 (the latest release, and `master` as of 2026-11-18) reads its two biggest files
@@ -124,7 +129,7 @@ on how big the timetable is. The answers stay the same.
 | Patch | Before | Now |
 |---|---|---|
 | `nigiri-search.patch` | Every search fills arrays for all stops: arrival labels per transfer round and via stop, copied once more as PONG's bounds, and a travel time bound to the destination for every stop of the timetable | The labels are copy-on-write pages of a small prefilled file: only touched ones take memory, and only touched blocks of 64 stops are cleared. The bounds are used in place. The lower bounds are searched only as far as the query asks. Once a search knows an arrival, it drops the stops it had put aside before that and that can't beat it any more. And it searches by time first, then back from the arrival ([below](#search-by-time-first-then-back)) |
-| `nigiri-rt.patch` | Each realtime update (every minute) copies the operating days of all transports: 4 bytes each | It keeps only those that realtime changed |
+| `nigiri-rt.patch` | Each realtime update (every minute) copies the operating days of all transports: 4 bytes each | It keeps only those that realtime changed. (The patch also has the fix for [trains cancelled after a delay](#alerts-for-a-train-without-its-day)) |
 
 All of Europe (1,225 feeds, 21.8 M trips, 4.0 M stops, `tt.bin` 10.6 GB), 2026-12-23 on
 GitHub runners: 125 plans with walks to several stops at both ends (92 within a city, 19
