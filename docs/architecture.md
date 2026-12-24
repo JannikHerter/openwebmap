@@ -530,7 +530,8 @@ time ("brandenburgr tor" by "Brandenburger Tor", not by the closest words of all
 "brandenburg" from "Brandenburg Gate"). For an address ("Pfarrtsraße 19 Mariapfarr") it also
 looks for streets with house numbers by the words besides the number, each with its typo in the
 name or the address, and then for the house, but only when no such street has these words as typed:
-a number missing there is no reason to answer with a similar street's.
+a number missing there is no reason to answer with a similar street's. One of the words has to be in
+the street's name ("B 96 Berln" is not every number 96 of Berlin), and each letter to correct costs 0.1.
 Two things keep the typo search affordable on an index of Europe. A last
 word of three or four letters still being typed fits hundreds of thousands of words one edit
 away ("tor": 283,000), so it is compared with the names of the places the other words found

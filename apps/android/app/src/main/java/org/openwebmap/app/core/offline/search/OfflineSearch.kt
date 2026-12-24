@@ -440,6 +440,8 @@ internal object W {
      */
     const val OLD_EXACT = 0.9
     const val SPLIT = 0.2
+    /** what a house loses for each letter to correct in its address (`slips`) */
+    const val SLIP = 0.1
     const val POSTCODE = 0.35
     /**
      * what a place in another country than the map's centre loses of its location score, in full
@@ -496,7 +498,7 @@ const val MAX_QUERY_CHARS = 200
 const val MAX_QUERY_WORDS = 20
 const val MAX_RADIUS_KM = 50.0
 
-private enum class Match { NONE, NAME_WORD, NAME_PREFIX, CTX_WORD, CTX_PREFIX, NAME_FUZZY1, NAME_FUZZY2, CTX_FUZZY }
+private enum class Match { NONE, NAME_WORD, NAME_PREFIX, CTX_WORD, CTX_PREFIX, NAME_FUZZY1, NAME_FUZZY2, CTX_FUZZY1, CTX_FUZZY2 }
 
 /** Per candidate: the best query that found it (3 whole name words … 0 only as a street with numbers). */
 private class Found(var rank: Int, var hn: Boolean)
@@ -1112,6 +1114,8 @@ class OfflineSearch(val index: RegionIndex) {
         val km: Double,
         /** in another country than the map's centre */
         val abroad: Boolean,
+        /** taken off the final score: the typos in a house's address */
+        val less: Double = 0.0,
     )
 
     private class Idf(val nameWord: DoubleArray, val namePrefix: DoubleArray, val ctxWord: DoubleArray, val ctxPrefix: DoubleArray) {
@@ -1128,7 +1132,7 @@ class OfflineSearch(val index: RegionIndex) {
                     k == Match.CTX_PREFIX -> 0.15 * ctxPrefix[i]
                     k == Match.NAME_FUZZY1 -> 0.5 * nameWord[i]
                     k == Match.NAME_FUZZY2 -> 0.25 * nameWord[i]
-                    k == Match.CTX_FUZZY -> 0.2 * ctxWord[i]
+                    k == Match.CTX_FUZZY1 || k == Match.CTX_FUZZY2 -> 0.2 * ctxWord[i]
                     else -> 0.0
                 }
             }
@@ -1203,7 +1207,7 @@ class OfflineSearch(val index: RegionIndex) {
                     val nc = near(ctxWords)
                     if (nc != null) {
                         corrected += nc.second
-                        return@mapIndexed Match.CTX_FUZZY
+                        return@mapIndexed if (nc.first <= 1) Match.CTX_FUZZY1 else Match.CTX_FUZZY2
                     }
                     Match.NONE
                 }
@@ -1212,6 +1216,31 @@ class OfflineSearch(val index: RegionIndex) {
             kind
         }
         return m to corrected
+    }
+
+    /**
+     * How far a street found by the typo search is from the address typed: one for each letter to
+     * correct, two for a word that isn't in its name or address (also a short one that something
+     * only starts with, "b" and "Berlin" in "B 96 Berln"). Null when no word is in the street's
+     * name (a short one as a whole, "Q7 24 Manheim"): that is some street of the town.
+     * (search.rs `slips`)
+     */
+    private fun slips(words: List<String>, m: List<Match>, numbers: List<Pair<Int, String>>, lastPartial: Boolean): Int? {
+        var slips = 0
+        var named = false
+        for ((i, k) in m.withIndex()) {
+            if (numbers.any { it.first == i }) continue
+            val short = autoDistance(words[i]) == 0
+            val typing = lastPartial && i + 1 == words.size
+            slips += when (k) {
+                Match.NAME_FUZZY1, Match.CTX_FUZZY1 -> 1
+                Match.NAME_FUZZY2, Match.CTX_FUZZY2, Match.NONE -> 2
+                Match.NAME_PREFIX, Match.CTX_PREFIX -> if (short && !typing) 2 else 0
+                Match.NAME_WORD, Match.CTX_WORD -> 0
+            }
+            named = named || k == Match.NAME_WORD || k == Match.NAME_FUZZY1 || k == Match.NAME_FUZZY2 || (k == Match.NAME_PREFIX && !short)
+        }
+        return if (named) slips else null
     }
 
     /**
@@ -1253,7 +1282,7 @@ class OfflineSearch(val index: RegionIndex) {
                 Match.CTX_PREFIX -> if (last) 0.45 else 0.3
                 Match.NAME_FUZZY1 -> 0.75
                 Match.NAME_FUZZY2 -> 0.5
-                Match.CTX_FUZZY -> 0.3
+                Match.CTX_FUZZY1, Match.CTX_FUZZY2 -> 0.3
                 Match.NONE -> 0.0
             }
         }
@@ -1499,7 +1528,9 @@ class OfflineSearch(val index: RegionIndex) {
             // an exact house number on this street: the address as its own candidate, for each
             // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9), its
             // first reading the street has ("12 a": 12a, not 12 too)
-            if (fl.hn && flags and F_HAS_HN != 0 && info.housenumbers > 0) {
+            val slips = if (fuzzy && fl.hn) slips(ctx.words, m, hnWanted, ctx.lastPartial) else 0
+            if (slips != null && fl.hn && flags and F_HAS_HN != 0 && info.housenumbers > 0) {
+                val less = W.SLIP * slips
                 // the street's whole name is in the query: in the selection as much as a city
                 // named in it, so that "Rue de Strassen 14" isn't crowded out by the numbers 14
                 // of the town of Strassen ("Rue de la Chapelle 14, Strassen")
@@ -1545,9 +1576,9 @@ class OfflineSearch(val index: RegionIndex) {
                     val away = km(h.lon, h.lat)
                     cands += Cand(
                         Target(id, i), h.lon, h.lat, himp, 1.0, tx, rr,
-                        sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR + streetSel -
+                        sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR + streetSel - W.SEL_RERANK * less -
                             W.SEL_FACTOR * border(away, abroad(info), h.lon, h.lat, himp),
-                        all = true, other = false, group = null, city = hcity, key = hkey, km = away, abroad = abroad(info),
+                        all = true, other = false, group = null, city = hcity, key = hkey, km = away, abroad = abroad(info), less = less,
                     )
                 }
             }
@@ -1650,7 +1681,7 @@ class OfflineSearch(val index: RegionIndex) {
             val imp = if (c.rr >= 0.95) c.imp else c.imp * impFactor
             val kind = if (short && !c.other) W.SHORT_FINAL else 0.0
             val away = border(c.km, c.abroad, c.lon, c.lat, c.imp) + farTyped(c.km, c.rr, c.imp)
-            val s = text + c.rr + imp + loc + addr + kind + city - away - if (rank >= head) 100.0 + rank else 0.0
+            val s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
         return Scored(hits, strong, near, offPhrase)

@@ -196,15 +196,8 @@ class OfflineSearchTest {
             val hit = ask("/api", "q" to q).first()
             assertEquals(q, listOf("Münzgasse", "32"), listOf(hit.s("street"), hit.s("housenumber")))
         }
-        // a number that the street doesn't have: no other house instead (a shop named "Lager 99"
-        // has its own number)
-        fun houses(q: String) = ask("/api", "q" to q).filter { it.s("name") == null }.map { it.s("street") to it.s("housenumber") }
+        // a number that the street doesn't have: no other house instead
         assertEquals(emptyList<Any>(), houses("Münzgsase 999 Tübingen"))
-        // … also of a street typed right: Hirschgasse, two letters away, has a 12
-        assertEquals("Hirschgasse" to "12", houses("Hirschgasse 12 Tübingen").first())
-        assertEquals(emptyList<Any>(), houses("Kirchgasse 12 Tübingen"))
-        // a word too short for a typo is needed as typed
-        assertEquals(emptyList<Any>(), houses("Zx Münzgsase 32 Tübingen"))
         // the town is only in the addresses: no place in the region has its name
         val local = open(File("src/test/resources/fixtures/offline/hn-city.search.sqlite"))
         assertTrue(local.index.nameWord("rollingen").isEmpty())
@@ -213,6 +206,34 @@ class OfflineSearchTest {
             val first = Json.parseToJsonElement(rollingen.answer("/api", listOf("q" to q)).body).jsonObject["features"]!!.jsonArray.first()
             assertEquals(q, "2001", first.jsonObject["properties"]!!.jsonObject.s("osm_id"))
         }
+    }
+
+    /** The house numbers of streets found, not the places found by a name of their own (an answer shows both alike). */
+    private fun houses(q: String) = region.search(SearchParams(q = q)).filter { it.target.isHn }.map {
+        region.index.info(it.target.doc)!!.names["default"]!! to region.index.housenumbers(it.target.doc)[it.target.hn].text
+    }
+
+    @Test
+    fun `what the search for the houses of misspelled streets leaves alone`() {
+        // e2e_tests.rs `address_with_a_typo_or_not`
+        // no typo: the street lacks the number, and a similar one that has it is another address
+        assertEquals("Hirschgasse" to "12", houses("Hirschgasse 12 Tübingen").first())
+        assertEquals(emptyList<Any>(), houses("Kirchgasse 12 Tübingen"))
+        // a short word is needed as typed
+        assertEquals(emptyList<Any>(), houses("Zx Münzgsase 32 Tübingen"))
+        // a word of the street's name is needed, not only its town …
+        assertEquals(emptyList<Any>(), houses("B 5 Tübignen"))
+        assertEquals(emptyList<Any>(), houses("Biererstraße 5, 72070 Tübingen Altstadt"))
+        // … a short one as a whole
+        val am = houses("Am 5 Tübignen")
+        assertTrue(am.toString(), am.isNotEmpty() && am.all { (street, number) -> street.startsWith("Am ") && number == "5" })
+        // a number may be part of a name: the house doesn't end the search
+        assertEquals("Uhlandstraße" to "8", houses("Uhlandstrase 8 Tübingen").first())
+        val names = ask("/api", "q" to "Uhlandstrase 8 Tübingen").map { it.s("name") }
+        assertTrue(names.toString(), "Uhlandstraße 8" in names)
+        // the fewer letters to correct, the better
+        assertEquals(listOf("Kirchgasse" to "13", "Hirschgasse" to "13"), houses("Virchgasse 13 Tübingen"))
+        assertEquals(listOf("Hirschgasse" to "13", "Kirchgasse" to "13"), houses("Girschgasse 13 Tübingen"))
     }
 
     @Test
