@@ -4,6 +4,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# (it needs the geocoder and its tantivy, and has its own lock file)
+exclude = ["tools/search-pack"]
 
 [workspace.package]
 version = "0.1.0"
