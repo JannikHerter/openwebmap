@@ -99,7 +99,7 @@ echo '{"from": "000200405060", "to": "000140701022", "time": 29985540, "details"
 | Denmark, asked by somebody else | 269 | 267 | 1,349 | 2 | 128 / 225 kB, 3 round trips |
 | Germany, Netherlands, Luxembourg, Switzerland, three Czech cities in one file | 649 | 630 | 1,874 | 23 | 1.5 to 2.0 / 2.4 MB, 5 round trips |
 
-The lost ones wait for hours at night or for a day and more, or need a line that ran on none of the sampled days, or ran there on another kind of day: what people need of it was guessed. Three days left 6.7 % of the trips
+The lost ones run in the middle of the night, wait for a day or more, or need a line that ran on none of the sampled days, or ran there on another kind of day: what people need of it was guessed. Three days left 6.7 % of the trips
 to a guess, `+1` in the list of days leaves 1.2 %, `+2` 0.5 %. Bikes aren't shown to be right yet: only two journeys of 250 questions had any.
 
 ### In the web app
