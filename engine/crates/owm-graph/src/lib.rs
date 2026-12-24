@@ -11,7 +11,7 @@
 //! The rest is coded with tables of how often each value occurs ([`rans`]), trained once per data set and
 //! stored next to the blocks. No IO: the host brings the bytes of a block.
 
-mod angles;
+pub mod angles;
 pub mod block;
 pub mod car;
 pub mod guide;
