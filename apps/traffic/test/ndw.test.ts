@@ -54,6 +54,7 @@ describe("NDW detectors (DATEX II v3)", () => {
       position: [5.1006637, 51.978985],
       bearing: 225,
       lanes: [{ speed: "8", flow: "4" }],
+      slipRoad: false,
     });
     // lane 1 and the hard shoulder, which has no number
     expect(sites.get(HARD_SHOULDER)?.lanes).toEqual([
@@ -229,18 +230,38 @@ describe("NDW flow polls", () => {
     ]);
   });
 
-  it("gives an edge the mean pace of its detectors", async () => {
-    // the first site twice more, in a jam: 14 vehicles each at 91.57, 10 and 30 km/h
-    const withJam = (xml: string) => {
-      const [, one = ""] =
-        /(<roa:(measurementSite|siteMeasurements)(?: [^>]*)?>.*?<\/roa:\2>)/s.exec(xml) ?? [];
+  /** The first site twice more, in a jam: 14 vehicles each at 91.57, 10 (A) and 30 km/h (B). */
+  const withJam =
+    (carriagewayOfA = "connectingCarriageway") =>
+    (url: string) => {
+      const xml = readFileSync(fixture(files[fileOf(url)] ?? url), "utf8");
+      const record = /(<roa:(measurementSite|siteMeasurements)(?: [^>]*)?>.*?<\/roa:\2>)/s;
+      const [, one = ""] = record.exec(xml) ?? [];
       const jam = (id: string, kph: string) => one.replace(RWS, id).replace("91.57", kph);
-      return xml.replace(one, one + jam("A", "10") + jam("B", "30"));
+      const a = jam("A", "10").replace("connectingCarriageway", carriagewayOfA);
+      return new Response(gzipSync(xml.replace(one, one + a + jam("B", "30"))));
     };
-    stubFetch(
-      (url) =>
-        new Response(gzipSync(withJam(readFileSync(fixture(files[fileOf(url)] ?? url), "utf8")))),
-    );
+
+  it("doesn't slow a motorway for the queue at its exit", async () => {
+    stubFetch(withJam("exitSlipRoad"));
+    const { ctx } = pollContext(START);
+    const on = (use: string) => {
+      const m = match([[1, 500, 120]]);
+      for (const e of m.edges) e.use = use;
+      Object.assign(ctx.matcher, { cachedPoint: () => m });
+    };
+    const source = createNdwSpeedSource();
+    on("road");
+    const motorway = await source.poll(ctx);
+    expect(motorway.flow.some((f) => f.id === "ndw-speed:A")).toBe(true);
+    expect(motorway.edgeSpeeds.get(1)?.speedKph).toBeCloseTo(2 / (1 / 91.57 + 1 / 30), 6);
+    on("ramp");
+    const ramp = (await source.poll(ctx)).edgeSpeeds.get(1);
+    expect(ramp?.speedKph).toBeCloseTo(3 / (1 / 91.57 + 1 / 10 + 1 / 30), 6);
+  });
+
+  it("gives an edge the mean pace of its detectors", async () => {
+    stubFetch(withJam());
     const { ctx } = pollContext(START);
     let lengthM = 4000;
     Object.assign(ctx.matcher, { cachedPoint: () => match([[1, lengthM, 120]]) });

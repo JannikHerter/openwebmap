@@ -54,7 +54,9 @@ Rules (`src/sources/ndw.ts`, `src/road-point.ts`):
 - A lane without vehicles has the speed `-1` or `0`, so a standstill gives no value.
 - **Routing** needs 3 vehicles in the minute, as for `miv`: slow detectors on main roads with fewer
   read a median of 22 km/h less than the travel times over the same road (often one truck).
-  They are still drawn.
+  They are still drawn. Nor is a detector on an exit or entry (`carriageway`) routed when its edge is the
+  main road itself: near the junction OSM has the exit as a lane of it, and the queue there would
+  slow the whole motorway edge.
 - Several detectors on one edge: it gets the mean of their paces (1 / speed), because a motorway edge is
   often kilometres long and the slowest detector alone would stretch a short jam to all of it.
   An edge longer than 3 km per detector gets nothing. Only slow-downs (< 85 % of the speed limit, and below
@@ -755,7 +757,7 @@ reconstituted travel times) measure free-flowing traffic on the same edges.
 | Bridge points (NDW) | Valhalla `/locate`, the road the point lies on (see `ndw-bridges`) | ✅ used |
 | Points with a driving direction (NDW detectors) | Valhalla `/locate`, the nearest edge that heads the same way (`src/road-point.ts`) | ✅ used |
 | OpenLR | No source needs it now (NDW's detectors did until DATEX II v3). A real decoder would use bearing and FRC | not used |
-| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, CC BY 4.0 since checked 2026-12-05, direct download) | ❌ next (VILD) |
+| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, CC BY 4.0 since checked 2026-12-05, direct download) | ❌ |
 | Measurement-site tables | Matched once per site, cached | ✅ used |
 | The two ends of a stretch with its road number (TPEG `tpegLinearLocation`, station tables) | [The road between them](#stretches-given-by-their-two-ends), checked | ✅ used |
 

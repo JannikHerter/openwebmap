@@ -73,12 +73,19 @@ export interface LaneIndexes {
 export interface DetectorSite extends RoadPoint {
   id: string;
   lanes: readonly LaneIndexes[];
+  /** On an exit or entry, which near the junction is a lane of the main road in OSM. */
+  slipRoad: boolean;
 }
 
 /** Parses one `measurementSite` of the detectors' site table. */
 export function parseDetectorSite(site: XmlNode): DetectorSite | undefined {
   const { id } = site.attrs;
-  const point = path(site, "measurementSiteLocation", "pointByCoordinates");
+  const location = child(site, "measurementSiteLocation");
+  const carriageway = textOf(
+    path(location, "supplementaryPositionalDescription", "carriageway", "carriageway"),
+  );
+  const slipRoad = carriageway === "exitSlipRoad" || carriageway === "entrySlipRoad";
+  const point = child(location, "pointByCoordinates");
   const lat = numberOf(path(point, "pointCoordinates", "latitude"));
   const lon = numberOf(path(point, "pointCoordinates", "longitude"));
   const bearing = numberOf(child(point, "bearing"));
@@ -103,7 +110,13 @@ export function parseDetectorSite(site: XmlNode): DetectorSite | undefined {
     speed && flow ? [{ speed, flow }] : [],
   );
   return complete.length
-    ? { id, position: [lon, lat], bearing: ((bearing % 360) + 360) % 360, lanes: complete }
+    ? {
+        id,
+        position: [lon, lat],
+        bearing: ((bearing % 360) + 360) % 360,
+        lanes: complete,
+        slipRoad,
+      }
     : undefined;
 }
 
@@ -358,7 +371,8 @@ export function createNdwSpeedSource(): TrafficSource {
         if (edge.roadClass) segment.roadClass = edge.roadClass;
         snapshot.flow.push(compactFlow(segment));
 
-        if (m.vehicles < MIN_VEHICLES) return;
+        // a queue at an exit is not a jam on the motorway beside it
+        if (m.vehicles < MIN_VEHICLES || (site.slipRoad && edge.use === "road")) return;
         const known = measured.get(edge.id);
         const slowest = !known || m.speedKph < known.slowest;
         measured.set(edge.id, {
