@@ -14,6 +14,7 @@ import {
   type TrafficEvent,
   type TrafficSummaryResponse,
 } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import type { LineIndex } from "./along.ts";
 import {
   type Coords,
@@ -289,9 +290,9 @@ export class TrafficState {
     if (s) s.status.lastAttemptAt = new Date(at).toISOString();
   }
 
-  markError(id: string, error: Error): void {
+  markError(id: string, error: unknown): void {
     const s = this.sources.get(id);
-    if (s) s.status.lastError = error.message;
+    if (s) s.status.lastError = describeError(error);
   }
 
   update(id: string, snapshot: SourceSnapshot, at: number): void {
