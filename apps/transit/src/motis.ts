@@ -32,6 +32,8 @@ export interface MotisLeg {
   routeId?: string;
   agencyId?: string;
   tripShortName?: string;
+  /** What the apps show: the line's name, else the trip's. */
+  displayName?: string;
   intermediateStops?: MotisPlace[];
   distance?: number;
   legGeometry: { points: string; precision: number; length: number };

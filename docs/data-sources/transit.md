@@ -85,7 +85,7 @@ What an earlier trial that day and this one found, and what became of it:
   works, and one request stop of TMR's, Les Fumeaux, isn't in it). SNCF's trains went "to 23376",
   their number, and now go to their last stop. These changes came after the trial and were tried in an
   import of the Swiss, SNCF's and Eurostar's files. SNCF's own names for its TGVs are line codes
-  ("612B"), also in the Swiss file.
+  ("612B"), also in the Swiss file: [the apps show the train number](#france-fr).
 - **Basel 5 min early** was not the timetable: SNCF's trains arrive at the same minute as in the
   Swiss file (65 train numbers compared, one of them differs by 2 min on some days). But SNCF has one
   point for the whole station, 370 m from the platforms the Swiss file gives these trains, so the walk
@@ -422,7 +422,12 @@ downloaded daily, and the import's report calls for a look when most of its trip
   times](transit-timetable.md#files-that-wait-for-an-answer), with 32 smaller files). 17 files have no licence.
 - **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
   on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
-- **Names.** SNCF's file has line codes for the TGVs ("601A", "631B"); the train number is shown beside them.
+- **Names.** SNCF's file has internal line codes for the TGVs and Intercités ("601A", "631B"). The transit service shows
+  "TGV 6607" and "IC 5955" instead, like "ICE 104" ([`names.ts`](../../apps/transit/src/names.ts)): a long-distance
+  train whose line has such a code gets its train number, and is "ICE" or "OUIGO" where SNCF's stop ids say so
+  (their product "Train" is Ouigo's slower trains, such as Paris – Nantes). Line "INCONNU" (some night trains) likewise. "K200", "C7" and "P34" are the regions' own line names and stay. Where
+  a file has a code for the direction ("5802"), MOTIS shows the last stop
+  ([what we change](transit-timetable.md#what-we-change)).
 - **Local lines across the border** are often in both countries' files. All local lines near the border were
   compared with Germany's, Switzerland's, Luxembourg's and the Dutch file on 2026-12-24 (two days, up to 1,971 French
   lines a day). Nearly all run at the same minutes in both: MOTIS joins some, and the boards list the others once. Two did not, and stood on the boards

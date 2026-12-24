@@ -1,9 +1,9 @@
 // @vitest-environment page
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { takeShare } from "../lib/shareTarget.ts";
 import { transferLink } from "../lib/transfer.ts";
 import type { Place } from "../search/photon.ts";
-import { box, button, click, openApp, screen, waitFor, within } from "../test/app.tsx";
+import { box, button, click, later, openApp, screen, waitFor, within } from "../test/app.tsx";
 
 const DOM: Place = { id: "n1", name: "Kölner Dom", lngLat: [6.958, 50.941] };
 const STATION: Place = { id: "n2", name: "Hauptbahnhof", lngLat: [6.959, 50.943] };
@@ -28,6 +28,26 @@ test("saved places move to another device with a link", async () => {
   expect(saved()).toEqual([]);
   await click(within(ask).getByRole("button", { name: "Add" }));
   expect(saved()).toMatchObject([{ name: "Kölner Dom", lngLat: DOM.lngLat }]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a transfer link asks once, however late its second answer comes", async () => {
+  // StrictMode reads the link twice
+  const answers: ReturnType<typeof later<Place[]>>[] = [];
+  vi.doMock("../lib/transfer.ts", async (original) => ({
+    ...(await original<typeof import("../lib/transfer.ts")>()),
+    readTransfer: () => {
+      const answer = later<Place[]>();
+      answers.push(answer);
+      return answer.promise;
+    },
+  }));
+  onTestFinished(() => void vi.doUnmock("../lib/transfer.ts"));
+  await openApp(await transferLink([DOM], ORIGIN));
+  expect(answers).toHaveLength(2);
+  await answers[1]?.resolve([DOM]);
+  await click(within(await asks()).getByRole("button", { name: "Add" }));
+  await answers[0]?.resolve([DOM]);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
