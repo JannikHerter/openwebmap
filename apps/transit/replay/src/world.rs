@@ -50,8 +50,8 @@ pub struct World {
     pub walks: Vec<Vec<(u32, i32)>>,
     /// calls that have a next one, by planned departure
     pub order: Vec<u32>,
-    /// the same by real departure, without what didn't run
-    pub real_order: Vec<u32>,
+    /// the same with the real departure, without what didn't run. A train passes a stop that was cancelled when it left the one before
+    pub real_order: Vec<(i32, u32)>,
     /// trips by planned start
     pub starts: Vec<u32>,
     pub dropped: [usize; 2],
@@ -326,8 +326,19 @@ impl World {
         };
         self.order = (0..self.calls.len() as u32).filter(|c| !last(self, *c)).collect();
         self.order.sort_by_key(|c| (self.calls[*c as usize].dep, *c));
-        self.real_order = self.order.iter().copied().filter(|c| self.calls[*c as usize].real_dep < NEVER).collect();
-        self.real_order.sort_by_key(|c| (self.calls[*c as usize].real_dep, *c));
+        let mut order = Vec::with_capacity(self.order.len());
+        for t in 0..self.trips.len() as u32 {
+            let first = self.trips[t as usize].first;
+            let mut left = NEVER;
+            for (i, c) in self.calls_of(t).iter().enumerate().take(self.trips[t as usize].calls as usize - 1) {
+                left = if c.real_dep < NEVER { c.real_dep } else { left };
+                if left < NEVER {
+                    order.push((left, first + i as u32));
+                }
+            }
+        }
+        order.sort_unstable();
+        self.real_order = order;
         self.starts = (0..self.trips.len() as u32).collect();
         self.starts.sort_by_key(|t| self.calls[self.trips[*t as usize].first as usize].dep);
     }
@@ -341,7 +352,8 @@ impl World {
         w.place = vec![None; stops];
         for (class, calls) in trips {
             let first = w.calls.len() as u32;
-            w.trips.push(Trip { first, calls: calls.len() as u32, class: *class, extra: false, cut: false, told: -NEVER });
+            let cut = calls.iter().any(|c| c.real_dep == NEVER);
+            w.trips.push(Trip { first, calls: calls.len() as u32, class: *class, extra: false, cut, told: -NEVER });
             w.calls.extend(calls);
             w.trip_of.extend(calls.iter().map(|_| w.trips.len() as u32 - 1));
         }

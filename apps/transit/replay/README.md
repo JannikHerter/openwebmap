@@ -25,9 +25,10 @@ and how late. Nobody knows a delay before it has happened.
 |---|---|
 | `timetable` | what the timetable promises (not a traveller) |
 | `today` | follows today's answer, looks for a new one when it no longer works |
-| `live` | **the rival**: at every stop and every few minutes takes the connection that arrives first as things stand. Each vehicle is foreseen as late as such vehicles usually are by then, given how late it is now |
+| `live` | **the rival**: at every stop and every few minutes takes the connection that arrives first as things stand. Each vehicle is foreseen as late as such vehicles usually are by then, given how late it is now. Of two ways that arrive at the same time it takes the one with more time to change |
 | `naive` | the same with "as late as it is now" as the forecast |
-| `buffer` | simple rule: like `live`, with extra minutes at each change (the best number of minutes from the try-out days) |
+| `buffer` | simple rule: like `live`, with extra minutes at each change (2 or 5) |
+| `roomy` | simple rule: like `live`, but a minute missing to ten minutes of time at a change counts as 0.1, 0.25 or 0.5 minutes |
 | `guess` | simple rule: weighs missed changes with one fixed guess of delays, the one in the transit service since #800 |
 | `strategy` | weighs missed changes with the delays learned before |
 | `foresight` | knows the whole day beforehand: nobody can be quicker |
@@ -37,8 +38,12 @@ timetable's arrival; whether "95 % sure by 13:50" is true 95 % of the time. Diff
 whole days again, because trips of one day share their disruptions.
 
 **The idea is dead in this form if**, on the sealed Swiss days, `strategy` wins back less than 2 of the about 7 minutes between
-`live` and `foresight` **and** is on time less than 5 points more often than `live`; or if `buffer` or `guess` do as well (within 0.3
+`live` and `foresight` **and** is on time less than 5 points more often than `live`; or if `buffer`, `roomy` or `guess` do as well (within 0.3
 minutes and 1 point). Then the simple rule is what we ship.
+
+**Made stricter on 24 December, on the try-out days, before opening a sealed one:** `live` loses to `today` there, because it runs after
+every small gain. So the strategy has to beat the *best* of `today`, `naive`, `live`, `buffer` and `roomy`, chosen on the try-out days, by the
+same margins.
 
 ## Data
 

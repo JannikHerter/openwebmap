@@ -1,7 +1,7 @@
 name: Replay
 
 # Sends travellers through past days, once per way of planning (apps/transit/replay/README.md). Runs on pushes to its research
-# branch that change this file. Run number: 3.
+# branch that change this file. Run number: 4.
 
 on:
   push:
@@ -21,13 +21,18 @@ defaults:
 jobs:
   replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
-          # try-out days (ch: data 51596483976, places days/gtfs, learn days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*,
-          # test days/2026-11-2[3-9].* days/2026-11-30.*)
+          # try-out days
+          - country: ch
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-11-2[3-9].* days/2026-11-30.*
+            questions: 80
           - country: de
             data: 51602810285
             places: "-"
@@ -51,7 +56,7 @@ jobs:
           time apps/transit/replay/target/release/transit-replay learn out/${{ matrix.country }}.model ${{ matrix.country }} ${{ matrix.places }} ${{ matrix.learn }}
       - name: Replay
         run: |
-          time timeout 40m apps/transit/replay/target/release/transit-replay replay out/${{ matrix.country }}.model ${{ matrix.country }} \
+          time timeout 60m apps/transit/replay/target/release/transit-replay replay out/${{ matrix.country }}.model ${{ matrix.country }} \
             ${{ matrix.places }} ${{ matrix.questions }} 1 ${{ matrix.test }} > out/${{ matrix.country }}.tsv || echo "stopped early"
           python3 apps/transit/replay/score.py out/${{ matrix.country }}.tsv | tee "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7

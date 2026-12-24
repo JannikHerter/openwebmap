@@ -101,11 +101,11 @@ fn main() {
     }
     let counts = Learner::load(&args[1]);
     let learned = Model::learned(&counts);
-    let naive = Model::Point { buffer: 0, usual: Vec::new() };
+    let naive = Model::Point { buffer: 0, tight: 0.02, usual: Vec::new() };
     let guess = Model::guessed();
-    let buffers: Vec<Model> = [0, 60, 120, 180, 300].map(|buffer| Model::usual(&counts, buffer)).into();
+    let buffers: Vec<Model> = [(0, 0.02), (120, 0.02), (300, 0.02), (0, 0.1), (0, 0.25), (0, 0.5)].map(|(buffer, tight)| Model::usual(&counts, buffer, tight)).into();
     let (n, seed): (usize, u64) = (args[4].parse().expect("number"), args[5].parse().expect("number"));
-    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\tnaive\tlive\tbuffer1\tbuffer2\tbuffer3\tbuffer5\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides");
+    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\tnaive\tlive\tbuffer2\tbuffer5\troomy1\troomy2\troomy5\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides");
     for pair in args[6..].windows(2) {
         let begun = std::time::Instant::now();
         let w = World::load(&pair[0], Some(&pair[1]), &places, &options);
@@ -122,6 +122,9 @@ fn main() {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(q) = q.get(i) else { break };
+                        if std::env::var("ONLY").is_ok_and(|o| !o.split(',').any(|o| o == i.to_string())) {
+                            continue;
+                        }
                         let mut lap = (std::time::Instant::now(), 0, 0);
                         let mut timed = |scan: &Scan, what: &str| {
                             if std::env::var_os("LAPS").is_some() {
@@ -150,6 +153,9 @@ fn main() {
                                 }
                                 eprintln!();
                             }
+                        }
+                        if live.iter().chain([&today, &simple, &guessed, &strategy]).any(|t| t.arrival < real) {
+                            eprintln!("WRONG: {name} question {i}: somebody was quicker than foresight");
                         }
                         let mut row = format!("{name}\t{i}\t{}\t{}\t{}\t{}\t{}\t{real}\t{}", w.keys[q.from as usize], w.keys[q.to as usize], q.start, q.rides, q.planned, today.arrival);
                         row += &format!("\t{}", simple.arrival);

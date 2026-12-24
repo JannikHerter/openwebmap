@@ -14,6 +14,10 @@ pub const BEYOND: i32 = 2 * 3600;
 const LOST: f32 = 3600.0;
 /// Getting on once more has to win a minute.
 const BOARD: f32 = 60.0;
+/// Who plans with one forecast only sees no risk, but isn't foolish: of two ways that arrive at the same time the one with more
+/// time to change is better, up to this many seconds (`tight`).
+const ROOMY: i32 = 600;
+
 /// The arrival's distribution: bins of two minutes from ten minutes before the first possible arrival.
 pub const SPAN: usize = 128;
 const WIDE: i32 = 120;
@@ -28,6 +32,8 @@ pub struct Take {
     /// expected arrival at the destination
     pub value: f32,
     dist: u32,
+    /// when the vehicle leaves, as foreseen (one forecast only)
+    leaves: i32,
     departs: Event,
     runs: f32,
 }
@@ -378,30 +384,34 @@ impl<'a> Scan<'a> {
                 self.stay[(*c - trip.first) as usize] = v;
             }
             if v < f32::MAX && !(known && call.real_dep == NEVER) {
+                let departs = if moved { event(s, call.dep, false) } else { self.fresh[*c as usize][1] };
                 let take = Take { leave: *dep - w.change[call.stop as usize], walk: 0, call: *c, value: (v + BOARD).min(self.lost), dist: self.trip_dist[t as usize],
-                    departs: if moved { event(s, call.dep, false) } else { self.fresh[*c as usize][1] },
+                    leaves: model.one(departs),
+                    departs,
                     runs: model.runs(trip.class, s),
                 };
-                self.offer(call.stop, take);
+                let even = if let Model::Point { tight, .. } = model { ROOMY as f32 * tight } else { 0.0 };
+                self.offer(call.stop, take, even);
                 for (s, walk) in &w.walks[call.stop as usize] {
-                    self.offer(*s, Take { leave: dep - walk, walk: *walk, ..take });
+                    self.offer(*s, Take { leave: dep - walk, walk: *walk, ..take }, even);
                 }
             }
         }
         self.line = line;
     }
 
-    /// Kept if nothing leaves later and arrives earlier.
-    fn offer(&mut self, stop: u32, take: Take) {
+    /// Kept if nothing leaves later and arrives earlier. Of two that arrive at the same time both stay, and [`Scan::target`] takes
+    /// the one that leaves first: it costs nothing and leaves time at the next change.
+    fn offer(&mut self, stop: u32, take: Take, even: f32) {
         let list = &mut self.takes[stop as usize];
         if list.is_empty() {
             self.used.push(stop);
         }
         let i = list.iter().rposition(|o| o.leave >= take.leave).map_or(0, |i| i + 1);
-        if i > 0 && list[i - 1].value <= take.value {
+        if i > 0 && list[i - 1].value + even < take.value {
             return;
         }
-        let worse = list[i..].iter().take_while(|o| o.value >= take.value).count();
+        let worse = list[i..].iter().take_while(|o| o.value > take.value + even).count();
         list.splice(i..i + worse, [take]);
     }
 
@@ -440,6 +450,9 @@ impl<'a> Scan<'a> {
     /// Expected arrival of somebody who gets off at `stop` at one of the times `atoms`; MAX if it can't be less than `limit`.
     fn wait(&self, model: &Model, stop: u32, atoms: &[i32], weights: &[f32], now: i32, limit: f32) -> f32 {
         let Some(first) = self.takes[stop as usize].last().filter(|t| t.value < limit) else { return f32::MAX };
+        if let Model::Point { buffer, tight, .. } = model {
+            return self.roomiest(stop, atoms[0] + self.w.change[stop as usize], atoms[0], *buffer, *tight, now).map_or(f32::MAX, |(_, v)| v);
+        }
         // mostly there is no doubt
         let need = atoms[atoms.len() - 1] + model.buffer() + if first.walk == 0 { self.w.change[stop as usize] } else { first.walk };
         if Self::catch(model, first, need, now) > 0.995 {
@@ -448,6 +461,22 @@ impl<'a> Scan<'a> {
         let mut sum = 0.0;
         let none = self.each(model, stop, atoms, weights, now, |p, t| sum += p * t.value);
         sum + none * self.lost
+    }
+
+    /// For one forecast: the best to take, and its value with what a tight change costs. `ready`: at this stop, `here`: to walk.
+    fn roomiest(&self, stop: u32, ready: i32, here: i32, buffer: i32, tight: f32, now: i32) -> Option<(Take, f32)> {
+        let mut best: Option<(Take, f32)> = None;
+        for t in self.takes[stop as usize].iter().rev() {
+            if best.is_some_and(|b| t.value > b.1) {
+                break;
+            }
+            let room = t.leaves.max(now) - buffer - if t.walk == 0 { ready } else { here + t.walk };
+            let value = t.value + (ROOMY - room).clamp(0, ROOMY) as f32 * tight;
+            if room >= 0 && best.is_none_or(|b| value < b.1) {
+                best = Some((*t, value));
+            }
+        }
+        best
     }
 
     fn slot(&self, at: f32) -> usize {
@@ -471,6 +500,10 @@ impl<'a> Scan<'a> {
 
     /// The vehicle to go for: the best one there is a real chance to catch.
     pub fn target(&self, here: Here, model: &Model) -> Option<(Take, f32)> {
+        if let Model::Point { tight, .. } = model {
+            // (once here, what counts is whether it can be caught: no buffer)
+            return self.roomiest(here.stop, here.ready, here.now, 0, *tight, here.now).map(|(t, _)| (t, 1.0));
+        }
         self.takes[here.stop as usize].iter().rev().find_map(|t| {
             let need = if t.walk == 0 { here.ready } else { here.now + t.walk };
             let p = Self::catch(model, t, need, here.now);
@@ -522,10 +555,10 @@ impl<'a> Sure<'a> {
         w.walks[dest as usize].iter().for_each(|(s, t)| ends[*s as usize] = *t);
         let mut best = end(from).map_or(NEVER, |t| start + t);
         let mut last = (NO, NO);
-        let order = if real { &w.real_order } else { &w.order };
-        let dep = |c: u32| if real { w.calls[c as usize].real_dep } else { w.calls[c as usize].dep };
-        for c in &order[order.partition_point(|c| dep(*c) < start)..] {
-            let leaves = dep(*c);
+        let planned = if real { &[][..] } else { &w.order[w.order.partition_point(|c| w.calls[*c as usize].dep < start)..] };
+        let happened = if real { &w.real_order[w.real_order.partition_point(|x| x.0 < start)..] } else { &[] };
+        for (leaves, c) in planned.iter().map(|c| (w.calls[*c as usize].dep, *c)).chain(happened.iter().copied()) {
+            let c = &c;
             if leaves > best {
                 break;
             }
@@ -535,7 +568,7 @@ impl<'a> Sure<'a> {
             }
             let call = &w.calls[*c as usize];
             if self.boarded[t] == NO {
-                if self.ready[call.stop as usize] > leaves {
+                if self.ready[call.stop as usize] > leaves || (real && call.real_dep >= NEVER) {
                     continue;
                 }
                 self.boarded[t] = *c;

@@ -184,8 +184,8 @@ impl Learner {
 /// How arrivals and departures are foreseen.
 pub enum Model {
     /// One time for everything: as late as now, or as such vehicles usually are then (`usual`, per curve). A change needs
-    /// `buffer` seconds more than it takes.
-    Point { buffer: i32, usual: Vec<i32> },
+    /// `buffer` seconds more than it takes, and each second of time to spare that is missing to ten minutes counts as `tight`.
+    Point { buffer: i32, tight: f32, usual: Vec<i32> },
     /// `tail`: the chance of at least so much more delay than now, per bin. `atoms`: likely values of it.
     Curves { tail: Vec<f32>, atoms: Vec<[i32; ATOMS]>, runs: [f32; CLASSES] },
 }
@@ -225,10 +225,10 @@ impl Model {
     }
 
     /// The middle of each curve, as one forecast.
-    pub fn usual(l: &Learner, buffer: i32) -> Model {
+    pub fn usual(l: &Learner, buffer: i32, tight: f32) -> Model {
         let Model::Curves { tail, .. } = Model::learned(l) else { unreachable!() };
         let usual = tail.chunks(BINS).map(|t| LOW + (t.partition_point(|p| *p > 0.5) as i32 - 1) * STEP - STEP / 2).collect();
-        Model::Point { buffer, usual }
+        Model::Point { buffer, tight, usual }
     }
 
     /// The transit service's `lateChance` (#800): the arriving train is more than x minutes late with a chance of
@@ -299,6 +299,15 @@ impl Model {
                 let (p, all) = (at(y), at(now));
                 if all < 0.01 { (-(y - now) as f32 / 900.0).exp() } else { (p / all).min(1.0) }
             }
+        }
+    }
+
+    /// The one time it is foreseen for.
+    #[inline]
+    pub fn one(&self, e: Event) -> i32 {
+        match self {
+            Model::Point { usual, .. } => e.at + usual.get(e.cell as usize).unwrap_or(&0),
+            Model::Curves { .. } => e.at,
         }
     }
 

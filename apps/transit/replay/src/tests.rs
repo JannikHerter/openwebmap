@@ -23,6 +23,9 @@ fn country(dice: &mut Dice, stops: usize, trips: usize, grid: i32, late: bool) -
                         delay += dice.roll(4) as i32 * 60;
                     }
                     let real_dep = (dep + delay).max(real_arr);
+                    // now and then a stop is left out
+                    let gone = late && dice.roll(12) == 0;
+                    let [real_arr, real_dep] = if gone { [NEVER; 2] } else { [real_arr, real_dep] };
                     let call = Call { stop: stop as u32, arr, dep, real_arr, real_dep };
                     t = dep + (1 + dice.roll(4)) as i32 * grid;
                     stop = (stop + 1 + dice.roll(stops - 1)) % stops;
@@ -56,11 +59,14 @@ fn earliest(w: &World, from: u32, start: i32, dest: u32, real: bool) -> i32 {
         for t in 0..w.trips.len() as u32 {
             let calls = w.calls_of(t);
             for (i, on) in calls.iter().enumerate() {
-                if ready[on.stop as usize] > if real { on.real_dep } else { on.dep } {
+                if (real && on.real_dep == NEVER) || ready[on.stop as usize] > if real { on.real_dep } else { on.dep } {
                     continue;
                 }
                 for off in &calls[i + 1..] {
                     let at = if real { off.real_arr } else { off.arr };
+                    if at == NEVER {
+                        continue;
+                    }
                     ready[off.stop as usize] = ready[off.stop as usize].min(at + w.change[off.stop as usize]);
                     if off.stop == dest {
                         best = best.min(at);
@@ -102,7 +108,7 @@ fn on_a_punctual_day_everybody_arrives_as_planned() {
             continue;
         }
         there += 1;
-        let m = Model::Point { buffer: 0, usual: Vec::new() };
+        let m = Model::Point { buffer: 0, tight: 0.02, usual: Vec::new() };
         let mut s = Scan::new(&w);
         assert_eq!(ride::adaptive(&mut s, 2, 21_600, 3, &m, false).arrival, want, "seed {seed}, live");
         assert_eq!(ride::follow(&mut s, 2, 21_600, 3, &m).arrival, want, "seed {seed}, today");
@@ -112,7 +118,7 @@ fn on_a_punctual_day_everybody_arrives_as_planned() {
 
 #[test]
 fn nobody_beats_foresight() {
-    let models = [Model::Point { buffer: 0, usual: Vec::new() }, Model::Point { buffer: 180, usual: Vec::new() }, Model::guessed()];
+    let models = [Model::Point { buffer: 0, tight: 0.02, usual: Vec::new() }, Model::Point { buffer: 180, tight: 0.02, usual: Vec::new() }, Model::guessed()];
     for seed in 0..300 {
         let w = country(&mut Dice(seed), 8, 30, 60, true);
         let want = earliest(&w, 2, 21_600, 3, true);

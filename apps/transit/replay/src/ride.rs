@@ -39,6 +39,10 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
             trace.by = s.by(here, model, &[0.5, 0.8, 0.9, 0.95]);
         }
         let target = s.target(here, model);
+        if std::env::var("LAPS").is_ok_and(|v| v == "2") {
+            let name = |c: u32| format!("{} {}", w.names[w.calls[c as usize].stop as usize], w.calls[c as usize].dep / 60);
+            eprintln!("    {} at {}: first possible {}, goes for {:?}", here.now / 60, w.names[here.stop as usize], s.best / 60, target.map(|(t, _)| (name(t.call), t.value / 60.0)));
+        }
         if let Some(t) = walk_to(here.stop, dest) {
             if target.is_none_or(|(o, _)| (here.now + t) as f32 <= o.value) {
                 trace.arrival = here.now + t;
