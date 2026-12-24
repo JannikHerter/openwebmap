@@ -46,6 +46,9 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
+engine/                  Logic that both apps share, in Rust (ADR 0025): `owm-core` (opening hours so far) behind
+                         `owm-ffi`, WebAssembly in the web app and a native library in the Android app; and the
+                         routing, search and transit engine for the device. The apps' builds compile it (build.sh).
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
@@ -93,6 +96,7 @@ scripts/data/refresh-transit.sh # public transport timetables: download + import
 node scripts/data/transit-credits.ts   # the publishers the apps credit, after a change of transit-feeds.jsonl or of `TIMETABLES` in regions.sh
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
+(cd engine && cargo test)     # the shared logic's tests (rustup); the apps' builds compile it themselves, in Docker without Rust
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web basemap-keep          # what the basemap must carry (apps/tiles/keep.json), after a style change
@@ -129,7 +133,9 @@ build, update-region) only there: through the links they change what the Docker 
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
-- The one exception is Rust: `apps/geocoder` (ADR 0011), `engine/` and `apps/tiles`. They build in Docker
+- Logic both apps need goes into `engine/crates/owm-core` (Rust, ADR 0025) once its area has moved there
+  (opening hours so far): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
+- The one exception is Rust: `engine/`, `apps/geocoder` (ADR 0011) and `apps/tiles`. The last two build in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
   the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
   ranking change, rerun its eval against Photon: every category must stay at least as good

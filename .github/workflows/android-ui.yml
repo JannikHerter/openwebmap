@@ -18,11 +18,13 @@ on:
     branches: [main]
     paths:
       - apps/android/**
+      - engine/**
       - .github/workflows/android-ui.yml
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:
       - apps/android/**
+      - engine/**
       - .github/workflows/android-ui.yml
   workflow_dispatch:
     inputs:
@@ -88,6 +90,9 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
+      - uses: ./.github/actions/engine
+        with:
+          for: android
       # Continues main's newest build (the android job of ci.yml saves it, see there), so that
       # Gradle is done about when the emulator has booted. Not on main: its build
       # doesn't continue an older one, so a mistake in that reuse that only a device shows comes

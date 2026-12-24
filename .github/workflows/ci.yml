@@ -31,6 +31,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The app's shared logic (Rust), before the steps below that would each build it.
+      - uses: ./.github/actions/engine
+        with:
+          for: web
+      - run: engine/build.sh wasm apps/web/src/engine
       # what needs nothing but the packages, at the same time: the tests alone don't keep the
       # runner's 4 cores busy (many wait for a script they run)
       - parallel:
@@ -60,8 +65,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The Rust unit tests of the geocoder and of what it shares with the engine, the ranking
-  # (locally: pnpm --filter @openwebmap/geocoder test:rust).
+  # The Rust unit tests: the geocoder's (locally: pnpm --filter @openwebmap/geocoder test:rust)
+  # and those of engine/, the ranking it takes from there and the logic that the apps share
+  # (locally: cargo test in that folder). One job, so that a pull request doesn't wait for one
+  # more runner.
   geocoder:
     runs-on: ubuntu-latest
     steps:
@@ -87,8 +94,11 @@ jobs:
       - run: cargo test --release --locked
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/geocoder
-      - run: cargo test --locked --all-features
-        if: steps.changed.outputs.skip != 'true'
+      - run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+        if: ${{ !cancelled() && steps.changed.outputs.skip != 'true' }}
         working-directory: engine
 
   # The Android app: lint (warnings are errors), JVM tests (core logic, Android Auto screens),
@@ -118,7 +128,8 @@ jobs:
             engine/crates/owm-search/testdata/address-vectors.json engine/crates/owm-search/src/countries.json \
             scripts/data/pack-routing.py scripts/data/regions.sh \
             packages/shared/src/fixtures/towns.tsv packages/shared/testdata/zones.json \
-            engine
+            engine/build.sh engine/Cargo.toml engine/Cargo.lock engine/rust-toolchain.toml \
+            engine/crates/owm-core engine/crates/owm-ffi
       - uses: actions/setup-java@v6
         if: steps.changed.outputs.skip != 'true'
         with:
@@ -142,6 +153,10 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
+      - uses: ./.github/actions/engine
+        if: steps.changed.outputs.skip != 'true'
+        with:
+          for: android
       # our MapLibre's version is a hash of its patches (docs/android.md#our-maplibre)
       - run: |
           version=$(maplibre/build.sh version)

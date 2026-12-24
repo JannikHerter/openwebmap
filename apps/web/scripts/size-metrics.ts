@@ -92,6 +92,7 @@ export function webMetrics(dist: string): Metrics {
     "web.initial.css": sum(initial.filter((f) => f.endsWith(".css"))),
     "web.initial.files": initial.length,
     "web.app.total": sum(appFiles(dist)),
+    "web.core": sum(appFiles(dist).filter((f) => f.endsWith(".wasm"))),
     "web.embed.initial": sum(pageFiles(dist, "embed.html")),
   };
 }
