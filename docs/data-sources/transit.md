@@ -412,7 +412,16 @@ downloaded daily, and the import's report calls for a look when most of its trip
   lines a day). Nearly all run at the same minutes in both: MOTIS joins some, and the boards list the others once. Two did not, and stood on the boards
   twice with different times: Strasbourg's tram D (DELFI's copy) and Basel's tram 3 to Saint-Louis (Distribus' copy, 5 min
   late). A third, the Saarbahn to Sarreguemines, is "T34" in SNCF's file with two stops only. The operator's own
-  file counts: its line in the list leaves out the other copy (`replaces_lines`).
+  file counts: its line in the list leaves out the other copy (`replaces_lines`). Should the operator's file be missing
+  or end within 14 days, the other copy is back with the next import.
+  That Strasbourg's file is the right one for tram D shows its own notice for 24 December 2026 ("trams 24.12", made on
+  10 December): the last trams leave Poteries at 18:35 (Homme de Fer 18:53, Kehl Rathaus 19:19) and Kehl Rathaus at
+  18:27 (Homme de Fer 18:54, Poteries 19:11). The file has both, to the minute at each of those stops.
+- **The same trip in two files.** MOTIS keeps one copy, and with it that file's stops and the times to change there.
+  Of two equally good copies the one from a country's main file stays (`required` in the list: Germany's,
+  Switzerland's, Luxembourg's and the Dutch one). Otherwise most Swiss trains into France would move to SNCF's
+  stops, and lose Switzerland's times to change and SBB's occupancy forecasts
+  ([our MOTIS](../../scripts/data/transit-motis/README.md)).
   Trains across the border are also in two files, see [DELFI](#delfi-de).
 
 **What France costs the searches of today's countries** (240 searches, 60 of them near the French border, days

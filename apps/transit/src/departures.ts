@@ -209,6 +209,8 @@ const SAME_STOP_M = 150;
 const SAME_TERMINUS_M = 500;
 
 interface Ride extends Listing {
+  /** The trip's own number, if the file has them for buses ("30217", as SNCF's). */
+  number?: string;
   starts: number;
   from: LatLon;
   to: LatLon;
@@ -240,6 +242,8 @@ function ride(row: StopTime): Ride | undefined {
     row,
     feed,
     train: `${row.mode} ${line}`,
+    // (shorter ones are often counted from 1 in each file)
+    number: row.tripShortName?.match(/^0*([1-9]\d{3,})$/)?.[1],
     leaves: Date.parse(leaves),
     at,
     starts,
@@ -254,15 +258,15 @@ function sameRide(a: Ride, b: Ride): boolean {
     Math.abs(a.leaves - b.leaves) <= SAME_TRAIN_MS &&
     Math.abs(a.starts - b.starts) <= SAME_TRAIN_MS &&
     distanceM(a.at, b.at) <= SAME_STOP_M &&
-    distanceM(a.from, b.from) <= SAME_TERMINUS_M &&
-    distanceM(a.to, b.to) <= SAME_TERMINUS_M
+    ((a.number !== undefined && a.number === b.number) ||
+      (distanceM(a.from, b.from) <= SAME_TERMINUS_M && distanceM(a.to, b.to) <= SAME_TERMINUS_M))
   );
 }
 
 /**
  * Buses and trams near a border can be in both countries' files too (Annemasse's are in the
- * Swiss one). They have no number, so the line, the first and last stop and the time at the
- * first stop and at this one have to be the same. Kept is the listing with a delay or
+ * Swiss one). The line and the time at the first stop and at this one have to be the same, and
+ * the first and last stop too unless both files give the trip the same number. Kept is the listing with a delay or
  * cancellation, else the one from the file with most of this board's buses and trams, else one
  * with the line's colour. With two live reports all stay.
  */
