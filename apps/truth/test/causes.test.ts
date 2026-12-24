@@ -204,6 +204,7 @@ test("a small group that got slower without a wrong answer still says no", () =>
   }));
   const both = against(old, (c, i) => (i < 50 ? 236 : (c.answers.old as number)));
   expect(score(both, "new").off).toBe(0);
+  expect(worstLosses(both, "old", "new", 100)).toHaveLength(50);
   expect(mayReplace(compare(both, "old", "new", byRoad, () => "NL"))).toBe("no");
 });
 

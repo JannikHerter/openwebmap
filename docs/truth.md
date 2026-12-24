@@ -37,7 +37,8 @@ kinds of answers (departures, search) use the same lines, so `report` takes seve
   shown to be better or about as good: with 95 % certainty at most 2 points further outside the truth's range and at
   most 5 more wrong answers in 100. An average would hide the group that lost, and "no difference found" may only
   mean that too few were asked: that is `not decided`. Groups under 60 checks are judged together, but each can
-  still say no. More certainty needs more places (`--n`): the same stretch in two runs counts once.
+  still say no when its loss is large (about 10 points at 50 checks, 40 to 50 at 10). Smaller ones only show in the
+  console's list of losses. More certainty needs more places (`--n`): the same stretch in two runs counts once.
 
 ## Driving times: what NDW measures
 

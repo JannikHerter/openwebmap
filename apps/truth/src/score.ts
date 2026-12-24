@@ -170,7 +170,7 @@ export function mayReplace(comparison: Comparison[]): "yes" | "no" | "not decide
 export function worstLosses(checks: Check[], oldEngine: string, newEngine: string, n = 10) {
   const loss = (c: Check) => miss(c, newEngine) - miss(c, oldEngine);
   return checks
-    .filter((c) => c.verdict[newEngine] === "off" && c.verdict[oldEngine] !== "off")
+    .filter((c) => loss(c) > MARGIN.miss)
     .sort((a, b) => loss(b) - loss(a))
     .slice(0, n);
 }
