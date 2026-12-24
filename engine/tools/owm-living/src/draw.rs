@@ -76,22 +76,23 @@ pub struct Reader<'a> {
 /// A block of what is kept apart: the object, its how manieth drawing it is, where, and the drawing.
 pub type Apart = Vec<(ObjId, u32, Bounds, Rc<Drawing>)>;
 
-/// What was read, by where it was. When it is more than `MOST` bytes all of it is thrown away, so that a long run
+/// What was read, by where it was. When it is more than `most` bytes all of it is thrown away, so that a long run
 /// doesn't fill the memory: each thread that draws has several of these. (Keeping what was used last was no faster.)
 struct Cache<K, V> {
     map: HashMap<K, Rc<V>>,
     size: usize,
+    most: usize,
 }
 
 const MOST: usize = 128 << 20;
-
-impl<K, V> Default for Cache<K, V> {
-    fn default() -> Self {
-        Cache { map: HashMap::new(), size: 0 }
-    }
-}
+/// A tile of zoom 12 in a city lists over 25 cells of about 24 MB, and the closer tiles in it need them again.
+const MOST_LISTED: usize = 256 << 20;
 
 impl<K: std::hash::Hash + Eq + Copy, V> Cache<K, V> {
+    fn new(most: usize) -> Cache<K, V> {
+        Cache { map: HashMap::new(), size: 0, most }
+    }
+
     /// `size`: about how many bytes a value takes in memory.
     fn get(
         &mut self,
@@ -104,7 +105,7 @@ impl<K: std::hash::Hash + Eq + Copy, V> Cache<K, V> {
         }
         let v = Rc::new(read()?);
         let size = size(&v);
-        if self.size + size > MOST {
+        if self.size + size > self.most {
             self.map.clear();
             self.size = 0;
         }
@@ -144,13 +145,13 @@ impl<'a> Reader<'a> {
             context,
             before: None,
             old_parents: HashMap::new(),
-            objects: Cache::default(),
-            way_cells: Cache::default(),
-            parents: Cache::default(),
-            relations: Cache::default(),
-            listings: Cache::default(),
-            far: Cache::default(),
-            apart: Cache::default(),
+            objects: Cache::new(MOST),
+            way_cells: Cache::new(MOST),
+            parents: Cache::new(MOST),
+            relations: Cache::new(MOST),
+            listings: Cache::new(MOST_LISTED),
+            far: Cache::new(MOST),
+            apart: Cache::new(MOST),
         }
     }
 
