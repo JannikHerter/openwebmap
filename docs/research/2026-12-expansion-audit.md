@@ -380,7 +380,9 @@ country's dump name, main language(s) (Switzerland: de/fr/it by area, like Belgi
 Web: en, de, nl, fr, tr, ar; Android: en, de, nl, fr. Polish, Czech, Danish and Italian
 speakers get English (docs/research/2026-12-interface-languages.md ranks them). Distances
 are km only (`lib/format.ts`, `valhalla.ts:458` `units: "kilometers"`, `km/h` in navigation):
-fine everywhere on the continent, wrong for the UK.
+fine everywhere on the continent, wrong for the UK. **Fixed** for navigation: speed limits and the
+driver's speed are in mph where the signs are (`roadRules.ts`, Android's `RoadRules.kt`: the whole
+world), and distances in miles are a setting.
 
 ### 20. Things loaded whole that grow with the region — scales, low
 

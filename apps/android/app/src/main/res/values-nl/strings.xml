@@ -357,6 +357,7 @@
     <string name="skySnow">sneeuw</string>
     <string name="skyThunder">onweer</string>
     <string name="speedLimit">Maximumsnelheid %1$s km/u</string>
+    <string name="speedLimitMph">Maximumsnelheid %1$s mijl per uur</string>
     <string name="spokenMetres">%1$s meter</string>
     <string name="distanceUnits">Afstandseenheden</string>
     <string name="kilometres">Kilometers</string>

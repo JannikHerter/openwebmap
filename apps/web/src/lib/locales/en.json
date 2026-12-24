@@ -667,6 +667,7 @@
   "exitNumber": "Exit {n}",
   "lanes": "Lanes",
   "speedLimit": "Speed limit {speed} km/h",
+  "speedLimitMph": "Speed limit {speed} mph",
   "noSpeedLimit": "No speed limit",
   "currentSpeed": "Current speed",
   "vehicle": "Vehicle",
