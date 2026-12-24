@@ -157,7 +157,7 @@ export function parseHamburgFeatures(features: HamburgFeature[], now: number): C
       if (trust === "hard") event.routable = true;
       out.push({
         event,
-        lines: active ? lines : [],
+        lines,
         rampOnly,
         oneWay,
         ...(active ? { closure: trust } : {}),

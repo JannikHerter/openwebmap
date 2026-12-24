@@ -823,6 +823,27 @@ A source marked `optIn` (its licence isn't confirmed) never runs by itself. Nami
 `TRAFFIC_SOURCES` starts it in any case; `all` can stand next to names
 (`TRAFFIC_SOURCES=all,dgt`).
 
+### Closures of both directions
+
+A closure of a two-way road is one report with one line, drawn in whichever direction the publisher
+chose. The apps take a report's line for its driving direction (else they would report the opposite
+carriageway's closures and jams), so the service says when a report holds against its line too:
+`bothDirections`. It is set
+
+- where the reversed line was matched and closed as well (`closureEdges`: NDW, GIPOD, Hamburg), also
+  for a closure that is only planned: it is matched for that, and closes nothing;
+- where the feed gives each direction its own line and the report shows the first (BW), or a stretch
+  for both (`stretches.ts`);
+- not for a motorway's roadway used in both directions, though both are closed. That is a reversible
+  lane (the A1 near Muiden) with the open carriageways 20 m beside it, and the apps look 40 m around
+  the route.
+
+On 2026-12-24, 530 of the 840 closures that affect routes had it (GIPOD 336 of 519, BW 194 of 288, NDW
+none of 33; Hamburg didn't answer), and 99 of the 156 that weren't in force yet (all BW's). Driven
+against their lines, 373 of the 451 the router applies were on the route the router chose, none by the
+line's direction alone; driven along them it was 370. A closure without the flag may still close
+both directions (one that couldn't be placed, for example): the apps then go by its line.
+
 ### Lines without a driving direction
 
 The lines of `digitraffic`, `eismoinfo` and `vegagerdin` lie on the road, but nothing says which way they run.

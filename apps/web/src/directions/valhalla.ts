@@ -15,7 +15,7 @@ import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
-import { routeEventMatcher } from "../traffic/routeEvents.ts";
+import { routeEventGeometry } from "../traffic/routeEvents.ts";
 import {
   type ExcludedSpot,
   exclusionSpots,
@@ -1222,12 +1222,14 @@ async function closuresToAvoid(
       return undefined;
     });
     let added = 0;
-    const matches = routeEventMatcher(shape);
+    const geometryOn = routeEventGeometry(shape);
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
       if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
-      if (!matches(f)) continue;
-      const found = closureSpots({ geometry: f.geometry });
+      // (in driving order: the spots exclude the road in the direction of the line)
+      const geometry = geometryOn({ ...f.properties, geometry: f.geometry });
+      if (!geometry) continue;
+      const found = closureSpots({ geometry });
       for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
       if (found.length) {
         closures.add(String(f.properties.id));

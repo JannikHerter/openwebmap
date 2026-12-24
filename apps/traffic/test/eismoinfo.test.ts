@@ -79,7 +79,7 @@ describe("Lithuanian restrictions", () => {
     const r = restriction(BRIDGE);
     const later = parseEismoinfo({ ...r, startTime: "2027-01-01T00:00:00Z", endTime: null }, NOW);
     expect(later?.event).toMatchObject({ active: false, blocking: false });
-    expect(later?.lines).toEqual([]);
+    expect(later?.closure).toBeUndefined();
     expect(parseEismoinfo({ ...r, endTime: "2026-12-01T00:00:00Z" }, NOW)).toBeUndefined();
   });
 

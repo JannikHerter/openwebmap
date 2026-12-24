@@ -12,6 +12,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 /*
  * Live traffic while navigating: the next traffic report ahead on the route, and whether a
@@ -38,7 +39,13 @@ internal fun placeEvents(events: List<TrafficEvent>, line: LineIndex): List<Plac
     if (events.isEmpty()) return emptyList()
     return events.mapNotNull { event ->
         // The first point on the route and, only when on it, the last point of the report.
-        val start = event.geometry.points.firstNotNullOfOrNull { line.near(it, 40.0) } ?: return@mapNotNull null
+        val points = event.geometry.points
+        val start = points.firstNotNullOfOrNull { line.near(it, 40.0) } ?: return@mapNotNull null
+        if (event.bothDirections) {
+            // the line may run against the route: then its last point there is where the report starts
+            val other = points.asReversed().firstNotNullOf { line.near(it, 40.0) }
+            return@mapNotNull PlacedEvent(event, min(start.alongM, other.alongM), max(start.alongM, other.alongM))
+        }
         val last = (event.geometry as? EventGeometry.Line)?.coordinates?.lastOrNull()
         val end = last?.let { line.near(it, 40.0) }
         PlacedEvent(event, start.alongM, max(start.alongM, end?.alongM ?: start.alongM))
@@ -200,7 +207,7 @@ fun avoidsClosures(
 ): Boolean {
     val candidate by lazy(LazyThreadSafetyMode.NONE) { LineIndex(candidateShape) }
     fun passes(c: TrafficEvent): Boolean {
-        val g = c.geometry as? EventGeometry.Point ?: return eventOnRoute(c.geometry, candidate)
+        val g = c.geometry as? EventGeometry.Point ?: return eventOnRoute(c, candidate)
         val spot = snapToLine(currentShape, g.at)?.point ?: return false
         return candidate.near(spot, SAME_SPOT_M) != null
     }

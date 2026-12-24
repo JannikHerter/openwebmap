@@ -262,6 +262,7 @@ describe("applyStretches", () => {
     expect(snapshot.events[0]).toMatchObject({
       blocking: true,
       routable: true,
+      bothDirections: true,
       geometry: { type: "LineString" },
     });
     expect(snapshot.matchedCount).toBe(1);

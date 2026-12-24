@@ -1653,11 +1653,11 @@ class RouterTest {
     }
 
     /** A closure scheduled on the first route's shape (points 10 to 14), one the router applies then. */
-    private fun closureOnRoute(routable: Boolean = true, id: String = "w1"): String {
-        val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15)
+    private fun closureOnRoute(routable: Boolean = true, id: String = "w1", against: Boolean = false): String {
+        val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15).let { if (against) it.reversed() else it }
         val coords = shape.joinToString(",") { "[${it.lon},${it.lat}]" }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$coords]},""" +
-            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"blocking":true,"routable":$routable}}]}"""
+            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"blocking":true,"routable":$routable,"bothDirections":$against}}]}"""
     }
 
     private val trafficRouter = Router(http, { "en-US" }, TrafficApi(http)) { "" }
@@ -1680,6 +1680,13 @@ class RouterTest {
         assertTrue(excluded.all { (it as kotlinx.serialization.json.JsonObject)["heading_tolerance"].text == "45" })
         assertEquals(1, route.plannedAvoided)
         assertFalse(route.plannedImpossible)
+        // the line of a closure of both directions can run against the drive: the same headings
+        fun headings(spots: Iterable<kotlinx.serialization.json.JsonElement>) =
+            spots.map { (it as kotlinx.serialization.json.JsonObject)["heading"].text }
+        http.requests.clear()
+        http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(against = true)) }
+        trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten))
+        assertEquals(headings(excluded), headings(routeRequests().last().json["exclude_locations"]!!.jsonArray))
         // a report the router doesn't apply is nothing to route around
         http.requests.clear()
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(routable = false)) }

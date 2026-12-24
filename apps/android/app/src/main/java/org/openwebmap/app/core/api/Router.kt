@@ -1618,8 +1618,9 @@ class Router(
             val line by lazy(LazyThreadSafetyMode.NONE) { LineIndex(shape) }
             for (e in events.orEmpty()) {
                 // only what the router would enforce then, not display-only reports
-                if (!e.routable || e.id in closures || !eventOnRoute(e.geometry, line)) continue
-                val found = closureSpots(e.geometry)
+                if (!e.routable || e.id in closures) continue
+                // (in driving order: the spots exclude the road in the direction of the line)
+                val found = closureSpots(geometryOnRoute(e, line) ?: continue)
                 found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
                 if (found.isNotEmpty()) {
                     closures += e.id

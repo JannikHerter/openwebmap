@@ -13,6 +13,7 @@ import {
 import {
   BLOCKING_TYPES,
   closureEdges,
+  coverBothDirections,
   inPeriods,
   type NdwClosure,
   parsePosList,
@@ -229,6 +230,8 @@ export function parseBwSituation(situation: XmlNode, now: number): NdwClosure[] 
     if (road) event.road = road;
     if (closes && trust === "soft") event.penalized = true;
     if (mandatory && allLines.length > 0 && trust === "hard") event.routable = true;
+    // the event has only the first of the lines
+    if (coverBothDirections(closes ? lines : allLines)) event.bothDirections = true;
     if (workType && CAUSES[workType]) event.cause = CAUSES[workType];
     if (rampOnly) event.rampOnly = true;
     if (!mandatory) event.advisory = true;

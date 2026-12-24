@@ -14,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.lineLength
@@ -197,6 +198,9 @@ class TrafficApiTest {
     private fun recordedAlongA44(): List<TrafficEvent> =
         fixtureJson("traffic/events-along-a44.json").getValue("features").jsonArray.map { parseEvent(it)!! }
 
+    private fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>, bothDirections: Boolean = false): Boolean =
+        eventOnRoute(recordedAlongA44()[0].copy(geometry = geometry, bothDirections = bothDirections), LineIndex(route))
+
     @Test
     fun `tells the reports on a carriageway from those of the other one`() {
         // the A44 at Düsseldorf airport: the closed slip road, roadworks towards Essen (twice)
@@ -244,6 +248,22 @@ class TrafficApiTest {
         assertFalse(eventOnRoute(lineAt(LngLat(7.005, 50.99), road[5], LngLat(7.005, 51.01)), road))
         assertFalse(eventOnRoute(lineAt(), road))
         assertFalse(eventOnRoute(lineAt(road[5], road[8]), listOf(road[0])))
+    }
+
+    @Test
+    fun `a closure of both directions is on the route whichever way its line is drawn`() {
+        for (line in listOf(lineAt(road[5], road[8]), lineAt(road[8], road[5]))) {
+            assertTrue(eventOnRoute(line, road, bothDirections = true))
+            val event = recordedAlongA44()[0].copy(geometry = line, bothDirections = true)
+            // in driving order, for the spots a detour leaves out
+            assertEquals(lineAt(road[5], road[8]), geometryOnRoute(event, LineIndex(road)))
+        }
+        // still not one of a crossing road, or beside the route
+        assertFalse(eventOnRoute(lineAt(road[5], LngLat(7.005, 51.01)), road, bothDirections = true))
+        assertFalse(eventOnRoute(lineAt(LngLat(7.008, 51.0005), LngLat(7.005, 51.0005)), road, bothDirections = true))
+        val parsed = feature("""{"id":"x","bothDirections":true}""", """{"type":"LineString","coordinates":[[6.95,50.94],[6.96,50.95]]}""")
+        assertTrue(parsed!!.bothDirections)
+        assertFalse(recordedAlongA44()[0].bothDirections)
     }
 
     @Test

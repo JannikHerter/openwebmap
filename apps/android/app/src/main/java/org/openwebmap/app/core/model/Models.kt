@@ -310,6 +310,8 @@ data class TrafficEvent(
     val maxSpeedKph: Int? = null,
     /** A recommendation, not mandatory. */
     val advisory: Boolean = false,
+    /** Holds for both driving directions; `geometry` is a line in one of them. */
+    val bothDirections: Boolean = false,
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */

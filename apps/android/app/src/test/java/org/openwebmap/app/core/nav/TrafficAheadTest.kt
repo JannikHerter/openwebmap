@@ -74,6 +74,17 @@ class TrafficAheadTest {
     fun `does not count a closure of the other carriageway, drawn the other way`() {
         val opposite = closure.copy(geometry = EventGeometry.Line(listOf(road[102], road[100])))
         assertTrue(avoidsClosures(listOf(opposite), road, road))
+        // unless it holds for both directions
+        assertFalse(avoidsClosures(listOf(opposite.copy(bothDirections = true)), road, road))
+    }
+
+    @Test
+    fun `measures to the near end of a closure of both directions, whichever way it is drawn`() {
+        val against = event("two-way", 90, 80).copy(bothDirections = true)
+        assertEquals(30 * 70.2, eventsAhead(listOf(against), road, along)[0].aheadM, 30.0)
+        // in it, and past it
+        assertEquals(0.0, eventsAhead(listOf(against), road, 85 * 70.2)[0].aheadM, 0.0)
+        assertEquals(emptyList<EventAhead>(), eventsAhead(listOf(against), road, 95 * 70.2))
     }
 
     @Test

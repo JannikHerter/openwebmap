@@ -101,6 +101,13 @@ export interface TrafficEvent {
    * layout, advisory measures) are left out.
    */
   routable?: boolean;
+  /**
+   * The report holds for both driving directions, although `geometry` is one line in one of
+   * them (the publisher's choice): a closure of a two-way road, or of both carriageways.
+   * Without it only the line's own direction is known to be affected. Set once the traffic
+   * service has placed the line on the road, or if the feed says so.
+   */
+  bothDirections?: boolean;
   geometry: LineStringGeometry | PointGeometry;
   updatedAt: string;
 }
