@@ -400,6 +400,19 @@ describe("bad input", () => {
   });
 });
 
+it("says why a feed can't be fetched", async () => {
+  const state = new TrafficState();
+  state.register({
+    info: { id: "sct", pollIntervalS: 300 },
+    poll: async () => emptySnapshot(),
+  } as unknown as TrafficSource);
+  const cause = Object.assign(new Error("Connect Timeout Error"), {
+    code: "UND_ERR_CONNECT_TIMEOUT",
+  });
+  state.markError("sct", new TypeError("fetch failed", { cause }));
+  expect(state.statuses()[0]?.lastError).toBe("fetch failed (UND_ERR_CONNECT_TIMEOUT)");
+});
+
 describe("rate limits", () => {
   const app = createApp({
     state: new TrafficState(),

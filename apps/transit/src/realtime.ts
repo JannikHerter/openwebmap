@@ -35,6 +35,7 @@ import { join } from "node:path";
 import { pipeline, Readable } from "node:stream";
 import { promisify } from "node:util";
 import { constants, createZstdDecompress, zstdCompress, zstdDecompress } from "node:zlib";
+import { describeError } from "@openwebmap/shared/errors";
 import { validateFeedList } from "./gbfs/poller.ts";
 
 const compress = promisify(zstdCompress);
@@ -620,7 +621,7 @@ export class RtRelay {
     } catch (e) {
       if (this.abort.signal.aborted) return;
       f.failed++;
-      f.error = e instanceof Error ? e.message : String(e);
+      f.error = describeError(e);
       if (!(e instanceof NoRoom)) h.failures++;
       const now = this.opts.now();
       const longer = (s: number, n: number) => Math.min(maxBackoffS, s * 2 ** n);
