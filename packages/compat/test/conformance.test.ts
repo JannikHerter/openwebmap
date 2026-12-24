@@ -76,7 +76,6 @@ describe("the documented API", () => {
       [
         "AnalyticsEvent",
         "LatLngAltitude",
-        "MapElement",
         "MapsNetworkError",
         "MapsRequestError",
         "MapsServerError",

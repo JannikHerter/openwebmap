@@ -31,7 +31,8 @@ distance matrix, place search and autocomplete (the classes from before 2025).
 - Details, search and routes only in our [countries](../README.md). Elsewhere: a coarse map of the world.
 - No aerial images: `satellite` and `hybrid` show the road map. No Street View, no 3D globe.
 - Places have no ratings, photos and prices. Place ids are ours: ids you stored from elsewhere aren't found.
-- Not yet: the new `places.*` and `routes.*` classes (`Place`, `AutocompleteSuggestion` …) and web components for them.
+- Newer parts that are there: `Place`, `AutocompleteSuggestion`, `gmp-place-autocomplete` (without opening hours, photos, ratings), `gmp-map` and `gmp-advanced-marker`.
+- Not yet: the new `routes.*` classes and the other web components (`gmp-place-details` …).
 - The page's console says it once when a page asks for something we don't have.
 
 When you move, take your own data with you, not Google's: addresses it geocoded for you may not be kept.

@@ -5,6 +5,7 @@ import { MVCArray, MVCObject } from "./base/mvc.ts";
 import * as constants from "./constants.ts";
 import { encoding, poly } from "./geometry/poly.ts";
 import { spherical } from "./geometry/spherical.ts";
+import { defineMapElement, MapElement } from "./map/element.ts";
 import { GoogleMap, MapTypeRegistry } from "./map/map.ts";
 import { ImageMapType, StyledMapType } from "./map/tiles.ts";
 import { AdvancedMarkerElement, defineElements, PinElement } from "./overlays/advancedMarker.ts";
@@ -40,6 +41,7 @@ import {
 
 defineElements();
 definePlaceElement();
+defineMapElement();
 
 const geometry = { spherical, encoding, poly };
 const marker = {
@@ -64,6 +66,7 @@ export const maps = {
   MVCObject,
   MVCArray,
   Map: GoogleMap,
+  MapElement,
   MapTypeRegistry,
   StyledMapType,
   ImageMapType,
@@ -122,6 +125,7 @@ export async function importLibrary(name: string): Promise<object> {
     case "maps":
       return pick(
         "Map",
+        "MapElement",
         "InfoWindow",
         "MapTypeRegistry",
         "StyledMapType",

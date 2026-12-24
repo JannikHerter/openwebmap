@@ -11,6 +11,14 @@ export const Base = (
   typeof HTMLElement === "function" ? HTMLElement : class {}
 ) as typeof HTMLElement;
 
+/** "52.5,13.4", as the attributes of the elements write a place. */
+export function pairOf(value: string): LatLngLike | undefined {
+  const [lat, lng] = value.split(",").map(Number);
+  return Number.isFinite(lat) && Number.isFinite(lng)
+    ? { lat: lat as number, lng: lng as number }
+    : undefined;
+}
+
 type PinOptions = {
   background?: string | null;
   borderColor?: string | null;
@@ -22,11 +30,21 @@ type PinOptions = {
 
 /** `google.maps.marker.PinElement` */
 export class PinElement extends Base {
+  static observedAttributes = ["background", "border-color", "glyph-color", "scale"];
   private look: PinOptions;
   constructor(options?: PinOptions | null) {
     super();
     this.look = { ...options };
-    this.render();
+    if (options) this.render();
+  }
+  /** (Made by the page's HTML it mustn't have anything in it before.) */
+  connectedCallback() {
+    if (!this.firstElementChild) this.render();
+  }
+  attributeChangedCallback(name: string, _old: string | null, value: string | null) {
+    const key = name.replace(/-c/, "C") as "background" | "borderColor" | "glyphColor" | "scale";
+    this.look = { ...this.look, [key]: value };
+    if (this.isConnected) this.render();
   }
   /** (Until 2025 the pin was a property of the object, not the object itself.) */
   get element(): HTMLElement {
@@ -81,6 +99,7 @@ for (const key of [
 
 /** `google.maps.marker.AdvancedMarkerElement`: the element itself stands on the map. */
 export class AdvancedMarkerElement extends Base {
+  static observedAttributes = ["position", "gmp-clickable", "gmp-draggable"];
   private _map: MapImpl | null = null;
   private _position: LatLng | null = null;
   private _content: Node | null = null;
@@ -92,15 +111,46 @@ export class AdvancedMarkerElement extends Base {
   gmpDraggable = false;
   collisionBehavior: string | null = null;
 
+  private dressed = false;
+
   constructor(options?: Record<string, unknown> | null) {
     super();
-    this.style.cssText = "position:absolute;left:0;top:0;display:block";
     this.listen();
-    this.pin.append(new PinElement());
+    this.pin.append(new PinElement({}));
     for (const [key, value] of Object.entries(options ?? {}))
       if (key !== "map") (this as unknown as Record<string, unknown>)[key] = value;
-    if (!this._content) this.content = null;
+    if (options) this.dress();
     if (options?.map) this.map = options.map as MapImpl;
+  }
+
+  /** Not in the constructor when the page's HTML makes it: there it mustn't have anything yet. */
+  private dress() {
+    if (this.dressed) return;
+    this.dressed = true;
+    this.style.cssText += ";position:absolute;left:0;top:0;display:block";
+    if (this._content) return;
+    // what stands in the element in the page's HTML
+    const own = [...this.children];
+    if (own.length) this._content = own[0] ?? null;
+    else this.content = null;
+  }
+  connectedCallback() {
+    if (!this.dressed)
+      // the page's parser may be here before the element's children
+      new MutationObserver((changes, watch) => {
+        const own = changes
+          .flatMap((c) => [...c.addedNodes])
+          .filter((n) => n.nodeType === 1 && n !== this.pin && n.parentNode === this);
+        if (this._content) watch.disconnect();
+        else if (own[0]) this.content = own[0];
+      }).observe(this, { childList: true });
+    this.dress();
+  }
+  attributeChangedCallback(name: string, _old: string | null, value: string | null) {
+    if (name === "position") this.position = value === null ? null : pairOf(value);
+    else if (name === "gmp-clickable") this.gmpClickable = value !== null;
+    else this.gmpDraggable = value !== null;
+    this.reach();
   }
 
   get element(): HTMLElement {
@@ -110,6 +160,7 @@ export class AdvancedMarkerElement extends Base {
     return this._map;
   }
   set map(map: MapImpl | null | undefined) {
+    this.dress();
     this._map = map ?? null;
     this.view?.delete(this);
     this.view = undefined;

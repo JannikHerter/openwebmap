@@ -143,6 +143,46 @@ describe("what lies over the map", () => {
   });
 });
 
+describe("a map in the page's HTML", () => {
+  it("has its markers and controls inside", async () => {
+    document.body.innerHTML = `
+      <gmp-map center="52.5163,13.3777" zoom="12" map-id="x">
+        <gmp-advanced-marker position="52.5,13.4" title="Here" gmp-clickable></gmp-advanced-marker>
+        <gmp-advanced-marker position="52.6,13.4"><b>42</b></gmp-advanced-marker>
+        <button slot="control-block-start-inline-end">Mine</button>
+      </gmp-map>`;
+    const element = document.querySelector("gmp-map") as InstanceType<typeof g.MapElement>;
+    await settle();
+    expect(element.innerMap).toBeInstanceOf(g.Map);
+    expect(element.innerMap.getCenter().toJSON()).toEqual(berlin);
+    expect(element.zoom).toBe(12);
+    expect(markersOn(element)).toBe(2);
+    const [plain, own] = element.querySelectorAll("gmp-advanced-marker");
+    expect(plain.querySelector("svg")).not.toBeNull();
+    expect(plain.position.lat()).toBe(52.5);
+    expect(own.querySelector("svg")).toBeNull();
+    expect(own.content.textContent).toBe("42");
+    expect(element.querySelector(".owm-corner button[slot]")?.textContent).toBe("Mine");
+    const zoomed = vi.fn();
+    element.addEventListener("gmp-zoomchange", zoomed);
+    element.zoom = 13;
+    expect(zoomed).toHaveBeenCalledTimes(1);
+  });
+  it("can be made by a script, piece by piece", () => {
+    const map = document.createElement("gmp-map") as InstanceType<typeof g.MapElement>;
+    const marker = document.createElement("gmp-advanced-marker") as InstanceType<
+      typeof g.marker.AdvancedMarkerElement
+    >;
+    map.center = berlin;
+    map.zoom = 9;
+    marker.position = berlin;
+    document.body.append(map);
+    marker.map = map.innerMap;
+    expect(marker.querySelector("svg")).not.toBeNull();
+    expect(markersOn(map)).toBe(1);
+  });
+});
+
 describe("a page with old scripts", () => {
   it("may have its own `find` on every array", () => {
     const original = Array.prototype.find;
