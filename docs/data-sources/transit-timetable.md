@@ -188,7 +188,8 @@ FlixBus (with FlixTrain) and BlaBlaCar Bus each publish one file for all of Euro
   trips on those 21 days FlixBus' own file has all but 35. MOTIS joins most of the two (1,140 of
   1,280 in a small import), but every eighth trip is listed with other stops and would be there twice,
   some under the bare number ("820"). So DELFI's are left out while FlixBus' file is used (`replaces`).
-  Without it, or when it ends within two weeks, the next import has DELFI's again.
+  Without it, or when it ends within two weeks, the next import has DELFI's again. In those last two weeks some trips are there twice.
+  The daily report names FlixBus' file when it wasn't confirmed for a week (`max_age_days`) or is about to end.
 - **Not said by the files:** which rides can't be booked. Both allow boarding and alighting at every stop.
 - **BlaBlaCar's file ends early:** the one of 2026-12-23 is complete until 3 January and has nothing after the
   5th. It puts up a new one every day, at the same address, with the rides on sale: the daily import takes it.
