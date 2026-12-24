@@ -89,13 +89,17 @@ describe("transit-feeds.jsonl", () => {
   });
 
   it("gives the region today's four feeds and Czechia's three", () => {
+    // (a copy: in the checkout the options also depend on the timetables downloaded there)
+    for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
+      copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
+    }
     const sh = execFileSync(
       "bash",
       [
         "-c",
         `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "prepare \${#TRANSIT_PREPARE[@]}"`,
         "_",
-        SCRIPTS,
+        join(root, "scripts/data"),
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
