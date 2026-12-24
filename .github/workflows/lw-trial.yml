@@ -21,8 +21,14 @@ jobs:
         with: { path: kept.tar, lookup-only: true, key: "lw-kept-${{ hashFiles('trial/q.txt', 'trial/record.sh') }}" }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: transit-motis-d9f952750d3b1b79f69cadf7c63d2fbf864a4ed0f85dd23b1302f6820addbf6f, fail-on-cache-miss: true } # the live server's (only the import changed since)
+      - id: motis
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}" }
+      - if: steps.motis.outputs.cache-hit != 'true'
+        run: scripts/data/build-transit-motis.sh && docker save -o motis.tar ""
+      - if: steps.motis.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "${{ steps.motis.outputs.cache-primary-key }}" }
       - if: steps.kept.outputs.cache-hit != 'true'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: trial/setup.sh
@@ -39,14 +45,14 @@ jobs:
     strategy:
       fail-fast: false
       # each part compares the services with each other on its own runner
-      matrix: { part: [lab-0, lab-1, lab-2, lab-3, lab-4, lab-5] }
+      matrix: { part: [serial-0, serial-1, serial-2, serial-3, load] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: transit-motis-d9f952750d3b1b79f69cadf7c63d2fbf864a4ed0f85dd23b1302f6820addbf6f, fail-on-cache-miss: true } # the live server's (only the import changed since)
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: kept.tar, key: "lw-kept-${{ hashFiles('trial/q.txt', 'trial/record.sh') }}", fail-on-cache-miss: true }
       - env: { GH_TOKEN: "${{ github.token }}" }

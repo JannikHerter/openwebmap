@@ -70,7 +70,7 @@ export class MotisProxy {
           const a = await http(this.upstream(), req.method ?? "GET", req.url ?? "/", body.length ? body : undefined);
           if (isPlan) {
             const u = new URL(req.url ?? "", "http://x"); const b = body.length ? JSON.parse(body.toString()) : {};
-            const far = u.searchParams.get("numItineraries") === "0";
+            const far = (u.searchParams.get("transitModes") ?? "").startsWith("TRAM,SUBWAY,FERRY,AIRPLANE");
             let its: any[] = []; try { its = JSON.parse(a.body.toString()).itineraries ?? []; } catch {}
             this.log.push({ q: this.q, svc: this.svc, far, ms: a.ms, cpu: this.serial ? this.cpu() - cpu0 : 0, status: a.status, nf: b.fromOffsets?.length ?? 0, nt: b.toOffsets?.length ?? 0, window: Number(u.searchParams.get("searchWindow")), bytes: a.body.length, n: its.length, timeout: u.searchParams.get("timeout") });
             if (this.keep) {
