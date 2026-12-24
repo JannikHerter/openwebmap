@@ -37,7 +37,7 @@ const R = 6_371_000;
 const rad = Math.PI / 180;
 
 /**
- * Where on the route the car is when nothing is known yet (navigation starts, a new route). On
+ * Where on the route the car is when nothing is known yet (navigation starts). On
  * a road the route takes out and back, GPS noise decides which of the two is nearer, and
  * `snapAhead` stays on the one chosen here. So of the parts of the route that fit about equally
  * well (within the position's error) it is the first one: a route asked from where the car is
