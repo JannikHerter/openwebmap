@@ -11,7 +11,7 @@ import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { SKY_ZOOM } from "./sky.ts";
+import { inLeaf, SKY_ZOOM } from "./sky.ts";
 import { type Hidden, hiddenAt } from "./sun.ts";
 import { askForSky, useSky } from "./table.ts";
 
@@ -238,7 +238,7 @@ export function SkyLayer() {
                 style={{ background: COLORS[dark ? "dark" : "light"][state] }}
                 aria-hidden
               />
-              {t(name)}
+              {t(name === "skyTree" && inLeaf(time) ? "skyTreeLeaf" : name)}
             </li>
           ))}
         </ul>

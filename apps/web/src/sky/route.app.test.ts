@@ -31,11 +31,14 @@ const trip = (shape: LngLat[], time: number) => {
   return { ...recorded.trip, summary, legs: [leg] };
 };
 
-test("walking alternatives say how much of them is in the sun", async () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-20T11:00:00Z") });
+test.each([
+  ["2027-03-20T11:00:00Z", "about 0 % in the sun, 100 % behind trees"],
+  ["2027-07-20T11:00:00Z", "about 0 % in the sun, 100 % in tree shade"],
+])("walking alternatives say how much of them is in the sun (%s)", async (now, trees) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
   serveStreets([
     { line: SUNNY, kind: 0 },
-    { line: SHADY, kind: 1 },
+    { line: SHADY, kind: 2 },
   ]);
   const routes = {
     ...driveRoutes,
@@ -45,6 +48,6 @@ test("walking alternatives say how much of them is in the sun", async () => {
   const app = await openApp("/?dir=7.612,51.95;7.624,51.95&names=A|B&mode=pedestrian", { routes });
   const options = () => [...document.querySelectorAll(".route-option")].map((o) => o.textContent);
   await waitFor(() => expect(options()[0]).toContain("If it's clear: about 100 % in the sun"));
-  expect(options()[1]).toContain("If it's clear: about 0 % in the sun");
+  expect(options()[1]).toContain(`If it's clear: ${trees}`);
   expect(app.$(".panel")?.textContent).toContain("Heights: Geobasis NRW");
 });

@@ -3,7 +3,7 @@ import { savesData, slowConnection } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import type { Streets, SunAlong } from "./along.ts";
-import type { SkyTable } from "./sky.ts";
+import { inLeaf, type SkyTable } from "./sky.ts";
 import { useSky } from "./table.ts";
 
 const STEP_MS = 5 * 60_000;
@@ -68,10 +68,13 @@ export function useRouteSun(routes: Trip[], wanted: boolean) {
 /** To the nearest 10 %: a street's pavements and its middle differ by more. */
 const tens = (share: number) => Math.round(share * 10) * 10;
 
-/** "If it's clear: about 40 % in the sun, 20 % behind trees" */
+/** "If it's clear: about 40 % in the sun, 20 % behind trees" (on foot and by bike it is for now) */
 export function sunText({ sun, trees }: SunAlong): string {
   return tens(trees)
-    ? t("routeSunTrees", { sun: tens(sun), trees: tens(trees) })
+    ? t(inLeaf(Date.now()) ? "routeSunTreesLeaf" : "routeSunTrees", {
+        sun: tens(sun),
+        trees: tens(trees),
+      })
     : t("routeSun", { sun: tens(sun) });
 }
 

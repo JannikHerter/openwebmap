@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { covers, parseSky } from "./sky.ts";
+import { covers, inLeaf, parseSky } from "./sky.ts";
 import { hiddenAt, sunAt } from "./sun.ts";
 
 const MUENSTER = [7.63, 51.96] as const;
@@ -95,4 +95,9 @@ test("a file of another format is no data", () => {
     { ...good, credit: undefined },
   ])
     expect(parseSky(broken)).toBeUndefined();
+});
+
+test("trees count as in leaf only from June to September", () => {
+  const leafy = Array.from({ length: 12 }, (_, month) => inLeaf(Date.UTC(2027, month, 15)));
+  expect(leafy.flatMap((leaf, month) => (leaf ? [month + 1] : []))).toEqual([6, 7, 8, 9]);
 });

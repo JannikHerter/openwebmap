@@ -69,3 +69,13 @@ export function parseSky(json: unknown): SkyTable | undefined {
 export function covers({ bounds: [west, south, east, north] }: SkyTable, [lon, lat]: LngLat) {
   return lon >= west && lat >= south && lon <= east && lat <= north;
 }
+
+/**
+ * Whether the trees are in leaf: then it is about as dark behind them as in the shade of houses, in
+ * winter mostly not (docs/data-sources/street-sky.md). Only the months between the two summer
+ * photos that was measured in, for the north.
+ */
+export function inLeaf(time: number): boolean {
+  const month = new Date(time).getUTCMonth();
+  return month >= 5 && month <= 8;
+}

@@ -46,6 +46,18 @@ sun of about 11:40 UTC, at 17,490 points of street:
 Sun and shade together are right at 91.0 % of the points. With every point's own sky instead of
 the kinds it would be 93.2 %.
 
+### Behind trees, with and without leaves
+
+Measured (2026-12-24, `leaf_photo.py`) on the same streets of Dortmund and Essen (4 km² each) in two aerial photos of
+Geobasis NRW: one of spring, one of summer. Points under a crown are left out, as the photo shows the tree there.
+
+| Photo | Sun: dark | Behind trees: dark | Shade: dark |
+|---|---|---|---|
+| Dortmund, 7 March 2025 | 7 % | 30 % | 90 % |
+| Essen, 7 April 2025 | 7 % | 53 % | 93 % |
+| Dortmund, 1 September 2024 | 15 % | 75 % | 84 % |
+| Essen, 25 June 2024 | 8 % | 77 % | 92 % |
+
 ### The line on the place card
 
 "Sun outside if it's clear: about 14:00 – 17:30" is for the nearest street with data, at most 40 m
@@ -79,7 +91,8 @@ themselves fit reality is the table above.) A pavement can differ from the middl
 ## What it doesn't know
 
 - **Clouds.** It is the sun of a clear sky, and the layer says so.
-- **Leaves.** "Behind trees" is one state all year. How dark it is there in summer isn't measured yet.
+- **Which tree has leaves when.** The app calls it "tree shade" from June to September, and "behind trees" in
+  the other months. In May and October it depends on the tree and the year.
 - **Changes since the flight** (Münster: January 2024): new houses, felled trees.
 - **Hills more than 400 m away**, which matter when the sun is low.
 - **Streets without a line are unknown,** never "sunny": tunnels, roofed ways, squares, and the last
