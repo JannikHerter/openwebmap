@@ -943,6 +943,41 @@ Locally the same script compares two builds on a quiet machine:
 `scripts/ci/bench-ab.sh <dist A> <dist B> <out folder>`. Its timings on a busy machine say
 nothing.
 
+### Experiments on GitHub's runners
+
+A trial workflow on a branch of its own (a data build, a load test, a benchmark) runs on the same 20
+places as the pull requests' checks, and GitHub starts jobs in the order they came. On 2026-12-23 and
+12-24 such trials took two thirds of all runner minutes, and in the afternoon the checks waited up to 35 minutes
+for them. So all experiments share a few slots: 5 by day, 12 from 23:00 to 7:00 (Berlin). A job without a
+free slot waits, without a runner and without being cancelled. Each trial workflow asks for its slots first:
+
+```yaml
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 3, minutes: 40 }   # how many jobs take a slot, and what the longest takes, roughly
+  build:                             # one job
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+  measure:                           # two at once: the matrix' jobs take the slots after it
+    needs: [slots, build]
+    strategy: { matrix: { index: [1, 2] } }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.index] }}", queue: max }
+```
+
+- **Every job takes a slot**, except ones that take less than a minute. Jobs that wait for each other can
+  share one: use the same index.
+- **`minutes`** decides which slot is free first, and who may start at night. Jobs of up to 20 minutes
+  have a slot that longer ones don't get. Always set `timeout-minutes` too: a hung job holds its slot.
+- **Let a run fail early**: check inputs, disk space and downloads before the hours of work. On each of
+  those two days ~1,450 minutes went into runs that failed or were cancelled.
+- **Long ones at night**: a run of several hours started after 23:00 holds up nobody. One that was
+  started before and still waits keeps its day slot: cancel it and start it again.
+- A new workflow that isn't an experiment goes into the list in `scripts/ci/experiment-slots.test.ts`.
+
 ### Serving load test
 
 Can one machine serve this data? The "Serving load test" workflow (`serving-load-test.yml`, by hand

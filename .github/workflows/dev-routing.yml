@@ -18,9 +18,21 @@ on:
       - scripts/ci/router-work.ts
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  # a run by hand is an experiment (docs/development.md#experiments-on-githubs-runners)
+  slots:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/experiment-slots.yml
+    with: { minutes: 20 }
+
   routing:
+    needs: slots
+    if: ${{ !cancelled() && needs.slots.result != 'failure' }}
+    concurrency:
+      group: ${{ needs.slots.outputs.slots && fromJSON(needs.slots.outputs.slots)[0] || format('routing-{0}', github.run_id) }}
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
