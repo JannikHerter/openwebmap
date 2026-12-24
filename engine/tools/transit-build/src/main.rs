@@ -1,7 +1,7 @@
 //! transit-build <out.pack> <first day, YYYYMMDD> <days> <depth> <days whose needs count> <GTFS folder>…
 //!
 //! Working out what people need who only pass through takes longest, so it is done for a few days, counted from the first one:
-//! `1,2,3/12,15,17` = the next days themselves, for questions about them, and a Tuesday, a Friday and a Sunday of a usual week for all others.
+//! `1,2,3/12,15,17` = the next days themselves, for questions about them, and these with a Tuesday, a Friday and a Sunday of a usual week for all others.
 //!
 //! A folder's name is its feed's; `KEEP="nl ch"` names the feeds whose copy of a train wins. Beside the pack: `.root` (where
 //! its root starts), `.stops.tsv`, `.trips.tsv` and `.routes.tsv` with what the numbers in it are in the timetable, for the server that
@@ -80,7 +80,9 @@ fn main() -> std::io::Result<()> {
         })
     };
     let file = BufWriter::new(File::create(out)?);
-    let mut need = Need::any(usual.iter().map(of).collect());
+    // the next days count for all others too: who leaves on the last of them reads the blocks for those, and it may be a holiday
+    let all: std::collections::BTreeSet<&i32> = usual.iter().chain(&next).collect();
+    let mut need = Need::any(all.into_iter().map(of).collect());
     need.0.resize(tt.patterns.len(), None);
     let mut soon = next
         .iter()
