@@ -1,0 +1,43 @@
+name: Trial - timetables of new countries, delays with and without a change of MOTIS
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/rtcmp.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  rtcmp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: write, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: transit-motis-abbf475d1f853eb5decf059b5fac5e7d6939b9c5d9d01b7c285948dbaa517f52, fail-on-cache-miss: true }
+      - run: docker load -qi motis.tar; rm motis.tar; docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/motis:before
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/feeds, key: transit-feeds-none, restore-keys: transit-feeds- }
+      - name: Ask
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p w out; read -r NEW <trial/rtcmp.run
+          docker load -qi motis.tar; docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/motis:after
+          gh release download trial-transit-countries -p "with-$NEW.tar.zst" -O - | tar -C w --zstd -x & gh release download trial-transit-countries -p "rt-$NEW.tar" -O - | tar -C w -x & gh release download trial-transit-countries -p trial-feeds.tar -O - | tar -x & wait
+          python3 -I trial/withrt.py w/new trial/odbl-rt.json
+          docker network create n >/dev/null
+          docker run -d --name transit --network n -v "$PWD/trial:/t:ro" -v "$PWD/w:/w:ro" python:3-alpine python3 -I /t/rt.py serve /w/rt 8096 >/dev/null
+          for s in "before 18201" "after 18202"; do set -- $s
+            docker run -d --name $1 --network n -v "$PWD/w/new:/data" -p 127.0.0.1:$2:8080 localhost/motis:$1 /motis server -d /data >/dev/null
+          done
+          for p in 18201 18202; do scripts/dev/wait-http.sh http://127.0.0.1:$p/api/v1/health --timeout 300; done
+          # every live feed was applied at least once
+          sleep 130
+          for p in 18201 18202; do curl -s http://127.0.0.1:$p/metrics | grep -i gtfsrt | grep -E 'sncf|zou' | cut -c1-200 | head -30 | tee "out/metrics-$p.txt" || true; done
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
+          timeout 1200 python3 -I trial/rtcmp.py 18201 18202 w/rt data/transit/feeds out/rtcmp.json 2>&1 | tee out/rtcmp.txt | cut -c1-400
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: rtcmp, path: out, retention-days: 1 }
