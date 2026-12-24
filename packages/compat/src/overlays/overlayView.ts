@@ -1,4 +1,4 @@
-import { reportAsync } from "../base/event.ts";
+import { event, reportAsync } from "../base/event.ts";
 import { LatLng, type LatLngLike, Point, toLatLng } from "../base/latlng.ts";
 import { MVCObject, MVCObjectImpl } from "../base/mvc.ts";
 import { publish } from "../base/publish.ts";
@@ -85,9 +85,15 @@ export class OverlayViewImpl extends MVCObjectImpl {
     state.on = next;
     if (state.waiting) return;
     state.waiting = true;
-    queueMicrotask(() => {
+    const go = () => {
       state.waiting = false;
       attach(this, state.on as MapImpl | undefined);
+    };
+    queueMicrotask(() => {
+      const map = state.on as MapImpl | undefined;
+      // onAdd() and draw() ask the map for its bounds: not before it has some
+      if (!map || map.getBounds()) go();
+      else event.addListenerOnce(map, "bounds_changed", go);
     });
   }
   getPanes() {
@@ -144,3 +150,9 @@ export const OverlayView = publish(OverlayViewImpl, "OverlayView", MVCObject, {
   preventMapHitsFrom: (el: HTMLElement) => shield(el),
   preventMapHitsAndGesturesFrom: (el: HTMLElement) => shield(el),
 });
+/*
+ * Old clusterers copy `for (k in OverlayView.prototype)` onto their own prototype *after* they
+ * have defined these three there: what we have must not show up in the loop.
+ */
+for (const name of ["onAdd", "draw", "onRemove"] as const)
+  Object.defineProperty(OverlayView.prototype, name, { enumerable: false });

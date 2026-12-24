@@ -4,14 +4,23 @@
   const maps = window.google.maps;
   const instances = {};
   const unknown = {};
+  /** Our own two on each map (watch, below) aren't the page's. */
+  const OURS = new Set(["bounds_changed", "tilesloaded"]);
   const listenersOf = (o) => {
     const symbol = Object.getOwnPropertySymbols(o).find((s) => o[s]?.listeners instanceof Map);
-    return symbol ? [...o[symbol].listeners.keys()] : [];
+    if (!symbol) return [];
+    return [...o[symbol].listeners]
+      .filter(
+        ([name, list]) => list.length > (instances.Map?.includes(o) && OURS.has(name) ? 1 : 0),
+      )
+      .map(([name]) => name);
   };
   const counted = (Class, name) => {
     const add = (o) => {
       instances[name] ??= [];
-      if (!instances[name].includes(o)) instances[name].push(o);
+      if (instances[name].includes(o)) return;
+      instances[name].push(o);
+      if (name === "Map") watch(o);
     };
     const proxy = new Proxy(Class, {
       construct(target, args, newTarget) {
@@ -55,6 +64,12 @@
     },
   });
   const place = (v) => (v && typeof v.lat === "function" ? v : v ? new maps.LatLng(v) : undefined);
+  // which maps have drawn all they need since they last moved
+  const drawn = new WeakSet();
+  const watch = (map) => {
+    maps.event.addListener(map, "bounds_changed", () => drawn.delete(map));
+    maps.event.addListener(map, "tilesloaded", () => drawn.add(map));
+  };
   window.__rec = { unknown };
   window.__act = {
     instances,
@@ -82,6 +97,11 @@
       const at = place(o.getCenter?.() ?? o.getPosition?.() ?? o.position);
       return { zoom: o.getZoom?.(), at: at ? [at.lat(), at.lng()] : null, map: !!o.map };
     },
+    /** Whether every map on the page that has a size and a place is drawn. */
+    ready: () =>
+      (instances.Map ?? []).every(
+        (m) => drawn.has(m) || !m.getBounds() || !m.getDiv().isConnected || !m.getDiv().clientWidth,
+      ),
     /** What a visitor sees. */
     shown: () =>
       [...document.querySelectorAll(".gm-style.owm-compat")].map((root) => {

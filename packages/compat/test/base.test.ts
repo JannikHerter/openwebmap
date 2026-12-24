@@ -64,6 +64,15 @@ describe("events", () => {
     expect(() => vi.runAllTimers()).toThrow("the site's own");
     vi.useRealTimers();
   });
+  it("puts up with a listener that isn't there", () => {
+    const o = new MVCObject() as Any;
+    o.addListener("hey", undefined);
+    event.addDomListener(window, "load", undefined as never);
+    expect(() => {
+      event.trigger(o, "hey");
+      window.dispatchEvent(new Event("load"));
+    }).not.toThrow();
+  });
   it("binds properties both ways", () => {
     const [a, b] = [new MVCObject() as Any, new MVCObject() as Any];
     a.set("p", 1);

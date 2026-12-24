@@ -179,15 +179,17 @@ export class TileLayers {
   private layers: Layer[] = [];
   private readonly map: MapImpl;
   private readonly view: View;
+  private readonly custom: (id: string) => MapTypeLike | undefined;
 
-  constructor(map: MapImpl, view: View) {
+  constructor(map: MapImpl, view: View, custom: (id: string) => MapTypeLike | undefined) {
     this.map = map;
     this.view = view;
+    this.custom = custom;
   }
 
   update() {
     const id = this.map.getMapTypeId();
-    const base = this.map.mapTypes.get(id) as MapTypeLike | undefined;
+    const base = this.custom(id);
     const wanted = [
       ...(base && !(base instanceof StyledMapType) ? [base] : []),
       ...this.map.overlayMapTypes.getArray().filter((t): t is MapTypeLike => !!t),

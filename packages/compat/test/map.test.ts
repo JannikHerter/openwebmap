@@ -72,6 +72,38 @@ describe("Map", () => {
   });
 });
 
+describe("OverlayView", () => {
+  it("leaves an old clusterer's own methods alone, and draws when the map has bounds", async () => {
+    // (as MarkerClusterer does it: its methods first, then all of OverlayView's in a loop)
+    const calls: unknown[] = [];
+    // biome-ignore lint/suspicious/noExplicitAny: a constructor of old
+    function Clusterer(this: any, map: object) {
+      for (const key in g.OverlayView.prototype)
+        Clusterer.prototype[key] = g.OverlayView.prototype[key];
+      this.setMap(map);
+    }
+    Clusterer.prototype.onAdd = function () {
+      calls.push(["onAdd", !!this.getPanes().overlayMouseTarget]);
+    };
+    Clusterer.prototype.draw = function () {
+      calls.push(["draw", !!this.getMap().getBounds(), !!this.getProjection()]);
+    };
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    // biome-ignore lint/suspicious/noExplicitAny: called with new
+    new (Clusterer as any)(map);
+    expect(calls).toEqual([]);
+    await settle();
+    expect(calls.slice(0, 2)).toEqual([
+      ["onAdd", true],
+      ["draw", true, true],
+    ]);
+  });
+  it("finds the base map's own limits", () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    expect(map.mapTypes[map.getMapTypeId()].maxZoom).toBe(22);
+  });
+});
+
 describe("Marker and InfoWindow", () => {
   it("goes on and off the map", () => {
     const div = box();

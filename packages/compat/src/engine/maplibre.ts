@@ -1,5 +1,6 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import * as gl from "maplibre-gl";
+import { regionBounds } from "../../../../apps/web/src/config.ts";
 import { pmtilesTile } from "../../../../apps/web/src/map/pmtiles.ts";
 import { syncPixelRatio, usesSoftwareRendering } from "../../../../apps/web/src/map/software.ts";
 import { buildStyle } from "../../../../apps/web/src/map/style.ts";
@@ -81,6 +82,28 @@ export const createEngine: CreateEngine = ({
   const lite = usesSoftwareRendering(map.getCanvas());
   syncPixelRatio(map, lite);
 
+  /**
+   * Beyond the region our tiles cover, the style has a map of the world to zoom 8 underneath,
+   * hidden until somebody looks there (style.ts, `syncBackdrop`: for the app's one map; a site
+   * may have several). The light style for software drawing leaves it out: there the full one
+   * is used outside the region.
+   */
+  const beyond = (c: Camera) => {
+    const [[w, s], [e, n]] = regionBounds();
+    const canvas = map.getCanvas();
+    const degrees = 360 / (256 * 2 ** c.zoom);
+    const [x, y] = [(canvas.clientWidth / 2) * degrees, (canvas.clientHeight / 2) * degrees];
+    // (a degree of latitude is taller than one of longitude: this asks for a bit too much, not less)
+    return c.lng - x < w || c.lng + x > e || c.lat - y < s || c.lat + y > n;
+  };
+  let world = beyond(camera);
+  const showWorld = () => {
+    for (const layer of map.getStyle()?.layers ?? [])
+      if (layer.id.startsWith("backdrop-"))
+        map.setLayoutProperty(layer.id, "visibility", world ? "visible" : "none");
+  };
+
+  let shown = look;
   const style = (l: Look) => {
     const lang = language.slice(0, 2).toLowerCase();
     const base = buildStyle({
@@ -88,11 +111,20 @@ export const createEngine: CreateEngine = ({
       base: "map",
       terrain: l.base === "terrain",
       terrain3d: false,
-      lite,
+      lite: lite && !world,
       origin: origin,
       lang: LANGUAGES.has(lang) ? lang : "en",
     });
+    for (const layer of base.layers)
+      if (layer.id.startsWith("backdrop-"))
+        layer.layout = { ...layer.layout, visibility: world ? "visible" : "none" } as never;
     return restyle(base, l);
+  };
+  const syncWorld = () => {
+    if (beyond(current) === world) return;
+    world = !world;
+    if (lite) map.setStyle(style(shown));
+    else showWorld();
   };
   map.setStyle(style(look));
   map.setMissingStyleImageResolver((id) => {
@@ -119,6 +151,7 @@ export const createEngine: CreateEngine = ({
     if ((e as { originalEvent?: Event }).originalEvent) user = true;
     if (quiet) return;
     current = read();
+    syncWorld();
     events.onMove(current);
   });
   map.on("moveend", () => {
@@ -142,6 +175,7 @@ export const createEngine: CreateEngine = ({
       } finally {
         quiet = false;
       }
+      syncWorld();
     },
     easeTo(next, ms, around) {
       user = false;
@@ -182,6 +216,7 @@ export const createEngine: CreateEngine = ({
       map.setMaxZoom(Math.min(24, max - 1));
     },
     setLook(next) {
+      shown = next;
       map.setStyle(style(next));
     },
     setLayer() {},

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Which events, when</title></head><body><div id="m" style="width:900px;height:400px"></div><pre id="log"></pre>
+<script src="http://127.0.0.1:18200/compat/v1/maps.js"></script>
+<script>
+  const t0 = performance.now();
+  const map = new google.maps.Map(document.getElementById("m"), { zoom: 4, center: { lat: -25.36, lng: 131.04 } });
+  for (const n of ["bounds_changed", "projection_changed", "idle", "tilesloaded", "resize"])
+    map.addListener(n, () => console.log(`${Math.round(performance.now() - t0)} ${n}`));
+  window.ready = new Promise((r) => map.addListener("tilesloaded", r));
+</script></body></html>

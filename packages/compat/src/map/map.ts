@@ -6,6 +6,7 @@ import {
   type LatLngBoundsLiteral,
   type LatLngLike,
   Point,
+  Size,
   toBounds,
   toLatLng,
 } from "../base/latlng.ts";
@@ -42,6 +43,29 @@ export class MapTypeRegistryImpl extends MVCObjectImpl {
 }
 export const MapTypeRegistry = publish(MapTypeRegistryImpl, "MapTypeRegistry", MVCObject);
 
+/** Our own base maps, as sites look them up: `map.mapTypes[map.getMapTypeId()].maxZoom`. */
+const builtIn = new WeakSet<object>();
+function addBuiltIns(types: MapTypeRegistryImpl) {
+  for (const id of BUILT_IN) {
+    const type = {
+      name: id === "terrain" ? text("terrain") : text("map"),
+      alt: "",
+      minZoom: 0,
+      maxZoom: 22,
+      projection: mercator,
+      radius: 6_378_137,
+      tileSize: new Size(256, 256),
+    };
+    builtIn.add(type);
+    types.set(id, type);
+  }
+}
+/** The site's own type of that name, if it has one. */
+export function customType(map: MapImpl, id: string): MapTypeLike | undefined {
+  const type = map.mapTypes.get(id) as MapTypeLike | undefined;
+  return type && !builtIn.has(type) ? type : undefined;
+}
+
 /** Lets `data.ts`, which needs shapes, give each map its `data` without an import cycle. */
 export const extras: { data?: (map: MapImpl) => unknown } = {};
 
@@ -72,6 +96,7 @@ export class MapImpl extends MVCObjectImpl {
         enumerable: true,
       });
     hidden("mapTypes", new MapTypeRegistry());
+    addBuiltIns(this.mapTypes);
     hidden("overlayMapTypes", new MVCArray<MapTypeLike | null>());
 
     // the options first, without a view: `_changed` waits for it
@@ -104,7 +129,7 @@ export class MapImpl extends MVCObjectImpl {
     const controls = new Controls(this, view.root);
     state.controls = controls;
     hidden("controls", controls.lists);
-    state.tiles = new TileLayers(this, view);
+    state.tiles = new TileLayers(this, view, (id) => customType(this, id));
     state.dom = new DomEvents(this, view);
 
     this._limits();
@@ -136,8 +161,8 @@ export class MapImpl extends MVCObjectImpl {
     // the first events come after the caller had the time to add its listeners
     setTimeout(() => {
       state.ready = true;
-      this._bounds();
       this.set("projection", mercator);
+      this._bounds();
       this._idle();
     });
   }
@@ -264,8 +289,8 @@ export class MapImpl extends MVCObjectImpl {
 
   _look(): Look {
     const id = this.getMapTypeId();
-    const custom = BUILT_IN.has(id) ? undefined : this.mapTypes.get(id);
-    let base = (BUILT_IN.has(id) ? id : "none") as BaseMap;
+    const custom = customType(this, id);
+    let base = (BUILT_IN.has(id) && !custom ? id : "none") as BaseMap;
     let styles = (this.get("styles") as MapStyleRule[] | null | undefined) ?? [];
     if (custom instanceof StyledMapType) {
       base = "roadmap";
@@ -298,9 +323,7 @@ export class MapImpl extends MVCObjectImpl {
 
   _limits() {
     const id = this.getMapTypeId();
-    const custom = BUILT_IN.has(id)
-      ? undefined
-      : (this.mapTypes.get(id) as MapTypeLike | undefined);
+    const custom = customType(this, id);
     const number = (v: unknown, normally: number) =>
       v === null || v === undefined || !Number.isFinite(Number(v)) ? normally : Number(v);
     const view = this._view();

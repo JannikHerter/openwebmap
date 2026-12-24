@@ -40,6 +40,7 @@ interface Act {
   fire(name: string, i: number, event: string): void;
   state(name: string, i: number): object;
   shown?(): object[];
+  ready?(): boolean;
 }
 type Page = Window & { __act?: Act; __rec?: { unknown?: object } };
 
@@ -189,6 +190,10 @@ async function open(id: string) {
     if (r.status() === 404 && r.url().startsWith(origin))
       notFound.add(r.url().slice(origin.length));
   });
+  const open = new Set<string>();
+  page.on("request", (r) => open.add(r.url()));
+  page.on("requestfinished", (r) => open.delete(r.url()));
+  page.on("requestfailed", (r) => open.delete(r.url()));
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     const type = route.request().resourceType();
@@ -225,7 +230,17 @@ async function open(id: string) {
           tick();
         }),
     );
-    await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+  };
+  const drawn = async () => {
+    const from = Date.now();
+    await page
+      .waitForFunction(() => (window as unknown as Page).__act?.ready?.() ?? true, null, {
+        timeout: 25_000,
+      })
+      .catch(() =>
+        log.push(`a map wasn't drawn after 25 s; still open: ${[...open].join(" ").slice(0, 250)}`),
+      );
+    log.push(`drawn after ${((Date.now() - from) / 1000).toFixed(1)} s`);
   };
   const look = () =>
     page.evaluate(() => {
@@ -247,20 +262,8 @@ async function open(id: string) {
         timeout: 4000,
       })
       .catch(() => {});
-    if (mode === "after")
-      await page
-        .waitForFunction(
-          () => {
-            const shown = (window as unknown as Page).__act?.shown?.() as
-              | Array<{ drawn: boolean }>
-              | undefined;
-            return shown?.some((m) => m.drawn);
-          },
-          null,
-          { timeout: 8000 },
-        )
-        .catch(() => {});
     await settle();
+    await drawn();
     const first = await look();
     Object.assign(result, {
       ...first,
@@ -316,8 +319,15 @@ async function open(id: string) {
         shown: now.shown,
       });
     }
-    // then every kind of listener once
-    const kinds = new Map(first.listeners.map((l) => [`${l[0]}:${l[2]}`, l]).reverse() as never);
+    // then once each kind of listener that a visitor's mouse sets off. (Not zoom_changed and the
+    // like: without a real change they leave the page in a state that never happens.)
+    const MOUSE = /^(gmp-)?(click|dblclick|rightclick|contextmenu|mouseover|mouseout|closeclick)$/;
+    const kinds = new Map(
+      first.listeners
+        .filter((l) => MOUSE.test(l[2]))
+        .map((l) => [`${l[0]}:${l[2]}`, l])
+        .reverse() as never,
+    );
     const fired: object[] = [];
     for (const [kind, l] of kinds as Map<string, [string, number, string]>) {
       const before = errors.length;
@@ -341,6 +351,7 @@ async function open(id: string) {
       });
     }
     await settle();
+    await drawn();
     const last = await look();
     Object.assign(result, {
       steps,

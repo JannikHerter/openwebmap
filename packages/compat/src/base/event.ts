@@ -6,7 +6,12 @@ export interface MapsEventListener {
   remove(): void;
 }
 
-function add(instance: object, name: string, handler: Handler, once: boolean): MapsEventListener {
+/** `addDomListener(window, "load", initMap())`, a common slip: called right there, nothing to call later. */
+const callable = (handler: unknown): Handler =>
+  typeof handler === "function" ? (handler as Handler) : () => {};
+
+function add(instance: object, name: string, given: Handler, once: boolean): MapsEventListener {
+  const handler = callable(given);
   if (instance === null || instance === undefined)
     throw new TypeError("addListener: the instance is missing");
   const listeners = stateOf(instance).listeners;
@@ -45,10 +50,11 @@ const domListeners = new WeakMap<object, Array<{ name: string; remove(): void }>
 function addDom(
   instance: EventTarget,
   name: string,
-  handler: Handler,
+  given: Handler,
   capture: boolean,
   once: boolean,
 ): MapsEventListener {
+  const handler = callable(given);
   const listener = (e: Event) => {
     if (once) entry.remove();
     return (handler as unknown as (e: Event) => unknown).call(instance, e);
