@@ -27,7 +27,7 @@ struct Strip {
 fn strip(old: &Thing, new: &Thing) -> Option<Strip> {
     let u = uses(&new.tags);
     let (Shape::Area(before), Shape::Area(after)) = (&old.shape, &new.shape) else { return None };
-    if u.road || u.witness || !old.reads_like(new) {
+    if !(u.area || u.settlement) || u.road || u.witness || !old.reads_like(new) {
         return None;
     }
     let ends = |w: &[Spot]| if w[0] < w[1] { [w[0], w[1]] } else { [w[1], w[0]] };
@@ -98,11 +98,12 @@ pub fn felt<'a>(
     }
     // (100 m more, and most houses in the strip are in a box with all of their reach)
     let mut felt: Vec<Bounds> = strip.boxes.iter().map(|b| b.wider(NEAR + 100.0)).collect();
-    // only what is in the border itself asks whether something near it is in there too
+    // only what is in a border itself asks whether a house or a settlement near it is in there too
     let whole = [old, new].into_iter().filter_map(Thing::bounds).reduce(Bounds::and);
     let within = |b: Bounds| whole.and_then(|w| w.common(b));
+    let asked_about = |t: &Thing| uses(&new.tags).area && (uses(&t.tags).witness || uses(&t.tags).settlement);
     for t in there {
-        if centre(t).is_some_and(|m| strip.outline.has(m)) {
+        if asked_about(t) && centre(t).is_some_and(|m| strip.outline.has(m)) {
             let reach = t.reach().and_then(within);
             felt.extend(reach.filter(|r| !felt.iter().any(|f| f.and(*r) == *f)));
         }

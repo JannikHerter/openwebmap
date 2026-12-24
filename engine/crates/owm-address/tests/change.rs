@@ -215,3 +215,12 @@ fn a_village_that_changes_sides_is_felt_in_the_whole_municipality() {
     ];
     assert!(moved(&square, &dent, &others) >= 2);
 }
+
+#[test]
+fn the_outline_of_a_building_or_a_forest_is_felt_by_nobody() {
+    for tags in ["building=yes", "landuse=forest, name=Au"] {
+        let to = |east| thing(Id::Way(1), tags, outline(&[(0, 0), (5_000, 0), (east, 5_000), (0, 5_000)]));
+        let (old, new) = (to(5_000), to(5_050));
+        assert!(changed(Some(&old), Some(&new)).is_empty() && felt(Some(&old), Some(&new), []).is_empty());
+    }
+}
