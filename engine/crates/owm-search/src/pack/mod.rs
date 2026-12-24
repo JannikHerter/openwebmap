@@ -212,6 +212,9 @@ const SHORT: usize = 3;
 /// Areas looked in for towns whose name only begins with the word, if there is one of that name.
 const LONGER: usize = 2;
 
+/// A town in at most so many areas is looked for as a name there too.
+const SMALL: usize = 3;
+
 fn is_short(word: &str, prefix: bool) -> bool {
     prefix && word.chars().count() < SHORT && !word.starts_with('\u{1}')
 }
@@ -693,10 +696,11 @@ impl Searcher<'_> {
         Ok(list.iter().flat_map(|l| l.iter()).filter(about).cloned().collect())
     }
 
-    /// A town that the query names, and the areas where it is: the word that the most addresses of
-    /// an area have. (Not the one in the fewest areas: "Partners" is in two addresses somewhere.)
+    /// A town that the query names, and the areas where it is: the word that many addresses in few
+    /// areas have. (Not the one in the fewest areas: "Partners" is in two addresses somewhere. Nor
+    /// the one that the most addresses of an area have: "Duc" is in all of the Grand Duché.)
     /// `words`: those that may be it, by their place in the query of `count` words, and how many
-    /// typos they may have.
+    /// typos they may have. A word that some address has may have some too: "Münchn" is in 167.
     fn named_town<'q>(
         &self,
         words: impl Iterator<Item = (usize, &'q str, u8)>,
@@ -713,8 +717,11 @@ impl Searcher<'_> {
         };
         for (i, word, max) in words {
             let Some(mut found) = pending.now(self.address_words(word, true))? else { continue };
-            if found.is_empty() && max > 0 {
-                found = pending.now(self.address_words_about(word, max))?.unwrap_or_default();
+            if max > 0 {
+                let about = pending.now(self.address_words_about(word, max))?.unwrap_or_default();
+                if !about.is_empty() {
+                    found = about.into_iter().filter(|w| !w.cut).map(|w| Word { word: word.into(), ..w }).collect();
+                }
             }
             // the word itself, if it is one: "neustadt" is no "neustadt-glewe" yet
             let (mut own, mut longer): (Vec<&Word>, Vec<&Word>) = found.iter().partition(|w| w.word == word);
@@ -727,9 +734,9 @@ impl Searcher<'_> {
             longer.retain(|w| !w.cut);
             let (own, longer) = (areas(&own), areas(&longer));
             let places: f64 = own.iter().map(|a| a.1 as f64).sum();
-            let dense = places / own.len().max(1) as f64;
-            if best.as_ref().is_none_or(|b| dense > b.0) {
-                best = Some((dense, i, own, longer));
+            let there = places / (own.len().max(1) as f64).powi(2);
+            if best.as_ref().is_none_or(|b| there > b.0) {
+                best = Some((there, i, own, longer));
             }
         }
         pending.check()?;
@@ -754,20 +761,21 @@ impl Searcher<'_> {
         Ok(Some((town, areas.collect())))
     }
 
-    /// The query's words in the town that it names.
+    /// The query's words in the town that it names. Also the town's own if it is in a few areas
+    /// only: there it may be a street's too ("Rue de l'Alzette, Esch-sur-Alzette").
     fn in_named_town(&self, ask: &Ask, whole: &[bool], lists: &mut Vec<Rc<Places>>) -> Answer<()> {
         let pending = Pending::default();
+        let letters = |n: &Need| n.word.chars().count();
         let towns = ask.words.iter().enumerate().filter(|(i, n)| {
-            let long = |n: &Need| n.word.chars().count() >= SHORT;
             // (what would be loaded there)
-            let others = ask.words.iter().zip(whole).enumerate().any(|(j, (o, w))| j != *i && !w && long(o));
-            n.part == Part::Anywhere && long(n) && others
+            let others = ask.words.iter().zip(whole).enumerate().any(|(j, (o, w))| j != *i && !w && letters(o) > 1);
+            n.part == Part::Anywhere && letters(n) >= SHORT && others
         });
         let found = self.named_town(towns.map(|(i, n)| (i, n.word, 0)), ask.words.len())?;
         let Some((town, areas)) = found else { return Ok(()) };
-        for area in areas {
-            for (_, n) in ask.words.iter().enumerate().filter(|(j, _)| *j != town && !whole[*j]) {
-                if n.word.chars().count() < SHORT {
+        for &area in &areas {
+            for (j, n) in ask.words.iter().enumerate().filter(|(j, _)| !whole[*j]) {
+                if letters(n) < 2 || j == town && areas.len() > SMALL {
                     continue;
                 }
                 pending.now(self.in_area(area, (text::prefix_term(n.word), true), true, lists))?;
@@ -1139,7 +1147,8 @@ impl Index for Searcher<'_> {
     }
 
     fn street_quota(&self) -> usize {
-        self.pack.limits.streets
+        // (without a map nothing tells which of the many with the same name are meant)
+        self.pack.limits.streets * if self.center.get().is_some() { 1 } else { 2 }
     }
 
     fn out_of_time(&self) -> bool {
