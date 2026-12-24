@@ -51,8 +51,7 @@ on:
         type: boolean
         default: true
   # a change to the builds is tried on Luxembourg, without a release, when the pull request has
-  # the `ready-to-merge` label. Before that: Run workflow with countries lu, bbox 5.7,49.4,6.6,50.2 and
-  # without publish
+  # the `ready-to-merge` label. Before that by hand: the command is in docs/development.md#ci-runners
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:

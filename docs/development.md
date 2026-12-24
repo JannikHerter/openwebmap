@@ -423,7 +423,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   ```bash
   gh workflow run transit-import.yml --ref <branch>
   gh workflow run dev-routing.yml --ref <branch> -f country=luxembourg
-  gh workflow run region-data.yml --ref <branch> -f countries=lu -f bbox=5.7,49.4,6.6,50.2 -F publish=false
+  gh workflow run region-data.yml --ref <branch> -f countries=lu -f bbox=5.7,49.4,6.6,50.2 \
+    -f health='Luxembourg|lat=49.611&lon=6.13' -F publish=false
   ```
 - **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
   label only: when it is set, and on every push after that. Set it when the change is finished
