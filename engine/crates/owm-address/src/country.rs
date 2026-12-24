@@ -9,8 +9,6 @@ pub enum Role {
     Municipality,
     /// A part of a municipality that has a border of its own: a former municipality, a city's borough.
     Section,
-    /// The village or town the address is in, as people write it.
-    Town,
     Suburb,
     Neighbourhood,
 }
@@ -18,7 +16,7 @@ pub enum Role {
 /// Which `admin_level` has which role: "4S 6C 8M" is state, county, municipality. From the OSM wiki's table of
 /// levels (https://wiki.openstreetmap.org/wiki/Template:Admin_level); the municipality is the level it marks as the
 /// EU's "local administrative unit". Levels it calls statistical, judicial or unions of municipalities are left out:
-/// nobody writes them in an address.
+/// nobody writes them in an address. So is Luxembourg's 9, communes that were merged away: `docs/address-rules.md`.
 const LEVELS: [(&str, &str); 46] = [
     ("ad", "7M"),
     ("al", "4C 7M 8X 9N"),
@@ -44,7 +42,7 @@ const LEVELS: [(&str, &str); 46] = [
     ("it", "4S 6C 8M 10X"),
     ("li", "8M"),
     ("lt", "4C 5M 8X 10N"),
-    ("lu", "6C 8M 9X"),
+    ("lu", "6C 8M"),
     ("lv", "5M 7X 8X 9X 10N"),
     ("mc", "8M 10X"),
     ("md", "4C 8M 9X 10N"),

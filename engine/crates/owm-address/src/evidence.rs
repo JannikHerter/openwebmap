@@ -158,6 +158,24 @@ fn square(p: Spot) -> (u32, u32) {
     (p.x >> SQUARE, p.y >> SQUARE)
 }
 
+/// Notes the squares an edge runs through, and some beside it.
+fn cross(a: Spot, b: Spot, squares: &mut HashSet<(u32, u32)>) {
+    let (min, max) = (
+        square(Spot { x: a.x.min(b.x), y: a.y.min(b.y) }),
+        square(Spot { x: a.x.max(b.x), y: a.y.max(b.y) }),
+    );
+    if max.0 - min.0 > 2 && max.1 - min.1 > 2 {
+        // one long edge, by mistake or in the desert, has few squares in its bounds that it touches
+        let half = Spot { x: a.x.midpoint(b.x), y: a.y.midpoint(b.y) };
+        cross(a, half, squares);
+        cross(half, b, squares);
+    } else {
+        // (one more on each side: a half is rounded)
+        let wide = |from: u32, to: u32| from.saturating_sub(1)..=to + 1;
+        squares.extend(wide(min.0, max.0).flat_map(|x| wide(min.1, max.1).map(move |y| (x, y))));
+    }
+}
+
 /// Tags with a name of a place or road: the local one, those in other languages, and other names in use.
 pub fn is_name(tag: &str) -> bool {
     matches!(tag, "name" | "alt_name" | "official_name" | "short_name" | "loc_name" | "old_name")
@@ -178,8 +196,8 @@ pub fn spellings(name: &str) -> impl Iterator<Item = &str> {
     )
 }
 
-/// A point that stands for a shape: the middle of a line along the way, the centre of gravity of an area if it lies
-/// inside, or else the middle of its first edge.
+/// A point that stands for a shape, always within its bounds: the middle of a line along the way, the centre of gravity of an
+/// area if it lies inside, else the middle of its widest piece at that height, else (an outline that crosses itself) a corner.
 pub fn middle(shape: &Shape) -> Option<Spot> {
     match shape {
         Shape::Point(p) => Some(*p),
@@ -224,7 +242,11 @@ pub fn middle(shape: &Shape) -> Option<Spot> {
                 x: (f64::from(ring[0].x) + x / (3.0 * a)) as u32,
                 y: (f64::from(ring[0].y) + y / (3.0 * a)) as u32,
             };
-            if inside(rings, centre) { Some(centre) } else { across(rings, centre.y).or(Some(centre)) }
+            if inside(rings, centre) {
+                Some(centre)
+            } else {
+                across(rings, centre.y).or(ring.first().copied())
+            }
         }
     }
 }
@@ -395,9 +417,8 @@ impl Evidence {
         if !postal && !(2..=11).contains(&level) {
             return;
         }
-        for b in rings.iter().flat_map(|r| r.windows(2)).filter_map(Bounds::of) {
-            let (min, max) = (square(b.min), square(b.max));
-            self.crossed.extend((min.0..=max.0).flat_map(|x| (min.1..=max.1).map(move |y| (x, y))));
+        for edge in rings.iter().flat_map(|r| r.windows(2)) {
+            cross(edge[0], edge[1], &mut self.crossed);
         }
         let postcode = t.tags.first(&["postal_code", "ref", "name"]).filter(|_| postal);
         let postcode = postcode.map(|p| self.words.number(p));
@@ -489,11 +510,11 @@ impl Evidence {
         let grid = fact.map_or(&self.witness_grid, |f| &self.fact_grids[f as usize]);
         self.nearest(grid.near(p, reach).into_iter().map(|n| &self.witnesses[n as usize]), reach, |w| {
             let centre = distance2(p, w.at);
-            // (outlines only matter close by)
-            if w.rings.is_empty() || centre > close {
-                centre
-            } else if w.bounds.has(p) && inside(&w.rings, p) {
+            if w.bounds.has(p) && inside(&w.rings, p) {
                 0.0
+            } else if w.rings.is_empty() || centre > close {
+                // (how far it is to an outline only matters close by)
+                centre
             } else {
                 lines_distance2(p, &w.rings).min(centre)
             }

@@ -170,3 +170,76 @@ fn only_what_stands_on_a_street_has_one() {
     let border = ask("at", &town, &[], &town[0]);
     assert_eq!((border.kind, postcode(&border)), (Kind::City, None));
 }
+
+#[test]
+fn a_house_without_a_street_speaks_for_its_hamlet_only() {
+    let mut town = border_street();
+    let hamlet = "addr:place=Weiler, addr:housenumber=3, addr:postcode=1111";
+    town.push(point(30, (0.0, 60.0), hamlet));
+    let weiler = (Role::Suburb, Named::Text("Weiler".into()));
+    // the shop's neighbours on Grenzweg name no part, the one in the hamlet behind them does
+    let on_the_street = ask("at", &town, &[], &shop(0.0, 8.0));
+    assert_eq!((street(&on_the_street), on_the_street.parts.contains(&weiler)), (Some("Grenzweg"), false));
+    let in_the_hamlet = ask("at", &town, &[], &shop(0.0, 62.0));
+    assert_eq!((street(&in_the_hamlet), in_the_hamlet.parts.contains(&weiler)), (Some("Weiler"), true));
+}
+
+/// A city that is a county or a state, with a village just outside.
+fn city(level: u8, place: &str, east: f64) -> Vec<Thing> {
+    let border = format!("boundary=administrative, admin_level={level}, name=Trier");
+    vec![
+        area(Id::Relation(1), (-1000.0, -1000.0), (east, 1000.0), &border),
+        point(1, (0.0, 0.0), &format!("place={place}, name=Trier")),
+        point(2, (east + 300.0, 0.0), "place=village, name=Nachbar"),
+        point(3, (east + 10.0, 0.0), "addr:housenumber=1, addr:street=Weg, addr:postcode=22222"),
+        point(4, (east - 90.0, 0.0), "addr:housenumber=1, addr:street=Weg, addr:postcode=11111"),
+    ]
+}
+
+#[test]
+fn a_city_that_is_a_county_or_a_state_is_a_municipality() {
+    let trier = Named::Object(Id::Node(1));
+    for (level, place) in [(6, "city"), (6, "town"), (4, "city")] {
+        let answer = ask("de", &city(level, place, 2000.0), &[], &shop(1990.0, 0.0));
+        assert_eq!((postcode(&answer), &answer.town.as_ref().unwrap().0), (Some("11111"), &trier));
+    }
+    // (Berlin is 45 km wide)
+    let answer = ask("de", &city(4, "city", 30_000.0), &[], &shop(29_990.0, 0.0));
+    assert_eq!(postcode(&answer), Some("11111"));
+    assert_eq!(answer.town.unwrap().0, Named::Object(Id::Relation(1)));
+}
+
+#[test]
+fn a_shop_far_from_the_middle_of_a_large_building_is_in_it() {
+    let mall = "building=retail, addr:housenumber=7, addr:street=Ring";
+    let town = [
+        area(Id::Way(1), (0.0, 0.0), (500.0, 60.0), mall),
+        road(2, (400.0, 600.0), 65.0, "highway=service, name=Hinten"),
+    ];
+    let answer = ask("de", &town, &[], &shop(480.0, 50.0));
+    assert_eq!((street(&answer), &answer.numbers[..]), (Some("Ring"), &["7".to_string()][..]));
+}
+
+#[test]
+fn a_pond_or_a_postcode_in_a_yard_has_no_house_number() {
+    let house = "building=yes, addr:housenumber=7, addr:street=Ring";
+    let town = [area(Id::Way(1), (0.0, 0.0), (40.0, 40.0), house)];
+    let pond = area(Id::Way(2), (10.0, 10.0), (20.0, 20.0), "natural=water, name=Teich");
+    for asked in [pond, owm_address::postcodes::place("12345", at(20.0, 20.0))] {
+        let answer = ask("de", &town, &[], &asked);
+        assert_eq!((answer.kind, street(&answer), answer.numbers.len()), (Kind::Other, None, 0));
+    }
+}
+
+#[test]
+fn what_others_can_feel_of_an_object_is_near_it() {
+    // an outline that crosses itself, with two halves of nearly the same size
+    let ring = [(0.0, 0.0), (20.0, 20.0), (20.0, 0.0), (0.0, 20.2), (0.0, 0.0)];
+    let bow = Shape::Area(vec![ring.iter().map(|p| at(p.0, p.1)).collect()]);
+    let bow = Thing { id: Id::Way(1), tags: tags("building=yes, addr:housenumber=1"), shape: bow };
+    assert!(bow.bounds().unwrap().has(owm_address::evidence::middle(&bow.shape).unwrap()));
+    // the evidence of an object is of the same use as the object
+    let village = point(1, (0.0, 0.0), "place=village, name:be-tarask=Dorf");
+    assert_eq!(village.evidence(), None);
+    assert!(Evidence::new([&village], &[]).settlements.is_empty());
+}
