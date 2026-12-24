@@ -1,0 +1,56 @@
+name: Street weather recorder
+
+# Writes down what the road weather stations measured and what the forecasts said at that time
+# (scripts/research/street-weather/recorder.py). DWD keeps its road stations for two days and its
+# forecasts for one, so a night with ice that isn't recorded can't be used to check our own ice
+# forecast later. Twice a day is enough to miss nothing.
+#
+# The days are artifacts (street-weather-<run>), kept for 90 days: DWD open data and
+# Digitraffic / Fintraffic, both CC BY 4.0. A run starts from the days of the one before, so it
+# only asks for what is new; without them it fetches the last one to two days again.
+
+on:
+  schedule:
+    - cron: "20 5 * * *"
+    - cron: "20 17 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/street-weather-record.yml
+      - scripts/research/street-weather/recorder.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: street-weather-record-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with:
+          path: recordings
+          key: street-weather-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: street-weather-
+      - run: pip install --quiet numpy==2.5.5 eccodes==2.51.0 eccodeslib==2.50.2.38
+      - run: find recordings -name '*-20*.sqlite' -mtime +3 -delete || true
+      - run: python scripts/research/street-weather/recorder.py recordings --once
+      - run: ls -l recordings
+        if: always()
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: recordings
+          key: street-weather-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: street-weather-${{ github.run_id }}-${{ github.run_attempt }}
+          path: recordings
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}
+          compression-level: 0

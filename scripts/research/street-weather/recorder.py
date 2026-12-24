@@ -126,6 +126,9 @@ class Store:
             for old in [k for k in self.open if k.startswith(kind) and len(self.open) > 9]:
                 self.open.pop(old).close()
             db = sqlite3.connect(self.folder / f"{key}.sqlite", timeout=60)
+            # After a power cut the last rows may be missing (they are fetched again), never broken.
+            db.execute("pragma journal_mode=wal")
+            db.execute("pragma synchronous=normal")
             db.executescript({
                 "de": "create table if not exists raw(name text primary key, modified text, body blob) without rowid;",
                 "fi": "create table if not exists snap(at text primary key, body blob);"
@@ -356,11 +359,11 @@ def record_forecasts(web, store, points, deadline):
 # --- Rounds -----------------------------------------------------------------------------------
 
 
-def full(folder):
+def full(folder, once):
     used = sum(f.stat().st_size for f in folder.iterdir() if f.is_file())
     if used > MAX_BYTES:
         return f"{used / 2**30:.1f} GB recorded, the limit"
-    if shutil.disk_usage(folder).free < MIN_FREE:
+    if shutil.disk_usage(folder).free < (2 * 2**30 if once else MIN_FREE):
         return "the disk is nearly full"
     return None
 
@@ -381,7 +384,7 @@ def main():
     web = Web()
     while True:
         started = time.monotonic()
-        if reason := full(folder):
+        if reason := full(folder, once):
             sys.exit(f"Stopped: {reason}.")
         done = {}
         for name, job in (
@@ -400,7 +403,8 @@ def main():
         log(json.dumps(done), f"{web.bytes / 1e6:.0f} MB in {time.monotonic() - started:.0f} s, {len(points)} stations")
         web.bytes = 0
         if once:
-            break
+            # A scheduled job must turn red when a source brought nothing, not lose a day quietly.
+            sys.exit(1 if any(isinstance(result, str) for result in done.values()) else 0)
         time.sleep(max(30, ROUND_S - (time.monotonic() - started)))
 
 
