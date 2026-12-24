@@ -34,6 +34,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   tag <store> <key>                            every object with this tag, and its value
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
+  twins <store> <country>                      borders and settlements that are the same place
   towns <store> <country>                      whether addresses name the municipality or the place in it
   spelled <store>                              streets that houses and roads spell differently
   postcodes <store> <country>                  the list of postcodes, each at the middle of its houses
@@ -49,6 +50,7 @@ fn main() -> ExitCode {
         ["slim", dump] => slim(dump),
         ["roads", store] => roads(store),
         ["show", store, country, ref ids @ ..] => show(store, country, ids),
+        ["twins", store, country] => twins(store, country),
         ["towns", store, country] => towns(store, country),
         ["spelled", store] => spelled(store),
         ["postcodes", store, country] => list_postcodes(store, country),
@@ -281,6 +283,18 @@ fn tag(store: &str, key: &str) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     for t in osm::read(Path::new(store), |_, t| t.get(key).is_some())?.0 {
         writeln!(out, "{}\t{}", t.id, t.tags.get(key).unwrap_or(""))?;
+    }
+    out.flush()
+}
+
+fn twins(store: &str, country: &str) -> io::Result<()> {
+    let mut out = BufWriter::new(io::stdout().lock());
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let evidence = Evidence::new(&things, &groups);
+    for t in things.iter().filter(|t| t.tags.get("place").or(t.tags.get("admin_level")).is_some()) {
+        let Some(a) = evidence.ask(&Rules::default(), t, country) else { continue };
+        let [same, seat] = [a.same_as, a.seat].map(|id| id.map_or(String::new(), |id| id.to_string()));
+        writeln!(out, "{}\t{same}\t{seat}\t{:?}\t{}", t.id, a.kind, t.tags.get("name").unwrap_or(""))?;
     }
     out.flush()
 }
