@@ -67,6 +67,10 @@ Options looked at:
   to come from people or from other data, not from better reading.
 - The word lists alone understand 33 of the 55 questions they were built with, but only 17 of 80 written by somebody
   who didn't know them. With other words they say that they don't understand, wrongly sure once in 80.
+- **A small open model on our own server is not good enough yet** (tried 2026-12-24 on GitHub's runners, 4 cores). Qwen 3.5 4B
+  read 45 of 140 blind questions right, 85 wrong and only 10 not at all, at a median of 14.5 s. Taken only where it agrees with
+  what the word lists understood, it is right 17 times and wrong 14 times. A wrong reading that looks sure is the one thing we
+  don't want, so `model/local.ts` is used by the evals only. A better model needs no other code.
 - Questions can hint at health or religion ("halal", "wheelchair"). So: consent, no logs, no copies on disk, and a
   section in the privacy policy before the model is switched on
   ([law](../research/2026-12-website-facts-law.md)).
