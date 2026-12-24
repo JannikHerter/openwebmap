@@ -610,12 +610,14 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
+.place-results > div.result-ask,
 .place-results > div.result-add-place {
   align-items: center;
   border-block-start: 1px solid var(--border);
   color: var(--accent);
 }
 
+.place-results > div.result-ask .icon,
 .place-results > div.result-add-place .icon {
   margin-block-start: 0;
   color: var(--accent);

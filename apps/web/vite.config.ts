@@ -242,6 +242,8 @@ const transitPlan = process.env.OWM_TRANSIT_PLAN;
 // Optional: a places service of your own (e.g. `PLACES_PORT=8092 pnpm dev:places`) instead
 // of the one behind the gateway, e.g. OWM_PLACES=http://127.0.0.1:8092
 const places = process.env.OWM_PLACES;
+// Optional: a service for "Ask the map" of your own (apps/ask), e.g. OWM_ASK=http://127.0.0.1:8097
+const ask = process.env.OWM_ASK;
 // Optional: a geocoder of your own (e.g. one built from your branch on another port) for
 // /api/search, e.g. OWM_GEOCODER=http://127.0.0.1:2399
 const geocoder = process.env.OWM_GEOCODER;
@@ -336,6 +338,14 @@ export default defineConfig({
             "/api/places": {
               target: places,
               rewrite: (path: string) => path.replace(/^\/api\/places/, ""),
+            },
+          }
+        : {}),
+      ...(ask
+        ? {
+            "/api/ask": {
+              target: ask,
+              rewrite: (path: string) => path.replace(/^\/api\/ask/, ""),
             },
           }
         : {}),

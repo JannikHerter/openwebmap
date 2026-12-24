@@ -50,6 +50,7 @@ import { useZoneAt } from "../lib/zone.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { addPins, PIN_DOTS, PINS, removePins } from "../map/nearbyPins.ts";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
@@ -88,7 +89,6 @@ import {
 } from "./nearbyRank.ts";
 import { nearbyTitle } from "./nearbyTitle.ts";
 
-const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
 /**
  * Wider and wider until the list has ENOUGH places (20 km: the next town or two); with "open
@@ -197,51 +197,6 @@ const defOf = (category: string | undefined) =>
 export function shortAddress(address: string | undefined): string | undefined {
   const parts = address?.split(", ") ?? [];
   return parts.length > 1 ? parts.slice(0, -1).join(", ") : address;
-}
-
-function ensureLayers(map: MapLibreMap) {
-  if (map.getSource(SOURCE)) return;
-  map.addSource(SOURCE, {
-    type: "geojson",
-    data: { type: "FeatureCollection", features: [] },
-    promoteId: "id",
-  });
-  map.addLayer({
-    id: "owm-nearby-dots",
-    type: "circle",
-    source: SOURCE,
-    paint: {
-      "circle-radius": ["case", ["boolean", ["feature-state", "hover"], false], 10, 7],
-      "circle-color": ["case", ["get", "open"], "#ea580c", "#9a6b4f"],
-      "circle-stroke-color": "#fff",
-      "circle-stroke-width": 2,
-    },
-  });
-  map.addLayer({
-    id: "owm-nearby-labels",
-    type: "symbol",
-    source: SOURCE,
-    layout: {
-      "text-field": ["get", "name"],
-      "text-font": ["Noto Sans Medium"],
-      "text-size": 12,
-      "text-offset": [0, 1.1],
-      "text-anchor": "top",
-      "text-max-width": 9,
-      "text-optional": true,
-    },
-    paint: {
-      "text-color": "#9a3412",
-      "text-halo-color": "#ffffff",
-      "text-halo-width": 1.5,
-    },
-  });
-}
-
-function removeLayers(map: MapLibreMap) {
-  for (const id of ["owm-nearby-labels", "owm-nearby-dots"])
-    if (map.getLayer(id)) map.removeLayer(id);
-  if (map.getSource(SOURCE)) map.removeSource(SOURCE);
 }
 
 /** Match again for a new search (new row objects) or when a filter changes the set of
@@ -1194,8 +1149,8 @@ export function CategoryPanel() {
   // result pins with names on the map; click opens the place
   useEffect(() => {
     if (!map) return;
-    ensureLayers(map);
-    const onStyle = () => ensureLayers(map);
+    addPins(map);
+    const onStyle = () => addPins(map);
     const onClick = (e: MapLayerMouseEvent) => {
       if (trafficReportAt(map, e.point)) return; // the report on it opens instead
       const id = e.features?.[0]?.properties?.id;
@@ -1203,8 +1158,8 @@ export function CategoryPanel() {
       if (place) openResult(place);
     };
     map.on("style.load", onStyle);
-    map.on("click", "owm-nearby-dots", onClick);
-    (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData({
+    map.on("click", PIN_DOTS, onClick);
+    (map.getSource(PINS) as GeoJSONSource | undefined)?.setData({
       type: "FeatureCollection",
       features: visible.map((p) => ({
         type: "Feature",
@@ -1216,12 +1171,12 @@ export function CategoryPanel() {
     const id = hovered.current;
     if (id) {
       const hover = visible.some((p) => p.id === id);
-      map.setFeatureState({ source: SOURCE, id }, { hover });
+      map.setFeatureState({ source: PINS, id }, { hover });
       if (!hover) hovered.current = undefined;
     }
     return () => {
       map.off("style.load", onStyle);
-      map.off("click", "owm-nearby-dots", onClick);
+      map.off("click", PIN_DOTS, onClick);
     };
   }, [map, visible, openStates, openResult]);
 
@@ -1229,14 +1184,14 @@ export function CategoryPanel() {
   function setHovered(id: string | undefined) {
     const previous = hovered.current;
     hovered.current = id;
-    if (previous === id || !map?.getSource(SOURCE)) return;
-    if (previous) map.setFeatureState({ source: SOURCE, id: previous }, { hover: false });
-    if (id) map.setFeatureState({ source: SOURCE, id }, { hover: true });
+    if (previous === id || !map?.getSource(PINS)) return;
+    if (previous) map.setFeatureState({ source: PINS, id: previous }, { hover: false });
+    if (id) map.setFeatureState({ source: PINS, id }, { hover: true });
   }
 
   useEffect(
     () => () => {
-      if (map) removeLayers(map);
+      if (map) removePins(map);
     },
     [map],
   );

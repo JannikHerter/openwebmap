@@ -1,0 +1,182 @@
+/* "Ask the map" (AskPanel.tsx) */
+
+.ask h2 {
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.ask h3,
+.ask h4 {
+  font-size: 1em;
+  margin-block: 14px 4px;
+}
+
+.ask h4 {
+  color: var(--fg-muted);
+}
+
+.ask-consent {
+  margin-block: 12px;
+  padding: 4px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+}
+
+.ask-consent h3 {
+  outline: none;
+}
+
+.ask-consent p {
+  margin-block: 6px;
+}
+
+.ask-field {
+  display: grid;
+  gap: 4px;
+  margin-block: 10px;
+}
+
+.ask-field textarea {
+  inline-size: 100%;
+  resize: vertical;
+}
+
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ask-actions .action {
+  white-space: normal;
+}
+
+.ask-note p {
+  margin-block: 8px 4px;
+}
+
+.ask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.ask .chip-button {
+  box-shadow: none;
+  text-align: start;
+}
+
+.ask-chip {
+  display: inline-block;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  font-size: 0.92em;
+}
+
+.ask-unanswered {
+  display: flex;
+  gap: 6px;
+  margin-block: 6px;
+  color: var(--warn);
+}
+
+.ask-unanswered .icon {
+  flex: none;
+  margin-block-start: 2px;
+}
+
+.ask-meant {
+  margin-block: 6px;
+  font-size: 0.92em;
+}
+
+.ask-meant .link-button {
+  padding-block: 0;
+}
+
+.ask-place {
+  flex-wrap: wrap;
+  padding-block: 4px 10px;
+}
+
+.ask-place + .ask-place {
+  border-block-start: 1px solid var(--border);
+}
+
+.ask-short {
+  display: block;
+  font-size: 0.86em;
+  color: var(--warn);
+}
+
+.ask-choose {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  cursor: pointer;
+}
+
+.ask-place > .ask-checks {
+  flex-basis: 100%;
+  /* under the name, past the icon of the row */
+  padding-inline-start: 40px;
+}
+
+.ask-check {
+  gap: 8px;
+  padding-block: 3px;
+  font-size: 0.92em;
+}
+
+.place-list li.ask-check {
+  align-items: flex-start;
+}
+
+.ask-check > .icon {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--fg-muted);
+}
+
+.ask-check.yes > .icon {
+  color: var(--ok);
+}
+
+.ask-check.no > .icon {
+  color: var(--danger);
+}
+
+.ask-evidence {
+  display: block;
+  font-size: 0.92em;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.ask-first {
+  display: block;
+  color: var(--warn);
+}
+
+.ask-trip {
+  margin-block: 8px;
+}
+
+.ask-follow {
+  display: flex;
+  gap: 8px;
+  margin-block: 16px 8px;
+}
+
+.ask-follow input {
+  flex: 1;
+  min-inline-size: 0;
+}

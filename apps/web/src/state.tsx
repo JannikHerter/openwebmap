@@ -1,3 +1,9 @@
+import type {
+  AskAnswerRequest,
+  AskParseResponse,
+  AskParser,
+  AskQuery,
+} from "@openwebmap/shared/ask";
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
 import type { ChargerFilter } from "./charging/filters.ts";
 import { routeChoices } from "./directions/alternatives.ts";
@@ -63,11 +69,45 @@ export interface NearbyList {
   scrollRow?: { id: string; offset: number };
 }
 
+/**
+ * "Ask the map" (ask/AskPanel.tsx): one question and what became of it. Kept in this tab's
+ * history like a list, not in the address: that would put the question into server logs.
+ */
+export interface Asked {
+  /** Each question is a page of its own. */
+  id: number;
+  question: string;
+  /** A follow-up question: the query of the page before. */
+  previous?: AskQuery;
+  /** The user agreed that this question's text goes to the language model. */
+  agreed?: true;
+  /** How it was understood, without the wishes the user took away since. */
+  query?: AskQuery;
+  by?: AskParser;
+  /** Why the language model wasn't asked. "declined": the user said no to this question. */
+  model?: Extract<AskParseResponse, { model: string }>["model"] | "declined";
+  /** Places the user chose for words of theirs ("my mother"), by the words. Never sent along. */
+  picked?: Record<string, Place>;
+  /** Where to look, once found out. */
+  at?: AskedAt;
+  /** An outing: the place taken for each stop, by its number (else the best one). */
+  taken?: Record<number, string>;
+}
+
+export interface AskedAt {
+  around: LngLat;
+  radiusM?: number;
+  route?: NonNullable<AskAnswerRequest["route"]>;
+  /** What the words for the place were taken for, or the two ends of the way. */
+  places: Place[];
+}
+
 export type View =
   | "home"
   | "place"
   | "directions"
   | "category"
+  | "ask"
   | "traffic"
   | "settings"
   | "reach"
@@ -104,7 +144,7 @@ export interface AppState {
   /** What the pending label covers: dismissing it shows this again. */
   underLabel?: Pick<
     AppState,
-    "view" | "place" | "fromAlongRoute" | "nearbyList" | "directory" | "fromDirectory"
+    "view" | "place" | "fromAlongRoute" | "nearbyList" | "directory" | "fromDirectory" | "fromAsk"
   >;
   /** This card was opened from an along-route result. Back resumes the trip. */
   fromAlongRoute?: boolean;
@@ -122,6 +162,14 @@ export interface AppState {
    * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
    */
   lookedUp?: string;
+  /** The question of the view "ask". */
+  ask?: Asked;
+  /** How many questions were asked: each one's `id`, never used twice. */
+  asks?: number;
+  /** This card was opened from the answers to a question, the page behind it in history. */
+  fromAsk?: boolean;
+  /** Words to put into the search box (a question that becomes a normal search). */
+  searchWords?: { text: string };
   /** Categories shown in the "nearby" view (several can be active at once). */
   categories: CategoryId[];
   /** A chain's stores shown in the "nearby" view instead of categories ("IKEA · All locations"). */
@@ -236,8 +284,15 @@ export type Action =
       fromAlongRoute?: true;
       fromNearby?: NearbyList;
       fromDirectory?: true;
+      fromAsk?: true;
       searched?: boolean | undefined;
     }
+  /** "Ask the map" a question, maybe one that follows on the one before. */
+  | { type: "ask"; question: string; previous?: AskQuery; picked?: Asked["picked"] }
+  /** More about a question: only if it is still the one on screen. */
+  | { type: "updateAsk"; id: number; changes: (asked: Asked) => Asked }
+  /** The words into the search box, on the start page. */
+  | { type: "searchInstead"; text: string }
   /** Close the card. A pending label only uncovers what was there before the tap. */
   | { type: "closePlace" }
   /** Open the nearby view with one category, optionally around a place. */
@@ -515,6 +570,9 @@ function home(state: AppState): AppState {
     nearbyList: _nearby,
     directory: _directory,
     fromDirectory: _fromDirectory,
+    ask: _ask,
+    fromAsk: _fromAsk,
+    searchWords: _words,
     anchor: _anchor,
     areaCenter: _area,
     areaFrom: _from,
@@ -629,16 +687,25 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case "showLabel": {
       const { place, ...rest } = labelPending(state) ? dismissLabel(state) : state;
-      const { view, fromAlongRoute, nearbyList, directory, fromDirectory } = rest;
+      const { view, fromAlongRoute, nearbyList, directory, fromDirectory, fromAsk } = rest;
       return {
         ...rest,
         view: "place",
         pendingLabel: action.label,
-        underLabel: { view, place, fromAlongRoute, nearbyList, directory, fromDirectory },
+        underLabel: {
+          view,
+          place,
+          fromAlongRoute,
+          nearbyList,
+          directory,
+          fromDirectory,
+          ...(fromAsk ? { fromAsk } : {}),
+        },
         fromAlongRoute: false,
         nearbyList: undefined,
         directory: undefined,
         fromDirectory: false,
+        ...(fromAsk ? { fromAsk: false } : {}),
       };
     }
     case "showPlace": {
@@ -650,6 +717,7 @@ export function reducer(state: AppState, action: Action): AppState {
         underLabel: _under,
         lookedUp: _lookedUp,
         lookingUp: _lookingUp,
+        fromAsk: _fromAsk,
         ...rest
       } = state;
       return {
@@ -662,8 +730,30 @@ export function reducer(state: AppState, action: Action): AppState {
         searched: action.searched ?? false,
         nearbyList: state.view === "category" ? action.fromNearby : undefined,
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
+        ...(action.fromAsk ? { fromAsk: true } : {}),
       };
     }
+    case "ask": {
+      const id = (state.asks ?? 0) + 1;
+      const { question, previous, picked } = action;
+      return {
+        ...home(afterTour(state)),
+        view: "ask",
+        asks: id,
+        ask: {
+          id,
+          question,
+          ...(previous ? { previous } : {}),
+          ...(picked ? { picked } : {}),
+        },
+      };
+    }
+    case "updateAsk":
+      return state.view === "ask" && state.ask?.id === action.id
+        ? { ...state, ask: action.changes(state.ask) }
+        : state;
+    case "searchInstead":
+      return { ...home(afterTour(state)), searchWords: { text: action.text } };
     case "closePlace": {
       if (labelPending(state)) return dismissLabel(state);
       if (!state.fromAlongRoute) return home(afterTour(state));
@@ -889,7 +979,13 @@ export function reducer(state: AppState, action: Action): AppState {
         return home(rest);
       // A new card entry now follows the cancelled form, not the nearby list.
       if (from === "place")
-        return { ...rest, view: from, nearbyList: undefined, fromDirectory: false };
+        return {
+          ...rest,
+          view: from,
+          nearbyList: undefined,
+          fromDirectory: false,
+          ...(rest.fromAsk ? { fromAsk: false } : {}),
+        };
       return { ...rest, view: from };
     }
     case "stopMeasure": {
@@ -1109,6 +1205,9 @@ export function reducer(state: AppState, action: Action): AppState {
         outing: _outing,
         beforeTour: _beforeTour,
         addPlace: _addPlace,
+        ask: _ask,
+        fromAsk: _fromAsk,
+        searchWords: _words,
         ...rest
       } = state;
       // Back restores the trip, but our personal speeds and fuel apply to every trip.
@@ -1141,6 +1240,9 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
       // (a page of the form whose pin is gone: the map)
       else if (next.view === "addPlace") next.view = "home";
+      if (action.snapshot.fromAsk) next.fromAsk = true;
+      if (action.snapshot.ask) next.ask = action.snapshot.ask;
+      else if (next.view === "ask") next.view = "home";
       // Going back across a change such as EV range won't trigger a new request.
       // Compare the same inputs as RouteController, including incomplete stop rows.
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);

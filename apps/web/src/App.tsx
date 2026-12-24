@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { nearArea, useAskStatus } from "./ask/status.ts";
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
@@ -57,6 +58,7 @@ const DirectionsPanel = lazyNamed(
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
+const AskPanel = lazyNamed(() => import("./ask/AskPanel.tsx"), "AskPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
@@ -126,7 +128,10 @@ function UrlSync() {
             : state.anchor
               ? nearbyTitle(state.anchor)
               : t("nearby")
-          : "";
+          : // (not the question: some browsers keep their list of titles on a server)
+            state.view === "ask"
+            ? t("askTheMap")
+            : "";
   // The card's Back button needs its history entry as soon as the card is visible.
   useLayoutEffect(() => {
     // Only the ranked result (or the final fallback) belongs in history. Until then the page
@@ -196,6 +201,9 @@ function SearchBar({ opening }: { opening: boolean }) {
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
+  // whether the server answers questions: asked once someone goes to search
+  const [searching, setSearching] = useState(false);
+  const askStatus = useAskStatus(searching);
   const pending = view === "place" ? state.pendingLabel : undefined;
   const value = view === "place" && place && !place.isPin ? place : (pending ?? null);
   // words shared from another app (or ?q=): searched for once, when the app opens
@@ -206,9 +214,9 @@ function SearchBar({ opening }: { opening: boolean }) {
 
   // Use the list's existing entry so browser Back doesn't reopen the card we just left.
   const closePlace = useCallback(() => {
-    if (state.nearbyList || state.fromDirectory) window.history.back();
+    if (state.nearbyList || state.fromDirectory || state.fromAsk) window.history.back();
     else dispatch({ type: "closePlace" });
-  }, [state.nearbyList, state.fromDirectory, dispatch]);
+  }, [state.nearbyList, state.fromDirectory, state.fromAsk, dispatch]);
 
   function goBack() {
     if (view === "place") return closePlace();
@@ -252,6 +260,7 @@ function SearchBar({ opening }: { opening: boolean }) {
         // Toggling a category changes the selection within the same history entry.
         choiceKey={`${pageKey(state)}:${state.categories.join(",")}`}
         initialQuery={initialQuery}
+        words={view === "home" ? state.searchWords : undefined}
         // Ready to type at once. Not on touch screens: that would open the keyboard. And not
         // behind the dialog of a shared directions link: a browser wouldn't move the focus out
         // of it anyway, but the tests' DOM does.
@@ -263,6 +272,7 @@ function SearchBar({ opening }: { opening: boolean }) {
         }
         onFocusChange={(focused) => {
           if (!focused) return;
+          setSearching(true);
           void PlaceCard.preload();
           void CategoryPanel.preload();
         }}
@@ -353,6 +363,12 @@ function SearchBar({ opening }: { opening: boolean }) {
             brand,
             ...(view === "place" && place ? { anchor: place } : {}),
           })
+        }
+        ask={
+          askStatus && {
+            here: () => nearArea(askStatus.area),
+            onAsk: (question) => dispatch({ type: "ask", question }),
+          }
         }
         // the pin starts where the map looks: the user puts it on the place before sending
         onAddMissing={(name) =>
@@ -543,6 +559,8 @@ function Panel({
       <HikesPanel />
     ) : view === "category" ? (
       <CategoryPanel />
+    ) : view === "ask" ? (
+      <AskPanel />
     ) : view === "traffic" ? (
       <TrafficPanel />
     ) : view === "settings" ? (
