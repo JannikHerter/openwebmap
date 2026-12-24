@@ -33,6 +33,12 @@ Updated 2026-12-24, first session. Branch `t3/moonshot-engine` (pushed; the sear
 | exact car search on Moonshot 9's graph, no hierarchy | 310 routes: 297 = Valhalla, 13 cheaper, 0 dearer; 1.0 MB touched, Valhalla 17 MB |
 | opening hours in Rust (Moonshot 10, #793), web and Android | 19.9 kB Brotli (npm library alone 121), 6–10 µs a place on a Galaxy A52s; same answers as the library 98.7–99.6 % by country |
 
+## Moved to the laptop (2026-12-24, 22:00: the PC was shut down)
+
+The lead goes on from the laptop. Notes and scripts are on the branch `t3/engine-notes` (`work/engine/push-notes.sh` renews it; on the laptop edit them on that branch).
+**Only on the PC**, in `work/engine/`: `search/all4.pack` (4.0 GB, the file Moonshot 11 judged), `search/bin/` (`all-ask-7`, `geocoder-base`, `geocoder-typos2`, `all-build`), the reports and question sets
+(`search/*.jsonl`, `*-report.json`), `route-bytes/`, the toolchain. All can be built again from branches, except that the judged pack must stay as it is: its verdict holds only for that file.
+
 ## Running now
 
 | who | what | notes |

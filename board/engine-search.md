@@ -1,8 +1,59 @@
 # Engine · search without a server (delegate of Moonshot 1)
 
-Updated 2026-12-24, 21:30. Branches: `t3/moonshot-engine` (work, local, writes packs `OWMPACK1`), `t3/search-two-indexes` (= #884), `t3/search-pack-formats`, `-reader`, `-writer`
-(for review, local, `OWMPACK2`; made from the work branch by `bash $S/cut.sh`, never edited by hand), `t3/engine-search-browser` (local: those + #820 + the web app).
+Updated 2026-12-24, 21:52 (before the PC was shut down). Branches, all pushed: `t3/moonshot-engine` (work, writes packs `OWMPACK1`), `t3/search-two-indexes` (= #884), `t3/search-pack-formats` (= #901), `-reader`, `-writer`
+(for review, `OWMPACK2`; made from the work branch by `bash $S/cut.sh`, never edited by hand), `t3/engine-search-browser` (those + #820 + the web app).
 Big files and scripts: S = `work/engine/search`. All numbers are measured unless marked otherwise. The sections from "Luxembourg" on are older; where they differ, this part counts.
+
+## Go on here (stopped 24 December, 21:52; nothing of it runs any more)
+
+| branch | pushed head | state |
+|---|---|---|
+| `t3/search-two-indexes` | c039ecc79 | #884, green, at the gate |
+| `t3/search-pack-formats` | 3226bb1c1 | **#901**, on #884, CI green, review approved after 4 rounds. The next cut changes two lines (a street has at most 65,536 houses) |
+| `t3/search-pack-reader` | 8a39df396 | review round 1: CHANGES. **Not up to date**: the fixes are in the work branch |
+| `t3/search-pack-writer` | 050b5e811 | not reviewed, not up to date either |
+| `t3/moonshot-engine` | 6805dc516 | all fixes; tests and clippy of owm-search pass. After the last change (a type alias, `--store`) the tool's tests and `pnpm check` were not run again |
+| `t3/engine-search-browser` | 622a298cc | `pnpm check` passes. Has the writer branch of 050b5e811, so not yet the newest fixes |
+
+Review of the reader, round 1 (Claude Opus 5.6 High; Astra is over its limit until 27 December), all fixed in 6805dc516:
+S1 streets "at hand" were kept from pass to pass, so an answer could depend on the cache (not reproduced in 3,400 questions with and without a cache); S2 `/reverse` gave up after about 2 km (its work was counted
+again for every column of cells); S3 `/reverse` with `layer=` but no tag found nothing; S4 `is_nowhere` took "not loaded" for "no"; S5 house counts from a damaged file; S6 sums that overflow.
+Checked: `/reverse` against the server at 120 points, 5 kinds of questions: 600 of 600 the same (before: 2 wrong, layers nothing). Answers of `all-ask-7` and `bin/all-ask-9` (the fixes): 0 of 6,739 searches differ, 4 of 811
+other requests do (`/reverse` with `radius=5`, the old reader stopped too early). `many.jsonl` and `number-begin.jsonl` were not compared any more. By Moonshot 11's rule a differing answer means: tell them about `/reverse`.
+
+Next steps, in this order (R = the work branch's root, S as below):
+1. `cd $R && bash $S/same-pack.sh $S/all4.pack all-ask-7 all-ask-9 15` (3 minutes; the rest of the comparison), `cd engine/tools/search-pack && cargo test` (`source $W/env.sh`, `CARGO_TARGET_DIR=$W/target-search/review`).
+2. `bash $S/cut.sh > $S/log/cut.txt 2>&1` (1 minute), push formats (updates #901) and reader, review round 2 of the reader (`git diff 8a39df396 t3/search-pack-reader`), then its PR on `t3/search-pack-formats`, then the writer.
+3. Browser branch: `git merge t3/search-pack-writer` (conflicts: take theirs in owm-search, owm-store and tools/search-pack, ours in `engine/Cargo.toml`), build the module, copy it with its `.br` to `$S/browser/files`, `pnpm check`.
+4. The whole browser measurement: `mv $S/browser/dist-oldest $S/browser/dist` (keep the old one as `dist-all`, it is there), `bash $S/browser/all.sh m2 2 > $S/browser/log/m2.txt` (about 50 minutes), `node $S/browser/times.mjs m2-4g m2-slow`.
+5. First load of the web app: `pnpm --filter @openwebmap/web speed --only=load` in the browser branch. Not measured yet.
+6. Report to the lead; then the look-ups for slips in the first load, format 5.
+
+`cut.sh` applies `$S/store-limits.patch` and `store-limits-2.patch` (a later fix in `owm-store` needs one more).
+**Only on this PC:** everything in S: `all4.pack`, `bin/`, all scripts, the two patches, `browser/` with builds and raw numbers, question files, logs. `$S/tmp/` can go.
+
+## Browser numbers so far (unfinished: 8 pairs of questions, one run, not the 40 pairs and 2 runs planned)
+
+Real Chromium, phone size, CPU 4 times slower, 300 ms a key, the PC's load 4 to 6 of 12. ms, middle / 95 % (with 8 questions the 95 % is the worst one). "Each letter": until the list for its text or a longer one is there.
+The module and the pack's root are loaded before the first key. The same first answers: 16 of 16 in every run.
+
+| | last letter | first list | each letter | before the next key | list empty while typing |
+|---|---|---|---|---|---|
+| **30 ms one way, 20 Mbit/s** | | | | | |
+| server, first search | 80 / 198 | 412 / 707 | 82 / 320 | 89 % | 6 % |
+| server, second | 80 / 192 | 384 / 386 | 79 / 319 | 86 % | 3 % |
+| device, first search, empty cache | 193 / 1209 | 922 / 1130 | 226 / 1197 | 62 % | 21 % |
+| device, second | 443 / 639 | 775 / 870 | 297 / 949 | 56 % | 15 % |
+| **75 ms one way, 1.6 Mbit/s** | | | | | |
+| server, first search | 302 / 1230 | 1853 / 3432 | 772 / 1561 | 37 % | 50 % |
+| server, second | 180 / 296 | 482 / 495 | 184 / 328 | 85 % | 8 % |
+| device, first search, empty cache | 677 / 5910 | 2586 / 2841 | 1090 / 6186 | 20 % | 57 % |
+| device, second | 1582 / 2983 | 1896 / 2346 | 1172 / 3346 | 16 % | 40 % |
+
+**The device is slower than the server on both networks**, on a phone this slow clearly so while typing. On the slow network it is the bytes, on the other one probably mostly the CPU (not taken apart yet).
+What to do with older letters' searches, both measured at the same time: *cancel all* against *the oldest goes on, those between are cancelled* (in the table, and in the branch). Each letter, 95 %: 1448 -> 1197 and 1687 -> 949
+(fast network, first and second search), 7676 -> 6186 and 5106 -> 3346 (slow). The last letter is sometimes later: middle 543 -> 677 and 1228 -> 1582 on the slow network, worst first search 745 -> 1209 on the fast one.
+Raw: `$S/browser/log/v-oldest4g-1.jsonl`, `v-oldestslow-1.jsonl`, `v-all4g-1.jsonl`, `v-allslow-1.jsonl`. Module: 192,694 B with Brotli (limit 200,000).
 
 ## State
 
@@ -10,7 +61,7 @@ Big files and scripts: S = `work/engine/search`. All numbers are measured unless
 |---|---|
 | A one ranking | done |
 | B static index, 7 countries (DE CH NL AT BE LU LI) | **Moonshot 11: may answer in place of the server.** `$S/all4.pack` (4,021,197,110 B, format 4), reader `$S/bin/all-ask-7`: keep both as the reference. `all-ask-8` = the same with the reviews' fixes, same answers |
-| pull requests | 1 of 4 is #884 (on #840), green, at the gate. 2 formats: in review (round 1: 2 real findings, round 2: 1, all fixed). 3 reader, 4 writer: not reviewed yet |
+| pull requests | 1 of 4 is #884 (on #840), green, at the gate. 2 formats: #901, green, approved. 3 reader: review round 1 answered, round 2 to do. 4 writer: not reviewed yet |
 | #886 (names of streets in every language) | merges into #884 without a conflict; the format has all names of a street already. After it, its `sort_by` in `rerank_street` should be `crate::sort::sort_by` (module size) |
 | browser | `$S/browser/all.sh PREFIX RUNS` measures, `times.mjs PREFIX-4g PREFIX-slow` sums up. Module 192.5 kB Brotli |
 
