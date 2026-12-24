@@ -2,13 +2,14 @@
 
 `scripts/data/build-routing.sh` builds graphs with an image of its own:
 `scripts/data/build-routing-valhalla.sh` compiles `valhalla_build_tiles` from Valhalla 3.9.3
-with two patches and puts it into the upstream image. The service has an image of its own with
+with three patches and puts it into the upstream image. The service has an image of its own with
 another patch (`infra/valhalla`, lower bounds for long routes,
 [ADR 0023](../../../docs/decisions/0023-lower-bounds-for-long-routes.md)): it reads the finished
 graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds without the patches.
 
 - `build.patch` makes large builds fast with little memory. It doesn't change the graph.
 - `border-control.patch` changes the graph: customs posts stay out of shortcuts (below).
+- `speed-limits.patch` changes the graph: driving times use the tagged speed limit (below).
 
 ## The problem
 
@@ -62,6 +63,33 @@ without any shortcuts it finds a route of the same cost for 93 of the 110 pairs,
 1.8 % cheaper for the others. The patch makes a few routes worse: 3 of 110 car routes in each
 sample, by up to 9 %, no truck route. All routes that
 changed had a post on them, and with a fee of 0 none changes.
+
+## What speed-limits.patch does
+
+`default_speeds.json` has one speed per country, road class and density of roads: the average of all
+roads of the class. Valhalla used it for every road and ignored a tagged `maxspeed`. So a Dutch
+provincial road with a limit of 80 km/h was planned at 49 km/h, where cars drive 70, and a German motorway
+at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
+
+    speed = limit^0.7 · average^0.3, at least the average, at most the limit
+
+- Up to 50 km/h the average stays: in Rotterdam it is within 8 % of what number plate cameras measure.
+- "No limit" counts as 130. Below tertiary roads a limit counts as at most 60: a lane's 100 is
+  only the general limit of the countryside.
+- Links, roundabouts, driveways and rough surfaces keep their own values.
+
+Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
+12:15), then compared with roads the fit never saw. "Off" is our time against the measured one in the
+median, computed from the old graph's edges:
+
+| Never used for the fit | Stretches | Time off, before | After | Wrong by more than 25 % |
+|---|---:|---:|---:|---:|
+| Zeeland, Groningen, Gelderland, above 50 km/h | 130 | +25 % | 0 % | 53 % → 8 % |
+| Dutch motorways, loops in the road | 686 | +2.7 % | +0.1 % | |
+| German motorways, cars of 2019, 9-15 h | 416 | +12.3 % | −0.4 % | |
+
+It changes routes, not only times: fast roads win more often against short cuts.
+The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
 ## Limits
 
