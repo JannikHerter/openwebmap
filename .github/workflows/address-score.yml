@@ -1,0 +1,60 @@
+name: Trial - score of the address rules
+# Computes one small country with the newest address rules and compares it with the dump of a fresh import
+# (address-reference.yml). To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-score.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  EXTRACT: europe/luxembourg/luxembourg-261219
+  MD5: f1d56220210756fac9fb61113aff7a48
+  REFERENCE_RUN: 51603768428
+  REFERENCE: reference-luxembourg-261219
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  score:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-with-rules
+          persist-credentials: false
+      - name: Take the newest rules
+        run: |
+          git fetch -q --depth 1 origin t3/address-rules-from-scratch
+          git checkout -q FETCH_HEAD -- engine/crates/owm-address
+          echo "Rules: $(git rev-parse --short FETCH_HEAD), around them: $(git rev-parse --short HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: extract
+        uses: actions/cache/restore@v6
+        with:
+          path: map.osm.pbf
+          key: extract-${{ env.EXTRACT }}
+      - if: steps.extract.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/$EXTRACT.osm.pbf"
+      - run: echo "$MD5  map.osm.pbf" | md5sum -c
+      - run: gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference && zstd -d --rm reference/dump.jsonl.zst
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: address-score-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --locked -p owm-places
+        working-directory: engine
+      - name: Compute and compare
+        run: |
+          mkdir out
+          time engine/target/release/owm-places compute "" records.jsonl map.osm.pbf
+          engine/target/release/owm-places score records.jsonl reference/dump.jsonl out/differences.tsv | tee out/score.txt
+          { echo '```'; cat out/score.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          zstd -10 --rm out/differences.tsv
+      - uses: actions/upload-artifact@v7
+        with:
+          name: address-differences
+          path: out/
+          retention-days: 30
