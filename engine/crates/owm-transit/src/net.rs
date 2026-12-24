@@ -49,6 +49,9 @@ struct Run {
     profile: u32,
 }
 
+/// A question across Europe has far fewer stops of chains, and times. A few damaged bytes in the news could ask for gigabytes of them.
+const MOST: usize = 4 << 20;
+
 /// Times of interest in minutes since 1970 (UTC), and which trips are wanted.
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
@@ -340,6 +343,9 @@ impl<'a> Maker<'a> {
                 });
             }
             for change in news.iter().filter(|c| c.day == day) {
+                if net.profiles.len() > MOST {
+                    break;
+                }
                 let Ok(i) = line.trips[..trips].binary_search_by_key(&change.trip, |t| t.number) else {
                     continue;
                 };
@@ -413,6 +419,9 @@ impl<'a> Maker<'a> {
                 chains[c].push(i as u32);
             }
             for chain in &chains[..used] {
+                if net.places.len() > MOST {
+                    break;
+                }
                 net.chains.push(Chain {
                     first: net.places.len() as u32,
                     len: columns as u32,

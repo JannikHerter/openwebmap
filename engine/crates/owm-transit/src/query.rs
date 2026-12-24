@@ -95,7 +95,7 @@ impl Days {
             owm_store::put_varint(&mut out, v);
         }
         out.extend(self.release.to_le_bytes());
-        out.push(self.zones.len() as u8);
+        out.push(self.zones.len().try_into().expect("fewer than 256 time zones"));
         self.zones.iter().flatten().for_each(|m| out.extend(m.to_le_bytes()));
         owm_store::put_varint(&mut out, self.sets.len() as u64);
         self.sets.iter().for_each(|s| out.extend(s.to_le_bytes()));
