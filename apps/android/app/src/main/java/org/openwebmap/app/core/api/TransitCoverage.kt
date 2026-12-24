@@ -10,7 +10,7 @@ private val TIMETABLES = setOf(
 )
 
 /** Of those, the ones where the open timetables are only some regions' and cities'. */
-private val PARTLY = setOf("cz", "fr", "sk", "hr", "rs", "al", "lv")
+private val PARTLY = setOf("cz", "fr", "sk", "si", "hr", "rs", "al", "lv")
 
 /*
  * Port of apps/web/src/transit/coverage.ts. The country of the first waypoint without local timetables.

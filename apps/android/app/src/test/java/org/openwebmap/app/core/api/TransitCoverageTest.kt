@@ -42,6 +42,7 @@ class TransitCoverageTest {
         assertEquals(null, outsideTransitCoverage(listOf(paris)))
         assertEquals("fr", partialTransitCoverage(listOf(paris)))
         assertEquals("sk", partialTransitCoverage(listOf(LngLat(21.2611, 48.7164)))) // Košice
+        assertEquals("si", partialTransitCoverage(listOf(LngLat(14.5058, 46.0569)))) // Ljubljana: not its own buses
         val reykjavik = LngLat(-21.9426, 64.1466)
         assertEquals(null, outsideTransitCoverage(listOf(reykjavik)))
         assertEquals(null, partialTransitCoverage(listOf(reykjavik)))
