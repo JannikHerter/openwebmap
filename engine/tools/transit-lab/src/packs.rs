@@ -1,0 +1,121 @@
+//! Questions to `owm-transit` over a pack that is read by byte ranges, against the exact search on the whole timetable.
+
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+
+use owm_store::{Dataset, Range, Store, drive, retry};
+use owm_transit as ot;
+use transit_build::live::Live;
+use transit_build::model::Timetable;
+use transit_build::net::{All, Net, Search};
+use transit_build::pack::{Need, write};
+use transit_build::{partition, ranks, walks};
+
+use crate::{count, questions};
+
+/// `days`: the days whose needs count, the first one is asked for.
+pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
+    let walks = walks::links(tt, 100.0);
+    let days: Vec<i32> = days.split(',').map(|d| d.parse().unwrap()).collect();
+    let nets: Vec<Net> = days.iter().map(|d| Net::new(tt, *d, &walks, &Live::default())).collect();
+    let cells = partition::cut(tt, &nets[0], depth);
+    let keep = std::env::var("KEEP").expect("KEEP: where to keep the ranks");
+    let name = |d: &i32| format!("{keep}-{depth}-{d}.bin");
+    let ranks: Vec<_> = days
+        .iter()
+        .zip(&nets)
+        .map(|(d, net)| ranks::kept(Path::new(&name(d)), || ranks::compute(net, &cells, depth, 300..1560, 2)))
+        .collect();
+    let need = Need::new(tt, &nets.iter().zip(&ranks).collect::<Vec<_>>());
+    let file = format!("{keep}.pack");
+    let (built, numbers) =
+        write(std::io::BufWriter::new(File::create(&file).unwrap()), tt, &nets[0], &cells, &need, crate::given("DAYS", 60), -60)
+            .unwrap();
+    println!("{file}: {} bytes, root {}", built.len, built.len - built.root);
+
+    let pack = File::open(&file).unwrap();
+    let read = |r: Range| {
+        let mut b = vec![0; r.len];
+        pack.read_exact_at(&mut b, r.offset).ok().map(|_| b)
+    };
+    let counter = count::Instructions::start().expect("perf counters");
+    let mut exact = Search::new(&nets[0]);
+    let base = (tt.first_day as i32 + days[0]) * 1440;
+    let mut wrong = 0;
+    let mut by = [[0f64; 6]; 3];
+    for (kind, a, b) in questions(tt, &nets[0], each) {
+        // cold: nothing loaded yet
+        let store = Store::new(64 << 20);
+        let timetable = ot::Timetable::new(Dataset(vec![store.open(built.len, built.root)]));
+        let query = ot::Query {
+            from: vec![(numbers.stop[a as usize], 0)],
+            to: vec![(numbers.stop[b as usize], 0)],
+            when: ot::When::After(base + 420),
+            count: 5,
+            classes: u32::MAX,
+            able: 0,
+        };
+        let live = ot::Live::default();
+        let mut ask = || drive(&store, &mut retry(|s| timetable.ask(s, &query, &live)), 8 << 10, read).expect("an answer");
+        let start = counter.now();
+        let (answer, traffic) = ask();
+        let cold = counter.now();
+        let (again, _) = ask();
+        let warm = counter.now();
+        assert_eq!(answer.journeys, again.journeys);
+        let truth = exact.run(&All, &[(a, 0)], &[(b, 0)], 420, (answer.searched.1 - base) as i16);
+        let ours: Vec<_> = answer
+            .journeys
+            .iter()
+            .map(|j| ((j.departure - base) as i16, (j.arrival - base) as i16, j.legs.len() as u8))
+            .collect();
+        let theirs: Vec<_> = truth.iter().map(|f| (f.dep, f.arr, f.rides)).filter(|f| f.1 < 1560).collect();
+        if ours.iter().filter(|f| f.1 < 1560).ne(theirs.iter()) {
+            wrong += 1;
+            if wrong < 4 {
+                println!("different: {a} -> {b}\n  {ours:?}\n  {theirs:?}");
+            }
+        }
+        if kind == 2 && std::env::var("TELL").is_ok() {
+            tell(&store, built.root, built.len, &query, base, &counter);
+        }
+        let new = [traffic.bytes as f64 / 1e3, traffic.round_trips as f64, traffic.requests as f64, (cold - start) as f64 / 1e6, (warm - cold) as f64 / 1e6, answer.journeys.len() as f64];
+        by[kind].iter_mut().zip(new).for_each(|(a, b)| *a += b);
+    }
+    println!("{wrong} of {} answers differ", 3 * each);
+    for (kind, b) in ["2-15 km", "30-100 km", "over 100 km"].iter().zip(by) {
+        let [kb, trips, requests, cold, warm, found] = b.map(|x| x / each as f64);
+        println!("{kind:12} {found:4.1} journeys; cold {kb:5.0} KB in {trips:.1} round trips ({requests:.0} requests), {cold:5.1} M instructions; warm {warm:5.1} M");
+    }
+}
+
+/// Where the instructions of a warm question go.
+fn tell(store: &Store, _: u64, _: u64, query: &ot::Query, base: i32, counter: &count::Instructions) {
+    let data = Dataset(vec![owm_store::PackId(0)]);
+    let timetable = ot::Timetable::new(data.clone());
+    store.begin();
+    let days = timetable.days(store).unwrap();
+    let t0 = counter.now();
+    let stops = timetable.stops(store, &[query.from[0].0, query.to[0].0]).unwrap();
+    let t1 = counter.now();
+    let keys = ot::keys(days.depth, &[stops[0].cell, stops[1].cell]);
+    let blocks: Vec<_> =
+        keys.iter().filter_map(|k| store.block(&data, ot::CELLS, *k).unwrap()).map(|b| std::sync::Arc::new(ot::CellBlock::read(&b).unwrap())).collect();
+    let t2 = counter.now();
+    let trips: usize = blocks.iter().flat_map(|b| &b.lines).map(|l| l.trips.len()).sum();
+    print!("stops {:.1}, blocks {:.1} ({} lines, {trips} trips)", (t1 - t0) as f64 / 1e6, (t2 - t1) as f64 / 1e6, blocks.iter().map(|b| b.lines.len()).sum::<usize>());
+    for hours in [3, 12, 24] {
+        let t = counter.now();
+        let window = ot::Window { from: base + 420, to: base + 420 + hours * 60, classes: u32::MAX, able: 0 };
+        let net = ot::Net::new(&blocks, &ot::Live::default(), &days, &window);
+        let t3 = counter.now();
+        let mut search = ot::Search::new(&net);
+        let ends = [query.from[0].0, query.to[0].0].map(|s| [(net.stop(s).unwrap(), 0)]);
+        let t4 = counter.now();
+        let found = search.run(&ends[0], &ends[1], 0, 59, (hours * 60) as i16);
+        let t5 = counter.now();
+        print!("; {hours} h: net {:.1} ({} chains, {} times), new {:.1}, search {:.1} {:?} found {}", (t3 - t) as f64 / 1e6, net.chains.len(), net.times.len(), (t4 - t3) as f64 / 1e6, (t5 - t4) as f64 / 1e6, search.work, found.len());
+    }
+    println!();
+}

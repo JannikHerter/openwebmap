@@ -1,0 +1,212 @@
+//! Writes the pack: one block per cell and level with what people need who only pass through.
+
+use std::collections::{BTreeMap, HashMap};
+use std::io::{self, Write};
+
+use owm_store::{Built, Codec, Kind, PackWriter};
+use owm_transit::stops::{self, STOPS};
+use owm_transit::{CELLS, CellBlock, Column, Days, INFO, Line, Profiles, STOP_BLOCKS, Trip, Walk, key};
+
+use crate::curve_order;
+use crate::model::{NONE, Timetable};
+use crate::net::Net;
+use crate::partition::Cells;
+use crate::ranks::Ranks;
+
+/// Highest level on which getting on / off is needed, per pattern and stop, over all its trips and the days given.
+/// `None`: runs on none of those days.
+pub struct Need(pub Vec<Option<Box<[(u8, u8)]>>>);
+
+type Key<'a> = (&'a [u32], &'a [u8], u32);
+
+impl Need {
+    pub fn new(tt: &Timetable, days: &[(&Net, &Ranks)]) -> Need {
+        let mut need: HashMap<Key, Box<[(u8, u8)]>> = HashMap::new();
+        for (net, ranks) in days {
+            for l in &net.lines {
+                let of = need.entry(like(tt, l.pattern)).or_insert_with(|| vec![(0, 0); l.len as usize].into());
+                for (i, n) in of.iter_mut().enumerate() {
+                    let e = (l.times + i as u32 * l.trips) as usize;
+                    let most = |v: &[u8]| v[e..e + l.trips as usize].iter().copied().max().unwrap_or(0);
+                    *n = (n.0.max(most(&ranks.board)), n.1.max(most(&ranks.alight)));
+                }
+            }
+        }
+        Need((0..tt.patterns.len() as u32).map(|p| need.get(&like(tt, p)).cloned()).collect())
+    }
+}
+
+/// Patterns that are one line for the search.
+fn like(tt: &Timetable, pattern: u32) -> Key<'_> {
+    let p = &tt.patterns[pattern as usize];
+    (&p.stops, &p.flags, tt.routes[p.route as usize].kind)
+}
+
+/// Classes as our apps know them (nigiri's `clasz`) of a GTFS route type.
+pub fn class(kind: u32) -> u8 {
+    match kind {
+        1100..=1199 => 0,
+        101 => 1,
+        102 => 2,
+        200..=299 => 3,
+        105 => 4,
+        103 | 104 => 5,
+        2 | 100 | 106 | 107 => 6,
+        109 | 300..=399 => 7,
+        1 | 400..=699 => 8,
+        0 | 5 | 900..=999 => 9,
+        3 | 11 | 700..=899 => 10,
+        4 | 1000..=1099 | 1200..=1299 => 11,
+        _ => 12,
+    }
+}
+
+/// What the numbers in the pack mean.
+pub struct Numbers {
+    /// stop of the timetable → number in the pack
+    pub stop: Vec<u32>,
+    /// pattern → line
+    pub line: Vec<u32>,
+    /// trips of each pattern in the line's order
+    pub trips: Vec<Vec<u32>>,
+}
+
+impl Numbers {
+    pub fn new(tt: &Timetable) -> Numbers {
+        let stop = curve_order(tt);
+        let mut order: Vec<u32> = (0..tt.patterns.len() as u32).collect();
+        order.sort_by_key(|p| {
+            let p = &tt.patterns[*p as usize];
+            (p.route, stop[p.stops[0] as usize], p.stops.iter().map(|s| stop[*s as usize]).collect::<Vec<_>>(), &p.flags)
+        });
+        let mut line = vec![0; order.len()];
+        order.iter().enumerate().for_each(|(i, p)| line[*p as usize] = i as u32);
+        let mut trips: Vec<Vec<u32>> = vec![Vec::new(); tt.patterns.len()];
+        for (i, t) in tt.trips.iter().enumerate() {
+            trips[t.pattern as usize].push(i as u32);
+        }
+        for v in &mut trips {
+            v.sort_by_key(|t| {
+                let t = &tt.trips[*t as usize];
+                (t.start, &tt.profiles[t.profile as usize], t.days, &tt.trip_ids[t.id as usize])
+            });
+        }
+        Numbers { stop, line, trips }
+    }
+}
+
+/// `utc`: the minutes that were added to the timetable's local times when it was read.
+pub fn write<W: Write>(out: W, tt: &Timetable, net: &Net, cells: &Cells, need: &Need, count: u32, utc: i32) -> io::Result<(Built, Numbers)> {
+    let numbers = Numbers::new(tt);
+    let mut use_of: HashMap<u64, u32> = HashMap::new();
+    tt.trips.iter().for_each(|t| *use_of.entry(t.days).or_default() += 1);
+    let mut sets: Vec<(u64, u32)> = use_of.into_iter().collect();
+    sets.sort_by_key(|s| (std::cmp::Reverse(s.1), s.0));
+    let set_no: HashMap<u64, u32> = sets.iter().enumerate().map(|(i, s)| (s.0, i as u32)).collect();
+
+    let mut pack = PackWriter::new(out);
+    pack.section(INFO, 1, Kind::Dense, Codec::Deflate);
+    let days = Days {
+        first: tt.first_day as i32,
+        count,
+        depth: cells.depth,
+        zones: vec![vec![-utc as i16; count as usize]],
+        sets: sets.iter().map(|s| s.0).collect(),
+    };
+    pack.block(0, &days.write())?;
+
+    pack.section(STOP_BLOCKS, 1, Kind::Dense, Codec::Deflate);
+    let mut order: Vec<u32> = vec![0; tt.stops.len()];
+    numbers.stop.iter().enumerate().for_each(|(s, n)| order[*n as usize] = s as u32);
+    for (b, part) in order.chunks(STOPS as usize).enumerate() {
+        let list = part.iter().map(|s| {
+            let stop = &tt.stops[*s as usize];
+            stops::Stop {
+                name: stop.name.clone(),
+                platform: String::new(),
+                lat: (stop.lat * 1e5).round() as i32,
+                lon: (stop.lon * 1e5).round() as i32,
+                cell: cells.leaf[*s as usize],
+                station: numbers.stop[if stop.parent == NONE { *s } else { stop.parent } as usize],
+            }
+        });
+        pack.block(b as u64, &stops::write(&list.collect::<Vec<_>>()))?;
+    }
+
+    // block → line, and the pattern with its stops there and what is needed at each
+    type Part = (u32, u32, Vec<(u16, u8)>);
+    let mut content: BTreeMap<u64, Vec<Part>> = BTreeMap::new();
+    for (p, pat) in tt.patterns.iter().enumerate() {
+        let need = need.0[p].as_deref();
+        for level in 0..=cells.depth {
+            let mut at: BTreeMap<u32, Vec<(u16, u8)>> = BTreeMap::new();
+            for (i, s) in pat.stops.iter().enumerate() {
+                let n = need.map_or((0, 0), |n| n[i]);
+                let needed = (n.0 as u32 >= level) as u8 | ((n.1 as u32 >= level) as u8) << 1;
+                if pat.flags[i] & needed != 0 {
+                    let cell = cells.leaf[*s as usize] >> level.saturating_sub(1);
+                    at.entry(cell).or_default().push((i as u16, pat.flags[i] & needed));
+                }
+            }
+            for (cell, columns) in at {
+                content.entry(key(level, cell)).or_default().push((numbers.line[p], p as u32, columns));
+            }
+        }
+    }
+    pack.section(CELLS, 1, Kind::Keyed, Codec::Deflate);
+    for (key, mut parts) in content {
+        parts.sort_unstable_by_key(|p| p.0);
+        pack.block(key, &block(tt, net, &numbers, &set_no, &parts, utc).write())?;
+    }
+    Ok((pack.finish()?, numbers))
+}
+
+fn block(tt: &Timetable, net: &Net, numbers: &Numbers, set_no: &HashMap<u64, u32>, parts: &[(u32, u32, Vec<(u16, u8)>)], utc: i32) -> CellBlock {
+    let stop_of = |p: u32, i: u16| tt.patterns[p as usize].stops[i as usize];
+    let mut stops: Vec<u32> = parts.iter().flat_map(|(_, p, c)| c.iter().map(|c| stop_of(*p, c.0))).collect();
+    stops.sort_unstable_by_key(|s| numbers.stop[*s as usize]);
+    stops.dedup();
+    let place: HashMap<u32, u32> = stops.iter().enumerate().map(|(i, s)| (*s, i as u32)).collect();
+    let mut out = CellBlock { walk_first: vec![0], ..Default::default() };
+    for s in &stops {
+        out.stops.push(numbers.stop[*s as usize]);
+        out.change.push(net.change[*s as usize].max(0) as u16);
+        let mut walks: Vec<Walk> =
+            net.walks_from(*s).iter().map(|w| Walk { to: numbers.stop[w.0 as usize], minutes: w.1 as u16 }).collect();
+        walks.sort_unstable_by_key(|w| w.to);
+        out.walks.extend(walks);
+        out.walk_first.push(out.walks.len() as u32);
+    }
+    for (line, p, columns) in parts {
+        let pattern = &tt.patterns[*p as usize];
+        let mut rows: HashMap<Vec<(i16, i16)>, u32> = HashMap::new();
+        let mut profiles = Profiles::default();
+        let trips = numbers.trips[*p as usize].iter().map(|t| {
+            let t = &tt.trips[*t as usize];
+            let full = &tt.profiles[t.profile as usize];
+            let base = full[columns[0].0 as usize].0;
+            let row: Vec<(i16, i16)> =
+                columns.iter().map(|c| full[c.0 as usize]).map(|(a, d)| (a - base, d - base)).collect();
+            let next = rows.len() as u32;
+            let profile = *rows.entry(row).or_insert_with_key(|row| {
+                profiles.0.extend_from_slice(row);
+                next
+            });
+            Trip { start: t.start - utc + base as i32, profile, days: set_no[&t.days], able: 0 }
+        });
+        let trips = trips.collect();
+        out.lines.push(Line {
+            number: *line,
+            route: pattern.route,
+            class: class(tt.routes[pattern.route as usize].kind),
+            zone: 0,
+            columns: columns
+                .iter()
+                .map(|(i, flags)| Column { stop: place[&stop_of(*p, *i)], pos: *i, flags: *flags })
+                .collect(),
+            profiles,
+            trips,
+        });
+    }
+    out
+}

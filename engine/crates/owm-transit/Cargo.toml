@@ -1,0 +1,18 @@
+[package]
+name = "owm-transit"
+description = "Public transport connections from packs, with delays, without a server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# writing blocks (the builder; not in the apps)
+write = []
+
+[dependencies]
+owm-store = { path = "../owm-store" }
+
+[dev-dependencies]
+owm-transit = { path = ".", features = ["write"] }
+owm-store = { path = "../owm-store", features = ["write"] }

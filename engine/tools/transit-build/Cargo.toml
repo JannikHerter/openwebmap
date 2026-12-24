@@ -1,0 +1,11 @@
+[package]
+name = "transit-build"
+description = "Makes the packs owm-transit reads from GTFS timetables"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+owm-store = { path = "../../crates/owm-store", features = ["write"] }
+owm-transit = { path = "../../crates/owm-transit", features = ["write"] }

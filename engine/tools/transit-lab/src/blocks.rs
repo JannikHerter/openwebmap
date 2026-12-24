@@ -3,38 +3,13 @@
 
 use std::collections::HashMap;
 
-use crate::model::Timetable;
-use crate::net::Net;
-use crate::partition::Cells;
-use crate::ranks::Ranks;
-use crate::size::{curve_order, varint, zigzag};
+use transit_build::curve_order;
+use transit_build::model::Timetable;
+use transit_build::net::Net;
+use transit_build::pack::Need;
+use transit_build::partition::Cells;
 
-/// Highest level where getting on / off is needed, per pattern and stop, over all trips and days asked.
-pub struct Need(pub Vec<Option<Box<[(u8, u8)]>>>);
-
-type Key<'a> = (&'a [u32], &'a [u8], u32);
-
-impl Need {
-    pub fn new(tt: &Timetable, days: &[(&Net, &Ranks)]) -> Need {
-        let mut need: HashMap<Key, Box<[(u8, u8)]>> = HashMap::new();
-        for (net, ranks) in days {
-            for l in &net.lines {
-                let of = need.entry(key(tt, l.pattern)).or_insert_with(|| vec![(0, 0); l.len as usize].into());
-                for (i, n) in of.iter_mut().enumerate() {
-                    let e = (l.times + i as u32 * l.trips) as usize;
-                    let most = |v: &[u8]| *v[e..e + l.trips as usize].iter().max().unwrap();
-                    *n = (n.0.max(most(&ranks.board)), n.1.max(most(&ranks.alight)));
-                }
-            }
-        }
-        Need((0..tt.patterns.len() as u32).map(|p| need.get(&key(tt, p)).cloned()).collect())
-    }
-}
-
-fn key(tt: &Timetable, pattern: u32) -> Key<'_> {
-    let p = &tt.patterns[pattern as usize];
-    (&p.stops, &p.flags, tt.routes[p.route as usize].kind)
-}
+use crate::size::{varint, zigzag};
 
 pub struct Blocks {
     /// deflated size by (level needed, cell on the level below)

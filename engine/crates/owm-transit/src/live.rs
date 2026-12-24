@@ -1,0 +1,139 @@
+//! Delays, cancellations, skipped stops and extra trips: one small file, the same for everybody.
+
+use owm_store::Reader;
+
+use crate::block::CellBlock;
+
+/// From the stop `pos` on a trip is `departure` minutes late (at `pos` itself it arrives
+/// `arrival` minutes late) until the next `Step` says otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub pos: u16,
+    pub arrival: i16,
+    pub departure: i16,
+    /// doesn't stop here
+    pub skipped: bool,
+}
+
+/// News of one trip on one day.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub line: u32,
+    /// place in `Line::trips`
+    pub trip: u32,
+    /// day of the timetable the trip belongs to
+    pub day: u8,
+    /// empty: cancelled
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Live {
+    /// ascending by line, trip, day
+    changes: Vec<Change>,
+    /// Trips that aren't in the timetable, as lines with whole trips. Their numbers start at `EXTRA`.
+    pub extra: CellBlock,
+}
+
+impl Live {
+    pub fn new(mut changes: Vec<Change>, extra: CellBlock) -> Live {
+        changes.sort_by_key(|c| (c.line, c.trip, c.day));
+        changes.dedup_by_key(|c| (c.line, c.trip, c.day));
+        Live { changes, extra }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty() && self.extra.lines.is_empty()
+    }
+
+    /// The news of a line, ascending by trip and day.
+    pub fn of_line(&self, line: u32) -> &[Change] {
+        let from = self.changes.partition_point(|c| c.line < line);
+        let len = self.changes[from..].partition_point(|c| c.line == line);
+        &self.changes[from..from + len]
+    }
+
+    /// `None`: damaged.
+    pub fn read(bytes: &[u8]) -> Option<Live> {
+        let mut r = Reader(bytes);
+        let n = r.count()?;
+        let mut changes: Vec<Change> = Vec::new();
+        let (mut line, mut trip) = (0u32, 0u32);
+        for _ in 0..n {
+            let step: u32 = r.varint()?.try_into().ok()?;
+            if step > 0 {
+                trip = 0;
+            }
+            line = line.checked_add(step)?;
+            trip = trip.checked_add(r.varint()?.try_into().ok()?)?;
+            let day = r.u8()?;
+            let mut steps = Vec::new();
+            let (mut pos, mut late) = (0u16, 0i16);
+            for _ in 0..r.count()? {
+                // bit 0: skipped, bit 1: leaves with another delay than it comes with
+                let head = r.varint()?;
+                pos = pos.checked_add((head >> 2).try_into().ok()?)?;
+                let arrival = late.checked_add(r.signed()?.try_into().ok()?)?;
+                let more = if head & 2 != 0 { r.signed()?.try_into().ok()? } else { 0 };
+                late = arrival.checked_add(more)?;
+                steps.push(Step { pos, arrival, departure: late, skipped: head & 1 != 0 });
+            }
+            changes.push(Change { line, trip, day, steps });
+        }
+        Some(Live::new(changes, CellBlock::read(r.0)?))
+    }
+
+    #[cfg(feature = "write")]
+    pub fn write(&self) -> Vec<u8> {
+        use owm_store::{put_varint, zigzag};
+        let mut out = Vec::new();
+        put_varint(&mut out, self.changes.len() as u64);
+        let (mut line, mut trip) = (0, 0);
+        for c in &self.changes {
+            put_varint(&mut out, (c.line - line) as u64);
+            if c.line != line {
+                trip = 0;
+            }
+            put_varint(&mut out, (c.trip - trip) as u64);
+            (line, trip) = (c.line, c.trip);
+            out.push(c.day);
+            put_varint(&mut out, c.steps.len() as u64);
+            let (mut pos, mut late) = (0, 0i64);
+            for s in &c.steps {
+                let more = s.departure as i64 - s.arrival as i64;
+                put_varint(&mut out, ((s.pos - pos) as u64) << 2 | ((more != 0) as u64) << 1 | s.skipped as u64);
+                put_varint(&mut out, zigzag(s.arrival as i64 - late));
+                if more != 0 {
+                    put_varint(&mut out, zigzag(more));
+                }
+                (pos, late) = (s.pos, s.departure as i64);
+            }
+        }
+        out.extend(self.extra.write());
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn news_come_back_as_they_were_written() {
+        let step = |pos, arrival, departure, skipped| Step { pos, arrival, departure, skipped };
+        let change = |line, trip, day, steps| Change { line, trip, day, steps };
+        let live = Live::new(
+            vec![
+                change(9, 2, 1, vec![step(3, 5, 4, false), step(8, 4, 4, true)]),
+                change(9, 2, 0, vec![]),
+                change(4, 70, 2, vec![step(0, -3, 0, false)]),
+            ],
+            CellBlock { walk_first: vec![0], ..Default::default() },
+        );
+        let bytes = live.write();
+        assert_eq!(Live::read(&bytes), Some(live.clone()));
+        assert_eq!(live.of_line(9).iter().map(|c| c.day).collect::<Vec<_>>(), [0, 1]);
+        assert!(live.of_line(5).is_empty());
+        (0..bytes.len()).for_each(|i| assert!(Live::read(&bytes[..i]).is_none_or(|l| l != live)));
+    }
+}

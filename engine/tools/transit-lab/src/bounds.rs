@@ -2,8 +2,8 @@
 //! rides": one table per destination cell, from one backward pass over the day's connections. A
 //! search that knows it leaves out everything that can't become one of the answers.
 
-use crate::net::{Allow, INF, Net, RIDES};
-use crate::partition::Cells;
+use transit_build::net::{Allow, INF, Net, RIDES};
+use transit_build::partition::Cells;
 
 /// Minutes of one step of a table.
 pub const STEP: i16 = 15;

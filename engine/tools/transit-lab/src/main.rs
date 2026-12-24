@@ -1,22 +1,16 @@
 mod blocks;
 mod bounds;
-mod cache;
 mod count;
-mod csv;
-mod live;
-mod model;
-mod net;
-mod partition;
-mod ranks;
+mod packs;
 mod size;
-mod walks;
 
 use std::path::Path;
 use std::time::Instant;
 
-use live::Live;
-use model::Timetable;
-use net::{All, Net, Search};
+use transit_build::live::Live;
+use transit_build::model::Timetable;
+use transit_build::net::{self, All, Net, Search};
+use transit_build::{Dice, cache, partition, ranks, walks};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -31,6 +25,7 @@ fn main() {
         "exact" => exact(&tt, args[3].parse().unwrap()),
         "bounds" => bounded(&tt, args[3].parse().unwrap(), args[4].parse().unwrap()),
         "ask" => ask(&tt),
+        "pack" => packs::run(&tt, args[3].parse().unwrap(), &args[4], args[5].parse().unwrap()),
         "blocks" => blocks(&tt, args[3].parse().unwrap(), &args[4]),
         "late" => late(&tt, args[3].parse().unwrap(), args[4].parse().unwrap(), args[5].parse().unwrap(), &args[6]),
         "ranks" => ranked(&tt, args[3].parse().unwrap(), args[4].parse().unwrap(), args[5].parse().unwrap()),
@@ -38,19 +33,8 @@ fn main() {
     }
 }
 
-fn given(name: &str, otherwise: u32) -> u32 {
+pub fn given(name: &str, otherwise: u32) -> u32 {
     std::env::var(name).map_or(otherwise, |v| v.parse().unwrap())
-}
-
-/// Small random numbers that are the same in every run.
-pub struct Dice(pub u64);
-impl Dice {
-    pub fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 16) as usize % n
-    }
 }
 
 /// Pairs of served stops by distance: city, regional, long.
@@ -299,7 +283,7 @@ fn blocks(tt: &Timetable, depth: u32, days: &str) {
     let mut by_day = vec![all.clone()];
     by_day.extend(all.iter().map(|d| vec![*d]));
     for (i, used) in by_day.iter().enumerate() {
-        let need = blocks::Need::new(tt, used);
+        let need = transit_build::pack::Need::new(tt, used);
         let rows: usize = need.0.iter().flatten().map(|n| n.len()).sum();
         let share = |k: u8| 100.0 * need.0.iter().flatten().flatten().filter(|n| n.0.max(n.1) >= k).count() as f64 / rows as f64;
         let unknown = tt.trips.iter().filter(|t| need.0[t.pattern as usize].is_none()).count();
