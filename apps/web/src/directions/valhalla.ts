@@ -28,7 +28,7 @@ import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
-import { MISSED_STOP_M, post } from "./routeDetails.ts";
+import { CUT_OFF_M, MISSED_STOP_M, post } from "./routeDetails.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 
@@ -868,6 +868,33 @@ async function request(
       data.error_code === 154,
     );
   }
+  // The same closure can also come back as a route from the far side of it, without a word: the
+  // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
+  if (mode === "auto" && live && timed && untimedRetry && !extra.throughClosures) {
+    const missed = missedBy(waypoints, data.trip);
+    if (missed.some((m) => m >= CUT_OFF_M)) {
+      const through = await request(
+        waypoints,
+        mode,
+        options,
+        live,
+        detail,
+        withTimeout(signal, 5000),
+        when,
+        exclude,
+        timed,
+        false,
+        { ...extra, throughClosures: true },
+      ).catch(() => undefined);
+      signal?.throwIfAborted();
+      const reached = through?.trip && missedBy(waypoints, through.trip);
+      if (reached && missed.some((m, i) => m >= CUT_OFF_M && (reached[i] ?? m) <= m / 2)) {
+        // (the place card can't show the warning)
+        if (detail === "place") throw new RoutingError("No path", true);
+        return { ...through, passesClosure: true };
+      }
+    }
+  }
   // (not for estimates of the time, nor a long walk: a second search takes seconds there, and
   // never came out clean)
   const allowed = extra.maxBusyRoads;
@@ -1007,6 +1034,15 @@ async function busyRoads(
   };
   const legs = await Promise.all(trip.legs.map(inLeg));
   return legs.every((spots) => !!spots) ? legs.flat() : undefined;
+}
+
+/** How far from each stop the trip starts, stops or ends (straight line). */
+function missedBy(waypoints: LngLat[], trip: ValhallaTrip): number[] {
+  const lines = trip.legs.map((leg) => decodePolyline(leg.shape, 6));
+  return waypoints.map((stop, i) => {
+    const at = i === 0 ? lines[0]?.[0] : lines[i - 1]?.at(-1);
+    return at ? distanceM(stop, at) : 0;
+  });
 }
 
 /**
@@ -1226,7 +1262,7 @@ async function closuresToAvoid(
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
       if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
-      if (!matches(f)) continue;
+      if (!matches({ ...f.properties, geometry: f.geometry })) continue;
       const found = closureSpots({ geometry: f.geometry });
       for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
       if (found.length) {

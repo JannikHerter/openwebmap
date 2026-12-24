@@ -93,7 +93,10 @@ function offsetMs(t: number): number {
   return asUtc - Math.floor(t / 60_000) * 60_000;
 }
 
-/** Converts a German local time to a UTC timestamp. */
+/**
+ * Converts a German local time to a UTC timestamp. Minutes past the end of the day are clock
+ * times of the next one (29 * 60 is 05:00), also when the clocks change in between.
+ */
 export function germanTime(year: number, month: number, day: number, hour = 0, minute = 0): number {
   const guess = Date.UTC(year, month - 1, day, hour, minute);
   let t = guess - offsetMs(guess);
@@ -109,6 +112,9 @@ function year(y: string | undefined): number {
   const n = Number(y);
   return n < 100 ? 2000 + n : n;
 }
+
+/** The minute a daily window ends, counted from its first day's midnight: overnight past 24 h. */
+const endOfWindow = (from: number, to: number) => (to <= from ? to + 24 * 60 : to);
 
 const reSingleDay = new RegExp(`^${DATE} von ${TIME} bis ${TIME} Uhr`);
 const reRange = new RegExp(`^${DATE},? ${TIME}(?: Uhr)? bis zum ${DATE},? ${TIME} Uhr`);
@@ -130,10 +136,12 @@ export function parseSchedule(lines: string[]): Schedule {
     if (single) {
       const m = single;
       const [, d, mo, y, h1, mi1, h2, mi2] = m.map(String);
-      const start = germanTime(year(y), Number(mo), Number(d), Number(h1), Number(mi1));
-      let end = germanTime(year(y), Number(mo), Number(d), Number(h2), Number(mi2));
-      if (end <= start) end += 24 * 3600_000; // overnight window
-      schedule.windows.push({ start, end });
+      const from = Number(h1) * 60 + Number(mi1);
+      const to = Number(h2) * 60 + Number(mi2);
+      schedule.windows.push({
+        start: germanTime(year(y), Number(mo), Number(d), 0, from),
+        end: germanTime(year(y), Number(mo), Number(d), 0, endOfWindow(from, to)),
+      });
     } else if (range) {
       const m = range;
       const [, d1, mo1, y1, h1, mi1, d2, mo2, y2, h2, mi2] = m.map(String);
@@ -176,12 +184,22 @@ export function parseSchedule(lines: string[]): Schedule {
     const from = new Date(r.fromDay);
     const to = new Date(r.toDay);
     starts.push(
-      germanTime(from.getUTCFullYear(), from.getUTCMonth() + 1, from.getUTCDate(), 0, 0) +
-        r.startMinute * 60_000,
+      germanTime(
+        from.getUTCFullYear(),
+        from.getUTCMonth() + 1,
+        from.getUTCDate(),
+        0,
+        r.startMinute,
+      ),
     );
     ends.push(
-      germanTime(to.getUTCFullYear(), to.getUTCMonth() + 1, to.getUTCDate(), 0, 0) +
-        (r.endMinute <= r.startMinute ? 24 * 60 + r.endMinute : r.endMinute) * 60_000,
+      germanTime(
+        to.getUTCFullYear(),
+        to.getUTCMonth() + 1,
+        to.getUTCDate(),
+        0,
+        endOfWindow(r.startMinute, r.endMinute),
+      ),
     );
   }
   if (schedule.startsAt === undefined && starts.length) schedule.startsAt = Math.min(...starts);

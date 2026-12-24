@@ -360,6 +360,15 @@ class AlternativesTest {
     }
 
     @Test
+    fun `drops a route from or to somewhere else, however quick`() {
+        // 1.2 km from the start: the router took another road there
+        val later = route(listOf(km(1.2, 0.0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)), 90.0)
+        val short = route(listOf(km(0, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(18.8, 0.0)), 90.0)
+        assertEquals(Rejection.ELSEWHERE, rejection(Prepared(later), listOf(best)))
+        assertEquals(Rejection.ELSEWHERE, rejection(Prepared(short), listOf(best)))
+    }
+
+    @Test
     fun `compares with every listed route, not only the best`() {
         assertNull(rejection(Prepared(around), listOf(best, Prepared(south))))
         assertEquals(Rejection.SIMILAR, rejection(Prepared(around), listOf(best, Prepared(around))))

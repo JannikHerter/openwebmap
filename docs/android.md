@@ -123,6 +123,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   stop's reach begins (the way back beyond a later stop on the same road is not that stop's
   turn); of two stops close together, the later one whose reach the car is in decides. The
   web app does the same with the direction of its last moves.
+- **Driving away from a stop still to come** on such a route does not reach it. A new route
+  begins where the car was when it was asked for (not at its nearest spot, which may be on
+  the way back). And a spot beyond a stop that isn't reached is not taken when the route
+  passes the car's last spot again on the way there (within 40 m, and within half the
+  distance from that spot to the stop): the car got there directly, not by way of the stop.
+  It is then behind on the way out or off the route, and gets a new route to the stop. That
+  also holds for a car that did visit the stop, all of it without a position, and is back
+  behind its last one: it is sent to the stop again. The same in the web app.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
@@ -141,7 +149,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   without the time, and marked `passesClosure`. It is handled like the above, with its
   own warning ("There is no way round a road closure"). The first answer had no path, so
   the route passes at least one closure. With closures ignored it may also cross one that a
-  detour would have avoided (as the try without the time always could).
+  detour would have avoided (as the try without the time always could). The same when the router
+  moves the start, a stop or the destination to the far side of the closure instead of finding no
+  path ([architecture.md](architecture.md), "Cut off by a closure").
 - **Places no car gets to** (the Stephansdom in Vienna: the nearest road is a driveway 1.5 m
   high): without a way even without the time, the router may put the stop on another road
   within 150 m, not in a tunnel or on a motorway. Only the stops that need it: the others, and
@@ -236,7 +246,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   motorcycle, moped, truck with its height and weight: Valhalla's costing of each, kept on the
   route for what is asked about it after), fuel-saving (at most 100 km/h), the kind of bike, a
   route for a wheelchair on foot (asked again around steps and escalators, said when there is
-  no way round; the same setting as step-free walks in public transport). A car route shows a
+  no way round; it always says that kerbs, width and slope aren't checked,
+  [why](accessibility.md#wheelchair-routes-what-they-check-and-what-they-dont); the same setting
+  as step-free walks in public transport). A car route shows a
   rough [fuel and CO₂ estimate](#car-energy-estimates) for petrol, diesel or a petrol hybrid, or the
   energy of an electric car with its range: then fast chargers to stop at when the range
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
@@ -432,7 +444,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   screens): the chosen route's duration, distance and arrival with Start and Steps (and one
   line for what may stop the route, the most pressing of: a part closed at this time, steps
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
-  route, an electric car's charging (no charger, or the stops suggested), traffic reports or
+  route, that a wheelchair walk's kerbs, width and slope aren't checked,
+  an electric car's charging (no charger, or the stops suggested), traffic reports or
   planned works, the charger lookup on its way or failed, else a low-emission zone;
   `ui/FooterWarning.kt`, unit-tested), so folded the sheet shows only that and the route is free on the map. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away

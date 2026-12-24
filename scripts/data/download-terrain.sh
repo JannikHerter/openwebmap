@@ -57,6 +57,21 @@ PY
 }
 if [[ ${1:-} == --check ]]; then check_terrain "$2"; exit; fi
 
+# The legal pages name the publishers of a list in the repository. Only a warning: the terrain is
+# still good, and the list needs somebody to look at a new licence.
+check_credits() {
+  curl -fsSL --max-time 60 https://download.mapterhorn.com/attribution.json | python3 -I -c '
+import json, sys
+def rows(f): return {(s["source"], s["producer"], s["license"]) for s in json.load(f)}
+with open(sys.argv[1], "rb") as known: new = rows(sys.stdin.buffer) - rows(known)
+if new:
+    print("==> WARNING: the legal pages do not credit these terrain sources as Mapterhorn does now:",
+          " ".join(sorted(s[0] for s in new)))
+    print("    run node scripts/data/terrain-credits.ts, commit and deploy the web app")
+' "$ROOT/scripts/data/terrain-sources.json" 2>/dev/null ||
+    echo "==> terrain: could not compare Mapterhorn's sources with our credits (docs/data-sources/terrain.md)"
+}
+
 # A box cannot establish coverage of a custom outline. Always recut those.
 if [[ "${FORCE:-0}" != 1 && -z $TILES_REGION && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]] &&
   check_terrain "$OUT"; then
@@ -104,4 +119,5 @@ else
   mv "$RAW" "$OUT"
 fi
 leftovers -delete
+check_credits
 echo "Done: $(du -h "$OUT" | cut -f1) $OUT"
