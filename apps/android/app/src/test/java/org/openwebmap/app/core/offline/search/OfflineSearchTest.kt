@@ -227,6 +227,11 @@ class OfflineSearchTest {
         // … a short one as a whole
         val am = houses("Am 5 Tübignen")
         assertTrue(am.toString(), am.isNotEmpty() && am.all { (street, number) -> street.startsWith("Am ") && number == "5" })
+        // a street that isn't there is no other street with a common word of its name
+        for (q in listOf("Am Kleinen Quoxelbrink 5 Tübignen", "5 Am Kleinen Quoxelbrink Tübignen", "Hechinger Straße 2, 72070 Tübingen Altstadt")) {
+            assertEquals(q, emptyList<Any>(), houses(q))
+        }
+        assertEquals("Am Kleinen Ämmerle" to "5", houses("Am Kleinen Ämmrele 5 Hinterhof Tübingen").first())
         // a number may be part of a name: the house doesn't end the search
         assertEquals("Uhlandstraße" to "8", houses("Uhlandstrase 8 Tübingen").first())
         val names = ask("/api", "q" to "Uhlandstrase 8 Tübingen").map { it.s("name") }

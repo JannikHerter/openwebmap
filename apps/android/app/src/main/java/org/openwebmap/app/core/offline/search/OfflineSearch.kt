@@ -1226,16 +1226,25 @@ class OfflineSearch(val index: RegionIndex) {
      * How far a street found by the typo search is from the address typed: one for each letter to
      * correct, two for a word that isn't in its name or address (also a short one that something
      * only starts with, "b" and "Berlin" in "B 96 Berln"). Null when no word is in the street's
-     * name (a short one as a whole, "Q7 24 Manheim"): that is some street of the town.
-     * (search.rs `slips`)
+     * name (a short one as a whole, "Q7 24 Manheim"): that is some street of the town. Null either
+     * when a longer word of the street typed is found nowhere ("Rue des Capucins 54" is not Rue des
+     * Charretiers 54): one before the number, or after it and before the town in "54 Rue des
+     * Capucins, Wiltz". (search.rs `slips`)
      */
     private fun slips(words: List<String>, m: List<Match>, numbers: List<Pair<Int, String>>, lastPartial: Boolean): Int? {
         var slips = 0
         var named = false
+        var street = true
+        val numberFirst = numbers.any { it.first == 0 }
         for ((i, k) in m.withIndex()) {
-            if (numbers.any { it.first == i }) continue
+            if (numbers.any { it.first == i }) {
+                street = street && i == 0
+                continue
+            }
             val short = autoDistance(words[i]) == 0
             val typing = lastPartial && i + 1 == words.size
+            if (street && !short && k == Match.NONE) return null
+            if (numberFirst && (k == Match.CTX_WORD || k == Match.CTX_PREFIX || k == Match.CTX_FUZZY1 || k == Match.CTX_FUZZY2)) street = false
             slips += when (k) {
                 Match.NAME_FUZZY1, Match.CTX_FUZZY1 -> 1
                 Match.NAME_FUZZY2, Match.CTX_FUZZY2, Match.NONE -> 2
