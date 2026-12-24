@@ -1,0 +1,390 @@
+import { type LatLng, type LatLngLike, toLatLng } from "../base/latlng.ts";
+import { spherical } from "../geometry/spherical.ts";
+import { addStyles } from "../map/css.ts";
+import { Base } from "../overlays/advancedMarker.ts";
+import { MapsRequestError, statusOf } from "./api.ts";
+import { type Found, idOf } from "./photon.ts";
+import {
+  around,
+  biasOf,
+  centreOf,
+  insideOf,
+  lookUp,
+  oldPlaces,
+  placeResult,
+  prediction,
+  Suggestions,
+  search,
+  TAGS,
+} from "./places.ts";
+
+/**
+ * The places classes for sites that began after March 2025: they get these instead of
+ * `Autocomplete` and `PlacesService`. The same search answers both.
+ */
+
+/** What a place can tell, by the API's names. Other fields it knows are `null` with us. */
+const FIELDS: Record<string, (f: Found) => unknown> = {
+  addressComponents: (f) =>
+    placeResult(f).address_components.map((c) => ({
+      longText: c.long_name,
+      shortText: c.short_name,
+      types: c.types,
+    })),
+  adrFormatAddress: () => null,
+  attributions: () => [{ provider: "OpenStreetMap", providerURI: "https://openstreetmap.org" }],
+  businessStatus: () => null,
+  displayName: (f) => placeResult(f).name,
+  displayNameLanguageCode: () => null,
+  editorialSummary: () => null,
+  formattedAddress: (f) => placeResult(f).formatted_address,
+  googleMapsURI: (f) => placeResult(f).url,
+  iconBackgroundColor: () => null,
+  internationalPhoneNumber: (f) => phoneOf(f),
+  location: (f) => placeResult(f).geometry.location,
+  nationalPhoneNumber: (f) => phoneOf(f),
+  openingHours: () => null,
+  photos: () => [],
+  plusCode: () => null,
+  postalAddress: () => null,
+  priceLevel: () => null,
+  primaryType: (f) => placeResult(f).types[0] ?? null,
+  primaryTypeDisplayName: () => null,
+  rating: () => null,
+  regularOpeningHours: () => null,
+  reviews: () => [],
+  shortFormattedAddress: (f) => placeResult(f).vicinity || placeResult(f).formatted_address,
+  svgIconMaskURI: () => null,
+  types: (f) => placeResult(f).types,
+  userRatingCount: () => null,
+  utcOffsetMinutes: () => null,
+  viewport: (f) => placeResult(f).geometry.viewport,
+  websiteURI: (f) => (placeResult(f) as { website?: string }).website ?? null,
+};
+const phoneOf = (f: Found) =>
+  (placeResult(f) as { formatted_phone_number?: string }).formatted_phone_number ?? null;
+
+/** The promise of these classes fails with an error that has a `code`. */
+const failed = (service: string) => (error: unknown) => {
+  throw error instanceof MapsRequestError ? error : new MapsRequestError(service, statusOf(error));
+};
+
+interface Area {
+  locationBias?: unknown;
+  locationRestriction?: unknown;
+}
+
+/** `google.maps.places.Place` */
+export class Place {
+  readonly id: string;
+  requestedLanguage: string | null;
+  requestedRegion: string | null;
+  constructor(options: { id: string; requestedLanguage?: string; requestedRegion?: string }) {
+    if (!options?.id) throw new Error("InvalidValueError: in property id: not a string");
+    this.id = options.id;
+    this.requestedLanguage = options.requestedLanguage ?? null;
+    this.requestedRegion = options.requestedRegion ?? null;
+  }
+  get resourceName(): string {
+    return `places/${this.id}`;
+  }
+
+  async fetchFields(options: { fields: Iterable<string> }): Promise<{ place: Place }> {
+    const f = await lookUp(this.id).catch(failed("PLACES_GET_PLACE"));
+    if (!f) throw new MapsRequestError("PLACES_GET_PLACE", "NOT_FOUND");
+    fill(this, f, options.fields);
+    return { place: this };
+  }
+  /** (We hand no opening hours on yet: `undefined` is the API's word for "not known".) */
+  async getNextOpeningTime(): Promise<Date | undefined> {
+    return undefined;
+  }
+  async isOpen(): Promise<boolean | undefined> {
+    return undefined;
+  }
+  toJSON() {
+    return { id: this.id, ...known.get(this) };
+  }
+
+  static async searchByText(
+    request: Area & {
+      textQuery?: string;
+      query?: string;
+      fields: string[];
+      includedType?: string;
+      maxResultCount?: number;
+    },
+  ): Promise<{ places: Place[] }> {
+    const tags = TAGS[request.includedType ?? ""];
+    const found = await search({
+      text: String(request.textQuery ?? request.query ?? request.includedType ?? ""),
+      bias: biasOf(request),
+      inside: insideOf(request),
+      limit: Math.min(20, request.maxResultCount ?? 20),
+      ...(tags ? { tags } : {}),
+    }).catch(failed("PLACES_SEARCH_TEXT"));
+    return { places: found.map((f) => placeOf(f, request.fields)) };
+  }
+
+  static async searchNearby(request: {
+    fields: string[];
+    locationRestriction: { center?: LatLngLike; radius?: number; getRadius?(): number };
+    includedTypes?: string[];
+    includedPrimaryTypes?: string[];
+    maxResultCount?: number;
+  }): Promise<{ places: Place[] }> {
+    const area = request.locationRestriction;
+    const centre = centreOf(area);
+    if (!centre) throw new MapsRequestError("PLACES_NEARBY_SEARCH", "INVALID_REQUEST");
+    const types = [...(request.includedTypes ?? []), ...(request.includedPrimaryTypes ?? [])];
+    const found = await around({
+      centre,
+      radius: Number(area.radius ?? area.getRadius?.() ?? 0),
+      tags: types.flatMap((t) => TAGS[t] ?? []),
+      limit: Math.min(20, request.maxResultCount ?? 20),
+    }).catch(failed("PLACES_NEARBY_SEARCH"));
+    return { places: found.map((f) => placeOf(f, request.fields)) };
+  }
+}
+
+/** The fields a site asked for, by place. One it didn't ask for is `undefined`, as documented. */
+const known = new WeakMap<Place, Record<string, unknown>>();
+function fill(place: Place, f: Found, fields: Iterable<string> | undefined) {
+  const names = new Set(fields ?? []);
+  const values = known.get(place) ?? {};
+  for (const [name, read] of Object.entries(FIELDS))
+    if (names.has("*") || names.has(name)) values[name] = read(f);
+  for (const name of names)
+    if (!(name in values) && name !== "id" && name !== "*") values[name] = null;
+  known.set(place, values);
+}
+for (const name of Object.keys(FIELDS))
+  Object.defineProperty(Place.prototype, name, {
+    configurable: true,
+    enumerable: true,
+    get(this: Place) {
+      return known.get(this)?.[name];
+    },
+  });
+function placeOf(f: Found, fields?: Iterable<string>): Place {
+  const place = new Place({ id: idOf(f) });
+  if (fields) fill(place, f, fields);
+  return place;
+}
+
+class StringRange {
+  readonly startOffset: number;
+  readonly endOffset: number;
+  constructor(startOffset: number, endOffset: number) {
+    this.startOffset = startOffset;
+    this.endOffset = endOffset;
+  }
+}
+
+class FormattableText {
+  readonly text: string;
+  readonly matches: StringRange[];
+  constructor(text: string, matches: Array<{ offset: number; length: number }> = []) {
+    this.text = text;
+    this.matches = matches.map((m) => new StringRange(m.offset, m.offset + m.length));
+  }
+  toString() {
+    return this.text;
+  }
+}
+
+/** `google.maps.places.PlacePrediction` */
+class PlacePrediction {
+  readonly placeId: string;
+  readonly text: FormattableText;
+  readonly mainText: FormattableText;
+  readonly secondaryText: FormattableText | null;
+  readonly types: string[];
+  readonly distanceMeters: number | null;
+  constructor(f: Found, query: string, origin?: LatLng) {
+    const p = prediction(f, query);
+    const { main_text, main_text_matched_substrings, secondary_text } = p.structured_formatting;
+    this.placeId = p.place_id;
+    this.text = new FormattableText(p.description, p.matched_substrings);
+    this.mainText = new FormattableText(main_text, main_text_matched_substrings);
+    this.secondaryText = secondary_text ? new FormattableText(secondary_text) : null;
+    this.types = p.types;
+    const [lng, lat] = f.geometry.coordinates;
+    this.distanceMeters = origin
+      ? Math.round(spherical.computeDistanceBetween(origin, { lat, lng }))
+      : null;
+  }
+  toPlace(): Place {
+    return new Place({ id: this.placeId });
+  }
+}
+
+interface AutocompleteRequest extends Area {
+  input: string;
+  origin?: LatLngLike | null;
+  includedPrimaryTypes?: string[] | null;
+  includedRegionCodes?: string[] | null;
+}
+const suggest = (r: AutocompleteRequest) =>
+  search({
+    text: r.input.trim(),
+    bias: biasOf(r) ?? toLatLng(r.origin),
+    inside: insideOf(r),
+    countries: (r.includedRegionCodes ?? []).map((c) => c.toUpperCase()),
+    types: r.includedPrimaryTypes ?? undefined,
+  });
+
+/** `google.maps.places.AutocompleteSuggestion` */
+export class AutocompleteSuggestion {
+  readonly placePrediction: PlacePrediction;
+  constructor(placePrediction: PlacePrediction) {
+    this.placePrediction = placePrediction;
+  }
+  static async fetchAutocompleteSuggestions(
+    request: AutocompleteRequest,
+  ): Promise<{ suggestions: AutocompleteSuggestion[] }> {
+    const input = String(request?.input ?? "");
+    if (!input.trim()) return { suggestions: [] };
+    const found = await suggest({ ...request, input }).catch(failed("PLACES_AUTOCOMPLETE"));
+    const origin = toLatLng(request.origin);
+    return {
+      suggestions: found.map(
+        (f) => new AutocompleteSuggestion(new PlacePrediction(f, input, origin)),
+      ),
+    };
+  }
+}
+
+class PlacePredictionSelectEvent extends Event {
+  readonly placePrediction: PlacePrediction;
+  constructor(placePrediction: PlacePrediction) {
+    super("gmp-select", { bubbles: true });
+    this.placePrediction = placePrediction;
+  }
+}
+/** (The event of this element's first version: pages written for it still wait for it.) */
+class PlaceSelectEvent extends Event {
+  readonly place: Place;
+  constructor(place: Place) {
+    super("gmp-placeselect", { bubbles: true });
+    this.place = place;
+  }
+}
+
+const ELEMENT_CSS = `
+:host{display:block;box-sizing:border-box;font:400 16px Roboto,Arial,sans-serif;color:#202124;background:#fff;border:1px solid #747775;border-radius:4px}
+:host([hidden]){display:none}
+input{box-sizing:border-box;width:100%;height:100%;min-height:40px;margin:0;padding:8px 12px;border:0;border-radius:inherit;background:none;color:inherit;font:inherit}`;
+
+/** `google.maps.places.PlaceAutocompleteElement`: a text field with a list, as an element. */
+export class PlaceAutocompleteElement extends Base {
+  static formAssociated = true;
+  static observedAttributes = ["placeholder", "disabled", "included-region-codes"];
+  includedPrimaryTypes: string[] | null = null;
+  includedRegionCodes: string[] | null = null;
+  locationBias: unknown = null;
+  locationRestriction: unknown = null;
+  origin: LatLngLike | null = null;
+  private readonly field: HTMLInputElement;
+  private readonly internals: ElementInternals | undefined;
+
+  constructor(
+    options?: {
+      componentRestrictions?: { country?: string | string[] };
+      types?: string[];
+    } & Record<string, unknown>,
+  ) {
+    super();
+    const doc = this.ownerDocument;
+    const tree = this.attachShadow({ mode: "open" });
+    const style = doc.createElement("style");
+    style.textContent = ELEMENT_CSS;
+    this.field = doc.createElement("input");
+    this.field.type = "text";
+    this.field.setAttribute("part", "input");
+    tree.append(style, this.field);
+    this.internals = this.attachInternals?.();
+    this.field.addEventListener("input", () => this.internals?.setFormValue?.(this.value));
+    // a list outside this element's own tree, so that nothing cuts it off
+    addStyles(doc.head ?? doc);
+    new Suggestions(
+      this.field,
+      (input) =>
+        suggest({
+          input,
+          origin: this.origin,
+          locationBias: this.locationBias,
+          locationRestriction: this.locationRestriction,
+          includedPrimaryTypes: this.includedPrimaryTypes,
+          includedRegionCodes: this.includedRegionCodes,
+        }),
+      (found, text) => {
+        const f = found?.[0];
+        if (!f) return;
+        this.internals?.setFormValue?.(text);
+        const p = new PlacePrediction(f, text, toLatLng(this.origin));
+        this.dispatchEvent(new PlacePredictionSelectEvent(p));
+        this.dispatchEvent(new PlaceSelectEvent(p.toPlace()));
+      },
+    );
+    // (the first version named its options like `Autocomplete`)
+    const { componentRestrictions, types, ...rest } = options ?? {};
+    const country = componentRestrictions?.country;
+    if (country) this.includedRegionCodes = [country].flat();
+    if (types) this.includedPrimaryTypes = types;
+    Object.assign(this, rest);
+  }
+
+  attributeChangedCallback(name: string, _old: string | null, value: string | null) {
+    if (name === "placeholder") this.field.placeholder = value ?? "";
+    else if (name === "disabled") this.field.disabled = value !== null;
+    else this.includedRegionCodes = value?.split(/[\s,]+/).filter(Boolean) ?? null;
+  }
+  get value(): string {
+    return this.field.value;
+  }
+  set value(value: string | null) {
+    this.field.value = value ?? "";
+    this.internals?.setFormValue?.(this.value);
+  }
+  get placeholder(): string | null {
+    return this.field.placeholder || null;
+  }
+  set placeholder(value: string | null) {
+    this.field.placeholder = value ?? "";
+  }
+  get disabled(): boolean {
+    return this.field.disabled;
+  }
+  set disabled(value: boolean | null) {
+    this.field.disabled = !!value;
+  }
+  get name(): string | null {
+    return this.getAttribute("name");
+  }
+  set name(value: string | null) {
+    if (value === null) this.removeAttribute("name");
+    else this.setAttribute("name", value);
+  }
+  override focus(options?: FocusOptions) {
+    this.field.focus(options);
+  }
+}
+export function definePlaceElement() {
+  if (typeof customElements === "undefined") return;
+  if (!customElements.get("gmp-place-autocomplete"))
+    customElements.define("gmp-place-autocomplete", PlaceAutocompleteElement);
+}
+
+export const places = {
+  ...oldPlaces,
+  Place,
+  AutocompleteSuggestion,
+  PlacePrediction,
+  PlacePredictionSelectEvent,
+  PlaceAutocompleteElement,
+  FormattableText,
+  StringRange,
+  SearchByTextRankPreference: { DISTANCE: "DISTANCE", RELEVANCE: "RELEVANCE" } as const,
+  SearchNearbyRankPreference: { DISTANCE: "DISTANCE", POPULARITY: "POPULARITY" } as const,
+};

@@ -7,7 +7,9 @@ import { PIN_COLOR, PIN_SIZE, pinSvg } from "./pin.ts";
 import { track } from "./shapes.ts";
 
 /** (A page rendered on a server has no HTMLElement: the script must still load there.) */
-const Base = (typeof HTMLElement === "function" ? HTMLElement : class {}) as typeof HTMLElement;
+export const Base = (
+  typeof HTMLElement === "function" ? HTMLElement : class {}
+) as typeof HTMLElement;
 
 type PinOptions = {
   background?: string | null;

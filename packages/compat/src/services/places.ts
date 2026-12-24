@@ -42,7 +42,7 @@ const remember = (f: Found) => {
 };
 
 /** The API's place types as tags of OpenStreetMap. */
-const TAGS: Record<string, string[]> = {
+export const TAGS: Record<string, string[]> = {
   accounting: ["office:accountant"],
   airport: ["aeroway:aerodrome"],
   atm: ["amenity:atm"],
@@ -168,7 +168,7 @@ function fits(f: Found, types: string[] | undefined): boolean {
   });
 }
 
-async function search(s: Search): Promise<Found[]> {
+export async function search(s: Search): Promise<Found[]> {
   const url = new URL("/v1/search", env.origin);
   url.searchParams.set("q", s.text);
   const narrowed = !!s.countries?.length || !!s.types?.length;
@@ -196,6 +196,39 @@ async function search(s: Search): Promise<Found[]> {
     .map(remember);
 }
 
+/** What is near a place, the nearest first. */
+export async function around(s: {
+  centre: LatLng;
+  radius: number;
+  text?: string;
+  tags: string[];
+  box?: LatLngBounds | undefined;
+  limit?: number;
+}): Promise<Found[]> {
+  const { centre, box } = s;
+  const radius = Math.min(50_000, s.radius || 5000);
+  const near = (f: Found) => {
+    const [lng, lat] = f.geometry.coordinates;
+    return spherical.computeDistanceBetween(centre, { lat, lng });
+  };
+  const within = (found: Found[]) =>
+    found
+      .filter((f) => (box ? box.contains(placeResult(f).geometry.location) : near(f) <= radius))
+      .sort((a, b) => near(a) - near(b))
+      .slice(0, s.limit ?? 20);
+  if (s.text) return within(await search({ text: s.text, bias: centre, tags: s.tags, limit: 50 }));
+  const url = new URL("/v1/reverse", env.origin);
+  url.searchParams.set("lat", String(centre.lat()));
+  url.searchParams.set("lon", String(centre.lng()));
+  url.searchParams.set("radius", String(Math.max(0.1, radius / 1000)));
+  url.searchParams.set("limit", "50");
+  const lang = searchLanguage();
+  if (lang) url.searchParams.set("lang", lang);
+  for (const tag of s.tags) url.searchParams.append("osm_tag", tag);
+  const { features } = await ask<Answer>(`${url.pathname}${url.search}`, {});
+  return within(features.filter((f) => !!f.properties.name).map(remember));
+}
+
 /** Where in `text` the words of the query are. */
 function matched(text: string, query: string) {
   const lower = text.toLowerCase();
@@ -211,7 +244,7 @@ function matched(text: string, query: string) {
     .sort((a, b) => a.offset - b.offset);
 }
 
-function prediction(f: Found, query: string): Prediction {
+export function prediction(f: Found, query: string): Prediction {
   const place = placeResult(f);
   const main = place.name;
   const secondary = place.formatted_address
@@ -248,18 +281,18 @@ interface Bias {
   strictBounds?: boolean;
 }
 
-function centreOf(area: unknown): LatLng | undefined {
+export function centreOf(area: unknown): LatLng | undefined {
   const a = area as { center?: LatLngLike; getCenter?(): LatLng } | string | null | undefined;
   if (!a || typeof a === "string") return undefined;
   return toLatLng(a) ?? toBounds(a)?.getCenter() ?? toLatLng(a.center) ?? toLatLng(a.getCenter?.());
 }
 
-const biasOf = (b: Bias) =>
+export const biasOf = (b: Bias) =>
   toLatLng(b.location) ??
   toBounds(b.bounds)?.getCenter() ??
   centreOf(b.locationBias) ??
   centreOf(b.locationRestriction);
-const insideOf = (b: Bias) =>
+export const insideOf = (b: Bias) =>
   toBounds(b.locationRestriction) ?? (b.strictBounds ? toBounds(b.bounds) : undefined);
 
 /** `google.maps.places.AutocompleteService` */
@@ -313,7 +346,7 @@ export const AutocompleteSessionToken = publish(
 );
 
 /** One found place by its id. */
-async function lookUp(id: string): Promise<Found | undefined> {
+export async function lookUp(id: string): Promise<Found | undefined> {
   const known = seen.get(id);
   if (known) return known;
   const at = /^at:(-?[\d.]+),(-?[\d.]+)$/.exec(id);
@@ -371,34 +404,14 @@ export class PlacesServiceImpl {
       return;
     }
     const types = request.type ? [request.type] : (request.types ?? []);
-    const tags = types.flatMap((t) => TAGS[t] ?? []);
-    const text = [request.keyword, request.name].filter(Boolean).join(" ");
-    const radius = Math.min(50_000, Number(request.radius ?? 0) || 5000);
-    const near = (f: Found) => {
-      const [lng, lat] = f.geometry.coordinates;
-      return spherical.computeDistanceBetween(centre, { lat, lng });
-    };
-    const within = (found: Found[]) =>
-      found
-        .filter((f) => (box ? box.contains(placeResult(f).geometry.location) : near(f) <= radius))
-        .sort((a, b) => near(a) - near(b))
-        .slice(0, 20);
-    if (text) {
-      this._answer(search({ text, bias: centre, tags, limit: 50 }).then(within), callback);
-      return;
-    }
-    const url = new URL("/v1/reverse", env.origin);
-    url.searchParams.set("lat", String(centre.lat()));
-    url.searchParams.set("lon", String(centre.lng()));
-    url.searchParams.set("radius", String(Math.max(0.1, radius / 1000)));
-    url.searchParams.set("limit", "50");
-    const lang = searchLanguage();
-    if (lang) url.searchParams.set("lang", lang);
-    for (const tag of tags) url.searchParams.append("osm_tag", tag);
     this._answer(
-      ask<Answer>(`${url.pathname}${url.search}`, {}).then(({ features }) =>
-        within(features.filter((f) => !!f.properties.name).map(remember)),
-      ),
+      around({
+        centre,
+        radius: Number(request.radius ?? 0),
+        text: [request.keyword, request.name].filter(Boolean).join(" "),
+        tags: types.flatMap((t) => TAGS[t] ?? []),
+        box,
+      }),
       callback,
     );
   }
@@ -446,7 +459,7 @@ export const PlacesService = publish(PlacesServiceImpl, "PlacesService");
 const PAUSE_MS = 150;
 
 /** The list under a text field, for `Autocomplete` and `SearchBox`. */
-class Suggestions {
+export class Suggestions {
   readonly input: HTMLInputElement;
   private readonly box: HTMLElement;
   private readonly find: (text: string) => Promise<Found[]>;
@@ -551,10 +564,14 @@ class Suggestions {
       credit.textContent = "© OpenStreetMap";
       this.box.append(credit);
     }
-    if (found.length && doc.activeElement === this.input) this.open();
+    if (found.length && this.focused()) this.open();
     else this.close();
   }
 
+  /** (In a shadow tree the document names the tree's host.) */
+  private focused(): boolean {
+    return (this.input.getRootNode() as Document | ShadowRoot).activeElement === this.input;
+  }
   private open() {
     this.box.style.display = "";
     this.input.setAttribute("aria-expanded", "true");
@@ -717,7 +734,7 @@ export const BusinessStatus = {
   OPERATIONAL: "OPERATIONAL",
 } as const;
 
-export const places = {
+export const oldPlaces = {
   Autocomplete,
   AutocompleteService,
   AutocompleteSessionToken,

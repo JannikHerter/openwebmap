@@ -29,7 +29,7 @@ import {
   DistanceMatrixService,
 } from "./services/directions.ts";
 import { Geocoder } from "./services/geocoder.ts";
-import { places } from "./services/places.ts";
+import { definePlaceElement, places } from "./services/place.ts";
 import {
   ElevationService,
   MaxZoomService,
@@ -39,6 +39,7 @@ import {
 } from "./services/streetView.ts";
 
 defineElements();
+definePlaceElement();
 
 const geometry = { spherical, encoding, poly };
 const marker = {
