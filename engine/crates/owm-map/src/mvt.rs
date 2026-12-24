@@ -215,7 +215,7 @@ fn read_geometry(bytes: &[u8], kind: u8, t: &mut Tile) -> Result<()> {
                 *v = ((step >> 1) as i32 ^ -((step & 1) as i32))
                     .checked_add(*v)
                     .ok_or("a step that is too long")?;
-                if v.abs() > FURTHEST {
+                if v.unsigned_abs() > FURTHEST as u32 {
                     return Err("a point far outside the tile");
                 }
             }

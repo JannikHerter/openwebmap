@@ -31,6 +31,7 @@ pub struct Walk<'a, C> {
     said: [Vec<u32>; 2],
     pub most_points: usize,
     attributes: usize,
+    own_text: usize,
 }
 
 /// What a layer's next feature is compared with.
@@ -62,7 +63,8 @@ pub fn walk<'a, C: Coder>(
     known: &'a mut Known,
 ) -> Result<(Tile, C)> {
     let said = [vec![], vec![]];
-    let mut w = Walk { c, d, source, out: Tile::default(), known, said, most_points: 0, attributes: 0 };
+    let mut w =
+        Walk { c, d, source, out: Tile::default(), known, said, most_points: 0, attributes: 0, own_text: 0 };
     w.tile()?;
     Ok((w.out, w.c))
 }
@@ -179,6 +181,7 @@ impl<'a, C: Coder> Walk<'a, C> {
                     let from = self.out.text.len();
                     self.text(1, wanted.map_or(&[], |a| source.key(d, a.0)))?;
                     let key = self.out.text.split_off(from);
+                    self.own_text(key.len())?;
                     (self.out.key_number(d, &key), &[][..])
                 }
             };
@@ -212,11 +215,15 @@ impl<'a, C: Coder> Walk<'a, C> {
         Ok(Shape { kind, attributes })
     }
 
+    /// Counts the bytes of keys and values that the dictionary doesn't have.
+    fn own_text(&mut self, length: usize) -> Result<()> {
+        self.own_text = self.own_text.saturating_add(length);
+        if self.own_text > MOST_TEXT { Err("too much text") } else { Ok(()) }
+    }
+
     fn own_value(&mut self, wanted: &[u8]) -> Result<Slot> {
         let length = self.c.number(OWN_LENGTH, wanted.len() as u32) as usize;
-        if length > MOST_TEXT {
-            return Err("too much text");
-        }
+        self.own_text(length)?;
         let mut value = vec![];
         for i in 0..length {
             value.push(self.c.plain(8, wanted.get(i).copied().unwrap_or(0).into()) as u8);

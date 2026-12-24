@@ -135,6 +135,26 @@ fn what_is_too_large_is_refused() {
     assert!(encode(&tables, &boring(1 << 18)).is_ok());
     assert_eq!(encode(&tables, &boring((1 << 18) + 1)), Err("too many attributes"));
     assert_eq!(encode(&tables, &boring(1 << 19)), Err("too many points"));
+    // keys and values that the tables don't have count together
+    let own = |count: u8, key: usize, value: usize| {
+        let mut layer = vec![15 << 3, 2];
+        put(&mut layer, 1, b"places");
+        let mut feature = vec![];
+        put(&mut feature, 2, &(0..count).flat_map(|i| [i, i]).collect::<Vec<_>>());
+        feature.extend([3 << 3, 1]);
+        put(&mut feature, 4, &[9, 0, 0]);
+        put(&mut layer, 2, &feature);
+        for i in 0..count {
+            put(&mut layer, 3, &vec![i + 1; key]);
+            put(&mut layer, 4, &vec![i + 1; value]);
+        }
+        let mut tile = vec![];
+        put(&mut tile, 3, &layer);
+        tile
+    };
+    let (key, value) = (30_000, 40_000);
+    assert!(decode(&tables, &encode(&tables, &own(29, key, value)).unwrap()).is_ok());
+    assert_eq!(encode(&tables, &own(30, key, value)), Err("too much text"));
 }
 
 #[test]

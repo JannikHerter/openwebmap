@@ -262,6 +262,7 @@ fn what_doesnt_fit_is_refused_and_kept_plain() {
         ("an attribute twice", one(&|f| f.tags.push(("kind", text("wood"))))),
         ("a 0 in an attribute's name", one(&|f| f.tags.push(("a\0", text("wood"))))),
         ("a point far outside the tile", one(&|f| f.parts[0][1] = [65537, 0])),
+        ("a point far outside the tile", with_geometry(&[9, 255, 255, 255, 255, 15, 0])),
         // a line in two commands, nothing, a ring in a line
         ("an unusual geometry", with_geometry(&[9, 0, 0, 10, 2, 2, 10, 2, 2])),
         ("the tile is cut off", with_geometry(&[])),
@@ -269,7 +270,9 @@ fn what_doesnt_fit_is_refused_and_kept_plain() {
     ];
     for (why, tile) in odd {
         assert_eq!(encode(&tables, &tile), Err(why));
-        assert_eq!(decode(&tables, &plain(&tile)).unwrap(), tile);
+        let kept = decode(&tables, &plain(&tile)).unwrap();
+        assert_eq!(kept, tile);
+        same(&tile, &kept).unwrap();
     }
 }
 

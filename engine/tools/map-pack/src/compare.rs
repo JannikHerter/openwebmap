@@ -167,6 +167,10 @@ fn tile(b: &[u8]) -> Result<Vec<Layer>> {
 
 /// `Err` says what the first difference is.
 pub fn same(a: &[u8], b: &[u8]) -> Result<()> {
+    // (a tile that stays as it is may have what this parser doesn't know)
+    if a == b {
+        return Ok(());
+    }
     let (a, b) = (tile(a)?, tile(b)?);
     if a == b {
         return Ok(());
