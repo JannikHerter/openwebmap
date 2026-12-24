@@ -1,6 +1,6 @@
 # The engine that runs search, routing and public transport on the user's device
-# (docs/research/2026-12-engine.md). Library crates build for wasm32-unknown-unknown: no files, threads,
-# clocks, sockets or C code in them; programs that write the data are in tools/.
+# (docs/decisions/0026-engine-on-the-device.md). Library crates build for wasm32-unknown-unknown: no
+# files, threads, clocks, sockets or C code in them.
 [workspace]
 resolver = "3"
 members = ["crates/*"]
@@ -14,6 +14,10 @@ publish = false
 [workspace.dependencies]
 # inflating blocks; pure Rust, 11 kB of WASM (Brotli)
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+# (the tests unpack a lot of blocks)
+[profile.dev.package.miniz_oxide]
+opt-level = 3
 
 [profile.release]
 opt-level = 3
