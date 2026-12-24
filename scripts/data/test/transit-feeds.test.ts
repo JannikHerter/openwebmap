@@ -102,11 +102,7 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-<<<<<<< HEAD
-      "de nl lu ch cz-brno cz-pid cz-pmdp si-nap de nl nl nl".split(" ").concat("prepare 23"),
-=======
-      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 35"),
->>>>>>> t3/transit-france-timetables
+      "de nl lu ch cz-brno cz-pid cz-pmdp si-nap de nl nl nl".split(" ").concat("prepare 35"),
     );
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
