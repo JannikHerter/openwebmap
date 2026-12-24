@@ -1,7 +1,10 @@
 import {
+  ASK_MODES,
   ASK_ROUTE_MAX,
   type AskAnswerRequest,
+  type AskLook,
   type AskNearby,
+  type AskNot,
   type AskPrice,
   type AskQuery,
   type AskStop,
@@ -19,7 +22,16 @@ import { KIND_KEYS } from "./places.ts";
  * contract knows gets through, in bounded numbers and lengths. Undefined: it isn't one.
  */
 
-const MAX = { stops: 5, find: 16, words: 8, traits: 12, nearby: 3, text: 100, radiusM: 25_000 };
+const MAX = {
+  stops: 5,
+  find: 16,
+  words: 8,
+  traits: 12,
+  nearby: 3,
+  text: 100,
+  radiusM: 25_000,
+  reachMin: 480,
+};
 const KIND = new RegExp(`^(${KIND_KEYS.join("|")})=[a-z0-9_:-]{1,40}$`);
 const CUISINE = /^[a-z0-9_-]{1,40}$/;
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -55,10 +67,12 @@ const oneOf =
   (v: unknown): T =>
     values.includes(v as T) ? (v as T) : wrong("value");
 
+const optional = (o: Raw) => (o.optional === true ? { optional: true } : {});
+
 function readTraits(v: unknown): AskTrait[] {
   const all = list(v, MAX.traits, "traits", (x): AskTrait => {
     const t = object(x, "trait");
-    return { id: oneOf(TRAITS)(t.id), ...(t.optional === true ? { optional: true } : {}) };
+    return { id: oneOf(TRAITS)(t.id), ...optional(t), ...(t.not === true ? { not: true } : {}) };
   });
   return all.filter((t, i) => all.findIndex((o) => o.id === t.id) === i);
 }
@@ -70,12 +84,13 @@ function readTime(v: unknown): AskTime {
     ...(t.at != null ? { at: t.at === "now" ? "now" : matching(CLOCK)(t.at) } : {}),
     ...(t.until != null ? { until: matching(CLOCK)(t.until) } : {}),
     ...(t.kitchen === true ? { kitchen: true } : {}),
+    ...optional(t),
   };
 }
 
 function readPrice(v: unknown): AskPrice {
   const p = object(v, "price");
-  return { max: number(p.max, 0.01, 10_000), of: oneOf(PRICED)(p.of) };
+  return { max: number(p.max, 0.01, 10_000), of: oneOf(PRICED)(p.of), ...optional(p) };
 }
 
 const kinds = (v: unknown) => {
@@ -90,7 +105,20 @@ function readNearby(v: unknown): AskNearby {
     traits: readTraits(n.traits),
     withinM: Math.round(number(n.withinM ?? 300, 10, 2000)),
     ...(n.time != null ? { time: readTime(n.time) } : {}),
-    ...(n.optional === true ? { optional: true } : {}),
+    ...optional(n),
+  };
+}
+
+function readNot(v: unknown): AskNot | undefined {
+  const n = object(v, "not");
+  const find = list(n.find, MAX.find, "find", matching(KIND));
+  const cuisine = list(n.cuisine, MAX.words, "cuisine", matching(CUISINE));
+  const names = list(n.names, MAX.words, "names", text);
+  if (!find.length && !cuisine.length && !names.length) return undefined;
+  return {
+    ...(find.length ? { find } : {}),
+    ...(cuisine.length ? { cuisine } : {}),
+    ...(names.length ? { names } : {}),
   };
 }
 
@@ -98,15 +126,18 @@ function readStop(v: unknown): AskStop {
   const s = object(v, "stop");
   const cuisine = list(s.cuisine, MAX.words, "cuisine", matching(CUISINE));
   const dish = list(s.dish, MAX.words, "dish", text);
+  const not = s.not != null ? readNot(s.not) : undefined;
   return {
     find: kinds(s.find),
     ...(cuisine.length ? { cuisine } : {}),
     ...(dish.length ? { dish } : {}),
     ...(s.name != null ? { name: text(s.name) } : {}),
+    ...(not ? { not } : {}),
     traits: readTraits(s.traits),
     ...(s.price != null ? { price: readPrice(s.price) } : {}),
     ...(s.time != null ? { time: readTime(s.time) } : {}),
     nearby: list(s.nearby, MAX.nearby, "nearby", readNearby),
+    ...(s.where != null ? { where: readWhere(s.where) } : {}),
   };
 }
 
@@ -123,9 +154,14 @@ function readWhere(v: unknown): AskWhere {
         kind: "route",
         to: text(w.to),
         ...(w.from != null ? { from: text(w.from) } : {}),
-        ...(w.mode != null
-          ? { mode: oneOf(["car", "bike", "walk", "transit"] as const)(w.mode) }
-          : {}),
+        ...(w.mode != null ? { mode: oneOf(ASK_MODES)(w.mode) } : {}),
+      };
+    case "reach":
+      return {
+        kind: "reach",
+        mode: oneOf(ASK_MODES)(w.mode),
+        withinMin: Math.round(number(w.withinMin, 1, MAX.reachMin)),
+        ...(w.from != null ? { from: text(w.from) } : {}),
       };
     default:
       return wrong("where");
@@ -150,6 +186,8 @@ export const readQuery = (v: unknown): AskQuery | undefined =>
       stops,
       where: readWhere(q.where),
       ...(q.sort != null ? { sort: oneOf(["distance", "price"] as const)(q.sort) } : {}),
+      ...(q.than != null ? { than: oneOf(["closer", "cheaper"] as const)(q.than) } : {}),
+      ...(q.back != null ? { back: matching(CLOCK)(q.back) } : {}),
       notUnderstood: list(q.notUnderstood, MAX.words, "notUnderstood", text),
     };
   });
@@ -181,23 +219,32 @@ export function shorten(texts: string[]): string[] {
   return all.map((s) => (s.length > MAX.text ? `${s.slice(0, MAX.text - 1)}…` : s));
 }
 
+function readLook(v: unknown): AskLook {
+  const r = object(v, "look");
+  if (!Array.isArray(r.around) || r.around.length !== 2) return wrong("around");
+  const route = r.route != null ? object(r.route, "route") : undefined;
+  const polyline = route?.polyline;
+  if (route && (typeof polyline !== "string" || polyline.length > ASK_ROUTE_MAX))
+    return wrong("polyline");
+  return {
+    around: [number(r.around[0], -180, 180), number(r.around[1], -90, 90)],
+    ...(r.radiusM != null ? { radiusM: number(r.radiusM, 1, MAX.radiusM) } : {}),
+    ...(route
+      ? { route: { polyline: polyline as string, withinM: number(route.withinM, 1, 3000) } }
+      : {}),
+  };
+}
+
 export const readAnswerRequest = (v: unknown): AskAnswerRequest | undefined =>
   attempt(() => {
     const r = object(v, "request");
     const query = readQuery(r.query) ?? wrong("query");
-    if (!Array.isArray(r.around) || r.around.length !== 2) return wrong("around");
-    const around: [number, number] = [number(r.around[0], -180, 180), number(r.around[1], -90, 90)];
-    const route = r.route != null ? object(r.route, "route") : undefined;
-    const polyline = route?.polyline;
-    if (route && (typeof polyline !== "string" || polyline.length > ASK_ROUTE_MAX))
-      return wrong("polyline");
+    const looks = list(r.looks, query.stops.length, "looks", (x) => (x ? readLook(x) : null));
     return {
       query,
-      around,
-      ...(r.radiusM != null ? { radiusM: number(r.radiusM, 1, MAX.radiusM) } : {}),
-      ...(route
-        ? { route: { polyline: polyline as string, withinM: number(route.withinM, 1, 3000) } }
-        : {}),
+      ...readLook(r),
+      ...(looks.some(Boolean) ? { looks } : {}),
+      ...(r.nearerThanM != null ? { nearerThanM: number(r.nearerThanM, 0, 1_000_000) } : {}),
       ...(r.limit != null ? { limit: Math.round(number(r.limit, 1, 50)) } : {}),
     };
   });

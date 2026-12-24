@@ -212,8 +212,8 @@ export interface AskAnswerRequest extends AskLook {
   query: AskQuery;
   /** For stops with a `where` of their own; null for the others. */
   looks?: Array<AskLook | null>;
-  /** For `than`: less than this. */
-  below?: { distanceM?: number; price?: number };
+  /** For `than` "closer": nearer than this. What is cheaper, the client writes into the price. */
+  nearerThanM?: number;
   limit?: number;
 }
 

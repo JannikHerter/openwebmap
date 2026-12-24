@@ -165,6 +165,38 @@ const hostOf = (url: string | undefined) => {
 const phoneOf = (t: Record<string, string>) =>
   (t.phone ?? t["contact:phone"] ?? "").replace(/\D/g, "").slice(-7);
 
+/** Our own tag: at least two more places with that name and kind are close by. */
+export const NAMESAKES = "owm:namesakes";
+const NAMESAKES_M = 15_000;
+
+/** Marks the shops of a local chain that no mapper gave a brand: "Bäckerei Staib", 21 times. */
+export function markNamesakes(places: Place[]): void {
+  const by = new Map<string, Place[]>();
+  for (const p of places) {
+    const kind = kindsOf(p.tags)[0];
+    if (!p.tags.name || !kind) continue;
+    const key = `${kind} ${fold(p.tags.name)}`;
+    const same = by.get(key);
+    if (same) same.push(p);
+    else by.set(key, [p]);
+  }
+  for (const same of by.values()) {
+    if (same.length < 3) continue;
+    same.sort((a, b) => a.lat - b.lat);
+    for (const [i, p] of same.entries()) {
+      let n = 0;
+      // (sorted by latitude: the close ones are next to it; three are enough to know)
+      for (const step of [-1, 1])
+        for (let j = i + step; n < 2; j += step) {
+          const q = same[j];
+          if (!q || Math.abs(q.lat - p.lat) * 111_000 > NAMESAKES_M) break;
+          if (distanceLonLatM(p.lon, p.lat, q.lon, q.lat) <= NAMESAKES_M) n++;
+        }
+      if (n >= 2) p.tags[NAMESAKES] = "yes";
+    }
+  }
+}
+
 /** Overture's places that OSM doesn't have: OSM's are checked by people and stay. */
 export function notInOsm(overture: Place[], osm: Place[]): Place[] {
   const cell = (lon: number, lat: number) =>

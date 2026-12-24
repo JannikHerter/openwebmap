@@ -3,6 +3,7 @@ import type {
   AskAnswerRequest,
   AskCheck,
   AskEvidence,
+  AskLook,
   AskNearby,
   AskPlace,
   AskPrice,
@@ -17,7 +18,7 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import { fold } from "./extract/match.ts";
 import { mains } from "./extract/menu.ts";
 import type { Dish, Place, Source } from "./facts.ts";
-import { kindsOf } from "./places.ts";
+import { kindsOf, NAMESAKES } from "./places.ts";
 import type { Box, Known, Row, Store } from "./store.ts";
 import { type TagFact, traitFromTags } from "./tags.ts";
 import { type Holidays, openThen } from "./time.ts";
@@ -105,6 +106,12 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
       site = { verdict: "yes", evidence: fromSite(dish), detail: priced(dish) };
   }
   const tags = tagSays(place, traitFromTags(id, place.tags));
+  // OSM names the brand of nearly every big chain; a local one shows by its many shops
+  if (id === "independent" && !site && !tags) {
+    const { name } = place.tags;
+    if (!name || place.id.startsWith("o") || place.tags[NAMESAKES]) return { verdict: "unknown" };
+    return { verdict: "yes", likely: "noBrand", evidence: fromTag(place, `name=${name}`) };
+  }
   // (what is usually so doesn't contradict the place itself)
   return weigh(site, site && tags?.likely ? undefined : tags);
 }
@@ -286,6 +293,20 @@ function checkCuisine(place: Place, cuisine: string[]): Says {
   return { verdict: "unknown" };
 }
 
+/** "not another pizzeria": only a place that names its cuisine is surely something else. */
+function checkNoCuisine(place: Place, cuisine: string[]): Says {
+  const is = checkCuisine(place, cuisine);
+  return is.verdict === "unknown" ? is : { ...is, verdict: is.verdict === "yes" ? "no" : "yes" };
+}
+
+/** "no dogs": what usually is so is no proof of the opposite. */
+function opposite(says: Says): Says {
+  if (says.likely) return { verdict: "unknown" };
+  return says.verdict === "unknown"
+    ? says
+    : { ...says, verdict: says.verdict === "yes" ? "no" : "yes" };
+}
+
 /** How far a place is from fitting: a no is worse than two unknowns, wishes "if possible" little. */
 const cost = (checks: AskCheck[]) =>
   checks.reduce((sum, c) => {
@@ -297,8 +318,21 @@ const cost = (checks: AskCheck[]) =>
     );
   }, 0);
 
-const isOptional = ({ wish }: AskCheck) =>
-  (wish.type === "trait" && wish.optional) || (wish.type === "nearby" && wish.nearby.optional);
+function isOptional({ wish }: AskCheck): boolean {
+  switch (wish.type) {
+    case "trait":
+      return !!wish.optional;
+    case "nearby":
+      return !!wish.nearby.optional;
+    case "price":
+      return !!wish.price.optional;
+    case "open":
+    case "kitchen":
+      return !!wish.time.optional;
+    default:
+      return false;
+  }
+}
 
 const box = (lon: number, lat: number, m: number): Box => {
   const dLat = m / 111_000;
@@ -486,14 +520,17 @@ export class Engine {
   }
 
   private traits(place: Known, traits: AskTrait[], clock: Clock, look: Lookups): AskCheck[] {
-    return traits.map(({ id, optional }) => {
+    return traits.map(({ id, optional, not }) => {
       let says = checkTrait(place, id, clock.now);
       const beside = BESIDE[id];
       if (says.verdict === "unknown" && beside) {
         const near = this.nearby(place, beside, clock, look);
         if (near.verdict === "yes") says = near;
       }
-      return { wish: { type: "trait", id, ...(optional ? { optional } : {}) }, ...says };
+      return {
+        wish: { type: "trait", id, ...(optional ? { optional } : {}), ...(not ? { not } : {}) },
+        ...(not ? opposite(says) : says),
+      };
     });
   }
 
@@ -503,6 +540,11 @@ export class Engine {
       out.push({
         wish: { type: "cuisine", cuisine: stop.cuisine },
         ...checkCuisine(place, stop.cuisine),
+      });
+    if (stop.not?.cuisine)
+      out.push({
+        wish: { type: "cuisine", cuisine: stop.not.cuisine, not: true },
+        ...checkNoCuisine(place, stop.not.cuisine),
       });
     if (stop.dish?.length)
       out.push({
@@ -535,22 +577,32 @@ export class Engine {
   }
 
   answer(request: AskAnswerRequest, clock: Clock): AskAnswer {
-    const { query, around } = request;
-    const [lon, lat] = around;
     const area = this.store.area;
-    const line = request.route ? decodePolyline(request.route.polyline, 6) : undefined;
-    const inside = (line ?? [around]).some(
-      ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
-    );
-    const look = new Lookups(this.store);
-    const along = line && request.route && corridor(line, request.route.withinM, area);
-    const stops = query.stops.map((stop): AskStopAnswer => {
-      if (along) return this.stop(stop, request, clock, look, along);
-      const asked = request.radiusM;
-      const rings = asked ? [asked, asked * 3] : [2000, 5000, 15_000];
+    // (each place to look at has its own distances)
+    const lookups = new Map<AskLook, Lookups>();
+    const ways = new Map<AskLook, Where | undefined>();
+    let inside = false;
+    const stops = request.query.stops.map((stop, i): AskStopAnswer => {
+      const at = request.looks?.[i] ?? request;
+      const look = once(lookups, at, () => new Lookups(this.store));
+      if (!ways.has(at)) {
+        const line = at.route && decodePolyline(at.route.polyline, 6);
+        inside ||= (line ?? [at.around]).some(
+          ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
+        );
+        ways.set(at, line && at.route && corridor(line, at.route.withinM, area));
+      }
+      const along = ways.get(at);
+      if (along) return this.stop(stop, request, at, clock, look, along);
+      const [lon, lat] = at.around;
+      const asked = at.radiusM;
+      const nearer = request.nearerThanM;
+      const rings = (asked ? [asked, asked * 3] : [2000, 5000, 15_000]).filter(
+        (_, n, all) => nearer === undefined || n === 0 || (all[n - 1] as number) < nearer,
+      );
       let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
       for (const radius of rings) {
-        answer = this.stop(stop, request, clock, look, circle(lon, lat, radius));
+        answer = this.stop(stop, request, at, clock, look, circle(lon, lat, radius));
         // one good answer in the view is an answer; without a view a choice is better
         if (answer.fits.length >= (asked ? 1 : 3)) break;
       }
@@ -562,14 +614,20 @@ export class Engine {
   private stop(
     stop: AskStop,
     request: AskAnswerRequest,
+    at: AskLook,
     clock: Clock,
     look: Lookups,
     where: Where,
   ): AskStopAnswer {
-    const [lon, lat] = request.around;
+    const [lon, lat] = at.around;
     const limit = Math.min(50, request.limit ?? 20);
     const kinds = kindsFor(stop);
     const name = stop.name ? words(stop.name).trim() : undefined;
+    const called = (p: Place, name: string) =>
+      !!name && [p.tags.name, p.tags.brand].some((n) => words(n ?? "").includes(name));
+    const notNames = (stop.not?.names ?? []).map((n) => ` ${words(n).trim()} `);
+    const notKinds = stop.not?.find ?? [];
+    const nearer = request.nearerThanM ?? Infinity;
     const found: Array<{
       p: Place;
       distance: number;
@@ -581,14 +639,13 @@ export class Engine {
     for (const p of this.store.find(kinds, where.box)) {
       const off = where.along ? look.off(p, where) : where.distance(p.lon, p.lat);
       if (off === undefined || outOfSeason(p.tags, clock.now)) continue;
-      if (
-        name !== undefined &&
-        !(name && [p.tags.name, p.tags.brand].some((n) => words(n ?? "").includes(name)))
-      )
-        continue;
+      if (off >= nearer || (name !== undefined && !called(p, name))) continue;
+      if (notNames.some((n) => called(p, n))) continue;
+      if (notKinds.length && kindsOf(p.tags).some((k) => notKinds.includes(k))) continue;
       looked++;
       // another cuisine isn't "closest", it is something else
       if (stop.cuisine?.length && checkCuisine(p, stop.cuisine).verdict === "no") continue;
+      if (stop.not?.cuisine && checkCuisine(p, stop.not.cuisine).verdict === "yes") continue;
       const checks = look.checks(stop, p, () => this.checks(look.known(p), stop, clock, look));
       const distance = where.along ? off : distanceLonLatM(lon, lat, p.lon, p.lat);
       const price = checks.find((c) => c.wish.type === "price")?.detail?.price;

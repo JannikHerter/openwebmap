@@ -14,7 +14,14 @@ import { dishWords, everyday, mentions, type Spread } from "../src/extract/menti
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { byRules, type Read, type ReadPage, readSite, withinMs } from "../src/extract/site.ts";
 import type { Place } from "../src/facts.ts";
-import { kindsOf, notInOsm, osmPlace, overturePlace, websiteOf } from "../src/places.ts";
+import {
+  kindsOf,
+  markNamesakes,
+  notInOsm,
+  osmPlace,
+  overturePlace,
+  websiteOf,
+} from "../src/places.ts";
 import { Store } from "../src/store.ts";
 
 const FOOD =
@@ -50,6 +57,7 @@ for await (const f of lines(overtureFile)) {
   if (p) overture.push(p);
 }
 const places = [...osm, ...notInOsm(overture, osm)];
+markNamesakes(places);
 
 const bySite = new Map<string, Place[]>();
 for (const p of places) {
