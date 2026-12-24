@@ -38,6 +38,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://opendata.plzen.eu/public/opendata/detail/187",
   },
   {
+    name: "BlaBlaCar Bus",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen",
+  },
+  {
+    name: "Flixbus France",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1",
+  },
+  {
     name: "COMMUNAUTE DE COMMUNES COEUR DE MAURIENNE ARVAN",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/transport-urbain-3cma-bus",
@@ -1415,6 +1425,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Syndicat Intercommunal des Transports urbains de l’Agglomération du Calaisis",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-aux-formats-gtfs-et-gtfs-rt-du-reseau-sitac",
+  },
+  {
+    name: "SNCF",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-sncf",
   },
   {
     name: "Saint-Etienne Métropole",

@@ -1,5 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { parseWikipediaSummary } from "../../../apps/places/src/sources.ts";
 
@@ -32,6 +34,21 @@ it.each([
   expect(offlineSummary(extract)).toBe(expected);
 });
 
+// A region file with two places and a cache that knows one of them.
+const MAKE_FILES = String.raw`
+import json, runpy, sqlite3, sys, zlib
+wiki = runpy.run_path(sys.argv[1])
+cache = wiki["open_cache"](sys.argv[2] + "/cache.sqlite")
+cache.execute("INSERT INTO entity VALUES ('Q1', ?, 1, 'de en')", (json.dumps({"de": "Vaduz"}),))
+cache.execute("INSERT INTO extract VALUES ('de:Vaduz', 'Deutsch.', 'Vaduz', 1)")
+cache.commit()
+db = sqlite3.connect(sys.argv[2] + "/region.sqlite")
+db.executescript("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT); INSERT INTO meta VALUES('doc_block', '64'); CREATE TABLE doc(b INTEGER PRIMARY KEY, z BLOB);")
+docs = [{"cc": "li", "x": {"wikidata": q}} for q in ("Q1", "Q2")]
+db.execute("INSERT INTO doc VALUES (0, ?)", (zlib.compress("\n".join(map(json.dumps, docs)).encode()),))
+db.commit()
+`;
+
 // Use the real schema and compressed geocoder blocks. Neither database leaves memory.
 function checkCache(program: string) {
   const setup = String.raw`
@@ -46,7 +63,7 @@ def no_network(url):
     raise AssertionError(url)
 wiki.get_json = no_network
 
-def cut(docs, source=cache):
+def cut(docs, source=cache, **options):
     db = sqlite3.connect(":memory:")
     db.executescript("""
         CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT);
@@ -56,7 +73,7 @@ def cut(docs, source=cache):
     for i in range(0, len(docs), 64):
         data = "\n".join(json.dumps(d) for d in docs[i:i+64])
         db.execute("INSERT INTO doc VALUES (?, ?)", (i // 64, zlib.compress(data.encode())))
-    wiki.add_texts(db, source, fresh=100)
+    wiki.add_texts(db, source, **{"fresh": 100, **options})
     rows = {k: json.loads(zlib.decompress(z)) for k, z in db.execute("SELECT id, z FROM wiki")}
     assert int(dict(db.execute("SELECT k, v FROM meta"))["wiki_texts"]) == len(rows)
     db.close()
@@ -174,4 +191,128 @@ assert got == {
 wiki.get_json = no_network
 assert cut(docs) == got
 `);
+});
+
+it("takes what the cache has with --cached-only, however old, and asks for nothing", () => {
+  checkCache(`
+cache.executemany("INSERT INTO entity VALUES (?, ?, ?, ?)", [
+    ("Q1", '{"de":"Bahn","en":"Rail"}', 1, "de en"),
+    ("Q2", '{"de":"Park"}', 100, "de"),
+])
+cache.executemany("INSERT INTO extract VALUES (?, ?, ?, 1)", [
+    ("de:Bahn", "A.", "Bahn"), ("de:Park", "B.", "Park"),
+])
+docs = [{"cc": "de", "x": {"wikidata": q}} for q in ["Q1", "Q2", "Q3"]]
+assert cut(docs, fresh=0, cached_only=True) == {
+    0: {"de": {"t": "A.", "p": "Bahn"}}, 1: {"de": {"t": "B.", "p": "Park"}}
+}
+assert cut([{"cc": "it", "x": {"wikidata": "Q9"}}], fresh=0, cached_only=True) == {}
+`);
+});
+
+it("keeps an outdated row's languages when it asks again", () => {
+  checkCache(`
+cache.execute("INSERT INTO entity VALUES ('Q1', ?, 1, 'en nl')", ('{"nl":"Rijn"}',))
+cache.execute("INSERT INTO extract VALUES ('de:Rhein', 'A.', 'Rhein', 100)")
+def respond(url):
+    asked = parse_qs(urlparse(url).query)["sitefilter"][0].split("|")
+    titles = {"dewiki": "Rhein", "nlwiki": "Rijn"}
+    return {"entities": {"Q1": {"sitelinks": {s: {"title": titles[s]} for s in asked if s in titles}}}}
+wiki.get_json = respond
+cut([{"cc": "de", "x": {"wikidata": "Q1"}}], fresh=50)
+assert json.loads(cache.execute("SELECT sitelinks FROM entity").fetchone()[0]) == {"de": "Rhein", "nl": "Rijn"}
+`);
+});
+
+it("says which places the cache knows without their text", () => {
+  checkCache(`
+import contextlib, io
+cache.executemany("INSERT INTO entity VALUES (?, ?, 1, 'de en')", [
+    ("Q1", '{"de":"Bahn"}'), ("Q2", '{"de":"Park"}'), ("Q3", '{}'),
+])
+cache.execute("INSERT INTO extract VALUES ('de:Park', NULL, NULL, 1)")
+log = io.StringIO()
+with contextlib.redirect_stderr(log):
+    cut([{"cc": "de", "x": {"wikidata": q}} for q in ["Q1", "Q2", "Q3", "Q4"]], fresh=0, cached_only=True)
+assert "==> 2 places the cache doesn't know (completely) yet" in log.getvalue(), log.getvalue()
+`);
+});
+
+it("only reads the cache with --cached-only, and fails without one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "owm-wiki-"));
+  try {
+    execFileSync("python3", ["-I", "-c", MAKE_FILES, script, dir], { stdio: "pipe" });
+    const run = (cache: string) =>
+      spawnSync(
+        "python3",
+        ["-I", script, join(dir, "region.sqlite"), "--cache", join(dir, cache), "--cached-only"],
+        { encoding: "utf8" },
+      );
+    const good = run("cache.sqlite");
+    expect(good.status, good.stderr).toBe(0);
+    expect(good.stderr).toContain("==> 1 places with a text");
+    expect(good.stderr).toContain("==> 1 places the cache doesn't know (completely) yet");
+    expect(run("none.sqlite").status).not.toBe(0);
+    expect(existsSync(join(dir, "none.sqlite"))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("waits as long as a refusal asks for, then asks more slowly for a while", () => {
+  const program = `
+import importlib.util, io, json, sys, urllib.error
+from email.utils import formatdate
+spec = importlib.util.spec_from_file_location("wiki", sys.argv[1])
+wiki = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wiki)
+
+now, asked, answers = 1_700_000_000.0, [], []
+def sleep(s):
+    global now
+    now += s
+def urlopen(req, timeout):
+    asked.append(now)
+    answer = answers.pop(0) if answers else {}
+    if isinstance(answer, dict):
+        return io.BytesIO(json.dumps(answer).encode())
+    if isinstance(answer, Exception):
+        raise answer
+    raise urllib.error.HTTPError(req.full_url, 429, "Too many requests", {"Retry-After": answer}, None)
+wiki.time.time, wiki.time.sleep, wiki.urllib.request.urlopen = lambda: now, sleep, urlopen
+
+def gaps(n, *replies):
+    asked.clear()
+    answers[:] = replies
+    for _ in range(n):
+        wiki.get_json("https://example.org/w/api.php")
+    return [round(b - a, 1) for a, b in zip(asked, asked[1:])]
+
+assert gaps(3) == [0.5, 0.5]
+assert gaps(1, "60") == [60]
+until = int(now) + 90
+gaps(1, formatdate(until, usegmt=True))
+assert asked[1] == until
+assert gaps(1, "1") == [5], "never sooner than our own pause"
+assert wiki.delay > 3
+later = gaps(400)
+assert later[0] > 3 and later[-1] == 0.5
+assert gaps(1, {"error": {"code": "maxlag"}}) == [5]
+assert 0.9 < wiki.delay <= 1
+# a dropped connection doesn't end a job of days
+assert gaps(1, ConnectionResetError(), wiki.http.client.IncompleteRead(b"")) == [5, 10]
+`;
+  const { WIKI_DELAY_S: _, ...env } = process.env;
+  const named = { ...env, WIKI_USER_AGENT: "test/1.0 (https://example.org)" };
+  execFileSync("python3", ["-I", "-c", program, script], { env: named, stdio: "pipe" });
+});
+
+it("keeps to Wikimedia's 10 requests a minute for clients without a contact", () => {
+  const { WIKI_DELAY_S: _, WIKI_USER_AGENT: __, ...env } = process.env;
+  const delay = execFileSync(
+    "python3",
+    ["-I", "-c", 'import runpy, sys; print(runpy.run_path(sys.argv[1])["DELAY_S"])', script],
+    { env, encoding: "utf8" },
+  );
+  expect(Number(delay)).toBeGreaterThanOrEqual(6);
 });

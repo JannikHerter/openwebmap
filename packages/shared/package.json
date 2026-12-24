@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./addresses": "./src/addresses.ts",
     "./countries": "./src/countries.ts",
+    "./errors": "./src/errors.ts",
     "./geo": "./src/geo.ts",
     "./licenses": "./src/licenses.ts",
     "./limits": "./src/limits.ts",

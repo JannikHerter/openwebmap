@@ -37,7 +37,9 @@ Before the import, per file
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
    FlixBus and BlaBlaCar Bus call their coaches plain buses (`route_type` 3), which are local transport:
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
-   column gets a name that MOTIS doesn't read (`headsigns`).
+   column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
+   by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
+   One that names places stays as it is ("7h05 NIORT - LA ROCHELLE").
    DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
    all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
    for a line name.
@@ -123,6 +125,13 @@ Its table says what has to be published again there, and what doesn't:
 
 So other countries' timetables next to the French ones don't come under the ODbL.
 
+**Live data under the ODbL.** SNCF's delays and alerts are part of the [dataset of its
+timetable](https://transport.data.gouv.fr/datasets/horaires-sncf), under the same licence (read 2026-12-24; the page
+names no other licence for the live feeds and no limit of requests). The table above has "Horaires temps réel des
+prochains passages" among what needn't be published again. MOTIS holds them in memory, carries a delay on to
+the stops after it, and replaces them every minute. The credits page names SNCF, the licence and the
+dataset under live data too.
+
 **What we do for it:** the credits page names each publisher with its dataset and links the
 licence. It says that our changes are under the ODbL too, and links this page, which is the
 method. If we ever correct a French file ourselves (a stop's name, a time), the corrected file has to
@@ -160,9 +169,8 @@ DELFI's service alerts are under it too, but come in while the server runs and a
 
 ## Coaches across borders
 
-FlixBus (with FlixTrain) and BlaBlaCar Bus each publish one file for all of Europe. They are loaded when `eu` is in
-`TIMETABLES` (`regions.sh`), whichever countries are in it. `eu` isn't there yet: adding it is
-a decision of its own, because the next daily import then has them.
+FlixBus (with FlixTrain) and BlaBlaCar Bus each publish one file for all of Europe. They are loaded because `eu` is in
+`TIMETABLES` (`regions.sh`), whichever countries are in it.
 
 - **Licence:** the ODbL, as the pages of [FlixBus'](https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1)
   and [BlaBlaCar's](https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen)
@@ -180,10 +188,13 @@ a decision of its own, because the next daily import then has them.
   trips on those 21 days FlixBus' own file has all but 35. MOTIS joins most of the two (1,140 of
   1,280 in a small import), but every eighth trip is listed with other stops and would be there twice,
   some under the bare number ("820"). So DELFI's are left out while FlixBus' file is used (`replaces`).
+  Without it, or when it ends within two weeks, the next import has DELFI's again. In those last two weeks some trips are there twice.
+  The daily report names FlixBus' file when it wasn't confirmed for a week (`max_age_days`) or is about to end.
 - **Not said by the files:** which rides can't be booked. Both allow boarding and alighting at every stop.
 - **BlaBlaCar's file ends early:** the one of 2026-12-23 is complete until 3 January and has nothing after the
-  5th. Later dates find its coaches only once a newer file has them, and its averages in the table count the
-  empty days. FlixBus' goes to June 2027.
+  5th. It puts up a new one every day, at the same address, with the rides on sale: the daily import takes it.
+  Later dates find its coaches only once a newer file has them. Until then they are missing without a notice, and
+  the import goes on. Its averages in the table count the empty days. FlixBus' goes to June 2027.
 - FlixBus also publishes delays there. They aren't used yet.
 
 ## The same trips in two files

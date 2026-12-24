@@ -50,7 +50,7 @@ describe("Mangrove reviews", () => {
     // made long ago
     expect(validateReviewJwt(jwt, now + 3600_000)).toBe("stale review");
     // outside the map
-    const far = await signReview({ ...draft, lngLat: [-3.7, 40.4] }, await keys(), "x", now);
+    const far = await signReview({ ...draft, lngLat: [-74, 40.7] }, await keys(), "x", now);
     expect(validateReviewJwt(far, now)).toBe("place outside the map");
     // nothing to say
     const empty = await signReview(

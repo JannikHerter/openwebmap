@@ -2,7 +2,8 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, densify, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { speechLocale } from "../lib/i18n.ts";
-import type { Maneuver, Route } from "./valhalla.ts";
+import { toMph } from "../lib/roadRules.ts";
+import { type Maneuver, mphAt, type Route } from "./valhalla.ts";
 
 /**
  * Details for turn-by-turn navigation that Valhalla's native route response doesn't carry:
@@ -26,6 +27,8 @@ export interface Lane {
   valid: boolean;
   /** The indication that applies when the lane is valid. */
   validIndication?: string;
+  /** Where people drive on the left: a U-turn goes to the right. */
+  driveOnLeft?: boolean;
 }
 
 export interface RouteDetails {
@@ -43,6 +46,7 @@ export interface Street {
   toM: number;
   lanes: number;
   signal: boolean;
+  /** The number on the sign where the limit changes (mph where signs say that). */
   limit?: number;
 }
 
@@ -161,7 +165,7 @@ export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, of
   return spans;
 }
 
-type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers">;
+type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers" | "mph">;
 
 /** Edge indices refer to the returned line. Valhalla may repeat a stop or
  * drop points we added on straights. Reject a match onto a different road. */
@@ -241,6 +245,12 @@ async function roadDetailsOf(
             ? e.speed_limit
             : undefined;
         previous = e.speed_limit;
+        // The router says the new country from the end of the edge over the border on. A limit
+        // that changes on that edge is already the new country's: ask just past the edge's end.
+        const mph =
+          limit &&
+          route.mph &&
+          mphAt(route.mph, pointAlong(route.shape, cum, offset + to + 1).index);
         if (lanes >= 2 || e.traffic_signal || limit)
           streets.push({
             roadClass:
@@ -249,7 +259,7 @@ async function roadDetailsOf(
             toM: offset + to,
             lanes,
             signal: !!e.traffic_signal,
-            ...(limit && { limit }),
+            ...(limit && { limit: mph ? toMph(limit) : limit }),
           });
       }
     }
@@ -322,7 +332,8 @@ async function lanesOf(route: RouteTrace, signal?: AbortSignal): Promise<Map<num
     const point = route.shape[m.beginShapeIndex];
     if (!point) return;
     const hit = atManeuvers.find((a) => distanceM(a.location, point) < 15);
-    if (hit) lanes.set(i, hit.lanes);
+    if (hit)
+      lanes.set(i, m.driveOnLeft ? hit.lanes.map((l) => ({ ...l, driveOnLeft: true })) : hit.lanes);
   });
   return lanes;
 }
@@ -366,7 +377,7 @@ export function laneIcon(lane: Lane): string {
     case "sharp right":
       return "arrow-sharp-right";
     case "uturn":
-      return "uturn-left";
+      return lane.driveOnLeft ? "uturn-right" : "uturn-left";
     default:
       return "arrow-straight";
   }
@@ -423,6 +434,13 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
 
 /** A stop this far from where the route reaches it was moved by the router: the UI says so. */
 export const MISSED_STOP_M = 200;
+/**
+ * A car's stop this far from its route may have been cut off by a live closure (valhalla.ts asks
+ * the router). Nearer it is a walk from where a car can get to: a park, a pedestrian zone, or a
+ * closed street with an open one beside it, where the way through the closure would be worse
+ * (docs/architecture.md, "Cut off by a closure", with the measurements).
+ */
+export const CUT_OFF_M = 500;
 
 /**
  * The stop the route misses most, when by `MISSED_STOP_M` or more. The router takes the nearest
