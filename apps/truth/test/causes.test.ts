@@ -197,6 +197,16 @@ test("gains on many large roads don't pay for a few small ones that got worse", 
   expect(mayReplace(result)).toBe("no");
 });
 
+test("a small group that got slower without a wrong answer still says no", () => {
+  const old = world(() => 0, "old").map((c, i) => ({
+    ...c,
+    features: { road: i < 50 ? "trunk" : "motorway" },
+  }));
+  const both = against(old, (c, i) => (i < 50 ? 236 : (c.answers.old as number)));
+  expect(score(both, "new").off).toBe(0);
+  expect(mayReplace(compare(both, "old", "new", byRoad, () => "NL"))).toBe("no");
+});
+
 test("a tiny change that is certain is no loss", () => {
   const both = against(
     world(() => 0.1, "old"),

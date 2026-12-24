@@ -59,7 +59,8 @@ export function valhalla(url: string, live = false): Engine {
         },
       }),
     });
-    if (res.status >= 500) throw new DOMException(`${url}: ${res.status}`, "TimeoutError");
+    // the gateway's or a full queue; Valhalla's own 500 is an engine without an answer
+    if (res.status > 500) throw new DOMException(`${url}: ${res.status}`, "TimeoutError");
     if (!res.ok) return undefined;
     return parseTrace(await res.json());
   };

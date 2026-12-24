@@ -88,7 +88,7 @@ function range(d: number[], z: number): Range {
  *
  * `keys` go from fine to coarse. What is too few on its own is judged together with the others of
  * the next key, and if that is too few as well with all of the last one. A merged group can still
- * veto on its own, when clearly more of its answers are wrong: gains elsewhere don't pay for them.
+ * veto on its own, when it clearly got worse: the others don't make up for it.
  */
 export function compare(
   checks: Check[],
@@ -120,11 +120,17 @@ export function compare(
     1,
     -1,
   ];
-  const vetoes = merged.filter(([, cs]) => range(offsOf(cs), sure).from > 0);
+  const missesOf = (cs: Check[]) => cs.map((c) => miss(c, newEngine) - miss(c, oldEngine));
+  const vetoes = merged.filter(
+    ([, cs]) =>
+      range(offsOf(cs), sure).from > 0 ||
+      // a short stretch can take half as long again and not be "off"
+      range([...missesOf(cs), 1, -1], sure).from > MARGIN.miss,
+  );
   const vetoed = new Set(vetoes.map(([, cs]) => cs));
   return [...groups, ...vetoes]
     .map(([group, cs]): Comparison => {
-      const d = cs.map((c) => miss(c, newEngine) - miss(c, oldEngine));
+      const d = missesOf(cs);
       const offs = offsOf(cs);
       const [change, offChange] = [range(d, 1.96), range(offs, 1.96)];
       const worse = range(d, sure).from > 0 || range(offs, sure).from > 0;
