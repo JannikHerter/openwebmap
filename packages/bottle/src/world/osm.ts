@@ -19,7 +19,7 @@ interface Osm {
 
 const HIGHWAY = { service_other: "service" } as const;
 /** "A 1", "N342": a road's number, not a street's name. European routes are tagged apart. */
-const NUMBER = /^[A-Z]{1,2} ?\d+$/;
+export const NUMBER = /^[A-Z]{1,2} ?\d+$/;
 
 function tagsOf(way: Way): Tags {
   const { roadClass, use, limit, names } = way;
@@ -47,11 +47,8 @@ function tagsOf(way: Way): Tags {
   );
 }
 
-/** Nodes, ways and the two countries' borders. */
-export function osmOf(roads: Roads): Osm {
-  const osm: Osm = { nodes: [], ways: [], relations: [] };
-  const used = new Set(roads.ways.flatMap((w) => w.nodes));
-  // where a ramp leaves a motorway: an exit, numbered from west to east
+/** Where a ramp leaves a motorway: an exit's number by its node, from west to east. */
+export function exitsOf(roads: Roads): Map<number, string> {
   const main = new Set(
     roads.ways.flatMap((w) => (w.roadClass === "motorway" && w.use === "road" ? w.nodes : [])),
   );
@@ -59,11 +56,18 @@ export function osmOf(roads: Roads): Osm {
     .filter((w) => w.use === "ramp")
     .map((w) => w.nodes[0] as number)
     .filter((n) => main.has(n));
+  return new Map(exits.map((n) => [n, String(1 + Math.floor(exits.indexOf(n) / 2))]));
+}
+
+/** Nodes, ways and the two countries' borders. */
+export function osmOf(roads: Roads): Osm {
+  const osm: Osm = { nodes: [], ways: [], relations: [] };
+  const used = new Set(roads.ways.flatMap((w) => w.nodes));
+  const exits = exitsOf(roads);
   roads.nodes.forEach((spot, n) => {
     if (!used.has(n)) return;
-    const tags: Tags = exits.includes(n)
-      ? { highway: "motorway_junction", ref: String(1 + Math.floor(exits.indexOf(n) / 2)) }
-      : {};
+    const ref = exits.get(n);
+    const tags: Tags = ref ? { highway: "motorway_junction", ref } : {};
     osm.nodes.push({ id: n + 1, at: lonLat(spot), tags });
   });
   for (const way of roads.ways)

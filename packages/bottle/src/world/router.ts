@@ -4,6 +4,7 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { decodeGraphId, tileKeyOf } from "@openwebmap/valhalla-traffic";
 import type { Files } from "../sim/files.ts";
 import type { WireRequest, WireResponse } from "../sim/network.ts";
+import { exitsOf, NUMBER } from "./osm.ts";
 import { type Edge, type Graph, lonLat, metres, type Spot, spotOf } from "./roads.ts";
 
 /**
@@ -28,10 +29,12 @@ export class Router {
   /** Where each tile's speeds begin in traffic.tar. */
   private readonly tiles = new Map<number, number>();
   private readonly near = new Map<string, Edge[]>();
+  private readonly exits: Map<number, string>;
 
   constructor(graph: Graph, files: Files, tar: string, now: () => number) {
     this.graph = graph;
     this.now = now;
+    this.exits = exitsOf(graph.roads);
     const path = files.at(tar);
     // the file as it is under this name now: a later one with this name is another file
     const fd = openShared(path);
@@ -316,7 +319,7 @@ export class Router {
         summary,
         shape: encodePolyline(shape, 6),
         ...(body.directions_type !== "none" && {
-          maneuvers: maneuvers(steps, indices, shape.length - 1, mode),
+          maneuvers: maneuvers(steps, indices, shape.length - 1, mode, this.exits),
         }),
         ...(body.elevation_interval && {
           elevation_interval: body.elevation_interval,
@@ -783,7 +786,13 @@ const TURNS: Array<[limit: number, type: number, words: string]> = [
   [181, 11, "Make a sharp right"],
 ];
 
-function maneuvers(steps: Step[], indices: number[], end: number, mode: string): object[] {
+function maneuvers(
+  steps: Step[],
+  indices: number[],
+  end: number,
+  mode: string,
+  exits: Map<number, string>,
+): object[] {
   const out: Array<Record<string, unknown> & { length: number; time: number }> = [];
   const travel = {
     travel_mode: mode === "car" ? "drive" : mode === "bike" ? "bicycle" : "pedestrian",
@@ -792,10 +801,13 @@ function maneuvers(steps: Step[], indices: number[], end: number, mode: string):
   steps.forEach((s, i) => {
     const { way } = s.edge;
     const before = steps[i - 1];
+    const motorway = way.roadClass === "motorway" && way.use === "road";
+    // onto the motorway and along it is one maneuver, also where its number changes
     const same =
       before &&
-      before.edge.way.use === way.use &&
-      (before.edge.way.names[0] ?? "") === (way.names[0] ?? "");
+      ((motorway && before.edge.way.roadClass === "motorway") ||
+        (before.edge.way.use === way.use &&
+          (before.edge.way.names[0] ?? "") === (way.names[0] ?? "")));
     let turn = 0;
     if (before) {
       const a = heading(before.edge, 1);
@@ -807,17 +819,32 @@ function maneuvers(steps: Step[], indices: number[], end: number, mode: string):
       last.length += s.lengthM / 1000;
       last.time += s.seconds;
       last.end_shape_index = indices[i + 1];
+      if (motorway) last.highway = true;
       return;
     }
-    const [, type, words] = TURNS.find(([limit]) => turn <= limit) as (typeof TURNS)[number];
+    const [, turned, words] = TURNS.find(([limit]) => turn <= limit) as (typeof TURNS)[number];
+    const exit = way.use === "ramp" ? exits.get(s.edge.from) : undefined;
+    const onto = steps.slice(i).find((next) => next.edge.way.use !== "ramp")?.edge.way;
+    const ref = onto?.roadClass === "motorway" && onto.names.find((n) => NUMBER.test(n));
+    const type =
+      way.use === "ferry"
+        ? 28
+        : way.use === "ramp"
+          ? (exit ? 20 : 18) + (turn < 0 ? 1 : 0)
+          : turned;
     const on = way.names[0] ? ` onto ${way.names[0]}` : "";
     out.push({
-      type: before ? (way.use === "ferry" ? 28 : type) : 1,
+      type: before ? type : 1,
       instruction: before ? `${words}${on}.` : `Drive${way.names[0] ? ` on ${way.names[0]}` : ""}.`,
       verbal_transition_alert_instruction: `${words}${on}.`,
       verbal_pre_transition_instruction: `${words}${on}.`,
       verbal_post_transition_instruction: "Continue.",
       ...(way.names.length && { street_names: way.names }),
+      ...(motorway && { highway: true }),
+      ...(exit && { sign: { exit_number_elements: [{ text: exit }] } }),
+      ...(!exit &&
+        way.use === "ramp" &&
+        ref && { sign: { exit_branch_elements: [{ text: ref }] } }),
       length: s.lengthM / 1000,
       time: s.seconds,
       cost: s.seconds,
