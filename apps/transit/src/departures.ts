@@ -9,6 +9,8 @@ export interface StopTime {
   routeColor?: string;
   routeShortName?: string;
   tripShortName?: string;
+  /** What the apps show: the line's name, else the trip's. */
+  displayName?: string;
   tripFrom?: { stopId?: string; lat?: number; lon?: number };
   tripTo?: { stopId?: string; lat?: number; lon?: number };
   place: {
