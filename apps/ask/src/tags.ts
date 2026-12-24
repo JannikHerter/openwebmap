@@ -187,6 +187,11 @@ const READERS: Record<TraitId, Reader> = {
   fenced: (t) => first(keys("fenced"), is("barrier", /^(fence|wall|hedge)$/))(t),
   shade: keys("shade", "covered"),
   lit: keys("lit"),
+  // (that nobody names a brand is no proof: the engine calls it likely)
+  independent: (t) => {
+    const key = ["brand", "brand:wikidata", "franchise"].find((k) => t[k] && t[k] !== "no");
+    return key ? { value: false, tag: `${key}=${t[key]}` } : undefined;
+  },
 };
 
 export const traitFromTags = (id: TraitId, tags: Tags): TagFact | undefined => READERS[id](tags);
