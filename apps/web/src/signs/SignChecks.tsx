@@ -6,12 +6,11 @@ import {
   signId,
 } from "@openwebmap/shared";
 import type { MapLayerMouseEvent } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { download } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
-import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { useAppState } from "../state.tsx";
@@ -19,7 +18,7 @@ import { StreetViewer } from "../street/StreetPhotosLayer.tsx";
 import { compassPoint } from "../street/walk.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { mapPadding } from "../ui/layout.ts";
+import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
 import {
   ANSWERS_KEY,
   type Answers,
@@ -34,6 +33,8 @@ import "./signChecks.css";
 const SOURCE = "owm-signs";
 /** Open questions, checked signs (with their number from this zoom on), a finger's target. */
 const LAYERS = ["owm-signs-open", "owm-signs-right", "owm-signs-limit", "owm-signs-hit"] as const;
+/** Dots that open something too and are smaller than the finger's target here: they win. */
+const OTHER_DOTS = ["owm-events-icon", "owm-nearby-dots", "owm-along-dots", "owm-air-stations"];
 const NUMBER_ZOOM = 12;
 const SIGN_ZOOM = 17;
 
@@ -47,6 +48,7 @@ const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW"
 export function SignChecks() {
   const map = useMap();
   const { measure, picking, view } = useAppState();
+  const setSheet = useContext(SheetExpanded);
   const selecting = useRef(false);
   selecting.current = Boolean(measure) || picking !== undefined || view === "addPlace";
   const [signs, setSigns] = useState<SignCheck[]>();
@@ -161,15 +163,20 @@ export function SignChecks() {
     if (!map || !signs) return;
     const byId = new Map(signs.map((s) => [signId(s), s]));
     const onClick = (e: MapLayerMouseEvent) => {
-      if (selecting.current || trafficReportAt(map, e.point)) return;
+      if (selecting.current) return;
+      const others = OTHER_DOTS.filter((id) => map.getLayer(id));
+      if (others.length && map.queryRenderedFeatures(e.point, { layers: others }).length) return;
       const sign = byId.get(e.features?.[0]?.properties.id);
-      if (sign) setCurrent(sign);
+      if (!sign) return;
+      setCurrent(sign);
+      // the sheet of a place or the directions would lie on the answers
+      if (isMobile()) setSheet(false);
     };
     map.on("click", LAYERS[3], onClick);
     return () => {
       map.off("click", LAYERS[3], onClick);
     };
-  }, [map, signs]);
+  }, [map, signs, setSheet]);
 
   const goOn = (from: SignCheck, given: Answers) => {
     const seen = [...done, { sign: from, before: answers[signId(from)] }];
