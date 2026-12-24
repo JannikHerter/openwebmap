@@ -118,6 +118,10 @@ QUESTIONS = {
     # its conditions for the ODbL want published again? Waiting: the ODbL files with a
     # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
     "transfer-times": False,
+    # Cyprus' access point asks to show its logo, not only its name, in every app that uses its data
+    # (https://www.traffic4cyprus.org.cy/pages/terms-and-conditions, read 2026-12-24). Do we? With a
+    # yes "cy" also goes into TIMETABLES (regions.sh) and into both apps' coverage lists.
+    "cynap-logo": False,
 }
 
 # a zip must at least have these

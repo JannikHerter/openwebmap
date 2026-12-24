@@ -28,11 +28,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://urbani.tirana.al",
   },
   {
-    name: "CYNAP, Republic of Cyprus, Public Works Department",
-    licence: "CC BY 4.0",
-    url: "https://www.traffic4cyprus.org.cy/dataset/publictransportstatic",
-  },
-  {
     name: "KORDIS JMK, Data Brno",
     licence: "CC BY 4.0",
     url: "https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about",
@@ -46,6 +41,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Plzeňské městské dopravní podniky (PMDP)",
     licence: "CC BY 4.0",
     url: "https://opendata.plzen.eu/public/opendata/detail/187",
+  },
+  {
+    name: "BlaBlaCar Bus",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen",
+  },
+  {
+    name: "Flixbus France",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1",
   },
   {
     name: "COMMUNAUTE DE COMMUNES COEUR DE MAURIENNE ARVAN",
