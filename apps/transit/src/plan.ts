@@ -208,6 +208,9 @@ async function fillLegs(
   };
 }
 
+/** Longer walks are routed: the tree doesn't tell whether they take a ferry. */
+const TREE_WALK_S = 900;
+
 export async function directWalk(
   valhalla: Valhalla,
   from: LatLon,
@@ -224,10 +227,12 @@ export async function directWalk(
   if (distanceM(from, to) > maxS * valhalla.walkSpeed) return undefined;
   let r: { timeS: number; distM: number; shape: Array<[number, number]> } | undefined;
   const reach = walkFrom?.tree.snap(to.lat, to.lon);
-  if (walkFrom && reach)
+  if (walkFrom && reach && reach.timeS <= TREE_WALK_S)
     r = { timeS: reach.timeS, distM: reach.distM, shape: walkFrom.tree.path(reach, to) };
   else {
     const routed = await valhalla.route(from, to, costing, signal);
+    // the ferry may not run then: the route knows no timetable (MOTIS has those with one)
+    if (routed?.ferry) return undefined;
     if (routed)
       r = {
         timeS: routed.timeS,
@@ -400,7 +405,10 @@ async function planLongWalks(
 }
 
 export function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
+  if (signal.aborted) {
+    p.catch(() => {}); // nobody waits for it: its own failure would end the process
+    return Promise.reject(signal.reason);
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
@@ -661,10 +669,30 @@ export async function plan(
     const { res, filled } = await plain;
     return { ...res, itineraries: await withoutSteps(deps.valhalla, filled, signal, window) };
   }
-  const shown = async (res: MotisPlan) => ({
-    ...res,
-    itineraries: await fillTransfers(deps.valhalla, res.itineraries, signal),
-  });
+  const shown = async (found: MotisPlan) => {
+    let res = found;
+    // (a walk known already has dropped all that is slower)
+    if (directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
+      const deadline = AbortSignal.timeout(COMPARE_MS);
+      const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const walk = () => directWalk(deps.valhalla, from, to, deps.maxDirectS, time, arriveBy, stop);
+      try {
+        res = await withoutMuchSlowerThanWalking(
+          found,
+          distanceM(from, to) / deps.valhalla.walkSpeed,
+          () => raceAbort(walk(), stop),
+          firstPage,
+        );
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        console.error(
+          `${new Date().toISOString()} walk to compare with failed:`,
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
+    return { ...res, itineraries: await fillTransfers(deps.valhalla, res.itineraries, signal) };
+  };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again
   const quick = params.get("numItineraries") === "1";
@@ -704,6 +732,40 @@ export async function plan(
   });
   const { res } = await plain;
   return shown((await longer) ?? res);
+}
+
+/** After this a plan goes out without comparing it with a long walk. */
+const COMPARE_MS = 2_000;
+
+/** A trip that takes this many times as long as walking the whole way is none. */
+const MUCH_SLOWER = 3;
+
+/**
+ * The apps ask for a walk of up to an hour (20 min with shared vehicles). Beyond that nobody
+ * compared: from the Gare du Nord to the Gare de Lyon, 67 min on foot, came trains by way of
+ * Strasbourg. Such trips are dropped, and the walk is shown if no trip that is left is faster.
+ * One that is only slower than a long walk stays: many would rather sit in a bus.
+ * (docs/data-sources/transit.md#much-slower-than-walking)
+ */
+export async function withoutMuchSlowerThanWalking(
+  res: MotisPlan,
+  /** no walk is faster (seconds): most plans need no route */
+  atLeastS: number,
+  walk: () => Promise<MotisItinerary | undefined>,
+  /** the direct ways are on the first page only */
+  firstPage: boolean,
+): Promise<MotisPlan> {
+  if (!res.itineraries.some((it) => it.duration >= MUCH_SLOWER * atLeastS)) return res;
+  const onFoot = await walk();
+  if (!onFoot) return res;
+  const itineraries = res.itineraries.filter((it) => it.duration < MUCH_SLOWER * onFoot.duration);
+  if (itineraries.length === res.itineraries.length) return res;
+  const faster = itineraries.some((it) => it.duration < onFoot.duration);
+  return {
+    ...res,
+    itineraries,
+    direct: firstPage && !faster ? [onFoot, ...(res.direct ?? [])] : res.direct,
+  };
 }
 
 /**

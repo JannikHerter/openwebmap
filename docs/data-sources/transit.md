@@ -155,7 +155,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
-| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 138 feeds, 246 addresses |
+| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 
 Attribution: under every transit result and every departures list the app shows "Timetables:
@@ -455,12 +455,13 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Known limit: check-in for London.** Eurostar's file has a column `checkin_duration` (45 minutes on all lines to and from
   London, 0 on the others). It isn't part of GTFS, and MOTIS doesn't read it: a search can offer a change to a London train
   that leaves too little time for the border control. The Dutch file's London trains have the same problem without France.
-- **Known limit: some French delays don't show** (a copy of all French realtime feeds of 2026-12-24, 05:47 UTC). Where a trip
-  is in two files, the delays reach the copy that stayed only if both number the stops alike: MOTIS matches by the stop's
-  number in the trip or by its id. ZOU's feed sends ids only. Its delays show on its own trips (1,081 of 1,129 late stops),
-  but hardly on its trains whose copy from SNCF's or the Swiss file stayed (24 of 427). Distribus' feed has the numbers: 23 of
-  25 late stops on trips in the Swiss copy. SNCF's own trains have no realtime address in our list yet.
-  Not proven yet: Eurostar's delays. MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
+- **Delays of a train that is in two files.** The delays reach the copy that stayed by the stop's number in the trip. SNCF's
+  and ZOU's feeds have no numbers, only stop ids, which that copy doesn't have: MOTIS had the train, but not its delay. Our build
+  goes by the order of the stops, else takes the closest one ([README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)). On one copy of all live feeds
+  (2026-12-24, 9:17) that gave delays to 409 of 419 SNCF trains in the Swiss copy (none before), and to 278 instead of 35 of
+  ZOU's 316 trips in SNCF's or the Swiss copy. Of the other 20,922 trips asked for only 38 changed, by a few minutes, and not because
+  of this: envia and Kicéo send two different updates for some trips at two addresses, and MOTIS shows them in turns.
+- **Not proven yet: Eurostar's delays.** MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
   new times at that moment, and it wasn't among those checked. The other updates cancelled trains or stops, or had no data.
 
 **What France costs the searches of today's countries** (2026-12-24: 240 searches, 60 of them near the French border, on days
@@ -1074,6 +1075,27 @@ What a plan costs, in MOTIS' own time (first search, then those for longer walks
 A tree for 30 min on foot takes Valhalla 194 ms in the middle of Berlin (15 min: 61 ms), one for 45 min 6 ms
 in Geisingen. Three plans at most look for longer walks at once, the others wait: in a city each
 holds ~30 MB.
+
+### Much slower than walking
+
+The apps ask for a walk the whole way of up to an hour (20 min with shared vehicles), and the first page has nothing
+slower than that walk. For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
+foot, the app offered trains by way of Strasbourg (3 h 27 to 7 h), because the metro isn't in the timetables.
+
+So a trip that takes three times as long as walking the whole way, or longer, is dropped, for walks of up to two
+hours (`withoutMuchSlowerThanWalking` in `plan.ts`). The walk is shown if no trip that is left is faster. A trip that
+is only slower than a long walk stays: many would rather sit in a bus. The street route is only asked for when a trip
+takes three times as long as the straight line, and after 2 s the plan goes out without the comparison. Wheelchair plans
+are left alone, because that walk isn't checked for steps. No walk the whole way takes a ferry, which may not run then
+(ferries with a timetable are trips); only walks of up to 15 min come from the walking tree, which can't tell.
+
+If nothing but the walk is left, the apps ask again with walks of up to 45 min to the stops, as always when they find
+nothing: such a search takes two plans. The web app lists the walk with the
+connections when none is faster (`withWalk`), in a wheelchair one with steps only when there are none.
+
+Measured on 2026-12-24 on 239 random trips of 1.5 to 11 km in Normandy, Baden-Württemberg's countryside, around
+Venlo, Brno, Paris, Lyon and Berlin, at noon, in the evening, at night and on a Sunday: 32 had trips and a walk
+of one to two hours. 4 of their 245 trips go (one took 14 hours, next to 45 min), and none loses its last one.
 
 ### Compared with MOTIS' own street graph
 

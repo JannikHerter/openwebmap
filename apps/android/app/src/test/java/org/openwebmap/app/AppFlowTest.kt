@@ -2934,6 +2934,21 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun laterConnectionsAreATapAwayWhenThereIsOnlyTheWalk() {
+        fakeHttp().walkOnly = true
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("transitWalk")
+        assertEquals(0, shown("itinerary-0"))
+        tap(hasText(app.getString(R.string.transitLater)))
+        waitForTag("itinerary-0")
+        waitForTag("transitWalk")
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")
