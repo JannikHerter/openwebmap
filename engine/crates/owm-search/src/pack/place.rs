@@ -65,6 +65,11 @@ impl Addresses {
         self.parts.get((i as usize).checked_sub(1)?)
     }
 
+    /// Whether an address has a word (or with `prefix` one that starts with it).
+    pub fn has_word(&self, word: &str, prefix: bool) -> bool {
+        (0..self.list.len()).any(|i| self.has(i as u32, &|w: &String| w == word || prefix && w.starts_with(word)))
+    }
+
     fn has(&self, address: u32, fits: &impl Fn(&String) -> bool) -> bool {
         let Some(a) = self.list.get(address as usize) else { return false };
         let words = |p: &'_ PartOf| p.words.get_or_init(|| words_of(&p.names)).iter().any(fits);
@@ -73,6 +78,19 @@ impl Addresses {
             || !a.postcode.is_empty()
                 && a.postcode_words.get_or_init(|| postcode_words(&a.postcode)).iter().any(fits)
     }
+}
+
+/// How many edits a word is away from another one: `max` at most, or with `typing` one from the
+/// start of it.
+pub(crate) fn about(typed: &str, word: &str, max: u8, typing: bool) -> Option<usize> {
+    // an edit explains one letter that the other word doesn't have (nearly all words fail here)
+    let letters = |w: &str| w.chars().fold(0u64, |all, c| all | 1 << (c as u32 % 64));
+    if (letters(typed) & !letters(word)).count_ones() > max.max(1) as u32 {
+        return None;
+    }
+    let whole = text::edit_distance(typed, word, max as usize, false);
+    let start = if typing { text::edit_distance(typed, word, 1, true) } else { None };
+    whole.into_iter().chain(start).map(usize::from).min()
 }
 
 fn words_of(names: &Keyed) -> Vec<String> {
@@ -129,11 +147,9 @@ impl Place {
     /// (with `typing`: within one edit the start of one).
     pub fn named_about(&self, word: &str, max: u8, typing: bool) -> bool {
         let start = text::prefix_term(word);
-        let about = |w: &String| {
-            text::edit_distance(word, w, max as usize, false).is_some()
-                || typing && text::edit_distance(word, w, 1, true).is_some()
-        };
-        self.named(start, true) || self.addressed(start, true) || self.words().name.iter().any(about)
+        self.named(start, true)
+            || self.addressed(start, true)
+            || self.words().name.iter().any(|w| about(word, w, max, typing).is_some())
     }
 
     /// A word of its address is this one, or starts with it.

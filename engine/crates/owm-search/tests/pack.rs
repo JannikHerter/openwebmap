@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use owm_search::model::{self, Doc, House, Info, Names};
+use owm_search::pack::area::{self, Area};
 use owm_search::pack::houses::Sheet;
 use owm_search::pack::houses::write::{SourceHouse, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
@@ -166,6 +167,36 @@ fn houses_come_back_as_they_were() {
 }
 
 #[test]
+fn areas_are_what_the_lines_cut() {
+    let mut out = Vec::new();
+    let all = [-20_000, 0, 60_000, 100_000];
+    area::write::put_all(&mut out, all, true);
+    let link = |len| Link { at: 0, len, crc: 7 };
+    let one = Area { bounds: [-20_000, 0, 11_000, 100_000], places: 5, country: 3, header: link(10), ..Area::default() };
+    let two = Area { bounds: [11_000, 0, 60_000, 4_000], first_id: 5, places: 2, border: true, header: link(20), ..one };
+    let three = Area { bounds: [11_000, 4_000, 60_000, 100_000], first_id: 7, places: 1, header: link(1), ..one };
+    area::write::put_line(&mut out, all, 0, 11_000);
+    area::write::put_area(&mut out, &one, 1000);
+    area::write::put_line(&mut out, [11_000, 0, 60_000, 100_000], 1, 4_000);
+    area::write::put_area(&mut out, &two, 50);
+    area::write::put_area(&mut out, &three, 60);
+    let back = area::areas(&mut Reader(&out)).unwrap();
+    let at = |a: Area, at| Area { header: Link { at, ..a.header }, ..a };
+    assert_eq!(back, [one, at(two, 1000), at(three, 1050)]);
+    // damaged: no endless cutting, no crash
+    for i in 0..out.len() {
+        for v in [0, 1, 2, 0x7F, 0x80, 0xFF] {
+            let mut b = out.clone();
+            b[i] = v;
+            let _ = area::areas(&mut Reader(&b));
+        }
+    }
+    let words = ["esch", "eschdorf", "łódź", "łódzka"];
+    assert_eq!(area::vocabulary(&area::write::vocabulary(&words)).unwrap(), words);
+    assert_eq!([-1001, -1000, -999, 0, 1].map(area::write::line), [-1000, -1000, 0, 0, 1000]);
+}
+
+#[test]
 fn address_words() {
     let list = vec![
         Word { word: "esch".into(), places: 900, areas: vec![(0, 9), (3, 1), (400, 15)], cut: false },
@@ -209,7 +240,7 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
     let (words, pairs) = pairs();
     // less important with a higher number, many alike
     let rank = |p: u32| (p / 10) as u64 * 10_000 + p as u64;
-    for shape in [Shape { leaf: 20, part: 30, word: 100_000 }, Shape { leaf: 128, part: 128, word: 300 }] {
+    for shape in [Shape { node: 64, leaf: 20, part: 30, word: 100_000 }, Shape { node: 64, leaf: 128, part: 128, word: 300 }] {
         let mut b = Builder::build(&words, shape, &rank, pairs.clone());
         assert!(b.entries.windows(2).all(|e| e[0].key < e[1].key));
         // (the block's number stands for its place)

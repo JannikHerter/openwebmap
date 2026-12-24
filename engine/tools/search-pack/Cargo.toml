@@ -9,9 +9,14 @@ publish = false
 # its own workspace: tantivy and zstd (C) stay out of the engine's Cargo.lock
 [workspace]
 
+# Without `build` it only reads packs, and compiles in seconds after a change in owm-search.
+[features]
+default = ["build"]
+build = ["dep:openwebmap-geocoder"]
+
 [dependencies]
 # the index that is read
-openwebmap-geocoder = { path = "../../../apps/geocoder" }
+openwebmap-geocoder = { path = "../../../apps/geocoder", optional = true }
 # the pack's format, both ways
 owm-search = { path = "../../crates/owm-search", features = ["write"] }
 owm-store = { path = "../../crates/owm-store", features = ["write"] }

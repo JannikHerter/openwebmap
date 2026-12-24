@@ -52,7 +52,7 @@ impl Request {
             }
         };
         let session = RefCell::new(std::mem::take(&mut self.session));
-        let searcher = Searcher { pack, store, session, center: Cell::new(None), work: Cell::new(0) };
+        let searcher = Searcher { pack, store, session, center: Cell::new(None), guess: Cell::new(None), work: Cell::new(0) };
         let answer = searcher.route(&self.path, &self.query);
         self.work = searcher.work.get();
         self.session = searcher.session.into_inner();

@@ -8,6 +8,7 @@
 //! search-pack serve --pack FILE [--listen 127.0.0.1:2333] [--workers 2]
 //! ```
 
+#[cfg(feature = "build")]
 mod build;
 mod measure;
 
@@ -31,6 +32,7 @@ fn limits(args: &[String]) -> Limits {
         near_places: number(args, "--near-places", d.near_places),
         near_areas: number(args, "--near-areas", d.near_areas),
         buckets: number(args, "--buckets", d.buckets),
+        like: number(args, "--like", d.like),
         alone: number(args, "--alone", d.alone),
         together: number(args, "--together", d.together),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
@@ -42,6 +44,7 @@ fn limits(args: &[String]) -> Limits {
 fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        #[cfg(feature = "build")]
         Some("build") => {
             let d = build::Options::default();
             let o = build::Options {
@@ -55,6 +58,7 @@ fn main() -> std::io::Result<()> {
                 common: number(&args, "--common", d.common),
                 top: number(&args, "--top", d.top),
                 shape: owm_search::pack::tree::write::Shape {
+                    node: number(&args, "--node", d.shape.node),
                     leaf: number(&args, "--leaf", d.shape.leaf),
                     part: number(&args, "--part", d.shape.part),
                     word: number(&args, "--word", d.shape.word),

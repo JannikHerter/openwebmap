@@ -1,7 +1,7 @@
 //! Places by the words of their names, for the whole index: a tree over the words' letters.
 //!
 //! Every pair of a word and a place is stored once. A node of the tree (a prefix) holds its
-//! `NODE` most important pairs that no node above it has; what is left goes down to the next
+//! most important pairs (`Shape::node`) that no node above it has; what is left goes down to the next
 //! letter. So the best known places of "haupt" are in the nodes "h", "ha", "hau", "haup" and
 //! "haupt", and someone typing the word has loaded all but the last one already. Where few
 //! pairs are left they stand together in one leaf, which may cover several letters.
@@ -17,8 +17,6 @@ use owm_store::{Link, Reader};
 
 use super::place::string;
 
-/// Pairs in a node.
-pub const NODE: usize = 64;
 /// After a word's last letter: before every letter.
 pub const END: char = '\0';
 
@@ -39,9 +37,9 @@ pub const KINDS: [&str; 1] = ["aeroway=aerodrome"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// pairs of the words that start with the key (also those in the nodes above), and the
-    /// bytes of this branch
-    Node { pairs: u32, bytes: u64 },
+    /// pairs of the words that start with the key and of the key as a whole word (also those in
+    /// the nodes above), and the bytes of this branch
+    Node { pairs: u32, exact: u32, bytes: u64 },
     /// all pairs whose next letter is between the key's last one and this one
     Leaf(char),
     /// some of the places of one word, the most important first. `pairs`: how many the word has;
@@ -67,7 +65,11 @@ impl Entry {
         };
         let link = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
         let kind = match kind {
-            0 => Kind::Node { pairs: r.varint()?.try_into().ok()?, bytes: r.varint()? },
+            0 => Kind::Node {
+                pairs: r.varint()?.try_into().ok()?,
+                exact: r.varint()?.try_into().ok()?,
+                bytes: r.varint()?,
+            },
             1 => Kind::Leaf(char::from_u32(r.varint()?.try_into().ok()?)?),
             2 | 3 => Kind::Part { pairs: r.varint()?.try_into().ok()?, cut: kind == 3 },
             _ => return None,
@@ -98,8 +100,9 @@ impl Entry {
         put_varint(out, self.link.len as u64);
         out.extend_from_slice(&self.link.crc.to_le_bytes());
         match self.kind {
-            Kind::Node { pairs, bytes } => {
+            Kind::Node { pairs, exact, bytes } => {
                 put_varint(out, pairs as u64);
+                put_varint(out, exact as u64);
                 put_varint(out, bytes);
             }
             Kind::Leaf(to) => put_varint(out, to as u64),
@@ -228,8 +231,8 @@ impl Page {
                 b.chain.push(e.clone());
             }
         }
-        if let Some(Entry { kind: Kind::Node { pairs, bytes }, link, .. }) = own {
-            b.pairs = prefix.then_some(*pairs);
+        if let Some(Entry { kind: Kind::Node { pairs, exact, bytes }, link, .. }) = own {
+            b.pairs = Some(if prefix { *pairs } else { *exact });
             b.bytes = bytes.saturating_sub(link.len as u64);
         }
         let in_reach = |e: &Entry| -> bool {
@@ -278,6 +281,8 @@ pub mod write {
     /// How the tree is cut into blocks.
     #[derive(Clone, Copy, Debug)]
     pub struct Shape {
+        /// pairs in a node
+        pub node: usize,
         /// pairs in a leaf at most
         pub leaf: usize,
         /// pairs in a `Kind::Part`
@@ -357,8 +362,9 @@ pub mod write {
                 let rank = self.rank;
                 let mut own = pairs.clone();
                 own.sort_unstable_by_key(|p| (rank(p.1), p.0));
-                own.truncate(NODE);
-                self.store(key.into(), Kind::Node { pairs: self.count(key, true), bytes: 0 }, &own);
+                own.truncate(self.shape.node);
+                let (all, exact) = (self.count(key, true), self.count(key, false));
+                self.store(key.into(), Kind::Node { pairs: all, exact, bytes: 0 }, &own);
                 own.sort_unstable();
                 pairs.into_iter().filter(|p| own.binary_search(p).is_err()).collect()
             };
