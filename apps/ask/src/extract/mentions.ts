@@ -15,6 +15,15 @@ const wordsOf = (text: string) => fold(text).split(/[^a-z]+/);
 const NOT_A_DISH =
   /^(unser|frisch|hausg|haus|gross|klein|portion|stuck|person|vegan|vegeta|gluten|scharf|warm|kalt|preis|menu|karte|speise|tages|mittag|abend|woche|montag|diens|mittw|donner|freitag|samst|sonnt|januar|februar|inkl|dazu|oder|ohne|auch|ihrer|liter|flasch|glas$|aller|zusatz|spezial|classic|original|special|extra|gemischt|hausge|serviert|verschied|saison|region|gericht|restaurant|kitchen|house|bistro|stadt|munster|donau|schwab|deutsch|italie|with|from|fresh|homemade|served)/;
 
+/** What a dish is like, not what it is: "gebratene" fits any plate. */
+const LIKE =
+  /^((ge(back|brat|grill|koch|full|rost|schmor|topp)|frittiert|mariniert|paniert|uberback|eingelegt|flambiert|karamellisiert|ummantelt|luftgetrocknet|knusprig|wurzig|pikant|fruchtig|kraftig|ofenfrisch|exotisch|doppelt|griechisch|indisch|irisch|japanisch|vietnamesisch|mediterran|klassisch|zubereitet|zubuchbar)\p{L}*|(gross|klein|bunt|braun|grun|weiss|schwarz|rot|heiss|suss|sauer|saur|zart|wild|normal|schweizer|elsasser|wiener)(e[mnrs]?|er)?)$/u;
+const NO_FOOD = new Set(
+  "alice alternative aurora backofen baked basic before beilage beilagen black breaded brown crispy crunchy deluxe double dream french fried fullung getrank gewurzen gourmet greek green grill grilled grillen hanoi italia italian kannchen klassiker konventbau kugel kugeln large lehmofen lover mafia meistens mexican mildly mixed nature paris peking pfanne piccolo platte power prime pulled rings roast royal saigon scheiben siciliana small sonderfuhrungen spicy split spring stagione stagioni sticks streifen style summer swabian sweet swiss taglich tasse teller tender vietnam wahlweise white wings zweierlei".split(
+    " ",
+  ),
+);
+
 /** Words that stand on the menus of at least two places. */
 export function dishWords(menus: Dish[][]): Set<string> {
   const seen = new Map<string, number>();
@@ -23,7 +32,7 @@ export function dishWords(menus: Dish[][]): Set<string> {
       menu
         .filter((d) => d.course !== "drink" && d.course !== "party")
         .flatMap((d) => wordsOf(d.name))
-        .filter((w) => w.length >= 5 && !NOT_A_DISH.test(w)),
+        .filter((w) => w.length >= 5 && !NOT_A_DISH.test(w) && !LIKE.test(w) && !NO_FOOD.has(w)),
     );
     for (const w of own) seen.set(w, (seen.get(w) ?? 0) + 1);
   }

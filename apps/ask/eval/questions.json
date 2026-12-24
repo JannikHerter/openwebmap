@@ -530,6 +530,30 @@
     "answers": {
       "good": [
         {
+          "id": "n10046506917",
+          "name": "Cafe Extrablatt",
+          "distanceM": 82,
+          "note": "amenity=cafe",
+          "evidence": [
+            {
+              "wish": "vegan",
+              "source": "website",
+              "url": "https://cafe-extrablatt.de/fileadmin/pdf/Speisekarten/Cafe-Extrablatt-Ulm-Speisekarte-Web.pdf"
+            },
+            {
+              "wish": "price",
+              "source": "website",
+              "url": "https://cafe-extrablatt.de/fileadmin/pdf/Speisekarten/Cafe-Extrablatt-Ulm-Speisekarte-Web.pdf"
+            },
+            {
+              "wish": "open",
+              "source": "osm",
+              "tag": "opening_hours=Mo-Sa 08:30-24:00+; PH,Su 09:00-24:00+",
+              "at": "2027-01-12T19:00"
+            }
+          ]
+        },
+        {
           "id": "n12275110127",
           "name": "Burger Depot",
           "distanceM": 293,

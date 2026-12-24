@@ -69,6 +69,9 @@ const MEAT =
   /rind|h[äa]hnch|h[üu]hn|chicken|poulet|kip\b|\bente|\bduck|gans\b|pute|truthahn|turkey|schwein|\bpork|\bham\b|schinken|speck|bacon|salami|wurst|w[üu]rst|fleisch|\bbeef|\bsteak|lamm|lamb|kalb|hack|chorizo|leber|lachs|salmon|zalm|thun|tuna|fisch|\bfish|forelle|garnele|shrimp|scampi|prawn|krabbe|pulpo|calamar|tintenfisch|unagi|surimi|sardelle|muschel|merguez|d[öo]ner|gyros|souvlaki|schnitzel|rostbraten|braten\b|carne|pollo/i;
 const ANIMAL =
   /k[äa]se|cheese|kaas\b|fromage|mozzarella|gorgonzola|parmesan|feta|gouda|paneer|ricotta|halloumi|mascarpone|latte|honig|honey|miel\b|\beier\b|\bei\b|\begg|spiegelei|r[üu]hrei|sahne|rahm|cream|joghurt|yogh?urt|tzatziki|quark|butter(?!nut)|milch|\bmilk|baileys/i;
+/** "Pommes und vegane Mayo": that is the mayonnaise. */
+const BESIDES =
+  /(?:\b(?:und|mit|and|with|en|met|et|avec)|[&+])\s+(?:hausgemachte[rnms]?\s+)?vegan\w*\s+(?:majo|mayo|dip|so(?:ß|ss)e|sauce|aioli)[\p{L}]*/giu;
 /** "Vegetarisch oder vegan" says that one of the two is meant. */
 const EITHER = /vegetari\w*\W{1,4}(oder|und|or|and|of|en|ou|et)?\W{0,3}vegan/i;
 
@@ -76,7 +79,8 @@ const EITHER = /vegetari\w*\W{1,4}(oder|und|or|and|of|en|ou|et)?\W{0,3}vegan/i;
  * Whether a dish's own words call it that. The heading above and the lines around it don't count:
  * "vegan" printed next to a chicken curry has been the usual mistake.
  */
-function called(name: string, own: string, word: RegExp, never: RegExp): boolean {
+function called(menuName: string, menuText: string, word: RegExp, never: RegExp): boolean {
+  const [name, own] = [menuName.replace(BESIDES, ""), menuText.replace(BESIDES, "")];
   if (word.test(name)) return !never.test(name.replace(INSTEAD, ""));
   return word.test(own) && !EITHER.test(own) && !never.test(own.replace(INSTEAD, ""));
 }

@@ -61,6 +61,11 @@ describe("what the model doesn't get to see", () => {
       expect(redact(q).text, q).toMatch(/\[address 1\]/);
   });
 
+  it("puts back a link with a dollar in it as it was", () => {
+    const { text, taken } = redact("https://example.org/?a=$&b");
+    expect(restore(text, taken)).toBe("https://example.org/?a=$&b");
+  });
+
   it("takes no more than the address", () => {
     for (const q of [
       "kosher Pizzeria Hauptstr. 12",

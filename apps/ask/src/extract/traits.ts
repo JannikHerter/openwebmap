@@ -16,7 +16,7 @@ interface Rule {
 }
 
 const WEBSITE =
-  /website|webseite|internetseite|internetauftritt|screenreader|bfsg|bitv|wcag|inhalte|erkl[äa]rung|dokument|pdf|accessibility statement|toegankelijkheidsverklaring/i;
+  /website|webseite|videos?\b|formular|internetseite|internetauftritt|screenreader|bfsg|bitv|wcag|inhalte|erkl[äa]rung|dokument|pdf|accessibility statement|toegankelijkheidsverklaring/i;
 
 const RULES: Partial<Record<TraitId, Rule>> = {
   quiet: {
@@ -25,11 +25,13 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
   cozy: {
     yes: /(ur)?gem[üu]tliche[rnms]? (\S+ )?(atmosph|ambiente|gastst|gastr[äa]ume|stube|caf[eé]|kneipe|restaurant|lokal|biergarten|sitz|ecke)|\bcosy|\bcozy|gezellige? (\S+ )?(sfeer|restaurant|caf)|ambiance chaleureuse/i,
+    not: /boutiquen/i,
   },
   vegan: {
     yes: /\bvegan(e[rnms]?|istisch|ist[ie]sche)?\b|\bv[ée]g[ée]talien/i,
-    no: /(keine|nicht) vegan|no vegan/i,
-    not: /kosmetik|tierversuch|leder|schuh|wimpern|nagellack|tattoo/i,
+    // ("Der Krautsalat ist nicht vegan" is about the salad)
+    no: /keine? vegane[rnms]? (\S+ )?(gericht|speise|alternativ|option|k[üu]che|angebot)|vegane (\S+ )?(gerichte|alternativen?|optionen) (\S+ ){0,3}nicht|no vegan (dish|food|option)/i,
+    not: /shirt|riesling|kosmetik|tierversuch|leder|schuh|wimpern|nagellack|tattoo/i,
   },
   vegetarian: {
     yes: /\bvegetari(sch|er|an|ën|en)|\bv[ée]g[ée]tarien|\bveggie/i,
@@ -45,11 +47,12 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
   regional: {
     yes: /regionale[rnms]? (\S+ ){0,3}(produkt|zutat|k[üu]che|lieferant|erzeug|lebensmittel|betrieb|spezialit)|aus der region|local (produce|ingredients|suppliers)|lokale (producten|ingredi)|produits locaux/i,
-    not: /mitarbeit|unternehmen|kunden aus/i,
+    not: /mitarbeit|unternehmen|talente|du arbeitest|(kunden|g[äa]ste) aus|chinas/i,
   },
   breakfast: {
     yes: /fr[üu]hst[üu]ck(en|skarte|sbuffet|sb[üu]ff?et|szeit|sangebot)?\b|\bbreakfast\b|\bontbijt|petit[- ]d[ée]jeuner/i,
-    no: /kein fr[üu]hst[üu]ck|ohne fr[üu]hst[üu]ck|no breakfast/i,
+    no: /kein fr[üu]hst[üu]ck|nur ohne fr[üu]hst[üu]ck|no breakfast/i,
+    not: /gebet|im jahr|abstand|alltagsbegriffe/i,
   },
   brunch: { yes: /\bbrunch/i, no: /kein(en)? brunch/i },
   lunchMenu: {
@@ -59,14 +62,17 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   cake: {
     // (a page about eating that names cake has cake)
     yes: /(?<!\p{L})(kuchen|torten)(auswahl|vitrine|theke|buffet|st[üu]ck)?(?!\p{L})|home-?made cakes?|huisgemaakte? taart/iu,
-    not: /hochzeitstorte|catering|spende|verkauf|kein/i,
+    not: /hochzeitstorte|catering|spende|verkauf|kein|bringt|mitbring|kerzen/i,
   },
   outdoorSeating: {
     yes: /(unsere|gro(ß|ss)e|sch[öo]ne|sonnen|sonnige|auf der|dach|overdekt)[rnms]?\s?(\S+ )?terrasse|au(ß|ss)en(bereich|pl[äa]tze|gastronomie|sitz|terrasse)|im freien (sitzen|genie|essen)|drau(ß|ss)en sitzen|pl[äa]tze im freien|biergarten|outdoor (seating|terrace)|beer garden|\bons terras|notre terrasse/i,
     no: /(kein|keine|keinen) (au(ß|ss)enbereich|terrasse|biergarten)/i,
     not: /terrassen(platten|bau|dach|t[üu]r)|balkon oder|mit (eigener )?terrasse|zimmer/i,
   },
-  beerGarden: { yes: /biergarten|beer garden/i, no: /kein(en)? biergarten/i },
+  beerGarden: {
+    yes: /(?<!statt )biergarten|beer garden/i,
+    no: /kein(en)? biergarten/i,
+  },
   playArea: {
     yes: /spielecke|spielplatz|spielbereich|spielzimmer|kinderspiel(ecke|platz|bereich|haus)|kids'? corner|play (area|corner)|speelhoek|speeltuin|aire de jeux/i,
     no: /kein(e|en)? spiel(platz|ecke)/i,
@@ -86,7 +92,10 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     yes: /(rollstuhlgerecht(?!e[rnms]? (\S+ )?(toilette|wc))|rollstuhlg[äa]ngig|barrierefreie[rnms]? (zugang|eingang|zug[äa]nge|erreich|r[äa]um|restaurant|zimmer|ausstattung|geb[äa]ude)|barrierefrei (zug[äa]nglich|erreichbar|gestaltet|ausgestattet)|stufenlos|ebenerdig(er|e)? (zugang|eingang|zug[äa]ng|erreich)|(ist|sind|komplett|vollst[äa]ndig) barrierefrei|wheelchair[- ](accessible|access)|step-free|rolstoeltoegankelijk|accessible (en|aux) fauteuil)/i,
     no: /(nicht|leider nicht|nur (eingeschr[äa]nkt|teilweise|bedingt)|kein) (\S+ )?(barrierefrei|rollstuhlgerecht|stufenlos)|not wheelchair|niet rolstoel/i,
     // (one room or a parking space says nothing about the door)
-    not: new RegExp(`${WEBSITE.source}|zimmer|apartment|wohnung|suite|parkpl|stellpl|parking`, "i"),
+    not: new RegExp(
+      `${WEBSITE.source}|zimmer|app?arte?ment|wohnung|suite|parkpl|stellpl|parking|dusche|toiletten sind`,
+      "i",
+    ),
   },
   wheelchairToilet: {
     yes: /(barrierefreie|behindertengerechte|rollstuhlgerechte)[rnms]? (\S+ )?(toilette|wc)|behinderten-?(wc|toilette)|accessible toilet|invalidentoilet/i,
@@ -95,8 +104,8 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
   dogs: {
     yes: /hunde? (\S+ ){0,6}(willkommen|erlaubt|gestattet|d[üu]rfen (mit|rein))|hundefreundlich|vierbeiner (\S+ ){0,4}willkommen|dogs? (are |is )?(\S+ )?(welcome|allowed)|dog[- ]friendly|honden (\S+ )?(welkom|toegestaan)|chiens (\S+ )?(bienvenus|accept)/i,
-    no: /hunde? (\S+ ){0,5}(nicht|leider nicht) (\S+ )?(erlaubt|gestattet|willkommen|mitgebracht)|keine hunde|hundeverbot|hunde zuzulassen|no dogs|dogs are not/i,
-    not: /blindenhund|assistenzhund|therapiehund|(guide|assistance|service) dogs?|geleidehond|chiens? guides?/i,
+    no: /hunde? (\S+ ){0,5}(nicht|leider nicht) (\S+ )?(erlaubt|gestattet|willkommen|mitgebracht)|keine hunde(?! auf)|hundeverbot|hunde zuzulassen|no dogs|dogs are not/i,
+    not: /hundefreundlichen hotels|blindenhund|assistenzhund|therapiehund|(guide|assistance|service) dogs?|geleidehond|chiens? guides?/i,
   },
   wifi: {
     yes: /(kostenlose[rnms]?|kostenfreie[rnms]?|gratis|freie[rnms]?|free|highspeed)[- ]?(\S+ )?(w-?lan|wi-?fi|internet)|w-?lan (\S+ )?(kostenlos|kostenfrei|gratis|frei|inklusive)|free wi-?fi/i,
@@ -109,7 +118,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
   cards: {
     yes: /(ec|giro|kredit)-?karten?(zahlung)? (\S+ ){0,4}(m[öo]glich|akzeptier|willkommen)|kartenzahlung (\S+ ){0,3}(m[öo]glich|ab|willkommen)|akzeptieren (\S+ ){0,5}(ec|karten|kreditkarten)|nur kartenzahlung|mit (\S+ ){0,4}(ec-?karte|kreditkarte)n? (\S+ ){0,8}(zahl|bezahl)|we accept (\S+ ){0,3}cards|pinnen mogelijk/i,
-    no: /(keine|nicht) (\S+ )?kartenzahlung|kartenzahlung (\S+ ){0,3}nicht (\S+ )?m[öo]glich|nur bar(zahlung|geld)|nur gegen bar|cash only/i,
+    no: /(keine|nicht) (\S+ )?kartenzahlung|kartenzahlung (\S+ ){0,3}nicht (\S+ )?m[öo]glich|nur bar(zahlung|geld)\b|nur gegen bar|cash only/i,
     not: /garderobe|gutschein|online-?shop|versand/i,
   },
   cashOnly: {
@@ -118,23 +127,24 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
   takeaway: {
     yes: /zum mitnehmen|to[- ]?go\b|abhol(ung|service|preis|karte|en)|take[- ]?away|take[- ]?out|afhalen|[àa] emporter/i,
-    no: /kein(e|en)? (abhol|to[- ]?go|take)/i,
-    not: /flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug/i,
+    no: /keine? (abholung|abholservice|take[- ]?away|mitnahme)/i,
+    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug/i,
   },
   delivery: {
-    yes: /liefer(service|dienst|gebiet|zeiten)|wir liefern|bringdienst|home delivery|we deliver|bezorg(en|dienst|ing)|livraison/i,
-    no: /kein(en|e)? liefer|liefern (\S+ )?nicht/i,
-    not: /versand|lieferzeit(en)? betr|dhl|werktage/i,
+    yes: /liefer(service|dienst|gebiet|zeiten)|wir liefern (\S+ ){0,8}(nach hause|zu (dir|euch|ihnen))|bringdienst|home delivery|we deliver|bezorg(en|dienst|ing)|livraison/i,
+    no: /kein(en|e)? liefer(service|dienst|ung)\b|liefern (\S+ )?nicht/i,
+    not: /liste an|l[äa]nder|versand|lieferzeit(en)? betr|dhl|werktage/i,
   },
   groups: {
-    yes: /(familien|betriebs|firmen|geburtstags|weihnachts|hochzeits)-?(feier(?!tag)|fest(?!tag)|essen)|(gruppen|gesellschaften) (bis|ab|von)|nebenzimmer|nebenraum|private (dining|events|parties)|groepen (tot|vanaf)/i,
-    not: /kinderbetreuung|gruppenkurs/i,
+    yes: /(familien|betriebs|firmen|geburtstags|hochzeits)-?(feier(?!tag)|fest(?!tag)|essen)|weihnachts(feier(?!tag)|essen)|(gruppen|gesellschaften) (bis|ab|von)|nebenzimmer|nebenraum|private (dining|events|parties)|groepen (tot|vanaf)/i,
+    not: /kinderbetreuung|gruppenkurs|schulleitung|wir hatten|traditionellen weihnachtsfeier/i,
   },
   liveMusic: {
     yes: /live-?\s?(musik|musiker|konzert|band|jazz|acts?)|jam[- ]session|live music|livemuziek|musique live|concerts? live/i,
   },
   sportsTv: {
     yes: /(bundesliga|champions league|fu(ß|ss)ball|sport|spiele) (\S+ ){0,3}live|sky[- ]sport|live-?(sport|[üu]bertragung)|public viewing/i,
+    not: /escape|kino|veranstaltung/i,
   },
   view: {
     yes: /(blick|aussicht|ausblick) (auf|[üu]ber) (die |den |das |unsere )?(\S+ )?(donau|m[üu]nster|stadt|altstadt|see|berge|alpen|fluss|tal|park)|(donau|m[üu]nster|panorama|see|fluss)-?(blick|ausblick|terrasse)|view (of|over) the|uitzicht op|vue sur/i,
@@ -142,14 +152,17 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
   parking: {
     yes: /(kostenlose|kostenfreie|eigene|ausreichend|gen[üu]gend|gratis|hauseigene)[rnms]? (\S+ )?(park(pl[äa]tze|m[öo]glichkeiten|haus|platz)|tiefgarage)|parkpl[äa]tze (\S+ ){0,5}(zur verf[üu]gung|vorhanden|vor dem haus|am haus)|free parking|eigen parkeer|gratis parkeren/i,
+    not: /park ?(&|and|und|\+)? ?ride|\bp ?\+ ?r\b|alternativ|[öo]ffentliche|laufentfernung|gehminuten|au(ß|ss)erhalb|autobahn|\ba ?\d+ richtung/i,
   },
   reservation: {
     yes: /tisch (\S+ )?reservier|reservierung (\S+ ){0,3}(empfohlen|m[öo]glich|erforderlich|unter|telefonisch)|online reservieren|reservieren sie|book a table|reserve a table|reserveer/i,
-    no: /(keine|nicht) (\S+ )?reservier/i,
+    no: /keine (\S+ )?reservierung(en)? (\S+ ){0,3}m[öo]glich|keine reservierungen (an|entgegen)|nicht reservierbar|reservier(ung|ungen|en) (\S+ ){0,3}nicht m[öo]glich|no reservations/i,
+    not: /park|garage|zimmer|pro tag|formular|biergarten|terrasse|stornier/i,
   },
   free: {
-    yes: /eintritt (ist )?(frei|kostenlos)|freier eintritt|kostenloser eintritt|free (admission|entry)|admission (is )?free|gratis (toegang|entree)|entr[ée]e (libre|gratuite)/i,
-    not: /kinder|unter \d|bis \d+ jahre|am ersten|jede[nrs]? |\d\. |mitglieder|begleit|ab \d+ uhr|(mon|diens|donners|frei|sams|sonn|feier)tag|mittwoch|heiligabend|weihnacht|silvester|neujahr|ostern|(mon|tues|wednes|thurs|fri|satur|sun)day/i,
+    // (a heading "Freier Eintritt" often stands above who gets in free)
+    yes: /eintritt (ist )?(frei|kostenlos)(?! f[üu]r)|admission (is )?free(?! for)|(toegang|entree) (is )?gratis(?! voor)|(l['’]entr[ée]e est|entr[ée]e) (libre|gratuite)(?! pour)/i,
+    not: /konzert|veranstaltung|kinder|unter \d|bis \d+ jahre|am ersten|jede[nrs]? |\d\. |mitglieder|begleit|ab \d+ uhr|(mon|diens|donners|frei|sams|sonn|feier)tag|mittwoch|heiligabend|weihnacht|silvester|neujahr|ostern|(mon|tues|wednes|thurs|fri|satur|sun)day/i,
   },
 };
 
@@ -176,7 +189,8 @@ function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
     const end = m.index + m[0].length;
     const turn = turns.find((t) => t >= end) ?? s.length;
     const part = s.slice(turns.findLast((t) => t < m.index) ?? 0, turn);
-    if (!NEGATED.test(part) && !THEN_NO.test(s.slice(turn))) return m;
+    if (!NEGATED.test(part) && !THEN_NO.test(s.slice(turn)) && !ONLY_NO.test(s.slice(turn)))
+      return m;
     from = end;
   }
   return null;
@@ -196,7 +210,7 @@ export const sentences = (text: string): string[] =>
 
 /** Reviews quoted on a page, job offers, news of one evening. */
 const NOT_THE_PLACE =
-  /(einigen|ausgew[äa]hlten|teilnehmenden) (standorten|filialen|restaurants|h[äa]usern)|(some|selected|participating) (locations|restaurants|branches)|stellenangebot|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
+  /(einigen|ausgew[äa]hlten|teilnehmenden) (standorten|filialen|restaurants|h[äa]usern)|(some|selected|participating) (locations|restaurants|branches)|heilig ?abend|silvester|feiertag|stellenangebot|m\/w\/d|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
 
 /** `menu`: words that a dish's name brings along don't describe the place. */
 export function extractTraits(doc: Doc): Fact[] {

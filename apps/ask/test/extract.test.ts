@@ -3,12 +3,12 @@ import type { Doc } from "../src/crawl/site.ts";
 import { extractHours } from "../src/extract/hours.ts";
 import { extractJsonLd } from "../src/extract/jsonld.ts";
 import { postcodes, signs, speaksOf, trust } from "../src/extract/match.ts";
-import { everyday, mentions } from "../src/extract/mentions.ts";
+import { dishWords, everyday, mentions } from "../src/extract/mentions.ts";
 import { extractMenu, mains, outdated } from "../src/extract/menu.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { readSite, withinMs } from "../src/extract/site.ts";
 import { extractTraits } from "../src/extract/traits.ts";
-import { type Place, QUOTE_MAX, quote } from "../src/facts.ts";
+import { type Dish, type Place, QUOTE_MAX, quote } from "../src/facts.ts";
 
 const doc = (text: string, more: Partial<Doc> = {}): Doc => ({
   url: "https://gasthof.example/",
@@ -140,11 +140,11 @@ Gutschein 50,00 €`,
   it("calls a dish vegan only for its own words, and shows them", () => {
     const menu = extractMenu(
       doc(
-        "Speisekarte\nVegane & vegetarische Küche\nChicken Korma 12,90 €\nPulpo vom Grill 30,90 €\nVegane Currywurst 9,90 €\nBuddha Bowl 12,50 €\nmit Quinoa, Avocado und veganer Mayo\nVegan\nCaesar Salad 11,50 €\nmit Hähnchen, auch vegan\nKäsespätzle vegetarisch oder vegan 13,90 €\nBurger mit veganem Käse und Rindfleisch 14,90 €",
+        "Speisekarte\nVegane & vegetarische Küche\nChicken Korma 12,90 €\nPulpo vom Grill 30,90 €\nVegane Currywurst 9,90 €\nBuddha Bowl 12,50 €\nmit Quinoa, Avocado und veganer Mayo\nReisbowl 11,50 €\nmit Tofu, vegan\nVegan\nCaesar Salad 11,50 €\nmit Hähnchen, auch vegan\nKäsespätzle vegetarisch oder vegan 13,90 €\nBurger mit veganem Käse und Rindfleisch 14,90 €",
       ),
     );
     const vegan = menu.filter((d) => d.vegan);
-    expect(vegan.map((d) => d.name)).toEqual(["Vegane Currywurst", "Buddha Bowl"]);
+    expect(vegan.map((d) => d.name)).toEqual(["Vegane Currywurst", "Reisbowl"]);
     for (const d of vegan) expect(d.quote).toMatch(/vegan/i);
   });
 
@@ -243,6 +243,8 @@ describe("traits", () => {
       "Hochstühle: keine",
       "Kartenzahlung möglich: nein",
       "Dogs allowed: no",
+      "Rollstuhlgerecht: ✗",
+      "Wickeltisch: -",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
     expect(traits("Ein Wickeltisch ist leider nicht vorhanden.")).toEqual({});
@@ -259,13 +261,39 @@ describe("traits", () => {
       "Barrierefreie Toilette im Erdgeschoss",
       "An einigen Standorten gibt es Hochstühle.",
       "Mittwochs freier Eintritt",
-      "Heiligabend - Eintritt frei!",
+      "4 rollstuhlgerechte Apartements im Wohnhaus",
       "Jeden 1. Freitag im Monat freier Eintritt",
     ])
       expect(traits(s), s).not.toMatchObject({ wheelchair: true });
     expect(traits("Mittwochs freier Eintritt")).toEqual({});
     expect(traits("Heiligabend - Eintritt frei!")).toEqual({});
     expect(traits("An einigen Standorten gibt es Hochstühle.")).toEqual({});
+  });
+
+  it("takes no exception for the rule, neither way", () => {
+    for (const s of [
+      "Keine Liefergebühr, keine Aufschläge",
+      "Der Krautsalat ist nicht vegan.",
+      "Videos sind derzeit noch nicht vollständig barrierefrei.",
+      "Am Dienstag ist keine Reservierung notwendig.",
+      "An Heiligabend gibt es keinen Mittagstisch.",
+      "Bitte keine Hunde auf den Bänken.",
+      "Kuchen und Getränke bringt ihr selbst mit.",
+      "Freier Eintritt:",
+      "Freier Eintritt für Mitglieder des Verbands",
+      "Konzerte - Eintritt frei!",
+      "Außerhalb gibt es kostenlose Park & Ride Parkplätze.",
+      "Wir wünschen euren Familien ein schönes Weihnachtsfest.",
+      "Wir laden zum Gebetsfrühstück ein.",
+      "Vorbestellte Bücher kannst du an der Ausleihe abholen.",
+      "Kein To-Go-Plastikbesteck",
+      "Wir liefern Exzellenz mit Leidenschaft.",
+    ])
+      expect(traits(s), s).toEqual({});
+    expect(traits("Zahlung nur bargeldlos möglich")).not.toHaveProperty("cards", false);
+    expect(traits("Der Eintritt ist frei.")).toEqual({ free: true });
+    expect(traits("Derzeit kein Lieferservice.")).toEqual({ delivery: false });
+    expect(traits("Bei uns sind keine Reservierungen möglich.")).toEqual({ reservation: false });
   });
 
   it("reads a question with its answer", () => {
@@ -418,6 +446,13 @@ describe("dishes a page names", () => {
     const found = mentions(pages, new Set(["schnitzel", "maultaschen"]));
     expect([...found.keys()]).toEqual(["maultaschen"]);
     expect(found.get("maultaschen")?.quote).toBe("Hausgemachte Maultaschen und Rostbraten");
+  });
+
+  it("learns dishes from menus, not what they are like", () => {
+    const menu = ["Gebratene Nudeln small", "Süße Maultaschen täglich", "Weißwurst klassisch"].map(
+      (name) => ({ name, course: "main" }) as Dish,
+    );
+    expect([...dishWords([menu, menu])].sort()).toEqual(["maultaschen", "nudeln", "weisswurst"]);
   });
 
   it("tells food from words that every website has", () => {

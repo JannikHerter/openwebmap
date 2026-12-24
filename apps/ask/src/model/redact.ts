@@ -66,7 +66,7 @@ export const redactAll = <T>(value: T, taken: Map<string, string>): T =>
 export const restore = <T>(value: T, taken: Map<string, string>): T =>
   everyText(value, (s) => {
     let out = s;
-    for (const [mark, was] of taken) out = out.replaceAll(mark, was);
+    for (const [mark, was] of taken) out = out.replaceAll(mark, () => was);
     return out;
   });
 
