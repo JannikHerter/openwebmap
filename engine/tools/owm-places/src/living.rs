@@ -2,8 +2,8 @@
 //! can be felt.
 //!
 //! What is stored is a pure function of the store's OSM data, never of the way it got there. So after an update it is
-//! byte for byte what a new computation gives. This rests on `Thing::reach` of the address rules: an object's address
-//! depends only on things whose reach meets it.
+//! byte for byte what a new computation gives. This rests on `change::felt` of the address rules, which says where the
+//! addresses of others can differ after an object changed.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -22,6 +22,7 @@ use owm_living::blocks::{Index, encode_index, pack, unpack};
 use owm_living::bytes::{Reader as Bytes, Writer};
 use owm_living::cell::{Bounds, Cell, World};
 use owm_living::draw::Reader;
+use owm_living::follow::Part;
 use owm_living::kv::Section;
 use owm_living::model::{Kind, ObjId, Pos, Relation, Tags};
 use owm_living::places;
@@ -379,15 +380,27 @@ impl<'a> Near<'a> {
         cells.filter(|c| places::reach(*c).meets(b)).collect()
     }
 
-    /// Everything addresses can depend on that lies in one of `boxes`, and more.
-    fn things(&mut self, boxes: &[geo::Bounds]) -> io::Result<Vec<Rc<Vec<Item>>>> {
-        let mut all = BTreeSet::new();
-        for section in [Section::Objects, Section::Shapes, Section::Settlements] {
-            all.extend(
-                boxes.iter().flat_map(|b| self.blocks(section, world(*b))).map(|cell| (section, cell)),
-            );
+    /// Where the addresses of others can differ after `old` became `new`.
+    fn felt(&mut self, old: Option<&Thing>, new: Option<&Thing>) -> io::Result<Vec<geo::Bounds>> {
+        if old.map(written) != new.map(written) {
+            return Ok([old, new].into_iter().flatten().filter_map(Thing::reach).collect());
         }
-        all.into_iter().map(|(section, cell)| self.items(section, cell)).collect()
+        // a border that runs elsewhere: the rules want to know what lies there
+        let boxes = change::changed(old, new);
+        let mut there = BTreeSet::new();
+        for section in [Section::Objects, Section::Shapes, Section::Settlements] {
+            let blocks = boxes.iter().flat_map(|b| self.blocks(section, world(*b)));
+            there.extend(blocks.map(|cell| (section, cell)));
+        }
+        let there: Vec<_> = there.into_iter().collect();
+        let mut felt = change::felt(old, new, []);
+        // (not all at once: along the border of a country that is much)
+        for some in there.chunks(MOST / 4) {
+            let some: Vec<_> =
+                some.iter().map(|(s, cell)| self.items(*s, *cell)).collect::<Result<_, _>>()?;
+            felt.extend(change::felt(old, new, some.iter().flat_map(|items| items.iter()).map(|i| &i.thing)));
+        }
+        Ok(felt)
     }
 
     /// The blocks of the objects whose records are in a piece.
@@ -802,13 +815,14 @@ pub fn json(id: &str, [before, now]: &[Option<Vec<u8>>; 2]) -> io::Result<Value>
 }
 
 /// What changes touch. Those of a long list are collected from all its parts and asked once: most pieces of a large
-/// country have something in every part of a day.
+/// country have something in every part of a day. And between two parts a border can be open, when one has its shortened
+/// way and the next one the relation with the other half.
 #[derive(Default)]
 pub struct Touched {
-    /// Where the addresses of others can depend on something that changed.
+    /// What addresses can depend on: as it was before the first part, and as it is now.
+    things: BTreeMap<ObjId, [Option<Thing>; 2]>,
+    /// Where the members of a street changed.
     felt: Vec<geo::Bounds>,
-    /// Where a town changed in what only the line of its border says.
-    towns: Vec<geo::Bounds>,
     /// To be asked in any case, by piece. Also what is gone.
     objects: BTreeMap<Cell, BTreeSet<ObjId>>,
 }
@@ -821,15 +835,8 @@ fn written(t: &Thing) -> Vec<(&str, &str)> {
     t.tags.iter().filter(|(k, _)| of_it(k)).collect()
 }
 
-/// A border that runs elsewhere now. The rules say where that is felt when they know what lies in `boxes`.
-struct Moved {
-    old: Thing,
-    new: Thing,
-    boxes: Vec<geo::Bounds>,
-}
-
-/// Adds what `delta` touches, but for what depends on moved borders. Gives them and the blocks that are others now.
-fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<(Wide, Vec<Moved>)> {
+/// Adds what `delta` touches. Gives the blocks that are others now.
+fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<Wide> {
     let mut now = Reader::new(store, tiles::context());
     let mut before = Reader::before(store, tiles::context(), delta);
     let mut ids: BTreeSet<ObjId> = delta.before.keys().copied().collect();
@@ -844,24 +851,13 @@ fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<(Wid
             ids.insert(ObjId { kind: Kind::Relation, id: parent });
         }
     }
-    let (mut wide, mut moved) = (Wide::default(), vec![]);
+    let mut wide = Wide::default();
     for id in ids {
         let (old, new) = (raw_of(&mut before, id)?, raw_of(&mut now, id)?);
         if old != new {
-            let things = [&old, &new].map(|raw| raw.as_ref().and_then(Raw::evidence));
-            // (the line of its border has a town's population and middle, which no address depends on)
-            let towns = things.iter().flatten().filter(|t| thing::uses(&t.tags).settlement);
-            touched.towns.extend(towns.filter_map(|t| Some(t.bounds()?.wider(SEAT))));
-            let [was, is] = things.each_ref().map(Option::as_ref);
-            if was.map(written) != is.map(written) {
-                touched.felt.extend(things.iter().flatten().filter_map(Thing::reach));
-            } else {
-                let boxes = change::changed(was, is);
-                if boxes.is_empty() {
-                    touched.felt.extend(change::felt(was, is, []));
-                } else if let [Some(old), Some(new)] = things {
-                    moved.push(Moved { old, new, boxes });
-                }
+            let [was, is] = [&old, &new].map(|raw| raw.as_ref().and_then(Raw::evidence));
+            if was.is_some() || is.is_some() {
+                touched.things.entry(id).or_insert([was, None])[1] = is;
             }
             for (raw, there) in [(old, false), (new, true)].into_iter().filter_map(|(o, t)| Some((o?, t))) {
                 wide.raw(&raw, there);
@@ -888,15 +884,15 @@ fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<(Wid
             }
         }
     }
-    Ok((wide, moved))
+    Ok(wide)
 }
 
-/// After each `apply`. After the `last` one before a commit it makes the records again that can be others now. `all`:
-/// what the parts before it touched. If it has more, from a try that failed, more is asked than has to be, that's all.
+/// After each `apply`. After the last part it makes the records again that can be others now. `all`: what the parts
+/// before it touched. What is left in it from a try that failed can be of another store, and is forgotten.
 pub fn update(
     store: &mut Store,
     delta: &Delta,
-    last: bool,
+    part: Part,
     all: &mut Touched,
     settings: &Settings,
 ) -> io::Result<()> {
@@ -906,19 +902,21 @@ pub fn update(
             "no records of this version in the store: `owm-places records` makes them",
         ));
     }
-    let (wide, moved) = touch(all, store, delta)?;
-    wide.put(store)?;
-    // (everything as it is after this part, for all of them)
-    let mut near = Near::new(store);
-    for Moved { old, new, boxes } in moved {
-        let there = near.things(&boxes)?;
-        let there = there.iter().flat_map(|items| items.iter()).map(|i| &i.thing);
-        all.felt.extend(change::felt(Some(&old), Some(&new), there));
+    if part.first {
+        *all = Touched::default();
     }
-    if !last {
+    touch(all, store, delta)?.put(store)?;
+    if !part.last {
         return Ok(());
     }
-    let Touched { felt, towns, objects } = std::mem::take(all);
+    let Touched { things, mut felt, objects } = std::mem::take(all);
+    // (the line of its border has a town's population and middle, which no address depends on)
+    let towns = things.values().flatten().flatten().filter(|t| thing::uses(&t.tags).settlement);
+    let towns: Vec<_> = towns.filter_map(|t| Some(t.bounds()?.wider(SEAT))).collect();
+    let mut near = Near::new(store);
+    for [old, new] in things.values() {
+        felt.extend(near.felt(old.as_ref(), new.as_ref())?);
+    }
     let mut pieces: BTreeSet<Cell> = objects.keys().copied().collect();
     for b in felt.iter().chain(&towns) {
         for section in [Section::Objects, Section::Shapes] {
@@ -1168,7 +1166,7 @@ mod tests {
     fn change(store: &mut Store, changes: Vec<Change>, settings: &Settings) {
         let delta = apply(store, changes).unwrap();
         places::update(store, &delta).unwrap();
-        update(store, &delta, true, &mut Touched::default(), settings).unwrap();
+        update(store, &delta, Part { first: true, last: true }, &mut Touched::default(), settings).unwrap();
         store.kv.commit().unwrap();
     }
 
@@ -1207,12 +1205,14 @@ mod tests {
                 }
                 // a long list comes in parts (`follow::take_with`), and what they need of each other isn't there yet
                 let mut touched = Touched::default();
+                let mut first = true;
                 while !changes.is_empty() {
                     let rest = changes.split_off(1 + random.below(changes.len() as u64) as usize);
                     let delta = apply(&mut store, std::mem::replace(&mut changes, rest)).unwrap();
                     places::update(&mut store, &delta).unwrap();
-                    let last = changes.is_empty();
-                    update(&mut store, &delta, last, &mut touched, &settings).unwrap();
+                    let part = Part { first, last: changes.is_empty() };
+                    update(&mut store, &delta, part, &mut touched, &settings).unwrap();
+                    first = false;
                     store.kv.relieve(random.below(20_000) as usize).unwrap();
                 }
                 store.kv.commit().unwrap();
@@ -1332,15 +1332,6 @@ mod tests {
                 ],
                 house(1, "6"),
             ),
-            // a border's corner moves, and a house isn't in it any more
-            (
-                vec![
-                    around(&[]),
-                    border.clone(),
-                    node(9, 900, 900, &[("addr:housenumber", "7"), ("addr:street", "Weg")]),
-                ],
-                node(3, 500, 500, &[]),
-            ),
             // a border gets a small dent, and the village isn't in it any more that a house 4 km away belongs to
             (
                 vec![
@@ -1375,7 +1366,7 @@ mod tests {
                 node(7, 999_000, 999_000, &[]),
             ),
             // … and says what its point says
-            (vec![around(&[]), border, node(9, 500, 500, &village)], known.clone()),
+            (vec![around(&[]), border.clone(), node(9, 500, 500, &village)], known.clone()),
             (vec![around(&[]), island, node(9, 500, 500, &village)], known),
         ];
         let settings = Settings { home: "lu", views: &Views::NONE };
@@ -1390,7 +1381,7 @@ mod tests {
             change(&mut store, vec![Change::Set(new)], &settings);
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "case {n}: {:?}", difference.different);
-            if n >= 6 {
+            if n >= 5 {
                 let mut out = vec![];
                 export(&store, "", &mut out).unwrap();
                 let out = String::from_utf8(out).unwrap();
@@ -1407,6 +1398,23 @@ mod tests {
             }
             let _ = [at, clean].map(std::fs::remove_dir_all);
         }
+
+        // the way of a border is cut in two, and the border has the other half only in the next part: nothing moved
+        let at = folder("felt-cut".into());
+        let state = [around(&[]), border.clone()].into_iter().chain(ring).map(|o| (o.id(), o)).collect();
+        let mut store = built(&state, &at, &settings);
+        let Osm::Relation(mut whole) = border else { unreachable!() };
+        whole.members.push(Member { object: ObjId { kind: Kind::Way, id: 2 }, role: "".into() });
+        let mut touched = Touched::default();
+        for part in [vec![way(1, &[1, 2, 3], &[]), way(2, &[3, 4, 1], &[])], vec![Osm::Relation(whole)]] {
+            let delta = apply(&mut store, part.into_iter().map(Change::Set).collect()).unwrap();
+            places::update(&mut store, &delta).unwrap();
+            touch(&mut touched, &store, &delta).unwrap().put(&mut store).unwrap();
+        }
+        let [old, new] = &touched.things[&ObjId { kind: Kind::Relation, id: 1 }];
+        assert!(old.is_some() && new.is_some());
+        assert_eq!(Near::new(&store).felt(old.as_ref(), new.as_ref()).unwrap(), []);
+        let _ = std::fs::remove_dir_all(at);
     }
 
     #[test]

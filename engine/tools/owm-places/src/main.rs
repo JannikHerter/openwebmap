@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use owm_living::apply::Delta;
-use owm_living::follow::{follow, open_base, remove, take_with};
+use owm_living::follow::{Part, follow, open_base, remove, take_with};
 use owm_living::store::{Store, compare};
 use serde_json::Value;
 
@@ -65,8 +65,8 @@ fn main() -> ExitCode {
         all => ("/dev/null", all.to_vec()),
     };
     let touched = RefCell::new(living::Touched::default());
-    let update = |store: &mut Store, delta: &Delta, last: bool| {
-        living::update(store, delta, last, &mut touched.borrow_mut(), &SETTINGS)
+    let update = |store: &mut Store, delta: &Delta, part: Part| {
+        living::update(store, delta, part, &mut touched.borrow_mut(), &SETTINGS)
     };
     let done = match &args[..] {
         ["compute", home, out, pbf, changes @ ..] => (|| {

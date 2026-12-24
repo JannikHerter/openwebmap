@@ -95,9 +95,15 @@ pub fn take(
 }
 
 /// Updates what another program keeps in the store. It is told what changed, and is committed with it. A long list of
-/// changes comes in parts, each with its own delta. In between a relation can be there before its new member. `true`:
-/// it is the last part, so what costs much can wait for it and be done once.
-pub type More<'a> = dyn Fn(&mut Store, &Delta, bool) -> io::Result<()> + 'a;
+/// changes comes in parts, each with its own delta. In between a relation can be there before its new member. So what
+/// costs much can wait for the last part and be done once.
+pub type More<'a> = dyn Fn(&mut Store, &Delta, Part) -> io::Result<()> + 'a;
+
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub first: bool,
+    pub last: bool,
+}
 
 pub fn take_with(
     store: &mut Store,
@@ -115,6 +121,7 @@ pub fn take_with(
     let mut taken = Taken { changes: changes.len(), ..Taken::default() };
     let first_zoom = store.kv.tiles.as_ref().map(|t| t.first_zoom);
     let mut touched = BTreeSet::new();
+    let mut first = true;
     while !changes.is_empty() {
         let rest = changes.split_off(changes.len().min(PART));
         let delta = apply(store, std::mem::replace(&mut changes, rest))?;
@@ -124,8 +131,9 @@ pub fn take_with(
             touched.append(&mut tiles::touched(store, &delta)?);
         }
         if let Some(more) = more {
-            more(store, &delta, changes.is_empty())?;
+            more(store, &delta, Part { first, last: changes.is_empty() })?;
         }
+        first = false;
         store.kv.relieve(WAITING)?;
     }
     if let Some(first_zoom) = first_zoom {
