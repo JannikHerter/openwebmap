@@ -11,6 +11,8 @@ use address_lab::osm;
 use address_lab::row::{self, FIELDS, Row, Sort};
 use owm_address::Evidence;
 use owm_address::answer::Rules;
+use owm_address::evidence::middle;
+use owm_address::geo::{Bounds, units};
 use owm_address::thing::{Id, Thing, uses};
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
@@ -19,6 +21,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
   fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
                                                one rule changed at a time: how often are we right?
+  pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
                                                where we are wrong (never from the held-back third)";
@@ -29,6 +32,7 @@ fn main() -> ExitCode {
     let result = match args[..] {
         ["score", register, dump] => score(register, dump),
         ["roads", store] => roads(store),
+        ["pieces", store, country, metres] => pieces(store, country, metres),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
         ["compare", register, store, country, dump] => {
             compare(register, store, country, dump, "/dev/null", &[])
@@ -92,6 +96,40 @@ fn roads(store: &str) -> io::Result<()> {
         println!("{kind:16} {:6.1} % of {all:7}", 100.0 * right as f64 / all as f64);
     }
     Ok(())
+}
+
+/// Every object's answer from all evidence, and again from only what its piece of the map needs. They have to be equal: that
+/// shows both that pieces have no seams, and that nothing beyond `Thing::reach` can change an answer.
+fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let (rules, all) = (Rules::default(), Evidence::new(&things, &groups));
+    let mut squares: BTreeMap<(u32, u32), Vec<&Thing>> = BTreeMap::new();
+    let first = things.iter().find_map(|t| t.bounds()).ok_or_else(|| io::Error::other("empty"))?;
+    let wide = units(first.min, metres.parse().map_err(io::Error::other)?) as u32;
+    for t in &things {
+        let Some(at) = middle(&t.shape) else { continue };
+        squares.entry((at.x / wide, at.y / wide)).or_default().push(t);
+    }
+    let squares: Vec<_> = squares.into_values().collect();
+    let different = in_parallel(&squares, |asked| {
+        let corners: Vec<_> = asked.iter().filter_map(|t| t.bounds()).flat_map(|b| [b.min, b.max]).collect();
+        let Some(piece) = Bounds::of(&corners) else { return Vec::new() };
+        // the other way round, so that an order that matters shows
+        let needed = things.iter().rev().filter(|t| t.reach().is_some_and(|r| r.meets(piece)));
+        let part = Evidence::new(needed, &groups);
+        let differs = |t: &&&Thing| all.ask(&rules, t, country) != part.ask(&rules, t, country);
+        asked
+            .iter()
+            .filter(differs)
+            .map(|t| (t.id, all.ask(&rules, t, country), part.ask(&rules, t, country)))
+            .collect()
+    });
+    let different: Vec<_> = different.into_iter().flatten().collect();
+    for (id, all, part) in different.iter().take(10) {
+        println!("{id}\n  {all:?}\n  {part:?}");
+    }
+    println!("{} objects in {} pieces, {} different", things.len(), squares.len(), different.len());
+    if different.is_empty() { Ok(()) } else { Err(io::Error::other("seams")) }
 }
 
 /// A row in one line, for reading.
@@ -280,7 +318,7 @@ fn compare(
 /// `f` of everything, in the same order, on two threads: the machine is shared.
 fn in_parallel<T: Sync, R: Send>(all: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
-    let piece = 1000;
+    let piece = (all.len() / 64).clamp(1, 1000);
     let mut done: Vec<(usize, Vec<R>)> = std::thread::scope(|scope| {
         let work = || {
             let mut done = Vec::new();

@@ -75,6 +75,8 @@ pub struct Road {
     pub lines: Vec<Vec<Spot>>,
     pub class: Word,
     pub name: Word,
+    pub key: Word,
+    /// Of all its names, `key` too.
     pub keys: Vec<Word>,
     pub postcode: Option<Word>,
 }
@@ -211,7 +213,6 @@ fn size(place: &str) -> Option<Size> {
 impl Evidence {
     pub fn new<'a>(things: impl IntoIterator<Item = &'a Thing>, groups: &[Group]) -> Evidence {
         let mut e = Evidence::default();
-        let mut road_names: HashMap<Id, Word> = HashMap::new();
         for t in things {
             let u = uses(&t.tags);
             if u.area {
@@ -222,20 +223,17 @@ impl Evidence {
             }
             if u.road {
                 e.add_road(t);
-                if let Some(r) = e.roads.last().filter(|r| r.id == t.id) {
-                    road_names.insert(r.id, r.name);
-                }
             }
             if u.witness {
                 e.add_witness(t);
             }
         }
         e.sort();
+        let mut groups: Vec<&Group> = groups.iter().collect();
+        groups.sort_by_key(|g| g.id);
         for g in groups {
-            let own = g.tags.first(&["name", "addr:street"]).map(|n| e.words.number(n));
-            let street =
-                g.members.iter().filter(|m| &*m.1 == "street").find_map(|m| road_names.get(&m.0).copied());
-            let Some(name) = own.or(street) else { continue };
+            let Some(name) = g.tags.first(&["name", "addr:street"]) else { continue };
+            let name = e.words.number(name);
             for (id, role) in &g.members {
                 if matches!(&**role, "house" | "address" | "") {
                     e.grouped.entry(*id).or_insert(name);
@@ -323,10 +321,15 @@ impl Evidence {
         let (Shape::Lines(lines) | Shape::Area(lines)) = &t.shape else { return };
         let lines = lines.clone();
         let Some(name) = t.tags.first(&["name"]) else { return };
-        let (name, class) = (self.words.number(name), self.words.number(t.tags.get("highway").unwrap_or("")));
+        let own = key(name);
+        if own.is_empty() {
+            return;
+        }
+        let class = self.words.number(t.tags.get("highway").unwrap_or(""));
+        let (name, key) = (self.words.number(name), self.words.number(&own));
         let keys = self.keys(&t.tags);
         let postcode = t.tags.first(&["postal_code", "addr:postcode"]).map(|p| self.words.number(p));
-        self.roads.push(Road { id: t.id, lines, class, name, keys, postcode });
+        self.roads.push(Road { id: t.id, lines, class, name, key, keys, postcode });
     }
 
     fn add_witness(&mut self, t: &Thing) {

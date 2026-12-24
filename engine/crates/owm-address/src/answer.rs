@@ -90,9 +90,9 @@ pub fn numbers(tags: &Tags) -> Vec<String> {
     numbers
 }
 
-/// The value most witnesses give, the near ones counting more. Same weight: the one that sorts first.
-fn vote<T: Ord + Copy>(votes: impl Iterator<Item = (f64, T)>) -> Option<T> {
-    let mut sums: Vec<(T, f64)> = Vec::new();
+/// The value most witnesses give, the near ones counting more. Same weight: the text that sorts first.
+fn vote<'a>(votes: impl Iterator<Item = (f64, Word)>, text: impl Fn(Word) -> &'a str) -> Option<Word> {
+    let mut sums: Vec<(Word, f64)> = Vec::new();
     for (metres, value) in votes {
         let weight = 1.0 / (metres + 10.0);
         match sums.iter_mut().find(|s| s.0 == value) {
@@ -100,7 +100,7 @@ fn vote<T: Ord + Copy>(votes: impl Iterator<Item = (f64, T)>) -> Option<T> {
             None => sums.push((value, weight)),
         }
     }
-    sums.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map(|s| s.0)
+    sums.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| text(b.0).cmp(text(a.0)))).map(|s| s.0)
 }
 
 /// What the rules find out about one object before they decide.
@@ -232,9 +232,9 @@ impl<'a> Case<'a> {
                     (c.road, c.id) = (far, Some(r.id));
                 }
             }
-            if let (false, Some(key)) = (known, r.keys.first()) {
+            if !known {
                 all.push(Candidate {
-                    key: *key,
+                    key: r.key,
                     name: r.name,
                     house: reach,
                     road: far.min(reach),
@@ -273,7 +273,7 @@ impl<'a> Case<'a> {
                 break;
             }
         }
-        vote(found.into_iter())
+        vote(found.into_iter(), |w| self.e.words.text(w))
     }
 
     fn on_street(&self, street: &[Word], says: impl Fn(&Witness) -> Option<Word>) -> Option<Word> {
