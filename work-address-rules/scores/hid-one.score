@@ -1,0 +1,42 @@
+seen                          n     dump %     ours %
+  House  street            11552      90.99      95.37
+  House  postcode          11552      69.59      96.81
+  House  municipality      11552      99.72      99.98
+  House  place             11552      95.92      99.63
+  House  town shown        11552      99.72      99.59  <<
+  House  no false place    11552      87.99      99.06
+  Poi    street                5      60.00      60.00
+  Poi    postcode              5      60.00     100.00
+  Poi    municipality          5     100.00     100.00
+  Poi    place                 5     100.00     100.00
+  Poi    town shown            5     100.00     100.00
+  Poi    no false place        5     100.00     100.00
+  Poi    number                1       0.00       0.00
+held back                     n     dump %     ours %
+  House  street             4379      91.78      95.46
+  House  postcode           4379      71.55      97.51
+  House  municipality       4379      97.58     100.00
+  House  place              4379      94.29      99.43
+  House  town shown         4379      97.58      98.15
+  House  no false place     4379      86.50      98.79
+which rule is how often right
+  House  street    denied road               20   65.00 %
+  House  street    house                    188   71.28 %
+  House  street    house and road         15289   97.29 %
+  House  street    none                       2    0.00 %
+  House  street    road                     432   40.74 %
+  House  postcode  neighbours               217   80.18 %
+  House  postcode  none                       9    0.00 %
+  House  postcode  road                       1  100.00 %
+  House  postcode  same street            15704   97.29 %
+  House  place     nearest settlement        19   26.32 %
+  House  place     neighbours               222   94.14 %
+  House  place     same street            15675   99.81 %
+  House  place     section                   15   26.67 %
+  Poi    street    denied road                1    0.00 %
+  Poi    street    house                      1    0.00 %
+  Poi    street    house and road             3  100.00 %
+  Poi    postcode  neighbours                 1  100.00 %
+  Poi    postcode  same street                4  100.00 %
+  Poi    place     neighbours                 1  100.00 %
+  Poi    place     same street                4  100.00 %

@@ -1,0 +1,22 @@
+kind           rows  equal % letter %  missing  name address_type street neighbourhood suburb city county state postcode
+city            109    14.68    14.68        4  96.33 91.74 14.68 96.33 94.50 95.41 96.33 96.33 29.36
+country           1     0.00     0.00        0  100.00 100.00 0.00 100.00 100.00 0.00 0.00 100.00 0.00
+county           13     0.00     0.00        0  100.00 100.00 15.38 100.00 92.31 0.00 100.00 100.00 30.77
+district        763     0.13     0.13        4  98.69 66.32 2.23 99.48 99.48 11.27 97.90 99.48 62.39
+house        191846    14.52    93.03      458  99.76 99.40 97.39 89.46 22.60 95.90 99.63 99.76 95.81
+locality       2112     0.43     2.65       32  98.48 81.96 19.41 98.48 15.01 32.77 98.48 98.48 49.48
+other          5763     0.94     4.01       29  99.50 95.71 26.38 98.63 13.38 26.25 99.24 99.50 58.39
+street        32407     6.50    26.81        0  100.00 99.98 99.98 89.80 22.12 51.19 99.98 100.00 60.88
+all          233014    12.89    80.45      527  99.77 99.12 94.93 89.85 22.53 87.11 99.65 99.77 89.46
+letter: street, city, postcode are equal. Where fields differ:
+                only dump    only we       both
+name                    0          0          6
+address_type            0          0       1527
+street                422       7792       3067
+neighbourhood       22925        142         57
+suburb             175448         29       4514
+city                  563       1193      27762
+county                113          9        172
+state                   3          0          0
+postcode             2260       2656      19118
+rows only we have: 1420; the dump's postcode rows, not compared: 4191

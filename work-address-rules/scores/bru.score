@@ -1,0 +1,27 @@
+seen                          n     dump %     ours %
+  House  street           225275      99.86      99.86  <<
+  House  postcode         225275      98.02      99.97
+  House  municipality     225275      98.31      99.98
+  Poi    street            11549      88.30      97.57
+  Poi    postcode          20058      97.48      99.70
+  Poi    municipality      20160      97.99      99.82
+  Poi    number             2642      22.29      28.20
+  Street postcode          18018      97.60      97.85
+  Street municipality      18096      98.25      98.22  <<
+held back                     n     dump %     ours %
+which rule is how often right
+  House  street    house and road             1    0.00 %
+  House  street    own                   225226   99.86 %
+  House  street    own place                 32  100.00 %
+  House  street    relation                  16  100.00 %
+  House  postcode  own                       33   81.82 %
+  House  postcode  postcode area         225242   99.98 %
+  Poi    street    denied road                7    0.00 %
+  Poi    street    house                    265   93.21 %
+  Poi    street    house and road         11254   97.88 %
+  Poi    street    none                       7    0.00 %
+  Poi    street    relation                   3  100.00 %
+  Poi    street    road                      13   23.08 %
+  Poi    postcode  own                        9    0.00 %
+  Poi    postcode  postcode area          20049   99.75 %
+  Street postcode  postcode area          18018   97.85 %

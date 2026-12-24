@@ -1,0 +1,29 @@
+seen                          n     dump %     ours %
+  House  street             5681      91.57      90.14  <<
+  House  postcode           5681      33.27      35.42
+  House  municipality       5681      99.77      99.96
+  House  place              5681      97.82      98.33
+  House  town shown         5681      99.77      98.20  <<
+  House  no false place     5681      88.00      97.76
+held back                     n     dump %     ours %
+  House  street             2788      89.53      91.64
+  House  postcode           2788      30.42      30.06  <<
+  House  municipality       2788      99.96     100.00
+  House  place              2788      97.24      95.88  <<
+  House  town shown         2788      99.96      92.93  <<
+  House  no false place     2788      84.04      93.29
+which rule is how often right
+  House  street    denied road               11  100.00 %
+  House  street    house                     22    4.55 %
+  House  street    house and road           490   15.71 %
+  House  street    none                      24    0.00 %
+  House  street    road                    7922   95.77 %
+  House  postcode  neighbours              7367   32.62 %
+  House  postcode  none                     111    0.00 %
+  House  postcode  road                      33  100.00 %
+  House  postcode  same street              958   43.22 %
+  House  place     municipality               4  100.00 %
+  House  place     nearest settlement        87   83.91 %
+  House  place     neighbours              7521   99.18 %
+  House  place     same street              837   83.99 %
+  House  place     section                   20  100.00 %

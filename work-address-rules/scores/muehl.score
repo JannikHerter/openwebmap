@@ -1,0 +1,67 @@
+seen                          n     dump %     ours %
+  House  street            17692      99.43      99.43
+  House  postcode          17692     100.00     100.00
+  House  municipality      17692      99.97     100.00
+  House  place             17692      92.23      92.89
+  House  town shown        17692      99.97      99.07  <<
+  House  no false place    17692      64.07      94.88
+  Poi    street              443      65.91      93.45
+  Poi    postcode            487      96.51     100.00
+  Poi    municipality        487      98.56     100.00
+  Poi    place               487      89.32      93.63
+  Poi    town shown          487      98.56      99.79
+  Poi    no false place      487      59.96      95.89
+  Poi    number               62      54.84      62.90
+  Street postcode           2390      97.66      99.62
+  Street municipality       2397      99.62      99.62
+  Street place              2334      91.30      92.29
+  Street town shown         2334      99.61      99.61
+  Street no false place     2334      54.33      92.50
+held back                     n     dump %     ours %
+  House  street             1241      99.92      99.92
+  House  postcode           1241     100.00     100.00
+  House  municipality       1241      99.92     100.00
+  House  place              1241      83.88      83.80  <<
+  House  town shown         1241      99.92      88.80  <<
+  House  no false place     1241      74.46      96.29
+  Poi    street               29      41.38      89.66
+  Poi    postcode             31     100.00     100.00
+  Poi    municipality         31     100.00     100.00
+  Poi    place                31      74.19      77.42
+  Poi    town shown           31     100.00     100.00
+  Poi    no false place       31      54.84      96.77
+  Poi    number                1     100.00     100.00
+  Street postcode            139     100.00     100.00
+  Street municipality        139     100.00     100.00
+  Street place               137      57.66      58.39
+  Street town shown          137     100.00     100.00
+  Street no false place      137      55.47      97.81
+which rule is how often right
+  House  street    house                      1  100.00 %
+  House  street    house and road             1    0.00 %
+  House  street    own                    11617   99.33 %
+  House  street    own place               7314   99.70 %
+  House  postcode  own                    18887  100.00 %
+  House  postcode  postcode area             46  100.00 %
+  House  place     municipality             270   73.70 %
+  House  place     own                    18663   92.56 %
+  House  no false place city: own                 51    0.00 %
+  House  no false place city: own + suburb         1    0.00 %
+  House  no false place suburb                   807    0.00 %
+  House  no false place suburb + suburb           47    0.00 %
+  Poi    street    denied road                7   28.57 %
+  Poi    street    house                    174   99.43 %
+  Poi    street    house and road           271   92.62 %
+  Poi    street    own                       14   92.86 %
+  Poi    street    road                       6   16.67 %
+  Poi    postcode  own                       21  100.00 %
+  Poi    postcode  postcode area            497  100.00 %
+  Poi    place     municipality             498   92.57 %
+  Poi    place     own                       20   95.00 %
+  Poi    no false place suburb                    20    0.00 %
+  Street postcode  postcode area           2529   99.64 %
+  Street place     municipality            2471   90.41 %
+  Street no false place city: municipality + other         5    0.00 %
+  Street no false place city: municipality + other + suburb         4    0.00 %
+  Street no false place suburb                   146    0.00 %
+  Street no false place suburb + suburb           20    0.00 %

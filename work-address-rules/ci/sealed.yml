@@ -1,0 +1,69 @@
+name: Address rules, sealed countries
+# On a throwaway branch only, never merged: once, countries nobody looked at while writing the rules. Scores only, no misses.
+on:
+  push:
+    branches: [t3/address-rules-trial]
+permissions: { contents: read, actions: read }
+concurrency:
+  group: address-rules-trial
+  cancel-in-progress: false
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 60 }
+  region:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { slot: 0, id: li, cc: li, pbf: liechtenstein, dump: switzerland-liechtenstein }
+          - { slot: 1, id: ch, cc: ch, pbf: switzerland, dump: switzerland-liechtenstein }
+          - { slot: 0, id: nl, cc: nl, pbf: netherlands, dump: netherlands }
+          - { slot: 1, id: dk, cc: dk, pbf: denmark, dump: denmark }
+          - { slot: 0, id: si, cc: si, pbf: slovenia, dump: slovenia }
+          - { slot: 1, id: be-vlg, cc: be, pbf: belgium, dump: belgium }
+          - { slot: 0, id: de-be, cc: de, pbf: germany/berlin, dump: germany }
+          - { slot: 1, id: de-sn, cc: de, pbf: germany/sachsen, dump: germany }
+          - { slot: 0, id: de-bw, cc: de, pbf: germany/baden-wuerttemberg, dump: germany }
+          - { slot: 1, id: fr-elsass, cc: fr, pbf: france/alsace, dump: france-monacco }
+          - { slot: 0, id: fr-auvergne, cc: fr, pbf: france/auvergne, dump: france-monacco }
+    env:
+      DAY: "261219"
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/cache@v5
+        with:
+          path: engine/target
+          key: address-lab-${{ github.sha }}
+          restore-keys: address-lab-
+      - name: Compile and download, side by side
+        run: |
+          curl -fsSI --retry 3 --retry-all-errors --connect-timeout 20 https://download.geofabrik.de/europe/${{ matrix.pbf }}-$DAY.osm.pbf | head -1   # fail now, not in ten minutes
+          mkdir -p data out; source scripts/data/duckdb.sh; install_duckdb "$PWD/data/bin"
+          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          get https://download.geofabrik.de/europe/${{ matrix.pbf }}-$DAY.osm.pbf data/osm.pbf & a=$!
+          get https://download1.graphhopper.com/public/europe/${{ matrix.dump }}/photon-dump-${{ matrix.dump }}-release-261220.jsonl.zst data/dump.zst & b=$!
+          R=${{ matrix.id }}; [ $R = fr-elsass ] && R="fr-67 68"; [ $R = fr-auvergne ] && R="fr-03 15 43 63"
+          DUCKDB=$PWD/data/bin/duckdb engine/tools/address-lab/truth.sh "$R" data/truth.tsv data/raw & c=$!
+          (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool zstd) > /dev/null 2>&1 & e=$!
+          (cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living -p address-lab 2>&1 | tail -3) & d=$!
+          for p in $a $b $c $d $e; do wait $p; done; rm -rf data/raw
+          # only what has a name or an address: the whole of Belgium doesn't fit into the runner's memory
+          osmium tags-filter data/osm.pbf -o data/some.osm.pbf 'nwr/name,name:*,alt_name,old_name,loc_name,official_name,short_name,int_name' 'nwr/addr:*' nwr/postal_code nwr/boundary=postal_code r/type=associatedStreet,street
+          ls -la data; mv data/some.osm.pbf data/osm.pbf; df -h . | tail -1; free -m | head -2
+      - name: The whole region
+        run: |
+          B=engine/target/release; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
+          (zstd -dc data/dump.zst | $B/address-lab slim - > data/dump.slim; rm data/dump.zst) & a=$!
+          wait $a; t node engine/tools/address-lab/country.ts data ${{ matrix.cc }} 2> out/log.txt || { tail -20 out/log.txt; exit 1; }
+          mv data/score.txt out/; rm data/misses.txt; cat out/log.txt out/score.txt
+          (echo "### ${{ matrix.id }}"; echo '```'; cat out/score.txt; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "out-${{ matrix.id }}", path: out, retention-days: 30 }

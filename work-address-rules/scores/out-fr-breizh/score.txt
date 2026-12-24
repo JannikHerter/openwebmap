@@ -1,0 +1,78 @@
+seen                          n     dump %     ours %
+  House  street           502527      97.54      97.86
+  House  postcode         502527      99.71      99.67  <<
+  House  municipality     502527      99.72      99.98
+  House  place            502527      99.72      99.98
+  House  town shown       502527      99.70      82.06  <<
+  House  no false place   502527      29.05      98.38
+  Poi    street            25536      68.37      74.06
+  Poi    postcode          32730      99.07      99.37
+  Poi    municipality      32724      98.66      99.89
+  Poi    place             32724      98.66      99.89
+  Poi    town shown        32724      98.58      86.53  <<
+  Poi    no false place    32724      32.70      98.62
+  Street postcode         105118      99.78      99.48  <<
+  Street municipality     105002      99.76      99.85
+  Street place            105002      99.76      99.86
+  Street town shown       105002      99.70      84.71  <<
+  Street no false place   105002      23.83      98.06
+held back                     n     dump %     ours %
+  House  street           256460      97.24      97.51
+  House  postcode         256460      99.44      99.46
+  House  municipality     256460      99.37      99.97
+  House  place            256460      99.37      99.97
+  House  town shown       256460      99.35      84.64  <<
+  House  no false place   256460      34.72      97.97
+  Poi    street            12364      69.91      75.87
+  Poi    postcode          15475      98.56      98.92
+  Poi    municipality      15469      98.62      99.84
+  Poi    place             15469      98.62      99.84
+  Poi    town shown        15469      98.53      88.75  <<
+  Poi    no false place    15469      37.00      98.16
+  Street postcode          53335      99.12      99.40
+  Street municipality      53349      99.42      99.84
+  Street place             53349      99.42      99.84
+  Street town shown        53349      99.36      85.35  <<
+  Street no false place    53349      28.48      97.52
+which rule is how often right
+  House  place     nearest settlement    148828   99.95 %
+  House  place     neighbours            373652   99.98 %
+  House  place     own                   145594   99.99 %
+  House  place     same street            90913   99.99 %
+  House  postcode  neighbours                 6  100.00 %
+  House  postcode  none                       2    0.00 %
+  House  postcode  own                   133009   99.54 %
+  House  postcode  postcode area         527241   99.91 %
+  House  postcode  same street            98729   98.00 %
+  House  street    house                   1409   51.03 %
+  House  street    house and road          2230   54.13 %
+  House  street    none                    1346    0.00 %
+  House  street    own                   426582   98.50 %
+  House  street    own place              63080   96.92 %
+  House  street    relation              261360   98.49 %
+  House  street    road                    2980   39.93 %
+  Poi    place     nearest settlement      6998   99.50 %
+  Poi    place     neighbours             16531   99.94 %
+  Poi    place     own                     2182   99.73 %
+  Poi    place     same street            22482   99.96 %
+  Poi    postcode  neighbours                 4  100.00 %
+  Poi    postcode  none                       6    0.00 %
+  Poi    postcode  own                     2629   98.97 %
+  Poi    postcode  postcode area          22911   99.80 %
+  Poi    postcode  same street            22655   98.70 %
+  Poi    street    house                   2529   68.72 %
+  Poi    street    house and road         19508   83.67 %
+  Poi    street    none                    1000    0.00 %
+  Poi    street    own                     1816   72.69 %
+  Poi    street    own place                 91   81.32 %
+  Poi    street    relation                  10  100.00 %
+  Poi    street    road                   12946   68.20 %
+  Street place     nearest settlement     28247   99.60 %
+  Street place     neighbours             87801   99.88 %
+  Street place     own                       16   93.75 %
+  Street place     same street            42287   99.94 %
+  Street postcode  neighbours                 6   83.33 %
+  Street postcode  none                       3    0.00 %
+  Street postcode  own                       21  100.00 %
+  Street postcode  postcode area         116577   99.80 %
+  Street postcode  same street            41846   98.48 %

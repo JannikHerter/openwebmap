@@ -1,0 +1,73 @@
+seen                          n     dump %     ours %
+  House  street           121927      98.97      99.03
+  House  postcode         121927      98.99      99.01
+  House  municipality     121927      99.91      99.99
+  House  place            121927      99.95      99.95  <<
+  House  town shown       121927      99.81      99.92
+  House  no false place   121927      88.49      99.61
+  Poi    street             5437      84.51      93.03
+  Poi    postcode           5460      65.40      93.63
+  Poi    municipality       6318      99.56      99.95
+  Poi    place              6313      96.48      99.46
+  Poi    town shown         6313      74.62      99.37
+  Poi    no false place     6313      89.23      99.60
+  Poi    number             1353      46.56      46.27  <<
+  Street postcode          17308      64.44      96.83
+  Street municipality      17655      99.56      99.56
+  Street place             17550      94.15      99.20
+  Street town shown        17550      52.64      99.04
+  Street no false place    17550      86.16      98.82
+held back                     n     dump %     ours %
+  House  street            46646      99.28      99.29
+  House  postcode          46646      99.44      99.49
+  House  municipality      46646      97.60     100.00
+  House  place             46646      98.32      99.48
+  House  town shown        46646      98.22      98.27
+  House  no false place    46646      87.39      99.72
+  Poi    street             1581      84.00      93.74
+  Poi    postcode           1587      67.36      94.96
+  Poi    municipality       1754      97.38      99.94
+  Poi    place              1750      94.17      98.97
+  Poi    town shown         1750      67.89      97.14
+  Poi    no false place     1750      84.69      99.89
+  Poi    number              285      38.60      37.89  <<
+  Street postcode           6392      67.77      98.08
+  Street municipality       6516      97.02      99.74
+  Street place              6481      92.59      98.23
+  Street town shown         6481      50.81      96.82
+  Street no false place     6481      85.62      99.34
+which rule is how often right
+  House  street    house and road            14   78.57 %
+  House  street    own                   167773   99.41 %
+  House  street    own place                767   33.25 %
+  House  street    road                      19   84.21 %
+  House  postcode  neighbours                 2   50.00 %
+  House  postcode  own                   168491   99.14 %
+  House  postcode  same street               80   92.50 %
+  House  place     neighbours                 4   75.00 %
+  House  place     own                   168444   99.82 %
+  House  place     same street              125  100.00 %
+  Poi    street    denied road               21   76.19 %
+  Poi    street    house                    368   82.61 %
+  Poi    street    house and road          6259   96.02 %
+  Poi    street    none                      17    0.00 %
+  Poi    street    own                       38   97.37 %
+  Poi    street    own place                  6   83.33 %
+  Poi    street    road                     309   54.37 %
+  Poi    postcode  neighbours               214   62.62 %
+  Poi    postcode  none                      44    0.00 %
+  Poi    postcode  own                       33   96.97 %
+  Poi    postcode  same street             6756   95.52 %
+  Poi    place     municipality               2  100.00 %
+  Poi    place     nearest settlement        41   56.10 %
+  Poi    place     neighbours               223   93.72 %
+  Poi    place     own                       38  100.00 %
+  Poi    place     same street             7759   99.74 %
+  Street postcode  neighbours               697   37.59 %
+  Street postcode  none                      64    0.00 %
+  Street postcode  own                       97   98.97 %
+  Street postcode  same street            22842   99.25 %
+  Street place     municipality               3  100.00 %
+  Street place     nearest settlement        65   36.92 %
+  Street place     neighbours               727   87.35 %
+  Street place     same street            23236   99.47 %

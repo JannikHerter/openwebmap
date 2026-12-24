@@ -10,7 +10,7 @@ concurrency:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 45 }
+    with: { jobs: 2, minutes: 45 }
   region:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
@@ -21,7 +21,13 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { slot: 0, id: at, cc: at, pbf: austria, dump: austria, boxes: "wien:16.25,48.10,16.55,48.30 tirol:11.00,47.15,11.75,47.45 wald:15.00,48.45,15.65,48.90 kaernten:13.30,46.75,13.90,47.15 muehl:14.40,48.35,14.75,48.65" }
+          - { slot: 0, id: be-bru, cc: be, pbf: belgium, dump: belgium, boxes: "bru:4.24,50.76,4.49,50.92" }
+          - { slot: 0, id: be-wal, cc: be, pbf: belgium, dump: belgium, boxes: "liege:5.50,50.50,6.25,50.72 namur:4.60,50.10,5.05,50.50" }
+          - { slot: 1, id: cz, cc: cz, pbf: czech-republic, dump: czech-republic, boxes: "praha:14.30,49.98,14.62,50.16 vysocina:15.35,49.28,16.00,49.62" }
+          - { slot: 0, id: at, cc: at, pbf: austria, dump: austria, boxes: "wien:16.25,48.10,16.55,48.30 tirol:11.00,47.15,11.75,47.45 wald:15.00,48.45,15.65,48.90" }
+          - { slot: 1, id: de-rp, cc: de, pbf: germany/rheinland-pfalz, dump: germany, boxes: "eifel:6.45,49.75,7.15,50.15" }
+          - { slot: 0, id: de-nw, cc: de, pbf: germany/nordrhein-westfalen, dump: germany, boxes: "koeln:6.90,50.85,7.35,51.05 muenster:7.20,51.75,7.80,52.10" }
+          - { slot: 1, id: fr-breizh, cc: fr, pbf: france/bretagne, dump: france-monacco, boxes: "kemper:-4.60,47.90,-3.95,48.25" }
     env:
       DAY: "261219"
     steps:
