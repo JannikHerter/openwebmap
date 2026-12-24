@@ -23,6 +23,7 @@ export class StubEngine {
     StubEngine.all.push(this);
     queueMicrotask(() => setup.events.onIdle());
   }
+  focus() {}
   jumpTo(camera: Camera) {
     this.camera = camera;
     queueMicrotask(() => this.setup.events.onIdle());

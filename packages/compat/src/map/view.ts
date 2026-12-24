@@ -18,6 +18,9 @@ export const PANES = [
   "mapPane",
   "overlayLayer",
   "markerLayer",
+  // old plugins put a marker's symbol or label there: over the markers, which are in one picture
+  // in the API
+  "overlayImage",
   "overlayMouseTarget",
   "floatPane",
 ] as const;
@@ -87,6 +90,8 @@ export class View {
     this.root.className = "gm-style owm-compat";
     this.host = layer("owm-base", this.root);
     this.surface = layer("owm-surface", this.root);
+    // Terra Draw finds the element the pointer acts on by this, and insists on being hit there
+    this.surface.style.zIndex = "3";
     this.paneRoot = layer("owm-panes", this.surface);
     this.panes = Object.fromEntries(
       PANES.map((name, i) => {
@@ -129,9 +134,13 @@ export class View {
           this.events.onFail(String(error));
           return;
         }
-        // the panes go where the gestures are taken, so that a drag may begin on a marker
-        move(this.engine.surface, this.paneRoot);
-        this.surface.style.pointerEvents = "none";
+        // the surface with its panes goes where the gestures are taken, so that a drag may begin
+        // on a marker; it stays the same element, because a site may listen on it already
+        move(this.engine.surface, this.surface);
+        const { focus } = this.engine;
+        this.surface.addEventListener("mousedown", (e) => {
+          if (e.target === this.surface) focus();
+        });
         for (const layer of this.pendingLayers) this.engine.setLayer(layer, true);
       },
       (error: unknown) => this.events.onFail(String(error)),

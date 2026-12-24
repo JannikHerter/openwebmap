@@ -167,6 +167,7 @@ export const createEngine: CreateEngine = ({
 
   const engine: Engine = {
     surface: map.getCanvasContainer(),
+    focus: () => map.getCanvas().focus({ preventScroll: true }),
     jumpTo(next) {
       current = next;
       quiet = true;

@@ -107,7 +107,7 @@ export class OverlayViewImpl extends MVCObjectImpl {
       overlayMouseTarget: p.overlayMouseTarget,
       floatPane: p.floatPane,
       // names from before 2012 that old plugins still use
-      overlayImage: p.markerLayer,
+      overlayImage: p.overlayImage,
       floatShadow: p.floatPane,
       overlayShadow: p.overlayLayer,
     };

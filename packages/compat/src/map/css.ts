@@ -6,7 +6,6 @@ export const CSS = `
 .owm-compat{position:absolute;inset:0;overflow:hidden;z-index:0;font:400 11px Roboto,Arial,sans-serif;background:#e8e6e0;direction:ltr;text-align:start}
 .owm-compat .owm-base,.owm-compat .owm-surface{position:absolute;inset:0}
 .owm-compat .owm-base{z-index:0}
-.owm-compat .owm-surface{z-index:1}
 .owm-compat .owm-panes{position:absolute;inset-block-start:0;left:0;width:100%;height:0;z-index:3;will-change:transform}
 .owm-compat .owm-pane{position:absolute;left:0;top:0;width:100%;height:0}
 .owm-compat .owm-mapPane{pointer-events:none}

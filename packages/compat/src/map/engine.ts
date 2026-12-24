@@ -31,6 +31,8 @@ export interface Look {
 export interface Engine {
   /** The element that takes the gestures: what lies on the map goes inside, so it can be dragged by it. */
   readonly surface: HTMLElement;
+  /** For the arrow keys, after a click on what lies over the map. */
+  focus(): void;
   jumpTo(camera: Camera): void;
   easeTo(camera: Camera, ms: number, around?: { lat: number; lng: number }): void;
   stop(): void;
