@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sun and shade in Münster</title>
+<style>
+:root{--sun:#eda100;--tree:#1baf7a;--shade:#2a78d6}
+@media (prefers-color-scheme:dark){:root{--sun:#c98500;--tree:#199e70;--shade:#3987e5}}
+html.dark{--sun:#c98500;--tree:#199e70;--shade:#3987e5}
+body{margin:0;font:14px/1.45 var(--font-sans,system-ui);color:var(--foreground)}
+canvas{width:100%;display:block;touch-action:pan-y}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 10px}
+input[type=range]{flex:1 1 200px;accent-color:var(--foreground)}
+output{font-variant-numeric:tabular-nums;font-weight:600;min-width:3.2em}
+select{font:inherit;color:inherit;background:var(--background);border:1px solid var(--border);border-radius:6px;padding:4px 8px}
+.key i{display:inline-block;width:16px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+p{color:var(--muted-foreground);margin:8px 0 0}#tip{min-height:1.5em}
+</style>
+<div class="row"><label for="d">Day</label><select id="d"><option value="2026-12-24">24 December</option><option value="2027-03-20">20 March</option><option value="2027-06-21">21 June</option></select>
+<label for="t">Time</label><input id="t" type="range" min="5" max="22" step="0.25" value="12"><output id="o"></output></div>
+<div class="row key" id="k"></div><canvas id="c" role="img" aria-label="Streets of central Münster, coloured by sun, tree shade and full shade"></canvas>
+<p id="tip">Point at a street to see its day.</p>
+<p>Computed from the state's lidar surface, one point every 10 m. Clear sky assumed. Trees count as in leaf; a bare tree lets about half of the sun through.</p>
+<script>
+const b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),XY=new Uint16Array(b("@XY@").buffer),S=b("@S@"),T=b("@T@"),B=b("@B@"),W=@W@,H=@H@,N=B.length,R=Math.PI/180;
+const nib=(a,i,d)=>{const v=a[i*8+(d>>1)];return(d&1?v&15:v>>4)*3};
+const hz=(a,i,az)=>{const f=az/22.5,k=Math.floor(f)%16,w=f-Math.floor(f);return nib(a,i,k)*(1-w)+nib(a,i,(k+1)%16)*w};
+function sun(day,h){const off=day>"2027-03-28"&&day<"2027-10-31"?2:1,jd=(Date.parse(day)-Date.UTC(2000,0,1))/864e5-.5+(h-off)/24,g=(357.529+.98560028*jd)*R,q=280.459+.98564736*jd,L=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*R,e=23.439*R,ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L)),dec=Math.asin(Math.sin(e)*Math.sin(L)),ha=((18.697374558+24.06570982441908*jd)*15+7.626)*R-ra,la=51.962*R;
+ return[(Math.atan2(-Math.sin(ha),Math.tan(dec)*Math.cos(la)-Math.sin(la)*Math.cos(ha))/R+360)%360,Math.asin(Math.sin(la)*Math.sin(dec)+Math.cos(la)*Math.cos(dec)*Math.cos(ha))/R]}
+const state=(i,az,el)=>el<=0?3:hz(S,i,az)>=el?2:hz(T,i,az)>=el?1:0,names=["Sun","Behind a tree","Shade"],vars=["--sun","--tree","--shade"];
+const c=document.getElementById("c"),x=c.getContext("2d"),d=document.getElementById("d"),t=document.getElementById("t"),o=document.getElementById("o"),tip=document.getElementById("tip"),fmt=h=>Math.floor(h)+":"+String(Math.round(h%1*60)).padStart(2,"0");
+function draw(){const r=devicePixelRatio||1,w=c.clientWidth;c.width=w*r;c.height=w*H/W*r;const z=c.width/W,css=getComputedStyle(document.documentElement),[az,el]=sun(d.value,+t.value),P=[0,1,2,3].map(()=>new Path2D),n=[0,0,0,0];
+ for(let i=0;i<N;i++){const s=state(i,az,el);n[s]++;const X=XY[2*i]/10,Y=H-XY[2*i+1]/10,p=B[i]?i:i-1,q=i+1<N&&!B[i+1]?i+1:i;let ax=(XY[2*p]/10+X)/2,ay=(H-XY[2*p+1]/10+Y)/2,bx=(XY[2*q]/10+X)/2,by=(H-XY[2*q+1]/10+Y)/2;if(p==i)ax=2*X-bx,ay=2*Y-by;if(q==i)bx=2*X-ax,by=2*Y-ay;P[s].moveTo(ax*z,ay*z);P[s].lineTo(X*z,Y*z);P[s].lineTo(bx*z,by*z)}
+ x.lineWidth=Math.max(2*r,4.5*z);[...vars,"--muted-foreground"].forEach((v,i)=>{x.strokeStyle=css.getPropertyValue(v);x.globalAlpha=i==3?.35:1;x.stroke(P[i])});x.globalAlpha=1;o.textContent=fmt(+t.value);
+ document.getElementById("k").innerHTML=el<=0?"<span>The sun is down.</span>":names.map((a,i)=>`<span><i style="background:var(${vars[i]})"></i>${a} ${Math.round(100*n[i]/N)} %</span>`).join("")}
+c.onpointermove=e=>{const r=c.getBoundingClientRect(),X=(e.clientX-r.left)/r.width*W,Y=H-(e.clientY-r.top)/r.height*H;let m=900,j=-1;for(let i=0;i<N;i++){const q=(XY[2*i]/10-X)**2+(XY[2*i+1]/10-Y)**2;if(q<m)m=q,j=i}
+ if(j<0)return tip.textContent="Point at a street to see its day.";const out=[];let a=null;for(let h=5;h<=22.01;h+=.25){const s=state(j,...sun(d.value,h))==0;if(s&&a===null)a=h;if(!s&&a!==null){out.push(fmt(a)+"–"+fmt(h));a=null}}tip.textContent=out.length?"Direct sun here: "+out.join(", "):"No direct sun here on this day."};
+d.onchange=t.oninput=draw;new ResizeObserver(draw).observe(c);matchMedia("(prefers-color-scheme:dark)").addEventListener("change",draw);draw();
+</script></html>
