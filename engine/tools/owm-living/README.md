@@ -18,6 +18,10 @@ owm-living export store map.pmtiles 5.7,49.4,6.6,50.2
 
 Extracts and their daily change files: [Geofabrik](https://download.geofabrik.de).
 
+Several countries in one store: merge their extracts (`osmium merge`), and put their `.poly` files one after the other.
+`follow` can't keep that one right yet: the daily files are each country's own, and what one of them deletes can still be
+in its neighbour.
+
 ## Where is what
 
 | File | What |
