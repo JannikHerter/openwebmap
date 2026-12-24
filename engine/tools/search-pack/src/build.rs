@@ -12,7 +12,7 @@ use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
 use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
-use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
+use owm_search::pack::place::write::{FullAddress, Source, COLUMNS, Table, put_places, put_string};
 use owm_search::pack::place::{KEY, RARE, Shared, postcode_words};
 use owm_search::pack::slips::Meant;
 use owm_search::pack::slips::write::{Slips, about};
@@ -1093,6 +1093,7 @@ fn write_area(
         put_places(&mut out, shared, &places, |a| table.id(a));
         raw += out.len() as u64;
         let packed = packer.pack(&out);
+        columns("areas", &out, places.len());
         let link = Link { at: 0, len: packed.len() as u32, crc: owm_store::crc32(&packed) };
         (packed, link)
     };
@@ -1192,6 +1193,88 @@ fn write_area(
     }
 }
 
+/// One set of blocks: how many, places, bytes as they are and packed, and of each column
+/// (or set of columns) bytes and how much smaller the packed block is without it.
+#[derive(Default)]
+struct Shares {
+    seen: usize,
+    blocks: usize,
+    places: usize,
+    raw: usize,
+    packed: usize,
+    of: BTreeMap<&'static str, (usize, i64)>,
+}
+
+static SHARES: std::sync::Mutex<BTreeMap<&'static str, Shares>> = std::sync::Mutex::new(BTreeMap::new());
+
+const SETS: [(&str, &[&str]); 4] = [
+    ("SET what only a shown place needs: extras, houses", &["extras", "houses"]),
+    ("SET + OSM id, extent", &["extras", "houses", "OSM id", "extent"]),
+    ("SET + points", &["extras", "houses", "OSM id", "extent", "points"]),
+    ("SET + other names", &["extras", "houses", "OSM id", "extent", "points", "name in a language, other names"]),
+];
+
+/// Every 20th block is packed again without each of its columns.
+fn columns(set: &'static str, block: &[u8], places: usize) {
+    let marks = COLUMNS.take();
+    {
+        let mut all = SHARES.lock().unwrap();
+        let s = all.entry(set).or_default();
+        s.seen += 1;
+        if s.seen % 20 != 1 {
+            return;
+        }
+    }
+    let packed = Packer.pack(block).len();
+    let without = |leave: &[&str]| {
+        let mut less = Vec::with_capacity(block.len());
+        let mut at = 0;
+        for (_, from, to) in marks.iter().filter(|m| leave.contains(&m.0)) {
+            less.extend(&block[at..*from]);
+            at = *to;
+        }
+        less.extend(&block[at..]);
+        (block.len() - less.len(), packed as i64 - Packer.pack(&less).len() as i64)
+    };
+    let mut names: Vec<&'static str> = marks.iter().map(|m| m.0).collect();
+    names.sort_unstable();
+    names.dedup();
+    let mut found: Vec<_> = names.iter().map(|n| (*n, without(&[*n]))).collect();
+    found.extend(SETS.iter().map(|(n, leave)| (*n, without(leave))));
+    let mut all = SHARES.lock().unwrap();
+    let s = all.entry(set).or_default();
+    s.blocks += 1;
+    s.places += places;
+    s.raw += block.len();
+    s.packed += packed;
+    for (name, (raw, less)) in found {
+        let of = s.of.entry(name).or_default();
+        of.0 += raw;
+        of.1 += less;
+    }
+}
+
+/// The table of `columns`, as Markdown.
+pub fn shares() {
+    for (set, s) in SHARES.lock().unwrap().iter() {
+        println!(
+            "\n{set}: {} of {} blocks looked at, {} places, {} bytes, {} packed ({:.1} a place)\n",
+            s.blocks, s.seen, s.places, s.raw, s.packed, s.packed as f64 / s.places as f64
+        );
+        println!("| column | share of the bytes | packed smaller without it by | packed bytes a place |\n|---|---:|---:|---:|");
+        let mut of: Vec<_> = s.of.iter().collect();
+        of.sort_by_key(|(name, x)| (name.starts_with("SET"), -x.1));
+        for (name, (raw, less)) in of {
+            println!(
+                "| {name} | {:.1} % | {:.1} % | {:.1} |",
+                *raw as f64 * 100.0 / s.raw as f64,
+                *less as f64 * 100.0 / s.packed as f64,
+                *less as f64 / s.places as f64
+            );
+        }
+    }
+}
+
 /// A block's places, without what is below it.
 fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
     let sources: Vec<(u32, Source)> =
@@ -1205,6 +1288,7 @@ fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
     let mut out = Vec::new();
     table.write(&mut out, shared);
     put_places(&mut out, shared, &list, |a| table.id(a));
+    columns("tree", &out, list.len());
     out
 }
 

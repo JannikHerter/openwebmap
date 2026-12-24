@@ -1,0 +1,34 @@
+name: Trial - which part of the search pack takes how many bytes
+on: { push: { branches: [t3/trial-pack-columns] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 25 }
+  columns:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { GH_TOKEN: "${{ github.token }}", CARGO_TERM_COLOR: never }
+    steps:
+      - uses: actions/checkout@v7
+      - name: The program, the index
+        run: |
+          rustup show active-toolchain
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup
+          mkdir -p data
+          (cd engine/tools/search-pack && cargo build --release --locked) 2>&1 | tail -40; test -x engine/tools/search-pack/target/release/search-pack -o -x target/release/search-pack
+          for i in 0 1 2 3 4 5; do
+            curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
+          done | zstd -dc --long=31 | tar -x -C data
+        shell: bash
+      - name: Build and measure
+        run: |
+          bin=$(find . -path '*release/search-pack' -type f | head -1)
+          index=$(dirname "$(find data -name docs.bin | head -1)")
+          "$bin" build --index "$index" --out x.pack --bbox 4.5,51.2,7.5,52.5 --threads 4 > out.txt 2> err.txt || { tail -30 err.txt; exit 1; }
+          ls -l x.pack; cat out.txt | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with: { name: columns, path: out.txt }

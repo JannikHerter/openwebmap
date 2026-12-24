@@ -572,6 +572,11 @@ pub mod write {
         }
     }
 
+    thread_local! {
+        /// Which bytes of the last block are which column.
+        pub static COLUMNS: std::cell::RefCell<Vec<(&'static str, usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     /// Writes places: (id after `first_id`, primary, the place). `address` gives the number of
     /// an address in the table the reader will have.
     pub fn put_places(
@@ -581,6 +586,12 @@ pub mod write {
         mut address: impl FnMut(&FullAddress) -> usize,
     ) {
         let all = || places.iter().map(|p| p.2);
+        COLUMNS.take();
+        let mut at = out.len();
+        let mut note = |what: &'static str, out: &Vec<u8>| {
+            COLUMNS.with_borrow_mut(|c| c.push((what, at, out.len())));
+            at = out.len();
+        };
         put_varint(out, places.len() as u64);
         for (_, primary, p) in places {
             let mut has = if *primary { PRIMARY } else { 0 };
@@ -599,18 +610,23 @@ pub mod write {
             out.push(has);
         }
         out.extend(all().map(|p| p.doc.kind | p.doc.flags << 4));
+        note("flags, kinds", out);
         for (id, ..) in places {
             put_varint(out, *id as u64);
         }
+        note("ids", out);
         for p in all() {
             put_varint(out, p.doc.kv as u64);
         }
+        note("tag", out);
         for p in all() {
             put_varint(out, (p.doc.importance.max(0.0) * IMPORTANCE).round() as u64);
         }
+        note("importance", out);
         for p in all() {
             put_varint(out, address(&p.address) as u64);
         }
+        note("address no.", out);
         let step = |v: i32| (v as f64 / STEP as f64).round() as i64;
         let lon0 = all().map(|p| step(p.doc.lon)).min().unwrap_or(0);
         let lat0 = all().map(|p| step(p.doc.lat)).min().unwrap_or(0);
@@ -622,27 +638,39 @@ pub mod write {
         for p in all() {
             put_varint(out, (step(p.doc.lat) - lat0) as u64);
         }
+        note("point", out);
         for p in all().filter(|p| p.doc.kv as usize == shared.kv.len()) {
             put_string(out, &format!("{}={}", p.info.k, p.info.v));
         }
+        note("tag", out);
         for p in all() {
-            put_names(out, &p.info.n, &shared.name_keys);
+            put_varint(out, p.info.n.len() as u64);
+            note("name", out);
+            for (k, v) in &p.info.n {
+                put_varint(out, shared.name_keys.iter().position(|x| x == k).expect("a key") as u64);
+                put_string(out, v);
+                note(if k == "default" { "name" } else { "name in a language, other names" }, out);
+            }
         }
         for s in all().filter_map(|p| p.info.s.as_ref()) {
             put_names(out, s, &shared.name_keys);
         }
+        note("street's names", out);
         for n in all().filter_map(|p| p.info.hn.as_ref()) {
             put_string(out, n);
         }
+        note("house number", out);
         for p in all() {
             let o = &p.info.o;
             let kind = o.get(..1).and_then(|t| ["N", "W", "R"].iter().position(|x| *x == t));
             let id = o.get(1..).and_then(|n| n.parse::<u64>().ok());
             put_varint(out, kind.zip(id).map_or(0, |(k, n)| n << 2 | k as u64));
         }
+        note("OSM id", out);
         for p in all().filter(|p| !p.info.x.is_empty()) {
             put_names(out, &p.info.x, &shared.extra_keys);
         }
+        note("extras", out);
         // from the place's own point as the reader has it
         let own = |p: &Source, i: usize| step(if i.is_multiple_of(2) { p.doc.lon } else { p.doc.lat });
         for (p, e) in all().filter_map(|p| Some((p, p.info.e?))) {
@@ -650,15 +678,18 @@ pub mod write {
                 put_varint(out, zigzag(step(model::enc_coord(*v)) - own(p, i)));
             }
         }
+        note("extent", out);
         for p in all().filter(|p| !p.info.pts.is_empty()) {
             put_varint(out, p.info.pts.len() as u64);
             for (i, v) in p.info.pts.iter().flat_map(|at| at.iter().enumerate()) {
                 put_varint(out, zigzag(step(model::enc_coord(*v as f64)) - own(p, i)));
             }
         }
+        note("points", out);
         for (first, count) in all().filter_map(|p| p.info.h) {
             put_varint(out, first);
             put_varint(out, count as u64);
         }
+        note("houses", out);
     }
 }
