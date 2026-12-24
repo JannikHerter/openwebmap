@@ -199,6 +199,10 @@ function stateAt({ oh, nights }: Hours, now: Date): OpenState & { comment?: stri
     const current = nights.find(([from, to]) => from <= now && now < to);
     state = !current ? "closed" : current[2] ? "unknown" : "open";
     next = current ? current[1] : nights.find(([from]) => from > now)?.[0];
+    // another remark ("Christmas Day", until midnight) is no change
+    if (current)
+      for (const [from, to, unknown] of nights)
+        if (+from === Number(next) && unknown === current[2]) next = to;
     if (next && next >= horizon) next = undefined;
     if (current) comment = current[3];
     // (a night that wasn't has nothing to say)

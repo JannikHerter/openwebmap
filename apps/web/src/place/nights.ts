@@ -82,7 +82,7 @@ export function openNights(
     // "Tu 00:00-02:00 off" does mean Monday's night
     const morning = ruleAt(+midnight + 60_000);
     if (/\b(?:off|closed)\b/.test(morning) && FIRST_TIME.test(morning)) continue;
-    // the evening's rule for that one day: what it has after midnight is the night
+    // the evening's (last) rule for that one day: what it has after midnight is the night
     const day = plusDays(midnight, -1);
     const date = `${day.getFullYear()} ${MONTHS[day.getMonth()]} ${String(day.getDate()).padStart(2, "0")}`;
     nights.push(

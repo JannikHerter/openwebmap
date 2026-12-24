@@ -123,6 +123,8 @@ describe("nights past midnight", () => {
         "closed",
         "2027-01-09T09:00",
       ],
+      // Christmas Day, by its name only until midnight
+      ["Mo-Fr 17:00-23:00; Sa,Su,PH 12:00-02:00", "2026-12-25T19:00", "open", "2026-12-26T02:00"],
       // nothing in the next eight days
       ["Jan 1 18:00-02:00; Jan 2 off", "2027-01-02T01:00", "open", "2027-01-02T02:00"],
       ["Jan 1 18:00-02:00; Jan 2 off", "2027-01-02T03:00", "closed", undefined],
