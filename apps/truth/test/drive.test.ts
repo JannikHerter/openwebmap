@@ -1,0 +1,75 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import { type AskDrive, checkDrive, parseTrace } from "../src/drive.ts";
+import { isTrusted, parseStretch, parseTime } from "../src/ndw.ts";
+
+const fixture = (name: string, end: string) =>
+  readFileSync(new URL(`fixtures/${name}.xml`, import.meta.url), "utf8")
+    .split(end)
+    .slice(0, -1);
+const stretches = fixture("ndw-stretches", "</roa:measurementSite>").map(parseStretch);
+const times = fixture("ndw-times", "</roa:siteMeasurements>").map(parseTime);
+const [camera, , loop, cars] = stretches;
+
+test("NDW's stretches: how they are measured, their line and length", () => {
+  expect(stretches.map((s) => s?.by)).toEqual(["camera", "camera", "loop", "car-data"]);
+  expect(camera?.lengthM).toBe(897);
+  expect(camera?.line[0]).toEqual([4.564168, 51.951011]);
+  expect(camera?.name).toContain("Prins Alexanderlaan");
+});
+
+test("NDW's times: cameras that saw nobody have none", () => {
+  expect(times[1]).toBeUndefined();
+  expect(times[3]).toMatchObject({ id: "PLB01_N280_13b" });
+  expect(times[3]?.seconds).toBeGreaterThan(0);
+  expect(times[3]?.normalS).toBeGreaterThan(0);
+  expect(times[2]?.normalS).toBeUndefined();
+});
+
+test("two cars in front of cameras are no truth, three are", () => {
+  if (!camera) throw new Error("no fixture");
+  const t = { id: camera.id, at: "2026-12-24T09:19:00Z", seconds: 100 };
+  expect(isTrusted(camera, { ...t, inputs: 2 })).toBe(false);
+  expect(isTrusted(camera, { ...t, inputs: 3 })).toBe(true);
+  // seven cars, one of them parked on the way: 144 s, give or take 262
+  expect(times[0]).toMatchObject({ inputs: 7, spreadS: 354.15 });
+  expect(isTrusted(camera, times[0] as NonNullable<(typeof times)[0]>)).toBe(false);
+});
+
+const router =
+  (kph: number, stretch = 1): AskDrive =>
+  async () =>
+    parseTrace({
+      edges: [
+        {
+          length: ((cars?.lengthM ?? 0) / 1000) * stretch,
+          speed: kph,
+          speed_limit: 80,
+          road_class: "primary",
+          use: "road",
+          end_node: { elapsed_time: ((cars?.lengthM ?? 0) * stretch * 3.6) / kph },
+        },
+      ],
+    });
+
+test("a time for another road is not judged", async () => {
+  if (!cars) throw new Error("no fixture");
+  const t = {
+    id: cars.id,
+    at: "2026-12-24T09:19:00Z",
+    seconds: (cars.lengthM * 3.6) / 70,
+    quality: 90,
+  };
+  expect(await checkDrive(cars, t, { today: router(70, 1.2) })).toBeUndefined();
+  const check = await checkDrive(cars, t, { today: router(40), new: router(68) });
+  expect(check?.verdict).toEqual({ today: "off", new: "ok" });
+  expect(check?.features).toMatchObject({ road: "primary", limit: 80, lights: "none" });
+});
+
+test("live answers are never graded with the car data they are made from", async () => {
+  if (!cars || !loop) throw new Error("no fixture");
+  const t = { at: "2026-12-24T09:19:00Z", seconds: 60, quality: 90 };
+  expect(
+    await checkDrive(cars, { ...t, id: cars.id }, { today: router(40) }, true),
+  ).toBeUndefined();
+});

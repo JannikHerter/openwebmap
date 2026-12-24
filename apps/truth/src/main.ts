@@ -1,0 +1,147 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { parseArgs } from "node:util";
+import { findCauses } from "./causes.ts";
+import { type Check, hash } from "./check.ts";
+import { type AskDrive, checkDrive, valhalla } from "./drive.ts";
+import { type MeasuredTime, parseStretch, parseTime, records, type Stretch } from "./ndw.ts";
+import { compare, groupBy, score, worstLosses } from "./score.ts";
+
+const USAGE = `node apps/truth/src/main.ts drive --stretches <reistijden_configuratie_meetlocaties.xml.gz>
+    --times <reistijden_meetgegevens.xml.gz> --engine today=http://localhost:8002 [--engine new=…]
+    --out checks.ndjson [--n 1000] [--by camera,loop,car-data] [--live]
+node apps/truth/src/main.ts report checks.ndjson [--json report.json]      (docs/truth.md)`;
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    stretches: { type: "string" },
+    times: { type: "string" },
+    engine: { type: "string", multiple: true },
+    out: { type: "string" },
+    n: { type: "string", default: "1000" },
+    by: { type: "string", default: "camera,loop,car-data" },
+    live: { type: "boolean", default: false },
+    json: { type: "string" },
+  },
+});
+
+/** Requests at the same time: the machine is shared. */
+const AT_ONCE = 2;
+
+async function drive(): Promise<void> {
+  const { stretches, times, out } = values;
+  const engines: Record<string, AskDrive> = {};
+  for (const e of values.engine ?? []) {
+    const at = e.indexOf("=");
+    engines[e.slice(0, at)] = valhalla(e.slice(at + 1));
+  }
+  if (!stretches || !times || !out || !Object.keys(engines).length) throw new Error(USAGE);
+  const measured = new Map<string, MeasuredTime>();
+  for await (const xml of records(times, "roa:siteMeasurements")) {
+    const t = parseTime(xml);
+    if (t) measured.set(t.id, t);
+  }
+  const perKind = new Map<string, Stretch[]>(values.by.split(",").map((by) => [by, []]));
+  for await (const xml of records(stretches, "roa:measurementSite")) {
+    const s = parseStretch(xml);
+    // short stretches are mostly rounding: NDW gives whole seconds for loops and cameras
+    if (s && measured.has(s.id) && s.lengthM >= 400) perKind.get(s.by)?.push(s);
+  }
+  const checks: Check[] = [];
+  const asked: Record<string, string> = {};
+  for (const [by, all] of perKind) {
+    all.sort((a, b) => hash(a.id) - hash(b.id));
+    const before = checks.length;
+    let next = 0;
+    const worker = async () => {
+      while (next < all.length && checks.length - before < Number(values.n)) {
+        const s = all[next++] as Stretch;
+        const check = await checkDrive(s, measured.get(s.id) as MeasuredTime, engines, values.live);
+        if (check) checks.push(check);
+      }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, worker));
+    asked[by] = `${checks.length - before} of ${next} asked, ${all.length} there`;
+  }
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, `${checks.map((c) => JSON.stringify(c)).join("\n")}\n`);
+  console.log(asked);
+}
+
+const pct = (x: number) => `${x > 0 ? "+" : ""}${(100 * x).toFixed(1)}%`;
+
+async function report(file: string): Promise<void> {
+  const text = await readFile(file, "utf8");
+  const checks = text
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Check);
+  const counted = checks.filter((c) => c.truth.heldOut);
+  if (counted.length < checks.length)
+    console.log(
+      `${checks.length - counted.length} checks don't count: an engine knows their truth`,
+    );
+  const engines = Object.keys(counted[0]?.answers ?? {});
+  const groups = groupBy(counted, (c) => `${c.place.country} ${c.kind} ${c.truth.source}`);
+  const result = {
+    at: counted[0]?.at,
+    scores: engines.flatMap((engine) =>
+      [...groups].map(([group, cs]) => ({ group, engine, ...score(cs, engine) })),
+    ),
+    causes: Object.fromEntries(engines.map((e) => [e, findCauses(counted, e)])),
+    comparison:
+      engines[0] && engines[1]
+        ? compare(counted, engines[0], engines[1], (c) =>
+            [c.place.country, c.truth.source, c.features.road, c.features.limit].join(" "),
+          )
+        : [],
+  };
+  console.table(
+    result.scores.map((s) => ({
+      group: s.group,
+      engine: s.engine,
+      checks: s.checks,
+      "off by (median)": pct(s.bias),
+      typical: pct(s.typical),
+      p90: pct(s.p90),
+      ok: s.ok,
+      off: s.off,
+      unclear: s.unclear,
+    })),
+  );
+  for (const [engine, causes] of Object.entries(result.causes)) {
+    console.log(`\nCauses, ${engine}:`);
+    for (const c of causes)
+      console.log(
+        `  ${JSON.stringify(c.where)}: ${pct(c.bias)}, ${c.off} of ${c.checks} off, explains ${pct(c.explains)}; e.g. ${c.examples[0] ?? "-"}`,
+      );
+  }
+  if (engines[0] && engines[1]) {
+    console.log(`\n${engines[1]} against ${engines[0]}:`);
+    console.table(
+      result.comparison
+        .filter((c) => c.result !== "too few")
+        .map((c) => ({
+          group: c.group,
+          checks: c.checks,
+          typical: `${pct(c.old.typical)} → ${pct(c.new.typical)}`,
+          off: `${c.old.off} → ${c.new.off}`,
+          result: c.result,
+        })),
+    );
+    for (const c of worstLosses(counted, engines[0], engines[1]))
+      console.log(
+        `  lost: ${c.id} ${pct(c.error[engines[0]] ?? 0)} → ${pct(c.error[engines[1]] ?? 0)} ${JSON.stringify(c.features)}`,
+      );
+  }
+  if (values.json) await writeFile(values.json, JSON.stringify(result, null, 1));
+}
+
+const [command, file] = positionals;
+if (command === "drive") await drive();
+else if (command === "report" && file) await report(file);
+else {
+  console.error(USAGE);
+  process.exitCode = 64;
+}
