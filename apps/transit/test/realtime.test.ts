@@ -1,4 +1,5 @@
 import {
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -548,28 +549,55 @@ describe("RtRelay.restore", () => {
   });
 
   it("doesn't ask a publisher sooner than without the restart", async () => {
-    const t = setup({ hostGaps: { "gtfs.openov.nl": 30 }, feeds: FEEDS.slice(0, 2) });
-    startAtMade(t);
-    await run(t, 31);
-    const u = setup({
-      feeds: FEEDS.slice(0, 2),
-      hostGaps: { "gtfs.openov.nl": 30 },
-      dir: t.dir,
-      now: t.clock.now,
-    });
-    await u.relay.restore();
-    await run({ ...u, clock: t.clock }, 90);
-    const asked = [...t.calls, ...u.calls].map((c) => [
-      FEEDS.find((f) => f.url === c.url)?.id,
-      c.at / 1000 - made,
-    ]);
-    expect(asked).toEqual([
+    // when each feed is asked (s), with a restart after `at` s
+    const asked = async (feeds: RtFeed[], gapS: number, at: number, s: number) => {
+      const options = { feeds, hostGaps: { "gtfs.openov.nl": gapS } };
+      const t = setup(options);
+      startAtMade(t);
+      await run(t, at);
+      const u = setup({ ...options, dir: t.dir, now: t.clock.now });
+      await u.relay.restore();
+      await run({ ...u, clock: t.clock }, s - at);
+      return [...t.calls, ...u.calls].map((c) => [
+        FEEDS.find((f) => f.url === c.url)?.id,
+        c.at / 1000 - made,
+      ]);
+    };
+    // the gap between two feeds of a host: nl-3 is due at 31 s, but not allowed yet
+    expect(await asked(FEEDS.slice(0, 3), 30, 31, 91)).toEqual([
       ["nl-1", 0],
       ["nl-2", 30],
-      ["nl-1", 60],
-      ["nl-2", 90],
-      ["nl-1", 120],
+      ["nl-3", 60],
+      ["nl-1", 90],
     ]);
+    // the feed's own minute: its host could be asked after a second
+    expect(await asked(FEEDS.slice(0, 1), 1, 20, 61)).toEqual([
+      ["nl-1", 0],
+      ["nl-1", 60],
+    ]);
+  });
+
+  it("starts without copies when the folder has what it can't delete", async () => {
+    const t = setup({ feeds: TRIPS_ONLY });
+    mkdirSync(join(t.dir, "x.pb.zst"));
+    expect(await t.relay.restore()).toBe(0);
+    expect(t.logs).toHaveLength(1);
+    rmSync(t.dir, { recursive: true });
+    expect(await t.relay.restore()).toBe(0);
+    expect(t.logs).toHaveLength(2);
+  });
+
+  it("asks for the whole feed again when its file is gone", async () => {
+    const t = setup({ feeds: FEEDS.slice(0, 1) });
+    const same = () => new Response(null, { status: 304 });
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS, '"a"'), same, t.ok(TRIPS, '"a"')]);
+    await run(t, 1);
+    rmSync(join(t.dir, readdirSync(t.dir)[0] ?? ""));
+    await run(t, 60);
+    expect(t.relay.get("nl-1").status).toBe(503);
+    await run(t, 200);
+    expect(t.calls[2]?.headers["If-None-Match"]).toBeUndefined();
+    expect(await bytesOf(t.relay.get("nl-1"))).toEqual(TRIPS);
   });
 
   it("serves no copy longer than restoredMaxAgeS after the publisher's last answer", async () => {

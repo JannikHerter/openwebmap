@@ -472,17 +472,23 @@ export class RtRelay {
   /**
    * Takes over the copies an earlier run left in the folder, before start(), and deletes the
    * rest of them (too old, broken, feeds that are no longer in the list, half-written files).
-   * Returns how many are served again.
+   * Returns how many are served again. Never fails: without the copies the relay only has to ask
+   * for all feeds first.
    */
   async restore(): Promise<number> {
+    const failed = (e: Error) => this.opts.log?.(`GTFS-RT: copies of before: ${e.message}`);
     const feeds = new Map([...this.feeds.values()].map((f) => [f.name, f]));
     let restored = 0;
+    const names = await readdir(this.opts.dir).catch((e: Error) => {
+      failed(e);
+      return [];
+    });
     // (one after another: each is unpacked in memory)
-    for (const name of await readdir(this.opts.dir)) {
+    for (const name of names) {
       if (!COPY_NAME.test(name)) continue;
       const f = feeds.get(name);
       if (f && (await this.restoreCopy(f).catch(() => false))) restored++;
-      else await rm(join(this.opts.dir, name), { force: true });
+      else await rm(join(this.opts.dir, name), { force: true }).catch(failed);
     }
     return restored;
   }
@@ -598,10 +604,14 @@ export class RtRelay {
       } catch (e) {
         if (!(e instanceof NotModified)) throw e;
       }
-      f.confirmedAt = this.opts.now();
-      delete f.restoredUntil;
+      const confirmed = new Date(this.opts.now());
       // for restore() (a new file has this time already, by the system's clock)
-      await utimes(file, new Date(f.confirmedAt), new Date(f.confirmedAt));
+      await utimes(file, confirmed, confirmed).catch((e) => {
+        delete f.bytes; // the file is gone: ask for all of it again, not only for changes
+        throw e;
+      });
+      f.confirmedAt = confirmed.getTime();
+      delete f.restoredUntil;
       f.ok++;
       delete f.error;
       f.failures = 0;
