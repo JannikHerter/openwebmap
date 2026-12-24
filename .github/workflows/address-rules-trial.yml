@@ -44,7 +44,10 @@ jobs:
           DUCKDB=$PWD/data/bin/duckdb engine/tools/address-lab/truth.sh "$R" data/truth.tsv data/raw & c=$!
           (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool zstd) > /dev/null 2>&1 & e=$!
           (cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living -p address-lab 2>&1 | tail -3) & d=$!
-          for p in $a $b $c $d $e; do wait $p; done; rm -rf data/raw; ls -la data; df -h . | tail -1
+          for p in $a $b $c $d $e; do wait $p; done; rm -rf data/raw
+          # only what has a name or an address: the whole of Belgium doesn't fit into the runner's memory
+          osmium tags-filter data/osm.pbf -o data/some.osm.pbf 'nwr/name,name:*,alt_name,old_name,loc_name,official_name,short_name,int_name' 'nwr/addr:*' nwr/postal_code nwr/boundary=postal_code r/type=associatedStreet,street
+          ls -la data; mv data/some.osm.pbf data/osm.pbf; df -h . | tail -1; free -m | head -2
       - name: Samples
         run: |
           mkdir -p sample
@@ -67,16 +70,15 @@ jobs:
           rows('jsonl', subprocess.Popen(['zstd', '-dc', 'data/dump.zst'], stdout=subprocess.PIPE).stdout, centre)
           P
           ls -la sample
+      - uses: actions/upload-artifact@v7
+        with: { name: "sample-${{ matrix.id }}", path: sample, retention-days: 30 }
       - name: The whole region
         run: |
           B=engine/target/release; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
           t $B/owm-living build data/osm.pbf data/store 4 2>&1 | tail -3; rm data/osm.pbf
           t $B/address-lab roads data/store > out/roads.txt; cat out/roads.txt
-          zstd -dc data/dump.zst | t $B/address-lab compare data/truth.tsv data/store ${{ matrix.cc }} - 2> out/log.txt > out/score.txt; cat out/log.txt out/score.txt
+          zstd -dc data/dump.zst | t $B/address-lab compare data/truth.tsv data/store ${{ matrix.cc }} - out/misses.txt 2> out/log.txt > out/score.txt; cat out/log.txt out/score.txt; head -c 30000000 out/misses.txt > out/m; mv out/m out/misses.txt; zstd -q --rm out/misses.txt
           (echo "### ${{ matrix.id }}"; echo '```'; cat out/score.txt; echo '```') >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "out-${{ matrix.id }}", path: out, retention-days: 30 }
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: "sample-${{ matrix.id }}", path: sample, retention-days: 30 }
