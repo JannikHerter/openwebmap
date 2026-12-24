@@ -26,6 +26,8 @@ si
 # own, because every feed makes every trip search slower, also the ones elsewhere: add countries
 # one after the other (docs/rollout-europe.md#timetables), then run transit-credits.ts and add
 # them to TIMETABLES in the apps (transit/coverage.ts, TransitCoverage.kt).
+# "eu" is one of them: the coaches across borders (FlixBus, BlaBlaCar Bus), in all of Europe. They
+# come in with the first import after it is added here.
 # TRANSIT_COUNTRIES="de fr" previews another set.
 TIMETABLES="de nl be lu at ch li"
 # Every country of Europe that Geofabrik and Photon have, one per line:
@@ -134,7 +136,7 @@ TILES_BBOX="${REGION_BBOX:-$TILES_BBOX}"
 if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
   TRANSIT_COUNTRIES=""
   for code in $TIMETABLES; do
-    [[ " ${COUNTRY_CODES[*]} " != *" $code "* ]] || TRANSIT_COUNTRIES+="${TRANSIT_COUNTRIES:+ }$code"
+    [[ " ${COUNTRY_CODES[*]} eu " != *" $code "* ]] || TRANSIT_COUNTRIES+="${TRANSIT_COUNTRIES:+ }$code"
   done
   unset code
 fi
