@@ -1,0 +1,30 @@
+# The engine that runs search, routing and public transport on the user's device
+# (docs/research/2026-12-engine.md). Library crates build for wasm32-unknown-unknown: no files, threads,
+# clocks, sockets or C code in them; programs that write the data are in tools/.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+# inflating blocks; pure Rust, 11 kB of WASM (Brotli)
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+
+# what browsers download
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
