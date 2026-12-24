@@ -7,7 +7,10 @@ another. The disk answers many at once, so this does the same work in seconds:
 
 - each tile's first page: the first route that uses a file of lower bounds compares it with every
   tile of the graph (LowerBoundsFile::Open)
-- the graph's upper levels (motorways, then main roads), which lie at the start of the archive
+- the arcs in the lower bounds for cars and trucks: a long drive looks at thousands of them, and
+  each one is a read of its own
+- the graph's motorways (level 0). The other levels and the bounds for bikes are too large, and one
+  route needs only a small part of them.
 
 What it reads are pages of files, in this container's memory limit like those Valhalla reads
 itself. It stops at a share of that limit, so that a small one isn't filled with them. Whatever goes
@@ -22,11 +25,11 @@ import sys
 import tarfile
 import time
 
-SHARE = 0.25  # of the container's memory limit, at most
-READERS = 8
+SHARE = 0.4  # of the container's memory limit, at most
+READERS = 4
 BLOCK = 1 << 20
-# lower_bounds.h: 8 numbers in the header, the second is how many tiles follow, 48 bytes each
-BOUNDS_HEADER, BOUNDS_TILE = struct.Struct("<8Q"), 48
+# lower_bounds.h: the file's header (magic, tiles, nodes, edges, vertices, arcs, …), then its parts
+BOUNDS = struct.Struct("<8Q")
 
 
 def limit():
@@ -75,18 +78,20 @@ def warm(folder, reader):
     index = tiles(graph)
     page = mmap.PAGESIZE
     reader.take(graph, [(offset // page * page, page) for offset, _, _ in index])
-    bounds = f"{folder}/lower-bounds"
+    bounds, files = f"{folder}/lower-bounds", {}
     for name in sorted(os.listdir(bounds)) if os.path.isdir(bounds) else []:
         if name.endswith(".bounds"):
-            file = os.open(f"{bounds}/{name}", os.O_RDONLY)
-            count = BOUNDS_HEADER.unpack(os.pread(file, BOUNDS_HEADER.size, 0))[1]
-            reader.take(file, blocks(0, BOUNDS_HEADER.size + count * BOUNDS_TILE))
-            os.close(file)
+            files[name] = os.open(f"{bounds}/{name}", os.O_RDONLY)
+            header = BOUNDS.unpack(os.pread(files[name], BOUNDS.size, 0))
+            reader.take(files[name], blocks(0, BOUNDS.size + header[1] * 48))
+    if "road.bounds" in files:
+        _, count, nodes, _, vertices, arcs, _, _ = BOUNDS.unpack(os.pread(files["road.bounds"], BOUNDS.size, 0))
+        first_arcs = BOUNDS.size + count * 48 + nodes * 4
+        reader.take(files["road.bounds"], blocks(first_arcs, first_arcs + (vertices + 1) * 4 + arcs * 12))
     os.posix_fadvise(graph, 0, 0, os.POSIX_FADV_NORMAL)
-    for level in (0, 1):
-        places = [(offset, offset + size) for offset, tile, size in index if tile & 7 == level]
-        if places:
-            reader.take(graph, blocks(min(places)[0], max(end for _, end in places)))
+    motorways = [(offset, offset + size) for offset, tile, size in index if tile & 7 == 0]
+    if motorways:
+        reader.take(graph, blocks(min(motorways)[0], max(end for _, end in motorways)))
 
 
 def main():

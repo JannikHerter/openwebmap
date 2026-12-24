@@ -51,18 +51,23 @@ sys.argv = ["", sys.argv[2]]; w.main()`;
 
 const MB = 1_000_000;
 
-it("reads the upper levels, and only a page of each other tile", () => {
-  graph([0, 1, 1, 2, 2, 2], 2 * MB);
+it("reads the motorways, and only a page of each other tile", () => {
+  graph([0, 0, 0, 1, 2, 2], 2 * MB);
   expect(warmUp(100 * MB)).toBe("Warm-up: 6 MB read in … s");
 });
 
-it("reads the start of the lower bounds, as far as their list of tiles goes", () => {
+it("reads the lists of tiles of all lower bounds, and the arcs of the cars'", () => {
   graph([2], MB);
   mkdirSync(join(dir, "lower-bounds"));
-  const bounds = Buffer.alloc(9 * MB);
-  bounds.writeBigUInt64LE(100_000n, 8);
+  // tiles 1 MB, vertices of the nodes 4 MB, first arcs 2 MB, arcs 6 MB, turns 7 MB
+  const parts = [0, 20_833, 1_000_000, 7 * MB, 500_000, 500_000];
+  const bounds = Buffer.alloc(20 * MB + 64);
+  parts.forEach((n, i) => {
+    bounds.writeBigUInt64LE(BigInt(n), i * 8);
+  });
+  writeFileSync(join(dir, "lower-bounds/bicycle-city.bounds"), bounds);
   writeFileSync(join(dir, "lower-bounds/road.bounds"), bounds);
-  expect(warmUp(100 * MB)).toBe("Warm-up: 5 MB read in … s");
+  expect(warmUp(100 * MB)).toBe("Warm-up: 10 MB read in … s");
 });
 
 it("stops at its share of the memory", () => {
