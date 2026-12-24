@@ -386,6 +386,34 @@ are staged, swapped and rolled back with the graph's folder.
   countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
   container's limit only as page cache.
 
+### After a start of Valhalla
+
+With nothing in memory, the first long drives wait for the disk: with the 48 countries, London to
+Rome took 15 s on openwebmap.org right after a restart and 3 s when asked again. So the container reads
+the parts that long drives share right after its start, in the background and several at once
+(`infra/valhalla/warm-up.py`):
+
+- the first page of every tile (the first route that uses a file of lower bounds compares it with all of them),
+- the arcs of the lower bounds for cars, trucks and motorcycles (`road.bounds`): all of them, the important
+  ones are spread over the whole file,
+- the motorways of the graph (level 0).
+
+For the 48 countries that is 3.8 GB (2.8 of it the arcs, 1.0 the motorways), read in 11 s on a GitHub
+runner. The load test there, with a limit of 10.5 GB, drives of
+600–1,400 km, median / 95 % / 99 % under (right after the start these are only 17, so the last two are the slowest one):
+
+| | without | with |
+|---|---|---|
+| right after the start | 0.99 / 5.4 / 5.4 s | 0.77 / 2.6 / 2.6 s |
+| 20 minutes of the usual load | 0.74 / 2.5 / 3.0 s | 0.70 / 2.0 / 2.7 s |
+
+- It happens after every start: a swap, a deploy, a crash, a reboot. `docker logs openwebmap-valhalla-1 | grep Warm-up` says
+  what it read and how long it took.
+- It is page cache, within the container's memory limit, and at most 40 % of that. With a smaller limit it
+  reads less, in the order above. Requests are answered meanwhile, and what they need stays longer than what nobody asks for.
+- Bikes have a file of their own per kind of bike, too large to read them all. Their first long ride after a start stays slow.
+- `VALHALLA_WARM_UP=0` in `infra/.env` turns it off (from the container's next start: `docker compose … up -d valhalla`).
+
 ### Router queue
 
 Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
@@ -860,7 +888,7 @@ box: region-update.sh ──start──► GitHub: region-data.yml
                                    plan ─► extracts (a job per group of countries) ─► layer-data
                                             ├─► layer: places, routes, transit, boundaries, small ─► layers
                                             ├─► region-osm ─► graph ─► routing   (all from one day's OSM data; "routing": the lower bounds)
-                                            └─► search (with the job "places")
+                                            └─► search (with "places" and the job "registers")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
      search → layers → terrain → basemap + graph → offline regions
@@ -871,7 +899,9 @@ box: fetch, check, swap  ◄──https──┘
   release's `generation.json` names the day, the commit, the countries, the Protomaps build
   for the basemap, and every file with its size and SHA-256.
 - **Each part by itself.** What a job made is kept, so a failed one runs again alone. The box
-  does that twice, by hand it is "Re-run failed jobs". The release stays a draft until every
+  does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
+  job `registers` are fetched by another runner in the same run (`registers-again`,
+  [addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)). The release stays a draft until every
   part is in it. The next one deletes all but the newest two.
 - **On the box** `region-update.sh` takes one part after the other: check the disk, download
   (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
@@ -904,6 +934,19 @@ box: fetch, check, swap  ◄──https──┘
 
 The checkout on the box must know the countries (`regions.sh`): deploy first, then update.
 
+**Before each update: make room,** also when the timer starts it. The update itself keeps no copies, but a switch
+by hand does: `data/keep` ([step 0](rollout-europe.md#step-0-keep-a-way-back)) becomes as large as the data that was live before.
+Once the new data has proven itself for some days, delete it (not while it is the only copy from before 2026-12-23), and
+look at the disk:
+
+```bash
+rm -rf data/keep
+df -h data    # with the 48 countries in service: 110 GB free for a plain graph (PACK_GRAPH=0), 90 for a packed one
+```
+
+With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
+as they were, those swapped in before it are new ([what each step needs](#disk-during-an-update)).
+
 **Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
 again unless it was complete, and a swap that was cut before its health check is taken back and
 done again. Do it soon after a reboot, the timer doesn't by itself: a cut in the middle of the
@@ -928,7 +971,7 @@ those jobs can only read.
 | | Limit | What we use |
 |---|---|---|
 | [Release files](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) | "Each file included in a release must be under 2 GiB." "Up to 1000 release assets may be associated with a single release." "There is no limit on the total size of a release, nor bandwidth usage." | chunks of 1.9 GB |
-| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min. The layers of all of Europe: 4.5 job hours, the longest job 40 min, 5.5 GB of RAM at most (routing and search come on top) |
+| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 4 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min. The layers of all of Europe: 4.5 job hours, the longest job 40 min, 5.5 GB of RAM at most (routing and search come on top) |
 | Runner | 4 vCPU, 16 GB of RAM; "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." | the same |
 
 **A risk, accepted by the owner on 2026-12-23.** The
