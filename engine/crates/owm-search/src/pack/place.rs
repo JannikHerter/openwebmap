@@ -577,6 +577,12 @@ pub mod write {
         pub static COLUMNS: std::cell::RefCell<Vec<(&'static str, usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
+    /// `x …`, one for each key (only a trial: never freed).
+    fn label(key: &str) -> &'static str {
+        static ALL: std::sync::Mutex<std::collections::BTreeMap<String, &'static str>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+        ALL.lock().unwrap().entry(key.into()).or_insert_with(|| Box::leak(format!("x {key}").into_boxed_str()))
+    }
+
     /// Writes places: (id after `first_id`, primary, the place). `address` gives the number of
     /// an address in the table the reader will have.
     pub fn put_places(
@@ -668,9 +674,14 @@ pub mod write {
         }
         note("OSM id", out);
         for p in all().filter(|p| !p.info.x.is_empty()) {
-            put_names(out, &p.info.x, &shared.extra_keys);
+            put_varint(out, p.info.x.len() as u64);
+            note("extras", out);
+            for (k, v) in &p.info.x {
+                put_varint(out, shared.extra_keys.iter().position(|x| x == k).expect("a key") as u64);
+                put_string(out, v);
+                note(label(k), out);
+            }
         }
-        note("extras", out);
         // from the place's own point as the reader has it
         let own = |p: &Source, i: usize| step(if i.is_multiple_of(2) { p.doc.lon } else { p.doc.lat });
         for (p, e) in all().filter_map(|p| Some((p, p.info.e?))) {

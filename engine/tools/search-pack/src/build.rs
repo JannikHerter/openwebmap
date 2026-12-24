@@ -1207,11 +1207,23 @@ struct Shares {
 
 static SHARES: std::sync::Mutex<BTreeMap<&'static str, Shares>> = std::sync::Mutex::new(BTreeMap::new());
 
-const SETS: [(&str, &[&str]); 4] = [
-    ("SET what only a shown place needs: extras, houses", &["extras", "houses"]),
-    ("SET + OSM id, extent", &["extras", "houses", "OSM id", "extent"]),
-    ("SET + points", &["extras", "houses", "OSM id", "extent", "points"]),
-    ("SET + other names", &["extras", "houses", "OSM id", "extent", "points", "name in a language, other names"]),
+const SETS: [(&str, fn(&str) -> bool); 5] = [
+    ("SET all extras", |c| c.starts_with("x ") || c == "extras"),
+    ("SET overture", |c| c.starts_with("x overture")),
+    ("SET all but what filters ask (cuisine, diet, wheelchair, seats, payment, smoking, internet, takeaway, delivery, sockets)", |c| {
+        c.starts_with("x ")
+            && !["cuisine", "diet", "wheelchair", "outdoor", "indoor", "payment", "smoking", "internet", "takeaway", "delivery", "socket", "toilets"]
+                .iter()
+                .any(|k| c[2..].starts_with(k))
+    }),
+    ("SET contacts, texts, links, hours", |c| {
+        ["opening", "phone", "contact", "website", "email", "reservation", "description", "wiki", "image", "panoramax", "mapillary"]
+            .iter()
+            .any(|k| c.strip_prefix("x ").is_some_and(|c| c.starts_with(k)))
+    }),
+    ("SET all extras, houses, OSM id, extent", |c| {
+        c.starts_with("x ") || ["extras", "houses", "OSM id", "extent"].contains(&c)
+    }),
 ];
 
 /// Every 20th block is packed again without each of its columns.
@@ -1226,10 +1238,10 @@ fn columns(set: &'static str, block: &[u8], places: usize) {
         }
     }
     let packed = Packer.pack(block).len();
-    let without = |leave: &[&str]| {
+    let without = |leave: &dyn Fn(&str) -> bool| {
         let mut less = Vec::with_capacity(block.len());
         let mut at = 0;
-        for (_, from, to) in marks.iter().filter(|m| leave.contains(&m.0)) {
+        for (_, from, to) in marks.iter().filter(|m| leave(m.0)) {
             less.extend(&block[at..*from]);
             at = *to;
         }
@@ -1239,7 +1251,7 @@ fn columns(set: &'static str, block: &[u8], places: usize) {
     let mut names: Vec<&'static str> = marks.iter().map(|m| m.0).collect();
     names.sort_unstable();
     names.dedup();
-    let mut found: Vec<_> = names.iter().map(|n| (*n, without(&[*n]))).collect();
+    let mut found: Vec<_> = names.iter().map(|n| (*n, without(&|c| c == *n))).collect();
     found.extend(SETS.iter().map(|(n, leave)| (*n, without(leave))));
     let mut all = SHARES.lock().unwrap();
     let s = all.entry(set).or_default();
