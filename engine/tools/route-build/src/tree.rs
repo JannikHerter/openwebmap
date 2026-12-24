@@ -350,6 +350,9 @@ pub fn write(folder: &str, o: &Options) {
             if !all.iter().any(|&s| entered[s as usize]) {
                 x.no_entry.push(k);
             }
+            // the search around a destination relies on it
+            let above = |&s: &u32| l.cells.of[h.rank[s as usize] as usize] == NONE;
+            assert!(all.iter().all(above) || !all.iter().any(above));
             for s in all {
                 let v = h.rank[s as usize];
                 if l.cells.of[v as usize] != NONE {

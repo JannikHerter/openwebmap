@@ -90,13 +90,4 @@ impl Cells {
             }
         }
     }
-
-    /// The overlay nodes next to a cell, ascending.
-    pub fn border(&self, c: &Cch, i: u32) -> Vec<u32> {
-        let mut b: Vec<u32> =
-            self.roots[i as usize].iter().flat_map(|&r| c.head[c.up(r as usize)].iter().copied()).collect();
-        b.sort_unstable();
-        b.dedup();
-        b
-    }
 }
