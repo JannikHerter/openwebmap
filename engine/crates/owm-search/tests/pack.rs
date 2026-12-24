@@ -213,9 +213,9 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     };
     let (sources, own) = (sources(), [house(8), house(9)]);
     let street = |id, place| SourceStreet { id, place, houses: &own, before: 0, all: 2 };
-    let starts = vec![(vec!["rue".to_string(), "gare".to_string()], 40)];
+    let starts = [(vec!["rue".to_string(), "gare".to_string()], 40)];
     let entry = |key: &str, kind| Entry { key: key.into(), kind, link: Link { at: 0, len: 0, crc: 7 } };
-    let entries = vec![
+    let entries = [
         entry("ha", tree::Kind::Node { pairs: 9, exact: 1, bytes: 9, small: true }),
         entry("hab\0", tree::Kind::Leaf { to: "habe".into(), pairs: 9 }),
         entry("haupt\0a", tree::Kind::Part { pairs: 9, cut: true, at: Some([1, 2, 3, 4]) }),
@@ -253,7 +253,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     let kinds: Vec<(&str, Vec<u8>, Read)> = vec![
         ("areas", all, Box::new(|b| area::areas(&mut Reader(b)).is_some())),
         ("header", header, Box::new(|b| Header::parse(b, &small, &shared).is_some())),
-        ("starts", area::write::starts(&[starts]), Box::new(|b| Starts::parse(b, 1).is_some())),
+        ("starts", area::write::starts(&[starts.to_vec()]), Box::new(|b| Starts::parse(b, 1).is_some())),
         ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
         ("points", vec![2, 0, 2, 2, 1, 2, 2], Box::new(|b| area::points(b, &small).is_some())),
         ("places", block(&shared, &sources), Box::new(|b| places_of(b).is_some())),
