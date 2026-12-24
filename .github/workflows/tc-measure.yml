@@ -64,7 +64,7 @@ jobs:
           # The timetables were just written: their pages are in the file cache and count for nobody. Out with them, so a server that
           # reads a page has it in its own limit, as on the server after a restart.
           echo +io | sudo tee /sys/fs/cgroup/cgroup.subtree_control /sys/fs/cgroup/system.slice/cgroup.subtree_control >/dev/null
-          f=$(ls -S w/new/data/tt.bin w/new/tt.bin 2>/dev/null | head -1); ls -l "$f" | tee -a out/summary.txt
+          f=w/new/tt.bin; ls -l "$f" | tee -a out/summary.txt
           sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; python3 -I trial/disk.py "$f" | tee -a out/summary.txt
           sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; free -m | tee -a out/summary.txt
           serve today today 18201 $a; serve new new 18202 $b
