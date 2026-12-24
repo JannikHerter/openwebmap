@@ -70,11 +70,17 @@ export interface AskTime {
   optional?: boolean;
 }
 
+/** ISO 4217. */
+export const CURRENCIES = ["EUR", "CHF", "CZK", "DKK"] as const;
+export type AskCurrency = (typeof CURRENCIES)[number];
+
 export const PRICED = ["main", "coffee", "entry"] as const;
 
 export interface AskPrice {
   max: number;
   of: (typeof PRICED)[number];
+  /** The money the question speaks of; without it the money of the place asked about. */
+  currency?: AskCurrency;
   /** "ideally under €15" */
   optional?: boolean;
 }
@@ -221,9 +227,11 @@ export const ASK_REACH_STOPS = 1500;
 
 export interface AskAnswerRequest extends AskLook {
   query: AskQuery;
+  /** Some of the question nobody understood (its words stay with the client): nothing fits for sure. */
+  unsure?: true;
   /** For stops with a `where` of their own; null for the others. */
   looks?: Array<AskLook | null>;
-  /** For `than` "closer": nearer than this. What is cheaper, the client writes into the price. */
+  /** For `than` "closer": the last stop is nearer than this. What is cheaper, the client writes into the price. */
   nearerThanM?: number;
   limit?: number;
 }
@@ -299,14 +307,12 @@ export interface AskStopAnswer {
   looked: number;
 }
 
-/** For prices: the area's currency (ISO 4217). */
-export type AskCurrency = "EUR" | "CHF" | "CZK" | "DKK";
-
 export interface AskAnswer {
   stops: AskStopAnswer[];
   /** The box we have facts for, [west, south, east, north]. */
   area: [number, number, number, number];
   /** `around` isn't in it; on a route: no part of the way is. */
   outside?: true;
+  /** What is paid with there. */
   currency: AskCurrency;
 }

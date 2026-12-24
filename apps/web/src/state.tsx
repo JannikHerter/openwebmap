@@ -4,6 +4,7 @@ import type {
   AskParser,
   AskPrice,
   AskQuery,
+  AskTime,
 } from "@openwebmap/shared/ask";
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
 import type { ChargerFilter } from "./charging/filters.ts";
@@ -111,8 +112,9 @@ export interface AskedAt {
   radiusM?: number;
   route?: NonNullable<AskAnswerRequest["route"]>;
   reach?: NonNullable<AskAnswerRequest["reach"]>;
-  /** Epoch ms: when a day out by public transport begins. */
+  /** Epoch ms: when a day out by public transport begins, and which day that is there. */
   leave?: number;
+  day?: AskTime["day"];
   /** What the words for the place were taken for, or the two ends of the way. */
   places: Place[];
   /** For the stops that are somewhere else, by their number. */

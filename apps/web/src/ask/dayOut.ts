@@ -2,7 +2,12 @@ import type { AskTime } from "@openwebmap/shared/ask";
 import type { RouteOptions } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { bestItinerary, endOfDay } from "../outing/outing.ts";
-import { optionsQuery, planTransit, type TransitItinerary } from "../transit/motis.ts";
+import {
+  optionsQuery,
+  planTransit,
+  type TransitItinerary,
+  type TransitPlan,
+} from "../transit/motis.ts";
 import { fromLocalInput, toLocalInput } from "../transit/time.ts";
 
 /**
@@ -16,6 +21,13 @@ const DAYS = ["su", "mo", "tu", "we", "th", "fr", "sa"];
 const MORNING = "09:00";
 /** Later than this nobody leaves for a day out any more: tomorrow then. */
 const LAST_HOUR = "17:00";
+/** As the service has it (apps/ask/src/time.ts). */
+const NIGHT_ENDS = "05:00";
+
+/** A trip whose start has passed that long ago isn't the one the question means now. */
+const OLD_MS = 3_600_000;
+export const isPast = (leave: number | undefined, now: number) =>
+  leave !== undefined && leave < now - OLD_MS;
 
 /** When a day out begins: in time for the hour asked for, else in the morning, never before now. */
 export function leaveAt(
@@ -27,14 +39,17 @@ export function leaveAt(
   const clock = toLocalInput(now, timeZone);
   const today = DAYS.indexOf(weekday(clock));
   const wanted = time?.day === "weekend" ? (today === 0 ? 0 : 6) : DAYS.indexOf(time?.day ?? "");
-  let days = time?.day === "tomorrow" ? 1 : wanted >= 0 ? (wanted - today + 7) % 7 : 0;
+  // (at one in the morning "tomorrow" is after the night)
+  const late = clock.slice(11) < NIGHT_ENDS;
+  let days = time?.day === "tomorrow" ? (late ? 0 : 1) : wanted >= 0 ? (wanted - today + 7) % 7 : 0;
   if (!time && clock.slice(11) >= LAST_HOUR) days = 1;
   const on = (h: string) =>
     fromLocalInput(
       `${new Date(Date.parse(`${clock.slice(0, 10)}T12:00Z`) + days * 86_400_000).toISOString().slice(0, 10)}T${h}`,
       timeZone,
     ) as number;
-  const at = time?.at && time.at !== "now" ? on(time.at) - withinMin * 60_000 : on(MORNING);
+  if (time?.at === "now") return now;
+  const at = time?.at ? on(time.at) - withinMin * 60_000 : on(MORNING);
   return Math.max(now, at);
 }
 const weekday = (clock: string) => DAYS[new Date(`${clock.slice(0, 10)}T12:00Z`).getUTCDay()] ?? "";
@@ -49,9 +64,20 @@ export interface DayPlan {
   home?: TransitItinerary;
 }
 
+/** Every way there is; around the corner that is a walk, and MOTIS names no other. */
+const waysOf = ({ itineraries, walk }: TransitPlan) => [...itineraries, ...(walk ? [walk] : [])];
+
+interface When {
+  leave: number;
+  back?: string | undefined;
+  timeZone: string;
+  /** The first place's hours that day, "10:00–18:00", and its time zone. */
+  open?: { hours: string | undefined; timeZone: string };
+}
+
 export async function planDay(
   { from, to, last = to }: { from: LngLat; to: LngLat; last?: LngLat },
-  { leave, back, timeZone }: { leave: number; back?: string | undefined; timeZone: string },
+  { leave, back, timeZone, open }: When,
   options: RouteOptions,
   signal: AbortSignal,
   plan: typeof planTransit = planTransit,
@@ -63,21 +89,44 @@ export async function planDay(
     plan({ from, to, time: leave, arriveBy: false, ...asked }, signal),
     plan({ from: last, to: from, time: until, arriveBy: true, ...asked }, signal),
   ]);
-  const there = bestItinerary(out.itineraries, false) ?? out.walk;
+  let there = bestItinerary(waysOf(out), false);
   if (!there) return undefined;
+  // nobody wants to stand in front of the door for an hour
+  const sameDay = toLocalInput(there.end, timeZone).slice(0, 10) === day;
+  const opens = open && sameDay && opensAfter(open.hours, there.end, open.timeZone);
+  if (opens && opens < until) {
+    const later = await plan({ from, to, time: opens, arriveBy: true, ...asked }, signal);
+    const ways = waysOf(later).filter((it) => it.start >= leave && it.end <= opens);
+    there = bestItinerary(ways, true) ?? there;
+  }
+  const arrived = there.end;
   const home = bestItinerary(
-    ret.itineraries.filter((it) => it.start > there.end && it.end <= until),
+    waysOf(ret).filter((it) => it.start > arrived && it.end <= until),
     true,
   );
   return { there, ...(home ? { home } : {}) };
 }
 
+/** "10:00–12:00, 17:00+" → its spans, each to midnight at most. */
+const spansOf = (hours: string | undefined) =>
+  [...(hours ?? "").matchAll(/(\d\d:\d\d)(?:–(\d\d:\d\d)|\+)/g)].map(([, opens = "", closes]) => ({
+    opens,
+    closes: !closes || closes <= opens ? "24:00" : closes,
+  }));
+
+/** When a place that is still closed then opens on that day. */
+function opensAfter(hours: string | undefined, ms: number, timeZone: string): number | undefined {
+  const there = toLocalInput(ms, timeZone);
+  const clock = there.slice(11);
+  const spans = spansOf(hours);
+  if (spans.some((s) => s.opens <= clock && clock < s.closes)) return undefined;
+  const next = spans.find((s) => s.opens > clock);
+  return next && fromLocalInput(`${there.slice(0, 10)}T${next.opens}`, timeZone);
+}
+
 /** Whether "10:00–12:00, 14:00–17:00" has any time between two clocks; undefined: can't tell. */
 export function openBetween(hours: string | undefined, from: string, to: string) {
-  const spans = [...(hours ?? "").matchAll(/(\d\d:\d\d)(?:–(\d\d:\d\d)|\+)/g)];
+  const spans = spansOf(hours);
   if (!spans.length) return undefined;
-  return spans.some(([, opens = "", closes]) => {
-    const end = !closes || closes <= opens ? "24:00" : closes;
-    return opens < to && end > from;
-  });
+  return spans.some((s) => s.opens < to && s.closes > from);
 }

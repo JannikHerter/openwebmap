@@ -61,6 +61,7 @@ export interface Known extends Place {
 
 /** The side of a square, in degrees. */
 export const SQUARE = 0.01;
+const BEYOND = 0.5;
 const COLUMN = 100_000;
 const columnOf = (lon: number) => Math.floor(lon / SQUARE) + 18_000;
 const rowOf = (lat: number) => Math.floor(lat / SQUARE) + 9000;
@@ -119,6 +120,16 @@ export class Store {
   get area(): Box {
     return JSON.parse(this.meta("area") ?? "[0,0,0,0]") as Box;
   }
+
+  /** Where places can be: nothing outside of it is worth a look (a lake's edge can stick out). */
+  private get reach(): Box {
+    if (!this.reaches) {
+      const [w, s, e, n] = this.meta("area") ? this.area : [-180, -90, 180, 90];
+      this.reaches = [w - BEYOND, s - BEYOND, e + BEYOND, n + BEYOND];
+    }
+    return this.reaches;
+  }
+  private reaches: Box | undefined;
 
   add(place: Place, facts: Fact[] = [], dishes: Dish[] = []) {
     const { lastInsertRowid: id } = this.sql(
@@ -202,12 +213,10 @@ export class Store {
     return this.rows(true, kinds, box);
   }
 
-  private rows(
-    edge: boolean,
-    kinds: string[],
-    [west, south, east, north]: Box,
-    keep?: Keep,
-  ): Row[] {
+  private rows(edge: boolean, kinds: string[], box: Box, keep?: Keep): Row[] {
+    const [w, s, e, n] = this.reach;
+    const [west, south] = [Math.max(box[0], w), Math.max(box[1], s)];
+    const [east, north] = [Math.min(box[2], e), Math.min(box[3], n)];
     const out: Row[] = [];
     // (a place can be of two of the kinds)
     const seen = new Set<string>();

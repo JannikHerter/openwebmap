@@ -40,7 +40,7 @@ Options looked at:
   - OSM and the website disagree: *unknown*, and both are shown.
   - What no source says, but usually follows, is shown as *probably*, with the reason: a snack bar's kitchen while it is
     open, a playground without hours, a playground that nobody names a price for, a shop that nobody names a
-    chain for, and a park with no big road or railway on the map near it (`traffic-noise.ts`). There are only these five.
+    chain for, and a park with no big road or railway on the map near it, nor near any point of its edge (`traffic-noise.ts`). There are only these five.
   - A sentence with a "no" in it is never a *yes*, and a dish missing from the menu we read is *unknown*, not *no*.
   - Gluten-free and halal from a website are never a *yes*: "the website says so, please ask there".
   - Hours and prices older than 90 days don't count.
@@ -51,7 +51,10 @@ Options looked at:
   along. The day out itself (the way there, the hours that day, the last way back) is put together on the device from
   two plans, like an Outing (ADR 0019).
 - **"Something closer" and "cheaper"** compare with the first place of the answer before; the app fills in the number,
-  the query only says which.
+  the query only says which. If the price of that place isn't known, the app says so and nothing fits.
+- **A price keeps its money.** "Under €15" is only held against prices in euros: nobody converts a Czech ticket.
+- **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
+  comma, and where a sentence can mean two things ("no music and dogs") the words are handed back.
 - **Facts come from the places' own websites**, read slowly and with every "no" respected, by rules that keep the
   sentence they read ([website-facts.md](../data-sources/website-facts.md)).
 - **Off by default.** The service has a compose profile of its own (`ask`). Without it the app shows no sign of it.

@@ -7,6 +7,7 @@ import {
   type AskLook,
   type AskParseResponse,
   type AskPlace,
+  type AskPrice,
   type AskQuery,
   type AskWhere,
 } from "@openwebmap/shared/ask";
@@ -40,10 +41,10 @@ import { Icon } from "../ui/Icon.tsx";
 import { fitPadding } from "../ui/layout.ts";
 import { fetchAnswer, keptAnswer, parseQuestion } from "./api.ts";
 import { useModelConsent } from "./consent.ts";
-import { dayOf } from "./dayOut.ts";
+import { isPast } from "./dayOut.ts";
 import { kindName, useKindNames } from "./kindNames.ts";
 import { useAskStatus } from "./status.ts";
-import { locateAll, type Missing, START, travelMode } from "./where.ts";
+import { locateAll, type Missing, START, travelMode, withinReach } from "./where.ts";
 import {
   type Chip,
   checkDetails,
@@ -105,10 +106,18 @@ function bestOf(answer: AskAnswer | undefined): Omit<AskedBefore, "at"> | undefi
     name: placeOf(place).name,
     distanceM: place.distanceM,
     ...(wish?.type === "price" && detail?.price !== undefined
-      ? { price: { of: wish.price.of, max: detail.price } }
+      ? { price: { ...omitOptional(wish.price), max: detail.price } }
       : {}),
   };
 }
+
+const omitOptional = ({ optional: _, ...price }: AskPrice): AskPrice => price;
+
+/** Cheaper than what costs nothing, or a cent, is nothing. */
+const LEAST = 0.01;
+/** Whether "cheaper" or "closer" has something to hold against: `same`, the distance's place. */
+const comparable = ({ than }: AskQuery, before: AskedBefore | undefined, same: boolean) =>
+  than === "cheaper" ? (before?.price?.max ?? 0) > LEAST : !than || (!!before && same);
 
 /** "Cheaper" than the place before: that is a price like any other. */
 function compared(query: AskQuery, before: AskedBefore | undefined): AskQuery {
@@ -118,14 +127,14 @@ function compared(query: AskQuery, before: AskedBefore | undefined): AskQuery {
   return {
     ...query,
     stops: query.stops.map((stop, i) =>
-      i === last ? { ...stop, price: { ...price, max: Math.max(0, price.max - 0.01) } } : stop,
+      i === last ? { ...stop, price: { ...price, max: Math.max(LEAST, price.max - LEAST) } } : stop,
     ),
   };
 }
 
 /** What the service made of the question. A query without anything to look for is none. */
 function understood(asked: Asked, answer: AskParseResponse): Asked {
-  const query = answer.query?.stops.length ? answer.query : undefined;
+  const query = answer.query?.stops.length ? withinReach(answer.query) : undefined;
   const model = "model" in answer ? answer.model : query ? undefined : "unrelated";
   return {
     ...asked,
@@ -196,11 +205,14 @@ function Question({ asked }: { asked: Asked }) {
   const where = undecided ? undefined : query?.where;
   const whereKey = where && query && whereOf(query);
   // "closer" than a place was means from where that was measured
-  const same = !!query?.than && !!previous && whereOf(previous) === whereKey && before?.at;
+  const kept = before?.at && !isPast(before.at.leave, Date.now()) ? before.at : undefined;
+  const same = !!query?.than && !!previous && whereOf(previous) === whereKey && kept;
+  // yesterday's question about "tomorrow" is about another day now
+  const stale = !!at && isPast(at.leave, Date.now());
   // biome-ignore lint/correctness/useExhaustiveDependencies: `whereKey` stands for all places of the query, and `same` comes with it; a changed route option or area asks nothing again
   useEffect(() => {
     setMissing(undefined);
-    if (!query || !where || at) return;
+    if (!query || !where || (at && !stale)) return;
     if (same) {
       update((asked) => ({ ...asked, at: same }));
       return;
@@ -217,25 +229,32 @@ function Question({ asked }: { asked: Asked }) {
       })
       .catch(() => !signal.aborted && setFailed(true));
     return () => controller.abort();
-  }, [whereKey, picked, at, update, attempt]);
+  }, [whereKey, picked, at, stale, update, attempt]);
 
   // 3. The places
+  const unsure = !!query && (query.notUnderstood.length > 0 || !comparable(query, before, !!same));
   const request = useMemo<AskAnswerRequest | undefined>(
     () =>
-      query && at && !undecided
+      query && at && !stale && !undecided
         ? {
             // where it is was found out here, "my mother" is nobody else's business
             query: {
               ...query,
               where: { kind: "map" },
-              stops: compared(query, before).stops.map(({ where: _where, ...stop }) => ({
-                ...stop,
-                // a day out says when it is open that day, asked or not
-                ...(at.leave && !stop.time
-                  ? { time: { day: dayOf(at.leave), optional: true } }
-                  : {}),
-              })),
+              // (words nobody understood are the user's own)
+              notUnderstood: [],
+              stops: compared(query, before).stops.map(({ where: _where, ...stop }, i) => {
+                const day = at.stops?.[i]?.day ?? at.day;
+                return {
+                  ...stop,
+                  // a day out says when it is open that day, asked or not
+                  ...(day && stop.time?.at !== "now"
+                    ? { time: { ...(stop.time ?? { optional: true }), day } }
+                    : {}),
+                };
+              }),
             },
+            ...(unsure ? { unsure: true } : {}),
             ...lookAt(at),
             ...(at.stops
               ? {
@@ -245,10 +264,10 @@ function Question({ asked }: { asked: Asked }) {
                   }),
                 }
               : {}),
-            ...(query.than === "closer" && before ? { nearerThanM: before.distanceM } : {}),
+            ...(query.than === "closer" && before && same ? { nearerThanM: before.distanceM } : {}),
           }
         : undefined,
-    [query, at, before, undecided],
+    [query, at, stale, before, same, unsure, undecided],
   );
   const [fetched, setFetched] = useState<{ request: AskAnswerRequest; answer: AskAnswer }>();
   const fresh = fetched?.request === request ? fetched?.answer : undefined;
@@ -319,7 +338,10 @@ function Question({ asked }: { asked: Asked }) {
       <button
         type="button"
         className="action"
-        onClick={() => update((asked) => withQuery(asked, { ...query, where: { kind: "map" } }))}
+        onClick={() => {
+          const { back: _back, ...rest } = query;
+          update((asked) => withQuery(asked, { ...rest, where: { kind: "map" } }));
+        }}
       >
         {t("askUseMap")}
       </button>
@@ -360,6 +382,7 @@ function Question({ asked }: { asked: Asked }) {
         <Understood
           asked={asked}
           query={query}
+          compares={comparable(query, before, !!same)}
           currency={answer?.currency}
           onChange={(next) => {
             // (the pressed chip goes away: the focus mustn't go with it)
@@ -492,6 +515,7 @@ function Consent({
 function Understood({
   asked: { by, at, before },
   query,
+  compares,
   currency,
   missing,
   onChange,
@@ -499,6 +523,8 @@ function Understood({
 }: {
   asked: Asked;
   query: AskQuery;
+  /** false: "cheaper", but nobody knows what the place before costs. */
+  compares: boolean;
   currency: AskCurrency | undefined;
   missing: Missing | undefined;
   onChange: (query: AskQuery) => void;
@@ -537,6 +563,12 @@ function Understood({
           <span>{t("askNotUnderstood", { words: query.notUnderstood.join(" · ") })}</span>
         </p>
       ) : null}
+      {compares ? null : (
+        <p className="ask-unanswered">
+          <Icon name="info" size={16} />
+          <span>{t(query.than === "cheaper" ? "askNoPrice" : "askNoDistance")}</span>
+        </p>
+      )}
       {by === "model" ? <p className="hint">{t("askByModel")}</p> : null}
       {[...names].map(([words, place]) =>
         place && picking !== words ? (

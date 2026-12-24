@@ -1,5 +1,7 @@
 import type {
+  AskCurrency,
   AskNearby,
+  AskNot,
   AskPrice,
   AskQuery,
   AskStop,
@@ -10,7 +12,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
-import { ideally, type TakenClock, takeClock, wrongEnd } from "./clock.ts";
+import { ideally, TAKEN, type TakenClock, takeClock, wrongEnd } from "./clock.ts";
 import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import * as W from "./words.ts";
@@ -152,33 +154,72 @@ interface Token {
   capital: boolean;
   /** What stood in front of it: a space, "-" or an apostrophe. */
   joint: string;
+  /** Something ended in front of it: "vegan, …". */
+  comma: boolean;
+  /** ... and it was a price or hours, which are taken out before the words are read. */
+  took: boolean;
 }
 
-const CURRENCY = "(?:€|euros?|eur)";
-const AMOUNT = "(\\d{1,3}(?:[.,]\\d{1,2})?)";
+const CURRENCIES: Array<[AskCurrency, string]> = [
+  ["EUR", "€|euros?|eur"],
+  ["CHF", "chf|sfr\\.?|(?:schweizer )?franken|francs?|frank"],
+  ["CZK", "czk|kč|korun"],
+  ["DKK", "dkk|kroner|kr\\.?"],
+];
+const CURRENCY = `(${CURRENCIES.map(([, words]) => words).join("|")})(?!\\p{L})`;
+const AMOUNT = "(\\d{1,4}(?:[.,]\\d{1,2})?)";
 const UP_TO =
   "(?:unter|bis zu|bis|max(?:imal|\\.)?|höchstens|weniger als|under|below|less than|up to|at most|for less than|onder(?: de)?|minder dan|hooguit|tot|moins de|jusqu'à|maximum)";
 const PRICE = new RegExp(
-  `${UP_TO}\\s*(?:€\\s*)?${AMOUNT}\\s*${CURRENCY}|${UP_TO}\\s*€\\s*${AMOUNT}|(?:für|for|voor|pour)?\\s*${AMOUNT}\\s*${CURRENCY}`,
+  `${UP_TO}\\s*(?:€\\s*)?${AMOUNT}\\s*${CURRENCY}|${UP_TO}\\s*${CURRENCY}\\s*${AMOUNT}|(?:für|for|voor|pour)?\\s*${AMOUNT}\\s*${CURRENCY}`,
   "iu",
 );
+/** The one money a question speaks of. */
+export function moneyIn(text: string): AskCurrency | undefined {
+  const said = CURRENCIES.filter(([, words]) =>
+    new RegExp(`(?<!\\p{L})(?:${words})(?!\\p{L})`, "iu").test(text),
+  );
+  return said.length === 1 ? said[0]?.[0] : undefined;
+}
+/** "ab 20 Euro", "more than €20": not what it may cost at most. */
+const AT_LEAST =
+  /(?<!\p{L})(?:ab|über|mehr als|mindestens|from|over|above|more than|at least|vanaf|boven|meer dan|minstens|minimaal|à partir de|plus de|au moins)\s*$/iu;
 
-function takePrice(text: string): { rest: string; max?: number; optional?: boolean } {
+function takePrice(text: string): {
+  rest: string;
+  max?: number;
+  currency?: AskCurrency;
+  optional?: boolean;
+  unsure?: string;
+} {
   const m = PRICE.exec(text);
-  const amount = m?.[1] ?? m?.[2] ?? m?.[3];
+  const amount = m?.[1] ?? m?.[4] ?? m?.[5];
+  const said = m?.[2] ?? m?.[3] ?? m?.[6];
   if (!m || !amount) return { rest: text };
+  const rest = text.replace(m[0], ` ${TAKEN} `);
+  const least = AT_LEAST.exec(text.slice(0, m.index))?.[0];
+  if (least) return { rest: rest.replace(least, " "), unsure: `${least}${m[0]}`.trim() };
+  const currency = CURRENCIES.find(([, w]) => new RegExp(`^(?:${w})$`, "iu").test(said ?? ""))?.[0];
   return {
-    rest: text.replace(m[0], " "),
+    rest,
     max: Number(amount.replace(",", ".")),
+    ...(currency ? { currency } : {}),
     ...ideally(text.slice(0, m.index), text.slice(m.index + m[0].length)),
   };
 }
 
+const endOf = (m: RegExpExecArray | undefined) => (m ? m.index + m[0].length : 0);
+const gapOf = (gap: string) => {
+  const comma = [...gap.matchAll(/[,;!?–—]|\.\s/g)].at(-1)?.index;
+  const took = gap.indexOf(TAKEN);
+  return { comma: comma !== undefined, took: took >= 0 && comma !== undefined && took < comma };
+};
 const tokensOf = (text: string): Token[] =>
   // "d'Ulm", "children's" and "Neu-Ulm" are two words, written together again in a name
   [...text.matchAll(/([-'’](?=[\p{L}\p{N}]))?([\p{L}\p{N}]+)/gu)]
-    .map(({ 1: joint, 2: raw = "", index }, i) => ({
+    .map(({ 0: all, 1: joint, 2: raw = "", index }, i, words) => ({
       raw,
+      ...gapOf(text.slice(i ? endOf(words[i - 1]) : 0, index + all.length - raw.length)),
       text: fold(raw),
       capital: /^\p{Lu}/u.test(raw),
       // ("Utrecht 's avonds" is no "Utrecht's")
@@ -202,11 +243,13 @@ function unglue(t: Token): Token[] {
   const m = GLUED.exec(t.text);
   if (!m) return [t];
   const part = m[2] === "morgen" ? "morgens" : m[2];
-  return [m[1], part].map((w) => ({
+  return [m[1], part].map((w, i) => ({
     raw: w as string,
     text: w as string,
     capital: false,
     joint: " ",
+    comma: !i && t.comma,
+    took: !i && t.took,
   }));
 }
 
@@ -410,6 +453,84 @@ const NEVER_NOT = new Set<TraitId>([
   "wheelchairToilet",
   "indoor",
 ]);
+/** What something is like: "no music, vegan" wants it vegan, "no music, dogs" may want no dogs. */
+const ADJECTIVES = new Set<TraitId>(
+  "quiet cozy lively vegan vegetarian glutenFree halal organic regional wheelchair free indoor outdoor fenced lit independent cashOnly".split(
+    " ",
+  ) as TraitId[],
+);
+
+/** Something that a place may be or have, where "not" stands in front of it. */
+interface Unwanted {
+  as: "trait" | "cuisine" | "find" | "names";
+  values: string[];
+  /** The pieces it is in, with its articles. */
+  from: number;
+  to: number;
+}
+function unwantedAt(parts: Piece[], from: number, lexicon: Lexicon): Unwanted | undefined {
+  let j = from;
+  while (j < parts.length && j < from + 3 && ARTICLE.test(parts[j]?.words[0]?.text ?? "")) j++;
+  const q = parts[j];
+  const [trait, kind, cuisine] = [has(q, "trait"), has(q, "kind"), has(q, "cuisine")];
+  if (trait) return { as: "trait", values: [trait.id], from, to: j };
+  if (cuisine) return { as: "cuisine", values: cuisine.values, from, to: j };
+  if (kind) return { as: "find", values: kind.find, from, to: j };
+  const brand = brandAt(parts, j, lexicon);
+  return brand && { as: "names", values: [brand.name], from, to: j + brand.size - 1 };
+}
+const isLike = ({ as, values }: Unwanted) => as === "trait" && ADJECTIVES.has(values[0] as TraitId);
+
+/**
+ * All that a "not" is about: "nicht Aldi oder Rewe", "weder vegan noch vegetarisch", "no gallery,
+ * church or museum". `open`: it may be meant too ("kein Grieche, Italiener"): nobody knows.
+ */
+function unwantedFrom(parts: Piece[], from: number, lexicon: Lexicon, found: boolean) {
+  const first = unwantedAt(parts, from, lexicon);
+  if (!first) return undefined;
+  const all = [first];
+  /** Behind commas: what they are shows at the end of the list. */
+  let waiting: Unwanted[] = [];
+  const open: Unwanted[] = [];
+  for (;;) {
+    const last = waiting.at(-1) ?? (all.at(-1) as Unwanted);
+    const q = parts[last.to + 1];
+    const joins = q?.words.length === 1 ? (q.words[0]?.text ?? "") : "";
+    const [or, and] = [OR.test(joins), !OR.test(joins) && AND.test(joins)];
+    if (!or && !and && !q?.words[0]?.comma) break;
+    const next = unwantedAt(parts, last.to + (or || and ? 2 : 1), lexicon);
+    if (!next) {
+      // "ohne Fleisch oder Fisch": the second isn't wished for
+      const dish = or ? parts[last.to + 2] : undefined;
+      if (dish && (has(dish, "dish") || lexicon.isDish(dish.words[0]?.text ?? "")))
+        open.push({ as: "names", values: [], from: last.to + 2, to: last.to + 2 });
+      break;
+    }
+    if (or) {
+      if (isLike(next) === isLike(last)) all.push(...waiting, next);
+      else open.push(...waiting, next);
+      waiting = [];
+      if (open.length) break;
+      continue;
+    }
+    if (isLike(next)) break;
+    const same = next.as === last.as;
+    if (and) {
+      if (same && next.as !== "trait") all.push(...waiting, next);
+      else if (next.as === "trait" && last.as !== "cuisine") open.push(...waiting, next);
+      else break;
+      waiting = [];
+      if (open.length) break;
+    } else if (same) waiting.push(next);
+    else break;
+  }
+  // "kein Museum, Park": before anything was looked for it is what is
+  if (waiting[0]?.as !== "find" || found) open.push(...waiting);
+  const to = Math.max(...[...all, ...open].map((u) => u.to));
+  return { all, open, to };
+}
+
+const OR = /^(oder|or|of|ou|noch|nor|ni)$/;
 const AND = /^(und|and|en|et|oder|or|of|ou)$/;
 /** "10 minutes on foot from the station" */
 const FROM = /^(von|vom|from|ab|depuis|vanaf|van|vanuit|de|du)$/;
@@ -434,10 +555,12 @@ function readStop(
   let ease: (() => void) | undefined;
   /** What the traits go to: the place itself, or the one close by. */
   let target: Pick<AskStop, "find" | "traits"> = stop;
-  let optional = false;
+  /** "ideally" holds for what follows, up to here. */
+  let idealUntil = 0;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i] as Piece;
     const next = parts[i + 1];
+    const optional = i < idealUntil;
     const kindNext = (() => {
       // "near a café": articles in between
       for (let j = i + 1; j < parts.length && j <= i + 3; j++) {
@@ -450,30 +573,47 @@ function readStop(
     const word = p.words.map((t) => t.text).join(" ");
     // "not a chain", "but no pizzeria"
     if (has(p, "not")) {
-      let j = i + 1;
-      while (j < parts.length && j <= i + 3 && ARTICLE.test(parts[j]?.words[0]?.text ?? "")) j++;
-      const q = parts[j];
-      const [trait, kind, cuisine] = [has(q, "trait"), has(q, "kind"), has(q, "cuisine")];
-      const brand = brandAt(parts, j, lexicon);
-      const not = stop.not ?? {};
-      if (trait && !NEVER_NOT.has(trait.id) && !target.traits.some((t) => t.id === trait.id))
-        target.traits.push({ id: trait.id, not: true, ...(optional ? { optional } : {}) });
-      else if (cuisine) stop.not = { ...not, cuisine: [...(not.cuisine ?? []), ...cuisine.values] };
-      else if (kind && !trait) stop.not = { ...not, find: [...(not.find ?? []), ...kind.find] };
-      else if (brand) stop.not = { ...not, names: [...(not.names ?? []), brand.name] };
-      else {
+      const not = unwantedFrom(parts, i + 1, lexicon, stop.find.length > 0);
+      if (!not) {
         left.push(rawOf([p]));
         continue;
       }
-      i = brand && !trait && !cuisine && !kind ? j + brand.size - 1 : j;
+      const rawAt = ({ from, to }: Unwanted) => rawOf(parts.slice(from, to + 1));
+      // "ohne Spielplatz in der Nähe": what must not be close by, no query can say
+      const close =
+        stop.find.length > 0 && not.all.at(-1)?.as === "find" && has(parts[not.to + 1], "nearMe");
+      if (close) {
+        left.push(rawOf(parts.slice(i, not.to + 2)));
+        i = not.to + 1;
+        continue;
+      }
+      const wishes: AskTrait[] = [];
+      for (const u of not.all) {
+        if (u.as !== "trait") {
+          stop.not = notToo(stop.not, { [u.as]: u.values });
+          continue;
+        }
+        const id = u.values[0] as TraitId;
+        if (NEVER_NOT.has(id) || target.traits.some((t) => t.id === id && !t.not))
+          left.push(rawOf([p]), rawAt(u));
+        else if (!target.traits.some((t) => t.id === id))
+          wishes.push({ id, not: true, ...(optional ? { optional } : {}) });
+      }
+      target.traits.push(...wishes);
+      left.push(...not.open.map(rawAt));
+      ease = wishes.length
+        ? () => {
+            for (const wish of wishes) wish.optional = true;
+          }
+        : undefined;
+      i = not.to;
       continue;
     }
-    if (has(p, "closer") && goesOn) {
-      than = "closer";
-      continue;
-    }
-    if (has(p, "cheaper") && goesOn) {
-      than = "cheaper";
+    const more = has(p, "closer") ? "closer" : has(p, "cheaper") ? "cheaper" : undefined;
+    if (more && goesOn) {
+      // "cheaper and closer": one of them can be compared
+      if (than && than !== more) left.push(rawOf([p]));
+      else than = more;
       continue;
     }
     if (reach && !reach.from && FROM.test(word) && next && !speaks(next)) {
@@ -492,14 +632,21 @@ function readStop(
       stop.name = chain.name;
       if (!stop.find.length || stop.find.some((f) => chain.find.includes(f)))
         stop.find = chain.find;
+      ease = undefined;
       i += chain.size - 1;
       continue;
     }
     // two things close to each other: "playground near a café", "Café mit Spielplatz"
     if ((stop.find.length || goesOn) && has(p, "beside") && kindNext !== undefined) {
       const kind = has(parts[kindNext], "kind") as { find: string[] };
-      const nearby: AskNearby = { find: kind.find, traits: [], withinM: 300 };
+      const nearby: AskNearby = {
+        ...{ find: kind.find, traits: [], withinM: 300 },
+        ...(optional ? { optional } : {}),
+      };
       stop.nearby.push(nearby);
+      ease = () => {
+        nearby.optional = true;
+      };
       target = nearby;
       i = kindNext;
       // "… in der Nähe" right behind it belongs to it
@@ -512,6 +659,7 @@ function readStop(
       // "in Ulm auf dem Weg nach …": both can't be looked at
       if (where.is?.kind === "place") left.push(where.is.text);
       where.is = { kind: "route", to: rawOf(name) };
+      ease = undefined;
       i += name.length;
       continue;
     }
@@ -542,24 +690,42 @@ function readStop(
     }
     if (has(p, "ideally")) {
       // "with a terrace if possible", but "ideally with a terrace"
-      if (ease && (!next || AND.test(next.words[0]?.text ?? ""))) ease();
-      else optional = true;
+      const [here, after] = [p.words[0], next?.words[0]];
+      const ends = !after || AND.test(after.text) || (after.comma && !here?.comma);
+      // ("Italian if possible": what a place is stays a must)
+      if (ends && parts.slice(0, i).some(speaks)) ease?.();
+      else idealUntil = idealEnd(parts, i);
       continue;
     }
     const trait = has(p, "trait");
     const kind = has(p, "kind");
     // "mit Klo in der Nähe": not in it but close by
     if (trait?.id === "toilets" && stop.find.length && has(next, "nearMe")) {
-      stop.nearby.push({ find: ["amenity=toilets"], traits: [], withinM: 300 });
+      const nearby: AskNearby = {
+        ...{ find: ["amenity=toilets"], traits: [], withinM: 300 },
+        ...(optional ? { optional } : {}),
+      };
+      stop.nearby.push(nearby);
+      ease = () => {
+        nearby.optional = true;
+      };
       i++;
       continue;
     }
     // "Kaffee und Kuchen" after a place was named is what it should have
+    if (kind || has(p, "cuisine") || has(p, "dish")) ease = undefined;
     if (kind && !stop.find.length) {
       stop.find = kind.find;
       continue;
     }
     if (trait) {
+      // "ohne Fleisch oder Fisch" is one phrase and a second thing nobody wants
+      const or =
+        p.words.length > 1 && OR.test(next?.words[0]?.text ?? "") ? parts[i + 2] : undefined;
+      if (or && speaks(or) && meaningsOf([p.words[0]?.text ?? ""])?.some((m) => m.is === "not")) {
+        left.push(rawOf([or]));
+        i += 2;
+      }
       // (a dog is brought along, not taken away: "meinen Hund mitnehmen")
       const dog = trait.id === "takeaway" && target.traits.some((t) => t.id === "dogs");
       if (!dog && !target.traits.some((t) => t.id === trait.id)) {
@@ -584,7 +750,10 @@ function readStop(
     }
     const cuisine = has(p, "cuisine");
     if (cuisine) {
-      stop.cuisine = cuisine.values;
+      // "Italiener oder Grieche" is either
+      const said = parts.slice(0, i).findLast((q) => !ARTICLE.test(q.words[0]?.text ?? ""));
+      const or = !!stop.cuisine && /^(oder|or|of|ou)$/.test(said?.words[0]?.text ?? "");
+      stop.cuisine = [...new Set([...(or ? (stop.cuisine ?? []) : []), ...cuisine.values])];
       continue;
     }
     const dish = has(p, "dish");
@@ -669,6 +838,7 @@ function readStop(
         // one place only: what else is named wasn't understood
         if (where.is && where.is.kind !== "me") left.push(rawOf(name));
         else where.is = { kind: "place", text: rawOf(name) };
+        ease = undefined;
         i += articles + name.length;
         continue;
       }
@@ -686,6 +856,7 @@ function readStop(
       stop.name = brand.name;
       if (!stop.find.length || stop.find.some((f) => brand.find.includes(f)))
         stop.find = brand.find;
+      ease = undefined;
       i += brand.size - 1;
       continue;
     }
@@ -695,6 +866,7 @@ function readStop(
       !where.is || where.is.kind === "me" ? townAt(parts, i, lexicon, article ? 2 : 1) : 0;
     if (town && (article || (!p.meanings.length && !lexicon.isDish(word)))) {
       where.is = { kind: "place", text: rawOf(parts.slice(i, i + town)) };
+      ease = undefined;
       i += town - 1;
       continue;
     }
@@ -723,6 +895,25 @@ function readStop(
     stop.traits[toilet] = { id: "wheelchair" };
   }
   return { stop, sort, than };
+}
+
+/** "ideally vegan, with a terrace": it is about what stands before the comma. */
+function idealEnd(parts: Piece[], from: number): number {
+  for (let i = from + 1; i < parts.length; i++) {
+    const word = parts[i]?.words[0];
+    if (word?.comma && (word.took || parts.slice(from + 1, i).some(speaks))) return i;
+  }
+  return parts.length;
+}
+
+/** What it must not be, and that neither. */
+function notToo(old: AskNot = {}, more: AskNot = {}): AskNot {
+  const out: AskNot = {};
+  for (const key of ["find", "cuisine", "names"] as const) {
+    const all = [...new Set([...(old[key] ?? []), ...(more[key] ?? [])])];
+    if (all.length) out[key] = all;
+  }
+  return out;
 }
 
 /** How many pieces are a town's name, with a part of it behind: "Wien Leopoldstadt". */
@@ -817,7 +1008,8 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     delete clock[as];
     clock.unsure.push(text);
   }
-  left.push(...clock.unsure);
+  left.push(...clock.unsure, ...(price.unsure ? [price.unsure] : []));
+  if (way.unsure) left.push(way.unsure);
   const where: { is?: AskWhere } = {};
   let sort: AskQuery["sort"];
   let than: AskQuery["than"];
@@ -858,7 +1050,6 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     if (where.is?.kind === "route") where.is.mode = way.mode;
     else left.push(way.words ?? way.mode);
   }
-  if (back.back && where.is?.kind !== "reach") left.push(back.words ?? back.back);
   const [first] = stops as [AskStop, ...AskStop[]];
   if (clock.at || clock.until) {
     const { at, ...rest } = first.time ?? { day: "today" as const };
@@ -881,19 +1072,27 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
         : named === "entry" || (first.find.length && !isFood(first))
           ? "entry"
           : "main";
-    first.price = { max: price.max, of, ...(price.optional ? { optional: true } : {}) };
+    first.price = {
+      ...{ max: price.max, of },
+      ...(price.currency ? { currency: price.currency } : {}),
+      ...(price.optional ? { optional: true } : {}),
+    };
     if (!first.find.length) first.find = W.EATING;
   }
   // the day holds for the whole outing
   for (const s of stops.slice(1)) if (!s.time && first.time) s.time = { day: first.time.day };
 
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more);
-  if (goesOn && previous)
+  const aim = where.is ?? (goesOn ? previous?.where : undefined);
+  if (back.back && aim?.kind !== "reach") left.push(back.words ?? back.back);
+  if (goesOn && previous) {
+    const whole = { sort, than, back: back.back };
     return bounded(
       question,
-      merge(previous, first, where.is, { sort, than }, left, all.some(saysDay), clock),
+      merge(previous, first, where.is, whole, left, all.some(saysDay), clock),
       left,
     );
+  }
   if (stops.some((s) => !s.find.length)) return { left: left.length ? left : [question] };
   const query: AskQuery = {
     stops,
@@ -941,13 +1140,13 @@ function merge(
   previous: AskQuery,
   more: AskStop,
   where: AskWhere | undefined,
-  { sort, than }: Pick<AskQuery, "sort" | "than">,
+  { sort, than, back }: Pick<AskQuery, "sort" | "than"> & { back: string | undefined },
   left: string[],
   day: boolean,
   clock: TakenClock,
 ): AskQuery {
   // (what was cheaper or closer then is in the earlier answer)
-  const { than: _then, ...before } = previous;
+  const { than: _then, back: was, ...before } = previous;
   const at = previous.stops.length - 1;
   const old = previous.stops[at] as AskStop;
   let time = more.time && mergeTime(old.time, more.time, day);
@@ -958,6 +1157,7 @@ function merge(
       left.push(clock.said.find((s) => s.as === "until")?.text ?? until);
       time = mergeTime(old.time, rest, day);
     }
+  const aim = where ?? previous.where;
   const same = !more.find.length || more.find.join() === W.EATING.join();
   const stop: AskStop = {
     ...old,
@@ -967,16 +1167,19 @@ function merge(
     ...(more.price ? { price: more.price } : {}),
     ...(time ? { time } : {}),
     ...(more.name ? { name: more.name, find: more.find } : {}),
-    ...(more.not ? { not: { ...old.not, ...more.not } } : {}),
+    ...(more.not ? { not: notToo(old.not, more.not) } : {}),
     traits: [...old.traits.filter((t) => !more.traits.some((m) => m.id === t.id)), ...more.traits],
     nearby: [...old.nearby, ...more.nearby],
   };
   return {
     ...before,
     stops: previous.stops.map((s, i) => (i === at ? stop : s)),
-    where: where ?? previous.where,
+    where: aim,
     ...(sort ? { sort } : {}),
-    ...(than ? { than } : {}),
+    // "closer to the station" is near the station, not nearer than a place was to here
+    ...(than === "closer" && where ? { sort: "distance" } : than ? { than } : {}),
+    // (a day out elsewhere has another end)
+    ...(aim.kind === "reach" && (back ?? was) ? { back: back ?? was } : {}),
     notUnderstood: [...new Set([...previous.notUnderstood, ...left])],
   };
 }

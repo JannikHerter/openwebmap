@@ -224,6 +224,34 @@ test("something closer than that, and something cheaper", async () => {
   expect(cheaper?.query.stops[0]?.price?.max).toBeCloseTo(12.49);
 });
 
+test("cheaper than a place whose price nobody knows: nothing is, and it says so", async () => {
+  const app = await ask(
+    QUESTION,
+    service(({ question }) =>
+      byRules(asks({ ...(question === QUESTION ? {} : { than: "cheaper" }), notUnderstood: [] })),
+    ),
+  );
+  await result("Linde");
+  await followUp("Something cheaper");
+  await screen.findByText(/^There is no price to compare with/);
+  await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(2));
+  const [first, cheaper] = await sent<AskAnswerRequest>(app, ANSWER);
+  expect(first).not.toHaveProperty("unsure");
+  expect(cheaper?.unsure).toBe(true);
+});
+
+test("words nobody understood stay here: only that there are some goes out", async () => {
+  const app = await ask(
+    "A quiet place that aunt Ida likes",
+    service(byRules(asks({ notUnderstood: ["aunt Ida likes"] }))),
+  );
+  await screen.findByText("No source tells us: aunt Ida likes");
+  await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(1));
+  const [request] = await sent<AskAnswerRequest>(app, ANSWER);
+  expect(request).toMatchObject({ unsure: true, query: { notUnderstood: [] } });
+  expect(JSON.stringify(request)).not.toContain("Ida");
+});
+
 const MOTHER = {
   ...{ id: "N77", name: "Mother", address: "Seestraße 5, Blaubeuren" },
   lngLat: [9.78, 48.41] as [number, number],
@@ -367,26 +395,33 @@ test("each stop in its own place: the points go out, not the words for them", as
   expect(JSON.stringify(request)).not.toMatch(/mother|Seestraße/i);
 });
 
+const train = (start: number, minutes: number) => {
+  const [from, to] = [start, start + minutes * 60_000].map((ms) => new Date(ms).toISOString());
+  const place = { name: "Stop", lat: 48.4, lon: 10 };
+  return {
+    ...{ startTime: from, endTime: to, duration: minutes * 60, transfers: 0 },
+    legs: [
+      {
+        ...{ mode: "REGIONAL_RAIL", routeShortName: "RE 3", tripId: "re3", headsign: "Aalen" },
+        ...{ duration: minutes * 60, realTime: false, startTime: from, endTime: to },
+        ...{ scheduledStartTime: from, scheduledEndTime: to },
+        from: { ...place, departure: from },
+        to: { ...place, arrival: to },
+        legGeometry: { points: "", precision: 6, length: 0 },
+      },
+    ],
+  };
+};
+/** Every plan the service is asked for: ten minutes to the stop, 50 on the train. */
+const trains = (_: Request, { searchParams: q }: URL) => {
+  const at = Date.parse(q.get("time") ?? "");
+  const back = q.get("arriveBy") === "true";
+  return { itineraries: [train(at + (back ? -60 : 10) * 60_000, 50)], direct: [] };
+};
+
 test("a day out: what a train reaches in time, the way there and the last one back", async () => {
   const REACH = "/api/transit/v1/reach";
   const PLAN = "/api/transit/v6/plan";
-  const train = (start: number, minutes: number) => {
-    const [from, to] = [start, start + minutes * 60_000].map((ms) => new Date(ms).toISOString());
-    const place = { name: "Stop", lat: 48.4, lon: 10 };
-    return {
-      ...{ startTime: from, endTime: to, duration: minutes * 60, transfers: 0 },
-      legs: [
-        {
-          ...{ mode: "REGIONAL_RAIL", routeShortName: "RE 3", tripId: "re3", headsign: "Aalen" },
-          ...{ duration: minutes * 60, realTime: false, startTime: from, endTime: to },
-          ...{ scheduledStartTime: from, scheduledEndTime: to },
-          from: { ...place, departure: from },
-          to: { ...place, arrival: to },
-          legGeometry: { points: "", precision: 6, length: 0 },
-        },
-      ],
-    };
-  };
   const pool = {
     ...found("w7", "Freibad", [
       {
@@ -411,11 +446,7 @@ test("a day out: what a train reaches in time, the way there and the last one ba
         answers({ fits: [pool] }),
       ),
       [REACH]: { stops: [[10.1, 48.5, 900]] },
-      [PLAN]: (_: Request, { searchParams: q }: URL) => {
-        const at = Date.parse(q.get("time") ?? "");
-        const back = q.get("arriveBy") === "true";
-        return { itineraries: [train(at + (back ? -60 : 10) * 60_000, 50)], direct: [] };
-      },
+      [PLAN]: trains,
     },
     { position: [10.001234, 48.401234], now: "2026-06-10T08:00:00Z" },
   );
@@ -428,11 +459,54 @@ test("a day out: what a train reaches in time, the way there and the last one ba
   expect(request?.reach).toEqual({ stops: [[10.1, 48.5, 900]] });
   const day = await screen.findByRole("region", { name: "Day out by public transport" });
   await waitFor(() => expect(day.textContent).toContain("Getting there"));
-  // 9:10 to 10:00 there, back from 18:00 to 18:50
-  expect(day.textContent).toMatch(/9:10.*10:00/);
-  expect(day.textContent).toContain("8 h");
+  // at nine one would be there at ten, and it opens at one; back from 18:00 to 18:50
+  expect(day.textContent).toMatch(/12:00.*12:50/);
   expect(day.textContent).toContain("13:00–18:00");
   expect(day.textContent).toMatch(/(18:00|6:00\sPM)–(18:50|6:50\sPM)/);
+  // the hours are those of the day one goes there
+  expect(request?.query.stops[0]?.time).toEqual({ day: "sa" });
+});
+
+test("a day out: hours nobody is sure of plan nothing, and the way is as long as we can look", async () => {
+  const app = await ask(
+    "Museums this weekend, five hours by train at most",
+    {
+      ...service(
+        byRules(
+          asks({
+            stops: [stop({ time: { day: "weekend" } })],
+            where: { kind: "reach", withinMin: 300, mode: "transit" },
+          }),
+        ),
+        answers({
+          closest: [
+            found("n1", "Linde", [
+              {
+                wish: { type: "open", time: { day: "sa" } },
+                verdict: "unknown",
+                evidence: { source: "website" },
+                detail: { hours: "13:00–18:00" },
+              },
+            ]),
+          ],
+        }),
+      ),
+      "/api/transit/v1/reach": { stops: [[10.1, 48.5, 900]] },
+      "/api/transit/v6/plan": trains,
+    },
+    { position: [10.001234, 48.401234], now: "2026-06-10T08:00:00Z" },
+  );
+  await result("Linde");
+  const [request] = await sent<AskAnswerRequest>(app, ANSWER);
+  expect(request?.query.stops[0]?.time).toEqual({ day: "sa" });
+  expect(app.asked("/api/transit/v1/reach")[0]?.searchParams.get("max")).toBe("10800");
+  expect(screen.getByRole("button", { name: /3 h/ })).toBeTruthy();
+  const day = await screen.findByRole("region", { name: "Day out by public transport" });
+  await waitFor(() => expect(day.textContent).toContain("Getting there"));
+  // (nor is there a way for one o'clock)
+  const times = app.asked("/api/transit/v6/plan").map((url) => url.searchParams.get("time") ?? "");
+  expect(times.map((time) => Date.parse(time))).not.toContain(Date.parse("2026-06-13T13:00+02:00"));
+  expect(day.textContent).not.toContain("13:00");
 });
 
 test("the places are on the map; a tap opens the card, and Back the answers", async () => {

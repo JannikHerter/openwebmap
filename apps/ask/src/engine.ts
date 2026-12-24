@@ -219,8 +219,14 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
     const free = tagSays(place, traitFromTags("free", place.tags));
     if (free?.likely) return free;
     if (free?.verdict === "yes") return { ...free, detail: { price: 0 } };
-    const charge = /^(\d+(?:[.,]\d+)?)\s?(?:€|EUR)?$/i.exec(place.tags.charge ?? "")?.[1];
+    const [, charge, unit] =
+      /^(\d+(?:[.,]\d+)?)\s?(€|EUR|CHF|CZK|Kč|DKK)?$/i.exec(place.tags.charge ?? "") ?? [];
     if (!charge) return { verdict: "unknown" };
+    const paidIn = unit
+      ? ({ "€": "EUR", KČ: "CZK" }[unit.toUpperCase()] ?? unit.toUpperCase())
+      : currencyAt(place.lon, place.lat);
+    // nobody here knows what a crown is worth today
+    if (price.currency && paidIn !== price.currency) return { verdict: "unknown" };
     const paid = Number(charge.replace(",", "."));
     return {
       verdict: paid <= price.max ? "yes" : "no",
@@ -228,6 +234,8 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
       detail: { price: paid },
     };
   }
+  if (price.currency && currencyAt(place.lon, place.lat) !== price.currency)
+    return { verdict: "unknown" };
   const menu = place.dishes.filter((d) => fresh(d.seen, now));
   if (price.of === "coffee") {
     const cups = menu.filter((d) => d.course === "coffee" && d.price >= 1 && d.price < 12);
@@ -601,37 +609,47 @@ export class Engine {
 
   answer(request: AskAnswerRequest, clock: Clock): AskAnswer {
     const area = this.store.area;
+    const currency = currencyAt(...request.around);
+    const { query } = request;
+    // ("under 15" is in the money of where one asks)
+    const asked = query.stops.map((stop) =>
+      stop.price ? { ...stop, price: { currency, ...stop.price } } : stop,
+    );
     // (each place to look at has its own distances)
     const lookups = new Map<AskLook, Lookups>();
     const ways = new Map<AskLook, Where | undefined>();
     let inside = false;
-    const stops = request.query.stops.map((stop, i): AskStopAnswer => {
+    const stops = asked.map((stop, i): AskStopAnswer => {
       const at = request.looks?.[i] ?? request;
+      const nearer = i === asked.length - 1 ? request.nearerThanM : undefined;
       const look = once(lookups, at, () => new Lookups(this.store));
       if (!ways.has(at)) {
         const line = at.route && decodePolyline(at.route.polyline, 6);
         const reached = at.reach && reachOf(at.reach, at.around);
-        inside ||= (line ?? [at.around]).some(
-          ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
-        );
+        inside ||= reached
+          ? reached.boxes.some(
+              ([w, s, e, n]) => w <= area[2] && e >= area[0] && s <= area[3] && n >= area[1],
+            )
+          : (line ?? [at.around]).some(
+              ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
+            );
         ways.set(at, reached ?? (line && at.route && corridor(line, at.route.withinM, area)));
       }
       const along = ways.get(at);
-      if (along) return this.stop(stop, request, at, clock, look, along);
+      if (along) return this.stop(stop, request, at, clock, look, along, nearer);
       const [lon, lat] = at.around;
-      const asked = at.radiusM;
-      const nearer = request.nearerThanM;
-      const rings = (asked ? [asked, asked * 3] : [2000, 5000, 15_000]).filter(
+      const seen = at.radiusM;
+      const rings = (seen ? [seen, seen * 3] : [2000, 5000, 15_000]).filter(
         (_, n, all) => nearer === undefined || n === 0 || (all[n - 1] as number) < nearer,
       );
       let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
       let further = false;
       for (const [n, radius] of rings.entries()) {
-        answer = this.stop(stop, request, at, clock, look, circle(lon, lat, radius));
+        answer = this.stop(stop, request, at, clock, look, circle(lon, lat, radius), nearer);
         const { fits } = answer;
         // one good answer in the view is an answer; without a view a choice is better, but
         // not one from the next town
-        const enough = fits.length >= (asked || n > 0 ? 1 : 3);
+        const enough = fits.length >= (seen || n > 0 ? 1 : 3);
         // "if possible" is worth one look further
         const wished = fits.some((p) => p.checks.every((c) => c.verdict === "yes"));
         if (enough && (wished || further)) break;
@@ -642,7 +660,7 @@ export class Engine {
     return {
       stops,
       area,
-      currency: currencyAt(...request.around),
+      currency,
       ...(inside ? {} : { outside: true as const }),
     };
   }
@@ -654,6 +672,7 @@ export class Engine {
     clock: Clock,
     look: Lookups,
     where: Where,
+    nearer = Infinity,
   ): AskStopAnswer {
     const [lon, lat] = at.around;
     const limit = Math.min(50, request.limit ?? 20);
@@ -669,7 +688,6 @@ export class Engine {
     };
     const notNames = (stop.not?.names ?? []).map(whole);
     const notKinds = stop.not?.find ?? [];
-    const nearer = request.nearerThanM ?? Infinity;
     const found: Array<{
       p: Place;
       distance: number;
@@ -678,8 +696,11 @@ export class Engine {
       order: number;
     }> = [];
     let looked = 0;
+    const { sort } = request.query;
+    // an hour by train away everything is in reach: what is known for something comes first
+    const trip = !!at.reach?.stops && !sort;
     const offOf = (row: number, lon: number, lat: number) =>
-      where.along ? look.off(row, lon, lat, where) : where.distance(lon, lat);
+      where.bends === undefined ? where.distance(lon, lat) : look.off(row, lon, lat, where);
     const near = (...p: Parameters<typeof offOf>) => offOf(...p) !== undefined;
     for (const p of this.store.findAll(kinds, where.boxes, near)) {
       const off = offOf(p.row, p.lon, p.lat);
@@ -698,7 +719,12 @@ export class Engine {
         // Overture's kinds are often wrong (a perfumery as a florist): those after OSM's; and
         // the castle with a name before a piece of some wall
         cost: cost(checks) + (p.id.startsWith("o") ? 0.05 : 0) + (isNameless(p.tags) ? 0.03 : 0),
-        order: request.query.sort === "price" ? (price ?? 1000) * 1000 + distance / 100 : distance,
+        order:
+          sort === "price"
+            ? (price ?? 1000) * 1000 + distance / 100
+            : trip
+              ? distance - renown(p.tags) * 1e6
+              : distance,
         p,
         distance,
         checks,
@@ -706,7 +732,7 @@ export class Engine {
     }
     found.sort((a, b) => a.cost - b.cost || a.order - b.order);
     // what we didn't understand nobody checked: then no place is sure to fit
-    const all = !request.query.notUnderstood.length;
+    const all = !request.query.notUnderstood.length && !request.unsure;
     const fits = (f: (typeof found)[number]) =>
       all && f.checks.every((c) => c.verdict === "yes" || isOptional(c));
     const show = (f: (typeof found)[number]) => toPlace(f.p, kinds, f.distance, f.checks);
@@ -738,8 +764,19 @@ export class Engine {
   }
 }
 
+/** Signs that people go there: an article about it, a sight to visitors, hours or a page of its own. */
+const renown = (t: Record<string, string>) =>
+  Number(!!(t.wikipedia || t.wikidata)) +
+  // (not a hotel)
+  Number(/^(attraction|museum|gallery|zoo|theme_park|aquarium|viewpoint)$/.test(t.tourism ?? "")) +
+  Number(!!(t.opening_hours || t.website || t["contact:website"]));
+
+/** (A pool without a name is most often a house's or a hotel's.) */
 const isNameless = (t: Record<string, string>) =>
-  !t.name && (!!t.historic || /^(attraction|museum|gallery|zoo|theme_park)$/.test(t.tourism ?? ""));
+  !t.name &&
+  (!!t.historic ||
+    t.leisure === "swimming_pool" ||
+    /^(attraction|museum|gallery|zoo|theme_park)$/.test(t.tourism ?? ""));
 
 /** The bench beside the bench, a pool's second basin, a pharmacy mapped twice. */
 const TWINS_M = 60;
@@ -775,7 +812,10 @@ function toPlace(p: Place, kinds: string[], distance: number, checks: AskCheck[]
 interface Where {
   boxes: Box[];
   along?: true;
-  /** How many parts of a way each distance looks at. */
+  /**
+   * How many parts of a way or an outline each distance looks at, at most. (Set: this is all
+   * there is to look at, so a place's distance is kept.)
+   */
   bends?: number;
   distance: (lon: number, lat: number) => number | undefined;
 }
@@ -790,7 +830,7 @@ const circle = (lon: number, lat: number, radius: number): Where => ({
 
 /** What one gets to in time: inside the area, or a walk from one of the stops. */
 export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [number, number]): Where {
-  const outlines = rings.map((ring) => decodePolyline(ring, 6));
+  const outlines = outlinesOf(rings.map((ring) => decodePolyline(ring, 6)));
   // the stops by squares, so that each place only looks at those around it
   const squares = new Map<string, Array<[number, number, number]>>();
   const square = (v: number) => Math.floor(v / REACH_SQUARE);
@@ -802,7 +842,10 @@ export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [numbe
   }
   const inside = (x: number, y: number) =>
     // (an area in an area is a hole)
-    outlines.reduce((odd, ring) => odd !== within(ring, x, y), false) ||
+    outlines.reduce(
+      (odd, { box, ring }) => odd !== (isIn(box, x, y) && within(ring, x, y)),
+      false,
+    ) ||
     !!squares
       .get(`${square(x)} ${square(y)}`)
       ?.some(([a, b, r]) => distanceLonLatM(a, b, x, y) <= r);
@@ -812,7 +855,18 @@ export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [numbe
     const [i, j] = key.split(" ").map(Number) as [number, number];
     once(columns, i, () => []).push(j);
   }
-  const boxes = outlines.map(around);
+  const boxes: Box[] = [];
+  if (outlines.length)
+    boxes.push(
+      around(
+        outlines.flatMap(
+          ({ box: [w, s, e, n] }): Array<[number, number]> => [
+            [w, s],
+            [e, n],
+          ],
+        ),
+      ),
+    );
   for (const [i, all] of columns)
     for (const [from, to] of runs(all))
       boxes.push([
@@ -823,10 +877,33 @@ export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [numbe
       ]);
   return {
     boxes,
+    bends: outlines.reduce((sum, { ring }) => sum + ring.length, 0),
     distance: (x, y) => (inside(x, y) ? distanceLonLatM(lon, lat, x, y) : undefined),
   };
 }
 const REACH_SQUARE = 0.02;
+
+const isIn = ([w, s, e, n]: Box, x: number, y: number) => x >= w && x <= e && y >= s && y <= n;
+
+/** So many corners of outlines are held against every place. */
+const CORNERS = 1500;
+function outlinesOf(rings: Array<Array<[number, number]>>) {
+  for (let bend = BEND_M; ; bend *= 2) {
+    const thin = rings.map((ring) => thinned(ring, bend)).filter((ring) => ring.length > 2);
+    if (thin.reduce((sum, ring) => sum + ring.length, 0) <= CORNERS)
+      return thin.map((ring) => ({ ring, box: around(ring) }));
+  }
+}
+
+/** Without the points that are closer than that to the one before. */
+function thinned(line: Array<[number, number]>, bend: number): Array<[number, number]> {
+  let last: [number, number] | undefined;
+  return line.filter((p) => {
+    if (last && distanceLonLatM(...last, ...p) < bend) return false;
+    last = p;
+    return true;
+  });
+}
 
 /** The box around some points. */
 function around(points: Array<[number, number]>): Box {

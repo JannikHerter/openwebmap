@@ -5,6 +5,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { useAppState } from "../state.tsx";
+import type { TransitItinerary } from "../transit/motis.ts";
 import { LegChips } from "../transit/TransitPanel.tsx";
 import { toLocalInput } from "../transit/time.ts";
 import { type DayPlan, openBetween, planDay } from "./dayOut.ts";
@@ -25,7 +26,7 @@ export function DayOut({
   const zoneAt = useZoneAt();
   const [plan, setPlan] = useState<DayPlan | "none" | "failed">();
   const [first, last] = [stops[0], stops.at(-1)];
-  const key = JSON.stringify([from, first?.id, last?.id, leave, back]);
+  const key = JSON.stringify([from, first?.id, last?.id, leave, back, first && hoursOf(first)]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the places and times; a changed route option asks nothing again
   useEffect(() => {
     if (!first || !last) return;
@@ -34,7 +35,10 @@ export function DayOut({
     setPlan(undefined);
     planDay(
       { from, to: [first.lon, first.lat], last: [last.lon, last.lat] },
-      { leave, back, timeZone: zoneAt(from) },
+      {
+        ...{ leave, back, timeZone: zoneAt(from) },
+        open: { hours: hoursOf(first), timeZone: zoneAt([first.lon, first.lat]) },
+      },
       options,
       signal,
     )
@@ -69,6 +73,18 @@ export function DayOut({
   );
 }
 
+/** A walk of a minute has no signs of its own. */
+const Way = ({ itinerary }: { itinerary: TransitItinerary }) =>
+  itinerary.legs.every((l) => l.kind === "walk") ? (
+    <span className="muted">{t("walk")}</span>
+  ) : (
+    <LegChips itinerary={itinerary} />
+  );
+
+/** (Hours our sources don't agree on are nobody's plan.) */
+const hoursOf = (place: AskPlace) =>
+  place.checks.find((c) => c.wish.type === "open" && c.verdict !== "unknown")?.detail?.hours;
+
 function Day({
   plan: { there, home },
   first,
@@ -84,29 +100,29 @@ function Day({
   atHome: (ms: number) => string;
   zone: string;
 }) {
-  const hours = first.checks.find((c) => c.wish.type === "open")?.detail?.hours;
+  const hours = hoursOf(first);
   const clock = (ms: number) => toLocalInput(ms, zone).slice(11);
   const open = openBetween(hours, clock(there.end), home ? clock(home.start) : "24:00");
   return (
     <ul className="ask-day-parts">
       <li>
         <strong>{t("outingApproach")}</strong> {atHome(there.start)}–{at(first)(there.end)}{" "}
-        <LegChips itinerary={there} />
+        <Way itinerary={there} />
       </li>
       <li>
-        {home ? t("askDayStay", { time: formatDuration((home.start - there.end) / 1000) }) : null}
         {hours ? (
           <span className={open === false ? "status error" : "muted"}>
-            {" "}
             {t(open === false ? "askDayClosed" : "askDayOpen", { hours })}
           </span>
+        ) : home ? (
+          t("askDayStay", { time: formatDuration((home.start - there.end) / 1000) })
         ) : null}
       </li>
       <li>
-        <strong>{t("outingReturn")}</strong>{" "}
+        <strong>{t(home ? "askDayHome" : "outingReturn")}</strong>{" "}
         {home ? (
           <>
-            {at(last)(home.start)}–{atHome(home.end)} <LegChips itinerary={home} />
+            {at(last)(home.start)}–{atHome(home.end)} <Way itinerary={home} />
           </>
         ) : (
           t("outingNoReturn")

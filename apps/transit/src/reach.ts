@@ -60,7 +60,7 @@ export async function transitReach(
   return thinned([...left.values()], (leftS) => (leftS * speed) / DETOUR, most);
 }
 
-/** Stops whose circle lies in another's go; of too many, those close together become one. */
+/** Of the stops in one square the one with the most time left stands for all; few enough of them. */
 export function thinned(
   stops: Array<{ lat: number; lon: number; leftS: number }>,
   radius: (leftS: number) => number,

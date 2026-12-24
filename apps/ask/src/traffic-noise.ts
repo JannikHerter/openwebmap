@@ -1,3 +1,4 @@
+import { distanceLonLatM } from "@openwebmap/shared/geo";
 import type { Place } from "./facts.ts";
 import { kindsOf } from "./places.ts";
 
@@ -76,12 +77,22 @@ export class Traffic {
   /** What to write into `TRAFFIC`; undefined where it doesn't matter or nobody can tell. */
   near(place: Place): string | undefined {
     if (!kindsOf(place.tags).some((k) => HEARS_IT.test(k))) return undefined;
-    const { lon, lat } = place;
+    const middle = this.at(place.lon, place.lat);
+    const { edge = [] } = place;
+    if (middle !== "clear" || !edge.length) return middle;
+    // a motorway through a big park is far from its middle, but it crosses the edge somewhere
+    const between = gapOf(edge) / 2;
+    return edge.every(([x, y]) => this.at(x, y, between) === "clear") ? "clear" : "some";
+  }
+
+  /** The same for a point; `more`: metres that every road is heard farther. */
+  private at(lon: number, lat: number, more = 0): string | undefined {
+    const far = FARTHEST + more;
     const mx = M_PER_DEG * Math.cos((lat * Math.PI) / 180);
     const [w, s, e, n] = this.area;
-    if (Math.min((lon - w) * mx, (e - lon) * mx) < FARTHEST) return undefined;
-    if (Math.min(lat - s, n - lat) * M_PER_DEG < FARTHEST) return undefined;
-    const [dx, dy] = [FARTHEST / mx, FARTHEST / M_PER_DEG];
+    if (Math.min((lon - w) * mx, (e - lon) * mx) < far) return undefined;
+    if (Math.min(lat - s, n - lat) * M_PER_DEG < far) return undefined;
+    const [dx, dy] = [far / mx, far / M_PER_DEG];
     const seen = new Set<Segment>();
     let beside: { m: number; rail: boolean } | undefined;
     let clear = true;
@@ -95,12 +106,21 @@ export class Traffic {
             [(a[0] - lon) * mx, (a[1] - lat) * M_PER_DEG],
             [(b[0] - lon) * mx, (b[1] - lat) * M_PER_DEG],
           );
-          if (m <= reach[1]) clear = false;
+          if (m <= reach[1] + more) clear = false;
           if (m <= reach[0] && (!beside || m < beside.m)) beside = { m, rail };
         }
     if (beside) return `${beside.rail ? "rail" : "road"} ${Math.round(beside.m)}`;
     return clear ? "clear" : "some";
   }
+}
+
+/** How far apart the points of an edge are, most of them. */
+function gapOf(edge: Array<[number, number]>): number {
+  const gaps = edge
+    .slice(1)
+    .map(([x, y], i) => distanceLonLatM(...(edge[i] as [number, number]), x, y))
+    .sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)] ?? 0;
 }
 
 /** From the origin to the line between two points. */
