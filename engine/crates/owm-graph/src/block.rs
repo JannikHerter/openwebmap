@@ -86,8 +86,19 @@ pub struct Block {
     pub odd_turns: Vec<(u32, Vec<u64>)>,
 }
 
+impl Block {
+    /// Bytes in memory.
+    pub fn size(&self) -> usize {
+        size_of_val(&self.nodes[..])
+            + size_of_val(&self.edges[..])
+            + size_of_val(&self.border[..])
+            + size_of_val(&self.extra_ways[..])
+            + self.odd_turns.iter().map(|x| 32 + 8 * x.1.len()).sum::<usize>()
+    }
+}
+
 /// Tables shared by all blocks of a data set.
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct Dictionary {
     /// The most frequent first.
     pub ways: Vec<Way>,
@@ -158,7 +169,12 @@ pub fn pack_rare(w: &[u64; 6], odd_dead_end: bool) -> u64 {
 /// The other way round: the words with these bits set.
 pub fn unpack_rare(r: u64) -> [u64; 6] {
     let f = |at: u32, n: u32| u64::from(bits(r, at, n));
-    let w3 = f(26, 2) << 45 | f(SIGNAL, 1) << 51 | f(29, 1) << 52 | f(30, 3) << 54 | f(33, 1) << 47 | f(34, 3) << 61;
+    let w3 = f(26, 2) << 45
+        | f(SIGNAL, 1) << 51
+        | f(29, 1) << 52
+        | f(30, 3) << 54
+        | f(33, 1) << 47
+        | f(34, 3) << 61;
     [f(0, 1) << 63, f(1, 24) << 37 | f(25, 1) << 61, 0, w3, 0, 0]
 }
 
@@ -206,6 +222,7 @@ contexts! {
     NAMES 8;
     ODD_NAMES 1;
     ODD_TURNS 1;
+    SPELLED 2 * FIELDS.len();
 }
 
 /// Names of the contexts, for reports.
@@ -232,7 +249,62 @@ pub const CONTEXT_NAMES: &[(&str, usize)] = &[
     ("junction: drivable", DRIVABLE),
     ("names", NAMES),
     ("odd turns", ODD_TURNS),
+    ("ways spelled out", SPELLED),
 ];
+
+/// The parts of one direction's words: (word, first bit, bits). Bits that no graph has set yet have fields
+/// too: nothing may get lost.
+const FIELDS: &[(usize, u32, u32)] = &[
+    (0, 40, 6), // use
+    (0, 54, 3), // class
+    (0, 0, 8),  // speed
+    (0, 8, 8),  // free flow
+    (0, 16, 8), // constrained flow
+    (0, 24, 8), // trucks' speed
+    (0, 46, 4), // lanes
+    (0, 57, 3), // surface
+    (0, 60, 2), // toll, roundabout
+    (0, 62, 2), // truck route, predicted speeds
+    (1, 0, 6),  // access
+    (1, 6, 6),
+    (1, 12, 6), // access the other way
+    (1, 18, 6),
+    (1, 34, 3), // difficulty of a hiking path
+    (1, 37, 2), // cycle lane
+    (1, 39, 3), // cycle network, use the path next to it, dismount
+    (1, 42, 3), // sidewalks, shoulder
+    (1, 46, 2), // (rare bits, never set here)
+    (1, 48, 3), // internal, tunnel, bridge
+    (1, 57, 4), // HOV, indoor, lit, trucks to destinations only
+    (2, 25, 6), // kinds of truck limits
+    (2, 31, 6),
+    (2, 61, 3), // default speed, named, link
+    (2, 0, 1),  // destination only
+];
+
+/// A way that isn't in the table (and each way in the table's own bytes): field by field.
+fn spell<C: Coder>(c: &mut C, w: &mut Way) {
+    for (i, &(word, at, n)) in FIELDS.iter().enumerate() {
+        let mut v = bits(w[word], at, n);
+        c.symbol(SPELLED + i, &mut v);
+        if C::DECODES {
+            w[word] |= u64::from(v) << at;
+        }
+    }
+    // the other direction: mostly the same, with the two accesses swapped
+    for (i, &(word, at, n)) in FIELDS.iter().enumerate() {
+        let guess = match (word, at) {
+            (1, 0 | 6) => bits(w[1], at + 12, n),
+            (1, 12 | 18) => bits(w[1], at - 12, n),
+            _ => bits(w[word], at, n),
+        };
+        let mut v = bits(w[word + 3], at, n) ^ guess;
+        c.symbol(SPELLED + FIELDS.len() + i, &mut v);
+        if C::DECODES {
+            w[word + 3] |= u64::from(v ^ guess) << at;
+        }
+    }
+}
 
 /// A number of any size: small ones as they are, larger ones as their leading three bits and plain rest.
 fn number<C: Coder>(c: &mut C, context: usize, v: &mut u32) {
@@ -498,10 +570,14 @@ impl Model<'_> {
             RECENT => number(c, WAY_ID, &mut e.way),
             k if k > RECENT => {
                 let mut w = if C::DECODES { Way::default() } else { *self.d.way(b, e.way) };
-                w.iter_mut().for_each(|v| raw64(c, v));
+                spell(c, &mut w);
                 if C::DECODES {
-                    e.way = known + b.extra_ways.len() as u32;
-                    b.extra_ways.push(w);
+                    // it may have been spelled out before, and be forgotten since
+                    let k = b.extra_ways.iter().position(|x| *x == w).unwrap_or_else(|| {
+                        b.extra_ways.push(w);
+                        b.extra_ways.len() - 1
+                    });
+                    e.way = known + k as u32;
                 }
             }
             k => e.way = *self.recent.get(k).ok_or(DAMAGED)?,
@@ -566,7 +642,8 @@ impl Model<'_> {
         let before = if n == 0 { Node::default() } else { b.nodes[n - 1] };
         let (first, degree) = (b.nodes[n].first as usize, b.nodes[n].count as usize);
         let nearest = if came_slot != usize::MAX { came_slot } else { 0 };
-        let density = b.edges.get(first + nearest).filter(|_| degree > 0).map_or(16, |e| e.density as usize & 15);
+        let density =
+            b.edges.get(first + nearest).filter(|_| degree > 0).map_or(16, |e| e.density as usize & 15);
         let node = &mut b.nodes[n];
         const SPELLED: u32 = 250;
         let mut id = 0;
@@ -600,7 +677,8 @@ impl Model<'_> {
         let arms = degree.min(ARMS);
         let mut base = None;
         let mut coded = 0;
-        let order = (came_slot < arms).then_some(came_slot).into_iter().chain((0..arms).filter(|&s| s != came_slot));
+        let order =
+            (came_slot < arms).then_some(came_slot).into_iter().chain((0..arms).filter(|&s| s != came_slot));
         for s in order {
             let e = b.edges[first + s];
             let known = e.to < n as u32 && usize::from(e.back) < ARMS;
@@ -683,6 +761,49 @@ impl Model<'_> {
 
 fn run<C: Coder>(d: &Dictionary, b: &mut Block, c: &mut C) -> Checked<()> {
     Model { d, recent: Vec::with_capacity(RECENT + 1), open: Vec::new(), back: Vec::new() }.block(b, c)
+}
+
+impl Dictionary {
+    pub fn count(&self, c: &mut Counter) {
+        self.ways.iter().for_each(|w| spell(c, &mut w.clone()));
+    }
+
+    /// For the file; `t` has to be trained with [`Dictionary::count`] too.
+    pub fn to_bytes(&self, t: &Tables) -> Vec<u8> {
+        let mut out = Vec::new();
+        for n in [self.ways.len(), self.rare.len(), self.access.len()] {
+            out.extend_from_slice(&(n as u32).to_le_bytes());
+        }
+        self.rare.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+        self.access.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+        let mut e = Encoder::new(t);
+        self.ways.iter().for_each(|w| spell(&mut e, &mut w.clone()));
+        out.extend_from_slice(&e.finish());
+        out
+    }
+
+    pub fn from_bytes(b: &[u8], t: &Tables) -> Option<Self> {
+        let word = |k: usize| Some(u32::from_le_bytes(b.get(k * 4..k * 4 + 4)?.try_into().ok()?) as usize);
+        let (ways, rare, access) = (word(0)?, word(1)?, word(2)?);
+        if ways.max(rare).max(access) > 1 << 24 {
+            return None;
+        }
+        let (r, rest) = b.get(12..)?.split_at_checked(rare * 8)?;
+        let (a, rest) = rest.split_at_checked(access * 2)?;
+        let mut c = Decoder::new(t, rest);
+        let mut spelled = |_| {
+            let mut w = Way::default();
+            spell(&mut c, &mut w);
+            w
+        };
+        let ways = (0..ways).map(&mut spelled).collect();
+        Some(Dictionary {
+            ways,
+            rare: r.chunks_exact(8).map(|x| u64::from_le_bytes(x.try_into().unwrap())).collect(),
+            access: a.chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect(),
+        })
+        .filter(|_| c.finished())
+    }
 }
 
 /// Counts what a block holds, to train the tables with.

@@ -7,6 +7,7 @@ mod valhalla;
 
 use owm_graph::block::{self, CONTEXT_NAMES, CONTEXTS};
 use owm_graph::rans::{Counter, Tables};
+use owm_graph::shapes;
 use valhalla::{Archive, Graph};
 
 /// CPU time of this thread: the clock on the wall says little on a busy machine.
@@ -25,16 +26,28 @@ fn main() {
     let a = Archive::new(&map);
     let g = Graph::read(&a, bbox.try_into().unwrap());
     let edges = g.edges.len() as f64;
-    println!("{} junctions, {} directed edges, without {} shortcuts", g.nodes.len(), g.edges.len(), g.shortcuts);
+    println!(
+        "{} junctions, {} directed edges, without {} shortcuts",
+        g.nodes.len(),
+        g.edges.len(),
+        g.shortcuts
+    );
     for (what, n) in g.oddities.iter().filter(|x| x.1 > 0) {
         println!("  {what}: {n}");
     }
     let o = order::order(&g, max);
-    let c = convert::Converter::new(&a, &g, &o);
-    println!("{} blocks of at most {max} junctions, {} kinds of ways, {} rare combinations", c.blocks(), c.d.ways.len(), c.d.rare.len());
+    let c = convert::Converter::new(&a, &g, &o, args.get(4).map_or(4096, |v| v.parse().unwrap()));
+    println!(
+        "{} blocks of at most {max} junctions, {} kinds of ways, {} rare combinations",
+        c.blocks(),
+        c.kinds,
+        c.d.rare.len()
+    );
 
     let mut counter = Counter::new(CONTEXTS);
-    let mut odd = 0;
+    c.d.count(&mut counter);
+    let mut shape_counter = Counter::new(shapes::CONTEXTS);
+    let (mut odd, mut odd_shapes, mut points) = (0, 0, 0);
     let mut why = std::collections::BTreeMap::new();
     for b in 0..c.blocks() {
         let mut x = c.block(b);
@@ -53,11 +66,16 @@ fn main() {
             *why.entry((kind != 0, left != 0, stop != 0, right != 0, was.len().min(9))).or_insert(0) += 1;
         }
         block::count(&c.d, &mut x, &mut counter).unwrap();
+        let mut s = c.shapes(&a, b, &x, &mut odd_shapes);
+        points += s.points.len();
+        shapes::count(&x, &mut s, &mut shape_counter).unwrap();
     }
     println!("{why:?}");
     let tables = Tables::train(&counter);
     println!("junctions with turns that the rules don't give: {odd}");
-    let (mut core, mut border) = (0, 0);
+    let shape_tables = Tables::train(&shape_counter);
+    println!("{points} points between junctions; ends of shapes that aren't at their junction: {odd_shapes}");
+    let (mut core, mut border, mut lines) = (0, 0, 0);
     let mut packed = Vec::new();
     for b in 0..c.blocks() {
         let mut x = c.block(b);
@@ -69,6 +87,10 @@ fn main() {
         c.check(b, &y).unwrap();
         assert!(x == y, "block {b} differs");
         packed.push(bytes);
+        let mut s = c.shapes(&a, b, &x, &mut odd_shapes);
+        let bytes = shapes::encode(&x, &shape_tables, &mut s).unwrap();
+        lines += bytes.len();
+        assert!(shapes::decode(&y, &shape_tables, &bytes).as_ref() == Ok(&s), "shapes of block {b} differ");
     }
     let t = cpu();
     let mut read = 0;
@@ -82,18 +104,48 @@ fn main() {
     println!("every bit of every road and junction is the same after decoding");
 
     println!("\nbits per directed edge");
-    for (i, &(name, from)) in CONTEXT_NAMES.iter().enumerate() {
-        let to = CONTEXT_NAMES.get(i + 1).map_or(CONTEXTS, |x| x.1);
+    report(CONTEXT_NAMES, &counter, &tables, edges);
+    report(shapes::CONTEXT_NAMES, &shape_counter, &shape_tables, edges);
+    let per = |n: usize| n as f64 / edges;
+    println!("blocks {core} B, {:.3} B per directed edge; borders {border} B, {:.3}", per(core), per(border));
+    println!("shapes {lines} B, {:.3} B per directed edge", per(lines));
+    let shared = c.d.to_bytes(&tables);
+    assert!(block::Dictionary::from_bytes(&shared, &tables).as_ref() == Some(&c.d));
+    println!(
+        "shared: tables {} + {} B, {} ways {} B",
+        tables.to_bytes().len(),
+        shape_tables.to_bytes().len(),
+        c.d.ways.len(),
+        shared.len()
+    );
+    let mut sizes: Vec<usize> = packed.iter().map(Vec::len).collect();
+    sizes.sort_unstable();
+    let memory: usize = packed.iter().map(|p| block::decode(&c.d, &tables, p).unwrap().size()).sum();
+    println!(
+        "a block: {} B stored in the middle, {} B at most, {} B in memory on average",
+        sizes[sizes.len() / 2],
+        sizes[sizes.len() - 1],
+        memory / c.blocks()
+    );
+    println!(
+        "decoding: {:.0} ns per directed edge, {:.0} µs per block",
+        spent.as_nanos() as f64 / edges,
+        spent.as_micros() as f64 / c.blocks() as f64
+    );
+}
+
+fn report(names: &[(&str, usize)], counter: &Counter, tables: &Tables, edges: f64) {
+    for (i, &(name, from)) in names.iter().enumerate() {
+        let to = names.get(i + 1).map_or(counter.counts.len(), |x| x.1);
         let mut sum = 0.0;
         for k in from..to {
             let counts = &counter.counts[k];
-            sum += (0..256).filter(|&v| counts[v] > 0).map(|v| counts[v] as f64 * tables.cost(k, v)).sum::<f64>();
+            sum += (0..256)
+                .filter(|&v| counts[v] > 0)
+                .map(|v| counts[v] as f64 * tables.cost(k, v))
+                .sum::<f64>();
             sum += counter.raw_bits[k] as f64;
         }
         println!("  {name:32} {:7.3}", sum / edges);
     }
-    let per = |n: usize| n as f64 / edges;
-    println!("blocks {core} B, {:.3} B per directed edge; borders {border} B, {:.3}", per(core), per(border));
-    println!("tables {} B, ways {} B", tables.to_bytes().len(), c.d.ways.len() * 48);
-    println!("decoding: {:.0} ns per directed edge, {:.0} µs per block", spent.as_nanos() as f64 / edges, spent.as_micros() as f64 / c.blocks() as f64);
 }

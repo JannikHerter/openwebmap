@@ -103,7 +103,12 @@ pub fn turn(arms: &[Arm], from: usize, to: usize, drive_right: bool, node_signal
         }
     }
     let kind = turn_kind(degree);
-    Turn { kind, left, right, stop_impact: stop_impact(arms, from, to, degree, kind, left, right, drive_right, node_signal) }
+    Turn {
+        kind,
+        left,
+        right,
+        stop_impact: stop_impact(arms, from, to, degree, kind, left, right, drive_right, node_signal),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -159,7 +164,13 @@ fn stop_impact(
     let held_up = node_signal || f.signal || f.stop;
     let across = if drive_right { matches!(kind, 5 | 6) } else { matches!(kind, 2 | 3) };
     if all_ramps {
-        stop = if sharp { stop + 2 } else if slight { stop / 2 } else { (stop - 1).max(0) };
+        stop = if sharp {
+            stop + 2
+        } else if slight {
+            stop / 2
+        } else {
+            (stop - 1).max(0)
+        };
     } else if f.kind == RAMP && t.kind == RAMP && best < UNCLASSIFIED {
         if held_up {
             stop = 4;
@@ -167,7 +178,13 @@ fn stop_impact(
             stop += 2;
         }
     } else if f.kind == RAMP && t.kind != RAMP && !f.internal && !t.internal {
-        stop += if sharp { 3 } else if slight { 1 } else { 2 };
+        stop += if sharp {
+            3
+        } else if slight {
+            1
+        } else {
+            2
+        };
     } else if f.kind == TURN_CHANNEL {
         stop = if sharp {
             stop + 2

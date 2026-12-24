@@ -177,7 +177,10 @@ impl<'a> Archive<'a> {
             let size = if field[0] & 0x80 != 0 {
                 field[4..].iter().fold(0usize, |a, &b| a << 8 | b as usize)
             } else {
-                field.iter().filter(|c| (b'0'..=b'7').contains(c)).fold(0usize, |a, &c| a * 8 + (c - b'0') as usize)
+                field
+                    .iter()
+                    .filter(|c| (b'0'..=b'7').contains(c))
+                    .fold(0usize, |a, &c| a * 8 + (c - b'0') as usize)
             };
             if name[..end].ends_with(b".gph") {
                 let t = Tile::new(&tar[p + 512..p + 512 + size]);
@@ -221,7 +224,8 @@ impl Graph {
     /// The nodes inside a box (west, south, east, north in degrees) and their edges.
     pub fn read(a: &Archive, bbox: [f64; 4]) -> Graph {
         let b = bbox.map(|d| (d * 1e7) as i64);
-        let inside = |p: (i32, i32)| (b[0]..b[2]).contains(&i64::from(p.0)) && (b[1]..b[3]).contains(&i64::from(p.1));
+        let inside =
+            |p: (i32, i32)| (b[0]..b[2]).contains(&i64::from(p.0)) && (b[1]..b[3]).contains(&i64::from(p.1));
         let mut keys: Vec<u32> = a
             .tiles
             .values()

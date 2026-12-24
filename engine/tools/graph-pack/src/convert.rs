@@ -1,13 +1,20 @@
 //! From Valhalla's records to the engine's blocks, and the check that nothing was lost.
 
 use crate::order::Order;
-use crate::valhalla::{Archive, Graph, NONE, bits, forward, index_of, length, tile_of};
-use owm_graph::block::{self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Node, Way, mask, side};
+use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward, length};
+use owm_graph::block::{
+    self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Node, Way, mask, side,
+};
+use owm_graph::shapes::Shapes;
 use std::collections::HashMap;
 
 /// A way's bits of one direction.
 fn way_side(w: &[u64; 6]) -> [u64; 3] {
-    [w[2] & mask::WAY_2, w[3] & mask::WAY_3, w[1] & mask::WAY_1 | w[5] & mask::WAY_5 | bits(w[1], mask::DESTINATION, 1)]
+    [
+        w[2] & mask::WAY_2,
+        w[3] & mask::WAY_3,
+        w[1] & mask::WAY_1 | w[5] & mask::WAY_5 | bits(w[1], mask::DESTINATION, 1),
+    ]
 }
 
 fn way(g: &Graph, e: &crate::valhalla::Edge) -> Way {
@@ -24,6 +31,8 @@ pub struct Converter<'a> {
     ways: HashMap<Way, u32>,
     /// Country and state of Valhalla's (tile, index) pairs
     admins: HashMap<(u32, u32), u16>,
+    /// How many kinds of ways the graph has, most of them rare.
+    pub kinds: usize,
 }
 
 fn by_frequency<T: Copy + Ord>(counts: HashMap<T, u64>) -> Vec<T> {
@@ -33,7 +42,7 @@ fn by_frequency<T: Copy + Ord>(counts: HashMap<T, u64>) -> Vec<T> {
 }
 
 impl<'a> Converter<'a> {
-    pub fn new(a: &Archive, g: &'a Graph, o: &'a Order) -> Self {
+    pub fn new(a: &Archive, g: &'a Graph, o: &'a Order, known: usize) -> Self {
         let mut ways: HashMap<Way, u64> = HashMap::new();
         let mut rare: HashMap<u64, u64> = HashMap::from([(0, 1 << 60)]);
         for e in &g.edges {
@@ -47,7 +56,11 @@ impl<'a> Converter<'a> {
         for n in &g.nodes {
             *access.entry(bits(n.w[0], 52, 12) as u16).or_default() += 1;
         }
-        let d = Dictionary { rare: by_frequency(rare), ways: ways.clone(), access: by_frequency(access) };
+        let d = Dictionary {
+            rare: by_frequency(rare),
+            ways: ways[..known.min(ways.len())].to_vec(),
+            access: by_frequency(access),
+        };
         let mut names: Vec<Vec<u8>> = Vec::new();
         let mut admins = HashMap::new();
         for n in &g.nodes {
@@ -60,8 +73,9 @@ impl<'a> Converter<'a> {
                 }) as u16
             });
         }
-        let ways = ways.into_iter().zip(0..).collect();
-        Converter { g, o, d, ways, admins }
+        let kinds = ways.len();
+        let ways = d.ways.iter().copied().zip(0..).collect();
+        Converter { g, o, d, ways, admins, kinds }
     }
 
     pub fn blocks(&self) -> usize {
@@ -89,19 +103,26 @@ impl<'a> Converter<'a> {
                     out.border.push(border);
                     (BORDER | (out.border.len() - 1) as u32, 0)
                 };
-                let dead_end = to & BORDER == 0
-                    && bits(g.nodes[e.to as usize].w[1], 49, 4) as u8 == DEAD_END;
+                let dead_end = to & BORDER == 0 && bits(g.nodes[e.to as usize].w[1], 49, 4) as u8 == DEAD_END;
                 // both directions of a loop name the lower slot
                 let named = if to == p - from { back.min(s as u8) } else { back };
                 let says = bits(e.w[5], 39, 7);
                 let odd_back = if to & BORDER == 0 && says != u64::from(named) { says + 1 } else { 0 };
                 let odd_dead_end = (bits(e.w[3], 53, 1) == 1) != dead_end;
+                let kind = way(g, e);
+                let way = self.ways.get(&kind).copied().unwrap_or_else(|| {
+                    let k = out.extra_ways.iter().position(|w| *w == kind).unwrap_or_else(|| {
+                        out.extra_ways.push(kind);
+                        out.extra_ways.len() - 1
+                    });
+                    (self.d.ways.len() + k) as u32
+                });
                 out.edges.push(Edge {
                     to,
                     back,
                     reversed: forward(&e.w) == 0,
                     not_thru: bits(e.w[1], 63, 1) == 1,
-                    way: self.ways[&way(g, e)],
+                    way,
                     length: length(&e.w) as u32,
                     grade: bits(e.w[4], 56, 4) as u8,
                     up: bits(e.w[3], 24, 5) as u8,
@@ -142,6 +163,40 @@ impl<'a> Converter<'a> {
             }
         }
         out
+    }
+
+    /// Positions and shapes of a block. Counts the roads whose shape doesn't begin and end at its junctions.
+    pub fn shapes(&self, a: &Archive, b: usize, block: &Block, odd: &mut usize) -> Shapes {
+        let (g, o) = (self.g, self.o);
+        let from = o.blocks[b];
+        let node = |p: u32| &g.nodes[o.nodes[p as usize] as usize];
+        let round = |n: &crate::valhalla::Node| {
+            let r = |v: i32| (v + if v < 0 { -5 } else { 5 }) / 10;
+            (r(n.lon), r(n.lat))
+        };
+        let mut s = Shapes::default();
+        s.positions = (from..o.blocks[b + 1]).map(|p| round(node(p))).collect();
+        for p in from..o.blocks[b + 1] {
+            for e in g.out(o.nodes[p as usize] as usize) {
+                let mut line_at = (0, 0);
+                if Shapes::keeps(block, s.lines.len()) {
+                    let info = a.tiles[&e.tile].info(bits(e.w[1], 0, 25) as usize);
+                    let mut line = decode_shape(info.shape);
+                    if forward(&e.w) == 0 {
+                        line.reverse();
+                    }
+                    let ends = [Some(node(p)), (e.to != NONE).then(|| &g.nodes[e.to as usize])];
+                    for (end, at) in ends.iter().zip([line[0], line[line.len() - 1]]) {
+                        *odd += usize::from(end.is_some_and(|n| round(n) != at));
+                    }
+                    let start = s.points.len() as u32;
+                    s.points.extend_from_slice(&line[1..line.len() - 1]);
+                    line_at = (start, s.points.len() as u32);
+                }
+                s.lines.push(line_at);
+            }
+        }
+        s
     }
 
     /// Puts Valhalla's words together again from a decoded block and compares them, bit by bit. Left out is only
@@ -187,7 +242,9 @@ impl<'a> Converter<'a> {
                 let to = if e.to & BORDER != 0 { NONE } else { o.nodes[(from + e.to) as usize] };
                 let dead_end = to != NONE && got.nodes[e.to as usize].intersection == DEAD_END;
                 x[0] |= u64::from(e.restrictions) << 46 | u64::from(!e.reversed) << 61;
-                x[1] |= common[2] & mask::WAY_1 | (common[2] & 1) << mask::DESTINATION | u64::from(e.not_thru) << 63;
+                x[1] |= common[2] & mask::WAY_1
+                    | (common[2] & 1) << mask::DESTINATION
+                    | u64::from(e.not_thru) << 63;
                 x[2] = common[0] | u64::from(e.same_name) << 32 | u64::from(e.density) << 50;
                 x[3] |= common[1]
                     | u64::from(e.up) << 24
@@ -226,7 +283,6 @@ impl<'a> Converter<'a> {
                 }
             }
         }
-        let _ = (tile_of, index_of);
         Ok(())
     }
 }

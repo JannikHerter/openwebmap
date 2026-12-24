@@ -305,13 +305,30 @@ mod tests {
         let mut values: Vec<(usize, u32)> = (0..20_000)
             .map(|_| {
                 let r = random();
-                if r % 5 == 0 { (100 + (r >> 8) as usize % 33, random()) } else { ((r >> 8) as usize % 3, (random() % 200).min(random() % 200)) }
+                if r % 5 == 0 {
+                    (100 + (r >> 8) as usize % 33, random())
+                } else {
+                    ((r >> 8) as usize % 3, (random() % 200).min(random() % 200))
+                }
             })
-            .map(|(c, v)| if c == 132 { (c, v) } else if c >= 100 { (c, v & ((1 << (c - 100)) - 1)) } else { (c, v) })
+            .map(|(c, v)| {
+                if c == 132 {
+                    (c, v)
+                } else if c >= 100 {
+                    (c, v & ((1 << (c - 100)) - 1))
+                } else {
+                    (c, v)
+                }
+            })
             .collect();
         let mut counter = Counter::new(3);
-        let run = |c: &mut dyn FnMut(usize, &mut u32), values: &mut Vec<(usize, u32)>| values.iter_mut().for_each(|(k, v)| c(*k, v));
-        run(&mut |k, v| if k >= 100 { counter.raw(k as u32 - 100, v) } else { counter.symbol(k, v) }, &mut values);
+        let run = |c: &mut dyn FnMut(usize, &mut u32), values: &mut Vec<(usize, u32)>| {
+            values.iter_mut().for_each(|(k, v)| c(*k, v))
+        };
+        run(
+            &mut |k, v| if k >= 100 { counter.raw(k as u32 - 100, v) } else { counter.symbol(k, v) },
+            &mut values,
+        );
         // a value the table has never seen
         let tables = Tables::from_bytes(&Tables::train(&counter).to_bytes()).unwrap();
         values.push((0, 254));
@@ -321,7 +338,11 @@ mod tests {
         let mut d = Decoder::new(&tables, &bytes);
         for &(k, v) in &values {
             let mut got = 0;
-            if k >= 100 { d.raw(k as u32 - 100, &mut got) } else { d.symbol(k, &mut got) }
+            if k >= 100 {
+                d.raw(k as u32 - 100, &mut got)
+            } else {
+                d.symbol(k, &mut got)
+            }
             assert_eq!(got, v);
         }
         assert!(d.finished());
