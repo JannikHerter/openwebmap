@@ -97,7 +97,16 @@ for (const [find, p] of Object.entries(PRESETS))
   for (const phrase of p.split("|"))
     if (!LEXICON.has(phrase)) learn(phrase, { is: "kind", find: [find], loose: true });
 /** Where the next stop begins, in the question as typed. */
-const THEN = new RegExp(`(?<!\\p{L})(?:${W.THEN.replaceAll(" ", "\\s+")})(?!\\p{L})`, "iu");
+const THEN = new RegExp(`(?<!\\p{L})(?:${W.THEN.replaceAll(" ", "\\s+")})(?!\\p{L})`, "giu");
+function thenAt(text: string): number {
+  // (not "Dann Kino …", "après 20h" or "après-midi")
+  const then = [...text.matchAll(THEN)].find(
+    (m) =>
+      /\p{L}/u.test(text.slice(0, m.index)) &&
+      !(/après/i.test(m[0]) && /^\P{L}*\d|^[ -]midi/iu.test(text.slice(m.index + m[0].length))),
+  );
+  return then?.index ?? Number.POSITIVE_INFINITY;
+}
 const GO_ON = new Set(W.GO_ON.split("|").map((p) => foldWords(p).join(" ")));
 
 /** German, Dutch and French endings: "vegane", "ruhiges", "barrierefreien". */
@@ -760,7 +769,14 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const price = takePrice(question.slice(0, 500));
   const back = takeBack(price.rest);
   const way = takeReach(back.rest);
-  const clock = takeClock(way.rest, previous?.stops.at(-1)?.time?.at);
+  const asked = pieces(tokensOf(way.rest));
+  const talked = previous?.stops.at(-1)?.time?.at;
+  // (without a kind of place it goes on, too: "um 9 Uhr?")
+  const other = startsAnew(asked) && asked.some((p) => has(p, "kind"));
+  const clock = takeClock(
+    way.rest,
+    talked === "now" || other || asked.some(saysDay) ? undefined : talked,
+  );
   const all = pieces(tokensOf(clock.rest));
   // one stop after the other: "Frühstück, dann Museum"
   const groups: Piece[][] = [[]];
@@ -769,7 +785,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     else (groups.at(-1) as Piece[]).push(p);
   }
   // "Kino, dann Bar bis 2 Uhr": the hours are the first stop's, another one's have no place here
-  const then = THEN.exec(way.rest)?.index ?? Number.POSITIVE_INFINITY;
+  const then = thenAt(way.rest);
   for (const { as, text, index } of clock.said) {
     if (groups.length < 2 || index < then) continue;
     delete clock[as];

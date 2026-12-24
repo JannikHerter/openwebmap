@@ -71,6 +71,10 @@ describe("reading a question by word lists", () => {
     expect(noon).toEqual({ day: "fr", at: "12:00", until: "14:00" });
     // a talk that goes on keeps the day, not the end
     const before = read("Restaurant am Freitag von 12 Uhr bis 14 Uhr").query;
+    expect(read("and this evening?", before).query?.stops[0]?.time).toEqual({
+      day: "today",
+      at: "19:00",
+    });
     expect(read("und um 20 Uhr?", before).query?.stops[0]?.time).toEqual({
       day: "fr",
       at: "20:00",
@@ -82,6 +86,20 @@ describe("reading a question by word lists", () => {
     expect(read("und am Samstag?", before).query?.stops[0]?.time).toEqual({ day: "sa" });
     // a second hour has no place in the query
     expect(read("Kino um 8 Uhr abends, danach Café um 10 Uhr").left).toEqual(["10 Uhr"]);
+    // (an hour in front of the second stop is that one's too)
+    for (const q of ["Kino, dann 22 Uhr Bar", "cinema, then 10 pm bar"]) {
+      const { query, left } = read(q);
+      expect(
+        query?.stops.map((stop) => stop.time),
+        q,
+      ).toEqual([undefined, undefined]);
+      expect(left).toHaveLength(1);
+    }
+    // a talk that goes on without an "and" is still about the evening
+    const evening = sure("Bar heute Abend um 20 Uhr");
+    expect(read("um 9 Uhr?", evening).left).toEqual(["9 Uhr"]);
+    expect(sure("bis 10 Uhr?", evening).stops[0]?.time?.until).toBe("22:00");
+    expect(sure("Café um 9 Uhr", evening).stops[0]?.time?.at).toBe("09:00");
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });
     expect(first("Kneipe bis 2 Uhr offen")?.time).toMatchObject({ until: "02:00" });
     expect(first("Bäcker am Sonntagmorgen")?.time).toEqual({ day: "su", at: "09:00" });
