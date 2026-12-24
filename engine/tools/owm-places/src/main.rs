@@ -8,6 +8,7 @@ mod importance;
 mod living;
 mod middle;
 mod objects;
+mod postcodes;
 mod records;
 mod score;
 mod tags;
@@ -17,12 +18,20 @@ use std::io::{self, BufRead, BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use owm_living::follow::{open_base, take_with};
+use owm_living::kv::Section;
+use owm_living::store::Store;
 use serde_json::Value;
 
 const USAGE: &str =
     "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
+owm-places records <store> [<records.jsonl>]              the same inside a store of owm-living: `apply` keeps them up to date
+owm-places apply <store> <changes.jsonl> <changes.osc.gz>…   takes daily files into the store. Writes which records changed
 owm-places changes <dump before> <dump.jsonl> <changes.jsonl>
 owm-places score <our dump> <dump.jsonl> <differences.tsv>";
+
+/// (page views aren't in the store yet: they'd have to be there for every Wikidata item, also for those not in OSM yet)
+const SETTINGS: living::Settings = living::Settings { home: "", views: &importance::Views::NONE };
 
 fn read(path: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
     for line in BufReader::with_capacity(1 << 20, File::open(path)?).lines() {
@@ -56,6 +65,39 @@ fn main() -> ExitCode {
             let region = extract::Region::read(Path::new(pbf), &changes)?;
             let views = BufReader::with_capacity(1 << 20, File::open(views)?);
             write(out, |each| compute::run(&region, home, views, each))
+        })(),
+        ["records", dir, out @ ..] if out.len() < 2 => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            if store.kv.numbers(Section::Records, 0, u64::MAX).is_empty() {
+                living::build(&mut store, &SETTINGS)?;
+                store.kv.commit()?;
+            }
+            out.iter().try_for_each(|out| {
+                let part = format!("{out}.part");
+                let mut file = BufWriter::with_capacity(1 << 20, File::create(&part)?);
+                living::export(&store, &mut file)?;
+                file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+                std::fs::rename(part, out)
+            })
+        })(),
+        ["apply", dir, out, files @ ..] if !files.is_empty() => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            let base = open_base(&store)?;
+            write(out, |each| {
+                for file in files {
+                    let start = std::time::Instant::now();
+                    let changes = owm_living::osc::read(Path::new(file))?;
+                    let (sequence, mut records) = (store.kv.sequence + 1, living::Changes::new());
+                    let taken = take_with(&mut store, base.as_ref(), changes, sequence, |store, delta| {
+                        records = living::update(store, delta, &SETTINGS)?;
+                        Ok(())
+                    })?;
+                    let ms = start.elapsed().as_millis();
+                    println!("{file}: {taken}, {} records differ, {ms} ms", records.len());
+                    records.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?))?;
+                }
+                Ok(())
+            })
         })(),
         ["changes", before, after, out] => (|| {
             let (mut old, mut new) = (changes::Sums::default(), changes::Sums::default());

@@ -17,7 +17,7 @@ use crate::kv::Section;
 use crate::model::{Kind, Node, ObjId, Object, Relation, Way};
 use crate::places::{from_entry, is_area, is_parent, reach};
 use crate::schema::{self, Context};
-use crate::store::Store;
+use crate::store::{Store, position_in};
 use crate::tile::pixels;
 
 /// The deepest zoom of the tiles.

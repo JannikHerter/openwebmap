@@ -61,6 +61,29 @@ pub fn country<'a>(code: &str, tags: impl Iterator<Item = (&'a str, &'a str)>) -
     json!({"country_code": code.to_lowercase(), "name": names})
 }
 
+/// The place of a postcode, which is no object of OSM.
+pub fn postcode(
+    code: &str,
+    country: &str,
+    center: Pos,
+    // north west and south east
+    (from, to): (Pos, Pos),
+    parts: &Parts,
+    importance: f64,
+) -> Value {
+    let mut one = json!({
+        "osm_key": "place", "osm_value": "postcode", "categories": ["osm.place.postcode"], "address_type": "other",
+        "importance": importance, "name": {"name": code}, "country_code": country,
+        "centroid": [degrees(center.lon), degrees(center.lat)],
+        "bbox": [degrees(from.lon), degrees(from.lat), degrees(to.lon), degrees(to.lat)],
+    });
+    let address = parts.json();
+    if !address.is_empty() {
+        one["address"] = address.into();
+    }
+    json!({"type": "Place", "content": [one]})
+}
+
 #[derive(Default)]
 pub struct Parts {
     parts: BTreeMap<&'static str, Names>,

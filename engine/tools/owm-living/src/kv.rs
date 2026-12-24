@@ -45,9 +45,11 @@ pub enum Section {
     Streets = 12,
     /// By piece, a cell: the records of its objects.
     Records = 13,
+    /// By country and the first three letters: how many houses have a postcode, and where.
+    Postcodes = 14,
 }
 
-pub const SECTIONS: [Section; 13] = [
+pub const SECTIONS: [Section; 14] = [
     Section::Objects,
     Section::Relations,
     Section::NodeCells,
@@ -61,6 +63,7 @@ pub const SECTIONS: [Section; 13] = [
     Section::Settlements,
     Section::Streets,
     Section::Records,
+    Section::Postcodes,
 ];
 
 pub type Key = (Section, u64);

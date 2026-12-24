@@ -3,12 +3,12 @@
 //! The reading comes from QRank (https://qrank.toolforge.org, CC0): the page views of a year for each Wikidata item,
 //! all of Wikipedia's languages together.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
 /// Views by Wikidata item, of those that are asked for.
 #[derive(Default)]
-pub struct Views(HashMap<u64, u64>);
+pub struct Views(BTreeMap<u64, u64>);
 
 fn item(id: &str) -> Option<u64> {
     id.trim().strip_prefix('Q')?.parse().ok()
@@ -20,9 +20,11 @@ pub fn first_item(tag: &str) -> Option<u64> {
 }
 
 impl Views {
+    pub const NONE: Views = Views(BTreeMap::new());
+
     /// `wanted`: only these are kept, the file has 34 million. `file`: QRank's lines, "Q64,123456".
     pub fn read(wanted: impl Iterator<Item = u64>, file: impl BufRead) -> io::Result<Views> {
-        let mut views: HashMap<u64, u64> = wanted.map(|q| (q, 0)).collect();
+        let mut views: BTreeMap<u64, u64> = wanted.map(|q| (q, 0)).collect();
         for line in file.lines().skip(1) {
             let line = line?;
             let row = line.split_once(',').and_then(|(q, n)| Some((item(q)?, n.trim().parse().ok()?)));

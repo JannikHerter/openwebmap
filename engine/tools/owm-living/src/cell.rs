@@ -24,6 +24,16 @@ impl From<Pos> for World {
     }
 }
 
+impl From<World> for Pos {
+    /// The nearest position that OSM can write.
+    fn from(w: World) -> Pos {
+        let lon = ((w.x as i64 * 3_600_000_000 + (1 << 31)) >> 32) - 1_800_000_000;
+        let y = 2.0 * std::f64::consts::PI * (0.5 - w.y as f64 / 4_294_967_296.0);
+        let lat = libm::atan(libm::sinh(y)).to_degrees();
+        Pos { lon: lon as i32, lat: (lat * 1e7).round() as i32 }
+    }
+}
+
 /// A box around positions, borders included.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Bounds {

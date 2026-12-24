@@ -107,6 +107,13 @@ pub struct Object {
     pub rows: Vec<tags::Row>,
 }
 
+impl Object {
+    /// Whether anything is written about it: a record of its own, or that its postcode exists.
+    pub fn is_asked(&self) -> bool {
+        !self.rows.is_empty() || self.thing.tags.get("addr:postcode").is_some()
+    }
+}
+
 /// What a relation says about its members, if it is about a street.
 pub fn group(r: &Relation) -> Option<Group> {
     matches!(r.tags.get("type"), Some("associatedStreet" | "street")).then(|| Group {
