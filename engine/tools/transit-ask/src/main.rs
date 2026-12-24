@@ -10,7 +10,7 @@ use std::io::BufRead;
 use std::os::unix::fs::FileExt;
 
 use owm_store::{Dataset, Range, Store, drive, retry};
-use owm_transit::{Journey, Live, Query, Timetable, When};
+use owm_transit::{CellBlock, Journey, Live, Query, Timetable, When};
 use serde_json::{Value, json};
 
 fn main() {
@@ -41,11 +41,32 @@ fn main() {
         let ask = || drive(&store, &mut retry(|s| timetable.ask(s, &query, &live)), 8 << 10, read).expect("sound data");
         let (answer, traffic) = ask();
         (0..warm).for_each(|_| assert_eq!(ask().0.journeys, answer.journeys));
+        if args.iter().any(|a| a == "--blocks") {
+            blocks(&store, &query, &timetable);
+        }
         let journeys: Vec<Value> = answer.journeys.iter().map(|j| journey(j, &id)).collect();
         println!(
             "{}",
             json!({"journeys": journeys, "searched": [answer.searched.0, answer.searched.1],
                 "bytes": traffic.bytes, "roundTrips": traffic.round_trips, "requests": traffic.requests})
+        );
+    }
+}
+
+/// What each block of the question holds, on stderr.
+fn blocks(store: &Store, query: &Query, timetable: &Timetable) {
+    store.begin();
+    let ends: Vec<u32> = query.from.iter().chain(&query.to).map(|e| e.0).collect();
+    let mut cells: Vec<u32> = timetable.stops(store, &ends).expect("loaded").iter().map(|s| s.cell).collect();
+    cells.dedup();
+    let depth = timetable.days(store).expect("loaded").depth;
+    for k in owm_transit::keys(depth, &cells) {
+        let Some(b) = store.block(&Dataset(vec![owm_store::PackId(0)]), owm_transit::CELLS, k).expect("loaded") else { continue };
+        let c = CellBlock::read(&b, |_| true).expect("sound data");
+        let sum = |f: fn(&owm_transit::Line) -> usize| c.lines.iter().map(f).sum::<usize>();
+        eprintln!(
+            "level {} cell {}: {} bytes unpacked, {} stops, {} walks, {} lines, {} places, {} times, {} trips",
+            k >> 32, k as u32, b.len(), c.stops.len(), c.walks.len(), c.lines.len(), sum(|l| l.columns.len()), sum(|l| l.profiles.0.len()), sum(|l| l.trips.len())
         );
     }
 }

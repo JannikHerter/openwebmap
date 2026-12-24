@@ -27,7 +27,11 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
         .zip(&nets)
         .map(|(d, net)| ranks::kept(Path::new(&name(d)), || ranks::compute(net, &cells, depth, 300..1560, 2)))
         .collect();
-    let need = Need::new(tt, &nets.iter().zip(&ranks).collect::<Vec<_>>());
+    let mut need = Need::new(tt, &nets.iter().zip(&ranks).collect::<Vec<_>>());
+    let ran: Vec<bool> = need.0.iter().map(|n| n.is_some()).collect();
+    if std::env::var("GUESS").is_ok() {
+        println!("needs of lines that ran on none of the days: {:?}", need.guess(tt));
+    }
     let file = format!("{keep}.pack");
     let (built, numbers) =
         write(std::io::BufWriter::new(File::create(&file).unwrap()), tt, &walks, &cells, &need)
@@ -41,7 +45,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
     };
     let asked = crate::given("ASK", days[0] as u32) as i32;
     let net = Net::new(tt, asked, &walks, &news);
-    let known = |t: &&transit_build::model::Trip| need.0[t.pattern as usize].is_some() || t.days >> asked & 1 == 0;
+    let known = |t: &&transit_build::model::Trip| ran[t.pattern as usize] || t.days >> asked & 1 == 0;
     println!("day {asked}: {} trips of that day on lines that run on no day with ranks", tt.trips.len() - tt.trips.iter().filter(known).count());
     let live = news.frame(tt, &numbers);
     let bytes = live.write();

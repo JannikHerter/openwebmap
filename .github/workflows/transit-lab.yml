@@ -2,7 +2,7 @@ name: Transit lab
 
 # Builds the public transport packs of several countries for the engine (engine/tools/transit-build) on a runner,
 # because a developer's PC is too small for it. Runs on pushes to its research branch that change this file.
-# Nothing is deployed; the result is an artifact of the run.
+# Nothing is deployed; the result is an artifact of the run. Change this number to run it again: 2.
 
 on:
   push:

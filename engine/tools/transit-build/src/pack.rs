@@ -16,7 +16,7 @@ use crate::ranks::Ranks;
 use crate::walks::Walks;
 
 /// Highest level on which getting on / off is needed, per pattern and stop, over all its trips and the days given.
-/// `None`: runs on none of those days.
+/// `None`: runs on none of those days, see `guess`.
 pub struct Need(pub Vec<Option<Box<[(u8, u8)]>>>);
 
 type Key<'a> = (&'a [u32], &'a [u8], u32);
@@ -70,6 +70,43 @@ impl Need {
         };
         let all = days.into_iter().reduce(|a, b| Need(a.0.into_iter().zip(b.0).map(|(a, b)| both(a, b)).collect()));
         all.unwrap_or(Need(Vec::new()))
+    }
+
+    /// Lines that ran on none of the days get what others need who run the same way: a holiday's or a building site's variant of a line mostly
+    /// differs in a few stops. Says how many stops of lines got theirs from the same hop, the same hop between stations, others of the
+    /// class at the station, and nothing.
+    pub fn guess(&mut self, tt: &Timetable) -> [usize; 4] {
+        let station = |s: u32| if tt.stops[s as usize].parent == NONE { s } else { tt.stops[s as usize].parent };
+        let class = |p: &Pattern| tt.routes[p.route as usize].class as u32;
+        // getting on: this stop and the next, getting off: the one before and this one; at last the station and the class
+        let names = |p: &Pattern, i: usize, on: bool| {
+            let to = if on { p.stops.get(i + 1) } else { i.checked_sub(1).map(|i| &p.stops[i]) };
+            let (s, to) = (p.stops[i], to.copied().unwrap_or(NONE));
+            let far = if to == NONE { NONE } else { station(to) };
+            [(0u8, on, s, to), (1, on, station(s), far), (2, on, station(s), class(p))]
+        };
+        let mut most: HashMap<(u8, bool, u32, u32), u8> = HashMap::new();
+        for (p, need) in tt.patterns.iter().zip(&self.0) {
+            for (i, n) in need.iter().flatten().enumerate() {
+                for (on, n) in [(true, n.0), (false, n.1)] {
+                    for name in names(p, i, on) {
+                        let e = most.entry(name).or_default();
+                        *e = n.max(*e);
+                    }
+                }
+            }
+        }
+        let mut from = [0; 4];
+        for (p, need) in tt.patterns.iter().zip(&mut self.0).filter(|(_, n)| n.is_none()) {
+            let mut one = |i: usize, on: bool| {
+                let known = names(p, i, on).iter().enumerate().find_map(|(k, name)| Some((k, *most.get(name)?)));
+                let (k, n) = known.unwrap_or((3, u8::MAX));
+                from[k] += 1;
+                n
+            };
+            *need = Some((0..p.stops.len()).map(|i| (one(i, true), one(i, false))).collect());
+        }
+        from
     }
 }
 

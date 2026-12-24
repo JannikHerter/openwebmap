@@ -227,7 +227,10 @@ fn window(query: &Query, horizon: i32) -> Window {
         When::Before(t) => t - horizon / 2,
         When::ArriveBy(t) => t - horizon,
     };
-    Window { from, to: from + horizon, classes: query.classes, able: query.able }
+    // what leaves just before `t` may be on the way until the next day
+    let more = if let When::Before(_) = query.when { horizon / 2 } else { 0 };
+    let to = from + horizon + more;
+    Window { from, to, classes: query.classes, able: query.able }
 }
 
 fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, window: Window) -> Answer {
@@ -242,7 +245,7 @@ fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, wind
     let span = horizon as i16;
     // departures to look at: an hour, then the two after it …
     let (mut done, mut step) = (0i16, 60i16);
-    let last = if matches!(query.when, When::Before(_)) { span / 2 } else { span };
+    let last = if matches!(query.when, When::Before(_)) { span / 3 } else { span };
     let mut empty = false;
     while done < last && found.len() < query.count {
         // nothing in the last hours: perhaps nothing comes any more

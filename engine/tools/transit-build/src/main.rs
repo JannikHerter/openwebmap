@@ -54,11 +54,19 @@ fn main() -> std::io::Result<()> {
         }));
     }
     let file = BufWriter::new(File::create(out)?);
-    let (built, numbers) = write(file, &tt, &walks, &cells, &Need::any(needs))?;
+    let mut need = Need::any(needs);
+    if !need.0.is_empty() {
+        let new = need.0.iter().filter(|n| n.is_none()).count();
+        println!("{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, nowhere: {:?}", need.0.len(), need.guess(&tt));
+    }
+    let (built, numbers) = write(file, &tt, &walks, &cells, &need)?;
     std::fs::write(format!("{out}.root"), built.root.to_string())?;
     let mut stops = BufWriter::new(File::create(format!("{out}.stops.tsv"))?);
-    for (s, n) in tt.stops.iter().zip(&numbers.stop) {
-        writeln!(stops, "{n}\t{}\t{}", s.id, s.name)?;
+    // the last column: whether anything stops there (at a station it is at its platforms)
+    let mut served = vec![false; tt.stops.len()];
+    tt.patterns.iter().flat_map(|p| p.stops.iter()).for_each(|s| served[*s as usize] = true);
+    for ((s, n), served) in tt.stops.iter().zip(&numbers.stop).zip(served) {
+        writeln!(stops, "{n}\t{}\t{}\t{}", s.id, s.name, served as u8)?;
     }
     let mut trips = BufWriter::new(File::create(format!("{out}.trips.tsv"))?);
     for (p, line) in numbers.line.iter().enumerate() {
