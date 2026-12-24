@@ -208,6 +208,40 @@ describe("RangeSource", () => {
     // and the service worker offers no saved copy of the old version for it
     expect(fetches.map((f) => new Headers(f.headers).has("x-owm-newer"))).toEqual([false, true]);
   });
+
+  /** Answers from this list, one after the other, each said to be the 4 bytes from 8 on. */
+  function serve(...answers: Array<{ bytes: number; etag: string }>) {
+    const asked: Array<RequestCache | undefined> = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      asked.push(init.cache);
+      const { bytes, etag } = answers.shift() ?? { bytes: 0, etag: "" };
+      return new Response(new Uint8Array(bytes), {
+        status: 206,
+        headers: { etag, "content-range": "bytes 8-11/100", "content-length": "4" },
+      });
+    });
+    return asked;
+  }
+
+  it("asks again past the browser cache for an answer that Chromium cut short", async () => {
+    const asked = serve({ bytes: 2, etag: '"build"' }, { bytes: 4, etag: '"build"' });
+    const source = new RangeSource("https://x.org/a.pmtiles");
+    const { data } = await source.getBytes(8, 4, undefined, '"build"');
+    expect(data.byteLength).toBe(4);
+    expect(asked).toEqual(["default", "reload"]);
+  });
+
+  it("notices that the archive changed when an answer of the old one was cut short", async () => {
+    serve({ bytes: 2, etag: '"old"' }, { bytes: 4, etag: '"new"' });
+    const source = new RangeSource("https://x.org/a.pmtiles");
+    await expect(source.getBytes(8, 4, undefined, '"old"')).rejects.toBeInstanceOf(EtagMismatch);
+  });
+
+  it("never hands out half a tile", async () => {
+    serve({ bytes: 2, etag: '"build"' }, { bytes: 2, etag: '"build"' });
+    const source = new RangeSource("https://x.org/a.pmtiles");
+    await expect(source.getBytes(8, 4, undefined, '"build"')).rejects.toThrow("cut short");
+  });
 });
 
 /** Uncompressed PMTiles v3 with a single tile (1/1/0, id 4) and its directory past the header read. */
