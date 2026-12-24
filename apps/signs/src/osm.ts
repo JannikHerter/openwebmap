@@ -15,11 +15,15 @@ export type Standing =
   | "already mapped"
   | "road is gone";
 
+/** The tags that hold for cars (not `maxspeed:hgv`, not `check_date:maxspeed`). */
+const LIMIT_KEY =
+  /^(maxspeed(:(forward|backward|both_ways|lanes|conditional|variable|type)(:.*)?)?|(zone|source):maxspeed(:.*)?)$/;
+
 export function standing({ signKph }: Finding<StandingSign>, way: OsmWay | undefined): Standing {
   if (!way || way.visible === false) return "road is gone";
   const known = Object.entries(way.tags ?? {}).some(
     ([key, value]) =>
-      key.includes("maxspeed") && value.split(/\D+/).some((n) => Number(n || NaN) === signKph),
+      LIMIT_KEY.test(key) && value.split(/\D+/).some((n) => Number(n || NaN) === signKph),
   );
   if (known) return "already mapped";
   return "open";

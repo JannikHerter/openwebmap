@@ -19,7 +19,7 @@ export interface Finding<S extends StandingSign = PlacedSign> {
   wayId: number;
   names: string[];
   /** What the map says; undefined = nothing. */
-  mapKph?: number;
+  mapKph?: number | "unlimited";
   signKph: number;
   zone: boolean;
   sign: S;
@@ -33,6 +33,7 @@ export type Outcome =
   | "seen too rarely"
   | "too small for a road sign"
   | "too low for a public road"
+  | "at roadworks"
   | "no road along it"
   | "not beside the road"
   | "seen from another road";
@@ -83,6 +84,7 @@ export async function checkSign(sign: PlacedSign, find: FindRoads): Promise<Verd
   if (!limit) return undefined;
   if (sign.photos < MIN_PHOTOS) return { outcome: "seen too rarely" };
   if (sign.sizeM < MIN_SIZE_M) return { outcome: "too small for a road sign" };
+  if (sign.seen.some((s) => s.sighting.roadworks)) return { outcome: "at roadworks" };
   const cameras = sign.seen.slice(0, CAMERAS).map((c) => c.sighting.lngLat);
   return compareSign(sign, limit, cameras, find);
 }

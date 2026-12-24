@@ -5,8 +5,8 @@ import { EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 export interface Road {
   wayId: number;
   names: string[];
-  /** The limit the map has; undefined = none tagged. */
-  limitKph?: number;
+  /** The limit the map has; "unlimited" = tagged as without a limit, undefined = nothing tagged. */
+  limitKph?: number | "unlimited";
   distanceM: number;
   /** How far the point lies beyond the road's end, along the direction asked for. */
   pastEndM: number;
@@ -32,7 +32,7 @@ interface LocateAnswer {
     correlated_lat?: number;
     correlated_lon?: number;
     edge?: { access?: { car?: boolean }; classification?: { use?: string } };
-    edge_info?: { way_id?: number; names?: string[]; speed_limit?: number | string };
+    edge_info?: { way_id?: number; names?: string[]; speed_limit?: number | "unlimited" };
   }> | null;
 }
 
@@ -59,7 +59,9 @@ export function parseLocate(query: RoadQuery, answer: LocateAnswer): Road[] {
     roads.push({
       wayId,
       names: e.edge_info?.names ?? [],
-      ...(typeof limit === "number" && limit > 0 ? { limitKph: limit } : {}),
+      ...(limit === "unlimited" || (typeof limit === "number" && limit > 0)
+        ? { limitKph: limit }
+        : {}),
       distanceM: e.distance,
       pastEndM: Math.abs(along),
     });

@@ -26,7 +26,6 @@ const row = (over: Partial<DumpRow> = {}): DumpRow => ({
   lon: 6.13,
   lat: 49.6,
   datetime: "2026-04-15 08:30:01.5",
-  license: "CC-BY-SA-4.0",
   azimuth: 0,
   field_of_view: 92,
   size: [4000, 3000],

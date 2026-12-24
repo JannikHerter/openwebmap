@@ -13,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/../../scripts/data/duckdb.sh"
 install_duckdb "$here/../../data/bin"
 
-photos="$(mktemp "${TMPDIR:-/tmp}/signs.XXXXXX")"
+photos="$(mktemp "$here/../../data/signs.XXXXXX")" # (/tmp may be memory, a region is big)
 trap 'rm -f "$photos"' EXIT
 {
   echo "set threads = 2; set memory_limit = '1500MB';"

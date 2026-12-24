@@ -130,3 +130,26 @@ describe("sightings", () => {
     expect(sightings({ ...p, fieldOfView: 0 })).toEqual([]);
   });
 });
+
+describe("sightings", () => {
+  const limit = {
+    code: "FR:B14[30]",
+    box: [100, 200, 140, 240] as [number, number, number, number],
+  };
+  const seen = (code: string, box: [number, number, number, number]) =>
+    sightings({
+      ...photo("a", [0, 0], { at: [0, 20], facing: 180 }, { azimuth: 0, fieldOfView: 92 }),
+      signs: [limit, { code, box }],
+    })[0]?.roadworks;
+
+  it.each([
+    ["right above it", "FR:AK5", [95, 150, 145, 195], true],
+    ["above it, the boxes overlapping a little", "NL:J16", [95, 160, 145, 210], true],
+    ["on another post", "FR:AK5", [160, 150, 210, 195], false],
+    ["far above it", "FR:AK5", [95, 100, 145, 145], false],
+    ["below it", "FR:AK5", [95, 245, 145, 290], false],
+    ["and of another kind", "FR:A13a", [95, 150, 145, 195], false],
+  ] as const)("knows a limit at roadworks by the sign: %s", (_, code, box, roadworks) => {
+    expect(seen(code, [...box])).toBe(roadworks);
+  });
+});

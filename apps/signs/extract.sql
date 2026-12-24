@@ -3,7 +3,7 @@
 install httpfs; load httpfs; install spatial; load spatial;
 set preserve_insertion_order = false;
 copy (
-  select id, collection, bbox.xmin as lon, bbox.ymin as lat, datetime::varchar as datetime, license,
+  select id, collection, bbox.xmin as lon, bbox.ymin as lat, datetime::varchar as datetime,
     "view:azimuth" as azimuth,
     "pers:interior_orientation".field_of_view as field_of_view,
     "pers:interior_orientation".sensor_array_dimensions as size,

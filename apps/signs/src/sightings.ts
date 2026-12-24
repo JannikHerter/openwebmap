@@ -37,9 +37,25 @@ export interface Sighting {
   /** Apparent width and height. */
   width: number;
   height: number;
+  /** A roadworks sign hangs right above it: its limit is gone when the works are. */
+  roadworks: boolean;
 }
 
 const RAD = Math.PI / 180;
+/** Men at work. */
+const ROADWORKS = /^(FR:AK5|NL:J16|BE:A31|DE:123)\b/;
+/** In heights of the lower sign: how far the upper one may end above its top, or reach into it. */
+const GAP = 0.8;
+const OVERLAP = 0.4;
+
+/** Whether two boxes are signs on one post, `upper` right above `lower`. */
+function rightAbove(upper: PhotoSign["box"], lower: PhotoSign["box"]): boolean {
+  const height = lower[3] - lower[1];
+  const gap = lower[1] - upper[3];
+  const shared = Math.min(upper[2], lower[2]) - Math.max(upper[0], lower[0]);
+  const narrower = Math.min(upper[2] - upper[0], lower[2] - lower[0]);
+  return gap < GAP * height && gap > -OVERLAP * height && shared > narrower / 2;
+}
 
 /** The lines of sight of a photo's signs; none if the photo doesn't say where it looked. */
 export function sightings(photo: Photo): Sighting[] {
@@ -47,6 +63,7 @@ export function sightings(photo: Photo): Sighting[] {
   if (![azimuth, fieldOfView, w, photo.height].every(Number.isFinite)) return [];
   if (fieldOfView <= 0 || w <= 0 || (fieldOfView >= 170 && fieldOfView !== 360)) return [];
   const out: Sighting[] = [];
+  const works = photo.signs.filter((s) => ROADWORKS.test(s.code));
   for (const { code, box } of photo.signs) {
     const x = (box[0] + box[2]) / 2;
     const dx = box[2] - box[0];
@@ -77,6 +94,7 @@ export function sightings(photo: Photo): Sighting[] {
       bearing: azimuth * RAD + side,
       width,
       height,
+      roadworks: works.some((w) => rightAbove(w.box, box)),
     });
   }
   return out;

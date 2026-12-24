@@ -11,7 +11,6 @@ export interface DumpRow {
   lon: number;
   lat: number;
   datetime: string | null;
-  license: string | null;
   azimuth: number | null;
   field_of_view: number | null;
   /** width, height */

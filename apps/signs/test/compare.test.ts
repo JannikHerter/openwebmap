@@ -3,6 +3,7 @@ import { checkSign, judge } from "../src/compare.ts";
 import { speedSign } from "../src/limits.ts";
 import type { PlacedSign } from "../src/place.ts";
 import { parseLocate, type Road, type RoadQuery } from "../src/roads.ts";
+import { type Sighting, sightings } from "../src/sightings.ts";
 
 const sign = (over: Partial<PlacedSign> = {}): PlacedSign => ({
   code: "FR:B14[30]",
@@ -133,6 +134,22 @@ describe("checkSign", () => {
     expect(await checkSign(sign({ code: "FR:B14[10]" }), never)).toEqual({
       outcome: "too low for a public road",
     });
+    const [works] = sightings({
+      id: "a",
+      run: "run",
+      lngLat: [6.1448, 49.603],
+      takenAt: "2026-03-07T10:00:00.000Z",
+      azimuth: 0,
+      fieldOfView: 90,
+      width: 4000,
+      height: 3000,
+      signs: [
+        { code: "FR:B14[30]", box: [100, 200, 140, 240] },
+        { code: "FR:AK5", box: [95, 150, 145, 195] },
+      ],
+    });
+    const seen = [{ sighting: works as Sighting, distanceM: 20 }];
+    expect(await checkSign(sign({ seen }), never)).toEqual({ outcome: "at roadworks" });
     expect(await checkSign(sign({ code: "FR:B1" }), never)).toBeUndefined();
   });
 });
@@ -154,6 +171,7 @@ describe("parseLocate", () => {
       edges: [
         edge({ distance: 8, edge_info: { way_id: 8, speed_limit: 0 } }),
         edge(),
+        edge({ distance: 9, edge_info: { way_id: 9, speed_limit: "unlimited" } }),
         edge({ heading: 190 }),
         edge({ edge: { access: { car: false }, classification: { use: "road" } } }),
         edge({ edge: { access: { car: true }, classification: { use: "parking_aisle" } } }),
@@ -162,6 +180,7 @@ describe("parseLocate", () => {
     expect(roads.map((r) => [r.wayId, r.limitKph])).toEqual([
       [7, 50],
       [8, undefined],
+      [9, "unlimited"],
     ]);
   });
 

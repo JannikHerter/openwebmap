@@ -19,7 +19,7 @@ ask for a discussion with the community first, and [some findings are wrong](#ho
 | Source | [Panoramax](https://panoramax.fr), the open street photo federation |
 | Data | the weekly dump `https://api.panoramax.xyz/data/geoparquet/panoramax.parquet` (27 GB, 126.7 million photos in December 2026, sorted by place) |
 | What we take | position, direction, time, field of view, and the boxes with sign codes Panoramax' own detector wrote into `semantics`. No photo is downloaded |
-| Licence | per photo: CC BY-SA 4.0 or Licence Ouverte 2.0. Panoramax' rules ask for what is derived in bulk (databases, models) to be published under LO 2.0, CC BY 4.0 or ODbL |
+| Licence | per photo: CC BY-SA 4.0 or Licence Ouverte 2.0. Credit is always required, and Panoramax' rules ask for databases and models derived from CC BY-SA photos to be published under LO 2.0, CC BY 4.0 or ODbL |
 | Also asked | our Valhalla (which road, which limit), the OSM API (is the road still as it was; read only, 200 ways per request) |
 
 ### Using it
@@ -30,7 +30,7 @@ apps/signs/check-area.sh 6.12 49.59 6.16 49.63 findings.geojson   # west south e
 
 It needs the local Valhalla (`VALHALLA_URL`, default `http://localhost:8002`) with the area in its
 graph. A city takes seconds: DuckDB reads only the area's part of the dump. Every finding has the
-way, the limit on the map and on the sign, how many photos and drives saw it, and the nearest
+way, the limit on the map (`null`: none tagged) and on the sign, how many photos and drives saw it, and the nearest
 photos with the sign's box, so a person can look:
 `https://api.panoramax.xyz/#focus=pic&pic=<picture>`.
 
@@ -51,13 +51,36 @@ answers 429.
 4. **What is left out**: signs in fewer than 3 photos; under 0.42 m (car parks, roadworks); limits
    below 20 km/h (yards); beyond the road's end; at a fork or
    beside a parallel road, when the other road has the sign's limit; signs the cameras saw while
-   they drove on another road.
+   they drove on another road; limits right below a roadworks sign.
 5. **The road in OSM today** (`osm.ts`). Left out when it has the sign's limit by now. `edited`
    says when somebody edited the road after the last photo. That is no proof that it is right: of
    75 errors confirmed by eye in Amsterdam, 56 had survived a later edit.
 
 German photos are read with Panoramax' French sign model. Speed limits look the same in both
 countries; for other signs its codes are not reliable there.
+
+### How good it is
+
+**About two of three findings are right.** We judged random findings by eye, from the photo and the map: is this limit for
+everybody, on the named road, and does the map say something else?
+
+| Sample | Right | Wrong | Can't tell |
+|---|---|---|---|
+| Germany, December 2026, these rules | **28 of 42 (67 %, 95 % interval 51 to 79 %)** | 9 | 5 |
+| Germany, before the roadworks rule, two samples | 46 of 84 (55 %) | 29 | 9 |
+| Luxembourg City and seven French towns, an earlier version | 26 of 40 (65 %) | 9 | 5 |
+
+In all of Germany 28,170 signs could be placed. 5,042 agree with the map, and 865 roads are left to look at.
+Where there is a register, prefer it ([Flanders](#flanders)).
+
+What goes wrong, and why a person has to look:
+
+- **Panels below the sign** ("22-6 h", "lorries only"). Panoramax' data doesn't say when a speed sign has one,
+  so a limit for some looks like a limit for all. In 508 signs from the German list, 104 had a panel.
+- **Roadworks.** The rule only knows them when the men-at-work sign hangs right above the limit
+  and was recognised. (What it drops, it drops rightly: 12 of 12 random Dutch signs were at roadworks.)
+- **Yards and car parks** with road-sized signs, and signs at a junction where the road ends.
+- **Old photos.** The sign may be gone, so look at `last`.
 
 ## Flanders
 
@@ -83,5 +106,7 @@ Quirks (`flanders.ts`):
   entered or replaced.
 - The value is somewhere in the free-form `parameters`. Signs whose parameters say anything we
   don't know are left out.
+- **How good it is:** 36 random findings of 2026, looked at on the map (not at the place): 31 name the right
+  road, 3 the wrong one (a sign just before a junction where its road ends), 2 are unclear.
 - **Not used: the "derived speed regimes"** (`awv:Afgeleide_snelheidsregimes`), one value per
   road. Of 30 places where it differs from OSM it was right in 8, OSM in 16.
