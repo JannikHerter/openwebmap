@@ -66,6 +66,29 @@ describe("opening hours", () => {
     ).toBe("Tu-Sa 09:00-17:00");
   });
 
+  it("gives the times behind a closed day to the others, and reads days without commas", () => {
+    for (const [said, week] of [
+      ["Montag Ruhetag, sonst 11-22 Uhr", "Mo off; Tu-Su 11:00-22:00"],
+      ["Montags geschlossen, übrige Tage 10 bis 18 Uhr", "Mo off; Tu-Su 10:00-18:00"],
+      ["Monday closed, other days 10am-6pm", "Mo off; Tu-Su 10:00-18:00"],
+      ["Lundi fermé, les autres jours 10h-18h", "Mo off; Tu-Su 10:00-18:00"],
+      ["Maandag gesloten, overige dagen 10.00-18.00 uur", "Mo off; Tu-Su 10:00-18:00"],
+      ["Dienstag Ruhetag\n11:30-14:30 und 17:30-23:00 Uhr", undefined],
+      ["Mo-Fr 9-18 Uhr\nSa Ruhetag\n12-13 Uhr", "Mo-Fr 09:00-18:00; Sa off"],
+      ["Mo Di Do Fr 9-18 Uhr\nMi 9-12 Uhr", "Mo-Tu 09:00-18:00; We 09:00-12:00; Th-Fr 09:00-18:00"],
+      ["Täglich: Mo-Fr 11-14 Uhr, Sa und So 12-20 Uhr", "Mo-Fr 11:00-14:00; Sa-Su 12:00-20:00"],
+      ["Mo. Di. Do. 9-18 Uhr", "Mo-Tu 09:00-18:00; Th 09:00-18:00"],
+      ["Mo | Di | Do 9-18 Uhr", "Mo-Tu 09:00-18:00; Th 09:00-18:00"],
+      ["Mo · Di · Do 9-18 Uhr", "Mo-Tu 09:00-18:00; Th 09:00-18:00"],
+      ["lundi mardi jeudi vendredi 9h-18h", "Mo-Tu 09:00-18:00; Th-Fr 09:00-18:00"],
+      // (columns: which times are whose, a text doesn't say)
+      ["Mo Di Mi\n9-18 Uhr 9-12 Uhr 14-18 Uhr", undefined],
+    ])
+      expect(hours(`Öffnungszeiten\n${said}`).hours, said).toBe(week);
+    expect(hours("Öffnungszeiten Montag - Freitag\n9-18 Uhr").hours).toBe("Mo-Fr 09:00-18:00");
+    expect(hours("Geöffnet: Montag bis Samstag\n10 - 19 Uhr").hours).toBe("Mo-Sa 10:00-19:00");
+  });
+
   it("says every day only where the page does", () => {
     for (const said of [
       ...["Heute geöffnet 10-18 Uhr", "Opening hours today: 9am - 5pm", "Geöffnet: 10-18 Uhr"],
@@ -368,6 +391,12 @@ Gutschein 50,00 €`,
         "Täglich ab 18.00",
       ],
       ...["Tagliatelle 10,12", "Cola 1,11", "Do-So 10.00"],
+      ...[
+        "Weinabend 15.10.",
+        "Live-Musik 30.10.",
+        "Konzert 19.30",
+        "Mittagstisch 11,30 - 14,00 Uhr",
+      ],
     ];
     // with a sign on each price, and on none but one
     for (const [sign, more] of [

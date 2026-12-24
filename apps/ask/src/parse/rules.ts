@@ -382,6 +382,21 @@ function withTowns(tokens: Token[]): Token[] {
   });
 }
 
+const PARKING: Meaning[] = [{ is: "kind", find: ["amenity=parking"] }];
+/** "where can we park", "somewhere to park", "wo parke ich": but "close to park", "go to park". */
+function isToPark(p: Piece, front: Piece | undefined, before: Piece | undefined): boolean {
+  const [word, more] = p.words;
+  if (!word || more || word.capital) return false;
+  if (/^(parke|parkt|geparkt)$/.test(word.text)) return true;
+  if (word.text !== "park") return false;
+  const [one, two] = [front?.words.at(-1)?.text ?? "", before?.words.at(-1)?.text ?? ""];
+  if (one === "to" && front?.words.length === 1)
+    return !/^(next|close|closer|near|nearer|go|going|come|get|walk|way|trip|visit|adjacent)$/.test(
+      two,
+    );
+  return /^(i|we|you|one|they|can|could|may|ich)$/.test(one);
+}
+
 /** Out of doors, where a "Bank" is there to sit on. */
 const GREEN = /^(leisure=(park|playground|garden|nature_reserve)|natural=|water|tourism=viewpoint)/;
 
@@ -426,11 +441,19 @@ function pieces(asked: Token[]): Piece[] {
     out.push({ words, meanings: found ?? [] });
     i += size;
   }
+  for (const [i, p] of out.entries()) if (isToPark(p, out[i - 1], out[i - 2])) p.meanings = PARKING;
   // "Park mit Bank" is a bench, "Bank am See" may be one: nobody knows
   const outside = out.some((p) => has(p, "kind")?.find.some((f) => GREEN.test(f)));
   for (const [i, p] of out.entries()) {
     if (p.words.length === 1 && /^bänken?$/.test(spelled(p.words[0]?.raw ?? "")))
       p.meanings = [{ is: "kind", find: ["amenity=bench"] }];
+    // ("Bank mit Aussicht")
+    else if (
+      p.words.length === 1 &&
+      p.words[0]?.text === "bank" &&
+      out.slice(i + 1, i + 5).some((q) => ["view", "shade"].includes(has(q, "trait")?.id ?? ""))
+    )
+      p.meanings = [];
     else if (outside && p.words.length === 1 && /^bank(en)?$/.test(p.words[0]?.text ?? "")) {
       const [front, before] = [out[i - 1]?.words[0]?.text ?? "", out[i - 2]?.words[0]?.text ?? ""];
       const bench = WITH.test(front) || (ARTICLE.test(front) && WITH.test(before));
@@ -601,7 +624,7 @@ const ADJECTIVE = folded(
 );
 /** Said of what one gets or how, never the name of a place: "bar à vins", "in style". */
 const MANNER =
-  /^(style|peace|private|volonte|theme|vins?|beurre|carte|kerzenschein|kerzenlicht|candlelight)$/;
+  /^(style|peace|private|volonte|theme|vins?|bieres?|jus|cocktails?|chicha|beurre|carte|kerzenschein|kerzenlicht|candlelight)$/;
 /** "am ersten Weihnachtstag", "in two hours": a time, whatever stands around it. */
 const DAY_OR_HOURS =
   /^((?!(reichs|bundes|land)tag)\p{L}{3,}tage?n?s?|mittwochs?|karfreitag|heiligabend|(oster|pfingst)(sonn|mon)tag|fronleichnam|allerheiligen|xmas|pentecote|toussaint|ascension|kerstdag|pinksteren|hemelvaart|koningsdag|stunden?|minuten?|tage?n?|wochen?|monate?n?|hours?|minutes?|days?|weeks?|months?|uur|uren|dagen|weken|heures?|jours?|semaines?|mois)$/u;
@@ -868,6 +891,9 @@ function isNeedless(parts: Piece[], not: number): boolean {
 }
 /** "a playground, which is fenced": the comma doesn't end what is said about it. */
 const RELATIVE = folded(/^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/);
+/** What a hotel or a gym may have itself. */
+const IN_HOUSE =
+  /^(amenity=(restaurant|bar|cafe|pub)|leisure=(swimming_pool|fitness_centre|sauna)|sport=.*)$/;
 const STAYS = /^tourism=(hotel|hostel|guest_house|motel|apartment|chalet)$/;
 
 /** "10 minutes on foot from the station" */
@@ -1143,6 +1169,17 @@ function readStop(
         i = kindNext;
         continue;
       }
+      // "Hotel mit Restaurant", "gym with a pool": in the house, and not one close by
+      const inHouse =
+        WITH.test(word) &&
+        stop.find.some((f) => STAYS.test(f) || f === "leisure=fitness_centre") &&
+        kind.find.some((f) => IN_HOUSE.test(f)) &&
+        !has(parts[kindNext + 1], "nearMe");
+      if (inHouse) {
+        left.push(rawOf(parts.slice(i, kindNext + 1)));
+        i = kindNext;
+        continue;
+      }
       const pool = poolOf(parts[kindNext]?.words.map((w) => w.text).join(" ") ?? "");
       const nearby: AskNearby = {
         ...{ find: kind.find, traits: pool ? [{ id: pool }] : [], withinM: 300 },
@@ -1330,6 +1367,18 @@ function readStop(
       }
       continue;
     }
+    // "Hotel mit WLAN und Parkplatz"
+    if (
+      kind?.find.join() === "amenity=parking" &&
+      !stop.find.includes("amenity=parking") &&
+      join &&
+      !either &&
+      parts.slice(0, i).some((q) => WITH.test(q.words[0]?.text ?? ""))
+    ) {
+      if (!stop.traits.some((t) => t.id === "parking"))
+        stop.traits.push({ id: "parking", ...(optional ? { optional } : {}) });
+      continue;
+    }
     if (kind) {
       // "Bäcker oder Café", "playground near a café or a bakery"
       if (join && either) {
@@ -1485,7 +1534,7 @@ function readStop(
       // (not "in der Stadt Ulm", "in the city centre")
       (!parts[i + 2 + city] ||
         parts[i + 2 + city]?.words[0]?.comma ||
-        !!parts[i + 2 + city]?.meanings.length)
+        (!!parts[i + 2 + city]?.meanings.length && !isTown(parts[i + 2 + city])))
     ) {
       i += 1 + city;
       continue;
@@ -1595,6 +1644,9 @@ function readStop(
       (!next ||
         next.words[0]?.comma ||
         /^(hat|haben|hab|ist|sind|macht)$/.test(next.words[0]?.text ?? ""));
+    // "Restaurant mit schwäbischer Küche"
+    const of = has(parts[i - 1], "cuisine") || EATEN.has(has(parts[i - 1], "trait")?.id as TraitId);
+    if (of && /^(k[üu]che|cuisine|keuken|spezialitaten)$/.test(word)) continue;
     if (
       shut ||
       isForThem(parts, i, [

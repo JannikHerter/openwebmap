@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import type { SavedPlace } from "../place/saved.ts";
 import type { Bounds } from "../search/pivot.ts";
 import { alongWay, aroundView } from "./around.ts";
-import { isMeant, ownWords, savedFor } from "./ownWords.ts";
+import { isMeant, ownWords, pick, savedFor } from "./ownWords.ts";
 
 const saved = (id: string, name: string, extra: Partial<SavedPlace> = {}): SavedPlace => ({
   id,
@@ -146,4 +146,57 @@ test.each([
   ["fußnähe", { name: "Fußbergweg", kind: "street" }, false],
 ] as const)("whether the search found what was meant: %s", (words, found, meant) => {
   expect(isMeant({ id: "1", lngLat: [10, 48], ...found }, words, [10, 48.1])).toBe(meant);
+});
+
+test("the place in view is meant before its namesake elsewhere, but a town wherever it is", async () => {
+  const at = (id: string, name: string, category: string, km: number, more: object = {}) => ({
+    ...{ id, name, category, lngLat: [10, 48 + km / 111] as [number, number] },
+    ...more,
+  });
+  const known = { tags: { wikidata: "Q1" } };
+  const meant = async (text: string, found: ReturnType<typeof at>[], abroad = false) =>
+    (await pick(found, ownWords(text).words, [10, 48], async () => abroad))?.id;
+  const bern = at("bern", "Münsterplatz", "place=square", 248, known);
+  const ulm = at("ulm", "Münsterplatz", "highway=pedestrian", 0);
+  expect(await meant("Münsterplatz", [bern, ulm])).toBe("ulm");
+  expect(await meant("Münsterplatz", [bern])).toBe("bern");
+  const town = at("town", "Münster", "place=city", 430, { kind: "city" });
+  expect(await meant("Münster", [town, at("cafe", "Münster", "amenity=cafe", 1)])).toBe("town");
+  // folded words, and names with dots
+  expect(await meant("Barfüßer", [at("1", "Barfüßer", "amenity=restaurant", 1)])).toBe("1");
+  expect(await meant("Kornhäusle", [at("1", "Kornhäusle", "amenity=restaurant", 1)])).toBe("1");
+  // no airfield, but the airport if it is asked for
+  const field = at("field", "Göppingen", "aeroway=aerodrome", 40, known);
+  const place = at("place", "Göppingen", "place=town", 42);
+  expect(await meant("Göppingen", [field, place])).toBe("place");
+  expect(
+    await meant("Flughafen Bern", [at("1", "Flughafen Bern", "aeroway=aerodrome", 90, known)]),
+  ).toBe("1");
+  // the lake, not a village of its name farther away
+  const lake = at("lake", "Bodensee", "water=lake", 96, known);
+  expect(await meant("Bodensee", [at("v", "Bodensee", "place=village", 356), lake])).toBe("lake");
+  // the castle, not its bus stop
+  const stop = at("stop", "Schloss", "highway=bus_stop", 1);
+  expect(
+    await meant("Schloss", [stop, at("castle", "Heidelberger Schloss", "historic=castle", 1)]),
+  ).toBe("castle");
+  // names a town has besides, and what is only like one
+  const pressburg = at("bratislava", "Bratislava", "place=city", 80, { kind: "city" });
+  expect(await meant("Pressburg", [pressburg, at("1", "Pressburg", "building=yes", 200)])).toBe(
+    "bratislava",
+  );
+  const bosch = at("bosch", "'s-Hertogenbosch", "place=city", 80, { kind: "city" });
+  expect(
+    await meant("Den Bosch", [at("uyt", "Uyt den Bosch", "building=commercial", 17), bosch]),
+  ).toBeUndefined();
+  expect(await meant("Munich", [at("1", "München", "place=city", 120)], true)).toBe("1");
+  expect(await meant("fancy", [at("1", "Nancy", "place=city", 300)])).toBeUndefined();
+  expect(await meant("Donau", [at("1", "Donauwörth", "place=town", 68)])).toBeUndefined();
+  // a canal is an address, a river isn't
+  expect(await meant("Prinsengracht", [at("1", "Prinsengracht", "waterway=canal", 1)])).toBe("1");
+  const river = at("river", "Donau", "waterway=river", 9);
+  expect(
+    await meant("Donau", [river, at("1", "Donau-Lounge", "amenity=restaurant", 1)]),
+  ).toBeUndefined();
+  expect(await meant("Donau", [river, at("1", "Donau", "amenity=fast_food", 1)])).toBeUndefined();
 });

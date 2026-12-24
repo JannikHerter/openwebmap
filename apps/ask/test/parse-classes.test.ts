@@ -376,6 +376,7 @@ it("hands back what no query can say, in every order", () => {
     ...["Museum für Kinder", "Museum für die ganze Familie", "museum for kids"],
     ...["musée pour enfants", "Zwembad voor kinderen", "family friendly pub", "kids friendly cafe"],
     // how, and no place
+    ...["bar à bière", "bar à jus", "Bank mit Aussicht"],
     ...["bar à vins", "restaurant à volonté", "restaurant à thème", "restaurant in style"],
     ...["Essen bei Kerzenschein", "Hotel in zentraler Lage", "Hotel in toller Lage"],
     // one day
@@ -402,6 +403,41 @@ it("takes later and earlier for no time of day", () => {
     expect(left, said).not.toEqual([]);
     if (said !== "plus tard") expect(query?.stops[0]?.time?.at, said).toBe("19:00");
   }
+});
+
+it("knows the park one walks in from the one one drives to", () => {
+  for (const said of [
+    ...["where can we park", "where do I park", "somewhere to park near the station"],
+    ...[
+      "where can you park for free",
+      "Wo parke ich am besten?",
+      "I need to park",
+      "where to park",
+    ],
+  ])
+    expect(sure(said)?.find, said).toEqual(["amenity=parking"]);
+  for (const said of [
+    ...[
+      "park",
+      "café next to park",
+      "a park with shade",
+      "close to park",
+      "Park in Ulm",
+      "go to park",
+    ],
+  ])
+    expect(JSON.stringify(sure(said)) ?? "leisure=park", said).toContain("leisure=park");
+  expect(sure("Hotel mit WLAN und Parkplatz")).toMatchObject({
+    traits: [{ id: "wifi" }, { id: "parking" }],
+    nearby: [],
+  });
+});
+
+it("doesn't take the restaurant next door for the hotel's own", () => {
+  for (const said of ["Hotel mit Restaurant", "gym with a pool", "hotel met zwembad"])
+    expect(parseRules(said, undefined, lexicon).left, said).not.toEqual([]);
+  for (const said of ["Hotel mit Restaurant in der Nähe", "hotel near a restaurant"])
+    expect(sure(said)?.nearby[0]?.find, said).toEqual(["amenity=restaurant"]);
 });
 
 it("sits on a bench and gets money from a bank", () => {

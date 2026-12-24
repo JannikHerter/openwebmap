@@ -6,13 +6,13 @@ import { t } from "../lib/i18n.ts";
 import { loadZones } from "../lib/zone.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
-import { type SavedPlace, sameName } from "../place/saved.ts";
+import type { SavedPlace } from "../place/saved.ts";
 import { myLocationPlace, searchBias } from "../search/PlaceInput.tsx";
 import { calledAbroad, type Place, searchPlaces } from "../search/photon.ts";
 import { type Bounds, lastPosition, PIVOT_POSITION_MAX_AGE_MS } from "../search/pivot.ts";
 import type { AskedAt } from "../state.tsx";
 import { alongWay, aroundView, outlines, reach, rounded } from "./around.ts";
-import { isEverywhere, isMeant, isNear, isRiver, isTown, ownWords, savedFor } from "./ownWords.ts";
+import { ownWords, pick, savedFor } from "./ownWords.ts";
 
 /**
  * Where to look for the answers. It is found out here, on the device: the service that reads the
@@ -50,18 +50,11 @@ async function findPlace(
   const { words } = ownWords(text);
   const bias = searchBias();
   const found = await searchPlaces(text, { ...bias, limit: 8, signal });
-  // (what is far away has to be the first thing found)
-  const [first, ...others] = found;
-  const meant = first && isMeant(first, words, bias.near) ? first : undefined;
-  // (nor is "the Donau" a physiotherapist of that name)
-  const river = found.some((place) => isRiver(place) && sameName(place.name, words));
-  const other = river
-    ? undefined
-    : others.find((place) => isMeant(place, words, bias.near) && isNear(place, bias.near));
-  if (meant || other) return (meant ?? other) as Place;
-  // ("Munich" on a German map)
-  if (first && isTown(first) && !isEverywhere(words) && (await calledAbroad(first, words, signal)))
-    return first;
+  const place = await pick(found, words, bias.near, () =>
+    // ("Munich" on a German map)
+    found[0] ? calledAbroad(found[0], words, signal) : Promise.resolve(false),
+  );
+  if (place) return place;
   return { need: "place", text, among };
 }
 

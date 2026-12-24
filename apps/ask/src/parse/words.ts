@@ -164,7 +164,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   [
     "amenity=charging_station",
-    "ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|ev charging|laadpaal|laadpalen|laadstation|borne de recharge|bornes de recharge",
+    "mein auto laden|mein auto aufladen|mijn auto opladen|auto laden|auto aufladen|e auto laden|elektroauto laden|auto opladen|elektrische auto opladen|charge my car|charge the car|charge my ev|car charging|recharger ma voiture|recharger la voiture|ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|ev charging|laadpaal|laadpalen|laadstation|borne de recharge|bornes de recharge",
   ],
   [
     "amenity=parking",
@@ -241,7 +241,7 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ["chinese", "chinese|chinesisch|chinees|chinois"],
   ["japanese,sushi", "japaner|japanisch|japanese|japans|japonais"],
   ["indian", "inder|indisch|indian|indiaas|indien"],
-  ["thai", "thailänder|thai|thailändisch|thais|thaïlandais"],
+  ["thai", "thailänder|thai|thaï|thailändisch|thais|thaïlandais"],
   ["vietnamese", "vietnamese|vietnamesisch|vietnamees|vietnamien"],
   ["turkish,kebab", "türke|türkisch|turkish|turks|turc"],
   ["greek", "grieche|griechisch|greek|grieks|grec"],
@@ -356,7 +356,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   [
     "wheelchair",
-    "rollstuhl|rollstuhlgerecht|barrierefrei|mit rollstuhl|mit dem rollstuhl|stufenlos|wheelchair|wheelchair accessible|step free|accessible|rolstoel|rolstoeltoegankelijk|fauteuil roulant|accessible en fauteuil roulant|pmr",
+    "rollstuhl|rollstuhlgerecht|barrierefrei|mit rollstuhl|mit dem rollstuhl|stufenlos|wheelchair|wheelchair accessible|wheelchair access|wheelchair friendly|step free|accessible|rolstoel|rolstoeltoegankelijk|rolstoeltoegang|accès handicapé|accès fauteuil roulant|fauteuil roulant|accessible en fauteuil roulant|pmr",
   ],
   [
     "wheelchairToilet",
@@ -388,7 +388,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   [
     "takeaway",
-    "zum mitnehmen|mitnehmen|to go|takeaway|take away|takeout|afhalen|meenemen|à emporter",
+    "zum mitnehmen|mitnehmen|to go|takeaway|take away|takeout|afhalen|afhaal|afhaalt|om mee te nemen|meenemen|à emporter",
   ],
   [
     "delivery",
@@ -519,7 +519,7 @@ export const NOT =
 export const STOP =
   "aber|but|sondern|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
   "|guten tag|vielen dank|moin|servus|grüß gott|gibts hier|leute|leuten|pls|plz|brauch|brauchen|n|rein|kriegen|super|dringend" +
-  "|gericht|gerichte|gerichten|speisen|dish|dishes|gerecht|gerechten|plats|accepte|acceptent|acceptant|d abord|en ville" +
+  "|gerichte|gerichten|speisen|dish|dishes|gerecht|gerechten|plats|accepte|acceptent|acceptant|toegestaan|toegelaten|welkom|welcome|willkommen|bienvenu|bienvenus|acceptés|autorisés|d abord|en ville" +
   "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
   "|thats|whats|wheres|theres|wollen|wenns|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +

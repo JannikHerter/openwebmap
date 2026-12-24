@@ -59,7 +59,7 @@ const EXTRA = /^(\+|mit\b|zzgl|aufpreis|extra|portion|zusätzlich|pfand|inkl)/i;
 /** What goes into a coffee isn't one: "mit Cappuccino 1,20", "verfeinern Sie Ihren Kaffee mit …". */
 const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|sirup|syrup)s?\b/i;
 const NOT_FOOD =
-  /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied/i;
+  /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied|konzert|concert|live-?musi[ck]|lesung|pubquiz|open mic|karaoke|flohmarkt/i;
 
 const TIME_OR_DATE = /\buhr\b|\bjahre?\b|\btel\b|telefon|januar|februar|\bbis\b.*\d|^eur$|öffnung/i;
 
@@ -76,8 +76,13 @@ function isOther(line: string, m: RegExpExecArray, before: string): boolean {
   // (no price begins with a nought, but "09.30" and "03.12." do; and "Tagliatelle 10,12" are its
   // allergens, "am 24.12" is a day: prices end in 0, 5 or 9)
   if (/^0\d|\d[1-46-8]$/.test(m[0].trim()) && m[2]) return true;
-  if (!m[0].includes(".") || !(hour <= 24) || !(minute < 60)) return false;
   const behind = line.slice(m.index + m[0].length);
+  // "11,30 - 14,00 Uhr"
+  if (/^\s*((-|–|—|bis)\s*\d{1,2}([,.:]\d\d)?\s*)?uhr(?!\p{L})/iu.test(behind)) return true;
+  if (!m[0].includes(".") || !(hour <= 31) || !(minute < 60)) return false;
+  // "Weinabend 15.10."
+  if (/^\.(?!\d)/.test(behind) && minute >= 1 && minute <= 12) return true;
+  if (hour > 24) return false;
   if (CLOCK_BEHIND.test(behind)) return true;
   // ("ab 8.90" is a price, "ab 15.00" is not)
   return CLOCK_BEFORE.test(before) && (minute % 15 === 0 || /\d\s*\S*\s*$/.test(before));

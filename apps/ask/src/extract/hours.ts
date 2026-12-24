@@ -56,6 +56,9 @@ const HEADING =
 /** Not this week's ordinary table. */
 const SPECIAL =
   /weihnacht|silvester|neujahr|heilig|advent|oster|pfingst|urlaub|ferien|betriebsruhe|sommer|winter|saison|abweichend|sonder|feiertags-|christmas|new year|\b\d{1,2}\.\s?(\d{1,2}\.|januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)/i;
+/** "Montag Ruhetag, sonst 11-22 Uhr": all the days not named. */
+const ELSE =
+  /(?<!\p{L})(sonst|ansonsten|übrigen?|restlichen?|allen? anderen|anderen tagen?|other days|rest of the week|otherwise|autres jours|sinon|overige|andere dagen)(?!\p{L})/iu;
 /** "täglich außer Montag": the day behind it is the one that is not meant. */
 const EXCEPT =
   /(?<!\p{L})(au(ß|ss)er|ausgenommen|except|excluding|sauf|behalve|uitgezonderd|nicht)(?!\p{L})(?! (an |auf |on |op |les )?(gesetzlichen? |public |bank )?(feiertag|holiday|feestdag|jours f))/iu;
@@ -190,6 +193,8 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
   let misses = 0;
   /** Something stood between the last times and these: "Weinstube", and then its own table. */
   let apart = false;
+  /** What was read last is that these days are closed. */
+  let shut = false;
   table: for (const [at, written] of lines.entries()) {
     // ("ab 1. Januar 2026" isn't "from one o'clock")
     const line = byNow(written, read);
@@ -239,11 +244,14 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
     /** ... with times that we could read. */
     let hasTimes = false;
     let end = 0;
+    /** Words since the last day named: "nach Vereinbarung". */
+    let spoke = false;
     for (const m of line.matchAll(TOKENS)) {
       const g = m.groups ?? {};
       // ("Montag nach Vereinbarung, Dienstag 9-17 Uhr": the comma doesn't join the two days)
       const words = /\p{L}{3}/u.test(line.slice(end, m.index));
       end = m.index + m[0].length;
+      spoke ||= words;
       if (g.and) {
         afterAnd = !words;
         continue;
@@ -251,12 +259,20 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       // days one below the other without times: their times are elsewhere (a picture, a column)
       const isDay = g.daily || g.from || g.day || g.weekdays || g.weekend;
       if (m.index === 0 && isDay && days.length && !timed && !joined) return undefined;
+      if (isDay || g.holiday) shut = false;
       const add = (list: number[]) => {
         // new days after times start a new row; "Mo & Di" and a day alone on its line add up
-        if (timed || (!joined && !afterAnd && days.length && !lineStart)) days = [];
+        // (and "Mo Di Do 9-18 Uhr", but not "Montag nach Vereinbarung Dienstag 9-17 Uhr"
+        // or "Täglich: Montag bis Freitag 11-14 Uhr, …")
+        if (
+          timed ||
+          (!joined && !afterAnd && days.length && !lineStart && (spoke || days.length === 7))
+        )
+          days = [];
         days = timed ? list : [...new Set([...days, ...list])];
         timed = false;
         joined = false;
+        spoke = false;
       };
       const lineStart = m.index === 0;
       if (g.daily) add([0, 1, 2, 3, 4, 5, 6]);
@@ -280,6 +296,13 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       else if (g.kitchen) inKitchen = true;
       else {
         // (that a kitchen cooks until nine is said of every day it is open)
+        // the times behind "Montag Ruhetag" are the other days'
+        if (shut && !g.off) {
+          if (!ELSE.test(line)) break table;
+          days = [0, 1, 2, 3, 4, 5, 6].filter((d) => !open[d]);
+          timed = false;
+        }
+        shut = !!g.off && !inKitchen;
         const target = days.length ? days : inKitchen && !any ? [0, 1, 2, 3, 4, 5, 6] : [];
         if (!target.length) return undefined;
         const week = inKitchen ? kitchen : open;
@@ -349,11 +372,16 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       continue;
     }
     // "Dienstags bis samstags für Sie geöffnet", and then the table
-    if (hasDay && !hasTimes && !any && HEADING.test(line)) {
+    if (hasDay && !hasTimes && !any && HEADING.test(line) && saysDay(lines[at + 1])) {
       days = [];
       continue;
     }
     // "Montag und", then "Dienstag" on the next line
+    // (a table of columns: "Mo Di Mi", and three times below)
+    const ranges = [...(lines[at + 1] ?? "").matchAll(TOKENS)].filter((m) => m.groups?.range);
+    const columns = [...line.matchAll(TOKENS)].filter((m) => m.groups?.day).length;
+    if (!hasTimes && columns > 1 && columns === ranges.length && !saysDay(lines[at + 1]))
+      return undefined;
     joined = afterAnd && !/\p{L}{3}/u.test(line.slice(end));
     used.push(written);
   }
