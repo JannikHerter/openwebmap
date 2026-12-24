@@ -260,6 +260,39 @@ describe("station departures", () => {
     expect(await board(...short, milan)).toEqual([...short, milan]);
   });
 
+  it("shows a train that ends here once on a board of arrivals, from where it really starts", async () => {
+    // Luxembourg on 28 Dec 2026: SNCF has the train from Metz, the Luxembourg file from the border
+    const here = { lat: 49.6, lon: 6.134 };
+    const sncf = {
+      mode: "REGIONAL_RAIL",
+      routeShortName: "C50+",
+      tripShortName: "88744",
+      tripId: "20261228_16:15_fr-sncf_1",
+      headsign: "Luxembourg",
+      tripFrom: { stopId: "fr-sncf_0", lat: 49.1098, lon: 6.1772 },
+      tripTo: { stopId: "fr-sncf_9", ...here },
+      realTime: false,
+      place: { stopId: "fr-sncf_9", ...here, scheduledArrival: "2026-12-28T16:03:00Z" },
+    };
+    const lu = {
+      ...sncf,
+      routeShortName: "TER",
+      tripId: "20261228_16:40_lu_1",
+      tripFrom: { stopId: "lu_0", lat: 49.3536, lon: 6.1686 },
+      tripTo: { stopId: "lu_9", ...here },
+      place: { ...sncf.place, stopId: "lu_9" },
+    };
+    const next = { ...lu, tripShortName: "88746", tripId: "x" };
+    const once = { ...lu, tripFrom: sncf.tripFrom };
+    expect(await board(sncf, lu, next)).toEqual([once, next]);
+    expect(await board(lu, sncf, next)).toEqual([once, next]);
+    const later = { ...sncf.place, scheduledArrival: "2026-12-28T16:33:00Z" };
+    expect(await board({ ...sncf, place: later }, lu)).toHaveLength(2);
+    // it goes on in one of the files
+    const on = { ...lu, place: { ...lu.place, scheduledDeparture: "2026-12-28T16:10:00Z" } };
+    expect(await board(sncf, on)).toHaveLength(1);
+  });
+
   // Annemasse on 29 Dec 2026: the town's own file and the Swiss one
   const own = {
     mode: "BUS",

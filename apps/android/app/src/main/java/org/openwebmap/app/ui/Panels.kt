@@ -116,7 +116,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.isTourGoal
-import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.canCompareDepartures
@@ -126,7 +125,6 @@ import org.openwebmap.app.core.api.forCard
 import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
-import org.openwebmap.app.core.api.upcoming
 import org.openwebmap.app.core.api.withoutNumber
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
@@ -803,45 +801,7 @@ private fun PlacePanel(
         }
         // what our servers know about it, each as it arrives
         var boardNow by remember { mutableLongStateOf(vm.now()) }
-        if (extras != null && isTransitStop(place)) {
-            // a stop's board, new every minute while the card is looked at (not behind another
-            // app, not after the card was closed)
-            val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner) {
-                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) {
-                        vm.refreshDepartures(place, serverUrl)
-                        boardNow = vm.now()
-                        delay(DEPARTURES_REFRESH_MS)
-                    }
-                }
-            }
-        }
-        // Keep the selected run open even when its row ages off the board.
-        var selectedDeparture by remember(place.id, serverUrl) { mutableStateOf<Departure?>(null) }
-        selectedDeparture?.let { departure ->
-            TripStopsDialog(vm, departure, zoneAt(place.lngLat), serverUrl) { selectedDeparture = null }
-        }
-        // only what is still to come: a board that could not be asked for again loses its rows
-        // as they leave, and says that it is of a while ago
-        extras?.departures?.let { upcoming(it.departures, boardNow) }?.takeIf { it.isNotEmpty() }?.let { departures ->
-            HorizontalDivider(Modifier.padding(top = 12.dp))
-            Text(
-                stringResource(R.string.departures),
-                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeDepartures"),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            if (extras.departuresStale) {
-                Text(
-                    stringResource(R.string.departuresStale),
-                    Modifier.padding(horizontal = 16.dp).testTag("departuresStale"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            DepartureRows(departures, place.name, zoneAt(place.lngLat)) { selectedDeparture = it }
-            TransitAttribution()
-        }
+        if (extras != null && isTransitStop(place)) key(place.id, serverUrl) { DepartureBoard(vm, place, serverUrl) }
         // Refresh live readings only while their card is visible.
         if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || osmKey(place) != null)) {
             val owner = LocalLifecycleOwner.current

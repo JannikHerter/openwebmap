@@ -207,17 +207,18 @@ it). The legal notices link to the page too.
 - **Trains that two countries' files have.** A train across a border is in both, in one of them often only
   to the border: at Basel SBB the Swiss "ICE 76 to Basel Bad Bf" and DELFI's to Hamburg. MOTIS can't tell
   that they are one, so the service lists two files' trains once (`apps/transit/src/departures.ts`) if they
-  have the same number and class (long-distance or regional) and leave the same station (within 500 m) within
+  have the same number and class (long-distance or regional) and leave the same station (within 500 m), or arrive there, within
   a minute. A regional train's number needs three digits: shorter ones are often a line's. It keeps the
   listing with a delay or cancellation, else the one that goes further, else the one of the file with most of
-  the board's trains. That one gets the others' further destination, alerts, and platform if it has none. With
+  the board's trains. That one gets the others' further origin and destination, alerts, and platform if it has none. With
   two live reports all listings stay. With the number twice in one file (DELFI's RJX 260 to Salzburg and to München) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
   On timetable-only boards of 2026-12-29 at 22 stations (Luxembourg, Basel, Geneva, Saarbrücken, Czechia and
   France; not checked: NL, BE, AT, DK, SI) 230 of 6,531 train departures were such second listings (44 of 515
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
   that is regional in one file and long-distance in the other (railjets at Praha-Holešovice). Searches need no such rule: in 36 in France and across its borders MOTIS
-  offered no connection twice.
+  offered no connection twice. On boards of arrivals (12 stations, 2026-12-28 17:00, 150 trains each) most second listings were of trains that end there: 23 in
+  Luxembourg, 10 in Strasbourg, 8 in Saarbrücken.
 - **Buses and trams that two countries' files have** are listed once too. All of this has to be the same: the
   mode, the line ("T3" and "3"), this stop (150 m), the time at the first stop and here (a minute), and either the
   trip's own number (four digits or more, few files have one) or the first and last stop (within 500 m). The number helps with SNCF's
@@ -920,6 +921,20 @@ fetched by MOTIS: 94.6 %, 98.2 %, 97.7 %, 100 %). The app shows realtime when MO
 has it for a leg/departure: times in green (on time) or red with "+N" (late), changed
 platforms outlined in red, cancelled trips struck through, service alerts as
 [notices](#service-notices).
+
+### Stop boards
+
+The place card of a stop lists what leaves next within 150 m of it (`/v6/stoptimes`, web `transit/Departures.tsx` and `board.ts`,
+Android `ui/DepartureBoard.kt` and `core/api/Board.kt`). At a big station 12 rows are only 2 to 7 minutes, so:
+
+- The apps ask for 60 rows (7 kB, 12 are 3 kB) and show 12, then more on request, up to 150. MOTIS refuses more than 200, and
+  one minute at Berlin Hbf can have over ten beyond what was asked for. It is one longer list each time and not pages: only within one answer can
+  the service see a train's two listings, and which notices are general.
+- A kind (trains, trams, buses …) is asked for with `mode`, so it reaches much further than the mixed board. MOTIS can't filter by line: the apps do,
+  in 150 rows of the line's kind. The kinds and lines to choose from are those of the answers so far. Trains are listed by their class
+  ("ICE"), not by number.
+- **Arrivals** need `arriveBy=true` and `direction=LATER`: without a direction MOTIS answers with the arrivals before the time.
+- When a refresh fails, the rows still to come stay, and the board says that they couldn't be updated.
 
 ### Service notices
 

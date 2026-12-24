@@ -390,7 +390,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
         />
       ) : null}
 
-      {isTransitStop(place) ? <Departures lngLat={place.lngLat} cardName={place.name} /> : null}
+      {isTransitStop(place) ? (
+        <Departures key={`board-${place.lngLat}`} lngLat={place.lngLat} cardName={place.name} />
+      ) : null}
 
       {/* (SavedDetails, its sibling, has the bare id as key) */}
       <PlaceAccessibility key={`access-${place.id}`} place={place} inside={inside} />

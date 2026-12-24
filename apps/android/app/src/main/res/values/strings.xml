@@ -150,6 +150,16 @@
     <string name="tripArrival">Arr. %1$s</string>
     <string name="tripDeparture">Dep. %1$s</string>
     <string name="departuresStale">Couldn\'t be updated: times may have changed.</string>
+    <string name="arrivals">Arrivals</string>
+    <string name="noArrivals">No arrivals in the next hours.</string>
+    <string name="noDepartures">No departures in the next hours.</string>
+    <string name="departuresError">Departures are not available right now.</string>
+    <string name="arrivalsError">Arrivals are not available right now.</string>
+    <string name="chooseTime">Choose a time</string>
+    <string name="allLines">All lines</string>
+    <string name="showMore">Show more</string>
+    <string name="fromPlace">from %1$s</string>
+    <string name="arrivalStop">Arrival stop</string>
     <string name="destinationLeft">on the left</string>
     <string name="destinationRight">on the right</string>
     <string name="directions">Directions</string>
@@ -820,6 +830,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Ferry</string>
+    <string name="ptCable">Cable car</string>
+    <string name="ptPlane">Plane</string>
     <string name="layerHiking">Hiking routes</string>
     <string name="layerCycling">Cycle routes</string>
     <string name="layerIndoor">Indoor maps</string>

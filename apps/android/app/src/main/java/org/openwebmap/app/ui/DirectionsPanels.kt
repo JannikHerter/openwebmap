@@ -1060,7 +1060,7 @@ private fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
 }
 
 /** The system's clock dialog, on the clocks of a zone; the day stays the one of `current` (today without one). */
-private fun pickTime(context: Context, current: Long?, zone: ZoneId, onPicked: (Long) -> Unit) {
+internal fun pickTime(context: Context, current: Long?, zone: ZoneId, onPicked: (Long) -> Unit) {
     val at = Calendar.getInstance(TimeZone.getTimeZone(zone)).apply { current?.let { timeInMillis = it } }
     TimePickerDialog(
         context,
@@ -1077,7 +1077,7 @@ private fun pickTime(context: Context, current: Long?, zone: ZoneId, onPicked: (
     ).show()
 }
 
-private fun pickDate(context: Context, current: Long, zone: ZoneId, onPicked: (Long) -> Unit) {
+internal fun pickDate(context: Context, current: Long, zone: ZoneId, onPicked: (Long) -> Unit) {
     val at = Calendar.getInstance(TimeZone.getTimeZone(zone)).apply { timeInMillis = current }
     DatePickerDialog(
         context,

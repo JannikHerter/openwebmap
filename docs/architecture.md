@@ -175,7 +175,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
   GTFS colours, platforms, realtime delays), `TransitLayer` draws the selected one, and place
-  cards of stations show the next departures.
+  cards of stations show the next departures or arrivals (`Departures.tsx`,
+  [Stop boards](data-sources/transit.md#stop-boards)).
 - **Traffic overlay** fetches `/v1/flow/speeds` and `/v1/events` for the visible bbox every
   60 s. The road shapes (`/v1/flow/shapes`, most of the bytes) are fetched once per view and
   kept, as encoded polylines (`format=polyline`, a third of GeoJSON's gzipped size); speeds

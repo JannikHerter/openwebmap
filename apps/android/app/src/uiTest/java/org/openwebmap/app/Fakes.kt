@@ -78,6 +78,12 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** What stops' boards were asked for, and whether they get an answer. */
+    val boardAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+
+    @Volatile
+    var boardDown = false
+
     /** Lets a test keep a contour tile in flight until MapLibre retires its source. */
     @Volatile
     var onTerrainRequest: suspend () -> Unit = {}
@@ -101,6 +107,10 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
+        if (path == "/api/transit/v6/stoptimes") {
+            boardAsked += query.toMap()
+            if (boardDown) return HttpResponse(503, "")
+        }
         if (path == "/api/search/reverse" && query.any { it.first == "osm_tag" }) nearbyAsked += query.toMap()
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
@@ -182,7 +192,11 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
             // the server names a publisher the app wasn't built with, and its page with all of them
-            path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json").replaceFirst(
+            path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json").replace(
+                // (recorded without the trips' first stops)
+                """"headsign":""",
+                """"tripFrom":{"name":"Köln Hansaring"},"headsign":""",
+            ).replaceFirst(
                 "{",
                 """{"credits":{"timetables":[{"name":"DELFI e.V.","licence":"CC BY 4.0"},{"name":"SNCF","licence":"ODbL"}],"realtime":[{"name":"DELFI e.V.","licence":"CC BY-SA 4.0"}],"sharing":[],"page":"/api/transit/v1/credits"},""",
             )
