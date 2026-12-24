@@ -86,7 +86,10 @@ describe("reading a question by word lists", () => {
       ...noon,
       kitchen: true,
     });
-    expect(read("und am Samstag?", before).query?.stops[0]?.time).toEqual({ day: "sa" });
+    // (at the same hour on another day)
+    expect(read("und am Samstag?", before).query?.stops[0]?.time).toEqual({
+      ...{ day: "sa", at: "12:00" },
+    });
     // a second hour has no place in the query
     expect(read("Kino um 8 Uhr abends, danach Café um 10 Uhr").left).toEqual(["10 Uhr"]);
     // (an hour in front of the second stop is that one's too)

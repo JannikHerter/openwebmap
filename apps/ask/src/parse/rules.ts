@@ -868,7 +868,8 @@ const dayOf = (p: Piece): AskTime["day"] | undefined =>
  * another stop. But "Café am Samstag und Sonntag" is one place, and "Café und morgen Frühstück"
  * may be.
  */
-function isOtherDay(group: Piece[], all: Piece[], k: number, lexicon: Lexicon): boolean {
+function isOtherDay(groups: Piece[][], all: Piece[], k: number, lexicon: Lexicon): boolean {
+  const group = groups.at(-1) as Piece[];
   const [word] = all[k]?.words ?? [];
   const and = all[k]?.words.length === 1 && /^(und|and|en|et)$/.test(word?.text ?? "");
   if (!and && !word?.comma) return false;
@@ -881,9 +882,44 @@ function isOtherDay(group: Piece[], all: Piece[], k: number, lexicon: Lexicon): 
   const rest = end < 0 ? behind : behind.slice(0, end);
   const [when, what] = [rest.findIndex((q) => !!dayOf(q)), rest.findIndex(wish)];
   if (when < 0 || what < 0 || !group.some(wish)) return false;
-  const before = group.map(dayOf).findLast((d) => !!d);
+  const fed = MEALS.has(has(rest[what], "trait")?.id as TraitId);
+  const said = group.flatMap((q) => q.words);
+  // "ein Café, das samstags offen ist und sonntags Brunch hat": the same café, on both days
+  const same = said.some((w) => /^(mit|with|met|avec)$/.test(w.text) || OPEN.test(w.text));
+  const place = group.flatMap((q) => has(q, "kind")?.find ?? []);
+  if (fed && same && place.length && place.join() !== W.EATING.join()) return false;
+  // ("Restaurant heute Abend, danach eine Bar, morgen Frühstück": the bar is today's too)
+  const before = groups
+    .flat()
+    .map(dayOf)
+    .findLast((d) => !!d);
   if (before) return before !== dayOf(rest[when] as Piece);
-  return and && when < what && (group.some(isMealOf) || !!has(rest[what], "kind"));
+  // ("Museum und morgen Frühstück": nobody has breakfast at a museum)
+  const elsewhere = fed && place.length > 0 && !place.some((f) => FOODISH.has(f) || STAYS.test(f));
+  const kind = !!has(rest[what], "kind") || elsewhere;
+  return (and || groups.length > 1) && when < what && (group.some(isMealOf) || kind);
+}
+const OPEN = /^(offen|geoffnet|open|opens|geopend|ouverte?s?|opened)$/;
+/**
+ * Whether the day behind a "then" is that stop's alone: "dinner at 8 and then tomorrow a museum",
+ * "dinner, then breakfast tomorrow". But "breakfast, then a museum on Sunday" is one Sunday.
+ */
+function isOwnDay(
+  group: Piece[],
+  time: AskTime,
+  before: AskStop | undefined,
+  lexicon: Lexicon,
+): "yes" | "unsure" | "" {
+  const [day, at] = [group.map(dayOf).find((d) => !!d), before?.time?.at ?? ""];
+  if (!day || day === "today") return "";
+  const what = group.findIndex(
+    (q) => !!has(q, "kind") || isFare(q, lexicon) || MEALS.has(has(q, "trait")?.id as TraitId),
+  );
+  if (group.findIndex((q) => !!dayOf(q)) < what) return "yes";
+  if (!/^\d/.test(at)) return "";
+  const morning = group.some((q) => /^(breakfast|brunch)$/.test(has(q, "trait")?.id ?? ""));
+  if (morning ? at >= "12:00" : /^\d/.test(time.at ?? "") && (time.at ?? "") < at) return "yes";
+  return at >= "17:00" && !time.at ? "unsure" : "";
 }
 const isAnd = (q: Piece) => /^(und|and|en|et)$/.test(q.words[0]?.text ?? "");
 
@@ -2080,7 +2116,7 @@ function readSpoken(
   let apart = false;
   for (const [k, p] of all.entries()) {
     const group = groups.at(-1) as Piece[];
-    const otherDay = isOtherDay(group, all, k, words);
+    const otherDay = isOtherDay(groups, all, k, words);
     if (otherDay || isLaterMeal(group, all, k, words)) {
       groups.push(speaks(p) || dayOf(p) ? [p] : []);
       unsaid = true;
@@ -2166,8 +2202,7 @@ function readSpoken(
   // ("at 8", and then "for dinner": it is at eight)
   const past = previous?.stops.at(-1)?.time;
   const meal = ["12:30", "19:00"].indexOf(only?.time?.at ?? "");
-  const timed = all.some((p) => has(p, "part"));
-  if (there && only?.time && past?.at && past.at !== "now" && meal >= 0 && !timed)
+  if (there && only?.time && past?.at && past.at !== "now" && meal >= 0)
     if (meal ? past.at >= "17:00" : past.at >= "11:00" && past.at <= "15:00")
       only.time = { ...only.time, at: past.at };
   // "ein Café am Wasser": any water, not the village of that name
@@ -2219,7 +2254,10 @@ function readSpoken(
   if (price.max !== undefined && (unsaid || (atEnd && groups.length > 2)))
     left.push(`${price.max}`);
   // (what a drink costs, nobody asked our facts yet)
-  else if (price.max !== undefined && all.some((p) => p.words.some((w) => POURED.test(w.text))))
+  else if (
+    price.max !== undefined &&
+    all.some((p) => p.words.length === 1 && POURED.test(p.words[0]?.text ?? ""))
+  )
     left.push(`${price.max}`);
   else if (price.max !== undefined) {
     const first = stops[priced] as AskStop;
@@ -2250,7 +2288,9 @@ function readSpoken(
   // the day holds for the whole outing, wherever it is said: "breakfast, then a museum on Sunday"
   const said = groups.findIndex((g) => g.some(saysDay));
   const dated = stops[said]?.time;
-  if (dated && said > 0 && !apart)
+  const own = said > 0 && dated ? isOwnDay(groups[said] ?? [], dated, stops[said - 1], words) : "";
+  if (own === "unsure") left.push(rawOf((groups[said] ?? []).filter((p) => !!dayOf(p))));
+  if (dated && said > 0 && !apart && !own)
     for (const s of stops.slice(0, said)) s.time = onDay(s.time, dated.day);
   // ("Am Samstag ins Museum und abends in eine Bar": that Saturday's evening)
   for (const [i, s] of stops.entries()) {
@@ -2449,7 +2489,12 @@ const saysDay = (p: Piece) => !!has(p, "day") || !!has(p, "now") || !!has(p, "pa
 
 /** The earlier time with the new one: "und um 20 Uhr?" keeps the day, not when it was to end. */
 function mergeTime(old: AskTime | undefined, more: AskTime, day: boolean): AskTime {
-  if (!old || (day && more.day !== old.day)) return more;
+  // ("tonight at 8", "and tomorrow?": at eight)
+  const at = more.at ?? (old?.at !== "now" ? old?.at : undefined);
+  const kitchen = more.kitchen || old?.kitchen;
+  if (!old) return more;
+  if (day && more.day !== old.day)
+    return { ...more, ...(at ? { at } : {}), ...(kitchen ? { kitchen } : {}) };
   // ("and is it open?" about Friday is about Friday)
   if (!day && more.at === "now") return { ...old, ...(more.kitchen ? { kitchen: true } : {}) };
   const { until, ...rest } = old;

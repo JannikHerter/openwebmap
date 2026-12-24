@@ -31,7 +31,8 @@ const MODES: Array<[AskMode, string]> = [
 /** Only with a time in front they say how one gets there: "a walk", "Fahrt". */
 const WITH_TIME: Array<[AskMode, string]> = [
   ["walk", "walk|gehen|laufen|marche"],
-  ["transit", "train"],
+  ["transit", "train|bus"],
+  ["bike", "v[ée]lo"],
   ["car", "voiture|route"],
 ];
 
@@ -52,14 +53,16 @@ const MINUTES = "minuten|minutes|minuut|minute|min|mn";
 const HALF =
   "(?:half an hour|half hour|eine[rn]? halbe[rn]? stunde|halbe[rn]? stunde|een half ?uur|half ?uur|une demi-? ?heure|demi-? ?heure)";
 const TIME = `(?:(?<h>\\d)h(?<m>[0-5]\\d)(?!\\d)|(?<min>\\d{1,3})[\\s-]*(?:${MINUTES})\\b\\.?|(?<hours>\\d(?:[.,]5)?|${Object.keys(COUNT).join("|")})[\\s-]*(?:${HOURS})\\b|(?<half>${HALF}))`;
+// (in the patterns that repeat, every text can be read in one way only, and not too often:
+// "1h de de de …" would keep the service busy for hours)
 const AT_MOST =
   "(?:(?:in|innerhalb(?: von)?|binnen|höchstens|maximal|max\\.?|nicht (?:weiter|mehr) als|bis zu|unter|weniger als|" +
   "within|at most|no more than|not more than|less than|under|up to|about|around|" +
-  "hooguit|hoogstens|maximaal|minder dan|(?:[àa] )?moins d['’e]?|au maximum|en|[àa]|etwa|ca\\.?|rund|only|nur)\\s*)*";
+  "hooguit|hoogstens|maximaal|minder dan|moins d['’e]?|au maximum|en|[àa]|etwa|ca\\.?|rund|only|nur)\\s*){0,5}";
 const BETWEEN =
-  "(?:\\s*,?\\s*(?:entfernt|away|weg|erreichbar|reachable|fahrt|ride|journey|or less|max\\.?|maximal|with|de|d['’])\\s*)*";
+  "(?:\\s*(?:,\\s*)?(?:entfernt|away|weg|erreichbar|reachable|fahrt|ride|journey|or less|max\\.?|maximal|with|de|d['’])){0,4}";
 const AFTER =
-  "(?:\\s*(?:at most|at the most|at max|tops|au maximum|hooguit|hoogstens|maximaal|entfernt|weg|away|erreichbar|zu erreichen|erreichen|reachable|fahrt|or less|from here|von hier|d['’]ici|hiervandaan|van hier|bereikbaar|maximal|maximum|max\\.?|höchstens)(?![\\p{L}\\p{N}]))*";
+  "(?:\\s*(?:at most|at the most|at max|tops|au maximum|hooguit|hoogstens|maximaal|entfernt|weg|away|erreichbar|zu erreichen|erreichen|reachable|fahrt|or less|from here|von hier|d['’]ici|hiervandaan|van hier|bereikbaar|maximal|maximum|max\\.?|höchstens)(?![\\p{L}\\p{N}])){0,4}";
 const EDGE = "(?<![\\p{L}\\p{N}])";
 const END = "(?![\\p{L}\\p{N}])";
 const anyMode = [...MODES, ...WITH_TIME].map(([, words]) => words).join("|");
@@ -142,18 +145,18 @@ const PARTS =
   "morning|evening|afternoon|night|morgens?|früh|vormittags?|nachmittags?|mittags?|abends?|nachts?|matin|soir|apr[èe]s-?midi|nuit|ochtends?|middags?|avonds?";
 /** "6 in the evening", "abends um 6": it says which six, not when a place is open. */
 const partAs = (name: string) =>
-  `(?:(?:in the|at|this|heute|am|in der|du|de la|de l['’]|['’]s|in de)\\s*)*(?<${name}>${PARTS})(?!\\p{L})`;
+  `(?:(?:in the|at|this|heute|am|in der|du|de la|de l['’]|['’]s|in de)\\s*){0,4}(?<${name}>${PARTS})(?!\\p{L})`;
 const BY =
   "(?:bis|spätestens|vor|um|gegen|by|before|at|around|voor|om|uiterlijk|avant|pour|[àa]|vers)";
 const HOME =
   "(?:zurück|daheim|zu ?hause|heim|back home|back|home|terug|thuis|(?:de )?retour|rentrée?s?|[àa] la maison)";
 const BACK = [
   new RegExp(
-    `${EDGE}(?:${partAs("front")}\\s+)?(?:(?:und|and|en|et|wieder|again|weer|muss|must|be)\\s+)*${HOME}(?:\\s+(?:sein|home|again|zijn))?\\s*(?:${partAs("middle")}\\s*)?(?:${BY}\\s*)+${CLOCK}(?:\\s*${partAs("end")})?${END}`,
+    `${EDGE}(?:${partAs("front")}\\s+)?(?:(?:und|and|en|et|wieder|again|weer|muss|must|be)\\s+){0,5}${HOME}(?:\\s+(?:sein|home|again|zijn))?\\s*(?:${partAs("middle")}\\s*)?(?:${BY}\\s*){1,3}${CLOCK}(?:\\s*${partAs("end")})?${END}`,
     "iu",
   ),
   new RegExp(
-    `${EDGE}(?:(?:und|and|en|et|muss|must)\\s+)*(?:${partAs("front")}\\s+)?(?:${BY}\\s*)+${CLOCK}\\s*(?:${partAs("end")}\\s*)?(?:(?:wieder|again|weer)\\s+)?${HOME}(?:\\s+(?:sein|again|zijn))?${END}`,
+    `${EDGE}(?:(?:und|and|en|et|muss|must)\\s+){0,4}(?:${partAs("front")}\\s+)?(?:${BY}\\s*){1,3}${CLOCK}\\s*(?:${partAs("end")}\\s*)?(?:(?:wieder|again|weer)\\s+)?${HOME}(?:\\s+(?:sein|again|zijn))?${END}`,
     "iu",
   ),
 ];

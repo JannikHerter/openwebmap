@@ -345,7 +345,20 @@ describe("answers come from stored facts only", () => {
       ...[dish("Meersburger Müller-Thurgau", 7), dish("Pizzabrot mit Käse", 9)],
       dish("Steak mit Mango-Curry-Dip", 20),
       dish("Currywurst", 8),
+      ...[dish("Pizza-Brot", 6), dish("Steakhouse Pommes", 6)],
     ]);
+    const cups = (list: Array<[string, number]>) =>
+      list.map(([name, p]) => dish(name, p, { course: "coffee" }));
+    at(
+      "n11",
+      { name: "Dear cup" },
+      cups([
+        ["Tasse Kaffee", 3],
+        ["Cappuccino", 5],
+      ]),
+    );
+    at("n12", { name: "Cheap cup" }, cups([["Cappuccino", 3.5]]));
+    at("n13", { name: "Plain cup" }, cups([["Kaffee", 3]]));
     const fits = (stop: Partial<AskStop>) => {
       const all = { find: ["amenity=restaurant"], traits: [], nearby: [], ...stop };
       const query = { stops: [all], where: { kind: "map" as const }, notUnderstood: [] };
@@ -361,6 +374,11 @@ describe("answers come from stored facts only", () => {
     expect(fits({ cuisine: ["japanese"] })).toEqual([]);
     const price: AskPrice = { max: 10, of: "main" };
     expect(fits({ price })).toEqual(["n7", "n10"]);
+    // a plain coffee's price says nothing about the cappuccino
+    const cup: AskPrice = { max: 4, of: "coffee" };
+    expect(fits({ price: { max: 10, of: "main" }, dish: ["Steak"] })).toEqual([]);
+    expect(fits({ price: cup, dish: ["Cappuccino"] })).toEqual(["n12"]);
+    expect(fits({ price: cup })).toEqual(["n11", "n12", "n13"]);
     // (whether there is breakfast is on the menu, too)
     const breakfast = fits({ price, traits: [{ id: "breakfast" }] });
     expect(breakfast).not.toContain("n7");

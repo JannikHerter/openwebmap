@@ -75,7 +75,7 @@ const FROM_THERE =
 const FREE_OF = /(?<!\p{L})(dog|child|kid|music|smoke)s?-free(?!\p{L})/giu;
 
 const LESS_THAN =
-  /(?<!\p{L})[àa] moins (?:de |d['’])(?:une|deux|trois|\d+)(?: ?h| heures?)(?![\p{L}\d])(?!\s+(?:en|à|a|de (?:train|route|voiture|marche|vélo|bus|trajet))(?!\p{L}))/iu;
+  /(?<!\p{L})(?:[àa]|dans|en) moins (?:de |d['’])(?:une|deux|trois|\d+)(?: ?h| heures?)(?![\p{L}\d])(?!\s+(?:en|à|a|de (?:train|route|voiture|marche|vélo|bus|trajet))(?!\p{L}))/iu;
 
 export interface Spoken {
   text: string;

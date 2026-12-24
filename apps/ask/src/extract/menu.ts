@@ -56,6 +56,9 @@ const DRINK =
 const COFFEE =
   /cappuccino|latte|espresso|caf[eé] cr[eè]me|milchkaffee|americano|flat white|\bkaffee\b(?! (und|&))|filterkaffee|\bkoffie\b/i;
 const EXTRA = /^(\+|mit\b|zzgl|aufpreis|extra|portion|zusätzlich|pfand|inkl)/i;
+/** "glutenfreie Pizza Aufpreis 3 €", "Burger + 4,90 €": what is added to a price, not a price. */
+const SURCHARGE =
+  /(\+|(?<!\p{L})(auf|mehr)preis|(?<!\p{L})(zzgl|zuz[üu]glich|surcharge|suppl[ée]ment|toeslag|meerprijs)\.?)\s*(von|of|de|van)?[\s(:]*(€|eur|euro)?\s*$/iu;
 /** What goes into a coffee isn't one: "mit Cappuccino 1,20", "verfeinern Sie Ihren Kaffee mit …". */
 const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|sirup|syrup)s?\b/i;
 const NOT_FOOD =
@@ -214,6 +217,7 @@ export function extractMenu(doc: Doc): Dish[] {
         gap = [];
         continue;
       }
+      const surcharge = SURCHARGE.test(line.slice(at, m.index));
       const before = clean(line.slice(at, m.index));
       at = m.index + m[0].length;
       const price = Number(m[1] ?? m[3] ?? m[4]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
@@ -234,7 +238,10 @@ export function extractMenu(doc: Doc): Dish[] {
       // (the next line belongs to this dish only if it says what is in it)
       const itself = DESCRIPTION.test(after) ? `${words} ${after}` : words;
       gap = [];
+      if (surcharge) continue;
       if (TIME_OR_DATE.test(name)) continue;
+      // (a line with a price of its own: this one is something else's)
+      if (/\d[.,]\d\d\s?€/.test(name)) continue;
       if (SIZE.test(name) && heading) name = `${heading} ${name}`;
       const bareName = name
         .replace(VEGAN, "")

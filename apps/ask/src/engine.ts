@@ -201,9 +201,9 @@ const speaks = (text: string, word: string) => {
  */
 const LOOKALIKE =
   /\p{L}*(bürger|küche)\p{L}*|(?<!\p{L})(?!(ham|cheese|käse|chicken|hähnchen|pollo|beef|rinds?|rinder|lamm|wild|hirsch|fisch|fish|lachs|bacon|chili|bbq|veggie|vegan|gemüse|pilz|champignon|trüffel|zwiebel|avocado|garnelen|steak|kartoffel|süßkartoffel|ziegenkäse|entrecote|wagyu|angus|beyond|black|halloumi|falafel|tofu|linsen|bohnen|schnitzel|maultaschen|spätzle|smash|doppel|double|mini|kinder|kids|jumbo|mega|big|haus)burgers?(?!\p{L}))\p{L}+burgers?(?!\p{L})/giu;
-/** Something else that has the dish in its name: "Pizzabrot", "Currywurst", "Mango-Curry-Dip". */
+/** Something else that has the dish in its name: "Pizzabrot", "Steakhouse Fries", "Mango-Curry-Dip". */
 const MADE_WITH =
-  /(?<!\p{L})(pizza|curry|burger|kebab|döner|steak|salat|suppen|nudel)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
+  /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Whether a text names the dish. */
 function serves(text: string, dish: string): boolean {
   const food = text.replace(LOOKALIKE, " ");
@@ -294,9 +294,14 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
   const menu = place.dishes.filter((d) => fresh(d.seen, now));
   if (price.of === "coffee") {
     const cups = menu.filter((d) => d.course === "coffee" && d.price >= 1 && d.price < 12);
-    const cup = COFFEE.map(
-      (re) => cups.filter((d) => re.test(d.name)).sort((a, b) => a.price - b.price)[0],
-    ).find(Boolean);
+    // ("cappuccino under €4": a plain coffee's price says nothing about that)
+    const asked = stop.dish?.filter((w) => !COFFEE[0]?.test(w)) ?? [];
+    const kinds = asked.length ? [asked] : COFFEE;
+    const is = (d: Dish, kind: RegExp | string[]) =>
+      Array.isArray(kind) ? kind.some((w) => serves(d.name, w)) : kind.test(d.name);
+    const cup = kinds
+      .map((kind) => cups.filter((d) => is(d, kind)).sort((a, b) => a.price - b.price)[0])
+      .find(Boolean);
     if (!cup) return { verdict: "unknown" };
     return {
       verdict: cup.price <= price.max ? "yes" : "no",

@@ -1261,3 +1261,63 @@ it("hands back what a place isn't there for, and the price of a drink", () => {
   expect(sure("rolstoelvriendelijk restaurant")?.traits).toEqual([{ id: "wheelchair" }]);
   expect(sure("naar het museum")?.find).toEqual(["tourism=museum"]);
 });
+
+it("reads any question at once, however often a word is repeated", () => {
+  // (a pattern that can read them in many ways would never end)
+  for (const head of ["1h ", "train ", "at 10 min ", "zurück ", "restaurant "])
+    for (const word of [
+      "de ",
+      "with ",
+      "max ",
+      "max. , ",
+      "à moins de ",
+      "or less ",
+      "fahrt ",
+      "um ",
+    ])
+      expect(parseRules(head + word.repeat(90), undefined, lexicon).left, word).toBeDefined();
+});
+
+it("gives the day behind a 'then' to that stop, unless it can be the whole outing's", () => {
+  const days = (question: string) => {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    return left.length
+      ? left
+      : query?.stops.map((s) => `${s.time?.day} ${s.time?.at ?? ""}`.trim());
+  };
+  for (const question of [
+    ...["Abendessen um 20 Uhr und dann morgen früh ein Café"],
+    ...["dinner at 8 pm and then tomorrow morning a museum"],
+    ...["dîner à 20h et puis demain matin un musée"],
+  ])
+    expect(days(question), question).toEqual(["today 20:00", "tomorrow 09:00"]);
+  expect(days("dinner at 8 and then breakfast tomorrow")).toEqual(["today 20:00", "tomorrow"]);
+  expect(days("restaurant om 19 uur en dan morgen museum")).toEqual(["today 19:00", "tomorrow"]);
+  expect(days("breakfast, then a museum on Sunday")).toEqual(["su", "su"]);
+  // that Saturday's dinner, or today's?
+  expect(days("dinner at 8, then a bar on Saturday")).toEqual(["Saturday"]);
+  for (const question of [
+    ...["Restaurant heute Abend, danach eine Bar, morgen Frühstück"],
+    ...["Italian tonight and then a bar and brunch tomorrow"],
+  ])
+    expect(days(question), question).toEqual(["today 19:00", "today", "tomorrow"]);
+  // one place on two days can't be asked for
+  for (const question of [
+    ...["ein Café, das am Samstag offen ist und am Sonntag Brunch hat"],
+    ...["Restaurant mit Livemusik am Freitag und Brunch am Sonntag"],
+    ...["Café, samstags offen, sonntags Brunch"],
+  ])
+    expect(sure(question), question).toBeUndefined();
+  const { query } = parseRules("Museum und morgen Frühstück", undefined, lexicon);
+  expect(query?.stops.map((s) => s.traits.length)).toEqual([0, 1]);
+});
+
+it("keeps the hour in a follow-up about another day or the same evening", () => {
+  expect(sure("for dinner tonight", "Italian tonight at 8")?.time?.at).toBe("20:00");
+  expect(sure("und morgen?", "Italiener heute um 20 Uhr")?.time).toEqual({
+    ...{ day: "tomorrow", at: "20:00" },
+  });
+  expect(sure("and tomorrow?", "restaurant open now")?.time).toEqual({ day: "tomorrow" });
+  expect(sure("restaurant ouvert dans moins de 2 heures")).toBeUndefined();
+  expect(sure("beer garden under €15")?.price?.max).toBe(15);
+});

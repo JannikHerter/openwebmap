@@ -369,6 +369,21 @@ Gutschein 50,00 €`,
     expect(mains(dishes)).toHaveLength(4);
   });
 
+  it("takes no surcharge for a dish's price", () => {
+    const lines = ["Pizza Margherita 9,50 €", "Burger 12,00 €", "Salat 8,00 €", "Suppe 5,00 €"];
+    const added = [
+      ...[
+        "glutenfreie Pizza Aufpreis 3€",
+        "Beilage zum Burger zzgl. 2,00 €",
+        "Burger price + €4.90",
+      ],
+      ...["Zu den Steaks gibt es auch Pommes (+ 2,50 €)", "Käse gegen einen Aufpreis von 2,00 €"],
+      ...["Pizza sans gluten supplément 2,00 €"],
+    ];
+    const dishes = extractMenu(doc(["Speisekarte", ...lines, ...added].join("\n")));
+    expect(dishes.map((d) => d.price)).toEqual([9.5, 12, 8, 5]);
+  });
+
   it("calls a dish vegan only for its own words, and shows them", () => {
     const menu = extractMenu(
       doc(
@@ -841,7 +856,9 @@ describe("whose website is it", () => {
     const house = "https://hirsch.example/hotels/hotel-ulm";
     expect(dishes(`${house}/restaurants`, `${house}/piano-bar`)).toBe(0);
     expect(dishes(`${house}/restaurants`, `${house}/restaurants/karte-bar.pdf`)).toBe(0);
-    expect(dishes("https://hirsch.example/ulm", "https://hirsch.example/ulm/karte")).toBe(4);
+    const all = ["ulm", "ulm/index.html", "ulm/home", "ulm/panorama"];
+    for (const link of all)
+      expect(dishes(`https://hirsch.example/${link}`, "https://hirsch.example/ulm/karte")).toBe(4);
   });
 
   it("takes the warm kitchen's end, and a day with a stray blank", () => {
