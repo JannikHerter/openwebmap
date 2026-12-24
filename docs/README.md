@@ -14,6 +14,7 @@
 - [data-sources/transit.md](data-sources/transit.md) — timetables, realtime, bike and scooter sharing (GBFS), fares (yearly upkeep)
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
+- [data-sources/opening-hours.md](data-sources/opening-hours.md) — how both apps read OSM's opening hours, and nights past midnight
 - [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos

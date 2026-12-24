@@ -12,7 +12,7 @@ import java.util.TimeZone
 
 private val BERLIN = java.time.ZoneId.of("Europe/Berlin")
 
-/** Ports apps/web/src/place/simpleHours.test.ts (there checked against the opening_hours library), plus overnight ranges. */
+/** Ports apps/web/src/place/simpleHours.test.ts (there checked against the opening_hours library), plus overnight ranges (nights.test.ts). */
 class SimpleHoursTest {
     private val simple = listOf(
         "24/7",
@@ -37,6 +37,9 @@ class SimpleHoursTest {
         "Oct 28-Feb 25 09:00-16:30; Mar-Sep sunrise-sunset",
         "Mo-Fr 08:00-18:00 \"by appointment\"",
         "Mo-Fr 08:00+",
+        "Th 20:00+; Fr 21:00+",
+        "Mo-Su 18:00-02:00; PH off",
+        "Mo-Su 18:00-02:00, Tu off",
         "Mo 10:00-12:00, Tu 10:00-12:00",
         "sunrise-sunset",
         "Mo-Fr 08:00-18:00 || closed",
@@ -141,15 +144,24 @@ class SimpleHoursTest {
     }
 
     @Test
-    fun `overnight ranges count on the next day, as the opening_hours library counts them`() {
-        // the library's getOpenIntervals for each calendar day of a week (opening_hours 3.16.0)
-        val library = mapOf(
+    fun `a night runs into the next day, whatever that day's own rule says`() {
+        // the web app's answers for each calendar day of a week (place/nights.ts)
+        val web = mapOf(
             "Fr 18:00-02:00" to "- | - | - | - | 18:00-24:00 | 00:00-02:00 | -",
             "Mo-Fr 22:00-00:00" to "22:00-24:00 | 22:00-24:00 | 22:00-24:00 | 22:00-24:00 | 22:00-24:00 | - | -",
             "Mo-Fr 22:00-02:00" to "22:00-24:00 | 00:00-02:00,22:00-24:00 | 00:00-02:00,22:00-24:00 | 00:00-02:00,22:00-24:00 | 00:00-02:00,22:00-24:00 | 00:00-02:00 | -",
-            // a later rule replaces the night that ran into its day, not the one running out of it
-            "Mo-Su 18:00-02:00; Fr 10:00-12:00" to "00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 10:00-12:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00",
-            "Fr 18:00-02:00; Sa 10:00-14:00" to "- | - | - | - | 18:00-24:00 | 10:00-14:00 | -",
+            "Tu-Th 18:00-01:00; Fr-Sa 18:00-02:00" to "- | 18:00-24:00 | 00:00-01:00,18:00-24:00 | 00:00-01:00,18:00-24:00 | 00:00-01:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00",
+            // Monday's night lasts until two, and there is no Tuesday's
+            "Mo-Su 18:00-02:00; Tu off" to "00:00-02:00,18:00-24:00 | 00:00-02:00 | 18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00",
+            "Mo-Su 18:00-02:00; Fr 10:00-12:00" to "00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,10:00-12:00 | 18:00-24:00 | 00:00-02:00,18:00-24:00",
+            "Fr 18:00-02:00; Sa 10:00-14:00" to "- | - | - | - | 18:00-24:00 | 00:00-02:00,10:00-14:00 | -",
+            "Fr-Sa 18:00-05:00; Fr 18:00-01:00" to "- | - | - | - | 18:00-24:00 | 00:00-01:00,18:00-24:00 | 00:00-05:00",
+            "Th 18:00-26:00; Fr 18:00-24:00" to "- | - | - | 18:00-24:00 | 00:00-02:00,18:00-24:00 | - | -",
+            // days round the clock, and hours of their own after midnight
+            "Fr 00:00-24:00; Sa 10:00-02:00; Su 12:00-20:00" to "- | - | - | - | 00:00-24:00 | 10:00-24:00 | 00:00-02:00,12:00-20:00",
+            "Th 18:00-02:00; Fr 00:00-24:00" to "- | - | - | 18:00-24:00 | 00:00-24:00 | - | -",
+            "Th 18:00-02:00; Fr 00:00-04:00,20:00-22:00" to "- | - | - | 18:00-24:00 | 00:00-04:00,20:00-22:00 | - | -",
+            "Mo-Fr 09:00-18:00; Sa 09:00-14:00" to "09:00-18:00 | 09:00-18:00 | 09:00-18:00 | 09:00-18:00 | 09:00-18:00 | 09:00-14:00 | -",
             "Sa 10:00-14:00; Fr 18:00-02:00" to "- | - | - | - | 18:00-24:00 | 00:00-02:00,10:00-14:00 | -",
             "Mo-Th 10:00-22:00; Fr-Sa 10:00-02:00" to "10:00-22:00 | 10:00-22:00 | 10:00-22:00 | 10:00-22:00 | 10:00-24:00 | 00:00-02:00,10:00-24:00 | 00:00-02:00",
             "Su 20:00-03:00" to "00:00-03:00 | - | - | - | - | - | 20:00-24:00",
@@ -157,16 +169,23 @@ class SimpleHoursTest {
             "Mo-Fr 10:00-25:30" to "10:00-24:00 | 00:00-01:30,10:00-24:00 | 00:00-01:30,10:00-24:00 | 00:00-01:30,10:00-24:00 | 00:00-01:30,10:00-24:00 | 00:00-01:30 | -",
             "Sa 22:00-30:00" to "- | - | - | - | - | 22:00-24:00 | 00:00-06:00",
             "Fr 18:00-48:00" to "- | - | - | - | 18:00-24:00 | 00:00-24:00 | -",
-            "Su 20:00-27:00; Mo 10:00-12:00" to "10:00-12:00 | - | - | - | - | - | 20:00-24:00",
+            "Su 20:00-27:00; Mo 10:00-12:00" to "00:00-03:00,10:00-12:00 | - | - | - | - | - | 20:00-24:00",
             "Mo-Fr 12:00-14:00,18:00-01:00" to "12:00-14:00,18:00-24:00 | 00:00-01:00,12:00-14:00,18:00-24:00 | 00:00-01:00,12:00-14:00,18:00-24:00 | 00:00-01:00,12:00-14:00,18:00-24:00 | 00:00-01:00,12:00-14:00,18:00-24:00 | 00:00-01:00 | -",
         )
-        for ((value, expected) in library) assertEquals(value, expected, days(simpleSchedule(value)!!))
+        for ((value, expected) in web) assertEquals(value, expected, days(simpleSchedule(value)!!))
         // at 01:00 on Saturday a bar open on Friday until 02:00 is open, and closes at 02:00
         val bar = simpleSchedule("Fr 18:00-02:00")!!
         assertTrue(openAt(bar, at(28, 1)))
         assertFalse(openAt(bar, at(28, 2)))
         assertEquals(at(28, 2).timeInMillis, nextChange(bar, at(27, 19)))
         assertEquals(at(28, 2).timeInMillis, nextChange(bar, at(28, 1)))
+        // Friday at half past midnight is still Thursday's night
+        val weekend = simpleSchedule("Tu-Th 18:00-01:00; Fr-Sa 18:00-02:00")!!
+        assertTrue(openAt(weekend, at(27, 0, 30)))
+        assertEquals(at(27, 1).timeInMillis, nextChange(weekend, at(26, 19)))
+        val tuesdayOff = simpleSchedule("Mo-Su 18:00-02:00; Tu off")!!
+        assertEquals(at(24, 2).timeInMillis, nextChange(tuesdayOff, at(23, 19)))
+        assertFalse(openAt(tuesdayOff, at(25, 0, 30)))
     }
 
     @Test
