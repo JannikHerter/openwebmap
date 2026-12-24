@@ -757,7 +757,7 @@ once a month ([ADR 0028](decisions/0028-osm-as-a-store-that-takes-changes.md)).
 
 The search index is built from Photon's dumps, which somebody else computes with Nominatim. This program
 is to make the same records from OSM itself. It has the parts around the address rules: it finds the
-places in OSM, writes records in the form of the dumps, lists what an update changed, and scores the result against
+places in OSM, writes records with names and addresses as in the dumps, lists what an update changed, and scores the result against
 a dump, row by row. The rules themselves (which street, town and postcode something belongs to) are written
 separately, from scratch, because Nominatim's are under a licence that can't be combined with ours
 ([its README](../engine/tools/owm-places/README.md)).
