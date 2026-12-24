@@ -41,8 +41,8 @@ it is in. Of two parts with the same kind the first is taken, the other can stil
 
 **records.jsonl** has Photon's fields for names and addresses, but the index builder can't read it yet. In Photon's
 format the lines are wrapped, the object and its main tag have fields of their own instead of `id`, `name` has all
-names instead of the local one, and the position is in degrees. Still missing: importance, bounds, extra tags, and
-records for postcodes and for the houses along an `interpolation`.
+names instead of the local one, and the position is in degrees. Still missing: the main tag's value, importance,
+bounds, extra tags, and records for postcodes and for the houses along an `interpolation`.
 
 **Change files** should be the region's own. The planet's work too, but at the edge they bring in new objects of the
 neighbours without the old ones around them, so the result isn't the same as from a fresh extract.

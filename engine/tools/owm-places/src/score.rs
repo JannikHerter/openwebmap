@@ -181,7 +181,7 @@ impl Score {
         }
         println!("equal: {} are equal", FIELDS[..EQUAL].join(", "));
         println!("letter: {} are equal", LETTER.join(", "));
-        println!("not compared: names in other languages, positions, importance, bounds, extra tags");
+        println!("not compared: names in other languages, the main tag's value, positions, importance, bounds, extra tags");
         println!("Where fields differ:");
         println!("{:<14} {:>10} {:>10} {:>10}", "", "only dump", "only we", "both");
         for (field, [dump, we, both]) in FIELDS.iter().zip(all.differ) {
