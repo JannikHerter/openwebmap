@@ -36,13 +36,13 @@ import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
-import { PlaceFacts } from "./PlaceFacts.tsx";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { PlaceTime } from "./PlaceTime.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
+import { SightFacts } from "./SightFacts.tsx";
 import { withSaved } from "./saved.ts";
 import { useSaved } from "./savedStore.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
@@ -416,7 +416,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
         </p>
       ) : null}
 
-      <PlaceFacts place={place} known={media?.facts} />
+      <SightFacts place={place} known={media?.facts} />
 
       <WeatherWarnings points={[place.lngLat]} />
       <Forecast lngLat={place.lngLat} />

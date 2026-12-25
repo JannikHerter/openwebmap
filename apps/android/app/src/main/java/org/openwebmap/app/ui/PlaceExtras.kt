@@ -212,7 +212,7 @@ private fun factLabel(id: String): Int = when (id) {
     else -> R.string.factStyle
 }
 
-/** Up to four facts, two in a row: how high, how old, by whom, how many people (web: PlaceFacts.tsx). */
+/** Up to four facts, two in a row: how high, how old, by whom, how many people (web: SightFacts.tsx). */
 @Composable
 internal fun PlaceFactsSection(place: Place, known: PlaceFacts?, locale: Locale) {
     val context = LocalContext.current

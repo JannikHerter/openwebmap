@@ -1,10 +1,10 @@
-import type { PlaceFacts as Known } from "@openwebmap/shared";
+import type { PlaceFacts } from "@openwebmap/shared";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import type { Place } from "../search/photon.ts";
 import { cardFacts, factLabel, factValue } from "./facts.ts";
 
 /** Up to four facts: how high, how old, by whom, how many people. */
-export function PlaceFacts({ place, known }: { place: Place; known: Known | undefined }) {
+export function SightFacts({ place, known }: { place: Place; known: PlaceFacts | undefined }) {
   const { units } = useDistances();
   const facts = cardFacts(place, known);
   if (!facts.length) return null;
