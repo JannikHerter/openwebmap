@@ -73,6 +73,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   trip's notification is on a channel of its own that isn't silent (`trip`: no sound, no
   vibration), with the turn public. Android hides silent notifications on the lock screen and
   in the status bar.
+- **Over other apps** (Android 16+) the trip's notification asks to be a
+  [live update](https://developer.android.com/develop/ui/views/notifications/live-update): the
+  arrow and distance of the next turn stay in the status bar. Without a live turn
+  (`NavState.turnShown`) only the icon is there. Android decides, and people can switch live
+  updates off for the app: then it is the ordinary notification. Whoever swipes it away gets the
+  ordinary one for the rest of that trip. The opened notification has the trip as a bar with
+  the next four stops (Android draws no more) (`core/nav/TripBar.kt`). The bar goes by distance, so it waits during
+  a stay at a stop, and what was driven before a reroute stays behind. It moves only when the
+  texts change, which is as often as the notification was posted before. Android 15 and older get
+  the notification without any of this, and Android Auto's part (`CarAppExtender`) is the same everywhere.
 - **Positions have an age.** A route starts from a position at most a minute old (else the
   app waits for a new one: the phone may have last been used at home), navigation follows
   only positions younger than 10 s and better than 200 m (`location/LocationSource.kt`).
