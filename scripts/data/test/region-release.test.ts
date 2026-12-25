@@ -136,9 +136,36 @@ it("resumes a chunk that was cut, and loads a broken one again", async () => {
   const r = await fetchPart();
   expect(r.code, r.out).toBe(0);
   expect(requests).toContain(`GET /${first} bytes=5000-`);
+  expect(requests).not.toContain(`GET /${first}`);
   expect(requests).toContain(`GET /${second}`);
   expect(r.out).toContain("wrong checksum");
   expect(same()).toBe("");
+});
+
+it("goes on where a connection dropped, and from the start with a server that can't", async () => {
+  await release();
+  const [first = ""] = chunks();
+  const all = readFileSync(join(root, "release", first));
+  for (const ranges of [true, false]) {
+    requests = [];
+    answer = (req, res) => {
+      const mine = requests.filter((r) => r.startsWith(`GET /${first}`));
+      if (req.url !== `/${first}` || (ranges && mine.length > 1)) return serveAssets(req, res);
+      if (mine.length > 1) return res.end(all);
+      // half of it, then the connection is gone
+      res.writeHead(200, { "Content-Length": all.length });
+      res.write(all.subarray(0, 8000), () => res.socket?.end());
+    };
+    const r = await fetchPart();
+    expect(r.code, r.out).toBe(0);
+    expect(requests.filter((q) => q.startsWith(`GET /${first}`))).toEqual([
+      `GET /${first}`,
+      `GET /${first} bytes=8000-`,
+      ...(ranges ? [] : [`GET /${first}`]),
+    ]);
+    expect(same()).toBe("");
+    rmSync(join(root, "got"), { recursive: true });
+  }
 });
 
 it("leaves nothing that looks complete when a file isn't what the generation says", async () => {

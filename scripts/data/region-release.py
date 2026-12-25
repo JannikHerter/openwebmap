@@ -382,6 +382,8 @@ def download(url, chunk, folder):
                     f.write(block)
             if curl.returncode:
                 log(f"{chunk['name']}: curl exit {curl.returncode}, trying again")
+                if curl.returncode == 33:  # (a server that can't resume: from the start)
+                    os.remove(partial)
                 continue
         if os.path.getsize(partial) == chunk["size"] and sha256(partial) == chunk["sha256"]:
             os.replace(partial, done)
