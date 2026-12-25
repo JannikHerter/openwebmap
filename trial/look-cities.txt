@@ -1,3 +1,6 @@
+Warszawa Kabaty > Warszawa Centrum
+Warszawa Młociny > Warszawa Świętokrzyska
+Warszawa Bródno > Warszawa Rondo Daszyńskiego
 Warszawa Centralna > Warszawa Wilanów
 Warszawa Mokotów > Warszawa Praga
 Warszawa Lotnisko > Warszawa Centralna
@@ -23,3 +26,31 @@ Viljandi > Tallinn Balti jaam
 Valga > Tartu
 Tartu > Riga
 Tallinn Balti jaam > Riga
+Bilbao Abando > Bilbao San Mamés
+Bilbao Abando > Bilbao Aeropuerto
+Bilbao Abando > Gernika
+Bilbao Abando > Donostia Amara
+Bilbao Abando > Vitoria-Gasteiz
+Donostia Antiguo > Donostia Amara
+Donostia Amara > Hendaye
+Vitoria-Gasteiz > Vitoria Salburua
+Eibar > Durango
+Milano Cadorna > Malpensa T1
+Milano Centrale > Bergamo
+Milano Garibaldi > Como Lago
+Milano Centrale > Lugano
+Milano Centrale > Pavia
+Brescia > Cremona
+Lecco > Milano Garibaldi
+Varese > Lugano
+Cagliari Piazza Matteotti > Cagliari Poetto
+Cagliari Repubblica > Nuoro
+Sassari > Alghero
+Olbia > Olbia Aeroporto
+Palau > La Maddalena
+Bologna Centrale > Bologna San Lazzaro
+Bologna Centrale > Imola
+Ferrara > Ferrara Cona
+Ferrara > Comacchio
+Thessaloniki Station > Thessaloniki Airport
+Thessaloniki Evosmos > Thessaloniki Kalamaria

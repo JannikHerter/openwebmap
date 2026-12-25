@@ -1,4 +1,4 @@
-name: Trial - Warsaw, Lodz, Gdynia, Budapest, Estonia
+name: Trial - PR E and F in one import
 on:
   push:
     branches: [t3/transit-countries-trial]
@@ -50,22 +50,25 @@ jobs:
           for f in ("four-state.json", "cities-state.json"): s.update(json.load(open(f)))
           json.dump(s, open("data/transit/feeds/state.json", "w"))
           P
-          F=data/transit/feeds; new="pl-warszawa pl-lodz pl-gdynia hu-bkk ee"
+          F=data/transit/feeds; new="$(python3 -I -c "
+          import json
+          for l in open('scripts/data/transit-feeds.jsonl'):
+              if l.strip() and not (d := json.loads(l)).get('off') and d['id'].startswith(('pl-warszawa', 'pl-lodz', 'pl-gdynia', 'hu-', 'ee', 'es-euskadi-', 'it-lombardia-', 'it-sardegna-', 'it-bologna', 'it-ferrara', 'gr-')): print(d['id'], end=' ')
+          ")"; echo "new: $new"; export NEW_FEEDS="$new"
           if [ ! -s $F/ee.gtfs.zip ]; then
             TRANSIT_ONLY_FEEDS="$new" python3 -I scripts/data/transit-feeds.py download 2>&1 | tee out/download.txt
-            curl -fsSL -m 120 -o it-trenord.zip 'https://www.dati.lombardia.it/download/3z4k-mxz9/application%2Fzip' || true
             python3 -I - <<'P'
           import json
-          s = json.load(open("data/transit/feeds/state.json")); json.dump({k: v for k, v in s.items() if k in "pl-warszawa pl-lodz pl-gdynia hu-bkk ee".split()}, open("cities-state.json", "w"))
+          s = json.load(open("data/transit/feeds/state.json")); json.dump({k: v for k, v in s.items() if k in __import__("os").environ["NEW_FEEDS"].split()}, open("cities-state.json", "w"))
           P
-            tar -cf cities-feeds.tar cities-state.json $(ls it-trenord.zip 2>/dev/null) $(for f in $new; do ls $F/$f.gtfs.zip; done); gh release upload trial-transit-countries cities-feeds.tar --clobber; rm cities-feeds.tar
+            tar -cf cities-feeds.tar cities-state.json $(for f in $new; do ls $F/$f.gtfs.zip 2>/dev/null; done); gh release upload trial-transit-countries cities-feeds.tar --clobber; rm cities-feeds.tar
           fi
           python3 -I trial/rtids.py $F/pl-lodz.gtfs.zip out https://otwarte.miasto.lodz.pl/wp-content/uploads/2025/06/trip_updates.bin | tee out/rt.txt || true
-          # for the next batch: Trenord's trains in the Swiss file
-          for d in 2027-01-12 2027-01-23; do timeout 1200 python3 -I trial/pair.py it-trenord.zip $F/ch.gtfs.zip $d "" "" >out/trenord-ch-$d.txt 2>&1 & done; wait
+          # Trenord's trains in the Swiss file
+          for d in 2027-01-12 2027-01-23; do timeout 1200 python3 -I trial/pair.py $F/it-lombardia-trenord.gtfs.zip $F/ch.gtfs.zip $d "" "" >out/trenord-ch-$d.txt 2>&1 & done; wait
           grep -v "'none'" out/trenord-ch-*.txt | cut -c1-260 | head -40 || true
           # only the files this set needs: they decide how much room is made
-          c="$NOW fi no se ie es pt it pl dk lt bg cy hu ee"; echo "TRANSIT_COUNTRIES=$c" >>"$GITHUB_ENV"
+          c="$NOW fi no se ie es pt it pl dk lt bg cy hu ee gr"; echo "TRANSIT_COUNTRIES=$c" >>"$GITHUB_ENV"
           export TRANSIT_COUNTRIES="$c"; python3 -I - <<'P' | while read -r f; do rm -f "$f"; done
           import glob, json, os
           c = os.environ["TRANSIT_COUNTRIES"].split(); on = {f["id"] for f in map(json.loads, filter(str.strip, open("scripts/data/transit-feeds.jsonl"))) if f["country"] in c and not f.get("off")}
@@ -95,7 +98,7 @@ jobs:
           scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
           timeout 600 python3 -I trial/look.py 8095 out/look.json cities >out/look.txt 2>&1 || tail -5 out/look.txt
           # the same without them: PR D's set
-          old=four zone="cities"
+          old=four zone="e f"
           gh release download trial-transit-countries -p "set-$old.tar.zst.*" -D n; cat n/* | tar -C kept --zstd -x; rm -r n
           sed -i '/^      rt:$/,/^      [a-z]/{/^      rt:$/d;/^        /d}' "kept/$old/config.yml"
           docker run -d --name now -u "$(id -u):$(id -g)" -p 127.0.0.1:8096:8080 -v "$PWD/kept/$old:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:8096/api/v1/health --timeout 200
