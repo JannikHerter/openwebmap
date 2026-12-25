@@ -357,12 +357,9 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun SearchField(
     vm: AppViewModel, query: String, target: SearchTarget, near: Place?, editor: MutableState<TextFieldValue>, focus: FocusRequester,
+    voice: VoiceSearch,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val voice = rememberVoiceSearch(vm.speech, onWords = vm::onQueryChange) {
-        vm.onQueryChange(it)
-        vm.submitSearch()
-    }
     LaunchedEffect(Unit) { focus.requestFocus() }
     // A text that wasn't typed here (cleared, shared from another app, cut to the longest query).
     // Compared with the newest query: this one can be a key behind the editor.
@@ -451,6 +448,10 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     }
     val editor = remember { mutableStateOf(TextFieldValue(ui.query, TextRange(ui.query.length))) }
     val focus = remember { FocusRequester() }
+    val voice = rememberVoiceSearch(vm.speech, onWords = vm::onQueryChange) {
+        vm.onQueryChange(it)
+        vm.submitSearch()
+    }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     // End the text input session before switching panels. Hiding only the
@@ -467,7 +468,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
         ui.sharedDirections?.let { trip ->
             trip.next?.let { SectionTitle(stringResource(R.string.chooseSharedStop, it + 1, trip.stops.size)) }
         }
-        SearchField(vm, ui.query, ui.searchTarget, ui.near, editor, focus)
+        SearchField(vm, ui.query, ui.searchTarget, ui.near, editor, focus, voice)
         HorizontalDivider()
         val list = rememberLazyListState()
         // Better results may arrive above the ones shown. A list keeps its first row in place
@@ -569,6 +570,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     withoutNumber(place, ui.query)?.let { next ->
                         AssistChip(
                             onClick = {
+                                voice.cancel()
                                 editor.value = TextFieldValue(next.text, TextRange(next.caret))
                                 vm.onQueryChange(next.text)
                                 focus.requestFocus()

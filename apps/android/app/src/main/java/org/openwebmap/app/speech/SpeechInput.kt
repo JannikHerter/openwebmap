@@ -11,7 +11,7 @@ sealed interface Heard {
     /** Everything understood so far, not only what is new. */
     data class Words(val text: String, val final: Boolean) : Heard
 
-    /** It ended without a word understood. */
+    /** It ended without last words: silence, or a spoken direction came. */
     data object Nothing : Heard
 
     data object Failed : Heard

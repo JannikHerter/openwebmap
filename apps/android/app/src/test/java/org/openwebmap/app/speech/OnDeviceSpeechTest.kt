@@ -13,6 +13,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -140,6 +141,21 @@ class OnDeviceSpeechTest {
         phones.triggerOnReadyForSpeech(Bundle())
         main.idleFor(1, TimeUnit.MINUTES)
         assertEquals(listOf(Heard.Ready), heard)
+    }
+
+    @Test
+    fun `a spoken direction and the microphone are never on together`() {
+        var hushed = 0
+        val directions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val heard = ArrayList<Heard>()
+        val job = scope.launch { OnDeviceSpeech(context, { hushed++ }, directions).listen("de-DE").collect(heard::add) }
+        main.idle()
+        assertEquals(1, hushed)
+        assertFalse(phones.isDestroyed)
+        directions.tryEmit(Unit)
+        main.idle()
+        assertEquals(listOf(Heard.Nothing), heard)
+        assertTrue(phones.isDestroyed && job.isCompleted)
     }
 
     @Test

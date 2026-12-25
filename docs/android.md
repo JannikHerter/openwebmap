@@ -1423,7 +1423,8 @@ It shows only when the phone can turn speech into text by itself (`speech/OnDevi
 
 The words go into the field as they are understood, so the results come while one speaks, as when
 typing. The microphone closes with the last word, the stop button, typing, or leaving the search or
-the app, and after 10 s if the recogniser never gets to listen. On Android Auto the car's own
+the app, and after 10 s if the recogniser never gets to listen. A spoken direction would be written
+down too: listening ends the one being spoken, and the next one ends the listening. On Android Auto the car's own
 keyboard has a microphone, which belongs to the car's host.
 
 The recogniser knows one language: an English one hears "Alexanderplatz" as "Alexander Platts".

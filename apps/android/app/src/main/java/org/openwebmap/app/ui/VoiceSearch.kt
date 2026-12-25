@@ -110,7 +110,7 @@ internal class VoiceSearch(
                         heard = now.text
                         if (now.final) end { onDone(now.text) } else onWords(now.text)
                     }
-                    Heard.Nothing -> end { problem = Problem.NOTHING }
+                    Heard.Nothing -> end { if (heard.isEmpty()) problem = Problem.NOTHING else onDone(heard) }
                     Heard.Failed -> end { problem = Problem.FAILED }
                 }
             }
@@ -225,7 +225,7 @@ internal fun SpeechSetting(vm: AppViewModel) {
     val locale = LocalConfiguration.current.locales[0]
     val scope = rememberCoroutineScope()
     var support by remember { mutableStateOf<SpeechSupport>(SpeechSupport.None) }
-    var asked by rememberSaveable { mutableStateOf<String?>(null) }
+    var asked by remember { mutableStateOf<String?>(null) }
     var open by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(locale) {
         val check = scope.launch {

@@ -660,6 +660,14 @@ open class AppFlowTest : AppTest() {
         speech.hears(Heard.Failed)
         waitForText(app.getString(R.string.speakFailed))
         speak()
+        // cut off (a spoken direction): what was understood counts
+        speech.hears(Heard.Words("Rudolf", final = false))
+        speech.hears(Heard.Nothing)
+        compose.waitUntil(5_000) { speech.microphone == null }
+        compose.onNodeWithTag("searchField").assertTextContains("Rudolf")
+        compose.onNodeWithTag("speakProblem").assertDoesNotExist()
+        compose.onNodeWithContentDescription(app.getString(R.string.clearSearch)).performClick()
+        speak()
         enterText("searchField", "Marie")
         compose.waitUntil(5_000) { speech.microphone == null }
         compose.onNodeWithTag("searchField").assertTextContains("Marie")

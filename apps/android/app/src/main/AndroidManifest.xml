@@ -19,8 +19,8 @@
          location "all the time", which the user may give in Settings → Timeline) or says it is paused -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-    <!-- search by voice: asked for at the first tap on the microphone. The phone itself understands
-         the speech (speech/OnDeviceSpeech.kt), the sound goes nowhere -->
+    <!-- search by voice: asked for at the first tap on the microphone. Only Android's on-device
+         recogniser gets to hear it (speech/OnDeviceSpeech.kt) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android Auto: the templates of navigation apps, and the surface the map is drawn on -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />

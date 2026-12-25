@@ -19,6 +19,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -40,8 +41,15 @@ private const val START_TIMEOUT_MS = 10_000L
  *
  * From Android 13. Android 12 has it too, but can't say which languages are installed: a button
  * there could fail for everyone whose language is missing (docs/android.md#search-by-voice).
+ *
+ * The app's own spoken directions must not be written down: [hush] ends the one being spoken when
+ * listening starts, and listening ends with the next of the [directions].
  */
-class OnDeviceSpeech(private val context: Context) : SpeechInput {
+class OnDeviceSpeech(
+    private val context: Context,
+    private val hush: () -> Unit = {},
+    private val directions: Flow<Unit> = emptyFlow(),
+) : SpeechInput {
     override suspend fun supportFor(wanted: Locale): SpeechSupport {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return SpeechSupport.None
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) return SpeechSupport.None
@@ -88,6 +96,7 @@ class OnDeviceSpeech(private val context: Context) : SpeechInput {
             recognizer.checkRecognitionSupport(request(language), context.mainExecutor, callback)
         }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun request(language: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
@@ -117,6 +126,7 @@ class OnDeviceSpeech(private val context: Context) : SpeechInput {
             delay(START_TIMEOUT_MS)
             end(Heard.Failed)
         }
+        val direction = launch { directions.collect { end(Heard.Nothing) } }
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 started.cancel()
@@ -139,9 +149,12 @@ class OnDeviceSpeech(private val context: Context) : SpeechInput {
             override fun onEndOfSpeech() = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
+        hush()
         audio.requestAudioFocus(focus)
         recognizer.startListening(request(language))
         awaitClose {
+            started.cancel()
+            direction.cancel()
             recognizer.destroy()
             audio.abandonAudioFocusRequest(focus)
         }

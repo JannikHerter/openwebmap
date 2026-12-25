@@ -276,7 +276,7 @@ class AppContainer(
     private val voice = TtsVoice(context, { strings.locale }) { settings.prefs.value.guidanceVoice }
 
     /** Search by voice, understood on this phone or not at all. */
-    val speech: SpeechInput = speechOverride ?: OnDeviceSpeech(context)
+    val speech: SpeechInput = speechOverride ?: OnDeviceSpeech(context, voice::stop, voice.sentences)
 
     /** The maps on the screens, for landmarks at turns. */
     val mapPois = org.openwebmap.app.map.MapPois()
