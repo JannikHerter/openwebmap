@@ -18,7 +18,7 @@ jobs:
         run: |
           (cd engine && cargo --version && cargo fmt --version && cargo clippy --version) && (cd engine/tools/search-pack && cargo --version)
           use() { git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$1" -- engine/crates/owm-search engine/tools/search-pack; }
-          git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/tests/packs.rs
+          git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/tests/packs.rs
           use "origin/$(cat trial/new)"
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin
           { (cd engine && cargo fmt -p owm-search -p owm-store --check; f=$?; cargo clippy -p owm-store --no-deps --all-features --all-targets 2>&1 | tail -60; exit $f) && (cd engine/tools/search-pack && cargo fmt --check); } || touch failed-format
@@ -28,7 +28,7 @@ jobs:
           (cd engine/tools/search-pack && cargo test --locked 2>&1 | tail -90) || touch failed-test-tool
           if [ -e trial/debug.mjs ]; then node trial/edit.mjs ./debug.mjs; (cd engine/tools/search-pack && cargo test --locked big_town 2>&1 | grep -v Compiling | tail -4000 > ../../../debug.txt); grep -B40 "found false" debug.txt | head -150; exit 1; fi
           for v in new old; do
-            [ $v = new ] || use "$(cat trial/old)"
+            [ $v = new ] || { use "$(cat trial/old)"; git checkout HEAD -- engine/crates/owm-store/src/store.rs; }
             (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
             cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v.wasm; brotli -q 11 -c files/$v.wasm | wc -c
             (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip=false' 2>&1 | tail -1); node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
