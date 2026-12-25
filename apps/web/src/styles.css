@@ -828,10 +828,35 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.list-emoji {
+  flex: none;
+  line-height: 1.1;
+  text-align: center;
+}
+
 .place-list {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.list-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.list-title:hover {
+  color: var(--fg);
 }
 
 .home .place-list {
@@ -1098,33 +1123,15 @@ details[open] > summary:not(.plain)::after {
   overflow-x: auto;
 }
 
-/* a place opened beside the directions (place/TripCard.tsx), on big screens: centred at the bottom
-   of the map, between the panel and the map buttons, above the scale and the credits */
+/* a place opened beside the directions (place/TripCard.tsx), on big screens: at the bottom of the
+   map, above the cards of its layers (.layer-stack) */
 .trip-card {
-  position: absolute;
-  z-index: 2;
-  inset-inline: calc(var(--panel-width) + 28px) calc(var(--controls-space) + 8px);
-  bottom: 64px;
-  max-width: 380px;
-  margin-inline: auto;
+  flex: 1 0 100%;
+  box-sizing: border-box;
   padding: 12px;
   border-radius: var(--radius);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow);
-}
-
-/* the radar's time bar and other notes stand there too: above them (the higher one ends at 160px) */
-.app:has(.radar-bar) .trip-card {
-  bottom: 172px;
-}
-
-/* sun and shade's bar is higher, and stands above the radar's and the air quality's */
-.app:has(.sky-bar) .trip-card {
-  bottom: 200px;
-}
-
-.app:has(.sky-bar:is(.above-radar, .above-air)) .trip-card {
-  bottom: 350px;
+  border: 1px solid var(--border);
 }
 
 .trip-card-text {
@@ -3180,7 +3187,8 @@ details[open] > summary:not(.plain)::after {
   margin-block: 12px;
 }
 
-.drive-search input {
+.drive-search input,
+.along-search input {
   flex: 1;
   min-inline-size: 0;
   border: 1px solid var(--border);
@@ -3645,10 +3653,11 @@ details[open] > summary:not(.plain)::after {
   margin: 0 0 8px;
 }
 
-.along-chips {
+.along-search {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
 }
 
 .along-list {
@@ -4095,26 +4104,107 @@ details[open] > summary:not(.plain)::after {
   box-shadow: var(--shadow);
 }
 
+/* The cards of the map's layers (ui/LayerLegend.tsx) stand above each other, the radar's at the
+   bottom. While navigating each has its own place instead (.view-navigating .radar-bar …). */
+.layer-stack {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 64px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: min(420px, calc(100vw - var(--panel-width) - 120px));
+  /* up to the search's chips, then it scrolls; the map stays draggable between the cards */
+  max-height: calc(100dvh - 64px - 72px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.layer-stack > * {
+  pointer-events: auto;
+}
+
+.stack-alerts {
+  display: contents;
+}
+
+.app:not(.view-navigating) .layer-stack .radar-bar {
+  position: static;
+  order: 1;
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  width: auto;
+  transform: none;
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
+.view-navigating > .layer-stack {
+  display: contents;
+}
+
+.app:not(.view-navigating) .layer-stack .layer-legend:not(.radar-state) {
+  order: 0;
+}
+
+.app:not(.view-navigating) .layer-stack .layer-legend {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding-inline: 12px 6px;
+  font-size: 0.85em;
+}
+
+.app:not(.view-navigating) .layer-legend > [role="status"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  align-content: center;
+}
+
+.layer-legend > .icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+
+.app:not(.view-navigating) .legend-body :is(.air-scale, .air-note) {
+  font-size: 0.85em;
+}
+
+.app:not(.view-navigating) .legend-body {
+  flex: 1 0 100%;
+  padding-block: 2px 4px;
+  padding-inline-end: 6px;
+}
+
+/* a folded legend: its layer's icon, a tap opens it */
+.legend-folded {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.legend-folded.failed {
+  color: var(--danger);
+}
+
 /* above the radar's time bar when both are shown */
 .radar-bar.street-alert,
 .radar-bar.traffic-alert {
   bottom: 116px;
 }
 
-.radar-scale {
-  display: flex;
-  flex: 1;
-  min-width: 80px;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.radar-scale input[type="range"] {
-  width: 100%;
-  margin: 0;
-}
-
-.radar-legend {
+.legend-band {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4122,26 +4212,10 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-/* DWD's rain colours, light to heavy */
-.radar-gradient {
+.legend-band > :nth-child(2) {
   flex: 1;
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(
-    90deg,
-    #b4f0fa,
-    #5ac8fa,
-    #2878d2,
-    #32b432,
-    #f0e628,
-    #f08c14,
-    #e61e1e,
-    #b414c8
-  );
-}
-
-.radar-loading {
-  color: var(--fg-muted);
 }
 
 /* when the bar is narrow, the time wraps ("11:00 · prévision · / chargement") instead of
@@ -4158,24 +4232,19 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-/* where the forecast is: on a line of its own, so that the slider keeps its width */
-.radar-area {
-  display: block;
-  font-size: 0.85em;
-  line-height: 1.2;
-}
-
 /* centred between the side panel and the map buttons; from 1220px, when there is room,
    between the panel and the layer picker on the right */
 @media (min-width: 768px) {
-  .radar-bar {
+  .radar-bar,
+  .layer-stack {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - var(--controls-space)) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - var(--controls-space) - 32px));
   }
 }
 
 @media (min-width: 1220px) {
-  .radar-bar {
+  .radar-bar,
+  .layer-stack {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - 360px) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - 400px));
   }
@@ -4188,6 +4257,15 @@ details[open] > summary:not(.plain)::after {
     width: auto;
     transform: none;
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+  }
+
+  .layer-stack {
+    inset-inline-start: 8px;
+    inset-inline-end: var(--controls-space);
+    width: auto;
+    transform: none;
+    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+    max-height: calc(100dvh - var(--sheet-h, 0px) - var(--attrib-h, 34px) - 40px - 136px);
   }
 
   .view-navigating:has(.nav-speed) {
@@ -4203,12 +4281,16 @@ details[open] > summary:not(.plain)::after {
   }
 
   /* Map notices can fill the space beside the button. Keep the accuracy under its icon. */
-  .app:has(> .radar-bar) > .map-controls .locate:has(.location-accuracy) {
+  .app:has(> .radar-bar, .layer-stack :is(.radar-bar, .legend-folded))
+    > .map-controls
+    .locate:has(.location-accuracy) {
     padding: 2px 0;
     grid-template-columns: 100%;
   }
 
-  .app:has(> .radar-bar) > .map-controls .location-accuracy {
+  .app:has(> .radar-bar, .layer-stack :is(.radar-bar, .legend-folded))
+    > .map-controls
+    .location-accuracy {
     position: static;
     padding: 0;
     box-shadow: none;
@@ -4576,8 +4658,8 @@ details[open] > summary:not(.plain)::after {
   background: #960032;
 }
 
-/* air quality layer: the legend sits where the radar's bar does, above it when both are on */
-.radar-bar.air-legend {
+/* while navigating, above the radar's bar when both are on */
+.view-navigating .air-legend {
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
@@ -4620,120 +4702,7 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-.air-old-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.air-old-note .air-swatch {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-}
-
-/* as the map's dots of an old reading (AirQualityLayer: circle-opacity) */
-.air-swatch.air-old {
-  opacity: 0.4;
-}
-
-.air-popup {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.92em;
-}
-
-.air-popup-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  /* clear of the popup's close button */
-  padding-inline-end: 18px;
-}
-
-.air-popup .source {
-  margin-top: 4px;
-  font-size: 0.85em;
-  color: var(--fg-muted);
-}
-
-/* sun and shade on the streets: a time slider over the three colours */
-.radar-bar.sky-bar {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  padding: 8px 12px;
-}
-
-/* the radar's bar is one line high, the air quality's legend about four */
-.radar-bar.sky-bar.above-radar {
-  bottom: 116px;
-}
-
-.radar-bar.sky-bar.above-air {
-  bottom: 162px;
-}
-
-.radar-bar.sky-bar.above-radar.above-air {
-  bottom: 214px;
-}
-
-.app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
-  bottom: 188px;
-}
-
-.sky-time {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sky-time input {
-  flex: 1;
-  min-width: 80px;
-  margin: 0;
-}
-
-.sky-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.8em;
-}
-
-.sky-legend li {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.sky-swatch {
-  width: 18px;
-  height: 5px;
-  border-radius: 3px;
-}
-
 @media (width < 768px) {
-  .radar-bar.sky-bar.above-radar {
-    bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
-  }
-
-  .radar-bar.sky-bar.above-air {
-    bottom: calc(var(--sheet-h, 0px) + 34px + 150px);
-  }
-
-  .radar-bar.sky-bar.above-radar.above-air {
-    bottom: calc(var(--sheet-h, 0px) + 34px + 202px);
-  }
-
-  .app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
-    bottom: calc(var(--sheet-h, 0px) + 34px + 176px);
-  }
-
   .radar-bar.air-legend.above-radar {
     bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
   }
@@ -6152,20 +6121,20 @@ details[open] > summary:not(.plain)::after {
 
   /* Street photos can fail alongside live traffic. Use a separate row below
      navigation on wide screens and above it on narrow ones. */
-  .view-navigating:has(> .street-alert) {
+  .view-navigating:has(.street-alert) {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
   }
-  .view-navigating:has(> .street-alert) .navigation {
+  .view-navigating:has(.street-alert) .navigation {
     grid-row: 1 / 2;
     row-gap: 4px;
     padding-block: 4px;
     font-size: 13px;
   }
-  .view-navigating:has(> .street-alert) .nav-banner {
+  .view-navigating:has(.street-alert) .nav-banner {
     line-height: 1.15;
   }
-  .view-navigating:has(> .street-alert) :is(.nav-distance, .nav-main) {
+  .view-navigating:has(.street-alert) :is(.nav-distance, .nav-main) {
     display: inline;
     margin-inline-end: 6px;
   }
@@ -6213,7 +6182,7 @@ details[open] > summary:not(.plain)::after {
     overflow-wrap: normal;
   }
 
-  .view-navigating :where(.traffic-alert) ~ .radar-bar.air-legend {
+  .view-navigating :where(.layer-stack:has(.traffic-alert)) > .radar-bar.air-legend {
     --notice-top: 112px;
     inset-block-start: calc(anchor(--traffic-warning bottom) + 8px);
   }
@@ -6255,7 +6224,7 @@ details[open] > summary:not(.plain)::after {
      above both the turn and map buttons, sized to the translated text. Their
      height comes out of the turn's: two lines for live traffic at most, one
      for street photos, whatever the language or font. */
-  .view-navigating:has(> .traffic-alert, > .street-alert) {
+  .view-navigating:has(.traffic-alert, .street-alert) {
     display: grid;
     grid-template-rows: auto auto minmax(0, 1fr);
   }
@@ -6287,7 +6256,7 @@ details[open] > summary:not(.plain)::after {
     font-size: 12px;
     white-space: nowrap;
   }
-  .view-navigating .traffic-alert ~ .radar-bar.street-alert {
+  .view-navigating > .layer-stack:has(.traffic-alert) > .street-alert {
     margin-top: 2px;
   }
   .view-navigating .street-alert > span {
@@ -6295,32 +6264,32 @@ details[open] > summary:not(.plain)::after {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .view-navigating:has(> .traffic-alert, > .street-alert) .navigation {
+  .view-navigating:has(.traffic-alert, .street-alert) .navigation {
     grid-row: 3 / 4;
     padding-block-start: 2px;
   }
-  .view-navigating:has(> .traffic-alert, > .street-alert) .map-controls {
+  .view-navigating:has(.traffic-alert, .street-alert) .map-controls {
     grid-row: 3 / 4;
     bottom: 100px;
     max-height: calc(100% - 104px);
   }
   /* Two rows of map buttons still fit above the trip bar with both warnings. */
-  .view-navigating:has(> .traffic-alert ~ .street-alert) .map-controls {
+  .view-navigating:has(.traffic-alert):has(.street-alert) .map-controls {
     bottom: 84px;
     max-height: calc(100% - 88px);
   }
-  .view-navigating:has(> .street-alert) .navigation {
+  .view-navigating:has(.street-alert) .navigation {
     grid-template-rows: minmax(0, 1fr) minmax(64px, max-content);
   }
-  .view-navigating:has(> .street-alert) .nav-eta {
+  .view-navigating:has(.street-alert) .nav-eta {
     flex-basis: 100%;
     line-height: 1.15;
   }
-  .view-navigating:has(> .traffic-alert, > .street-alert) .nav-banner {
+  .view-navigating:has(.traffic-alert, .street-alert) .nav-banner {
     padding-block: 3px;
     font-size: 13px;
   }
-  .view-navigating:has(> .traffic-alert) :is(.nav-distance, .nav-main) {
+  .view-navigating:has(.traffic-alert) :is(.nav-distance, .nav-main) {
     display: inline;
     margin-inline-end: 6px;
   }
@@ -6549,18 +6518,6 @@ fieldset.indoor-levels {
   color: #dc2626;
 }
 
-/* above the radar bar when both are on */
-.radar-bar.street-hint {
-  bottom: 112px;
-}
-
-/* on phones above the sheet and the attribution too, like the traffic alert */
-@media (width < 768px) {
-  .radar-bar.street-hint {
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px);
-  }
-}
-
 /* ---- The map by keyboard (MapKeyboard.tsx, docs/accessibility.md) ---- */
 
 /* the canvas with keyboard focus: a ring inside its edge (outside it would be clipped) */
@@ -6718,13 +6675,13 @@ fieldset.indoor-levels {
    beside the panel, and MapLibre's corner containers (its own CSS is physical). Turn arrows,
    the compass and the map itself never mirror: a right turn is a right turn. */
 @media (min-width: 768px) {
-  [dir="rtl"] .radar-bar {
+  [dir="rtl"] :is(.radar-bar, .layer-stack) {
     left: calc(50vw - var(--panel-width) / 2 + var(--controls-space) / 2);
   }
 }
 
 @media (min-width: 1220px) {
-  [dir="rtl"] .radar-bar {
+  [dir="rtl"] :is(.radar-bar, .layer-stack) {
     left: calc(50vw - var(--panel-width) / 2 + 180px);
   }
 }

@@ -146,8 +146,10 @@ describe("regions.sh", () => {
         encoding: "utf8",
         env: { ...process.env, OWM_COUNTRIES: countries, ...env },
       }).trim();
-    // today's countries, alone, with others, and with others around it
-    for (const set of ["", FIRST_SEVEN, "tr", "tr ge am"]) expect(coarse(set), set).toBe("");
+    // today's countries: the box of the 48 before Türkiye stays whole
+    expect(coarse("")).toBe("10:-24.6,34.5,34.7,71.2;25.1,35.3,45.4,42.7");
+    // without it, alone, and with others around it
+    for (const set of [FIRST_SEVEN, "tr", "tr ge am"]) expect(coarse(set), set).toBe("");
     expect(coarse("de gr tr")).toBe("10:5.8,34.7,29.7,55.1;25.1,35.3,45.4,42.7");
     // each country at the edge keeps its own box whole
     expect(coarse("de gr tr ge am")).toBe(

@@ -310,21 +310,20 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 
 ### Which countries
 
-`SERVED` in `scripts/data/regions.sh` has 48 of the 53 in `EUROPE_TABLE`. The five others and Russia:
+`SERVED` in `scripts/data/regions.sh` has 49 of the 53 in `EUROPE_TABLE`. The four others and Russia:
 
 | Left out | Why | What it would add |
 |---|---|---|
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
-| Türkiye | Prepared, [below](#türkiye-prepared): waits for room on the server | about +11.5 GB in use |
-| Georgia | Prepared, [below](#georgia-and-armenia-prepared): after Türkiye | about +1.2 GB in use e |
+| Georgia | Prepared, [below](#georgia-and-armenia-prepared) | about +1.2 GB in use e |
 | Armenia | Prepared as far as it goes, [below](#georgia-and-armenia-prepared): after Georgia, and after a decision on its main road south | about +0.4 GB in use e |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
 Each row is for that row alone. All of them together: +5 and +7 too, because Ukraine lies inside the larger box.
 
-For the 48, box −24.6,34.5,34.7,71.2:
+For the 48 without Türkiye, box −24.6,34.5,34.7,71.2:
 
 | | Twelve countries | 48 countries |
 |---|---|---|
@@ -348,13 +347,121 @@ For the 48, box −24.6,34.5,34.7,71.2:
 - **Not proven:** none of it has run on the server. How its processor and disk take it shows only there.
 - **Public holidays** are unknown for the United Kingdom, Iceland and some small countries: opening hours there are read as on a normal day.
 
-### Türkiye, prepared
+### Türkiye
 
-Everything in the code is there, and waits for `tr` in `SERVED` (only
-[three small rules of the search](research/2026-12-european-addresses.md#türkiyes-numbered-streets) are for every country). **To switch it on:** steps 3 to 7 [above](#2-adding-the-next-country) with
-`tr`, and "48 countries … Türkiye" in the texts that name the countries (`git grep "Türkiye and Ukraine"`).
+Served from its data update on. The owner decided on 2026-12-25 to add it.
 
-**What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_:
+**Before the data goes live**, all of these:
+
+- The checks of the release on GitHub's runners are green: routes, search, sizes, the update with its ways back.
+- The load test with the new graph stays within the limits.
+- The geocoder's fix for page eviction is live, and a new speed baseline is taken. Without it search takes seconds when routes, trips and tiles from all over
+  Europe are asked at the same time: the kernel throws out the index' pages first.
+
+**The update from 48 to 49 countries, on the server.** GB = 10⁹ bytes, `df -B1 data`.
+
+1. Deploy first: the update asks the web app whether it [knows left-out tiles](map-style.md#tiles-left-out), and it needs this version's `tiles` image.
+   Until the data is in, the apps offer today's 48 countries. Only the page's text for search engines names Türkiye already.
+2. Stop the job that loads Wikipedia's texts (`data/jobs/offline-texts*.sh`), and see that no timetable import runs. The monthly timer isn't installed there
+   (2026-12-25). If it is by now: `systemctl --user disable --now owm-region-update.timer` as `owm`, and on again at the end. The monitor can report `disk` meanwhile: above 85 % in
+   use, ~50 GB free.
+3. Delete the old `data/keep`, then keep the map's files. Links take no room, and the offline regions hold the basemap anyway until step 8. **Not the graph:**
+   the update keeps that itself, and a copy here would hold its 60 GB when the basemap needs them.
+
+   ```bash
+   mkdir -p data/keep/tiles
+   cp -al data/tiles/{basemap,shields,world-low}.pmtiles data/tiles/region.json data/keep/tiles/
+   ```
+
+4. Name the steps, and never `start`: that is another build on GitHub. After 07:00, with somebody watching the site check, and as a service of `owm` with a memory limit.
+   What the script reads and writes then stays within 2 GB, page cache included (0.31 GB at most m, on a GitHub runner with the 48's search, layers and graph). Without it 27 GB of raw terrain and 55 GB of graph push out what search and routes need.
+   `quiet` is a function of this shell: in a new one, hours or days later, define it again before the next step.
+
+   ```bash
+   quiet() {   # a service doesn't get the shell's variables: name the release here
+     systemctl --user reset-failed owm-update 2>/dev/null
+     systemd-run --user --unit=owm-update --same-dir --remain-after-exit -p MemoryMax=2G -p MemorySwapMax=0 \
+       --setenv=GENERATION=data-europe49-… scripts/data/region-update.sh "$@"
+   }
+   quiet wait search layers terrain
+   journalctl --user -u owm-update -f     # Ctrl-C only stops watching
+   systemctl --user show owm-update -p SubState -p ExecMainStatus   # exited, 0: done. running. failed
+   systemctl --user stop owm-update       # stops it, and frees the name for the next step
+   GENERATION=data-europe49-… scripts/data/region-update.sh disk
+   quiet graph      # needs ~75 GB free e: the server keeps the graph unpacked (PACK_GRAPH=0)
+   ```
+
+   Now look at routes and load for some hours: the new graph is live, with the old map. Then:
+
+   ```bash
+   systemctl --user stop owm-update
+   quiet basemap    # deletes the previous graph first, once the new one answers
+   ```
+
+   - `terrain` takes over 2 hours, 2 h 10 min on a GitHub runner m. Most of it is rewriting the tiles, in a container with 1 GB of memory at ~6 MB/s.
+   - The disk's speed can't be limited this way: users' services have the controllers `cpu`, `memory` and `pids` there, not `io`. If searches get slow, stop the service.
+     Nothing is swapped before its files are complete, so that is safe during a download, but the step under way then starts it again. Only not in the minute after
+     `swapping the new graph in`: Valhalla could stay stopped until the step runs again.
+
+   Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on.
+   `basemap` asks for more than it leaves: the whole 50 GB before slimming, 5 % and the reserve, ~63 GB e, with the previous graph counted as free.
+5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job can go on now, with Türkiye's region.
+6. Once all is well, delete `data/keep`.
+7. A newer search index, if there is a release of it alone (built with `parts: search`, for the same countries). It touches neither the graph nor the map:
+
+   ```bash
+   GENERATION=<the search release> scripts/data/region-update.sh wait search
+   ```
+
+   The way back is the same command with the big release's name. From here on name every step: a run without one would go on with the search release, and
+   stop at `basemap`.
+8. Later: stop the texts job, `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`. It needs ~27 GB free right before it e, the 10 GB reserve included, and took
+   3 h 40 min for 48 countries. The app offers each new region as soon as it is built, and the region's old files go then. The regions still to come stay complete:
+   their recipes read the previous basemap through hard links in `data/tiles/offline/.sources`. That one (38 GB) and the old packed routing tiles go at the very end.
+   Cut, or stopped by "not enough disk for …" (before less than 10 GB stay free), it leaves some regions new and the others as they were. Both can be downloaded, and the
+   same command builds all of them again.
+9. `rm data/jobs/region-update/current`: the next update starts anew.
+
+**The way back** once a step's own health check has passed:
+
+- **The graph before the step `basemap`** (16 s on a GitHub runner m, no download, no more disk): `scripts/data/region-update.sh graph-back`. First of all of them:
+  after it, the graph of the 49 waits in `data/valhalla-next`, and the step `graph` of another release deletes it.
+- **The graph after it**, from the release: a download of 26 GB, 70 GB free disk with the 10 GB reserve. 4 minutes on a GitHub runner m, longer where the
+  network is slower:
+
+  ```bash
+  GENERATION=data-europe48-20261224 scripts/data/region-update.sh wait graph
+  ```
+
+  Right after `basemap` that is the tightest moment: ~76 GB e are free then, because the offline regions hold the old basemap until step 8. Look with `df` first, and don't
+  start it near a timetable import (05:05 UTC).
+  The graph that was live stays next to it (~60 GB): `scripts/data/packed-files.sh drop data/valhalla-previous` once the old one is good.
+- **Search and layers** (9 + 4 min m), from the release of the 48:
+
+  ```bash
+  GENERATION=data-europe48-20261224 ALLOW_SHRINK=1 scripts/data/region-update.sh wait search layers
+  ```
+
+- **Terrain:** not needed, the new one has the old area as it was. But a web app from before 2026-12-25 shows its left-out tiles as errors, so while it is
+  there, don't deploy an older one.
+- **The map while `data/keep` is there** (seconds): `cp -alf data/keep/tiles/. data/tiles/`. Later there is no copy, so the map of the 48 is cut again, after its graph:
+  `GENERATION=data-europe48-20261224 ALLOW_SHRINK=1 scripts/data/region-update.sh wait layers graph basemap`.
+- **The offline regions** need nothing: each reads the archives it was cut from. To take Türkiye's off the app's list, delete its files and build a small region
+  anew, which writes the whole list. If step 8 is done and the graph changed after it, this packs the whole graph's tiles first (~14 GB, so drop
+  `data/valhalla-previous` before it):
+
+  ```bash
+  rm data/tiles/offline/turkey.*
+  DISK_MARGIN_GB=10 OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
+  ```
+
+- **Forward again:** `GENERATION=data-europe49-…` with `wait` and the steps, as in step 4. What isn't in service any more is downloaded again.
+- **To stay with the 48:** `rm data/jobs/region-update/current`, or a run without a step goes on with that release. And `REGION_UPDATE_COUNTRIES` with the 48 in
+  `~/.config/openwebmap/region-update.env`, or the next monthly update has Türkiye again.
+
+GitHub keeps the newest three releases, one with only the search included. If a build of the 49 is rejected, delete its release before the next one: with three newer ones the 48's is gone.
+
+**What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_, before the tiles left out below:
 
 | | Added | How |
 |---|---|---|
@@ -371,9 +478,11 @@ Everything in the code is there, and waits for `tr` in `SERVED` (only
 - **Most of it is the rectangle, not Türkiye.** It reaches north to 71° N, so it also gets western Russia with Moscow, eastern Ukraine, Georgia, Armenia, Syria and
   parts of Iraq and Iran: a map without search and routes. Everything east of 34.7° E is 4.7 GB of basemap and 5.6 of terrain m (before slimming), Türkiye
   with 0.5° around it only 0.8 and 1.1 m.
-- **Smaller with [#958](https://github.com/JannikHerter/openwebmap/pull/958):** beyond Türkiye and a margin only the zooms up to 10, and the apps enlarge the
-  coarser tile there. It switches on together with `tr`. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
-  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5. Without #958 Türkiye needs the room for the whole map.
+- **Smaller with [tiles left out](map-style.md#tiles-left-out):** beyond Türkiye and a margin only the zooms up to 10, and the apps enlarge the
+  coarser tile there. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
+  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5.
+- **As built** on 2026-12-25 with the tiles left out, beside what was live (all m): basemap 38.95 GB (+0.93), terrain 17.19 (+1.30), shields 1.07 (+0.02),
+  routing graph 32.72 (+1.20, before its lower bounds), search index 16.97 (+0.38). The graph took 157 minutes on a GitHub runner, and 17 GB of its disk were left.
 - **Borders**, with a graph of Bulgaria, Greece, Cyprus and Türkiye: Thessaloniki–Istanbul 594 km, 7.0 h; Plovdiv–Istanbul 418 km, 4.9 h; Burgas–Kırklareli 121 km, 2.0 h.
   Car ferries Çeşme–Chios, Marmaris–Rhodes and Ayvalık–Lesbos; on foot also Kuşadası–Samos and Kaş–Kastellorizo. Bodrum–Kos isn't found: in OSM the
   line (way 344083305) meets no road in Bodrum's harbour, only other ferries, and the road on Kos' pier is closed to cars.
@@ -388,11 +497,11 @@ Everything in the code is there, and waits for `tr` in `SERVED` (only
   Taşucu – Kyrenia is 2,416 km and 54 h.
 - **Search:** [numbered streets](research/2026-12-european-addresses.md#türkiyes-numbered-streets) ("1974. Sokak No:22") are found.
 - **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
-  weather warnings (not in MeteoAlarm), and Turkish in the Android app.
+  weather warnings (not in MeteoAlarm), rain radar (no data in OPERA's image, most of the country is outside it), and Turkish in the Android app.
 
 ### Georgia and Armenia, prepared
 
-Switched off like Türkiye, and meant to follow it: Georgia first, then Armenia. **To switch one on:** steps 3 to 7 [above](#2-adding-the-next-country) with
+Switched off, and meant to follow Türkiye: Georgia first, then Armenia. **To switch one on:** steps 3 to 7 [above](#2-adding-the-next-country) with
 `ge` or `am`, and look at the [closed areas and borders](hosting.md#closed-areas-and-borders) again first.
 
 **What they add**, with Türkiye there and coarse tiles outside (`COARSE_AROUND`), m measured on 2026-12-25, e _(estimate)_ by the size of the extract or dump:
@@ -401,7 +510,7 @@ Switched off like Türkiye, and meant to follow it: Georgia first, then Armenia.
 |---|---|---|
 | Basemap, before slimming (`pmtiles extract --dry-run`) | 310 m | 53 m |
 | Terrain, before slimming (the same) | 480 m | 106 m |
-| Routing graph, lower bounds, `traffic.tar` | 230 m | 120 e |
+| Routing graph, lower bounds, `traffic.tar`, each alone | 230 m | 110 m |
 | Search index | 60 e | 30 e |
 | Layers, offline region, kept downloads | 140 e | 70 e |
 | **In use** | **~1,200 e** | **~400 e** |

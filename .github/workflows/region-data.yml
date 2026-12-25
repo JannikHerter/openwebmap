@@ -590,13 +590,14 @@ jobs:
             routing_inputs="${names[*]/%/-latest.osm.pbf}" geocoder_image="$GEOCODER_IMAGE"
           gh release upload "$GENERATION" generation.json --clobber
           gh release edit "$GENERATION" --draft=false --prerelease --latest=false
-      # the newest two stay: the one in service and the one before it, to go back to
+      # The newest three stay: this one, the one in service (this one goes live later, by hand) and
+      # one more, so that a build nobody uses doesn't cost the way back
       # (GENERATION=data-… region-update.sh); drafts of runs that never finished go after a week
       - name: Delete old generations
         run: |
           week="$(date -u -d '7 days ago' +%FT%TZ)"
           gh release list --limit 200 --json tagName,isDraft,createdAt,publishedAt |
             jq -r --arg week "$week" '[.[] | select(.tagName | startswith("data-"))]
-              | (([.[] | select(.isDraft | not)] | sort_by(.publishedAt) | reverse | .[2:])
+              | (([.[] | select(.isDraft | not)] | sort_by(.publishedAt) | reverse | .[3:])
                 + [.[] | select(.isDraft and .createdAt < $week)]) | .[].tagName' |
             while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

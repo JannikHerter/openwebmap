@@ -165,6 +165,16 @@ const COLOGNE = {
     },
   ],
 };
+/** Holds the start page's clock: how long the app takes to open must not count as a pause. */
+function holdClock() {
+  let time = performance.now();
+  vi.spyOn(performance, "now").mockImplementation(() => time);
+  return {
+    pass(ms: number) {
+      time += ms;
+    },
+  };
+}
 const field = () => document.querySelector<HTMLInputElement>("#first-search input");
 function type(text: string) {
   const input = field() as HTMLInputElement;
@@ -259,6 +269,7 @@ test("without a connection the old list goes, so the app can say what is wrong",
 
 test("a place chosen in the old list opens in the app that has arrived meanwhile", async () => {
   await openPage();
+  const clock = holdClock();
   type("Köln");
   const app = await openApp("/", { mobile: true, routes: { "/api/search/*": COLOGNE } });
   const option = await waitFor(() => {
@@ -267,8 +278,7 @@ test("a place chosen in the old list opens in the app that has arrived meanwhile
     return found as HTMLElement;
   });
   // the list stays while somebody may be about to tap it, however long ago they typed
-  const later = performance.now() + 10_000;
-  vi.spyOn(performance, "now").mockImplementation(() => later);
+  clock.pass(10_000);
   const change = vi.fn();
   window.__owmFirst?.search.whenQuiet(change);
   expect(change).not.toHaveBeenCalled();
@@ -302,9 +312,9 @@ test.each([
   touch(element, "touchstart", [300, 400]);
   scroll(element, 60, 0);
   const seen = camera();
-  const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() - ago);
+  const clock = holdClock();
   type("Kö");
-  now.mockRestore();
+  clock.pass(ago);
   const fades = vi.spyOn(Element.prototype, "animate");
   // the start page's box finds nothing: it has no list to stay for
   const answer = (request: Request) => (request.url.includes("limit=5") ? {} : COLOGNE);
@@ -315,8 +325,7 @@ test.each([
   if (!ago) {
     // while somebody types the keyboard stays with its box: a phone's loses a key as it changes
     expect(document.activeElement).toBe(field());
-    const later = performance.now() + 2000;
-    vi.spyOn(performance, "now").mockImplementation(() => later);
+    clock.pass(2000);
   }
   await waitFor(() => expect(app.$<HTMLInputElement>(".search-bar input")?.value).toBe("Kö"));
   expect(document.activeElement).toBe(app.$(".search-bar input"));
@@ -336,6 +345,20 @@ test.each([
   });
   await waitFor(() => expect(window.__owmFirst).toBeUndefined());
   expect(app.$("#first-map")).toBeNull();
+});
+
+test.each([
+  ["Settings", ".settings-group"],
+  ["Saved places", ".saved-panel"],
+  ["Directions", ".directions"],
+])("%s pressed before the app is there opens it with the app", async (name, view) => {
+  await openPage();
+  const buttons = [...document.querySelectorAll<HTMLElement>("#first-bar button")];
+  const button = buttons.find((b) => b.ariaLabel === name);
+  expect(button).toBeDefined();
+  button?.click();
+  const app = await openApp("/", { mobile: true });
+  await waitFor(() => expect(app.$(view)).not.toBeNull());
 });
 
 test("without WebGL the start map goes: it couldn't follow what the app shows", async () => {
