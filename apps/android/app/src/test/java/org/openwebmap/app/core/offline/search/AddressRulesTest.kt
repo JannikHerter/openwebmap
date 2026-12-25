@@ -46,7 +46,7 @@ class AddressRulesTest {
                 if (whole != null) assertEquals(input, readings(whole), wholeReadings(query, rules))
                 Rewrite(
                     query, r.getValue("same").jsonObject.mapValues { list(it.value) }, r.getValue("country").jsonPrimitive.contentOrNull, whole != null,
-                    r["quarter"]?.let(::list).orEmpty(),
+                    r["quarter"]?.let(::list).orEmpty(), r["postcode"]?.jsonPrimitive?.content,
                 )
             }
             assertEquals(input, rewrites, rules.rewrites(q))
