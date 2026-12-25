@@ -86,14 +86,16 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    comes in was never offered, and the trip before it, an hour earlier, was. Between poles only
    buses call at, at most BUS_CHANGE_M apart, the filler becomes BUS_CHANGE_S. Rows with another
    time, or for certain lines or trips, stay.
-9. **The same trip once per set of days** (--same-trips merge, for every feed without realtime
-   data): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with the same
-   calls. In Great Britain's bus files these are half of all stop times. The one that runs until
+9. **The same trip once per set of days** (--same-trips merge, for every feed whose trips no
+   realtime data names): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with
+   the same calls. In Great Britain's bus files these are half of all stop times. The one that runs until
    the latest day stays, so that its id is still there after the next days' imports, and runs on
    the days of all. Only trips that are the same in all a passenger could notice
-   (SAME_TRIP, and every column of the stop times), and that no other row names. Trips that one
+   (SAME_TRIP, and every column of the stop times), and that no other row names. A bus's or
+   tram's own number isn't: DELFI's differs from one set of days to the next. Trips that one
    vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
-   names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one.
+   names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one,
+   unless its messages name no trips (rt_trips).
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
 
@@ -920,6 +922,20 @@ def slim_shapes(folder):
     return len(points), len(kept)
 
 
+def lines_without_numbers(z, names):
+    """The lines whose trips' own numbers nobody sees: the apps show one only for a train, or where the
+    line has no name."""
+    if "routes.txt" not in names:
+        return set()
+    lines = set()
+    for r in read_rows(z, "routes.txt"):
+        kind = (r.get("route_type") or "").strip()
+        train = not kind.isdigit() or int(kind) == 2 or 100 <= int(kind) < 200
+        if not train and (r.get("route_short_name") or "").strip():
+            lines.add(r.get("route_id"))
+    return lines
+
+
 def merge_days(folder, lo, hi):
     """Makes one trip of those that are the same on different days (9. above), in an unpacked feed.
     Its days are those in [lo, hi]. Returns how many trips it left out."""
@@ -930,7 +946,7 @@ def merge_days(folder, lo, hi):
     days = {k: sum(1 << (d - lo).days for d in v) for k, v in service_days(z, names, lo, hi).items()}
     named = named_trips(z, names)
     rows, on, looks, blocks, taken, until = collections.Counter(), {}, {}, {}, set(), {}
-    last = last_days(z, names)
+    last, unseen = last_days(z, names), lines_without_numbers(z, names)
     for r in read_rows(z, "trips.txt"):
         trip, block = r.get("trip_id"), trim(r.get("block_id") or "")
         rows[trip] += 1
@@ -939,6 +955,8 @@ def merge_days(folder, lo, hi):
         if trip and trip not in named and days.get(r.get("service_id")):
             on[trip] = days[r["service_id"]]
             until[trip] = last.get(r["service_id"], "")
+            if r.get("route_id") in unseen:
+                r["trip_short_name"] = ""
             looks[trip] = tuple(r.get(c, "") for c in SAME_TRIP)
     # A block with a trip that can't be compared stays as it is (MOTIS doesn't join any trip of a block
     # by its block_id when a stay-seated transfer names one of them), and so does a very big one
@@ -1227,7 +1245,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 print(f"    shapes.txt: {shapes[1]} of {shapes[0]} shapes are used and no copies")
             if same_trips and first_day and (n := merge_days(part, lo, hi)):
                 print(f"    {n} trips left out: another one is the same and runs on their days too now")
-        except (KeyError, ValueError, IndexError, csv.Error) as e:
+        except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
             print(f"    the shapes or trips that are the same stay as they are: {e!r}")
         for name in os.listdir(part):
             if name.endswith(".new"):

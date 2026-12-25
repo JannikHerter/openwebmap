@@ -1,6 +1,6 @@
 """rides-big.py A B: two unpacked copies of one big feed. Per day the set of rides (all a passenger sees of the trip and its calls) must be the same."""
 import collections, csv, datetime as dt, os, sys, time
-W = "monday tuesday wednesday thursday friday saturday sunday".split(); LO, HI = dt.date(2026, 12, 18), dt.date(2027, 3, 2)
+W = "monday tuesday wednesday thursday friday saturday sunday".split(); LO, HI = dt.date(2026, 12, 19), dt.date(2027, 3, 2)
 def rows(d, n):
     p = os.path.join(d, n)
     if not os.path.exists(p): return
@@ -24,11 +24,14 @@ def load(d):
     for x in r:
         k, q = x[t], int(x[s]); n += 1
         x[t] = x[s] = ""; calls[k] = calls.get(k, 0) + hash((q, tuple(x))) & 0xffffffffffffffff
-    r = rows(d, "trips.txt"); h = next(r); t, s, b = h.index("trip_id"), h.index("service_id"), h.index("block_id") if "block_id" in h else -1
+    # the numbers of buses and trams with a line name aren't shown
+    dumb = {x["route_id"] for x in dicts(d, "routes.txt") if x["route_short_name"].strip() and x["route_type"].strip() != "2" and not 100 <= int(x["route_type"]) < 200}
+    r = rows(d, "trips.txt"); h = next(r); rt, nr = h.index("route_id"), h.index("trip_short_name"); t, s, b = h.index("trip_id"), h.index("service_id"), h.index("block_id") if "block_id" in h else -1
     days, m = collections.defaultdict(list), 0
     for x in r:
         k, v = x[t], x[s]; m += 1; x[t] = x[s] = ""
         if b >= 0: x[b] = ""
+        if x[rt] in dumb: x[nr] = ""
         days[v].append(hash((tuple(x), calls.get(k, 0))))
     return n, m, on, days
 a, b = load(sys.argv[1]), load(sys.argv[2]); print("stop times", a[0], "->", b[0], "trips", a[1], "->", b[1], flush=True)

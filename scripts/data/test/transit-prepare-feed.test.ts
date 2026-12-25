@@ -1006,6 +1006,24 @@ describe("transit-prepare-feed.py", () => {
       expect(left).toHaveLength(6);
     });
 
+    it.each([
+      ["a bus's", "10,3", ["a"]],
+      ["a tram's", "10,900", ["a"]],
+      ["that of a bus whose line has no name", ",3", ["a", "b"]],
+      ["a train's", "RE1,2", ["a", "b"]],
+      ["a train's with its class", "S1,109", ["a", "b"]],
+    ])("may have another number of their own: %s", (_, line, stay) => {
+      merged(
+        { a: ["mo", "", calls("a")], b: ["tu", "", calls("b")] },
+        {
+          "routes.txt": `route_id,route_short_name,route_type\nr1,${line}\n`,
+          "trips.txt": "route_id,service_id,trip_id,trip_short_name\nr1,mo,a,801\nr1,tu,b,904\n",
+        },
+      );
+      const left = out("trips.txt").trim().split("\n").slice(1);
+      expect(left.map((l) => l.split(",")[2])).toEqual(stay);
+    });
+
     it("stay when another row names them, or when they share a block", () => {
       const trips = {
         a: ["mo", "Eu,1,,", calls("a")],
