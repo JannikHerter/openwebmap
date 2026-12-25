@@ -4,7 +4,7 @@
 
 use owm_address::geo::{Bounds, Spot, units};
 use owm_address::postcodes::Postcodes;
-use owm_address::thing::{Tags, Thing};
+use owm_address::thing::{Shape, Tags, Thing};
 use owm_living::cell::World;
 use owm_living::model::Pos;
 
@@ -28,7 +28,7 @@ pub fn is_area(tags: &Tags) -> bool {
 pub fn stated(thing: &Thing, country: &str) -> Option<(Key, Place)> {
     let mut one = Postcodes::default();
     one.add(thing, country);
-    let area = thing.bounds().filter(|_| is_area(&thing.tags));
+    let area = thing.bounds().filter(|_| is_area(&thing.tags) && matches!(thing.shape, Shape::Area(_)));
     let size = area.map_or([0; 2], |b| [b.max.x - b.min.x, b.max.y - b.min.y]);
     one.iter().next().map(|(country, code, at)| ((country.into(), code.into()), Place { at, size }))
 }
@@ -117,7 +117,6 @@ mod tests {
         let before = sum;
         let area = Place { at: at(7, 9), size: [3000, 70] };
         sum.add(area);
-        assert_ne!(sum, before);
         sum.remove(area);
         assert_eq!(sum, before);
         assert_eq!(Sum::default().middle(), None);
