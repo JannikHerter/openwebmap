@@ -10,7 +10,8 @@ import { type Shape, shapeOf } from "./shapes.ts";
  * Nothing in it comes from EUMETNET's own outlines (meteoalarm-areas.ts).
  *
  * An outline that is wrong or too small says "no warning" where there is one. So an area counts
- * only if OSM has its official number, or if the warning names it exactly as OSM does.
+ * only if OSM has its official number (or, for Hungary's HU10, those of the two regions it was
+ * split into), or if the warning names it exactly as OSM does.
  * Everything else (sea, coast, mountains, a service's own zones) stays without an
  * outline, and the map says so (docs/data-sources/weather.md#outlines-from-openstreetmap).
  */
@@ -46,7 +47,8 @@ export const AREA_RULES: Record<string, AreaRule> = {
   // the départements, by NUTS 3 codes from before 2016, which OSM doesn't have any more
   fr: { codes: /^NUTS3:FR[0-9A-Z]{3}$/, by: "name" },
   hr: { codes: /^(EMMA_ID:HR0\d\d|NUTS3:HR\d{3})$/, by: "name", optional: ["zupanija"] },
-  // regions: all counties whose NUTS 3 code begins with the region's NUTS 2 code
+  // regions: all counties whose NUTS 3 code begins with the region's NUTS 2 code; HU10, which
+  // OSM doesn't have any more, is its two successors HU11 and HU12
   hu: { codes: /^NUTS2:(HU\d\d)$/, by: "code" },
   ie: { codes: /^EMMA_ID:EI0\d\d$/, by: "name", optional: ["county", "co"] },
   it: { codes: /^EMMA_ID:IT0\d\d$/, by: "name", optional: ["e"] },

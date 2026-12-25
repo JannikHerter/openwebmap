@@ -53,6 +53,8 @@ describe("OSM's outlines for area codes", () => {
       // Budapest and the county around it: the code is from before they became two regions
       [["NUTS2:HU10"], "Közép-Magyarország", [19.04, 47.5], [20.78, 48.1]],
       [["NUTS2:HU10"], "Central Hungary", [19.8, 47.17], [18.41, 47.19]],
+      // (Cegléd is in the county)
+      [["NUTS2:HU11"], "Budapest", [19.04, 47.5], [19.8, 47.17]],
     ];
     for (const [ids, areaDesc, inside, outside] of areas) {
       expect(holds(ids, areaDesc, inside), areaDesc).toBe(true);

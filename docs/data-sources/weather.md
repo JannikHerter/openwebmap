@@ -71,7 +71,8 @@ all of them: 16 ms. What is kept from a file must be a copy: V8's substrings kee
 Many services warn for ordinary administrative areas, and OSM has their borders.
 `apps/places/src/weather/osm-areas.json` has 1,067 of them, `osm-areas.ts` finds the one a warning
 means. **A wrong or too small outline says "no warning" where there is one**, so an area counts
-only if OSM has its official number, or if the warning names it exactly as OSM does. Everything else stays
+only if OSM has its official number, or if the warning names it exactly as OSM does. The one exception is
+Hungary's old number `HU10`, by its two successors (below). Everything else stays
 without an outline, and the map hatches the country.
 
 | | Codes | Area in OSM | Found by | Warnings placed, before → after |
@@ -82,7 +83,7 @@ without an outline, and the map hatches the country.
 | FI | `FI0nn` | 19 regions, 52 municipalities in the north | name, one per code | 0 → 4 of 7 |
 | FR | `NUTS3` | 96 départements | name (the feed has the NUTS codes from before 2016, OSM today's) | 1 → 9 of 9 |
 | HR | `HR0nn` | 21 counties | name | 0 → 5 of 15 |
-| HU | `NUTS2` | 8 regions, joined from 20 counties, and `HU10`, until 2018 Budapest and Pest together | beginning of `ref:nuts:3` | 0 → 1 of 1 |
+| HU | `NUTS2` | 8 regions, joined from 20 counties, and the former region `HU10` | beginning of `ref:nuts:3`; `HU10` as `HU11` and `HU12` | 0 → 1 of 1 |
 | IE | `EI0nn` | 26 counties | name | none recorded (2 for the sea) |
 | IT | `IT0nn` | 20 regions | name | 0 → 31 of 31 |
 | LT | `LT0nn` | 10 counties | name | 0 → 1 of 1 |
@@ -105,6 +106,11 @@ warnings or areas.)
   counts for neither. A renamed or new area therefore gets no outline, never a wrong one.
 - **Italy:** its warnings are for whole regions. The text can name a part of it ("expected Alps"),
   and the card shows the text.
+- **Hungary's `HU10`:** the service still uses this number of Central Hungary, which OSM no longer has. NUTS 2016 split
+  it into `HU11` (Budapest) and `HU12` (Pest), says Eurostat's
+  [table of the changes](https://ec.europa.eu/eurostat/documents/345175/629341/NUTS2013-NUTS2016.xlsx) ("discontinued; split
+  into new HU11 and HU12"). The new codes are in [Regulation (EU) 2016/2066](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32016R2066),
+  which applies from 1 January 2018.
 - **Several codes** of one type in an `<area>` are several areas; codes of another type name the same ones again.
 - **Numbers in OSM can be wrong:** on 2026-12-25 `ref:cobe` was wrong for three Czech districts (Krnov had
   Kroměříž's). So Czech districts go by their official names, and a Polish warning also has to
