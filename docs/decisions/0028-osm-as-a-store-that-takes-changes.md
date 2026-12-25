@@ -41,6 +41,9 @@ Looked at:
   such a mistake can last a month there. In Germany's test day there was none (0 of 5,243,614 blocks). The build runs
   on a runner: for twelve countries it takes 3 h 37 min and 10.4 GB of memory. Comparing it with the old store shows
   what the month got wrong. While they are switched there have to be two stores, 33 GB each.
+  **Open: all of Europe.** Its OSM files are twice as large (30.8 GB instead of 15.4). By that a build would need about
+  21 GB of memory, more than a free runner has (16), about 7 hours, more than one job may take (6), and two stores
+  about 130 GB, more than the server has room for next to its other data. All three are estimates, not measured.
 - **An edit may take about two minutes to the map.** One is OSM's own: its file is there 62 s after an edit on average.
 - **Protomaps' rules for single places stay** (one university's zoom, the named seas, the zooms by Wikidata item in
   `places.csv`), although we write none ourselves: with them our tiles are the same as theirs, and can be compared.
