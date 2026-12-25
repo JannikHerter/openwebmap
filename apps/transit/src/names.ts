@@ -32,6 +32,9 @@ export interface Named {
  */
 const NUMBER_AS_LINE = /^[1-9]\d*$/;
 
+/** The same with the class in front, "EC 115" (Slovenia's). With one digit it may be a line ("IC 1"). */
+const TRAIN_AS_LINE = /^[A-Z]{2,4} [1-9]\d+$/;
+
 /**
  * "TGV 6607" instead of "601A": what stands on the ticket and on the station's boards. The train is
  * known by its number, as the apps show "ICE 104" for DELFI's. Here and not in the apps, so that
@@ -48,6 +51,7 @@ export function nameTrains(rows: Iterable<Named>): void {
       row.displayName = `${row.agencyName} ${line}`;
       continue;
     }
+    if (CLASS[row.mode] && !row.tripShortName && TRAIN_AS_LINE.test(line)) row.tripShortName = line;
     const number = row.tripShortName?.match(/^0*([1-9]\d*)$/)?.[1];
     const stopId = (row.from ?? row.place)?.stopId;
     const product = stopId?.match(PRODUCT)?.[1]?.replace("Train", "OUIGO");
