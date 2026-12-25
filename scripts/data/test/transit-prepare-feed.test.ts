@@ -994,6 +994,7 @@ describe("transit-prepare-feed.py", () => {
       ["a bus's", "10,3", ["a"]],
       ["a tram's", "10,900", ["a"]],
       ["that of a bus whose line has no name", ",3", ["a", "b"]],
+      ["that of a bus on line ?", "?,3", ["a", "b"]],
       ["a train's", "RE1,2", ["a", "b"]],
       ["a train's with its class", "S1,109", ["a", "b"]],
     ])("may have another number of their own: %s", (_, line, stay) => {
