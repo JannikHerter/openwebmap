@@ -1613,6 +1613,7 @@ private fun sourceName(id: String): String = when (id) {
     "verkeerscentrum" -> "Vlaams Verkeerscentrum"
     "gipod" -> "GIPOD"
     "bw-roadworks", "bw-incidents" -> "MobiData BW"
+    "berlin" -> "Verkehrsinformationszentrale Berlin"
     "hamburg" -> "Polizei Hamburg"
     "hamburg-flow" -> "Stadt Hamburg"
     "miv" -> "Meten-in-Vlaanderen"

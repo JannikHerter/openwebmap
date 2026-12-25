@@ -60,6 +60,7 @@ const SOURCE_NAMES: Record<string, string> = {
   gipod: "Digitaal Vlaanderen (GIPOD)",
   "bw-roadworks": "Verkehrsministerium Baden-Württemberg (MobiData BW)",
   "bw-incidents": "Landesmeldestelle Baden-Württemberg (MobiData BW)",
+  berlin: "Verkehrsinformationszentrale Berlin",
   hamburg: "Polizei Hamburg",
   "hamburg-flow": "Freie und Hansestadt Hamburg (BVM)",
   miv: "Agentschap Wegen en Verkeer (Meten-in-Vlaanderen)",
