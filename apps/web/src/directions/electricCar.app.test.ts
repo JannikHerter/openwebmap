@@ -47,8 +47,8 @@ test("an electric car gets charging stops on a long drive, and can add them", as
       [ALONG]: (_: Request, url: URL) => chargerOn(url),
     },
   };
-  // 480 km with 200 usable: two stops
-  let app = await openApp(`${COLOGNE_BERLIN}&ev=250`, options);
+  // 480 km at 100 km/h and 10 degrees, with four fifths of the 450 on paper: two stops
+  let app = await openApp(`${COLOGNE_BERLIN}&ev=450`, options);
   const stops = () => screen.findByRole("region", { name: "Charging stops" });
   const estimates = async () =>
     within(await stops())
@@ -74,8 +74,8 @@ test("an electric car gets charging stops on a long drive, and can add them", as
   expect((await stops()).querySelector(".ev-total")?.textContent).toMatch(total);
   const added = await estimates();
   expect(added).toEqual([
-    expect.stringMatching(/^Charger .*150 kW.*≈ \d+ min charging/),
-    expect.stringMatching(/^Charger .*150 kW.*≈ \d+ min charging/),
+    expect.stringMatching(/^Charger .*150 kW.*≈ \d+–\d+ min charging/),
+    expect.stringMatching(/^Charger .*150 kW.*≈ \d+–\d+ min charging/),
   ]);
 
   // the link keeps the stops, what they charge with and so their times
@@ -125,7 +125,7 @@ test("changing the engine or typing an electric car's range keeps the route", as
   await change(screen.getByLabelText<HTMLSelectElement>("Charge at departure"), "45%");
   await change(screen.getByLabelText<HTMLSelectElement>("Keep at least"), "10%");
   await waitFor(() => expect(location.search).toContain("ev=300&evs=45&evr=10"));
-  expect($(".ev-note")?.textContent).toMatch(/without charging\. Arrive with ≈ 35% charge\./);
+  expect($(".ev-note")?.textContent).toMatch(/without charging\. Arrive with ≈ 35–40% charge\./);
   expect(localStorage.getItem("owm:route-options")).toContain('"evReservePct":10');
   expect(localStorage.getItem("owm:route-options")).not.toContain("evStartPct");
   await fill(range(), "");
@@ -139,6 +139,54 @@ test("changing the engine or typing an electric car's range keeps the route", as
   expect(
     again.$$(".route-facts .fact").some((f) => f.textContent?.includes("petrol (hybrid)")),
   ).toBe(true);
+});
+
+test("an electric car's use counts the hills and the cold on the way", async () => {
+  const trip = "/?dir=6.9603,50.9375;9.5,51.3&names=Köln|Kassel&mode=auto&ev=500";
+  /** The road climbs by `rise` metres every 5 km. */
+  const drive = async (rise: number, tempC: number) => {
+    const app = await openApp(trip, {
+      routes: {
+        ...straightRoutes((body) => {
+          const stops = stopsOf(body) as [LngLat, LngLat];
+          return { trip: straightTrip(stops, { lines: [densify(stops, 3000)], speed: 100 }) };
+        }),
+        "/api/route/trace_attributes": {
+          edges: Array.from({ length: 50 }, (_, i) => ({
+            length: 5,
+            mean_elevation: 200 + i * rise,
+          })),
+        },
+        "/api/places/v1/forecast": {
+          source: "dwd",
+          station: { name: "KASSEL", distanceKm: 3 },
+          days: [],
+          hours: Array.from({ length: 24 }, (_, i) => ({
+            time: new Date(Date.now() + i * 3_600_000).toISOString(),
+            tempC,
+          })),
+        },
+      },
+    });
+    await screen.findByText(/Forecast: Deutscher Wetterdienst/);
+    const facts = app.$(".route-facts")?.textContent ?? "";
+    const [low, high] = (facts.match(/≈ (\d+)–(\d+) kWh/) ?? []).slice(1).map(Number);
+    return { app, facts, low: low as number, high: high as number };
+  };
+  const mild = await drive(0, 20);
+  expect(mild.facts).toContain("0 m uphill and 20° on the way");
+  const winter = await drive(10, -5);
+  expect(winter.facts).toContain("m uphill and -5° on the way");
+  expect(winter.low).toBeGreaterThan(mild.low + 5);
+  // how a car heats makes a difference
+  expect(winter.high - winter.low).toBeGreaterThan(mild.high - mild.low);
+  // the heights come with the road types: no request of their own
+  const asked = (await askedRouter(winter.app, "trace_attributes")).map(
+    (b): string[] => b.filters.attributes,
+  );
+  const heights = asked.filter((attributes) => attributes.includes("edge.mean_elevation"));
+  expect(heights.length).toBeGreaterThan(0);
+  for (const attributes of heights) expect(attributes).toContain("edge.surface");
 });
 
 test("a city route counts the traffic lights on the way", async () => {

@@ -38,6 +38,7 @@ import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.core.api.battery
 import org.openwebmap.app.core.api.chargePlan
+import org.openwebmap.app.core.api.Use
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.testing.GermanStrings
@@ -367,17 +368,19 @@ class NavigationSessionTest {
         val stops = (1..6).map { i ->
             ChargingStop(ChargeLocation("c$i", listOf(0.0, shape[i].lat)), line[i], 150.0)
         }
-        val battery = RouteOptions(evRangeKm = 140).battery
-        val minutes = chargePlan(stops, line.last(), battery).minutes
-        assertEquals(79, minutes.sum())
-        assertEquals(82, chargePlan(stops, drive.lengthM, battery).minutes.sum())
+        val options = RouteOptions(evRangeKm = 140, evBatteryKwh = 28.0)
+        val battery = options.battery
+        val minutes = chargePlan(stops, Use(line, line, line), battery).minutes
+        assertEquals(85, minutes.sum())
+        val longer = cumulative(detour)
+        assertEquals(90, chargePlan(stops, Use(longer, longer, longer), battery).minutes.sum())
         val via = stops.mapIndexed { i, stop -> stop.waypoint("Laden", minutes[i]) }
         val points = listOf(start.copy(lngLat = shape.first())) + via + goal.copy(lngLat = drive.shape.last())
-        session.start(drive, points, RouteOptions(evRangeKm = 140))
-        assertEquals(drive.timeS + 79 * 60, state.remainingS, 0.01)
+        session.start(drive, points, options)
+        assertEquals(drive.timeS + 85 * 60, state.remainingS, 0.01)
         session.onFix(fix(shape.first()))
         val german = GermanStrings()
-        assertEquals("9 Std. 14 Min.", formatDuration(state.remainingS, german))
+        assertEquals("9 Std. 20 Min.", formatDuration(state.remainingS, german))
         for (i in 1..6) {
             session.onFix(fix(shape[i]))
             session.onFix(fix(shape[i]))

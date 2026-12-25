@@ -2164,6 +2164,7 @@ class Router(
                             filters(
                                 "edge.surface", "edge.sac_scale", "edge.road_class", "edge.use", "edge.cycle_lane", "edge.length",
                                 "edge.traffic_signal", "node.traffic_signal",
+                                *(if (isMotorised(route.costing)) arrayOf("edge.mean_elevation", "edge.tunnel") else emptyArray()),
                             )
                         },
                     )?.let { runCatching { lenientJson.decodeFromString<KindsTrace>(it.body) }.getOrNull()?.edges }

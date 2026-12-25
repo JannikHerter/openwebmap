@@ -63,7 +63,7 @@ import { routeChoices } from "./alternatives.ts";
 import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
-import { batteryOf, rangeCovers } from "./ev.ts";
+import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
 import { VehicleField } from "./OwnVehicles.tsx";
@@ -74,6 +74,7 @@ import { RouteActions } from "./RouteActions.tsx";
 import { missedStop } from "./routeDetails.ts";
 import { routeEnergy } from "./routeEnergy.ts";
 import { TurnPreview } from "./TurnPreview.tsx";
+import { useTripUse } from "./useTripUse.ts";
 import {
   type BikeType,
   costingOptions,
@@ -1081,12 +1082,13 @@ export function DirectionsPanel() {
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
   const electric = mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0;
+  const { trip, onHeights } = useTripUse(electric ? route : undefined);
   const energy = useMemo(
     () =>
       mode === "auto" && routeStatus === "ready"
-        ? routeEnergy(routes, selectedRoute, options)
+        ? routeEnergy(routes, selectedRoute, options, trip?.use)
         : undefined,
-    [mode, routeStatus, routes, selectedRoute, options],
+    [mode, routeStatus, routes, selectedRoute, options, trip],
   );
   const saving = energy?.saving;
   // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
@@ -1309,7 +1311,7 @@ export function DirectionsPanel() {
                   ) : null}
                 </span>
               ) : null}
-              {electric && !rangeCovers(route.lengthM, batteryOf(options)) ? (
+              {trip && needsCharging(trip.use, batteryOf(options)) ? (
                 <span className="muted small">{t("evDrivingOnly")}</span>
               ) : null}
               {routes.length === 1 && route.via.length ? (
@@ -1386,13 +1388,9 @@ export function DirectionsPanel() {
                 />
               ) : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
-                <EnergyLine
-                  route={route}
-                  electric={electric}
-                  fuel={options.vehicle === "car" ? options.carFuel : "petrol"}
-                />
+                <EnergyLine route={route} options={options} trip={trip} />
               ) : null}
-              {electric ? <EvStops route={route} options={options} /> : null}
+              {trip ? <EvStops route={route} options={options} trip={trip} /> : null}
               {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
               {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
                 <MissedStop
@@ -1481,6 +1479,7 @@ export function DirectionsPanel() {
             <ElevationChart route={route} />
             <RoadBreakdownChart
               route={route}
+              onHeights={onHeights}
               hikeDifficulty={
                 mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"
                   ? options.hikeDifficulty
