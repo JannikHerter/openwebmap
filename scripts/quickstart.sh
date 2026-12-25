@@ -169,7 +169,9 @@ disk_images=$((3 * GB))
 if ((ready)); then
   disk_data=$GB memory=$GB
 else
-  disk_data=$((osm * 5 + photon * 2 + basemap * 2 + world + terrain * 2 + elevation + GB / 2))
+  # (the most is needed while the routing graph is built: its files and the roads were 7.7 times the
+  # roads for Spain's file, when the second copy the map takes for a while is gone again)
+  disk_data=$((osm * 8 + photon * 3 + basemap + world + terrain * 2 + elevation + GB / 2))
   # what an earlier run has done already needs no room again (all of it does for newer data)
   [[ ! -d $STATE ]] || disk_data=$((disk_data - $(du -sB1 "$DATA" | cut -f1)))
   ((disk_data > GB)) || disk_data=$GB

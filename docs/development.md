@@ -45,13 +45,16 @@ GitHub runner (4 cores, 16 GB, 2026-12-25):
 | | Luxembourg | Belgium |
 | --- | --- | --- |
 | to download | ~2 GB | ~4.5 GB |
-| disk while it builds / afterwards | 3.5 / 3.5 GB | 8 / 7 GB |
-| memory on top of the system's, at most | 1.3 GB | 2.2 GB |
-| time | 3 min | 11 min |
+| disk while it builds / afterwards | 3.5 / 3.5 GB | 7.6 / 6.8 GB |
+| memory on top of the system's, at most | 1.9 GB | 2.1 GB |
+| time | 3 min | 10 min |
 
-The script asks for more than that: 5 GB of disk and 4 GB of free memory for Luxembourg, 12 and 5.5 GB
+The script asks for more than that: 5 GB of disk and 4 GB of free memory for Luxembourg, 13 and 5.5 GB
 for Belgium. With images built here (`--build`, or after a change to a service) Luxembourg took 9 min and 7 GB.
 
+- **The smallest countries aren't the smallest downloads.** Gibraltar's roads come in Spain's file, San
+  Marino's and Vatican City's in Italy's, and Monaco's addresses in France's. Gibraltar took 30 min and
+  18 GB of disk, Monaco 14 min, Malta 1 min. `--dry-run` shows the sizes.
 - **After an error or a reboot** run the same command again. Finished steps are skipped, the
   stack is started and checked. One step's output is in `data/logs/quickstart-<step>.log`.
 - **Newer data:** `rm -r data/quickstart`, then run it again.
