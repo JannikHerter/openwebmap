@@ -251,7 +251,7 @@ So MOTIS has to be changed in any case, and to follow a trip it needs a search o
 
 One thing was corrected during the run. On 11 December a search went round in circles, and the program stopped by itself: a tram that had come 18 minutes early to
 a stop where it waits counted as early from there on, and so arrived before it had left. Now nothing arrives before it leaves. Three days of this run done again (129 questions)
-and 116 questions of the sealed test have the same rows as before, for every traveller, so the days already done stay, and so does the verdict.
+and 112 questions of the sealed test have the same rows as before, for every traveller, so the days already done stay, and so does the verdict.
 
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
 
