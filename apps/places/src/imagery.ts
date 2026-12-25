@@ -61,6 +61,8 @@ export interface ImagerySource extends ImagerySourceInfo {
   /** Coverage: region codes in imagery-coverage.json (ISO 3166-2 / 3166-1). */
   regions: string[];
   upstream: Upstream;
+  /** For a small publisher: less than the service asks the others for (config.ts `imagery`). */
+  limits?: { concurrency: number; ratePerSecond: number };
   /** Off by default, and why (e.g. licence not confirmed); enable with IMAGERY_ENABLE=id,id. */
   disabled?: string;
 }
@@ -480,6 +482,8 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       // the photos; 2 and 3 draw outlines of the flights over them
       layers: "1",
     },
+    // a small agency's server, which draws each tile (0.4-0.8 s)
+    limits: { concurrency: 4, ratePerSecond: 5 },
   },
   // The photos of the next three go on beyond the border to the end of their sheets, so they
   // lie below their neighbours' that are cut at it; the newest first.

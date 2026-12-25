@@ -463,6 +463,28 @@ describe("tile cache", () => {
     expect(outdated.status === "ok" && outdated.complete).toBe(false);
   });
 
+  it("asks a small publisher for fewer tiles at a time", async () => {
+    let running = 0;
+    let most = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = (async () => {
+      most = Math.max(most, ++running);
+      await held;
+      running--;
+      return new Response(jpeg, { headers: { "content-type": "image/jpeg" } });
+    }) as unknown as typeof fetch;
+    const fo = IMAGERY_SOURCES.find((s) => s.id === "fo") as ImagerySource;
+    const c = cache(fake, { dir: mkdtempSync(join(dir, "few-")), concurrency: 6 });
+    const all = Promise.all(Array.from({ length: 8 }, (_, i) => c.get(fo, 16, i, 0, true)));
+    await vi.waitFor(() => expect(running).toBe(4));
+    release();
+    expect((await all).every((r) => r.status === "ok")).toBe(true);
+    expect(most).toBe(4);
+  });
+
   it("rejects non-image answers (e.g. WMS exception XML)", async () => {
     const xml = (async () =>
       new Response("<ServiceException/>", {

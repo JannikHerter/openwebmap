@@ -280,7 +280,8 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   28 MB (measured 2026-12-23; it would have been ~280 MB at a million). On 2026-12-23
   production held 24,000 tiles, 475 MB.
 - **Politeness**: per publisher at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
-  and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket).
+  and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket);
+  a small one less (`limits` in `IMAGERY_SOURCES`: the Faroe Islands 4 parallel, 5 requests/s).
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
   scraping through us can't flood a state WMS. After 5 failures in a row a publisher is paused
   for a minute. Concurrent requests for the same tile share one upstream fetch. Turns go in
