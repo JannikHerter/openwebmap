@@ -391,6 +391,11 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`)).toBe(0);
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { COARSE_AROUND: "" })).not.toBe(0);
       expect(await check('{"owm:coarser_tiles":"10:1,2,3,4"}')).not.toBe(0);
+      // back to the countries of before: all of theirs is whole
+      expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { OWM_COUNTRIES: "de" })).toBe(0);
+      expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { OWM_COUNTRIES: "de pl" })).not.toBe(
+        0,
+      );
     });
   });
 

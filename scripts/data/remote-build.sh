@@ -488,7 +488,7 @@ tiles_script() {
   local basemap=0 terrain=0 v env=""
   [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
   [[ " ${SERVE_TILES[*]} " == *" terrain.pmtiles "* ]] && terrain=1
-  for v in TERRAIN_MAXZOOM TERRAIN_URL TILES_IMAGE SLIM_BASEMAP; do
+  for v in TERRAIN_MAXZOOM TERRAIN_URL TILES_IMAGE SLIM_BASEMAP WEB_URL; do
     [[ -n ${!v:-} ]] && env+=" $v=$(q1 "${!v}")"
   done
   # (empty says something too: the whole map)

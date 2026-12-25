@@ -465,7 +465,7 @@ download_tiles() {
   area="$(tiles_area)"
   mkdir -p "$TILES_OUT"
   # what is needed after the download: fail now rather than then
-  "$ROOT/scripts/data/build-shields.sh" --check
+  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/build-shields.sh" --check
   [[ ${SLIM_BASEMAP:-1} == 0 ]] || coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}"
   local tmp="$TILES_OUT/basemap.pmtiles.tmp" slim="$TILES_OUT/basemap.slim.pmtiles"
   if [[ ${SLIM_BASEMAP:-1} == 0 ]]; then

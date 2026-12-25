@@ -79,8 +79,9 @@ The archive's metadata name the rule (`owm:coarser_tiles`, `pmtiles show`). A re
 terrain 18.8 → 11.8 MB, every tile with full detail byte for byte the same. `COARSE_AROUND=""` makes the whole map.
 
 **The switch waits for the web app.** `download.sh tiles` and `download-terrain.sh` ask the web app that runs (`WEB_URL`, by default the gateway on this
-machine) for `/coarser-tile.txt` before they leave anything out, and `swap-staged.sh` asks again before it puts such an archive into service. A web app that doesn't know the mark has no such
-file. Then they stop and say what to do. Where nothing listens (a first setup) the download goes on. With such an archive in service, don't go back to a web app from before 25 December 2026.
+machine) for `/coarser-tile.txt` before they leave anything out, and `swap-staged.sh` asks again before it puts such an archive into service.
+`region-update.sh` asks before each part, so search and layers of the new country don't go live alone. A web app that doesn't know the mark has no such
+file. Then they stop and say what to do. Where nothing listens (a first setup) the download goes on, and `swap-staged.sh` waits for a gateway that runs. With such an archive in service, don't go back to a web app from before 25 December 2026.
 A build host's tiles (`TILES_ON=build`) go live without that look, so `remote-build.sh` has them made whole.
 
 A left-out tile isn't simply missing: it is the eleven bytes `owm:coarser`, compressed like the
