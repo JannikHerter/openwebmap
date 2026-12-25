@@ -242,6 +242,7 @@ import org.openwebmap.app.core.text.toGPXRoute
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.core.api.RideFacts
 import org.openwebmap.app.core.api.RoadBreakdown
+import org.openwebmap.app.core.api.rideFacts
 import org.openwebmap.app.core.api.zonesOnRoute
 import org.openwebmap.app.core.api.OwnReview
 import org.openwebmap.app.core.api.ReviewChange
