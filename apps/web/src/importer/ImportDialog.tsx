@@ -6,6 +6,7 @@ import { changeSaved, useSaved } from "../place/savedStore.ts";
 import { type ImportItem, listOf, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
 import { type Imported, readFiles } from "./readFiles.ts";
+import "./importDialog.css";
 
 /**
  * Reads the files the user picked and shows what is in them before anything is saved: the places
