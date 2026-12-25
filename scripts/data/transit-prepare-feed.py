@@ -955,8 +955,9 @@ def merge_days(folder, lo, hi):
                     was[2:] = c[stop], at
                 else:
                     odd.add(tid)  # (not in the order of its stops)
-                # MOTIS leaves out a call at an unknown stop, and takes the arrival for a departure that is missing
-                if c[stop] not in stops or was is None and not c[dep].strip():
+                # MOTIS leaves out a call at an unknown stop, takes the arrival for a departure that is
+                # missing, and reads a time without seconds (which doesn't sort as text)
+                if c[stop] not in stops or was is None and not re.fullmatch(rb"\d?\d:\d\d:\d\d", c[dep].strip()):
                     odd.add(tid)
     # what is merged as a whole: the trips on their own, and the chains whose trips all run on the same days
     single = [t for t in calls if t not in in_chain]
