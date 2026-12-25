@@ -1133,7 +1133,7 @@
   "chancesGuess": "estimation",
   "chancesGuessNote": "Tous les retards ne sont pas mesurés ici : c'est une estimation.",
   "chancesNote": "En général, vous arrivez avant {likely}, et dans 95 cas sur 100 avant {sure}, même si vous manquez une correspondance et prenez la meilleure suite.",
-  "chancesNoneInTime": "Aucun de ces trajets n'est sûr à 95 % d'arriver à l'heure. Regardez les précédents.",
+  "chancesNoneInTime": "Aucun de ces trajets n'est assez sûr d'arriver à l'heure. Regardez les précédents.",
   "riskyChange": "Correspondance courte à {stop} ({min} min) : si vous la manquez, vous arrivez {later} plus tard.",
   "riskyLastChange": "Correspondance courte à {stop} ({min} min) : si vous la manquez, il n’y a pas d’autre trajet dans la journée qui suit.",
   "ifMissedLater": "Si vous manquez {line} : arrivée {time}, {later} plus tard",

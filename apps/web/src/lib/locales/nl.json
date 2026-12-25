@@ -1133,7 +1133,7 @@
   "chancesGuess": "geschat",
   "chancesGuessNote": "Niet alle vertragingen zijn hier gemeten, dus dit is een schatting.",
   "chancesNote": "Meestal ben je er om {likely}, in 95 van de 100 gevallen om {sure}, ook als je een overstap mist en de eerstvolgende goede verbinding neemt.",
-  "chancesNoneInTime": "Geen hiervan is 95% zeker op tijd. Bekijk eerdere.",
+  "chancesNoneInTime": "Geen hiervan is zeker genoeg op tijd. Bekijk eerdere.",
   "riskyChange": "Krappe overstap in {stop} ({min} min): mis je die, dan kom je {later} later aan.",
   "riskyLastChange": "Krappe overstap in {stop} ({min} min): mis je die, dan is er binnen een dag geen andere verbinding.",
   "ifMissedLater": "Als je {line} mist: aankomst {time}, {later} later",

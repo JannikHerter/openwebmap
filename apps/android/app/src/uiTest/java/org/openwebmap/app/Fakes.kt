@@ -210,6 +210,9 @@ class FakeHttp(private val context: Context) : Http {
                     trip.put("legs", org.json.JSONArray().put(trip.getJSONArray("legs").getJSONObject(0))).put("duration", 3993)
                     it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
                 }
+            path == "/api/transit/v6/plan" && ("chances" to "true") in query -> fixture(transitPlan).replaceFirst("{", """{"chancesId":"c1",""")
+            path == "/api/transit/v6/chances" ->
+                """{"trips":[{"chances":{"likely":"2026-11-20T18:28:00Z","sure":"2026-11-20T18:51:00Z"},"recommended":true},{"chances":{"likely":"2026-11-20T18:35:00Z","sure":"2026-11-20T18:40:00Z","guessed":true}}]}"""
             path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->

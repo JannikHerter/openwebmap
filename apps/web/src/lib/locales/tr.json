@@ -1133,7 +1133,7 @@
   "chancesGuess": "tahmini",
   "chancesGuessNote": "Buradaki gecikmelerin hepsi ölçülmüş değil, bu yüzden bu bir tahmindir.",
   "chancesNote": "Genellikle en geç {likely}, 100 durumun 95'inde en geç {sure} varırsınız; bir aktarmayı kaçırıp en iyi sonraki yolu kullansanız bile.",
-  "chancesNoneInTime": "Bunların hiçbiri zamanında varış için %95 kesin değil. Daha öncekilere bakın.",
+  "chancesNoneInTime": "Bunların hiçbiri zamanında varacak kadar kesin değil. Daha öncekilere bakın.",
   "riskyChange": "{stop} durağında kısa aktarma ({min} dk): kaçırırsanız {later} daha geç varırsınız.",
   "riskyLastChange": "{stop} durağında kısa aktarma ({min} dk): kaçırırsanız bir gün içinde başka bağlantı yok.",
   "ifMissedLater": "{line} kaçarsa: varış {time}, {later} daha geç",

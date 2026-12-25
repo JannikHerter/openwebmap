@@ -1133,7 +1133,7 @@
   "chancesGuess": "a guess",
   "chancesGuessNote": "Not all delays here are measured, so this is a guess.",
   "chancesNote": "Usually there by {likely}, in 95 of 100 cases by {sure}, also when you miss a change and take the next best way on.",
-  "chancesNoneInTime": "None of these is 95% sure to be in time. Look at earlier ones.",
+  "chancesNoneInTime": "None of these is sure enough to be in time. Look at earlier ones.",
   "riskyChange": "Short change in {stop} ({min} min): miss it and you arrive {later} later.",
   "riskyLastChange": "Short change in {stop} ({min} min): miss it and there is no other connection within a day.",
   "ifMissedLater": "If you miss {line}: arrive {time}, {later} later",

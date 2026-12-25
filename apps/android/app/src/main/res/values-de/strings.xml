@@ -392,6 +392,14 @@
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
     <string name="recommendedConnection">Empfohlen</string>
+    <string name="chancesAsked">Wie sicher ist die Ankunft? Wird berechnet …</string>
+    <string name="chancesSure">Zu 95 %% bis %1$s da</string>
+    <string name="chancesUnsure">Meist bis %1$s da, es kann aber viel später werden</string>
+    <string name="chancesInTime">Zu %1$s %% pünktlich da</string>
+    <string name="chancesGuess">geschätzt</string>
+    <string name="chancesGuessNote">Nicht alle Verspätungen hier sind gemessen, deshalb ist das eine Schätzung.</string>
+    <string name="chancesNote">Meist sind Sie bis %1$s da, in 95 von 100 Fällen bis %2$s, auch wenn Sie einen Umstieg verpassen und den nächstbesten Weg nehmen.</string>
+    <string name="chancesNoneInTime">Keine davon ist sicher genug pünktlich da. Sehen Sie sich frühere an.</string>
     <string name="riskyChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, kommen Sie %3$s später an.</string>
     <string name="riskyLastChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, gibt es innerhalb eines Tages keine andere Verbindung.</string>
     <string name="ifMissedLater">Falls Sie %1$s verpassen: Ankunft %2$s, %3$s später</string>
@@ -403,6 +411,8 @@
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
+    <string name="transitChances">Zeigen, wie sicher die Ankunft ist</string>
+    <string name="transitChancesNote">Aus gemessenen Verspätungen: die Uhrzeit, zu der Sie in 95 von 100 Fällen da sind, egal was mit Ihren Umstiegen passiert. Ein Versuch: Sagen Sie uns, wenn es nicht stimmt.</string>
     <string name="steps">Schritte</string>
     <string name="previewStep">Auf der Karte ansehen</string>
     <string name="stepNumber">Schritt %1$d von %2$d</string>

@@ -1133,7 +1133,7 @@
   "chancesGuess": "geschätzt",
   "chancesGuessNote": "Nicht alle Verspätungen hier sind gemessen, deshalb ist das eine Schätzung.",
   "chancesNote": "Meist sind Sie bis {likely} da, in 95 von 100 Fällen bis {sure}, auch wenn Sie einen Umstieg verpassen und den nächstbesten Weg nehmen.",
-  "chancesNoneInTime": "Keine davon ist zu 95 % pünktlich da. Sehen Sie sich frühere an.",
+  "chancesNoneInTime": "Keine davon ist sicher genug pünktlich da. Sehen Sie sich frühere an.",
   "riskyChange": "Knapper Umstieg in {stop} ({min} Min.): Wenn Sie ihn verpassen, kommen Sie {later} später an.",
   "riskyLastChange": "Knapper Umstieg in {stop} ({min} Min.): Wenn Sie ihn verpassen, gibt es innerhalb eines Tages keine andere Verbindung.",
   "ifMissedLater": "Falls Sie {line} verpassen: Ankunft {time}, {later} später",

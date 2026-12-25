@@ -3488,6 +3488,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    fun setChances(on: Boolean) {
+        c.settings.update { it.copy(chances = on) }
+        loadRoutes()
+    }
+
     fun setFewerTransfers(on: Boolean) {
         c.settings.update { it.copy(fewerTransfers = on) }
         _ui.update { it.copy(transitSearch = it.transitSearch?.copy(fewerTransfers = on)) }
@@ -4439,7 +4444,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
+                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true, chances = prefs.value.chances)
                 val page = c.computeForServer(server) { c.transit.plan(query) }
                 _ui.update {
                     val search = it.transitSearch ?: return@update it.copy(transitPaging = false)
@@ -4453,6 +4458,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     it.copy(transitPaging = false, transitSearch = search.copy(plan = combined))
                 }
+                loadChances(page, server)
             } catch (_: TransitException) {
                 // the connections on the screen stay; the button can be tapped again
                 _ui.update { it.copy(transitPaging = false) }
@@ -4469,11 +4475,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The router was asked first: this only says why it has no way. */
     private fun noRoute(outside: OutsideRegion?) = if (outside != null) RouteLoad.OUTSIDE_REGION else RouteLoad.NO_ROUTE
 
+    /** How sure the arrivals are, once the connections are on the screen: nobody waits for that. */
+    private fun loadChances(plan: TransitPlan, server: String) {
+        val asked = plan.chances ?: return
+        viewModelScope.launch {
+            val trips = try {
+                c.computeForServer(server) { c.transit.chances(asked) }
+            } catch (_: TransitException) {
+                emptyMap() // (the connections are as useful as before)
+            }
+            _ui.update {
+                val search = it.transitSearch ?: return@update it
+                val now = search.plan.withChances(asked, trips)
+                // (the open one stays open)
+                val open = it.itinerary?.let { trip -> now.itineraries.find { i -> i.id == trip.id } ?: trip }
+                it.copy(transitSearch = search.copy(plan = now), itinerary = open)
+            }
+        }
+    }
+
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         transitFrom = start
         try {
             val time = s.tripTime ?: now()
-            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
+            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true, chances = prefs.value.chances)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
@@ -4486,6 +4511,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             if (found) fitTransit()
+            loadChances(plan, server)
         } catch (e: TransitException) {
             val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
             val load = if (e.noRoute) noRoute(outside) else if (e.busy) RouteLoad.BUSY else RouteLoad.ERROR
