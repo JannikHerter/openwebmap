@@ -1,0 +1,120 @@
+name: Replay
+
+# Sends travellers through past days, once per way of planning (apps/transit/replay/README.md). Runs on pushes to its research
+# branch that change this file. The days of the sealed test again, for the answer at the start among few trips.
+
+on:
+  push:
+    branches: [t3/replay-following-run]
+    paths: [.github/workflows/replay.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # (docs/development.md#experiments-on-githubs-runners; the jobs share two slots, one after the other)
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 120 }
+  replay:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          # (the last day of each part only gives the morning after the one before)
+          - country: ch
+            slot: 0
+            part: 1
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-0[1-6].*
+            questions: 40
+          - country: ch
+            slot: 1
+            part: 2
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-0[6-9].* days/2026-12-1[01].*
+            questions: 40
+          - country: de
+            slot: 0
+            part: 1
+            data: 51602810285
+            places: "-"
+            learn: days/2026-10/2026-10-0[1-9].* days/2026-10/2026-10-1?.* days/2026-10/2026-10-2[0-4].*
+            test: days/2026-11/2026-11-0?.* days/2026-11/2026-11-1[01].*
+            questions: 50
+          - country: ch
+            slot: 1
+            part: 3
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-1[1-7].*
+            questions: 40
+          - country: ch
+            slot: 0
+            part: 4
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-12-1[7-9].* days/2026-12-2[0-3].*
+            questions: 40
+          - country: de
+            slot: 1
+            part: 2
+            data: 51602810285
+            places: "-"
+            learn: days/2026-10/2026-10-0[1-9].* days/2026-10/2026-10-1?.* days/2026-10/2026-10-2[0-4].*
+            test: days/2026-11/2026-11-1[2-9].* days/2026-11/2026-11-2[0-1].*
+            questions: 50
+          - country: de
+            slot: 0
+            part: 3
+            data: 51602810285
+            places: "-"
+            learn: days/2026-10/2026-10-0[1-9].* days/2026-10/2026-10-1?.* days/2026-10/2026-10-2[0-4].*
+            test: days/2026-11/2026-11-2[1-9].* days/2026-11/2026-11-30.*
+            questions: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: replay-${{ matrix.country }}
+          path: days
+          run-id: ${{ matrix.data }}
+          github-token: ${{ github.token }}
+      - run: ls ${{ matrix.learn }} ${{ matrix.test }}
+      - run: cargo test --release --manifest-path apps/transit/replay/Cargo.toml
+      - run: cargo build --release --manifest-path apps/transit/replay/Cargo.toml
+      - name: Learn
+        run: |
+          mkdir -p out
+          time apps/transit/replay/target/release/transit-replay learn out/${{ matrix.country }}.model ${{ matrix.country }} ${{ matrix.places }} ${{ matrix.learn }}
+      - name: Replay
+        env:
+          QUICK: 1
+        run: |
+          time timeout 80m apps/transit/replay/target/release/transit-replay replay out/${{ matrix.country }}.model ${{ matrix.country }} \
+            ${{ matrix.places }} ${{ matrix.questions }} 10 ${{ matrix.test }} > out/${{ matrix.country }}-${{ matrix.part }}.tsv
+          RIVAL=today python3 apps/transit/replay/score.py out/${{ matrix.country }}-${{ matrix.part }}.tsv | tee "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: asks-result-${{ matrix.country }}-${{ matrix.part }}
+          path: out
+          retention-days: 90
