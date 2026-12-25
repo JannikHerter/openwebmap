@@ -112,6 +112,7 @@ export function RouteController() {
         noRoute: (err instanceof RoutingError || err instanceof TransitError) && err.noRoute,
         tooFar: err instanceof RoutingError && err.tooFar,
         limitM: err instanceof RoutingError ? err.limitM : undefined,
+        busy: err instanceof TransitError && err.busy,
       });
     };
     const [pts, m, opts, when] = JSON.parse(key) as [

@@ -684,8 +684,12 @@ fun rentalKind(formFactor: String?): RentalKind = when {
 
 // ---- Requests ----------------------------------------------------------------------------
 
-/** No connection could be planned (`noRoute`: none exists, as far as the data goes). */
-class TransitException(message: String, val noRoute: Boolean = false, cause: Throwable? = null) : Exception(message, cause)
+/**
+ * No connection could be planned (`noRoute`: none exists, as far as the data goes; `busy`: too many
+ * trips are being planned, it works again in a moment).
+ */
+class TransitException(message: String, val noRoute: Boolean = false, cause: Throwable? = null, val busy: Boolean = false) :
+    Exception(message, cause)
 
 data class TransitQuery(
     val from: LngLat,
@@ -841,8 +845,10 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             throw TransitException(e.message ?: "transit failed", cause = e)
         }
         // MOTIS answers 4xx when a place can't be matched to the network / is outside the data;
-        // 429 is the service's "too many plans, try later": an error to retry, no "none found"
-        if (!res.ok) throw TransitException("transit ${res.status}", noRoute = res.status in 400..499 && res.status != 429)
+        // 429 (this client) and 503 (everyone) are the service's "too many plans, try later": an
+        // error to retry, no "none found"
+        val busy = res.status == 429 || res.status == 503
+        if (!res.ok) throw TransitException("transit ${res.status}", noRoute = res.status in 400..499 && !busy, busy = busy)
         return runCatching { lenientJson.decodeFromString<T>(res.body) }.getOrElse { throw TransitException("transit: unreadable answer", cause = it) }
     }
 

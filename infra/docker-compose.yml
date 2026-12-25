@@ -311,6 +311,11 @@ services:
       TRANSIT_RT_HOST_GAP_S: "${TRANSIT_RT_HOST_GAP_S:-30}"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
       TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
+      # MOTIS' searches for plans at once, and those for far trips among them; the others wait.
+      # Its heap with far trips: 0.5 GB with 4 at once, 0.7 with 8, 0.8 with 15 (an image from
+      # before nigiri-search.patch: 1.2, 2.1, 2.7 GB). apps/transit/src/line.ts
+      TRANSIT_MOTIS_SEARCHES: "${TRANSIT_MOTIS_SEARCHES:-6}"
+      TRANSIT_MOTIS_FAR_SEARCHES: "${TRANSIT_MOTIS_FAR_SEARCHES:-4}"
       # per-client limits (apps/transit/src/config.ts)
       TRANSIT_PLAN_BURST: "${TRANSIT_PLAN_BURST:-30}"
       TRANSIT_PLAN_RATE: "${TRANSIT_PLAN_RATE:-0.5}"

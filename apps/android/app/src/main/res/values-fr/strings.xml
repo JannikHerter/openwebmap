@@ -453,6 +453,7 @@
     <string name="transit">Transports en commun</string>
     <string name="transitEarlier">Plus tôt</string>
     <string name="transitError">Les transports en commun ne sont pas disponibles pour le moment.</string>
+    <string name="transitBusy">De nombreux trajets sont recherchés en ce moment. Réessayez dans un instant.</string>
     <string name="transitLater">Plus tard</string>
     <string name="transitNone">Aucun trajet trouvé.</string>
     <string name="transitSearching">Recherche de trajets…</string>

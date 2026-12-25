@@ -88,6 +88,7 @@
   "transitNoCities": "{country}: de meeste treinen zijn opgenomen, maar in veel steden ontbreken bussen, trams en metro's nog. Er kan een betere verbinding zijn dan de getoonde.",
   "routeError": "Routeplanning is nu niet beschikbaar.",
   "transitError": "OV-reisplanning is nu niet beschikbaar.",
+  "transitBusy": "Er worden nu heel veel reizen gepland. Probeer het zo opnieuw.",
   "fastest": "Snelste",
   "shortest": "Kortste",
   "viaRoads": "via {roads}",

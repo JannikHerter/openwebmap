@@ -1198,7 +1198,7 @@ export function DirectionsPanel() {
           {!navigator.onLine
             ? t("routeOffline")
             : mode === "transit"
-              ? t("transitError")
+              ? t(state.transitBusy ? "transitBusy" : "transitError")
               : t("routeError")}{" "}
           <button type="button" className="link-button" onClick={refresh}>
             {t("tryAgain")}

@@ -593,13 +593,16 @@ class TransitTest {
         } catch (e: TransitException) {
             assertTrue(e.noRoute)
         }
-        // the transit service's own "too many plans, try later"
-        http.on("/api/transit/v6/plan") { HttpResponse(429, "{}") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertFalse(e.noRoute)
+        // the transit service's own "too many plans, try later": of this phone, and of everyone
+        for (status in listOf(429, 503)) {
+            http.on("/api/transit/v6/plan") { HttpResponse(status, "{}") }
+            try {
+                api.plan(q)
+                fail("expected a TransitException")
+            } catch (e: TransitException) {
+                assertFalse(e.noRoute)
+                assertTrue(e.busy)
+            }
         }
         http.on("/api/transit/v6/plan") { HttpResponse(502, "") }
         try {
@@ -607,6 +610,7 @@ class TransitTest {
             fail("expected a TransitException")
         } catch (e: TransitException) {
             assertFalse(e.noRoute)
+            assertFalse(e.busy)
         }
         http.on("/api/transit/v6/plan") { throw ApiException("no connection") }
         try {

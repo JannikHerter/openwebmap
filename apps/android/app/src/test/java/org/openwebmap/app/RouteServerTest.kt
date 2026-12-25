@@ -93,6 +93,20 @@ class QueuedRouteServerTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `a server with too many trips to plan is busy, not broken`() {
+        container.settings.update { it.copy(transit = true) }
+        idle()
+        http.on(transit) { HttpResponse(503, "") }
+        vm.directionsTo(to)
+        finishPreview()
+        assertEquals(RouteLoad.BUSY, vm.ui.value.routeLoad)
+        http.on(transit) { ok(fixture("transit/plan-koeln-duesseldorf.json")) }
+        vm.loadRoutes()
+        finishPreview()
+        assertEquals(RouteLoad.READY, vm.ui.value.routeLoad)
+    }
+
+    @Test
     fun `switching during paging keeps the timetable but invalidates both old cursors`() {
         container.settings.update { it.copy(transit = true) }
         idle()

@@ -1172,10 +1172,47 @@ parameters and answer format, so the app didn't change.
   points are kept, with shared edges stored once at the original precision. The whole
   cache is limited to 256 entries and 6 MiB of arrays. A result over 768 KiB is used
   in full for that plan and left out of the cache.
-- **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time and 16 plans
-  (64 waiting, then 503). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
+- **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time, 16 plans
+  (at most 8 far ones; 64 far and 64 near ones waiting, then 503) and
+  [6 searches in MOTIS](#how-many-searches-at-once). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
   30 plans at once then one per 2 s, plans with sharing 10 then one per 10 s (429 beyond).
+
+### How many searches at once
+
+A search takes memory in MOTIS while it runs, and MOTIS runs one per core at once. 15 plans at the same
+moment killed the shared local MOTIS twice at its 2 GB limit (2026-12-25). So the transit
+service asks for at most 6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for
+far trips (`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`):
+
+- **Every search counts**, also those a plan starts by itself (longer walks, missed changes).
+  Each has a place of its own and none holds one while waiting for another, so plans can't
+  lock each other out.
+- **Far trips** (50 km or more) and near ones can't take each other's last places, neither here nor among
+  the 16 plans. A search took MOTIS 13–19 ms of CPU for trips up to 15 km and 220 ms beyond
+  300 km (medians).
+- **A plan whose user has gone** leaves the line. A search that runs keeps its place until MOTIS
+  answers: MOTIS doesn't stop when its client is gone (1.1 s of CPU either way).
+- **After 10 s** a plan that still has to wait is refused with the "busy" 503, before the apps
+  give up by themselves at 15 s. They say that many trips are being planned.
+
+MOTIS' own memory (the cgroup's `anon`, without the page cache), measured 2026-12-25 on the
+Europe timetable, on a busy 12-core PC, with a fresh MOTIS for each row: 101 real searches of
+trips of 60 to 900 km, always so many at once.
+
+| At once | Peak, image with `nigiri-search.patch` | All 101 | Slowest 5 % from | Peak, image before it | All 101 |
+|---|---|---|---|---|---|
+| 1 | 402 MB | 28 s | 0.9 s | 577 MB | 58 s |
+| 2 | 452 MB | 19 s | 1.2 s | 922 MB | 34 s |
+| 4 | 531 MB | 14 s | 1.6 s | 1,246 MB | 26 s |
+| 8 | 695 MB | 12 s | 2.5 s | 2,053 MB | 27 s |
+| 15 | 790 MB | 10 s | 3.1 s | 2,701 MB | 25 s |
+
+It starts at 250–390 MB, and most of a peak is given back within seconds. 15 searches in cities at once
+peaked at 716 MB (2,510 MB before the patch). So an image from before
+`nigiri-search.patch` is what makes bursts dangerous: [rebuild it](#memory).
+Not in line, as they need little: 15 departure boards at once took 20 MB, 15 trips'
+details nothing that shows. Hikes ask one at a time anyway.
 
 ### Longer walks
 

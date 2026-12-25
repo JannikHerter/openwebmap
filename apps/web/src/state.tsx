@@ -180,6 +180,8 @@ export interface AppState {
   routeStatus: RouteStatus;
   /** With "too-far": the router's limit in metres, if it named one. */
   tooFarM?: number;
+  /** Why `routeStatus` is "error": too many plans at once (public transport). */
+  transitBusy?: boolean | undefined;
   /** Index of the waypoint the next map click will set. */
   picking?: number;
   /**
@@ -332,7 +334,7 @@ export type Action =
    * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
    */
   | { type: "routesEnriched"; routes: Route[]; inspecting?: boolean }
-  | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean; limitM?: number }
+  | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean; limitM?: number; busy?: boolean }
   | {
       type: "itinerariesLoaded";
       itineraries: TransitItinerary[];
@@ -1040,6 +1042,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...(state.view === "navigating" ? {} : { routes: [], itineraries: [] }),
         routeStatus: action.tooFar ? "too-far" : action.noRoute ? "no-route" : "error",
         tooFarM: action.limitM,
+        transitBusy: action.busy,
       };
     case "reroute":
       return { ...state, waypoints: action.waypoints, routeStatus: "loading" };

@@ -713,10 +713,13 @@ export function parseTripStops(trip: MotisItinerary, departure: Departure) {
 
 export class TransitError extends Error {
   readonly noRoute: boolean;
-  constructor(message: string, noRoute: boolean) {
+  /** Too many trips are being planned: it works again in a moment. */
+  readonly busy: boolean;
+  constructor(message: string, noRoute: boolean, busy = false) {
     super(message);
     this.name = "TransitError";
     this.noRoute = noRoute;
+    this.busy = busy;
   }
 }
 
@@ -833,10 +836,13 @@ async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number)
   const res = await fetch(url, { signal: withTimeout(signal, timeoutMs) });
   if (!res.ok) {
     // MOTIS answers 4xx when a place can't be matched to the network / is outside the data;
-    // 429 is the service's "too many plans, try later": an error to retry, no "none found"
+    // 429 (this client) and 503 (everyone) are the service's "too many plans, try later": an
+    // error to retry, no "none found"
+    const busy = res.status === 429 || res.status === 503;
     throw new TransitError(
       `transit ${res.status}`,
-      res.status >= 400 && res.status < 500 && res.status !== 429,
+      res.status >= 400 && res.status < 500 && !busy,
+      busy,
     );
   }
   const answer = await res.json();

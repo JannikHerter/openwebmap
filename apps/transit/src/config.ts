@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { MAX_FAR_SEARCHES, MAX_SEARCHES } from "./line.ts";
 
 const repoRoot = resolve(import.meta.dirname, "../../..");
 const envFile = resolve(repoRoot, ".env");
@@ -22,6 +23,16 @@ export const config = {
   motisUrl: env("TRANSIT_MOTIS_URL", "http://localhost:8095"),
   /** Only when MOTIS and this service share its timetable file (compose). */
   hikeTimetable: env("TRANSIT_HIKE_TIMETABLE", ""),
+  /**
+   * MOTIS' searches for plans at once, and those for far trips among them: more wait in line.
+   * It bounds MOTIS' memory; the numbers behind it are in line.ts.
+   */
+  motisSearches: atLeast(Number(env("TRANSIT_MOTIS_SEARCHES", "")) || 0, 1, MAX_SEARCHES),
+  motisFarSearches: atLeast(
+    Number(env("TRANSIT_MOTIS_FAR_SEARCHES", "")) || 0,
+    1,
+    MAX_FAR_SEARCHES,
+  ),
   valhallaUrl: env("TRANSIT_VALHALLA_URL", "http://localhost:8002"),
   /** Parallel requests to Valhalla (it runs VALHALLA_THREADS workers). */
   valhallaConcurrency: Number(env("TRANSIT_VALHALLA_CONCURRENCY", "6")),
