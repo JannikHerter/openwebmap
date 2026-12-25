@@ -478,6 +478,7 @@
   "noResults": "Aucun résultat",
   "searching": "Recherche…",
   "searchError": "La recherche n'est pas disponible pour le moment.",
+  "tooManyRequests": "Trop de requêtes sont venues de votre connexion. Attendez une minute, puis réessayez.",
   "searchOffline": "Vous êtes hors ligne. La recherche ne trouve que les noms des cartes enregistrées auparavant.",
   "routeOffline": "Vous êtes hors ligne : les itinéraires nécessitent une connexion.",
   "coordinates": "Coordonnées",

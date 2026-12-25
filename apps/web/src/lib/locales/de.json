@@ -478,6 +478,7 @@
   "noResults": "Keine Ergebnisse",
   "searching": "Suche…",
   "searchError": "Die Suche ist gerade nicht verfügbar.",
+  "tooManyRequests": "Von deinem Anschluss kamen zu viele Anfragen. Warte eine Minute und versuche es dann noch einmal.",
   "searchOffline": "Sie sind offline. Die Suche findet nur Namen auf Karten, die Sie vorher gespeichert haben.",
   "routeOffline": "Sie sind offline: die Routenplanung braucht eine Verbindung.",
   "coordinates": "Koordinaten",

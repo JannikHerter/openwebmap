@@ -557,6 +557,7 @@ class Geocoder(
     private val lang: String get() = language().takeIf { it in SEARCH_LANGUAGES } ?: "default"
 
     private fun HttpResponse.checkedData(): PhotonResponse {
+        checkShare()
         if (!ok) throw ApiException("search failed: HTTP $status")
         return try {
             searchData()
@@ -728,6 +729,7 @@ class Geocoder(
             } ?: emptyList())
         val res = serverOnly.get("/api/search/brand", params)
         if (res.status == 404) return emptyList()
+        res.checkShare()
         if (!res.ok) throw ApiException("brand search failed: HTTP ${res.status}")
         val data = try {
             lenientJson.decodeFromString<PhotonResponse>(res.body)

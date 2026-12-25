@@ -478,6 +478,7 @@
   "noResults": "No results",
   "searching": "Searching…",
   "searchError": "Search is not available right now.",
+  "tooManyRequests": "There were too many requests from your connection. Wait a minute, then try again.",
   "searchOffline": "You're offline. Search only finds names on maps you saved earlier.",
   "routeOffline": "You're offline: directions need a connection.",
   "coordinates": "Coordinates",

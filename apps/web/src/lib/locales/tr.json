@@ -478,6 +478,7 @@
   "noResults": "Sonuç yok",
   "searching": "Aranıyor…",
   "searchError": "Arama şu anda kullanılamıyor.",
+  "tooManyRequests": "Bağlantınızdan çok fazla istek geldi. Bir dakika bekleyip tekrar deneyin.",
   "searchOffline": "Çevrim dışısınız. Arama yalnızca daha önce kaydettiğiniz haritalardaki adları bulur.",
   "routeOffline": "Çevrim dışısınız: yol tarifi bağlantı gerektirir.",
   "coordinates": "Koordinatlar",

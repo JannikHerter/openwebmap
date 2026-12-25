@@ -207,4 +207,6 @@ for s in traffic places transit; do
 done
 # the queue for long searches nobody is waiting for (once: the image has the same Caddyfile)
 [[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-route-queue.ts" "$IMAGE" || fail=1
+# and the limits per client
+[[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-limits.ts" "$IMAGE" || fail=1
 exit $fail
