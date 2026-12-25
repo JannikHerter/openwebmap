@@ -25,6 +25,8 @@ jobs:
         with: { persist-credentials: false }
       - run: |
           mkdir -p out data/transit/feeds; sed -i 's|^UA = .*|UA = "Mozilla/5.0 (compatible; timetable-check)"|' scripts/data/transit-feeds.py; grep -n '^UA' scripts/data/transit-feeds.py
+          # does Romania's portal answer a runner now? (one small request)
+          curl -sS -o /dev/null -m 40 -A "Mozilla/5.0 (compatible; timetable-check)" -w 'data.gov.ro %{http_code} %{time_total} s\n' 'https://data.gov.ro/api/3/action/package_show?id=regiocalatori' 2>&1 | tee out/ro.txt || true; date -u | tee -a out/ro.txt
           if gh release download trial-transit-countries -p g-feeds.tar -O /dev/null 2>/dev/null; then echo "already there"; exit; fi
           TRANSIT_ONLY_FEEDS="$FEEDS" python3 -I scripts/data/transit-feeds.py download 2>&1 | tee out/download.txt || true
           cp data/transit/feeds/state.json g-state.json; ls -l data/transit/feeds
