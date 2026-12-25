@@ -87,6 +87,11 @@ const REGIONAL = new Set(["REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "SUBURBAN"]);
 const LONG_DISTANCE = new Set(["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL"]);
 /** Two files' clocks for one train differ by this at most (224 pairs at 12 stations: 0 or 1 min). */
 const SAME_TRAIN_MS = 60_000;
+/**
+ * But one file may not know yet that a long-distance train leaves earlier or later. At 459 stations on
+ * three days, 67 numbers were in two files 2 to 34 minutes apart: each time it was one train (transit.md).
+ */
+const SAME_FAR_TRAIN_MS = 40 * 60_000;
 /** Two files' positions of one station: up to 350 m apart (Basel SBB). */
 const SAME_STATION_M = 500;
 /** Last stops this near each other are one station. */
@@ -100,6 +105,7 @@ interface Listing {
   /** The timetable file it is from: MOTIS puts the feed's id before the stop's. */
   feed: string;
   train: string;
+  far?: boolean;
   leaves: number;
   at: LatLon;
 }
@@ -117,6 +123,7 @@ function listing(row: StopTime): Listing | undefined {
     row,
     feed,
     train: `${far ? "far" : "regional"} ${number}`,
+    far,
     leaves: Date.parse(p.scheduledDeparture),
     at: { lat: p.lat, lon: p.lon },
   };
@@ -134,6 +141,14 @@ function furthest(group: Listing[], size: Map<string, number>): Listing {
     const further = reach(b) - reach(a);
     if (Math.abs(further) > SAME_END_M) return further > 0 ? b : a;
     return (size.get(b.feed) ?? 0) > (size.get(a.feed) ?? 0) ? b : a;
+  });
+}
+
+/** The listing of the file with most of the board's trains, the earliest of two that have as many. */
+function mainFile(group: Listing[], size: Map<string, number>): Listing {
+  return group.reduce((a, b) => {
+    const more = (size.get(b.feed) ?? 0) - (size.get(a.feed) ?? 0);
+    return more > 0 || (!more && b.leaves < a.leaves) ? b : a;
   });
 }
 
@@ -181,6 +196,46 @@ function replace(
   instead.set(kept.row, merged(kept, goal, group));
 }
 
+/** Whether one goes where the other comes from (or a file doesn't say where from and to). */
+function opposite({ row: a }: Listing, { row: b }: Listing): boolean {
+  const [aFrom, aTo, bFrom, bTo] = [a.tripFrom, a.tripTo, b.tripFrom, b.tripTo].map(point);
+  if (!aFrom || !aTo || !bFrom || !bTo) return true;
+  const together = distanceM(aTo, bTo);
+  return distanceM(aTo, bFrom) < together && distanceM(bTo, aFrom) < together;
+}
+
+/**
+ * Joins the listings of one long-distance train that two files have at different times. Not when a
+ * file has the number twice: it may mean two trains. Nor with a live report: whether it is about the
+ * other file's time, nobody knows.
+ */
+function despiteTimes(groups: Listing[][]): Listing[][] {
+  const near: Listing[][][] = [];
+  for (const group of groups) {
+    const same = near.find((n) =>
+      n
+        .flat()
+        .every((o) =>
+          group.every(
+            (l) =>
+              l.far &&
+              Math.abs(o.leaves - l.leaves) <= SAME_FAR_TRAIN_MS &&
+              distanceM(o.at, l.at) <= SAME_STATION_M &&
+              !opposite(o, l),
+          ),
+        ),
+    );
+    if (same) same.push(group);
+    else near.push([group]);
+  }
+  return near.flatMap((n) => {
+    const all = n.flat();
+    const joined =
+      new Set(all.map((l) => l.feed)).size === all.length && !all.some((l) => reported(l.row));
+    return joined ? [all] : n;
+  });
+}
+
 /**
  * A train across a border is in the files of both countries, often only as far as the border in
  * one of them ("ICE 76 to Basel Bad Bf" and "to Hamburg"): MOTIS can't tell that they are one.
@@ -189,6 +244,7 @@ function replace(
  * else the one from the file with most of this board's trains (the country's own, with the line
  * names people know there). It gets the others' further destination, alerts and platform.
  * With two live reports all listings stay: nobody knows which one is right.
+ * If the files' times differ, the one with most of this board's trains has the say.
  */
 function oncePerTrain(rows: StopTime[]): StopTime[] {
   const trains = new Map<string, Listing[][]>();
@@ -209,7 +265,7 @@ function oncePerTrain(rows: StopTime[]): StopTime[] {
     else known.push([l]);
   }
   const instead = new Map<StopTime, StopTime | undefined>();
-  for (const group of [...trains.values()].flat()) {
+  for (const group of [...trains.values()].flatMap(despiteTimes)) {
     if (group.length < 2) continue;
     if (new Set(group.map((l) => l.feed)).size < group.length) {
       const third = covered(group);
@@ -221,7 +277,9 @@ function oncePerTrain(rows: StopTime[]): StopTime[] {
     const live = group.filter((l) => reported(l.row));
     if (live.length > 1) continue;
     const goal = furthest(group, size);
-    replace(instead, group, live[0] ?? goal, goal);
+    const times = group.map((l) => l.leaves);
+    const apart = Math.max(...times) - Math.min(...times) > SAME_TRAIN_MS;
+    replace(instead, group, live[0] ?? (apart ? mainFile(group, size) : goal), goal);
   }
   return rows.flatMap((row) => (instead.has(row) ? (instead.get(row) ?? []) : row));
 }

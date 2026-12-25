@@ -23,7 +23,9 @@ jobs:
           sed -i '/^      rt:$/,/^      [a-z]/{/^      rt:$/d;/^        /d}' kept/four/config.yml
           docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/kept/four:/d" localhost/openwebmap-motis:2.11.4-mmap /motis server -d /d >/dev/null
           scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
-          timeout 1500 python3 -I trial/farpairs.py 8095 out/far.json 2026-12-29 2027-01-12 2027-01-23 2>&1 | tee out/far.txt | cut -c1-300 | head -150
+          mkdir -p node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared
+          timeout 1500 node trial/boardsfar.ts 8095 trial/zone-far.json out/boardsfar.json 2026-12-29 2027-01-12 2027-01-23 >out/boardsfar.txt 2>&1 || true
+          cut -c1-400 out/boardsfar.txt >out/short.txt; sed -n 1,120p out/short.txt
       # train numbers and times of a few trains, no timetable
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
