@@ -72,6 +72,10 @@ case $region in
     get https://www.lvermgeo.sachsen-anhalt.de/datei/anzeigen/id/258997,501/gebaeudereferenzen.zip st.zip
     unzip -p "$raw/st.zip" '*adressen-st*.txt' > "$raw/st.txt"
     hauskoordinaten "$raw/st.txt" 25832 "''" column10 "regexp_extract(column14, '\(([^)]*[a-z][^)]*)\)\$', 1)" ;;
+  de-bb) # as OpenAddresses keeps it: the state hands it out only through a shop, for nothing
+    get https://data.openaddresses.io/cache/uploads/jeffdefacto/2026-08-04-8nmor/adressen-bb.txt.zip bb.zip
+    unzip -p "$raw/bb.zip" adressen-bb.txt | tail -n +2 > "$raw/bb.txt"
+    hauskoordinaten "$raw/bb.txt" 25833 "coalesce(column20, '')" ;;
   de-bw)
     get https://opengeodata.lgl-bw.de/data/hk/hk_bw.zip bw.zip
     unzip -qo "$raw/bw.zip" adressen-bw.txt -d "$raw"
