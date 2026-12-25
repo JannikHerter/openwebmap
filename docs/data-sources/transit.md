@@ -657,7 +657,7 @@ Read, counted and tried on 2026-12-24 and 25 (Tuesday, 12 January 2027):
   work on the track that Denmark's file doesn't know: the operator's own word counts, better than a train that may not run. On 7 March six trains lack a stop or the end.
 - **DSB's trains to Hamburg and Prague** are in Germany's file only in parts, split at Padborg, and Prague's at Děčín too. So Denmark's whole trains stay.
   Six of them (RJ 382, 384 and 385, ECE 390, 394 and 396) leave some German stations 2 to 10 minutes apart in the two files, about ten times a day (Hamburg Hbf, Altona,
-  Berlin Hbf, Schleswig, Dresden-Neustadt, Bad Schandau): the board lists them once, at the time in Germany's file. The boards at
+  Berlin Hbf, Schleswig, Dresden-Neustadt, Bad Schandau): the board lists them once (see "Trains that two countries' files have" above), mostly at the time in Germany's file. The boards at
   83 places in Copenhagen and the countries around (5 and 9 January) lost no departure.
 - **Size:** the four make the timetable 0.3 GB bigger (5.4 → 5.7 GB, `tt.bin` 3.1 → 3.2 GB). All of the 434 feeds together import in 13 min.
 - **Classes:** `RJ` is high-speed, `ECE`, `IC` and `ICL` (InterCityLyn) are long-distance, the others regional: `rail_lines`.
