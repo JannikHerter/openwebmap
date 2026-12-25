@@ -339,6 +339,14 @@ The table shows the most telling of 93 numbers. The dump is better in six of the
 In the other two thirds of the maps it is also better in Austria for the place of houses (92.58 → 92.43), and in Bretagne for the town
 shown of houses (99.70 → 99.61) and the municipality and the place of roads (99.76 → 99.73).
 
+Brandenburg came later, with the rules made after the blind test below, so it isn't one of the 93. It was opened for the villages that Sachsen
+showed were missing: 276,814 houses in the third nobody looked at. The dump is better there in three of 18 numbers, by 0.02 points at most:
+the postcode of houses and roads and the town shown for houses.
+
+| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|
+| Brandenburg | 88.9 → 96.6 | 97.7 → 99.1 | 99.6 → 99.8 | **99.97 → 99.95** | **99.4 → 99.4** | **99.97 → 99.95** | 92.4 → 99.2 |
+
 ### Countries nobody had looked at
 
 The countries held back, measured blind in the night to 25 December 2026 with the rules of commit 874f6d6be: 20.8 million houses, only the sums looked
