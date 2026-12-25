@@ -1,0 +1,314 @@
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { mergePlaces } from "../lib/exchange.ts";
+import { t, tn } from "../lib/i18n.ts";
+import { MAX_SAVED } from "../place/saved.ts";
+import { changeSaved, useSaved } from "../place/savedStore.ts";
+import { type ImportItem, listOf, toSaved } from "./item.ts";
+import { canLocate, locate } from "./locate.ts";
+import { type Imported, readFiles } from "./readFiles.ts";
+import "./importDialog.css";
+
+/**
+ * Reads the files the user picked and shows what is in them before anything is saved: the places
+ * that are ready (list by list), those only roughly known, and those without a position. `onDone`
+ * gets what became of it, to be said where the files were picked.
+ */
+export function ImportDialog({
+  files,
+  onDone,
+}: {
+  files: File[];
+  onDone: (message?: string) => void;
+}) {
+  const [read, setRead] = useState<Imported>();
+  const done = useRef(onDone);
+  done.current = onDone;
+
+  useEffect(() => {
+    let cancelled = false;
+    void readFiles(files.map((blob) => ({ name: blob.name, blob }))).then((found) => {
+      if (cancelled) return;
+      if (found.items.length) setRead(found);
+      else
+        done.current(
+          t(
+            found.tooBig
+              ? "importTooBig"
+              : found.damaged
+                ? "importDamaged"
+                : found.shapes
+                  ? "importShapes"
+                  : "importNone",
+          ),
+        );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [files]);
+
+  return read ? (
+    <Review read={read} onDone={onDone} />
+  ) : (
+    <p className="status" role="status">
+      {t("importReading")}
+    </p>
+  );
+}
+
+function Review({ read, onDone }: { read: Imported; onDone: (message?: string) => void }) {
+  const [saved] = useSaved();
+  const [items, setItems] = useState(read.items);
+  /** The lists not to import, and the rough places to import all the same. */
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
+  const [wanted, setWanted] = useState<ReadonlySet<number>>(new Set());
+  const dialog = useRef<HTMLDialogElement>(null);
+  /** What `onDone` gets once the dialog has closed (and the focus is back where it was). */
+  const outcome = useRef<string>(undefined);
+  useEffect(() => {
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, []);
+
+  const { lists, rough, missing } = useMemo(() => {
+    const lists = new Map<string, ImportItem[]>();
+    const rough: Array<{ item: ImportItem; index: number }> = [];
+    const missing: ImportItem[] = [];
+    for (const [index, item] of items.entries()) {
+      if (item.found || (item.lngLat && !item.approximate)) {
+        const list = lists.get(listOf(item));
+        if (list) list.push(item);
+        else lists.set(listOf(item), [item]);
+      } else if (item.lngLat) rough.push({ item, index });
+      else missing.push(item);
+    }
+    return { lists: [...lists], rough, missing };
+  }, [items]);
+
+  const places = useMemo(() => {
+    const ready = lists.flatMap(([list, of]) => (leftOut.has(list) ? [] : of));
+    // (the card of such a place must not look as if it were exact)
+    const near = rough.flatMap(({ item, index }) =>
+      wanted.has(index)
+        ? [{ ...item, extra: { address: t("importRoughAddress"), ...item.extra } }]
+        : [],
+    );
+    return toSaved([...ready, ...near], saved);
+  }, [lists, rough, leftOut, wanted, saved]);
+  const { skipped } = useMemo(() => mergePlaces(saved, places), [saved, places]);
+  const count = lists.reduce((n, [, of]) => n + of.length, 0);
+
+  const save = () => {
+    let merged = { added: 0, updated: 0, skipped: 0 };
+    const kept = changeSaved((now) => {
+      const { saved: next, ...counts } = mergePlaces(now, places);
+      merged = counts;
+      return next;
+    });
+    // (also those saved already that came with a list)
+    const n = merged.added + merged.updated;
+    if (kept)
+      outcome.current = merged.skipped
+        ? t("importFull", { n, skipped: merged.skipped, max: MAX_SAVED })
+        : n
+          ? tn("importedN", n)
+          : t("importNone");
+    dialog.current?.close();
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      className="qr-dialog import-dialog"
+      aria-label={t("importPlaces")}
+      onClose={() => onDone(outcome.current)}
+    >
+      <h2>{t("importPlaces")}</h2>
+      {/* (what is missing comes first: the lists below can be long) */}
+      {read.tooBig ? <p>{t("importTooBig")}</p> : null}
+      {read.damaged ? <p>{t("importDamaged")}</p> : null}
+      <Lookup items={items} setItems={setItems} />
+      {count ? (
+        <section>
+          <h3>{tn("importReady", count)}</h3>
+          {lists.map(([list, of]) => (
+            <div key={list} className="import-list">
+              <Tick
+                checked={!leftOut.has(list)}
+                onChange={() => setLeftOut(toggled(leftOut, list))}
+              >
+                {list || t("notOnList")}
+              </Tick>
+              <details>
+                <summary>{tn("sharedListPlaces", of.length)}</summary>
+                <ul>
+                  {of.map((item, i) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
+                    <Row key={i} item={item} />
+                  ))}
+                </ul>
+              </details>
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {rough.length ? (
+        <section>
+          <h3>{tn("importRough", rough.length)}</h3>
+          <p className="hint">{t("importRoughHint")}</p>
+          <Tick
+            checked={rough.every(({ index }) => wanted.has(index))}
+            onChange={(on) => setWanted(new Set(on ? rough.map(({ index }) => index) : []))}
+          >
+            {t("importAll")}
+          </Tick>
+          <details>
+            <summary>{tn("sharedListPlaces", rough.length)}</summary>
+            {rough.map(({ item, index }) => (
+              <Tick
+                key={index}
+                checked={wanted.has(index)}
+                onChange={() => setWanted(toggled(wanted, index))}
+              >
+                {item.name}
+              </Tick>
+            ))}
+          </details>
+        </section>
+      ) : null}
+      {missing.length ? (
+        <section>
+          <h3>{tn("importMissing", missing.length)}</h3>
+          <p className="hint">{t("importMissingHint")}</p>
+          <details>
+            <summary>{tn("sharedListPlaces", missing.length)}</summary>
+            <ul>
+              {missing.map((item, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
+                <Row key={i} item={item} />
+              ))}
+            </ul>
+          </details>
+        </section>
+      ) : null}
+      {read.shapes ? <p className="hint">{t("importShapes")}</p> : null}
+      {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
+      <div className="import-actions">
+        <button
+          type="button"
+          className="action primary"
+          disabled={places.length === 0}
+          onClick={save}
+        >
+          {tn("importSave", places.length)}
+        </button>
+        <button type="button" className="action" onClick={() => dialog.current?.close()}>
+          {t("cancel")}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+function toggled<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
+  const next = new Set(set);
+  if (!next.delete(value)) next.add(value);
+  return next;
+}
+
+function Tick({
+  checked,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="settings-option">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span dir="auto">{children}</span>
+    </label>
+  );
+}
+
+function Row({ item }: { item: ImportItem }) {
+  const address = item.found ? item.found.address : item.extra.address;
+  return (
+    <li>
+      <span dir="auto">{item.found?.name ?? item.name}</span>
+      {address ? (
+        <span className="muted" dir="auto">
+          {address}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+/** Asks before names and addresses go to our search, for the places the file has no position for. */
+function Lookup({
+  items,
+  setItems,
+}: {
+  items: ImportItem[];
+  setItems: (change: (now: ImportItem[]) => ImportItem[]) => void;
+}) {
+  const [state, setState] = useState<{ done: number; of: number } | "failed" | "done">();
+  const running = useRef<AbortController>(undefined);
+  useEffect(() => () => running.current?.abort(), []);
+  const open = items.filter(canLocate).length;
+
+  const start = async () => {
+    const controller = new AbortController();
+    running.current = controller;
+    let done = 0;
+    let news = new Map<number, ImportItem>();
+    const show = () => {
+      const found = news;
+      news = new Map();
+      setItems((now) => now.map((item, i) => found.get(i) ?? item));
+    };
+    setState({ done, of: open });
+    try {
+      await locate(
+        items,
+        (index, found) => {
+          if (controller.signal.aborted) return;
+          news.set(index, found);
+          // (thousands of rows are not drawn anew for every answer)
+          if (news.size >= 20) show();
+          setState({ done: ++done, of: open });
+        },
+        controller.signal,
+      );
+      setState("done");
+    } catch {
+      setState(controller.signal.aborted ? undefined : "failed");
+      // (what is still being asked must not start the progress anew)
+      controller.abort();
+    }
+    show();
+  };
+
+  if (typeof state === "object")
+    return (
+      <div className="import-lookup">
+        <p>{t("importLookingUp", { done: state.done, n: state.of })}</p>
+        <progress value={state.done} max={state.of} aria-label={t("importLookup")} />
+        <button type="button" className="action" onClick={() => running.current?.abort()}>
+          {t("importLookupStop")}
+        </button>
+      </div>
+    );
+  if (!open || state === "done") return null;
+  return (
+    <div className="import-lookup">
+      <p>{tn("importLookupHint", open)}</p>
+      {state === "failed" ? <p role="alert">{t("importLookupFailed")}</p> : null}
+      <button type="button" className="action primary" onClick={() => void start()}>
+        {t("importLookup")}
+      </button>
+    </div>
+  );
+}

@@ -10,10 +10,12 @@
 //
 // A target is a gateway's address, or addresses of the services themselves (the gateway's prefix
 // /api/<service> is left out for them). --region seven: only questions in the countries of a
-// small setup (de nl be lu at ch li). --rounds 3, --pause ms between two requests (openwebmap.org:
-// 300, else 0). openwebmap.org isn't asked between 05:30 and 08:30, when the timetables arrive.
+// small setup (de nl be lu at ch li). --only: services, or a kind as the table names it, also several
+// times. --fastest: a question's time is its fastest round instead of the middle one, for a busy
+// machine (with --rounds 8 or more). --rounds 3, --pause ms between two requests (openwebmap.org
+// and any other machine: 300, else 0). They aren't asked between 05:30 and 08:30, when the timetables arrive.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { percentile } from "../../apps/geocoder/eval/common.ts";
 import { type Question, questions, SERVICES, type Service, travelDay } from "./waits-questions.ts";
@@ -23,10 +25,12 @@ export type Target = { name: string; base: Partial<Record<Service, string>>; gat
 export interface Answer {
   id: string;
   kind: string;
-  /** per target: ms of every round, the first one apart (nothing cached yet) */
-  ms: Record<string, number[]>;
+  /** per target: ms of every round, null where it failed or wasn't asked */
+  ms: Record<string, Array<number | null>>;
   /** per target: how often it wasn't a 2xx */
   failed: Record<string, number>;
+  /** per target: how many of those were 429, too many requests from this address */
+  refused?: Record<string, number>;
 }
 
 export function target(text: string): Target {
@@ -73,12 +77,17 @@ const middle = (xs: number[]) => {
  * A question's time for a target: the middle of its rounds without the first one. Per kind the
  * middle and the 95th percentile over the questions (the slowest, with fewer than 20), the middle of
  * the first rounds, and against the first target the middle of the questions' differences.
+ * `fastest`: a question's time is its fastest round, which other work on the machine changes least.
  */
-export function table(answers: Answer[]): string {
+export function table(answers: Answer[], fastest = false): string {
   const names = [...new Set(answers.flatMap((a) => Object.keys(a.ms)))];
+  // a failure can be quick: it is counted, not timed
+  const good = (ms: Array<number | null> = []) => ms.filter((x) => x !== null);
+  const later = (a: Answer, n: string) => good(a.ms[n]?.slice(1));
   const again = (a: Answer, n: string) => {
-    const ms = a.ms[n] as number[];
-    return middle(ms.length > 1 ? ms.slice(1) : ms);
+    const all = good(a.ms[n]);
+    if (fastest) return Math.min(...all);
+    return middle(later(a, n).length ? later(a, n) : all);
   };
   const f = (ms: number) => (ms < 10 ? ms.toFixed(1) : ms.toFixed(0));
   const rows = [
@@ -89,30 +98,38 @@ export function table(answers: Answer[]): string {
     `|${" --- |".repeat(3 + names.length + 2 * (names.length - 1))}`,
   ];
   for (const kind of new Set(answers.map((a) => a.kind))) {
-    const all = answers.filter((a) => a.kind === kind && names.every((n) => a.ms[n]?.length));
-    if (!all.length) continue;
+    const asked = answers.filter((a) => a.kind === kind);
+    const all = asked.filter((a) => names.every((n) => good(a.ms[n]).length));
+    const failed = names.map((n) => {
+      const count = (by: Answer["failed"] = {}) => by[n] ?? 0;
+      const refused = asked.reduce((s, a) => s + count(a.refused), 0);
+      const all = asked.reduce((s, a) => s + count(a.failed), 0);
+      return refused ? `${all} (${refused} refused)` : `${all}`;
+    });
+    if (!all.length) {
+      rows.push(`| ${kind} | 0 |${" – |".repeat(3 * names.length - 2)} ${failed.join(" / ")} |`);
+      continue;
+    }
     const cells = names.map((n) => {
       const ms = all.map((a) => again(a, n));
-      const first = middle(all.map((a) => a.ms[n]?.[0] as number));
+      const firsts = good(all.map((a) => a.ms[n]?.[0] ?? null));
       ms.sort((x, y) => x - y);
-      return `${f(middle(ms))} / ${f(ms.length < 20 ? (ms.at(-1) as number) : percentile(ms, 95))} (${f(first)})`;
+      return `${f(middle(ms))} / ${f(ms.length < 20 ? (ms.at(-1) as number) : percentile(ms, 95))} (${firsts.length ? f(middle(firsts)) : "–"})`;
     });
-    // how far two rounds of one question are apart: a difference below it says nothing
-    const scatter = (n: string) =>
-      middle(
-        all.map((a) => {
-          const ms = (a.ms[n] as number[]).slice(1);
-          return ms.length > 1 ? Math.max(...ms) - Math.min(...ms) : 0;
-        }),
+    // how far the later rounds of one question are apart: a difference below it says nothing
+    const scatter = (...ns: string[]) => {
+      const apart = ns.map((n) =>
+        all
+          .map((a) => later(a, n))
+          .filter((ms) => ms.length > 1)
+          .map((ms) => Math.max(...ms) - Math.min(...ms)),
       );
+      return apart.every((xs) => xs.length) ? f(Math.max(...apart.map(middle))) : "–";
+    };
     const diff = names.slice(1).flatMap((n) => {
       const d = middle(all.map((a) => again(a, n) - again(a, names[0] as string)));
-      return [
-        `${d >= 0 ? "+" : "−"}${f(Math.abs(d))}`,
-        f(Math.max(scatter(n), scatter(names[0] as string))),
-      ];
+      return [`${d >= 0 ? "+" : "−"}${f(Math.abs(d))}`, scatter(n, names[0] as string)];
     });
-    const failed = names.map((n) => all.reduce((s, a) => s + (a.failed[n] ?? 0), 0));
     rows.push(`| ${[kind, all.length, ...cells, ...diff, failed.join(" / ")].join(" | ")} |`);
   }
   return rows.join("\n");
@@ -127,8 +144,9 @@ export function merge(files: Array<{ label: string; answers: Answer[] }>): Answe
       const names = Object.keys(a.ms);
       for (const n of names) {
         const as = names.length > 1 ? `${label} ${n}` : label;
-        o.ms[as] = a.ms[n] as number[];
+        o.ms[as] = a.ms[n] ?? [];
         o.failed[as] = a.failed[n] ?? 0;
+        if (a.refused?.[n]) o.refused = { ...o.refused, [as]: a.refused[n] };
       }
       out.set(a.id, o);
     }
@@ -145,12 +163,24 @@ export function importing(now: Date): boolean {
   return min >= 5 * 60 + 30 && min < 8 * 60 + 30;
 }
 
-async function ask(t: Target, q: Question): Promise<{ ms: number; ok: boolean; json?: unknown }> {
+/** Whether real users are on the other end: every address that isn't on this machine. */
+export function isLive(t: Target): boolean {
+  return Object.values(t.base).some(
+    (u) => !["localhost", "127.0.0.1", "[::1]"].includes(new URL(u).hostname),
+  );
+}
+
+async function ask(
+  t: Target,
+  q: Question,
+): Promise<{ ms: number; status: number; json?: unknown }> {
   const url = address(t, q) as string;
   const t0 = performance.now();
   try {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(60_000),
+      // (a POST would go on as a GET)
+      redirect: "error",
       headers: {
         "user-agent": "openwebmap-waits",
         ...(q.headers ?? {}),
@@ -160,9 +190,9 @@ async function ask(t: Target, q: Question): Promise<{ ms: number; ok: boolean; j
     });
     const text = await res.text();
     const ms = performance.now() - t0;
-    return { ms, ok: res.ok, ...(q.next && res.ok ? { json: JSON.parse(text) } : {}) };
+    return { ms, status: res.status, ...(q.next && res.ok ? { json: JSON.parse(text) } : {}) };
   } catch {
-    return { ms: performance.now() - t0, ok: false };
+    return { ms: performance.now() - t0, status: 0 };
   }
 }
 
@@ -170,54 +200,70 @@ async function main() {
   const { values: opts } = parseArgs({
     options: {
       to: { type: "string", multiple: true, default: [] },
-      only: { type: "string" },
+      only: { type: "string", multiple: true },
       region: { type: "string", default: "europe" },
       rounds: { type: "string", default: "3" },
       pause: { type: "string" },
       out: { type: "string" },
       compare: { type: "string", multiple: true, default: [] },
+      fastest: { type: "boolean", default: false },
     },
   });
   if (opts.compare.length) {
     const files = opts.compare.map((f) => {
       const file = JSON.parse(readFileSync(f, "utf8")) as { at: string; answers: Answer[] };
-      return { label: file.at.slice(0, 16), answers: file.answers };
+      return { label: basename(f, ".json"), answers: file.answers };
     });
-    console.log(table(merge(files)));
+    if (new Set(files.map((f) => f.label)).size < files.length)
+      throw new Error("--compare: two files of the same name, their columns would be too");
+    console.log(table(merge(files), opts.fastest));
     return;
   }
   const targets = opts.to.map(target);
   if (!targets.length) throw new Error("--to <name>=<address> is missing");
-  const live = targets.some((t) => Object.values(t.base).some((u) => u.includes("openwebmap.org")));
+  const live = targets.some(isLive);
   if (live && importing(new Date()))
-    throw new Error("openwebmap.org gets its timetables between 05:30 and 08:30: ask later");
+    throw new Error("the live site gets its timetables between 05:30 and 08:30: ask later");
   const pause = Number(opts.pause ?? (live ? 300 : 0));
-  const only = opts.only?.split(",");
+  // services ("search,route") or one kind ("car, over 900 km": kinds have commas)
+  const only = opts.only?.flatMap((o) => {
+    const parts = o.split(",");
+    return parts.every((x) => SERVICES.includes(x as Service)) ? parts : [o];
+  });
   const set = questions(opts.region === "seven", travelDay(new Date())).filter(
     (q) =>
       (!only || only.includes(q.service) || only.includes(q.kind)) &&
       targets.every((t) => address(t, q)),
   );
+  if (!set.length) throw new Error(`--only ${opts.only}: no such service or kind of question`);
   const answers = new Map<string, Answer>();
   const rounds = Number(opts.rounds);
   const t0 = performance.now();
-  for (let r = 0; r < rounds; r++) {
+  let closed = false;
+  for (let r = 0; r < rounds && !closed; r++) {
     process.stderr.write(`round ${r + 1} of ${rounds}: ${set.length} questions\n`);
     for (const [i, q] of set.entries()) {
+      closed = live && importing(new Date());
+      if (closed) break;
       const turn = (i + r) % 2 ? [...targets].reverse() : targets;
       for (const t of turn) {
         let now: Question | undefined = q;
         // a question that leads to another one ("Later" needs the plan's cursor)
         while (now) {
-          const { ms, ok, json } = await ask(t, now);
+          const { ms, status, json } = await ask(t, now);
+          const ok = status >= 200 && status < 300;
           const a: Answer = answers.get(now.id) ?? {
             id: now.id,
             kind: now.kind,
             ms: {},
             failed: {},
           };
-          a.ms[t.name] = [...(a.ms[t.name] ?? []), ms];
+          const rows = a.ms[t.name] ?? [];
+          a.ms[t.name] = rows;
+          rows[r] = ok ? ms : null;
           if (!ok) a.failed[t.name] = (a.failed[t.name] ?? 0) + 1;
+          if (status === 429)
+            a.refused = { ...a.refused, [t.name]: (a.refused?.[t.name] ?? 0) + 1 };
           answers.set(now.id, a);
           // plans are what the gateway limits (one every two seconds)
           const wait = live && now.service === "transit" ? Math.max(pause, 2000 - ms) : pause;
@@ -228,13 +274,22 @@ async function main() {
     }
   }
   const all = [...answers.values()];
-  console.log(table(all));
+  // rounds a question wasn't asked in ("Later" after a failed plan)
+  for (const a of all)
+    for (const ms of Object.values(a.ms)) for (let r = 0; r < ms.length; r++) ms[r] ??= null;
+  if (closed)
+    console.log("Stopped at 05:30, when the timetables arrive: the last round is short.\n");
+  console.log(table(all, opts.fastest));
   console.log(
     `\n${set.length} questions, ${rounds} rounds, ${((performance.now() - t0) / 1000).toFixed(0)} s`,
   );
   for (const a of all)
     for (const [n, k] of Object.entries(a.failed))
       if (k) console.log(`failed ${k}x at ${n}: ${a.id}`);
+  if (all.some((a) => a.refused))
+    console.log(
+      "Refused (429): the script asked for more than one client may. Set a longer --pause.",
+    );
   if (opts.out) {
     mkdirSync(dirname(opts.out), { recursive: true });
     writeFileSync(opts.out, `${JSON.stringify({ at: new Date().toISOString(), answers: all })}\n`);
