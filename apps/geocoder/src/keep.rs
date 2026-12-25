@@ -20,8 +20,34 @@ static KEEP: OnceLock<Keep> = OnceLock::new();
 struct Keep {
     kept: Kept,
     most: u64,
-    /// The part that is let go next. None when that failed and nothing is kept any more.
-    next: Mutex<Option<usize>>,
+    /// The part that is let go next.
+    next: Mutex<usize>,
+}
+
+impl Keep {
+    /// Above the limit, lets go of parts until an eighth of it is free. `now` is the size.
+    fn hold_limit(&self, now: impl Fn() -> u64) -> io::Result<()> {
+        if now() <= self.most {
+            return Ok(());
+        }
+        let mut next = self.next.lock().unwrap_or_else(|e| e.into_inner());
+        // (another search may have made room meanwhile)
+        if now() <= self.most {
+            return Ok(());
+        }
+        let parts = &self.kept.0;
+        for _ in 0..parts.len() {
+            let part = parts[*next];
+            // before the attempt: after an error the next search goes on with the part behind it
+            *next = (*next + 1) % parts.len();
+            let_go(part)?;
+            lock(part)?;
+            if now() <= self.most / 8 * 7 {
+                break;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// How much of the index is let go at once. Of its 16 GB only what is locked in there counts.
@@ -105,39 +131,21 @@ pub fn start(dir: &Path, most: u64) -> io::Result<()> {
         let _ = kept.let_go();
         return Err(e);
     }
-    let _ = KEEP.set(Keep { kept, most, next: Mutex::new(Some(0)) });
+    let _ = KEEP.set(Keep { kept, most, next: Mutex::new(0) });
     Ok(())
 }
 
-/// After every search, before the next one gets its place: above the limit, lets go of parts of the index
-/// until an eighth of it is free. Locked pages can't be taken back when the container is full, and searches
-/// whose pages are cached lock gigabytes in a second. So this doesn't wait for a timer, and other searches
-/// wait here until it is done: above the limit is at most what the searches in progress use.
+/// After every search, before the next one gets its place: holds the limit. Locked pages can't be taken
+/// back when the container is full, and searches whose pages are cached lock gigabytes in a second. So
+/// this doesn't wait for a timer, and other searches wait here until it is done: above the limit is at
+/// most what the searches in progress use.
 pub fn check() {
     let Some(keep) = KEEP.get() else { return };
     // (unknown: as if it were too much)
     let now =
         || std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| mapped(&s)).unwrap_or(u64::MAX);
-    if now() <= keep.most {
-        return;
-    }
-    let mut next = keep.next.lock().unwrap_or_else(|e| e.into_inner());
-    if now() <= keep.most {
-        return;
-    }
-    let parts = &keep.kept.0;
-    for _ in 0..parts.len() {
-        let Some(part) = *next else { return };
-        if let Err(e) = let_go(parts[part]).and_then(|()| lock(parts[part])) {
-            eprintln!("the index's pages are no longer kept in memory: {e}");
-            let _ = keep.kept.let_go();
-            *next = None;
-            return;
-        }
-        *next = Some((part + 1) % parts.len());
-        if now() <= keep.most / 8 * 7 {
-            return;
-        }
+    if let Err(e) = keep.hold_limit(now) {
+        eprintln!("can't let go of the index's pages in memory: {e}");
     }
 }
 
@@ -195,5 +203,24 @@ mod tests {
         assert_eq!(file[9000], 7);
         assert!(locked(at) > 0);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lets_go_from_where_it_stopped_until_there_is_room() {
+        // (parts of no length: letting go and locking them does nothing)
+        let keep = Keep { kept: Kept(vec![(0, 0); 5]), most: 80, next: Mutex::new(3) };
+        let sizes = |sizes: &'static [u64]| {
+            let at = std::cell::Cell::new(0);
+            move || sizes[at.replace(at.get() + 1).min(sizes.len() - 1)]
+        };
+        let next = || *keep.next.lock().unwrap();
+        keep.hold_limit(sizes(&[80])).unwrap();
+        assert_eq!(next(), 3, "at the limit nothing is let go");
+        keep.hold_limit(sizes(&[90, 80])).unwrap();
+        assert_eq!(next(), 3, "another search has made room");
+        keep.hold_limit(sizes(&[90, 90, 80, 75, 70])).unwrap();
+        assert_eq!(next(), 1, "three parts, over the end, until an eighth is free");
+        keep.hold_limit(sizes(&[90])).unwrap();
+        assert_eq!(next(), 1, "every part once at most");
     }
 }
