@@ -116,7 +116,7 @@ interface Feed {
 /** The open questions that have a yes: feeds waiting for another one aren't imported. */
 function answered(): Set<string | undefined> {
   const script = readFileSync(join(import.meta.dirname, "transit-feeds.py"), "utf8");
-  return new Set([...script.matchAll(/^ {4}"([\w-]+)": True,$/gm)].map((m) => m[1]));
+  return new Set([...script.matchAll(/^ {4}"([\w-]+)": True\b/gm)].map((m) => m[1]));
 }
 
 const COLUMNS = [

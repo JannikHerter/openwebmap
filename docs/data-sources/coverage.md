@@ -75,13 +75,14 @@ What the columns mean, and what ◐ stands for:
 - **Closures**: closures, queues and roadworks that the router knows; **Speeds**: measured speeds or
   traffic states. ◐ some roads, regions or cities ([traffic.md](traffic.md)).
 - **Aerial photos** from zoom 11 on ([imagery.md](imagery.md)). Further out, Sentinel-2
-  shows a box around all of them, up to a degree beyond: not Iceland, Cyprus or the north of Scandinavia.
+  shows a box around all of them, up to a degree beyond: nothing north of about 60.7° N
+  (Iceland, the Faroe Islands, most of Norway, Sweden and Finland), and not Cyprus.
 - **Charging**: ✅ says whether a charger is free, ◐ only some of them do (Germany) or none (Belgium)
   ([charging.md](charging.md)).
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
-  the country ([weather.md](weather.md)). For warnings, ◐ only some of them say where they hold.
+  the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them say where they hold.
 
 Low-emission zones come from OpenStreetMap everywhere ([lez.md](lez.md)). Street photos, place
 photos and reviews are Europe-wide too, as far as people have added them.
