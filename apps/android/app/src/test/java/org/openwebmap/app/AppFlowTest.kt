@@ -4176,6 +4176,79 @@ open class AppFlowTest : AppTest() {
         assertNull(vm.ui.value.measure)
     }
 
+    /** Picks a time on the system's clock dialog that a tap on `tag` opens. */
+    private fun pickTime(tag: String, hour: Int, minute: Int) {
+        compose.onNodeWithTag(tag).scrollIntoView().performClick()
+        compose.runOnIdle {
+            val clock = org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.TimePickerDialog
+            clock.updateTime(hour, minute)
+            clock.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun lastNote() = kotlinx.serialization.json.Json.parseToJsonElement(fakeHttp().notes.last()).jsonObject.getValue("text").jsonPrimitive.content
+
+    @Test
+    fun changedOpeningHoursArePickedFromTheOnesTheMapHas() {
+        launch()
+        val model = vm()
+        val bakery = Place(
+            "N900001", "Bäckerei Muster", COLOGNE, category = "shop=bakery", osmType = "node", osmId = 900001,
+            tags = mapOf("opening_hours" to "Mo-Fr 08:00-18:00"),
+        )
+        compose.runOnIdle { model.showPlace(bakery) }
+        waitForTag("placePanel")
+        tap("reportProblem")
+        waitForTag("hoursPick")
+        compose.onNodeWithTag("hoursPick").performClick()
+        // as the map has it: nothing to report yet
+        compose.onNodeWithTag("reportSend").assertIsNotEnabled()
+        pickTime("hoursFrom0:0", 7, 0)
+        compose.onNodeWithTag("hoursOther").scrollIntoView().performClick()
+        compose.onNodeWithTag("hoursDay1:5").scrollIntoView().performClick()
+        // half an answer isn't sent
+        compose.onNodeWithTag("reportSend").assertIsNotEnabled()
+        pickTime("hoursFrom1:0", 8, 0)
+        pickTime("hoursTo1:0", 13, 0)
+        compose.onNodeWithTag("hoursDay1:5").scrollIntoView()
+        saveScreen("hours-report", "reportDialog")
+        compose.onNodeWithTag("reportSend").performClick()
+        waitForTag("reportSent")
+        assertEquals(
+            listOf(
+                "Bäckerei Muster: " + app.getString(R.string.openingHours),
+                app.getString(R.string.hoursBefore) + ": Mo-Fr 08:00-18:00",
+                app.getString(R.string.hoursUnknown) + ": " + java.time.DayOfWeek.SUNDAY.getDisplayName(java.time.format.TextStyle.SHORT, app.resources.configuration.locales[0]),
+                "https://www.openstreetmap.org/node/900001",
+                "",
+                app.getString(R.string.addPlaceNoteTags) + ":",
+                "opening_hours=Mo-Fr 07:00-18:00; Sa 08:00-13:00",
+            ).joinToString("\n"),
+            lastNote(),
+        )
+    }
+
+    @Test
+    fun aMissingPlaceTakesPickedOpeningHours() {
+        launch()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm().onMapLongPress(LngLat(6.94, 50.94)) }
+        waitForText(app.getString(R.string.droppedPin))
+        tap("addPlaceChip")
+        waitForTag("addPlacePanel")
+        enterText("addPlaceName", "Bäcker Peter")
+        tap("addPlaceKind")
+        tap("addPlaceKind:bakery")
+        tap("hoursPick")
+        tap("hoursEveryDay")
+        tap("hoursKind0:ALWAYS")
+        scrollToInSheet("hoursResult").assert(hasText("24/7", substring = true))
+        saveScreen("hours-missing-place")
+        scrollToInSheet("addPlaceSend").assertIsEnabled().performClick()
+        waitForTag("addPlaceSent")
+        assertTrue(lastNote(), lastNote().endsWith("\nname=Bäcker Peter\nshop=bakery\nopening_hours=24/7"))
+    }
+
     @Test
     fun aMissingPlaceAddedAtAPinBecomesANoteWithSuggestedTags() {
         launch()

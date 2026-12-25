@@ -7,7 +7,7 @@ import org.junit.Test
 
 /** Pins the port to the web app's ui/missingPlace.ts (and its missingPlace.test.ts). */
 class MissingPlaceTest {
-    private val labels = MissingNoteLabels("Missing place", "Kind", "Opening hours", "Suggested tags")
+    private val labels = MissingNoteLabels("Missing place", "Kind", "Opening hours", "Opening hours not known for", "Suggested tags")
     private fun kind(id: String) = MISSING_KINDS.first { it.id == id }
 
     @Test
@@ -46,6 +46,25 @@ class MissingPlaceTest {
         assertEquals(
             "Missing place: Dr. Kaya\nKind: Arztpraxis\n\nSuggested tags:\nname=Dr. Kaya\namenity=doctors\nhealthcare=doctor",
             missingPlaceNoteText(MissingPlace("Dr. Kaya", kind("doctor")), kind("doctor"), labels, "de"),
+        )
+    }
+
+    @Test
+    fun `suggests picked hours as a tag, beside what was typed about them`() {
+        val place = MissingPlace("Bäcker Peter", kind("bakery"), hours = "closed in August", picked = NoteHours("Mo-Fr 08:00-18:00", unknown = "Sat, Sun"))
+        assertEquals(
+            listOf(
+                "Missing place: Bäcker Peter",
+                "Kind: Bakery",
+                "Opening hours: closed in August",
+                "Opening hours not known for: Sat, Sun",
+                "",
+                "Suggested tags:",
+                "name=Bäcker Peter",
+                "shop=bakery",
+                "opening_hours=Mo-Fr 08:00-18:00",
+            ).joinToString("\n"),
+            missingPlaceNoteText(place, kind("bakery"), labels, "en"),
         )
     }
 

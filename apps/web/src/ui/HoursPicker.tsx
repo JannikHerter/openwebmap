@@ -178,9 +178,9 @@ export function HoursPicker({
           <div className="hours-row">
             {(
               [
-                ["open", t("openingHours")],
+                ["open", t("hoursOpen")],
                 ["closed", t("closedNow")],
-                ["always", t("open24h")],
+                ["always", t("hoursAlways")],
               ] as const
             ).map(([kind, text]) => (
               <button

@@ -94,6 +94,10 @@ fun geoSubject(name: String, at: LngLat): String =
 fun reviewable(place: Place): Boolean =
     !place.isPin && !place.isMyLocation && place.name.isNotBlank() && !Regex("^(place|boundary)[:=]").containsMatchIn(place.category.orEmpty())
 
+/** Whether its opening hours can be reported: not a street's or a forest's (web: ratings.ts). */
+fun hasHours(place: Place): Boolean = !place.tags["opening_hours"].isNullOrEmpty() ||
+    (reviewable(place) && !Regex("^(highway|natural|waterway|landuse)[:=]").containsMatchIn(place.category.orEmpty()))
+
 /** The name reviews are filed under: the local one ("Kölner Dom"), whatever language the app is in. */
 fun reviewName(place: Place): String = place.tags["name"]?.takeIf { it.isNotBlank() } ?: place.name
 

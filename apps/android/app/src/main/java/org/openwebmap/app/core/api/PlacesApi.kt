@@ -658,7 +658,7 @@ fun noteText(name: String?, text: String, overture: String? = null): String {
 }
 
 /** The longest note the places service takes (apps/places/src/notes.ts). */
-private const val NOTE_LIMIT = 1000
+const val NOTE_LIMIT = 1000
 
 /** A menu link as typed or pasted: an http(s) address, else null (web: reportNote.ts). */
 fun parseMenuLink(input: String): String? {

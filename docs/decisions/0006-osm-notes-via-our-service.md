@@ -65,13 +65,47 @@ website=https://physio-mueller.de/
 phone=0221 123456
 ```
 
-Opening hours stay words (what people type isn't `opening_hours` syntax). A website counts
+Typed opening hours stay words (what people type isn't `opening_hours` syntax); picked ones are a tag
+([below](#picked-opening-hours-2026-12-25)). A website counts
 against the lower link limit. Afterwards the app says what happens next (a volunteer adds it,
 then our next monthly data update shows it) and offers to keep the place among the saved
 places with the note's link, as a reminder on the device (no new storage). Web:
 `ui/missingPlace.ts`, `ui/AddPlacePanel.tsx`; Android: `core/text/MissingPlace.kt`,
 `ui/AddPlaceUi.kt`. Follow-ups: adding the place directly with the user's OSM account
 (option 3), and "Is this place still here?" questions from Overture data.
+
+## Picked opening hours (2026-12-25)
+Wrong opening hours are among the most common errors, and "they close earlier now" leaves the
+volunteer to ask or to go there. So both forms have a picker: days with the same hours are chosen
+together, then "open from … until", "closed" or "24 hours". What somebody picks is syntax, so the
+note has it as a tag to paste, with the old value to compare:
+
+```
+Bäckerei Muster: Opening hours
+Opening hours on the map so far: Mo-Fr 08:00-18:00
+Opening hours not known for: Sun
+https://www.openstreetmap.org/node/900001
+
+Suggested tags:
+opening_hours=Mo-Fr 07:00-18:00; Sa 08:00-13:00
+```
+
+- **Typing stays.** The text field is where it was. Words and picked hours go into the same note, and
+  what is typed is never turned into a tag.
+- **Nothing the person didn't say.** A day nobody picked is missing in the tag and named as not known in
+  words: it isn't "closed" (`off`). Public holidays (`PH`) are there only when they were picked.
+- **A place that has hours starts with them**, if the picker can show them completely. Seasons, sunset,
+  comments, or rules that mean something else than they seem to (`PH off; Mo-Fr 08:00-18:00` is open
+  on a holiday) are shown as text, and the person describes the change in words.
+- **Nights.** `Fr 18:00-02:00; Sa …` closes the bar at midnight by OpenStreetMap's specification, since a
+  rule replaces its whole day. So hours after a night are added with a comma (`Tu-Th 18:00-01:00, Fr-Sa
+  18:00-02:00`), and a closed day after a night comes first (`Su off; Mo-Sa 18:00-02:00`).
+- **The service is unchanged**: the note is ordinary text within its limits. When hours that differ on
+  every day and long words don't fit 1000 characters together, the form says so instead of cutting.
+
+Web: `ui/pickedHours.ts`, `ui/HoursPicker.tsx`; Android: `core/text/PickedHours.kt`,
+`ui/HoursPickerUi.kt`. Both are tested with the same cases
+(`packages/shared/src/fixtures/picked-hours.tsv`), the web also against the `opening_hours` library.
 
 ## Consequences
 - If OSM starts rejecting or limiting our server, add option 3 (OAuth 2 PKCE, e.g.
