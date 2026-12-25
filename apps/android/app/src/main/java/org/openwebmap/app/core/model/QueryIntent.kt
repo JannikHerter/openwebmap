@@ -60,7 +60,7 @@ enum class Cuisine(val id: String, val values: List<String>, val names: List<Str
 
 data class QueryIntent(
     /** Usually one; "Bäckerei oder Café" asks for two. */
-    val categories: List<Category>,
+    val categories: List<ListedKind>,
     val cuisine: Cuisine? = null,
     val filters: List<Filter> = emptyList(),
     /** "near me", "in der Nähe": around the user rather than the map. */
@@ -77,10 +77,15 @@ data class ParsedQuery(
     val intent: QueryIntent?,
     /** What to send to the name search ("pizza" for "pizza near me", "Ikea" for "Ikea in der Nähe"). */
     val searchText: String,
+    /**
+     * "Köln Apotheke": what it asks for if its `location`, the words we don't know, is a town
+     * (`isTownOf`). The caller looks that up; until then it is a name.
+     */
+    val guess: QueryIntent? = null,
 )
 
 private sealed interface Meaning {
-    data class Cat(val id: Category) : Meaning
+    data class Cat(val id: ListedKind) : Meaning
     data class Cuis(val id: Cuisine) : Meaning
     data class Filt(val id: Filter, val note: Note? = null) : Meaning
     data class Near(val nearest: Boolean = false) : Meaning
@@ -96,6 +101,9 @@ private val DASHES = Regex("[-–]")
 
 fun normalizeQuery(text: String): String = normalizeLower(text.lowercase(Locale.ROOT))
 
+/** Letters with a stroke of their own, which NFD doesn't take apart: "møbler", "żłobek". */
+private val STROKES = mapOf('ß' to "ss", 'ø' to "o", 'ł' to "l", 'đ' to "d", 'ı' to "i", 'æ' to "ae")
+
 private fun normalizeLower(text: String): String {
     // The dictionary is mostly printable ASCII, including multiword phrases. Skip
     // Unicode normalization and three regex passes when only hyphens need changing.
@@ -103,7 +111,8 @@ private fun normalizeLower(text: String): String {
         val plain = text.replace('-', ' ').trim()
         if ("  " !in plain) return plain
     }
-    return Normalizer.normalize(text.replace("ß", "ss"), Normalizer.Form.NFD)
+    val letters = buildString(text.length) { for (c in text) STROKES[c]?.let(::append) ?: append(c) }
+    return Normalizer.normalize(letters, Normalizer.Form.NFD)
         .replace(MARKS, "")
         .replace(DASHES, " ")
         .replace(SPACES, " ")
@@ -127,13 +136,15 @@ private val PHRASES: Map<String, Meaning> = LinkedHashMap<String, Meaning>().app
 }
 
 /** First word → maximum phrase length. A single word needs no joining. */
-private val PHRASE_LENGTHS: Map<String, Int> = buildMap {
-    for (phrase in PHRASES.keys) {
+internal fun phraseLengths(phrases: Set<String>): Map<String, Int> = buildMap {
+    for (phrase in phrases) {
         if (' ' !in phrase) continue
         val first = phrase.substringBefore(' ')
         put(first, maxOf(get(first) ?: 1, 1 + phrase.count { it == ' ' }))
     }
 }
+
+private val PHRASE_LENGTHS = phraseLengths(PHRASES.keys)
 
 /** Prefix completion starts at three characters. Keep the dictionary's precedence within each group. */
 private val COMPLETIONS = PHRASES.entries.groupBy { it.key.take(3) }
@@ -158,17 +169,22 @@ private fun tokenize(query: String): List<Token> =
         if (norm.isEmpty()) null else Token(norm, raw, m.range.first, m.range.last + 1)
     }.toList()
 
+/** Our own words first, then the table's. */
+private fun meaningOf(phrase: String, kinds: KindWords?): Meaning? =
+    PHRASES[phrase] ?: kinds?.phrases?.get(phrase)?.let { Meaning.Cat(it) }
+
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
-private fun scan(tokens: List<Token>): List<Item> {
+private fun scan(tokens: List<Token>, kinds: KindWords?): List<Item> {
     val items = mutableListOf<Item>()
     var i = 0
     outer@ while (i < tokens.size) {
         val word = tokens[i].norm
-        for (len in minOf(PHRASE_LENGTHS[word] ?: 1, tokens.size - i) downTo 1) {
+        val longest = maxOf(PHRASE_LENGTHS[word] ?: 1, kinds?.lengths?.get(word) ?: 1)
+        for (len in minOf(longest, tokens.size - i) downTo 1) {
             val key = if (len == 1) word else tokens.subList(i, i + len).joinToString(" ") { it.norm }
             // the French "à" is a place's preposition ("pizza à Lyon"), the English "a" an article
             // ("café with a view"): the same once normalized
-            val meaning = if (key == "a" && tokens[i].raw != "à") Meaning.Stop else PHRASES[key]
+            val meaning = if (key == "a" && tokens[i].raw != "à") Meaning.Stop else meaningOf(key, kinds)
             if (meaning != null) {
                 items += Item(i, i + len, meaning)
                 i += len
@@ -185,8 +201,10 @@ private fun scan(tokens: List<Token>): List<Item> {
 /**
  * While typing: the last word(s) begun ("pizza near m", "café geöf", "tanks") count as the phrase
  * they begin. From 3 letters, and 5 for a category word (with 4 the town of Metz was a butcher).
+ * A word of the table only when it is nearly typed: it has thousands, and a name begins like
+ * one of them easily.
  */
-private fun complete(tokens: List<Token>, items: List<Item>): List<Item> {
+private fun complete(tokens: List<Token>, items: List<Item>, kinds: KindWords?): List<Item> {
     val last = items.lastOrNull() ?: return items
     if (last.meaning != null) return items
     for (n in minOf(3, tokens.size) downTo 1) {
@@ -203,23 +221,34 @@ private fun complete(tokens: List<Token>, items: List<Item>): List<Item> {
             if ((meaning is Meaning.Cat || meaning is Meaning.Cuis) && tail.length < 5) continue
             return items.subList(0, firstItem) + Item(from, tokens.size, meaning)
         }
+        if (kinds == null || tail.length < KIND_LETTERS_TYPED || tail in kinds.alsoNames) continue
+        for ((key, kind) in kinds.completions[tail.take(KIND_LETTERS_TYPED)].orEmpty()) {
+            if (key.length > tail.length + KIND_LETTERS_LEFT || !key.startsWith(tail)) continue
+            return items.subList(0, firstItem) + Item(from, tokens.size, Meaning.Cat(kind))
+        }
     }
     return items
 }
+
+/** Letters that may be missing of a word of the table: "Spielpla", "dentis". */
+private const val KIND_LETTERS_LEFT = 3
+
+/** Between two kinds of place they ask for both: "Kino oder Theater". */
+private val JOINING = setOf("or", "oder", "ou", "and", "und", "et", "en")
 
 private val DIET = setOf(Filter.VEGAN, Filter.VEGETARIAN, Filter.GLUTEN_FREE)
 
 private fun related(a: Cuisine, b: Cuisine) = a == b || b.id in a.values || a.id in b.values
 
-/** Understands a search query; see `QueryIntent`. Pure. */
-fun parseQuery(query: String): ParsedQuery {
+/** Understands a search query; see `QueryIntent`. `kinds`: the shared table's words (`kindWords`). Pure. */
+fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
     val tokens = tokenize(query)
-    val items = complete(tokens, scan(tokens))
+    val items = complete(tokens, scan(tokens, kinds), kinds)
     fun text(a: Int, b: Int) = if (a < b) query.substring(tokens[a].start, tokens[b - 1].end).trim() else ""
     fun capitalized(item: Item) = query.getOrNull(tokens[item.from].start)?.isUpperCase() == true
     fun isThing(m: Meaning?) = m is Meaning.Cat || m is Meaning.Cuis
 
-    val categories = mutableListOf<Category>()
+    val categories = mutableListOf<ListedKind>()
     val filters = mutableListOf<Filter>()
     val notes = mutableListOf<Note>()
     var cuisine: Cuisine? = null
@@ -276,9 +305,11 @@ fun parseQuery(query: String): ParsedQuery {
         val after = items.subList(k + 1, items.size)
         var first = 0
         while (first < after.size && after[first].meaning is Meaning.Stop && !capitalized(after[first])) first++
-        // a word we know, written as a name right after the preposition, is one ("in Essen", "in Best")
+        // a word we know, written as a name right after the preposition, is one ("in Essen", "in
+        // Best"), and so is a kind of place without a category ("laadpaal bij het station")
         fun named(i: Int): Boolean {
             val a = after.getOrNull(i) ?: return false
+            if ((a.meaning as? Meaning.Cat)?.id is PlaceKind) return true
             return a.meaning == null || (i == first && capitalized(a) && a.meaning !is Meaning.Near)
         }
         val thing = categories.isNotEmpty() || implied() != null
@@ -301,12 +332,64 @@ fun parseQuery(query: String): ParsedQuery {
     implied()?.let { if (categories.isEmpty()) categories += it }
     // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
     if (cuisine != null && categories == listOf(Category.BAR)) categories[0] = Category.RESTAURANT
+    if (isName(items, tokens, categories, cuisine)) unknown = true
 
     if (!unknown && categories.isNotEmpty()) {
         val intent = QueryIntent(categories, cuisine, filters, nearMe, nearest, location, notes)
         return ParsedQuery(intent, naming.joinToString(" ").ifEmpty { query.trim() })
     }
-    return ParsedQuery(null, withoutTrailingModifiers(query, tokens, items))
+    // (not "Flughafen Köln", "Berlin Zoo": the one they mean is among the results)
+    val several = categories.isNotEmpty() && categories.none { kinds != null && it in kinds.onePerTown }
+    val town = if (several && location == null) townOf(items, tokens) else null
+    val guess = town?.let { (start, end) ->
+        parseQuery("${query.substring(0, start)} ${query.substring(end)}".trim(), kinds).intent
+            ?.takeIf { it.location == null }?.copy(nearMe = false, location = query.substring(start, end))
+    }
+    return ParsedQuery(null, withoutTrailingModifiers(query, tokens, items), guess)
+}
+
+/**
+ * Kinds of place side by side are a name or something at another: "Hotel Bahnhof", "Restaurant
+ * Strandbad". With "oder" between them they ask for both. The categories' own words may stand
+ * side by side ("bakery café"). (web: `named`)
+ */
+private fun isName(items: List<Item>, tokens: List<Token>, categories: List<ListedKind>, cuisine: Cuisine?): Boolean {
+    if (categories.none { it is PlaceKind }) return false
+    if (cuisine != null) return true
+    // "Le Parc", "The Beach": with an article and nothing else a name, too
+    if (items.size == 2 && items[0].meaning is Meaning.Stop) return true
+    if (categories.size == 1) return false
+    val at = items.indices.filter { items[it].meaning is Meaning.Cat }
+    return at.zipWithNext().any { (from, to) ->
+        items.subList(from + 1, to).none { it.to == it.from + 1 && tokens[it.from].norm in JOINING }
+    }
+}
+
+/** Words of a town's name at most, as in "Freiburg im Breisgau". */
+private const val TOWN_WORDS = 3
+
+/**
+ * "Köln Apotheke", "Apotheke Bad Homburg": the only words we don't know, before or after the
+ * others, may be a town: where they are in the query. Not after a little word: "Café de Paris"
+ * is a name.
+ */
+private fun townOf(items: List<Item>, tokens: List<Token>): Pair<Int, Int>? {
+    fun isThing(it: Item) = it.meaning is Meaning.Cat || it.meaning is Meaning.Cuis
+    var first = items.indexOfFirst { it.meaning == null }
+    val last = items.indexOfLast { it.meaning == null }
+    if (first < 0) return null
+    fun afterStop() = items.getOrNull(first - 1)?.meaning is Meaning.Stop
+    if (items.subList(0, first).any(::isThing)) {
+        if (afterStop() || items.subList(last + 1, items.size).any(::isThing)) return null
+    } else {
+        // "Den Haag apotheek"
+        while (afterStop()) first--
+    }
+    val between = items.subList(first, last + 1)
+    if (between.any { it.meaning != null && it.meaning !is Meaning.Stop && it.meaning !is Meaning.Loc }) return null
+    val start = tokens[between.first().from].start
+    val end = tokens[between.last().to - 1].end
+    return if (end - start < 3 || between.size > TOWN_WORDS) null else start to end
 }
 
 /** "Ikea in der Nähe" → "Ikea", "Starbucks open now" → "Starbucks": the rest is a name. */
@@ -322,7 +405,7 @@ private fun withoutTrailingModifiers(query: String, tokens: List<Token>, items: 
 }
 
 /** The category a search query asks for ("Apotheke", "cafés in der Nähe", "tanks…"), if any. */
-fun matchCategory(query: String): Category? = parseQuery(query).intent?.categories?.firstOrNull()
+fun matchCategory(query: String): Category? = parseQuery(query).intent?.categories?.firstOrNull() as? Category
 
 private val YES = listOf("yes", "only")
 

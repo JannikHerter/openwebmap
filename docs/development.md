@@ -673,6 +673,26 @@ A geocoder of your own (a test index served next to the stack, on its own port) 
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
 (the Vite proxy sends `/api/search/*` there, without the prefix).
 
+### The kinds of place the search knows
+
+"Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
+kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
+`packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`) and to the
+Android app's `KindData.kt`; a test fails when the two differ.
+
+- The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
+  says how to get its package.
+- Which kinds, our own words for them, and words that must not name one are in
+  `scripts/data/place-kinds-list.ts`. That is the file to change.
+- `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
+  `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or
+  `NEVER_KINDS` (never: "Massa").
+- After a change run `intent.test.ts` and Android's `QueryIntentTest`: `intent-cases.json` has the names
+  that must stay names.
+
+A kind only finds places that the index has, and that has only places with a name
+([gaps](research/2026-12-natural-language-search.md#gaps-and-next-steps)).
+
 ### Public transport
 
 `scripts/data/download-transit.sh` fetches the timetables listed in

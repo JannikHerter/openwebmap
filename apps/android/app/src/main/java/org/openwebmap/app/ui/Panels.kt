@@ -133,6 +133,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Filter
 import org.openwebmap.app.core.model.parseQuery
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.FilterGroup
 import org.openwebmap.app.core.model.Fix
@@ -427,9 +428,11 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
             }
         }
     }
-    val intent = remember(ui.query, ui.searchTarget) {
-        if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
+    val parsed = remember(ui.query, ui.searchTarget, vm.strings.language) {
+        if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query, kindWords(vm.strings.language)) else null
     }
+    // "Köln Apotheke": once Köln was found to be a town
+    val intent = parsed?.intent ?: parsed?.guess?.takeIf { ui.query in ui.townQueries }
     val editor = remember { mutableStateOf(TextFieldValue(ui.query, TextRange(ui.query.length))) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -492,13 +495,13 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         val near = ui.near
                         // the cuisine's name ("Pizza"), else the categories' names (web: intentTitle)
                         val title = intent.cuisine?.let { cuisineLabel(it.id, vm.strings.language) }
-                            ?: intent.categories.map { stringResource(it.label) }.joinToString(" · ")
+                            ?: intent.categories.map { label(it) }.joinToString(" · ")
                         val where = when {
                             intent.location != null -> stringResource(R.string.nearbyPlace, intent.location)
                             near != null && !intent.nearMe -> nearbyTitle(near)
                             else -> stringResource(R.string.nearby)
                         }
-                        val details = listOfNotNull(intent.cuisine?.let { stringResource(category.label) }) +
+                        val details = listOfNotNull(intent.cuisine?.let { label(category) }) +
                             intent.filters.map { stringResource(it.label) } + where
                         PlaceRow(
                             Place(
@@ -1081,7 +1084,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
     }
     Column {
         // the chosen categories (one or more: their chips below; web: CategoryPanel.tsx)
-        val title = ui.categories.map { stringResource(it.label) }.joinToString(", ").ifEmpty { stringResource(R.string.nearby) }
+        val title = ui.categories.map { label(it) }.joinToString(", ").ifEmpty { stringResource(R.string.nearby) }
         PanelHeader(title, onBack = { vm.back() })
         // around what: a place (and the distances from it), or where the map looks
         val near = ui.near
@@ -1261,9 +1264,9 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
                 FilterChip(
                     selected = c in ui.categories,
                     onClick = { vm.toggleCategory(c) },
-                    label = { Text(stringResource(c.label)) },
+                    label = { Text(label(c)) },
                     leadingIcon = { OwmIcon(c.icon, null, size = 18.dp) },
-                    modifier = Modifier.testTag("categoryChip_${c.name}"),
+                    modifier = Modifier.testTag("categoryChip_$c"),
                 )
             }
         }
