@@ -1,6 +1,7 @@
 """Bremen's and Bremerhaven's heights as GeoTIFFs, added to another state's index: bremen.py <index.json> <folder> <out.json>
 Four zips of text (3.3 GB, Landesamt GeoInformation Bremen, CC BY 4.0, metaver 5FDCE552-… and 2351ABA6-…, read 2026-12-25), flown
-2015 (Bremerhaven) and 2017 (Bremen). A kilometre on the border has both states' files: the index lists the other state's first."""
+2015 (Bremerhaven) and 2017 (Bremen). A kilometre on the border has both states' files: the index lists the other state's first.
+Its server doesn't answer GitHub's runners (2026-12-25), so this runs on a machine of ours, and so do the blocks it names."""
 import json, os, re, subprocess, sys, zipfile
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np, rasterio
@@ -44,12 +45,13 @@ if __name__ == '__main__':
     found = {'dom1': {}, 'dgm1': {}}
     for url in ZIPS:
         path, year = f'{folder}/{url.rsplit("/", 1)[1]}', re.search(r'_(20\d\d)_', url)[1]
-        subprocess.run(['curl', '-sSfL', '--retry', '5', '-C', '-', '-o', path, url], check=True)
+        if not os.path.exists(path):  # (started again: what is there is kept)
+            subprocess.run(['curl', '-sSfL', '--retry', '5', '-C', '-', '-o', f'{path}.part', url], check=True)
+            os.rename(f'{path}.part', path)
         with zipfile.ZipFile(path) as z: members = [m for m in z.namelist() if name_of(m)]
         with ProcessPoolExecutor() as pool:
             for kind, k, f, full in pool.map(convert, [(path, m, year, folder) for m in members]):
                 if full: found[kind][k] = f
-        os.remove(path)
         print(url.rsplit('/', 1)[1], len(members), 'km2', flush=True)
     with open(index) as f: d = json.load(f)
     both, shared = found['dom1'].keys() & found['dgm1'].keys(), 0
