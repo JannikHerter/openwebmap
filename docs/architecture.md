@@ -654,6 +654,10 @@ At zoom 4 and below a position gives no location score. It says the country (pla
 0.25, well-known ones nothing) and how far away a short name is (the third rule). The apps ask their
 "anywhere" request that way, with the map's centre to 0.1°.
 
+The apps put its best-known answer first only when nothing near the map is called what was typed
+(`mergeResults`). When its name only begins so ("hno" → Hnojné in Slovakia), anything called so within
+100 km comes first ("HNO-Arzt Ehingen"); with none, it is the landmark being typed ("eiffelt").
+
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,
 wherever it is (near the map is no criterion: on a wide view it is the whole region); a typo
