@@ -260,6 +260,16 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Saved places move between devices in a link fragment, without a server. Saved places can
   be home or work (one tap to directions from the home screen), carry a note and belong to a
   named list (`src/place/saved.ts`); export, import and transfer keep these.
+- **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
+  3,000, and a full list or a full storage refuses the new one and says so. On the web they are
+  one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both
+  (50 to 90 ms), a write to `localStorage` says at once whether it worked, and older versions
+  of the app read it too. 3,000 with all their tags (about 600 characters each) fit into the
+  5 MiB of every browser; WebKit counts two bytes a character once one isn't Latin. The first saved
+  place asks for persistent storage. WebKit deletes a site's storage after
+  [7 days without a tap on it](https://webkit.org/tracking-prevention/), but not that of an app
+  on the home screen (which starts empty, apart from Safari's): there the app offers a backup
+  file. A transfer link carries about 1,000 places, a shared list 200: more go by file.
 - **Link previews**: a shared place link (`/?place=…&name=…`) shows the place's name, address
   and a map in messengers like other map apps' links do. The app is a single page that sets
   its title only when it runs, and link-preview fetchers don't run it, so the gateway sends
