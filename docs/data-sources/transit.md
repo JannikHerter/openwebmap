@@ -963,8 +963,8 @@ remaining battery ranges or prices.
   system: id, country, address, licence and where it was read, whom to name with which page.
   A system with `off` is known and left out, for the reason given there. `sharing-feeds.py` reads
   it for the served countries (`REGION_COUNTRIES`), `import-transit.sh` writes the result to
-  `data/transit/live/gbfs-feeds.json`, and an import built elsewhere is refused when it says
-  anything about a system that this checkout's list doesn't, a changed credit too (`refresh-transit.sh`). The systems that need a header are in
+  `data/transit/live/gbfs-feeds.json`, and a box that gets its imports from elsewhere writes
+  it from its own checkout's list (`refresh-transit.sh`). The systems that need a header are in
   `gbfs-header-feeds.json` next to it: a transit service from before the headers, also after a
   rollback, reads only the first file and would ask these publishers without.
 - Feeds are untrusted: the files a feed lists (and redirects) must be https on the feed's own
