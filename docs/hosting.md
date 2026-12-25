@@ -428,6 +428,20 @@ So the geocoder locks a page in memory once a search has used it, up to `GEOCODE
 off). Nothing is read for it in advance. Above the limit the index is let go part by part until there is room
 again, and pages used again are locked again (`apps/geocoder/src/keep.rs`).
 
+Measured in a virtual machine with openwebmap.org's kernel (6.12) and too little memory (1.3 GB): 83 addresses
+asked again and again, with routes in seven countries and tile reads between them:
+
+| | without | with |
+|---|---|---|
+| disk waits of a known address | 233–321 | 0.0–0.1 |
+| its time, middle | 61–99 ms | 3 ms |
+| the same right after a restart | 226 waits | 0 |
+| disk waits of a route | 280–329 | 323–353 |
+
+With 16 searches at once at most 335 MB were locked (limit 300) and the container used 763 MB. An address that
+is asked rarely still goes when many new ones come: with a limit of 150 MB and ~1 GB of new pages a round, known
+ones waited 142–191 times. _Not measured_: public transport plans next to it.
+
 - The locked pages count towards the container's limit (`GEOCODER_MEMORY`) like its other page cache, and the
   kernel can't take them back: leave room for the process itself (~170 MB) and for what is only cached.
 - It needs `ulimits: memlock: -1` of `infra/docker-compose.yml`. `docker logs openwebmap-geocoder-1 2>&1 | grep memory`
