@@ -219,6 +219,24 @@ fn a_city_that_is_a_county_or_a_state_is_a_municipality() {
 }
 
 #[test]
+fn a_long_river_is_in_no_town_but_in_a_city_state() {
+    let river = |metres: f64, more: &str| {
+        let line = vec![at(-metres / 2.0, 10.0), at(metres / 2.0, 10.0)];
+        let tags = tags(&format!("waterway=river, name=Ache{more}"));
+        Thing { id: Id::Way(60), tags, shape: Shape::Lines(vec![line]) }
+    };
+    let is_in = |level, river: &Thing| {
+        let answer = ask("de", &city(level, "city", 150.0), &[], river);
+        assert_eq!(answer.kind, Kind::Other);
+        (answer.town.is_some(), answer.postcode.is_some())
+    };
+    assert_eq!(is_in(8, &river(8_000.0, "")), (true, true));
+    assert_eq!(is_in(8, &river(12_000.0, "")), (false, false));
+    assert_eq!(is_in(8, &river(12_000.0, ", addr:city=Trier")), (true, false));
+    assert_eq!(is_in(4, &river(12_000.0, "")), (true, true));
+}
+
+#[test]
 fn a_shop_far_from_the_middle_of_a_large_building_is_in_it() {
     let mall = "building=retail, addr:housenumber=7, addr:street=Ring";
     let town = [

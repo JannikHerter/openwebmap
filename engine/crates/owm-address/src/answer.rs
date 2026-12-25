@@ -178,6 +178,9 @@ struct Case<'a> {
 /// The [`Why`] of answers that the object gives itself.
 const OWN: [Why; 3] = ["own", "relation", "own place"];
 
+/// Metres. A river or a forest that is longer mostly lies outside the municipality its middle is in.
+const LONG: f64 = 10_000.0;
+
 /// Metres. Most questions are answered by the first houses around.
 const STEPS: [f64; 3] = [60.0, 200.0, 500.0];
 
@@ -236,6 +239,14 @@ impl Evidence {
         if matches!(answer.kind, Kind::City | Kind::County | Kind::State | Kind::Country) {
             // a town has more postcodes than the one at its centre
             answer.postcode = answer.postcode.filter(|(_, why)| OWN.contains(why));
+        }
+        if answer.kind == Kind::Other && !case.is_city_state(&parts) {
+            let size = thing.bounds().map_or(0, Bounds::size);
+            if f64::from(size) * metres > LONG {
+                answer.town = answer.town.filter(|(_, why)| OWN.contains(why));
+                answer.postcode = answer.postcode.filter(|(_, why)| OWN.contains(why));
+                answer.parts.retain(|(role, _)| *role < Role::Municipality);
+            }
         }
         Some(answer)
     }
@@ -796,6 +807,12 @@ impl<'a> Case<'a> {
             && s.called == area.called
             && distance2(s.at, area.middle) <= units(area.middle, SEAT).powi(2)
             && self.e.is_in(s.at, area)
+    }
+
+    /// Whether the municipality is larger than others: a state or a county itself.
+    fn is_city_state(&self, borders: &[(Role, &Area)]) -> bool {
+        self.municipality
+            .is_some_and(|m| borders.iter().any(|(r, a)| a.id == m.id && *r < Role::Municipality))
     }
 
     /// Whether a border is the one of a city or town with its name.
