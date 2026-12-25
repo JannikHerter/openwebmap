@@ -7,8 +7,9 @@ on:
     paths: [.github/workflows/address-paris.yml]
 permissions:
   contents: read
+  actions: read
 env:
-  asked: 1
+  asked: 2
   DATE: 261219
 jobs:
   slots:
