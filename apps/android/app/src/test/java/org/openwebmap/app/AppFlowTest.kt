@@ -2983,7 +2983,7 @@ open class AppFlowTest : AppTest() {
         waitForText(app.getString(R.string.tripLive, at("17:47")))
         assertEquals(setOf(rb, ice), fakeHttp().runsAsked.toSet())
         assertEquals(0, shown("tripFails"))
-        waitForText(app.getString(R.string.tripDepartureChanged, "ICE 62", "Köln Messe/Deutz Bf", at("18:04"), at("17:58")))
+        waitForText(app.getString(R.string.tripDepartureChanged, "ICE 118", "Köln Messe/Deutz Bf", at("18:04"), at("17:58")))
         waitForText(app.getString(R.string.tripArrivalChanged, at("18:32"), at("18:26")))
         saveScreen("transit-live")
         // a minute later the first train is late: the ICE leaves too soon, the next one doesn't
@@ -2995,7 +2995,7 @@ open class AppFlowTest : AppTest() {
         tap("itinerary-0")
         waitForTag("tripFails")
         assertEquals(setOf(rb, ice, next), fakeHttp().runsAsked.toSet())
-        waitForText(app.getString(R.string.tripChangeFails, "Köln Messe/Deutz Bf", "ICE 62", at("18:04"), at("18:08")))
+        waitForText(app.getString(R.string.tripChangeFails, "Köln Messe/Deutz Bf", "ICE 118", at("18:04"), at("18:08")))
         saveScreen("transit-live-fails")
         scrollToInSheet("noTimeToChange")
         saveScreen("transit-live-fails-change")
