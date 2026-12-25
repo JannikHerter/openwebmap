@@ -577,6 +577,8 @@ on 2026-12-24 (Tuesday, 12 January 2027):
   longer: they are left out while Sweden's file is good, and Vy's four Göteborg trains from Sweden's file (`replaces`). With them go about four
   short trips a day that Sweden's file lacks (Boden to Luleå, Göteborg to Halmstad). DELFI has 717 of ÖBB's,
   607 with the same number: the boards show those once. Of the others most are night trains whose parts have numbers of their own.
+- **Across the border** ÖBB's trains end at the first station: RJX 133 "to Venezia Santa Lucia" at Tarvisio. Some go on as a second trip
+  (RJX 63 from Hegyeshalom to Budapest), or are whole in DELFI's file. Wien to Venice by day has no answer without a change.
 - **Two trains, one departure:** ÖBB's coupled trains (RJX 162 and RJX 562 between Vienna and Innsbruck) are two trains with two destinations, and stay two.
 - **Sweden's licence** names "Data from the GTFS Sverige 2 API". We take the file from the publisher's open archive of the same
   data, which is one version behind the one that a free key gets.
