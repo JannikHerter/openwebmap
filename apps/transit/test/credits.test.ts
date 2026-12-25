@@ -37,6 +37,16 @@ it("names every publisher once, by country, with licence and date, and trusts no
   expect(page).not.toContain("javascript:");
 });
 
+it("names who the stations' positions are from, and that we changed them", () => {
+  const era = { country: "ro", credit: "ERA", licence: "CC BY 4.0", positions: true };
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    expect(creditsPage([era], lang), lang).toMatch(
+      /<bdi>ERA<\/bdi> \([^)]{20,}\)<\/td><td>CC BY 4\.0/,
+    );
+  }
+  expect(creditsPage([era], "de")).toContain("(Lage der Bahnhöfe, teils von uns korrigiert)");
+});
+
 it("says how the timetable is made, and that ODbL databases stay under the ODbL", () => {
   const odbl = 'href="https://opendatacommons.org/licenses/odbl/1-0/"';
   for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
