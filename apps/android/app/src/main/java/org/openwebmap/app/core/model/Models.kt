@@ -42,10 +42,30 @@ data class Place(
     @Transient val otherNames: List<String> = emptyList(),
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
+    /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
+    @Transient val visit: Visit? = null,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
+
+    /** What charging there adds to the trip: nothing where the driver set how long they stay. */
+    val chargingMinutes: Int get() = if (visit?.stayMin == null) plannedChargingMinutes else 0
 }
+
+/** How long a trip stays at a stop, and its times there (web: directions/visits.ts `Visit`). */
+data class Visit(
+    val stayMin: Int? = null,
+    /** Not leaving before (epoch ms). */
+    val leaveAfter: Long? = null,
+    /** To be there by (epoch ms). */
+    val arriveBy: Long? = null,
+) {
+    /** It has a time on the clock: the order of the stops matters then. */
+    val isFixed: Boolean get() = leaveAfter != null || arriveBy != null
+}
+
+/** The longest stay to choose: a day. */
+const val MAX_STAY_MIN = 24 * 60
 
 /** The geocoder's address of a place in parts (web: `Place.addr`). */
 @Serializable
