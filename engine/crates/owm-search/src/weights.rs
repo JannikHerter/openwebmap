@@ -145,7 +145,7 @@ impl Default for Weights {
             short_final: 0.0,
             group_imp: 0.0,
             city: 0.15,
-            city_around: 0.1,
+            city_around: 0.05,
             sel_city: 4.0,
             city_group: 1.0,
             street_group: 0.4,

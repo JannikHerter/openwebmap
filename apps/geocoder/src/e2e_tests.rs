@@ -750,6 +750,20 @@ fn the_municipality_of_a_village_is_typed() {
             r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"R","object_id":{id},"osm_key":"place","osm_value":"town","address_type":"city","importance":0.4,"name":{{"name":"{name}"}},"country_code":"be","centroid":[4.5,50.5]}}]}}"#
         ));
     }
+    // a town of two languages, and the station named after it in a village of its municipality
+    for (id, tags, importance, address) in [
+        (30, r#""osm_key":"place","osm_value":"town","address_type":"city""#, 0.3, ""),
+        (
+            31,
+            r#""osm_key":"railway","osm_value":"station","address_type":"house""#,
+            0.29,
+            r#""address":{"city":"Pasbrug","other":["Sint-Katelijne-Waver"],"other:fr":["Wavre-Sainte-Catherine"]},"#,
+        ),
+    ] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"N","object_id":{id},{tags},"importance":{importance},"name":{{"name":"Sint-Katelijne-Waver","name:fr":"Wavre-Sainte-Catherine"}},{address}"country_code":"be","centroid":[4.5,51.0]}}]}}"#
+        ));
+    }
     let dump = dump.join("\n") + "\n";
     let dir = TempDir::new("municipality");
     let opts = options(&dir);
@@ -767,6 +781,9 @@ fn the_municipality_of_a_village_is_typed() {
         ("q=Rue+Neuve+2+Espierres-Helchin", 10),
         ("q=Rue+Haute+1+Seraing", 12),
         ("q=Rue+Haute+1+Ougr%C3%A9e", 11),
+        // a town's name alone is the town
+        ("q=Wavre-Sainte-Catherine", 30),
+        ("q=Sint-Katelijne-Waver", 30),
     ] {
         let p = first(&e, q, false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");

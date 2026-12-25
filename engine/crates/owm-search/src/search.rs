@@ -2116,7 +2116,7 @@ fn city_named(
         }
     }
     // the other areas are only among the terms (folded already): those that are no name of
-    // something larger, or the postcode
+    // something larger, or the postcode, nor all that is typed (then the town itself is meant)
     let (qq, own) = (format!(" {} ", q.norm), format!(" {own} "));
     let cc = info.cc.to_lowercase();
     let pc = info.pc.as_ref().map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]);
@@ -2127,7 +2127,7 @@ fn city_named(
             let pat = format!(" {t} ");
             !t.is_empty() && qq.contains(&pat) && !own.contains(&pat)
         })
-        .filter(|t| **t != cc && !pc.iter().flatten().any(|pc| pc == *t))
+        .filter(|t| **t != cc && **t != q.norm && !pc.iter().flatten().any(|pc| pc == *t))
         .collect();
     if !named.is_empty()
         && let Some(names) = e.country_names(&cc)
