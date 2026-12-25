@@ -115,16 +115,20 @@ repository. To send to `meteoalarm@geosphere.at`:
 > 2. May we also pass on the outlines, or a simplified version of them, for example to draw a
 >    warned area on the map, or as a file in our public source code repository? If so, under which
 >    licence and with which credit?
-> 3. Is there an address that always has the newest version of the files?
-> 4. May we show the disclaimer about time delays in the reader's language? Today it is in English
+> 3. The map in our app draws the polygons inside your warnings slightly simplified. One tap shows
+>    the warning's original text and its original polygon. Do we understand §5 ("along with the
+>    same Information without any material change") correctly?
+> 4. Is there an address that always has the newest version of the files?
+> 5. May we show the disclaimer about time delays in the reader's language? Today it is in English
 >    for everyone, word for word as in §5.
 >
-> Until you answer, we show only the warnings that carry polygons.
+> Until you answer, we show only the warnings that carry polygons, and mark the other countries
+> on the map as "not available".
 >
 > Kind regards
 
 If the answer to 1 is yes: set `PLACES_METEOALARM_AREAS=1` in the server's `.env` and restart
-places. (3 matters because the file's name has its date: `meteoalarm-areas.ts`.)
+places. (4 matters because the file's name has its date: `meteoalarm-areas.ts`.)
 
 ## Mobilithek
 
