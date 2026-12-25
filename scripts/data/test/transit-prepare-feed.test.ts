@@ -731,6 +731,21 @@ describe("transit-prepare-feed.py", () => {
     expect(log.includes("trip_headsign stays")).toBe(railClass === "sncf" && !renamed);
   });
 
+  it("trims line ids that only one file pads", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1  ,A,C1  ,Aeropuerto   ,2   \nr2,A,RE 1,,2\nr3,A,ICE,,3\n",
+      "trips.txt": "route_id,service_id,trip_id\nr1,now,t1\nr2 ,now,t3\n",
+    });
+    for (const days of [["--first-day", "2026-12-10", "--days", "10"], []]) {
+      run(zip, ...days);
+      expect(out("routes.txt")).toContain("\nr1,A,C1,Aeropuerto,2\nr2,A,RE 1,,2\n");
+      expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\nr2,now,t3\n");
+    }
+  });
+
   it("trims trip ids that only one file pads", () => {
     const trips = "route_id,service_id,trip_id\nr1,now,t1  \nr1,past,t2 \nr2,extra,t3\n";
     const stopTimes =

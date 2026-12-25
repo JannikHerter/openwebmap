@@ -607,8 +607,8 @@ Only what is open, read on 2026-12-24:
   trains are missing and there may be one (`noTrains` in both coverage lists). In Spain and Austria it's the other way round: trains, but few cities (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
   Trips that the regional file has whole, on all their days, are left out of the suburban one (`not_in`, about 290 a day). What stays has a stop more or another minute.
-- **Trains without stops.** The suburban file pads the trip ids of `trips.txt` with blanks, but not in `stop_times.txt`. MOTIS takes them for other ids:
-  20,198 of 130,290 trains would have been missing, without a word. The import trims trip ids now, in every file.
+- **Padded ids.** The suburban file pads the line ids of `routes.txt` and many trip ids of `trips.txt` with blanks, but not where other files name them.
+  MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
 - **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, MD, Regional) regional: `rail_lines`.
 - **How long a file lasts.** Gdańsk's covers two weeks and is made anew every day, Milan's about a month. Both come in anew by themselves. Milan's of
   1 December has few trips after 24 December, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".

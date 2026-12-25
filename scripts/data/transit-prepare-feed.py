@@ -185,14 +185,15 @@ def header(line):
 
 def read_rows(z, name):
     """A file of the zip row by row, as dicts by the header's names (a short row: without
-    the missing ones). Trip ids without the blanks around them, see filter_rows."""
+    the missing ones). Trip and line ids without the blanks around them, see filter_rows."""
     with z.open(name) as raw:
         src = io.BufferedReader(raw, 1 << 20)
         head = header(src.readline())
         for line in src:
             row = dict(zip(head, fields(line)))
-            if "trip_id" in row:
-                row["trip_id"] = trim(row["trip_id"])
+            for k in ("trip_id", "route_id"):
+                if k in row:
+                    row[k] = trim(row[k])
             yield row
 
 
@@ -577,13 +578,16 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     them). `headsigns`: another name for that column. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
     around them, which MOTIS takes for a part of the id: Renfe pads those of trips.txt, but not the
-    same ones in stop_times.txt (15 % of its trains had no stops). Returns (rows, kept)."""
+    same ones in stop_times.txt (15 % of its trains had no stops). Line ids lose them always, as in
+    classify_routes: Renfe pads those of routes.txt, and MOTIS had 78 of its 130,290 trains.
+    Returns (rows, kept)."""
     first = src.readline()
     dst.write(first.replace(b"trip_headsign", headsigns) if headsigns else first)
     head = header(first)
     col = head.index("trip_id")
     sign = head.index("trip_headsign") if codes is not None and "trip_headsign" in head else None
     stop_col = head.index("stop_id") if calls_of else -1
+    line_col = head.index("route_id") if "route_id" in head else None
     rows = kept = 0
     for line in src:
         rows += 1
@@ -598,6 +602,12 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
             if trim_ids:
                 r = r or fields(line)
                 r[col] = tid
+                line = csv_line(r, line)
+        if line_col is not None:
+            of = cell(line, line_col) if r is None else r[line_col] if len(r) > line_col else ""
+            if of and of != trim(of):
+                r = r or fields(line)
+                r[line_col] = trim(of)
                 line = csv_line(r, line)
         if tid in calls_of:
             stops.add(cell(line, stop_col))
@@ -657,6 +667,10 @@ def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=
     name = head.index("route_short_name") if "route_short_name" in head else rid
     for line in src:
         r = fields(line)
+        if len(r) > rid and r[rid] != trim(r[rid]):
+            # (a file that pads its ids pads the names too)
+            r = [trim(c) for c in r]
+            line = csv_line(r, line)
         if bus_class and len(r) == len(head) and r[rt] == "3":
             r[rt] = bus_class
             changed.append(r[name].strip())
