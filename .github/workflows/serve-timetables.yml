@@ -34,9 +34,9 @@ jobs:
         with: { node-version: 24 }
       - name: Is everything there?
         run: |
-          grep -E '^(TIMETABLE|MOTIS|OWM_VERSION|DAY|SPLITS|PLAN_FACTOR|GRAPH|NEXT_SPLITS)=[A-Za-z0-9 ./:_-]+$' .github/trial/serve.run | tee -a "$GITHUB_ENV"
+          grep -E '^(TIMETABLE|MOTIS|OWM_VERSION|DAY|SPLITS|PLAN_FACTOR|GRAPH|NEXT_SPLITS|GEOCODER)=[A-Za-z0-9 ./:_-]+$' .github/trial/serve.run | tee -a "$GITHUB_ENV"
           set -a; . <(sed 's/=\(.*\)/="\1"/' "$GITHUB_ENV"); set +a
-          for v in TIMETABLE MOTIS OWM_VERSION DAY SPLITS PLAN_FACTOR GRAPH NEXT_SPLITS; do [[ -n ${!v:-} ]] || { echo "::error::no $v in serve.run"; exit 1; }; done
+          for v in TIMETABLE MOTIS OWM_VERSION DAY SPLITS PLAN_FACTOR GRAPH NEXT_SPLITS GEOCODER; do [[ -n ${!v:-} ]] || { echo "::error::no $v in serve.run"; exit 1; }; done
           for a in "$MOTIS" "$GRAPH" 51558580708/twelve 51575832412/lasts; do
             n="$(gh api "repos/$GH_REPO/actions/runs/${a%%/*}/artifacts?name=${a#*/}" --jq '[.artifacts[]|select(.expired|not)]|length')"
             ((n > 0)) || { echo "::error::no artifact $a"; exit 1; }
@@ -56,6 +56,7 @@ jobs:
           mkdir -p out
           { cat .github/trial/serve.run; lscpu | grep "Model name"; uname -r; df -h /; } | tee out/host.txt
           for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
+          .github/trial/geocoder.sh fetch "$GEOCODER" | tee -a out/host.txt
       - name: Requests and timetable
         run: |
           get() { # <run id>/<artifact> <folder>

@@ -92,7 +92,7 @@ PY
 
 compose() {
   docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml \
-    -f scripts/bench/stack/compose.yml --profile traffic --profile apps "$@"
+    -f scripts/bench/stack/compose.yml ${EXTRA_COMPOSE:+-f "$EXTRA_COMPOSE"} --profile traffic --profile apps "$@"
 }
 
 anon_mb() { # service…: what their processes hold together
