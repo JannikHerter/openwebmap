@@ -1173,9 +1173,9 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79",
   },
   {
-    name: "Roma Capitale",
-    licence: "CC BY 4.0",
-    url: "https://www.dati.gov.it/view-dataset/dataset?id=5bb208ed-e7ce-48c7-afc4-bf8dd15ea6fc",
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
   },
   {
     name: "Regione Toscana",
@@ -1275,6 +1275,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/dataset/trip-updates-gtfs_realtime/",
+  },
+  {
+    name: "Renfe Operadora",
+    licence: "CC BY 4.0",
+    url: "https://data.renfe.com/dataset/horarios-viaje-alta-velocidad-larga-media-distancia",
   },
   {
     name: "Communauté de Communes du Sud Corse",
@@ -1700,6 +1705,26 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Keolis Menton Riviera",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-reseau-zest",
+  },
+  {
+    name: "Zagrebački električni tramvaj d.o.o.",
+    licence: "Otvorena dozvola",
+    url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
+  },
+  {
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
+  },
+  {
+    name: "ZTM Gdańsk",
+    licence: "CC BY 4.0",
+    url: "https://ckan.multimediagdansk.pl/dataset/tristar",
+  },
+  {
+    name: "ZTP w Krakowie",
+    licence: "CC BY 4.0",
+    url: "https://gtfs.ztp.krakow.pl/",
   },
   {
     name: "ZDiTM Szczecin",
