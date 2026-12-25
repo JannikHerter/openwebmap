@@ -129,11 +129,14 @@ else
     die "neither download.geofabrik.de nor its mirror answers: try again later"
   photon="$(remote_size "https://download1.graphhopper.com/public/$dump/photon-dump-${dump##*/}-1.0-latest.jsonl.zst")" ||
     die "download1.graphhopper.com doesn't answer: try again later"
-  planet="https://build.protomaps.com/$(scripts/data/download.sh basemap-build)"
   area="$(tiles_area)"
-  basemap="$(si_bytes "$(extract_size "$planet" /dev/null "$area")")"
-  world="$(si_bytes "$(extract_size "$planet" /dev/null --maxzoom=8)")"
-  terrain="$(si_bytes "$(extract_size https://download.mapterhorn.com/planet.pmtiles /dev/null "$area" --maxzoom=12)")"
+  planet="https://build.protomaps.com/$(scripts/data/download.sh basemap-build)" &&
+    basemap="$(extract_size "$planet" /dev/null "$area")" &&
+    world="$(extract_size "$planet" /dev/null --maxzoom=8)" ||
+    die "build.protomaps.com doesn't answer: try again later"
+  terrain="$(extract_size https://download.mapterhorn.com/planet.pmtiles /dev/null "$area" --maxzoom=12)" ||
+    die "download.mapterhorn.com doesn't answer: try again later"
+  basemap="$(si_bytes "$basemap")" world="$(si_bytes "$world")" terrain="$(si_bytes "$terrain")"
   # a tile of 26 MB per degree, less than half of that to download
   elevation="$(awk -F, -v size=25934402 '
   function floor(x) { return x < int(x) ? int(x) - 1 : int(x) }
@@ -160,8 +163,8 @@ if ((ready)); then
   disk_data=$GB memory=$GB
 else
   disk_data=$((osm * 5 + photon * 2 + basemap * 2 + world + terrain * 2 + elevation + GB / 2))
-  # what an earlier run has done already needs no room again
-  [[ ! -d $DATA ]] || disk_data=$((disk_data - $(du -sB1 "$DATA" | cut -f1)))
+  # what an earlier run has done already needs no room again (all of it does for newer data)
+  [[ ! -d $STATE ]] || disk_data=$((disk_data - $(du -sB1 "$DATA" | cut -f1)))
   ((disk_data > GB)) || disk_data=$GB
 fi
 if docker image inspect openwebmap/places:local >/dev/null 2>&1; then disk_images=$GB; fi
@@ -169,8 +172,7 @@ avail() { df -B1 --output=avail "$1" 2>/dev/null | tail -n 1; }
 short=()
 fits() { # what, needed, where
   local free
-  free="$(avail "$3")"
-  [[ -n $free ]] || return 0 # (Docker's folder can be out of sight, in a virtual machine)
+  free="$(avail "$3")" || return 0 # (Docker's folder can be out of sight, in a virtual machine)
   row "disk for $1, $(gb "$free") GB free" "$2"
   ((free >= $2)) || short+=("not enough disk in $3: $(gb "$2") GB needed, $(gb "$free") GB free")
 }
@@ -285,6 +287,9 @@ if [[ -n $have ]]; then
   log "programs: done already"
 elif [[ -n $commit ]]; then
   run programs pull_images "$commit"
+elif ((ready && build == 0)) && docker image inspect openwebmap/{valhalla,geocoder,traffic,places,tiles}:local >/dev/null 2>&1; then
+  log "programs: kept, although the services' code is another now. To build one:" \
+    "docker compose -f infra/docker-compose.yml up -d --build <service>"
 else
   ((build)) || log "no images of these services from CI: building them here (10 to 30 min the first time)"
   run programs build_images
@@ -309,7 +314,7 @@ step fonts 1 "$DATA/assets/fonts" scripts/data/download.sh assets
 step roads "$country" "$osm_file" scripts/data/download.sh osm
 step addresses "$country" "$DATA/photon/${dump##*/}.jsonl.zst" scripts/data/download.sh photon
 # (a warning only: nobody's quickstart should wait for a publisher's server)
-scripts/data/download.sh lez >"$LOGS/quickstart-zones.log" 2>&1 ||
+((ready)) || scripts/data/download.sh lez >"$LOGS/quickstart-zones.log" 2>&1 ||
   echo "WARNING: no low-emission zones (data/logs/quickstart-zones.log)"
 
 export TILES_IMAGE=openwebmap/tiles:local

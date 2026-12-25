@@ -94,9 +94,9 @@ esac`,
   write(
     join(bin, "docker"),
     `${note("docker")}case "$*" in
-  info*) echo / ;;
+  info*) echo "\${DOCKER_ROOT:-/}" ;;
   "ps -a"*) cat "${tmp}/stacks" 2>/dev/null ;;
-  "image inspect"*) exit 1 ;;
+  "image inspect"*) [[ -e "${tmp}/images" && "$*" != *--format* ]] ;;
   "manifest inspect"*) [[ -e "${tmp}/registry" ]] || { cat "${tmp}/registry-error" 2>/dev/null || echo "manifest unknown"; exit 1; } >&2 ;;
   "run --rm"*zstd*) [[ "$*" == *"--log-driver none"* ]] && cat "${tmp}/dump" ;;
   *"config --services") printf '%s\\n' motis transit valhalla geocoder limits traffic places gateway ;;
@@ -198,12 +198,20 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     const again = quickstart(FORCE).text;
     expect(again.match(/done already/g)).toHaveLength(8);
     expect(again).not.toContain("to download");
+    // nor compiling what was changed since
+    write(join(tmp, "images"), "");
+    write(join(root, "infra/docker-compose.yml"), "services: { mine: {} }\n");
+    write(join(tmp, "calls"), "");
+    expect(quickstart(FORCE).text).toContain("programs: kept");
+    expect(calls()).not.toContain(" build geocoder");
     expect(calls()).not.toContain("data/build-routing.sh");
   });
 
   it("--dry-run shows the sizes and changes nothing", () => {
     alone();
-    const { code, text } = quickstart(["lu", "--dry-run", "--force"]);
+    const { code, text } = quickstart(["lu", "--dry-run", "--force"], {
+      DOCKER_ROOT: "/in/a/virtual/machine",
+    });
     expect(code).toBe(0);
     expect(text).toMatch(/to download +\d/);
     expect(existsSync(join(root, "infra/.env"))).toBe(false);
