@@ -1,0 +1,29 @@
+name: Trial - lines Belgium's files share with the neighbours'
+on:
+  push:
+    branches: [t3/transit-belgium-trial]
+    paths: [trial/dbl.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+    permissions: { contents: read, actions: read }
+  dbl:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # drafts (the kept feeds) can't be read with less
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir -p out data/transit/feeds; python3 -I scripts/data/transit-store.py restore >/dev/null
+          gh release download trial-transit-countries -p be-feeds.tar -O - | tar -x; cd data/transit/feeds; ls | wc -l
+          for b in be-tec be-delijn be-stib; do for o in de.gtfs.zip nl.gtfs.zip lu.gtfs.zip fr-*.gtfs.zip; do echo "$b.gtfs.zip $o"; done; done |
+            xargs -P 4 -L 1 sh -c 'python3 -I ../../../trial/dbl.py "$0" "$1" 2027-01-12 ../../../trial/zone-be.json >"../../../out/$0-$1.txt" 2>&1'
+          cd ../../..; grep -L " 0 in both" out/*.txt | xargs -r cat; echo; grep -l Traceback out/*.txt | wc -l
