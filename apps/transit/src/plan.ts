@@ -761,6 +761,7 @@ export async function plan(
         const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
         return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn), stop);
       });
+      repaired.catch(() => {}); // (awaited below)
       if (!slow.until) {
         // (after it: in the line for MOTIS it comes first)
         const trips = keep(res.itineraries);
