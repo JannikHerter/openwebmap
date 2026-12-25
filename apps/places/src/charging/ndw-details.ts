@@ -35,7 +35,11 @@ export class NdwDetailsParser implements PieceParser {
       const details = ocpiDetails(loc);
       // the GeoJSON's id of the same site (all 76,046 on 2026-12-25)
       if (Object.keys(details).length)
-        onDetails(`ndw:${loc.country_code}-${loc.party_id}-${loc.id}`, details);
+        // (in one piece: V8 would keep the parts and how they are put together)
+        onDetails(
+          Buffer.from(`ndw:${loc.country_code}-${loc.party_id}-${loc.id}`).toString(),
+          details,
+        );
     });
     // the reader looks for a list in an object
     this.items.push(Buffer.from('{"items":'));

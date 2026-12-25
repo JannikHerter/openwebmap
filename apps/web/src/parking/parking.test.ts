@@ -1,10 +1,12 @@
 import type { ParkingTypical } from "@openwebmap/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   assignSites,
   freeLabel,
   hourRange,
+  maxHeight,
   nowVsUsual,
+  osmHeight,
   percentTaken,
   sameCarPark,
 } from "./parking.ts";
@@ -104,4 +106,36 @@ describe("usual occupancy", () => {
     expect(hourRange(typical)).toEqual([7, 22]);
     expect(hourRange({ ...typical, week: week.map((d) => d.map(() => null)) })).toBeUndefined();
   });
+});
+
+test("a height in OpenStreetMap counts in metres or feet, words and mistakes don't", () => {
+  for (const [value, m] of [
+    ["2.1", 2.1],
+    ["2", 2],
+    ["2,05 m", 2.05],
+    ["1.9m", 1.9],
+    ["6'6\"", 1.98],
+    ["7'", 2.13],
+    ["default", undefined],
+    ["below_default", undefined],
+    ["none", undefined],
+    ["1.9;2.6", undefined],
+    ["210", undefined],
+    ["0", undefined],
+    ["", undefined],
+    [undefined, undefined],
+  ] as const)
+    expect(osmHeight(value), value).toBe(m);
+});
+
+test("the lower height counts, with its source", () => {
+  const site = { id: "rdw:1", name: "", lngLat: [5, 52], source: "rdw", maxHeightM: 2 } as const;
+  expect(maxHeight({ ...site, lngLat: [5, 52] }, "2.1")).toEqual({ m: 2, by: "RDW (CC0)" });
+  expect(maxHeight({ ...site, lngLat: [5, 52] }, "1.9")).toEqual({ m: 1.9, by: "OpenStreetMap" });
+  expect(maxHeight({ ...site, lngLat: [5, 52], publisher: "Stadt X" }, "none")).toEqual({
+    m: 2,
+    by: "Stadt X",
+  });
+  expect(maxHeight(undefined, "2.1")).toEqual({ m: 2.1, by: "OpenStreetMap" });
+  expect(maxHeight(undefined, undefined)).toBeUndefined();
 });

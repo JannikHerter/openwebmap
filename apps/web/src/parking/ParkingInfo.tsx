@@ -1,12 +1,12 @@
 import type { ParkingSite } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
-import { formatAgo } from "../lib/format.ts";
+import { formatAgo, formatMetres } from "../lib/format.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { cardFeed } from "../place/nearbyFeed.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { assignSites, fetchParking, freeLabel, PARKING_SOURCES } from "./parking.ts";
+import { assignSites, fetchParking, freeLabel, maxHeight, PARKING_SOURCES } from "./parking.ts";
 import { UsualOccupancy } from "./UsualOccupancy.tsx";
 
 export function isCarPark(place: Place): boolean {
@@ -18,7 +18,10 @@ export function isCarPark(place: Place): boolean {
   );
 }
 
-/** Free spaces right now for a car park with live counts, refreshed every 2 minutes. */
+/**
+ * Free spaces right now for a car park with live counts, refreshed every 2 minutes, and how high a
+ * vehicle may be, also where nobody counts.
+ */
 export function ParkingInfo({ place }: { place: Place }) {
   const [site, setSite] = useState<ParkingSite>();
   useEffect(() => {
@@ -38,7 +41,19 @@ export function ParkingInfo({ place }: { place: Place }) {
   }, [place]);
 
   const label = site ? freeLabel(site) : undefined;
-  if (!site || !label) return null;
+  const height = maxHeight(site, place.tags?.maxheight);
+  const heightLine = height ? (
+    <p className="charging-price">
+      {t("maxHeight", { h: formatMetres(height.m) })}
+      <span className="muted"> · {height.by}</span>
+    </p>
+  ) : null;
+  if (!site || !label)
+    return height ? (
+      <section className="charging-info" aria-label={t("parking")}>
+        {heightLine}
+      </section>
+    ) : null;
   return (
     <section className="charging-info parking-info" aria-label={t("parkingLive")}>
       <h3>
@@ -52,6 +67,7 @@ export function ParkingInfo({ place }: { place: Place }) {
           : t("parkingFull")}
         {site.open === false ? ` · ${t("closedNow")}` : ""}
       </p>
+      {heightLine}
       <p className="muted small">
         <LicensedText
           text={[

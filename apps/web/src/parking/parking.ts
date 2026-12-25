@@ -102,6 +102,31 @@ export function freeLabel(site: ParkingSite): { free: number; total?: number } |
   return { free: site.full ? 0 : site.free, ...(site.capacity ? { total: site.capacity } : {}) };
 }
 
+/**
+ * OSM's `maxheight` in metres: "2.1", "2,10 m" or "6'6\"" (then rounded down). Nothing for words
+ * ("default", "below_default") and what no car park has. Keep in sync with Android's Parking.kt.
+ */
+export function osmHeight(value: string | undefined): number | undefined {
+  const [, m, feet, inches] =
+    /^(?:(\d+(?:[.,]\d+)?)\s*m?|(\d+)'(?:\s*(\d+)")?)$/.exec(value?.trim() ?? "") ?? [];
+  const height = m
+    ? Number(m.replace(",", "."))
+    : Number(feet) * 0.3048 + Number(inches ?? 0) * 0.0254;
+  return height >= 1.5 && height <= 6 ? Math.floor(height * 100 + 1e-6) / 100 : undefined;
+}
+
+/** The highest vehicle that fits: the lower of the operator's number and OpenStreetMap's, and whose it is. */
+export function maxHeight(
+  site: ParkingSite | undefined,
+  tag: string | undefined,
+): { m: number; by: string } | undefined {
+  const osm = osmHeight(tag);
+  const own = site?.maxHeightM;
+  if (own !== undefined && site && !(osm !== undefined && osm < own))
+    return { m: own, by: site.publisher ?? PARKING_SOURCES[site.source] };
+  return osm === undefined ? undefined : { m: osm, by: "OpenStreetMap" };
+}
+
 export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {
   "mobidata-bw": "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
   rdw: "RDW (CC0)",
