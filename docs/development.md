@@ -555,7 +555,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   builds, checks and pushes all of them after `check` and `geocoder` passed. Both reuse the
   layers main's last run left in the registry (`<service>:buildcache`,
   `scripts/ci/build-images.sh`), so unchanged steps, compiling the geocoder's dependencies
-  above all, don't run again. The packages an image installs with `apt-get` are therefore as
+  above all, don't run again. The gateway's web build does run for every commit: the page names
+  it (`OWM_COMMIT`). The packages an image installs with `apt-get` are therefore as
   old as its base image or Dockerfile: a new one of either installs them anew. To build
   everything from nothing, delete the `buildcache` tags.
 - **`geocoder`, `android` and `images`** end within seconds on a pull request into main that

@@ -16,7 +16,7 @@ when a host is missing here or no longer in the code. One line per host, sorted,
 
 Write addresses in the code in full (`https://host/…`), so that the test and a reader find them.
 All these hosts see our server's address, never a visitor's. Not on this page: what the data scripts download (`scripts/data`, on our own machines and
-GitHub's), and the certificate authority that Caddy asks (docs/hosting.md).
+GitHub's), the certificate authority that Caddy asks, and the server's monitoring and timers (docs/hosting.md).
 
 ## Nothing about a request
 
@@ -86,7 +86,7 @@ while, so most requests in the app cause none here.
 | *.wikipedia.org | Descriptions of places | CC BY-SA 4.0 | title of the place's article | sources |
 | *.wikivoyage.org | Travel guides | CC BY-SA 4.0 | title of the place's guide | sources |
 | ags.cuzk.gov.cz | Aerial photos of Czechia | CC BY 4.0 | map tile | sources |
-| api.mangrove.reviews | Reviews | CC BY 4.0 or CC BY-SA, per review | a review somebody publishes, edits or deletes; name and position of the place until our copy of the region's reviews is there | reviews |
+| api.mangrove.reviews | Reviews | CC BY 4.0 or CC BY-SA, per review | a review somebody publishes, edits or deletes, and its id before an edit; the name of the place while our copy of the region's reviews doesn't cover it | reviews |
 | api.met.no | Forecasts where DWD has no station near | CC BY 4.0 | the nearest point of a 0.1° grid, height to 100 m | sources |
 | api.openstreetmap.org | "Report a problem" | ODbL | text and position of the note | notes |
 | api.panoramax.xyz | Street photos | per picture, only open ones | map tile, surroundings of a place, id of a picture | sources |

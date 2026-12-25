@@ -31,6 +31,7 @@ export function proxyUrl(prefix: string, secret: string, src: string): string {
  * federation are added at run time from its instance list (`allowFederatedHosts`, those with
  * an open licence): pictures of our region sit on a dozen of them (OSM Belgium, private ones
  * in Germany and the Netherlands), and new ones appear every few months.
+ * A new host also goes into docs/data-sources/hosts.md: its test can't see it here.
  */
 const ALLOWED_HOSTS = [
   /(^|\.)wikimedia\.org$/,
