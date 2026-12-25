@@ -936,6 +936,24 @@ Android `ui/DepartureBoard.kt` and `core/api/Board.kt`). At a big station 12 row
 - **Arrivals** need `arriveBy=true` and `direction=LATER`: without a direction MOTIS answers with the arrivals before the time.
 - When a refresh fails, the rows still to come stay, and the board says that they couldn't be updated.
 
+### An open connection
+
+A plan's delays are those of the moment of the search. While a connection is open and visible, both apps ask again how its
+trains run (web `transit/live.ts` and `LiveTrip.tsx`, Android `core/api/LiveTrip.kt` and `ui/LiveTripUi.kt`):
+
+- One `/v6/trip` (about 1 kB, 30 to 100 ms) for each ride that isn't over, every minute, every 10 minutes if the trip starts in more
+  than 3 hours. Nothing is asked for the other connections, for a hidden page or app, or after the arrival. MOTIS can also refresh a whole
+  connection (`refresh-itinerary`), but calls that experimental, and the gateway doesn't forward it.
+- The answer is the whole run. The ride's two stops are found in it by their planned time together with the stop's id or a place within
+  500 m. If they aren't there (after an import an id can be another run's), the ride stays as it was and counts as not updated.
+- Walks move with their trains, as in a new search. A change **no longer works** when the train before arrives too late for the walk, or when a
+  ride is cancelled or leaves out the stop. The apps then offer the way on from [Missed changes](#missed-changes) that came with the plan, but only
+  after asking about its trains too: not if one of them is cancelled or gone by then. Otherwise they offer a new search.
+- What changed is said above the connection (from 2 minutes on, and only of rides still to come) and marked at the stops, next to when the apps last asked. The
+  feeds are up to about 2.5 minutes older than that. If a request fails, the old times stay with their age.
+
+Notices, forecasts and fares stay those of the search: `/v6/trip` doesn't have them.
+
 ### Service notices
 
 MOTIS 2.11 passes on every alert of a ride and its stops as the publisher sent it. The transit service makes

@@ -735,11 +735,16 @@ private fun StopLine(
     foundAt: Long? = time, foundTrack: String? = stop.track,
 ) {
     val context = LocalContext.current
-    val marker = MaterialTheme.colorScheme.tertiaryContainer
-    fun mark(changed: Boolean) = if (changed) Modifier.background(marker, LabelShape).padding(horizontal = 3.dp) else Modifier
+    val colors = MaterialTheme.colorScheme
+    val otherTime = time != null && foundAt != null && isOtherTime(time, foundAt)
+    fun mark(changed: Boolean) = if (changed) Modifier.background(colors.tertiaryContainer, LabelShape).padding(horizontal = 3.dp) else Modifier
     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.width(64.dp)) {
-            Text(time?.let { clockTime(context, it, zoneAt(stop.lngLat)) } ?: "", mark(time != null && foundAt != null && isOtherTime(time, foundAt)), fontWeight = if (strong) FontWeight.SemiBold else null, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                time?.let { clockTime(context, it, zoneAt(stop.lngLat)) } ?: "", mark(otherTime),
+                color = if (otherTime) colors.onTertiaryContainer else Color.Unspecified,
+                fontWeight = if (strong) FontWeight.SemiBold else null, style = MaterialTheme.typography.bodyMedium,
+            )
             delayText(delayMin)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
         }
         Column(Modifier.weight(1f)) {
@@ -754,7 +759,7 @@ private fun StopLine(
                     platformText(vehicle, it, stop.trackChanged),
                     mark(it != foundTrack),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (stop.trackChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (it != foundTrack) colors.onTertiaryContainer else if (stop.trackChanged) colors.error else colors.onSurfaceVariant,
                 )
             }
         }

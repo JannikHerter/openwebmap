@@ -21,8 +21,11 @@
   color: var(--danger);
 }
 .leg-stop mark {
-  padding: 0 3px;
+  margin-inline: -2px;
+  padding: 0 2px;
+  white-space: nowrap;
   border-radius: 4px;
   background: color-mix(in srgb, var(--warn) 25%, transparent);
-  color: inherit;
+  /* (the red of a delay is hard to read on it, the minutes beside it stay red) */
+  color: var(--fg);
 }
