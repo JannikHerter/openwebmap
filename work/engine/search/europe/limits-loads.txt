@@ -1,0 +1,85 @@
+## anywhere-256 --anywhere 262144
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    14.0  mean     4.7
+  requests     p50    61.0  p95   135.0  max   183.0  mean    70.2
+  kB           p50   798.3  p95  1665.7  max  2287.9  mean   908.3
+  CPU ms       p50    87.8  p95   232.2  max   503.5  mean   106.9
+  work         p50 10123.0  p95 77413.0  max 244579.0  mean 21609.0
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  5 round trips, 2150 kB: 4 "Rue de la Coulonnière 37, Noyers-sur-Cher"
+  5 round trips, 2139 kB: 228 "Carretera Cr-201 14, Villarrubia de los Ojos"
+  5 round trips, 2069 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  4 round trips, 2054 kB: 168 "Rue de la Bonne Dame 330, Aschères-le-Marché"
+  5 round trips, 2002 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  4 round trips, 1822 kB: 27 "Le Cerisier, Saint-Didier-en-Velay"
+  5 round trips, 1800 kB: 61 "Impasse de Promby 285, Montagny-près-Louhans"
+  14 round trips, 1798 kB: 2 "Ευρωπαϊκού μονοπατιού Ε4, Αεροδρομιο Παφου - Τςαδα, Κοινότητα Αχέλειας"
+  5 round trips, 1734 kB: 8 "Rua da Lama Verde 12, Soutelo"
+## areas --typing-areas 24 --named-areas 48
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    14.0  mean     4.7
+  requests     p50    62.0  p95   175.0  max   314.0  mean    75.7
+  kB           p50   800.6  p95  1939.3  max  3462.7  mean   952.1
+  CPU ms       p50    84.7  p95   248.2  max   499.9  mean   107.0
+  work         p50 10769.0  p95 98604.0  max 472143.0  mean 27173.5
+  5 round trips, 3462 kB: 4 "Rue de la Coulonnière 37, Noyers-sur-Cher"
+  4 round trips, 3114 kB: 250 "Pădurea Barba Albă, Poiana Mare"
+  6 round trips, 3027 kB: 198 "Вука Караџића 13a, Општина Ћуприја"
+  5 round trips, 2893 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  5 round trips, 2458 kB: 266 "Donja Podgora 192A, Donja Podgora"
+  5 round trips, 2415 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  6 round trips, 2357 kB: 17 "Havergate Island Nature Reserve (RSPB), East Suffolk"
+  5 round trips, 2325 kB: 153 "6 Contrada Pietra del Gaveto Conza della Campania"
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  5 round trips, 2234 kB: 31 "Rua dos Enchidos 16, Bemposta"
+## both --anywhere 262144 --typing-areas 24 --named-areas 48
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    14.0  mean     4.7
+  requests     p50    62.0  p95   175.0  max   314.0  mean    75.6
+  kB           p50   800.6  p95  2069.3  max  3592.6  mean   962.7
+  CPU ms       p50    85.2  p95   256.3  max   645.0  mean   107.7
+  work         p50 10769.0  p95 98604.0  max 472143.0  mean 27173.5
+  5 round trips, 3592 kB: 4 "Rue de la Coulonnière 37, Noyers-sur-Cher"
+  4 round trips, 3114 kB: 250 "Pădurea Barba Albă, Poiana Mare"
+  6 round trips, 3027 kB: 198 "Вука Караџића 13a, Општина Ћуприја"
+  5 round trips, 2893 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  5 round trips, 2545 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  5 round trips, 2458 kB: 266 "Donja Podgora 192A, Donja Podgora"
+  6 round trips, 2357 kB: 17 "Havergate Island Nature Reserve (RSPB), East Suffolk"
+  5 round trips, 2339 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  5 round trips, 2325 kB: 153 "6 Contrada Pietra del Gaveto Conza della Campania"
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+## now 
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    14.0  mean     4.7
+  requests     p50    61.0  p95   135.0  max   183.0  mean    70.3
+  kB           p50   798.3  p95  1597.2  max  2287.9  mean   897.7
+  CPU ms       p50    91.6  p95   230.1  max   427.4  mean   107.3
+  work         p50 10123.0  p95 77413.0  max 244579.0  mean 21609.0
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  5 round trips, 2020 kB: 4 "Rue de la Coulonnière 37, Noyers-sur-Cher"
+  5 round trips, 2009 kB: 228 "Carretera Cr-201 14, Villarrubia de los Ojos"
+  5 round trips, 1939 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  5 round trips, 1872 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  4 round trips, 1833 kB: 168 "Rue de la Bonne Dame 330, Aschères-le-Marché"
+  14 round trips, 1798 kB: 2 "Ευρωπαϊκού μονοπατιού Ε4, Αεροδρομιο Παφου - Τςαδα, Κοινότητα Αχέλειας"
+  5 round trips, 1734 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  4 round trips, 1731 kB: 27 "Le Cerisier, Saint-Didier-en-Velay"
+  6 round trips, 1690 kB: 198 "Вука Караџића 13a, Општина Ћуприја"
+## together-96 --together 98304 --anywhere 262144
+pasted, nothing loaded (296 rounds)
+  round trips  p50     4.0  p95     7.0  max    13.0  mean     4.6
+  requests     p50    59.0  p95   133.0  max   179.0  mean    68.9
+  kB           p50   792.5  p95  1630.4  max  2263.0  mean   907.7
+  CPU ms       p50    90.3  p95   233.9  max   481.9  mean   107.3
+  work         p50  9739.0  p95 76051.0  max 244579.0  mean 20236.1
+  4 round trips, 2262 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  5 round trips, 2150 kB: 4 "Rue de la Coulonnière 37, Noyers-sur-Cher"
+  5 round trips, 2139 kB: 228 "Carretera Cr-201 14, Villarrubia de los Ojos"
+  4 round trips, 2114 kB: 168 "Rue de la Bonne Dame 330, Aschères-le-Marché"
+  5 round trips, 2091 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  5 round trips, 2002 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  4 round trips, 1822 kB: 27 "Le Cerisier, Saint-Didier-en-Velay"
+  5 round trips, 1805 kB: 61 "Impasse de Promby 285, Montagny-près-Louhans"
+  5 round trips, 1734 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  4 round trips, 1720 kB: 250 "Pădurea Barba Albă, Poiana Mare"

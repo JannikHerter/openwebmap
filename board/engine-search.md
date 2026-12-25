@@ -116,9 +116,19 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
   115 kB of the tree instead of 30, the areas near the map 385 instead of 273.
 - **The root is 211 kB** (areas 105, countries and kinds 54), loaded before the first letter: with the second letter's 190 kB over the contract's 325.
 - Next: the pack is kept as artifacts `europe-0` to `-2` of run 51721756164 (7 days), to try other limits without building again. Then the list of areas in two steps, the airports.
-- **Next experiment, ready but not pushed:** `t3/trial-europe-lost` (f281c8168, local on the laptop; push it when run 51721756164 is over). Five sets of limits on the stored pack, what each loads, and what the pack knows of the lost questions' words.
-  Suspicion, not proven: `words.rs` keeps no areas at all of a word that is in more than 64 (`AREAS`, `cut`). "London" is in every "London Road", so the pack no longer knows where London is. Then the writer should keep a cut word's densest areas,
-  and `in_named_town` should prefer areas that have the other words too, as the search for typos does (`there`).
+- **Why correct questions are lost** (run 51735893101, 11,247 questions on the stored pack, `limits.md`, `limits-loads.txt`, `lost-words.txt`; the server 91.6 %, every variant 92.9):
+
+  | limits | correct questions lost | pasted, mean / 95 % kB |
+  |---|---|---|
+  | as built | 31 | 898 / 1597 |
+  | `anywhere` 256 kB instead of 96 | 20 | 908 / 1666 |
+  | 24 / 48 areas of a town instead of 6 / 16 | 25 | 952 / 1939 |
+  | both | 19 | 963 / 2069 |
+
+  So a larger `anywhere` is cheap, more areas are not. **Proven: a word in more than 64 areas keeps none of them** ("london: 518900 in 0, cut"; `AREAS` in `words.rs`): the pack doesn't know where London is.
+  Also: words that a hyphen joins ("sa220", "plainesurmer") are in the pack, but the search doesn't use them; the densest word isn't always the town ("Tankstelle mit Shop, Budoradz").
+- **The repair, being tested:** `t3/search-word-areas` (on #934): the writer keeps the 64 areas with most of such a word's places if they have half of them; the reader looks for joined words, tries the words after the last comma as the town too,
+  looks in more areas only if no place has all words; `anywhere` 256 kB. The reader's part is measured on the stored pack (`t3/trial-europe-lost`), London needs a new build.
 
 ## All of Europe: the estimate before
 

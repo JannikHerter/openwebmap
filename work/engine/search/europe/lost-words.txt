@@ -1,0 +1,190 @@
+La Cal, Sigüenza
+    la: address [2593872 in 0 CUT], names ~1520293 kB 349 complete false
+    cal: address [2997 in 0 CUT], names ~10529 kB 174 complete false
+    sigunza: address [1588 in 1], names ~128 kB 8 complete true
+2 Carretera Za-611 Toro
+    2: address [331300 in 0 CUT], names ~101049 kB 241 complete false
+    carretera: address [10049 in 0 CUT], names ~113088 kB 310 complete false
+    za: address [76726 in 0 CUT], names ~24269 kB 296 complete false
+    611: address [8754 in 0 CUT], names ~411 kB 26 complete true
+    za611: address [], names ~92 kB 1 complete true
+    toro: address [3070 in 19], names ~2023 kB 133 complete true
+Tankstelle mit Shop, Budoradz
+    tankstelle: address [59 in 1], names ~4048 kB 264 complete true
+    mit: address [421 in 6], names ~6973 kB 325 complete false
+    shop: address [1595 in 17], names ~67809 kB 257 complete false
+    budoradz: address [11 in 1], names ~58 kB 3 complete true
+Boulevard de la Tara 78, La Plaine-sur-Mer
+    boulevard: address [40218 in 0 CUT], names ~17483 kB 349 complete false
+    de: address [9041116 in 0 CUT], names ~2716877 kB 489 complete false
+    la: address [2593872 in 0 CUT], names ~1520293 kB 349 complete false
+    tara: address [283 in 12], names ~1293 kB 106 complete true
+    78: address [155275 in 0 CUT], names ~1664 kB 139 complete true
+    la: address [2593872 in 0 CUT], names ~1520293 kB 349 complete false
+    plaine: address [171927 in 0 CUT], names ~7895 kB 251 complete false
+    sur: address [680150 in 0 CUT], names ~32721 kB 247 complete false
+    mer: address [87286 in 0 CUT], names ~5886 kB 297 complete false
+    plainesurmer: address [484 in 1], names ~24 kB 2 complete true
+78 Boulevard de la Tara La Plaine-sur-Mer
+    78: address [155275 in 0 CUT], names ~1664 kB 139 complete true
+    boulevard: address [40218 in 0 CUT], names ~17483 kB 349 complete false
+    de: address [9041116 in 0 CUT], names ~2716877 kB 489 complete false
+    la: address [2593872 in 0 CUT], names ~1520293 kB 349 complete false
+    tara: address [283 in 12], names ~1293 kB 106 complete true
+    la: address [2593872 in 0 CUT], names ~1520293 kB 349 complete false
+    plaine: address [171927 in 0 CUT], names ~7895 kB 251 complete false
+    sur: address [680150 in 0 CUT], names ~32721 kB 247 complete false
+    mer: address [87286 in 0 CUT], names ~5886 kB 297 complete false
+    plainesurmer: address [484 in 1], names ~24 kB 2 complete true
+Lona, Vennesla
+    lona: address [302 in 10], names ~354 kB 20 complete true
+    vennesla: address [2127 in 3], names ~128 kB 5 complete true
+Carretera Lu-P-1412 1, Cervantes
+    carretera: address [10049 in 0 CUT], names ~113088 kB 310 complete false
+    lu: address [127853 in 0 CUT], names ~5175 kB 175 complete false
+    p: address [45678 in 0 CUT], names ~74779 kB 320 complete false
+    1412: address [766 in 8], names ~221 kB 5 complete true
+    lup1412: address [], names ~128 kB 2 complete true
+    1: address [354789 in 0 CUT], names ~107864 kB 243 complete false
+    cervantes: address [4762 in 39], names ~3192 kB 166 complete true
+1 Carretera Lu-P-1412 Cervantes
+    1: address [354789 in 0 CUT], names ~107864 kB 243 complete false
+    carretera: address [10049 in 0 CUT], names ~113088 kB 310 complete false
+    lu: address [127853 in 0 CUT], names ~5175 kB 175 complete false
+    p: address [45678 in 0 CUT], names ~74779 kB 320 complete false
+    1412: address [766 in 8], names ~221 kB 5 complete true
+    lup1412: address [], names ~128 kB 2 complete true
+    cervantes: address [4762 in 39], names ~3192 kB 166 complete true
+3 17, Главиница
+    3: address [412127 in 0 CUT], names ~55979 kB 288 complete false
+    17: address [304628 in 0 CUT], names ~9540 kB 345 complete false
+    главиница: address [242 in 5], names ~70 kB 9 complete true
+17 3 Главиница
+    17: address [304628 in 0 CUT], names ~9540 kB 345 complete false
+    3: address [412127 in 0 CUT], names ~55979 kB 288 complete false
+    главиница: address [242 in 5], names ~70 kB 9 complete true
+12 Carretera Cm-4202 Almodóvar del Campo
+    12: address [395845 in 0 CUT], names ~14245 kB 333 complete false
+    carretera: address [10049 in 0 CUT], names ~113088 kB 310 complete false
+    cm: address [204875 in 0 CUT], names ~7849 kB 172 complete false
+    4202: address [1190 in 9], names ~91 kB 3 complete true
+    cm4202: address [], names ~127 kB 2 complete true
+    almodovar: address [3399 in 8], names ~211 kB 9 complete true
+    del: address [528514 in 0 CUT], names ~394024 kB 362 complete false
+    campo: address [85589 in 0 CUT], names ~25104 kB 220 complete false
+34 Ostrowie Ostrowie
+    34: address [582369 in 0 CUT], names ~4810 kB 325 complete false
+    ostrowie: address [22 in 3], names ~85 kB 6 complete true
+    ostrowie: address [22 in 3], names ~85 kB 6 complete true
+Ostrowie 34, Ostrowie
+    ostrowie: address [22 in 3], names ~85 kB 6 complete true
+    34: address [582369 in 0 CUT], names ~4810 kB 325 complete false
+    ostrowie: address [22 in 3], names ~85 kB 6 complete true
+1 Sälen Busch Haina (Kloster)
+    1: address [354789 in 0 CUT], names ~107864 kB 243 complete false
+    salen: address [5324 in 15], names ~257 kB 16 complete true
+    busch: address [1886 in 40], names ~3293 kB 202 complete true
+    haina: address [833 in 8], names ~64 kB 9 complete true
+    kloster: address [6046 in 0 CUT], names ~2953 kB 206 complete true
+20 Carretera Sa-220 Cristóbal
+    20: address [271496 in 0 CUT], names ~11324 kB 305 complete false
+    carretera: address [10049 in 0 CUT], names ~113088 kB 310 complete false
+    sa: address [117361 in 0 CUT], names ~33647 kB 235 complete false
+    220: address [23896 in 0 CUT], names ~939 kB 69 complete true
+    sa220: address [], names ~97 kB 3 complete true
+    cristobal: address [9743 in 56], names ~2940 kB 145 complete true
+Carretera Sa-220 20, Cristóbal
+    carretera: address [10049 in 0 CUT], names ~113088 kB 310 complete false
+    sa: address [117361 in 0 CUT], names ~33647 kB 235 complete false
+    220: address [23896 in 0 CUT], names ~939 kB 69 complete true
+    sa220: address [], names ~97 kB 3 complete true
+    20: address [271496 in 0 CUT], names ~11324 kB 305 complete false
+    cristobal: address [9743 in 56], names ~2940 kB 145 complete true
+Rue du Cheval Blanc 5, Le Blanc
+    ru: address [33415 in 0 CUT], names ~941982 kB 171 complete false
+    du: address [1963311 in 0 CUT], names ~716867 kB 392 complete false
+    cheval: address [2676 in 46], names ~2239 kB 159 complete true
+    blanc: address [40898 in 0 CUT], names ~10792 kB 268 complete false
+    5: address [252399 in 0 CUT], names ~33100 kB 321 complete false
+    le: address [1191477 in 0 CUT], names ~498468 kB 298 complete false
+    blanc: address [40898 in 0 CUT], names ~10792 kB 268 complete false
+Le Tourne Bride, Saint-Aubin
+    le: address [1191477 in 0 CUT], names ~498468 kB 298 complete false
+    tourne: address [461 in 18], names ~390 kB 32 complete true
+    bride: address [806 in 15], names ~792 kB 54 complete true
+    saint: address [1327569 in 0 CUT], names ~194913 kB 305 complete false
+    aubin: address [13414 in 0 CUT], names ~1759 kB 103 complete true
+    saintaubin: address [3678 in 51], names ~910 kB 60 complete true
+L’Ancien Presbytere 4, Saint-Aubin
+    l: address [808940 in 0 CUT], names ~407693 kB 380 complete false
+    ancien: address [5429 in 0 CUT], names ~9378 kB 278 complete false
+    lancien: address [1553 in 20], names ~2123 kB 155 complete true
+    presbytere: address [1394 in 49], names ~3943 kB 237 complete true
+    4: address [330670 in 0 CUT], names ~45522 kB 314 complete false
+    saint: address [1327569 in 0 CUT], names ~194913 kB 305 complete false
+    aubin: address [13414 in 0 CUT], names ~1759 kB 103 complete true
+    saintaubin: address [3678 in 51], names ~910 kB 60 complete true
+4 L’Ancien Presbytere Saint-Aubin
+    4: address [330670 in 0 CUT], names ~45522 kB 314 complete false
+    l: address [808940 in 0 CUT], names ~407693 kB 380 complete false
+    ancien: address [5429 in 0 CUT], names ~9378 kB 278 complete false
+    lancien: address [1553 in 20], names ~2123 kB 155 complete true
+    presbytere: address [1394 in 49], names ~3943 kB 237 complete true
+    saint: address [1327569 in 0 CUT], names ~194913 kB 305 complete false
+    aubin: address [13414 in 0 CUT], names ~1759 kB 103 complete true
+    saintaubin: address [3678 in 51], names ~910 kB 60 complete true
+A-2, Narbutai
+    a: address [647941 in 0 CUT], names ~345243 kB 356 complete false
+    2: address [331300 in 0 CUT], names ~101049 kB 241 complete false
+    a2: address [19206 in 19], names ~2074 kB 139 complete true
+    narbutai: address [9 in 2], names ~102 kB 8 complete true
+Trott Road, London
+    trott: address [27 in 0 CUT], names ~92 kB 9 complete true
+    road: address [26600 in 0 CUT], names ~286572 kB 264 complete false
+    london: address [518900 in 0 CUT], names ~13194 kB 266 complete false
+George Crescent 30, London
+    george: address [13391 in 0 CUT], names ~11401 kB 308 complete false
+    crescent: address [12596 in 0 CUT], names ~28495 kB 203 complete false
+    30: address [355460 in 0 CUT], names ~6682 kB 310 complete false
+    london: address [518900 in 0 CUT], names ~13194 kB 266 complete false
+30 George Crescent London
+    30: address [355460 in 0 CUT], names ~6682 kB 310 complete false
+    george: address [13391 in 0 CUT], names ~11401 kB 308 complete false
+    crescent: address [12596 in 0 CUT], names ~28495 kB 203 complete false
+    london: address [518900 in 0 CUT], names ~13194 kB 266 complete false
+Drum TAF, Poiana Teiului
+    drum: address [1246 in 33], names ~2118 kB 138 complete true
+    taf: address [12975 in 6], names ~381 kB 24 complete true
+    poiana: address [2168 in 49], names ~1496 kB 75 complete true
+    teiului: address [279 in 20], names ~511 kB 26 complete true
+Hoya de Don Francisco, Rioja
+    hoya: address [16774 in 43], names ~6831 kB 137 complete false
+    de: address [9041116 in 0 CUT], names ~2716877 kB 489 complete false
+    don: address [20997 in 0 CUT], names ~28917 kB 256 complete false
+    francisco: address [11010 in 0 CUT], names ~13129 kB 244 complete false
+    rioja: address [25686 in 14], names ~779 kB 43 complete true
+Strada Principala, Negreni
+    strada: address [41262 in 0 CUT], names ~234317 kB 224 complete false
+    principala: address [1167 in 42], names ~2030 kB 109 complete true
+    negreni: address [147 in 9], names ~109 kB 8 complete true
+Āres, Jaunbērzes pagasts
+    ares: address [2868 in 22], names ~1093 kB 77 complete true
+    jaunberzes: address [335 in 2], names ~127 kB 7 complete true
+    pagasts: address [326582 in 45], names ~523 kB 19 complete true
+A-2, Žardelis
+    a: address [647941 in 0 CUT], names ~345243 kB 356 complete false
+    2: address [331300 in 0 CUT], names ~101049 kB 241 complete false
+    a2: address [19206 in 19], names ~2074 kB 139 complete true
+    zardelis: address [3 in 1], names ~120 kB 11 complete true
+Petőfi Sándor utca 39, Ófalu
+    petofi: address [4441 in 26], names ~3845 kB 192 complete true
+    sandor: address [3966 in 30], names ~3581 kB 199 complete true
+    utca: address [10955 in 0 CUT], names ~106637 kB 179 complete false
+    39: address [117057 in 0 CUT], names ~3307 kB 263 complete true
+    ofalu: address [2998 in 19], names ~96 kB 8 complete true
+39 Petőfi Sándor utca Ófalu
+    39: address [117057 in 0 CUT], names ~3307 kB 263 complete true
+    petofi: address [4441 in 26], names ~3845 kB 192 complete true
+    sandor: address [3966 in 30], names ~3581 kB 199 complete true
+    utca: address [10955 in 0 CUT], names ~106637 kB 179 complete false
+    ofalu: address [2998 in 19], names ~96 kB 8 complete true
