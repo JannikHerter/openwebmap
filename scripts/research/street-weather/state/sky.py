@@ -42,10 +42,12 @@ def block(x, y, files, streets, out):
     dom, dgm = np.full((size, size), np.nan, np.float32), np.full((size, size), np.nan, np.float32)
     for (kx, ky), pair in files.items():
         r, c = oy - (ky + 1) * 1000, kx * 1000 - ox
-        for a, f in zip((dom, dgm), pair):
+        # surface, ground; on a border the neighbour's surface and ground too, for what the first leaves out
+        for i, f in enumerate(pair):
             with rasterio.open(f) as t:
-                v = t.read(1)
-                a[r:r + 1000, c:c + 1000] = np.where(v == t.nodata, np.nan, v) if t.nodata is not None else v
+                v, was = t.read(1), (dom, dgm)[i % 2][r:r + 1000, c:c + 1000]
+                if t.nodata is not None: v = np.where(v == t.nodata, np.nan, v)
+                was[:] = np.where(np.isnan(was), v, was)
     houses, lines = [], []
     with open(f'{streets}/{x}_{y}.pkl', 'rb') as f:
         while True:

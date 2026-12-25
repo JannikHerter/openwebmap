@@ -1,0 +1,73 @@
+name: Street sky Bremen
+
+# Research (notes of the Street weather moonshot): adds Bremen and Bremerhaven to the skies of a finished "Street sky trial" run of
+# Lower Saxony. Only the blocks that see any of Bremen's heights are computed again. Runs only on its own branch, when this file
+# changes. Not for main.
+on:
+  push:
+    branches: [t3/moonshot-street-weather]
+    paths: [.github/workflows/street-sky-bremen.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SKY_RUN: "51624652893"
+
+jobs:
+  # docs/development.md on main, "Experiments on GitHub's runners"
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 90 }
+
+  bremen:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      TOOLS: scripts/research/street-weather/state
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --quiet numpy==2.5.5 rasterio pyproj && docker build -q -t datatools infra/datatools
+      - run: cd "$TOOLS" && gcc -O3 -march=native -ffast-math -fno-finite-math-only -shared -fPIC horizon.c -o horizon.so -lm
+      - name: Bremen's heights, into the index of Lower Saxony
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$SKY_RUN" --name street-blocks --dir packed
+          python "$TOOLS/bremen.py" packed/index.json bremen index.json
+          du -sh bremen; df -h . | tail -1
+      - name: The skies around it again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar --zstd -xf packed/blocks.tar.zst && rm packed/blocks.tar.zst
+          for part in 0 1 2 3; do gh run download "$SKY_RUN" --name "street-sky-$part" --dir sky; done
+          ls sky | wc -l
+          while read -r block; do rm -f "sky/$block.npz"; done < bremen/blocks.txt
+          ls sky | wc -l
+          python "$TOOLS/sky.py" index.json blocks sky 0/1
+          mkdir again && while read -r block; do cp "sky/$block.npz" again/ || true; done < bremen/blocks.txt
+          rm -rf bremen lidar blocks; df -h . | tail -1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: street-sky-bremen
+          path: again
+          retention-days: 30
+          compression-level: 0
+      - run: |
+          mkdir out
+          python "$TOOLS/tiles.py" fit sky out/sky.json
+          OPENBLAS_NUM_THREADS=1 python "$TOOLS/tiles.py" lines sky out/sky.json sky.geojsonl index.json
+          TILES=$(python -c 'import json; print(json.load(open("out/sky.json"))["tiles"])')
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" datatools tippecanoe -q -o "out/$TILES" -Z14 -z14 -P \
+            --simplification=2 --no-feature-limit --no-tile-size-limit -l sky -y c -y t -y s -y m -n "Street sky" sky.geojsonl
+          ls -l out sky.geojsonl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: street-sky-tiles
+          path: out
+          retention-days: 30
+          compression-level: 0
