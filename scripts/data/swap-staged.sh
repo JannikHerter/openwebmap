@@ -481,7 +481,7 @@ web_app_shows() {
   local web="${WEB_URL:-http://127.0.0.1:8080}"
   marked_archive "$1" || return 0
   [[ $(curl -fsS --max-time 20 "$web/coarser-tile.txt" || true) != owm:coarser ]] || return 0
-  echo "$1 has tiles left out, and the web app at $web can't show that: deploy a newer version first (docs/map-style.md#tiles-left-out)" >&2
+  echo "$1 has tiles left out, and the web app at $web doesn't say that it can show that: start it, deploy a newer version first, or name the right one (WEB_URL; docs/map-style.md#tiles-left-out)" >&2
   return 1
 }
 

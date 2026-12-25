@@ -9,7 +9,7 @@ use std::ops::Range;
 
 /// As in packages/shared/src/coarser-tile.ts, where the apps read it.
 const COARSER_TILE: &[u8] = b"owm:coarser";
-/// In the metadata of an archive with marks (scripts/data/coarser-tiles.sh looks for it).
+/// In the metadata of an archive with marks (scripts/data/swap-staged.sh looks for it).
 pub const KEY: &str = "owm:coarser_tiles";
 
 /// `<zoom>:<west,south,east,north>[;<west,south,east,north>…]`: the deepest zoom that is whole, and

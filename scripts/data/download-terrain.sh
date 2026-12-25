@@ -56,9 +56,12 @@ w, s, e, n = struct.unpack_from("<4i", h, 102)
 west, south, east, north = [round(float(c) * 1e7) for c in bbox.split(",")]
 if w > west + 1 or s > south + 1 or e < east - 1 or n < north - 1:
     sys.exit(f"{path}: terrain does not cover {bbox}")
-# (a country may have come into the area where tiles were left out)
+# (a country may have come into the area where tiles were left out. Back to fewer countries is fine:
+# what they need is whole)
 left_out = json.loads((gzip.decompress(meta) if meta and h[97] == 2 else meta) or "{}").get("owm:coarser_tiles")
-if left_out and left_out != coarse:
+areas = [[round(float(c) * 1e7) for c in a.split(",")] for a in (left_out or ":").split(":")[1].split(";") if a]
+whole = any(aw <= west and as_ <= south and ae >= east and an >= north for aw, as_, ae, an in areas)
+if left_out and left_out != coarse and not whole:
     sys.exit(f"{path}: tiles are left out by another rule: {left_out}")
 PY
 }
