@@ -42,6 +42,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   GeoSphere Austria, MeteoLux; MeteoSwiss through EUMETNET's MeteoAlarm), also along your route,
   and a forecast on every place card (DWD, and MET Norway where DWD has no station near). (KNMI
   needs a free API key in production: the anonymous one's quota is shared.)
+- **Wildfires**: heat that satellites saw in the last 24 hours and burnt land, all over Europe (EFFIS,
+  Copernicus), with its age and what it can't tell.
 - **EV charging**: live availability (NL, LU, DE, CH, FR, FI, LT, IE, GR), the German charger register, Belgium's
   charge points and prices, filters for
   plug type and fast charging, and charging stops planned on long drives.

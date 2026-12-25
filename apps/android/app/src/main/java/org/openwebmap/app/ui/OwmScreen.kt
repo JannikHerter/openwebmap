@@ -225,6 +225,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val warningsLegend = { view: BBox?, center: LngLat ->
         warningsCard(warnings, view, center, vm.strings.language, vm.warnings::pick, vm.warnings::retry)
     }.takeIf { prefs.layers.warnings }
+    val fires by vm.fires.ui.collectAsStateWithLifecycle()
+    // (on photos as on the dark map: [MapController.setFires])
+    val firesDark = isDark(prefs.theme) || prefs.baseLayer == BaseLayer.SATELLITE
+    val firesLegend = { view: BBox?, center: LngLat -> firesCard(fires, view, center, firesDark, vm.fires::retry) }.takeIf { prefs.layers.fires }
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
@@ -449,6 +453,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
         // (a route has its own warnings, and the road should stay clear)
         WarningsOnMap(controller, vm.warnings, prefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
+        FiresOnMap(controller, vm.fires, mapPrefs.layers.fires && !ui.offline && !navigating, prefs.serverUrl)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
         LaunchedEffect(controller, streetServer, streetView) {
@@ -642,7 +647,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 val line = creditLine.inView(imagery)
                 if (!previewing) SideEffect { creditLine = line }
                 if (previewing) {
-                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, imagery)
+                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, prefs.layers.fires, imagery)
                 } else MapButtons(
                     modifier = modifier,
                     covered = covered,
@@ -686,7 +691,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     radarBar = { RadarBar(radar, radarState(radar.frames, radar.failed, view, zoom, vm.now()), vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     // (offline these layers aren't drawn: no legends for them either)
                     legends = {
-                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, warningsLegend, vm::foldLegend)
+                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, warningsLegend, firesLegend, vm::foldLegend)
                     },
                     imagery = imagery,
                     imageryCreditShown = line.shown,

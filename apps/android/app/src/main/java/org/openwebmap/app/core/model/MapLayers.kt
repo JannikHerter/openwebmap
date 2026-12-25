@@ -40,6 +40,8 @@ data class MapLayers(
     val air: Boolean = false,
     /** Official weather warnings as areas in the colour of their severity. */
     val warnings: Boolean = false,
+    /** Heat that satellites saw, and burnt land. */
+    val fires: Boolean = false,
 ) {
     /** A stored choice made sound (an older or garbled value). */
     fun checked(): MapLayers = if (imageryYear == 0 || imageryYear in IMAGERY_YEARS) this else copy(imageryYear = 0)

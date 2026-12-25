@@ -42,6 +42,8 @@ internal fun MapLegends(
     onRetryAir: () -> Unit,
     /** Of the weather warnings layer, while it is on. */
     warnings: ((view: BBox?, center: LngLat) -> LegendCard)?,
+    /** Of the wildfire layer, likewise. */
+    fires: ((view: BBox?, center: LngLat) -> LegendCard)?,
     onFold: (String, Boolean) -> Unit,
 ) {
     if (controller == null) return
@@ -55,6 +57,7 @@ internal fun MapLegends(
             add(LegendCard("air", R.drawable.ic_wind, R.string.airQuality, state, onRetryAir, "airLegend") { AirScale(air) })
         }
         if (warnings != null) add(warnings(view, controller.center))
+        if (fires != null) add(fires(view, controller.center))
         if (!tiles) return@buildList
         for ((id, icon, title) in STYLE_LAYERS) {
             val key = controller.legends[id]?.key?.get(look).orEmpty()

@@ -3708,6 +3708,59 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun theWildfireLayerShowsHeatAndBurntLandAndNeverSaysThatAPlaceIsSafe() {
+        fun line(vararg at: LngLat) = org.json.JSONObject.quote(encodePolyline(at.toList(), 3))
+        val burnt = line(LngLat(6.0, 50.0), LngLat(6.4, 50.0), LngLat(6.4, 50.4), LngLat(6.0, 50.4), LngLat(6.0, 50.0))
+        val answer = """{"bounds":[-24.6,34.5,34.7,71.2],"passes":[
+            {"at":"2026-11-20T15:45:00Z","satellite":"NOAA-21","spots":${line(COLOGNE)},"usual":${line(LngLat(8.0, 51.0))}},
+            {"at":"2026-11-20T04:00:00Z","satellite":"NOAA-20","spots":${line(LngLat(7.5, 51.5))},"usual":""}],
+            "burnt":[{"id":"1","from":"2026-11-10","to":"2026-11-12","mapped":"2026-11-14","hectares":1250,"shape":[[$burnt]]}],
+            "checked":"2026-11-20T17:30:00Z","burntChecked":"2026-11-20T16:00:00Z"}"""
+        app.container.settings.update { it.copy(camera = Triple(3.0, 47.0, 8.0)) }
+        launch()
+        val vm = vm()
+        fun toggle() {
+            compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+            tap("layerFires")
+            Espresso.pressBack()
+        }
+        fun shapes(source: String) = onMap { map, _ ->
+            map.style!!.getSource(source)?.let { Shadow.extract<ShadowGeoJsonSource>(it).shown?.features().orEmpty() }
+        }
+        fun tapMap(at: LngLat) = InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapTapped(at) }
+
+        // a server without the layer: that is said, with what the map can't tell
+        toggle()
+        waitForText(app.getString(R.string.stateFailed))
+        waitForText(app.getString(R.string.firesHelp))
+        fakeHttp().fires = answer
+        scrollToInSheet("legend-fires")
+        compose.onNodeWithText(app.getString(R.string.tryAgain)).scrollIntoView().performClick()
+        compose.waitUntil(5_000) { shapes("owm-fires-spots")?.map { it.getStringProperty("kind") } == listOf("older", "new", "usual") }
+        assertEquals(1, shapes("owm-fires-burnt")!!.size)
+        // (the map looks at a place without one: not "nothing here")
+        waitForText(app.getString(R.string.firesNone))
+        waitForText(app.getString(R.string.firesLatest, app.getString(R.string.hoursAgo, "2")))
+        saveScreen("fires-legend")
+
+        // a tap: when which satellite saw it, and how sure that is
+        tapMap(COLOGNE)
+        waitForTag("firesAt")
+        waitForText("NOAA-21")
+        waitForText(app.getString(R.string.firesSeenNote))
+        saveScreen("fires-tap", "firesAt")
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+        tapMap(LngLat(6.2, 50.2))
+        waitForText(app.getString(R.string.firesBurntArea, "1,250"))
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+        compose.waitUntil(5_000) { shown("firesAt") == 0 }
+        assertNull(vm.ui.value.place)
+
+        toggle()
+        compose.waitUntil(5_000) { shapes("owm-fires-spots") == null && shown("legend-fires") == 0 }
+    }
+
+    @Test
     fun theStreetPhotosLegendLeavesTheReachableAreaClearAndStaysFolded() {
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
         launch()

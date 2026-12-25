@@ -226,6 +226,8 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
   `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.
   Each has one wording for all layers, which follows the layer's name. A legend with controls in
   it (the time of the weather warnings) stays in every state: it is the `note` (Android: `always`).
+  A layer for which "nothing here" would be wrong says it in words of its own: `{ say: <text> }`
+  (Android: `LegendCard.say`), as the [wildfires](fires.md#what-it-cant-tell) do.
 - **`LegendKey`** (`ui/LegendKey.tsx`) for lines, dots and boxes with a name, **`LegendScale`** for an ordered scale:
   steps with names (air quality), or a band of colours between two words (rain).
 
@@ -238,7 +240,7 @@ directions).
 (`map/layerState.ts`): it asks the map what it has drawn, once after each move. Is nothing of it
 in view, the country decides between `empty` and `notHere`. **A layer of our own requests** knows
 better itself: `airState` (`weather/air.ts`), `stateOf` (`weather/RadarLayer.tsx`) and `lookAt`
-(`weather/warningsMap.ts`). Sun and shade (`sky/SkyLayer.tsx`) needs both: its table first, then
+(`weather/warningsMap.ts`, `fires/fires.ts`). Sun and shade (`sky/SkyLayer.tsx`) needs both: its table first, then
 what the map has drawn.
 
 **A layer of the map's style** needs only an entry in `LEGEND_LAYERS` (`map/legend.ts`: source,
