@@ -391,8 +391,10 @@ The image and the timetable go live together when a patch changes the file forma
 `tt.bin` (the hash of the format) and refuses a timetable in another format before it touches the service. So until the switch, an upload
 of the new image's import stays in `data/transit/live.upload`, the server goes on with its last timetable, and the monitor says so every day.
 
-1. Load the new image under a **name of its own**, not the one in `infra/.env`: any `up -d` would start it on the old timetable. Give the
-   running one a second name, too.
+1. **Update the server's checkout first**, before the first upload in the new format: its daily run uses the `swap-staged.sh` there. An
+   older one doesn't know formats. It would swap the upload in and be without plans until the health check gives up, 10 minutes later.
+2. Load the new image under a **name of its own**, not the one in `infra/.env`: any `up -d` would start it on the old timetable. The
+   file that `docker load` reads must not have the usual name in it either. Give the running one a second name, too.
 
    ```bash
    docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:times   # where it was built
@@ -401,26 +403,30 @@ of the new image's import stays in `data/transit/live.upload`, the server goes o
    docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-times
    ```
 
-2. Let the import with the new image upload its timetable: it is refused, and waits in `data/transit/live.upload`.
-3. Switch, in the checkout on the server (in `tmux`, so that a lost connection doesn't cut it off), with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
-   file MOTIS would lose its memory limit):
+3. Let the import with the new image upload its timetable: it is refused, and waits in `data/transit/live.upload`.
+4. Switch, in the checkout on the server, with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
+   file MOTIS would lose its memory limit). With `nohup` a lost connection doesn't cut it off:
 
    ```bash
    export COMPOSE="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
-   TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit &&
-     docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap
+   nohup bash -c 'HEALTH_TIMEOUT=120 TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit &&
+     docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap && echo switched' >data/transit/switch.log 2>&1 &
+   tail -f data/transit/switch.log   # until "switched", or "rolling back"
    ```
 
    It gives MOTIS a new container and asks for a plan. If that fails, the old image and the old timetable are back. If it is cut off, run
    it again, or the next daily run goes back (`data/transit/live.image` notes the image that ran). The previous timetable stays in
    `data/transit/live.before`. The last line gives the new image the name in `infra/.env`. Don't deploy anything in between: an `up -d`
-   before it would start the old image on the new timetable.
+   before it would start the old image on the new timetable. The first `up -d` after it makes MOTIS' container once more, for the name.
 
-**The way back** is the old image together with the old timetable, the same way round:
+There are no plans for as long as at a daily swap. With `live.before` there is one timetable more on the disk: at the next upload
+four at a time (live, before, the upload and its checked copy).
+
+**The way back** is the old image together with the old timetable, the same way round (with `COMPOSE` as above):
 
 ```bash
-TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit &&
-  docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap
+nohup bash -c 'HEALTH_TIMEOUT=120 TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit &&
+  docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap && echo back' >data/transit/switch.log 2>&1 &
 ```
 
 The old timetable has the days from its import on, 60 of them. The daily uploads stay refused until the import builds without the patches
