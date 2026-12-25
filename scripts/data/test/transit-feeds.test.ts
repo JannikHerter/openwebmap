@@ -89,7 +89,7 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives the region its feeds, Czechia's three and the coaches", () => {
+  it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
       copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
@@ -106,11 +106,12 @@ describe("transit-feeds.jsonl", () => {
     );
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
-    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp eu-blablacar-bus eu-flixbus de nl nl nl"
-        .split(" ")
-        .concat("prepare 42"),
-    );
+    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
+      ..."de nl lu ch al-tirana cz-brno cz-pid cz-pmdp eu-blablacar-bus eu-flixbus".split(" "),
+      ..."hr-zagreb is lv-vivi rs-beograd rs-beograd-suburban rs-nis si-nap".split(" "),
+      ..."sk-bratislava de nl nl nl".split(" "),
+      "prepare 43",
+    ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
@@ -426,6 +427,7 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { id: "a", url: `ckan:${host}#set` },
       { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
       { id: "c", url: `saved:${host}/api/datasets/set#7` },
+      { id: "d", url: `udata:${host}#set` },
     );
     const copy = (resource_id: number, day: string) => ({
       resource_id,
@@ -447,12 +449,13 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     files["/api/3/action/package_show?id=set"] = {
       body: Buffer.from(JSON.stringify({ result: { resources } })),
     };
+    files["/api/1/datasets/set/"] = { body: Buffer.from(JSON.stringify({ resources })) };
     // (no folder for December yet)
     files["/2026/11/"] = {
       body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
     };
     files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
-    expect((await run(["download"])).out).toContain("3 up to date, 0 failed");
+    expect((await run(["download"])).out).toContain("4 up to date, 0 failed");
   });
 });
 

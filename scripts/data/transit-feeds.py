@@ -118,6 +118,10 @@ QUESTIONS = {
     # its conditions for the ODbL want published again? Waiting: the ODbL files with a
     # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
     "transfer-times": False,
+    # Cyprus' access point asks to show its logo, not only its name, in every app that uses its data
+    # (https://www.traffic4cyprus.org.cy/pages/terms-and-conditions, read 2026-12-24). Do we? With a
+    # yes "cy" also goes into TIMETABLES (regions.sh) and into both apps' coverage lists.
+    "cynap-logo": False,
 }
 
 # a zip must at least have these
@@ -288,17 +292,15 @@ def get(url):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    if url.startswith("data.public.lu:"):
-        return "data.public.lu"
-    return urllib.parse.urlparse(re.sub(r"^(index|ckan|saved):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|ckan|udata|saved):", "", url)).netloc
 
 
 def resolve(url):
     """Today's address of a feed's file.
 
     {timetable_year}                    in an address: the timetable year that runs today
-    data.public.lu:DATASET              the newest zip of a dataset there
     ckan:https://PORTAL#DATASET         the newest zip of a dataset on a CKAN portal
+    udata:https://PORTAL#DATASET        the same on a udata portal (Luxembourg's, Serbia's)
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
@@ -308,8 +310,9 @@ def resolve(url):
     # (the timetable year changes at midnight in Switzerland)
     now = today() if os.environ.get("OWM_TODAY") else (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).date()
     try:
-        if url.startswith("data.public.lu:"):
-            files = json.loads(get(f"https://data.public.lu/api/1/datasets/{url.split(':', 1)[1]}/"))["resources"]
+        if url.startswith("udata:"):
+            base, dataset = url[6:].split("#", 1)
+            files = json.loads(get(f"{base}/api/1/datasets/{dataset}/"))["resources"]
         elif url.startswith("ckan:"):
             base, dataset = url[5:].split("#", 1)
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
