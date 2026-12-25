@@ -340,7 +340,7 @@ tariff without a price, except one that begins after some time, as for the OCPDB
 | Sites | 40,460 | 5,484 | 1,759 | 1,280 | 4,273 |
 | Charge points | 181,829 | 33,880 | 5,772 | 4,091 | 10,146 |
 | … with a live state | 48 % | 95 % | 99.7 % | 96 % | 84 % |
-| Sites with a price | 0 | 48 % | 9 % | 5 % | 35 % |
+| Sites with a price | 0 | 47 % | 9 % | 5 % | 35 % |
 
 ### France
 
@@ -365,6 +365,8 @@ tariff without a price, except one that begins after some time, as for the OCPDB
   links the source and the licence, and says that we changed the data.
 - A quarter of the charge points are household sockets at car heating posts (eParking), shown as
   "Other". `FI*001` is Virta's code for hundreds of owners.
+- One operator (`NES`) writes its 58 ad-hoc tariffs at every full hour, and 4 of them had another price
+  at 09:00 UTC than at 08:00 (2026-12-25). As in Lithuania, a tariff written within a day has no price.
 
 ### Lithuania
 

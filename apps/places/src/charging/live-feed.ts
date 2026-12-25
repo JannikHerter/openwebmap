@@ -99,6 +99,17 @@ interface DxpOperator {
   tariffs?: OcpiTariff[];
 }
 
+/**
+ * A tariff's price, none when the tariff was written within a day: some follow the power market, and we
+ * read them every six hours. In Lithuania 15 of 914 (Stuart Energy) had another price 22 minutes later, in
+ * Finland 4 of the 58 that one operator (NES) writes at every full hour.
+ */
+function settledPrice(tariff: OcpiTariff, written: string | undefined, zone: string) {
+  const price = ocpiPrice(tariff);
+  const settled = Date.now() - timeOf(written, zone) > 86_400_000;
+  return price && !settled ? null : price;
+}
+
 export const LIVE_FEEDS: LiveFeedSpec[] = [
   {
     source: "irve",
@@ -122,12 +133,15 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
       const prices = new Map() as Prices;
       await load(
         `${DIGITRAFFIC}/tariffs/all`,
-        items<{ countryCode?: string; partyId?: string }>("tariffs", (raw) => {
-          const tariff = snakeKeys(raw) as OcpiTariff;
-          const price = ocpiPrice(tariff);
-          if (price !== undefined)
-            prices.set(`${raw.countryCode}*${raw.partyId}/${tariff.id}`, price);
-        }),
+        items<{ countryCode?: string; partyId?: string; lastUpdated?: string }>(
+          "tariffs",
+          (raw) => {
+            const tariff = snakeKeys(raw) as OcpiTariff;
+            const price = settledPrice(tariff, raw.lastUpdated, "UTC");
+            if (price !== undefined)
+              prices.set(`${raw.countryCode}*${raw.partyId}/${tariff.id}`, price);
+          },
+        ),
       );
       await load(
         `${DIGITRAFFIC}/locations/all`,
@@ -163,10 +177,7 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
       await load(
         `${LT}/tariffs?limit=${LT_PAGE}`,
         items<OcpiTariff & { party_id?: string; last_updated?: string }>("data", (tariff) => {
-          // Stuart Energy's follow the power market: 15 of 914 had another price 22 minutes later.
-          // One that was changed within a day may be such a one, and we read them every six hours
-          const age = Date.now() - timeOf(tariff.last_updated, "Europe/Vilnius");
-          const price = age > 86_400_000 ? ocpiPrice(tariff) : null;
+          const price = settledPrice(tariff, tariff.last_updated, "Europe/Vilnius");
           if (price !== undefined) prices.set(`${tariff.party_id}/${tariff.id}`, price);
         }),
       );

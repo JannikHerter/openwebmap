@@ -240,6 +240,20 @@ describe("OCPI access points", () => {
     });
   });
 
+  it("shows none in Finland either: one operator writes its tariffs every hour", async () => {
+    const tariffs = read("afir-fi-tariffs.json").toString();
+    const priced = async (body: string) => {
+      rmSync(dir, { recursive: true, force: true });
+      const { feed, sites } = setUp("fintraffic", (url) =>
+        url.includes("tariffs") ? new Response(body) : undefined,
+      );
+      await feed.poll();
+      return sites().filter((s) => s.connectors.some((c) => c.price)).length;
+    };
+    expect(await priced(tariffs)).toBeGreaterThan(0);
+    expect(await priced(tariffs.replaceAll("2026-12-11T12:23", "2026-12-25T08:00"))).toBe(0);
+  });
+
   it("fails without a believable total instead of showing the first page as all", async () => {
     const { feed, sites } = setUp("vialietuva", (url) =>
       url.includes("locations") ? Response.json({ data: [] }) : undefined,
