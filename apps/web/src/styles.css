@@ -828,10 +828,35 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.list-emoji {
+  flex: none;
+  line-height: 1.1;
+  text-align: center;
+}
+
 .place-list {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.list-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.list-title:hover {
+  color: var(--fg);
 }
 
 .home .place-list {

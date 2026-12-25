@@ -146,6 +146,30 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
+- **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long
+  the trip stays, when it leaves at the earliest and when it has to be there. That is `visit` on
+  the place in the list of stops, so it moves with the stop, and it goes into links as
+  `stay=1-45&after=1-…Z&by=2-…Z` (the stop's index in `dir`; older versions ignore them).
+  `tripTimes` works out arrival and departure at every stop from the time of each leg, on the
+  device. A trip with "arrive by" leaves early enough for the stays and for the stops'
+  own times.
+  - **One request still plans the whole drive.** Valhalla takes `waiting` (seconds) per location
+    and moves the next leg's clock by it, forwards and, for "arrive by", backwards. So each leg
+    gets the usual traffic and time restrictions of its own departure, and live speeds fade
+    out within an hour (`LIVE_SPEED_FADE`). Live closures don't fade: the router avoids one of
+    now also on a leg that starts hours later.
+  - A stay costs no request more than the trip without it. A time on the clock ("leave after", or
+    "be there by" on an "arrive by" trip) does, once: the wait depends on when the car gets
+    there, so a short request (`directions_type: none`) asks for the legs' times first. Changing
+    a time of the same trip takes them from the last answer. A reroute doesn't ask for them.
+  - Bike and walking routes don't depend on the clock: no request at all.
+  - Warnings: too late for a time, and a place that is closed on arrival or closes during the
+    stay. Only places picked in the search have opening hours, a shared link's stops are bare
+    coordinates. Scheduled roadworks are looked up for the trip's departure, not per leg.
+  - While driving, the arrival time has the stays ahead in it, and so does the check for a faster
+    way, on both routes it compares: a jam behind a long stay is gone by then. A stop reached
+    counts as done.
+  - "Optimise stop order" isn't offered with a time on the clock: it knows only distances.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
@@ -263,8 +287,28 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can
-  be home or work (one tap to directions from the home screen), carry a note and belong to a
-  named list (`src/place/saved.ts`); export, import and transfer keep these.
+  be home, work or have a label of the user's own (one tap to directions from the home
+  screen), carry a note and be on several lists; export, import and transfer keep these.
+- **Lists of saved places** (`src/place/lists.ts`, `core/model/Lists.kt`): a list is its name
+  and nothing else. It exists as long as a place carries the name, so there is no second
+  record that could disagree with the places, and files, links and older versions need nothing
+  new to know about it. Its icon is the emoji its name begins with ("🏖️ Holiday"). A place has
+  its first list in `list`, which is all that the versions before December 2026 read, and any
+  further ones in `moreLists`; `ownLabel` is the user's own label, instead of `label` (home or
+  work). Data from before needs no conversion. An older version that changes a place on several
+  lists changes only the first. The GeoJSON file and the transfer link carry all four fields.
+  A shared list carries only its own name: never the places' other lists or labels.
+  Importing (`mergePlaces`) finds a list by its words, whatever the case or a missing emoji
+  (`listNamed`), and puts places that are saved already on the imported lists too.
+- **Saved places on the map** (`src/place/SavedLayer.tsx`, `savedOnMap.ts`; `MapController`,
+  `core/model/SavedOnMap.kt`): from zoom 10 on, each as a disc with the emoji of the user's
+  label or of its first list that is switched on, with its name from zoom 13. They are a
+  symbol layer of our own over the basemap: its labels make room, and where two of the user's
+  places overlap the first is drawn. An open list is seen from any zoom, with all of its
+  places. No sprite has every emoji, so the app draws the ones it needs into images. The
+  lists that are switched off are remembered by name on the device (`hidden-lists`,
+  `Places.hiddenLists`), apart from the places: no file or link carries that. While navigating
+  no saved place is shown.
 - **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
   3,000, and a full list or a full storage refuses the new one and says so. On the web they are
   one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both

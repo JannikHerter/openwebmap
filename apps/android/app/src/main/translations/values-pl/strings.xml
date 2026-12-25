@@ -469,7 +469,6 @@
     <string name="alongAt">po %1$s</string>
     <string name="offRoute">%1$s od trasy</string>
     <string name="addAsStop">Dodaj jako przystanek</string>
-    <string name="addListOrNote">Dodaj listę lub notatkę</string>
     <string name="vehicleCar">Samochód</string>
     <string name="vehicleMotorcycle">Motocykl</string>
     <string name="vehicleScooter">Motorower / skuter (45 km/h)</string>
@@ -710,8 +709,6 @@
     <string name="sharedListFull">Lista zapisanych miejsc jest pełna. Dodano: %1$s, nie zmieściło się: %2$s.</string>
     <string name="sharedListInvalid">Nie można otworzyć tej udostępnionej listy: link jest niekompletny lub uszkodzony. Poproś o niego ponownie albo o listę w pliku.</string>
     <string name="cancel">Anuluj</string>
-    <string name="placeList">Lista</string>
-    <string name="placeListNone">Zapisane miejsca</string>
     <string name="placeNote">Notatka</string>
     <string name="placeNoteHint">Tylko na tym urządzeniu</string>
     <string name="transferNone">Ten link nie zawiera nowych miejsc.</string>

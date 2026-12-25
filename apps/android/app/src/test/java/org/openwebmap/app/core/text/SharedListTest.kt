@@ -154,7 +154,8 @@ class SharedListTest {
         val copy = withSavedCopy(saved, shared, "Shared list")
         assertEquals(1, copy.added)
         assertEquals(0, copy.skipped)
-        assertEquals(listOf(pin.copy(list = "Köln"), saved[0]), copy.saved)
+        // (saved already: only on that list too)
+        assertEquals(listOf(pin.copy(list = "Köln"), saved[0].copy(moreLists = listOf("Köln"))), copy.saved)
         assertEquals("Shared list", withSavedCopy(emptyList(), SharedList("", listOf(pin)), "Shared list").saved[0].list)
     }
 

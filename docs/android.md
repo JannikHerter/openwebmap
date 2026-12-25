@@ -490,8 +490,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   transport the third chip is "Modes". The phone puts trips using any preferred mode
   (metro, tram, train or bus) first, keeping mixed trips and alternatives in the results.
   The choice stays on the phone and leaves the plan request unchanged.
-- **Undo**: removing a saved place from the list, or clearing the recent places, can be taken
-  back from the snackbar.
+- **Undo**: removing a saved place, deleting a list, putting two lists together or clearing
+  the recent places can be taken back from the snackbar. It takes back only that change
+  (`withUndone`): what was saved since stays.
+- **Lists of saved places** (`ui/SavedUi.kt`, `core/model/Lists.kt`; the web app's
+  `place/SavedPanel.tsx`, [stored form](architecture.md)): the star in the search bar opens all
+  lists, and a list can be renamed, given an emoji, shared or deleted with or without its
+  places. The card puts a place on several lists and gives it the user's own label ("Mum"),
+  which the shortcuts, the search, the car's destinations and the timeline then use.
+  The eye beside a list takes its places off the map or puts them back
+  ([how they are drawn](architecture.md)); the map in the car doesn't show them.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
   long press drops a pin anywhere. While a route is planned the card opens over it: the
@@ -579,14 +587,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and the few fields the web app writes), and "Send to another device" shares a link with the
   places in its `#import=` part (compressed, never sent to a server). A link of that kind, from
   the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
-  The web app's QR code for it is left out: the phone shares the link instead. A saved place
-  has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
-  card, which the files and links carry along. A full list takes no new place, and a full disk
+  The web app's QR code for it is left out: the phone shares the link instead. A saved place's
+  lists, label and private note go along in the files and links. A full list takes no new place, and a full disk
   is said too (`PlaceStore.notStored`); a `places.json` it can't read is kept as
   `places-unreadable.json`.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
-  `docs/research/2026-12-shared-lists.md`): the share button on a list in Saved places (the
-  general list's in the header) shares it read-only as a `#list=` link, compressed in the
+  `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
+  places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the
   link's fragment and never stored on a server; home and work are left out, notes only with
   "Include my notes". A list link, from the phone or a browser, opens its own panel with the
   places as purple dots on the map; a dot or row opens the place (the user's own saved one, if
