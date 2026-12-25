@@ -3,6 +3,8 @@ import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import type {
   AirQuality,
   AirStationsResponse,
+  FeedStatus,
+  FeedsResponse,
   ImagerySourcesResponse,
   StreetPictureResponse,
   StreetViewpointsResponse,
@@ -173,6 +175,8 @@ export function createApp(
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
+    /** How the feeds are doing that are on (feeds.ts), for `/v1/sources`. */
+    feeds?: () => FeedStatus[];
     /** The Android app's offline region files that are recipes (offline-files.ts). */
     offline?: Pick<OfflineFiles, "regions" | "serve" | "head" | "serveRecipe">;
     /** The area around a route for the Android app (offline-corridor.ts); needs `offline`. */
@@ -277,6 +281,9 @@ export function createApp(
   app.use("/v1/reviews", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));
+
+  // How each feed is doing (feeds.ts): the monitor reports the ones that are too old
+  app.get("/v1/sources", (c) => c.json<FeedsResponse>({ sources: deps.feeds?.() ?? [] }));
 
   /**
    * The page a messenger reads for a shared place link (preview/page.ts): the gateway sends

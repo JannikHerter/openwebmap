@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ParkingResponse, ParkingSite, ParkingTypical } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import { zoneAt } from "@openwebmap/shared/zone-at";
+import { feedOf } from "./feeds.ts";
 import type { OccupancyHistory } from "./occupancy-history.ts";
 
 /**
@@ -230,7 +231,18 @@ export function withoutStale(site: ParkingSite, now = Date.now()): ParkingSite {
   return rest;
 }
 
+/** The newest of the operators' own reports (ms). */
+const newestReport = (sites: ParkingSite[]) =>
+  sites.reduce((max, s) => Math.max(max, Date.parse(s.updated ?? "") || 0), 0) || undefined;
+
 export class ParkingStore {
+  private readonly status = {
+    de: feedOf("mobidata-bw"),
+    nl: feedOf("rdw"),
+    counts: feedOf("rdw-live"),
+    gent: feedOf("gent"),
+  };
+  private countsNl = false;
   private de: ParkingSite[] = [];
   private nl: Array<ParkingSite & { live: string }> = [];
   private gent: ParkingSite[] = [];
@@ -294,6 +306,8 @@ export class ParkingStore {
       this.de.map((s) => withoutStale(s, now)),
       now,
     );
+    if (sites.length) this.status.de.ok(this.de.length, { dataAt: newestReport(this.de) });
+    else this.status.de.fail("no car parks with live counts");
     // the loop only runs out (no break) while the list still has a next page
     return { cut: page === MOBIDATA_MAX_PAGES };
   }
@@ -303,6 +317,7 @@ export class ParkingStore {
     const sites = parseGent(data.results ?? []);
     if (!sites.length) throw new Error("gent: no car parks");
     this.gent = sites;
+    this.status.gent.ok(sites.length, { dataAt: newestReport(sites) });
     const now = Date.now();
     this.history?.record(
       sites.map((s) => withoutStale(s, now)),
@@ -339,6 +354,7 @@ export class ParkingStore {
     await Promise.all(Array.from({ length: PARALLEL }, worker));
     if (!sites.length) throw new Error("rdw: no facilities");
     this.nl = sites;
+    this.status.nl.ok(sites.length);
     if (this.cacheDir) {
       const file = join(this.cacheDir, "parking-rdw.json");
       writeFileSync(`${file}.part`, JSON.stringify(sites));
@@ -417,6 +433,7 @@ export class ParkingStore {
     if (this.counting) return;
     this.counting = true;
     let next = 0;
+    const counted: ParkingSite[] = [];
     const worker = async () => {
       while (next < this.nl.length) {
         const f = this.nl[next++];
@@ -424,12 +441,24 @@ export class ParkingStore {
         // its own count, not one a view fetched minutes ago, and not one kept after a failure
         const before = Date.now();
         const site = await this.liveSite(f, true);
-        if ((this.live.get(f.id)?.okAt ?? 0) >= before) this.history?.record([withoutStale(site)]);
+        if ((this.live.get(f.id)?.okAt ?? 0) < before) continue;
+        counted.push(site);
+        this.history?.record([withoutStale(site)]);
       }
     };
     await Promise.all(Array.from({ length: 2 }, worker)).finally(() => {
       this.counting = false;
     });
+    if (!this.nl.length) return;
+    // a few facilities are always down
+    if (counted.length * 2 >= this.nl.length)
+      this.status.counts.ok(counted.length, { dataAt: newestReport(counted) });
+    else this.status.counts.fail(`${counted.length} of ${this.nl.length} facilities answered`);
+  }
+
+  feeds() {
+    const { counts, ...lists } = this.status;
+    return [...Object.values(lists), ...(this.countsNl ? [counts] : [])];
   }
 
   /** `countNl`: count all Dutch facilities every 15 minutes for the history. */
@@ -439,12 +468,14 @@ export class ParkingStore {
       if (existsSync(file))
         try {
           this.nl = JSON.parse(readFileSync(file, "utf8")) as typeof this.nl;
+          this.status.nl.ok(this.nl.length, { at: statSync(file).mtimeMs });
         } catch {
           // a broken cache is refetched below
         }
     }
     const de = () =>
-      this.refreshGermany()
+      this.status.de
+        .watch(() => this.refreshGermany())
         .then(({ cut }) => {
           log(`parking mobidata-bw: ${this.de.length} car parks with live counts`);
           if (cut)
@@ -454,11 +485,13 @@ export class ParkingStore {
         })
         .catch((err: unknown) => log(`parking mobidata-bw failed: ${String(err)}`));
     const nl = () =>
-      this.refreshNetherlands()
+      this.status.nl
+        .watch(() => this.refreshNetherlands())
         .then(() => log(`parking rdw: ${this.nl.length} facilities with live counts`))
         .catch((err: unknown) => log(`parking rdw failed: ${String(err)}`));
     const gent = () =>
-      this.refreshGhent()
+      this.status.gent
+        .watch(() => this.refreshGhent())
         .then(() => log(`parking gent: ${this.gent.length} car parks with live counts`))
         .catch((err: unknown) => log(`parking gent failed: ${String(err)}`));
     void de();
@@ -467,6 +500,7 @@ export class ParkingStore {
     setInterval(de, 5 * 60_000).unref();
     setInterval(gent, 5 * 60_000).unref();
     setInterval(nl, 24 * 3600_000).unref();
+    this.countsNl = options.countNl ?? false;
     if (options.countNl)
       setInterval(
         () =>

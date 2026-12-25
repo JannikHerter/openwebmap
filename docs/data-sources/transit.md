@@ -644,7 +644,7 @@ Read, counted and tried on 2026-12-24 and 25 (Tuesday, 12 January 2027):
 | CY | 5,700 | all bus companies, no stop in the north. The island has no railway | 23 March 2027 (Pame Express: 29 January) |
 
 - **The apps show no note** for Denmark, Lithuania and Cyprus. For Bulgaria they say that most trains are missing (`noTrains`).
-- **Swedish trains in Denmark's file:** Öresundståg with its replacement buses (under Skånetrafiken's name) and Snälltåget, 152 to 215 a day, also far inside Sweden.
+- **Swedish trains in Denmark's file:** Öresundståg with its replacement buses (under Skånetrafiken's name) and Snälltåget, 149 to 215 trains a day (with the buses up to 429 trips), also far inside Sweden.
   They are left out while Sweden's file, which has them from their operators, is good (`replaces`), else Denmark's come in. Compared for every day from 23 December to 24 March,
   about 17,100 trips: Sweden's file has all of them, as long or longer, except in the nights of 7 to 11 February and on 7 March. In those five nights 43 of its late trains are shorter:
   31 turn round in Malmö or at the airport (from København H 22:42, 23:44 and 00:26 run, 23:14 and 00:08 don't), 12 at København H instead of Østerport. It looks like
@@ -674,14 +674,22 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Warsaw: 29 Dece
 
 - **The note** for Poland, Hungary, Portugal, Italy and the others without trains says now that some cities' metros are missing too (`noTrains`). Estonia has none.
 - **Warsaw's headsigns** have the line in front ("197 -> Cm. Wolski"). The import takes it off when it is the trip's own line: the apps show the line already.
+- **Warsaw's metro** isn't in ZTM's file, its file server has only the same files by date, and Poland's portal dane.gov.pl doesn't answer from here (2026-12-25). Another project's conversion has it, but
+  we use publishers' files. So a trip along the metro shows the bus or tram beside it, and the note under the trips says that there may be a metro.
+- **Live data** fits the timetables: on 2026-12-25 all 198 trips of Łódź's delays and all 107 of Gdynia's were in the files of the same hour.
 - **Estonia's counties:** the ministry has one file for each county and city as well. They are `off`: the whole country's file has all of it.
 - **Licences**, read at the publishers on 2026-12-25:
   - **Estonia:** the [ministry's page on open data](https://www.agri.ee/avaandmed): "Avaandmed on kõigile vabalt ja avalikult kasutamiseks antud digitaalsed masinloetavas vormingus andmed, millel puuduvad
     kasutamist ja levitamist takistavad piirangud" (for everyone's free use, without restrictions that hinder use and distribution). It links the
     [transport register's open data](https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed), "vabalt kättesaadavad kõigile huvilistele", and that
     page the ministry's [table of the files](https://peatus.ee/content/Veebilehest%20ja%20%C3%BChistranspordi%20avaandmetest), with ours in its last row.
-  - **Warsaw:** ZTM's terms allow every use, changes and showing it to others included, and ask to keep it current. The import is daily.
-  - **Łódź:** an open licence, "także do celów komercyjnych", if the source is named. **Gdynia:** Creative Commons Attribution.
+  - **Warsaw:** ZTM's [terms](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/) agree to "wykorzystanie danych", "przetwarzanie danych, w tym ich modyfikacji", "publiczne udostępnianie wyników przetwarzania
+    danych … w zewnętrznych serwisach i/lub aplikacjach" and "udostępnianie przetworzonych danych innym podmiotom". They ask for no wording of the credit; the apps name "ZTM Warszawa" and link the terms.
+    They ask to keep it current ("powinien zapewnić aktualność prezentowanych informacji"). The import loads it anew every day. When that fails, the last good file stays, **for at most ten days**:
+    a file covers ten days from the day it was made, and after its last day it has no trips to show.
+  - **Łódź:** [the city's portal](https://otwarte.miasto.lodz.pl/) on commercial use: "Tak, dane udostępniane na portalu są objęte licencją otwartą, która pozwala na ich wykorzystanie, także do celów
+    komercyjnych, pod warunkiem przestrzegania zasad licencji, takich jak podanie źródła danych." (Yes, the portal's data is under an open licence that allows its use, for commercial purposes too, if the
+    licence's rules are kept, such as naming the source.) It names no standard licence. **Gdynia:** "Creative Commons Attribution".
   - **Budapest:** CC BY 4.0, with "Data source: BKK Zrt., CC BY 4.0". Its live data needs a key, so there are no delays.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
