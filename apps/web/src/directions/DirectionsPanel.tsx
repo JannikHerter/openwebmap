@@ -375,7 +375,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
             checked={options.wheelchair}
             onChange={(e) => set({ wheelchair: e.target.checked })}
           />
-          {t("wheelchairRoute")}
+          {t("wheelchairAvoidSteps")}
         </label>
       ) : null}
       {speedApplies(mode, options) ? <SpeedField key={mode} mode={mode} options={options} /> : null}
@@ -1406,6 +1406,13 @@ export function DirectionsPanel() {
                   <span>{t("wheelchairSteps")}</span>
                 </p>
               ) : null}
+              {/* the router knows steps, but no kerbs, widths or slopes (docs/accessibility.md) */}
+              {mode === "pedestrian" && options.wheelchair ? (
+                <p className="fact info">
+                  <Icon name="warning" size={16} />
+                  <span>{t("wheelchairUnchecked")}</span>
+                </p>
+              ) : null}
               <WeatherWarnings points={warningPoints} />
               {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
               {mode === "auto" && route.timeRestricted ? (
@@ -1532,7 +1539,7 @@ const Maneuvers = memo(function Maneuvers({
                 if (panel) setPreview({ index, button, top, panel, maneuvers });
               }}
             >
-              <Icon name={maneuverIcon(m.type)} />
+              <Icon name={maneuverIcon(m)} />
               <span>
                 {/* Valhalla's language, English in an Arabic UI: its own direction */}
                 <bdi lang={speechLanguage}>

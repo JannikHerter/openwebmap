@@ -394,6 +394,10 @@ parameters and GeoJSON properties the web app uses, incl. `osm_tag` filters, `la
 `zoom`/`location_bias_scale`, `bbox`, `layer`). Photon stays available as the compose profile
 `photon`; the gateway uses it only when the geocoder is down.
 
+The ranking, how a query is read and Photon's JSON are in `engine/crates/owm-search`, without
+files, threads or a clock. It asks an index through the trait `Index` (`src/index.rs`):
+`apps/geocoder/src/index.rs` answers with tantivy.
+
 **Index** (`scripts/data/import-geocoder.sh` → `data/geocoder/index`), built from the same
 GraphHopper/Nominatim dumps Photon imports, so names, the address hierarchy and importance
 are Nominatim's:
@@ -510,6 +514,10 @@ in the request language ("Museum Island"), only a tie goes to the name in the re
 (the city of Tournai before its district, "Dornick" in German, which would otherwise stand for
 both; from nearby, the district's nearer centre still wins); another name typed whole counts more
 than the start of this one ("Avenue Clemenceau" of "Avenue Clemenceau - Clemenceaulaan").
+An address counts with whichever of its street's names explains the query best: the one on the sign
+("Gedimino pr. 16") finds the house in every language, also where the street is shown translated
+("Gediminas-Prospekt"). A former name doesn't count. The answer has the street's other names
+(`street_names`): the apps put the address that was typed first, and compare it with them too.
 
 An index of many countries needs four more rules, none of them about single places or countries:
 
@@ -535,7 +543,14 @@ Typos: like Photon's lenient retry
 wherever it is (near the map is no criterion: on a wide view it is the whole region); a typo
 result is reranked as if the query had been typed right, corrected by one of its names at a
 time ("brandenburgr tor" by "Brandenburger Tor", not by the closest words of all names:
-"brandenburg" from "Brandenburg Gate"). Two things keep them affordable on an index of Europe. A last
+"brandenburg" from "Brandenburg Gate"). For an address ("Pfarrtsraße 19 Mariapfarr") it also
+looks for streets with house numbers by the words besides the number, each with its typo in the
+name or the address, and then for the house, but only when no such street has these words as typed:
+a number missing there is no reason to answer with a similar street's. One of the words has to be in
+the street's name ("B 96 Berln" is not every number 96 of Berlin), no longer word of the street typed
+may be missing everywhere ("Rue des Capucins 54" is not Rue des Charretiers 54), and each letter to
+correct costs 0.1.
+Two things keep the typo search affordable on an index of Europe. A last
 word of three or four letters still being typed fits hundreds of thousands of words one edit
 away ("tor": 283,000), so it is compared with the names of the places the other words found
 (up to 4,000, then the word list after all). And of "at least two of three words" only the two
@@ -546,8 +561,8 @@ typed) is searched written apart as well ("Rastatter Straße", as German writes 
 after a place; the two words next to each other in the name, a complete street word as a whole
 word, the last word as a prefix like every last word); those results rank 0.2 below the same
 name as typed.
-How addresses are written differs by country and is one table, `src/countries.json`, a row per
-country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
+How addresses are written differs by country and is one table,
+`engine/crates/owm-search/src/countries.json`, a row per country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
 languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
@@ -560,7 +575,7 @@ number 21 and 16), "no." and "s/n" and with either way to write
 an abbreviation, without the generic street word, and with the street word joined to the name;
 these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
 countries, so the Android port has no table of its own
-(`testdata/address-vectors.json` compares the two).
+(`engine/crates/owm-search/testdata/address-vectors.json` compares the two).
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
 whole word ("Haupt" in "Landpension Haupt" is no better than in "Hauptstraße"); names that
 start with the query get a selection bonus like Photon's `name.prefix` field, a name that is

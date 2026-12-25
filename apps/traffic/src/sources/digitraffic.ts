@@ -1,8 +1,8 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import { distanceM } from "@openwebmap/shared/geo";
-import { lineLengthM } from "../polyline.ts";
+import { cutLine, lineLengthM } from "../polyline.ts";
 import { localParts } from "../schedule.ts";
-import { cutLine } from "./detectors.ts";
 import { applyItems, type Classified } from "./situations.ts";
 import {
   mapConcurrent,
@@ -446,7 +446,7 @@ export async function digitrafficSnapshot(
     try {
       edges = at ? await pointEdges(at, ctx.matcher) : [];
     } catch (err) {
-      ctx.log(`digitraffic: locating ${event.id} failed: ${(err as Error).message}`);
+      ctx.log(`digitraffic: locating ${event.id} failed: ${describeError(err)}`);
     }
     for (const id of edges)
       snapshot.edgeSpeeds.set(id, { speedKph: 0, closed: true, origin: event.id });
