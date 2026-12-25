@@ -909,7 +909,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
 | `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): on a warm phone it draws every second refresh of a 120 Hz screen during navigation |
-| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
+| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904). The web app has the same rule: map-style.md#names-keep-their-direction |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
