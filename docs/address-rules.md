@@ -131,10 +131,18 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | house | what has a number, a building, and everything people visit: shops, offices, sights, sports grounds, also a tree or a spring |
 | locality | farms, neighbourhoods, squares, named housing or industrial estates (`landuse=residential`, `industrial`, …) |
 | district, city | settlements: a village is a city if it gives its municipality the name. Borders: as their settlement ([one place](#one-place-twice-on-the-map)), else by the role of their level |
-| other | water, forest, fields, peaks, parks, nature reserves |
+| other | water, forest, fields, peaks, parks, nature reserves; islands, whatever else they are |
 
 Only a house has a street from the houses and roads around it; a village or a forest isn't on a street. A city, county or state has a
 postcode only if it says so itself, because the one at its centre isn't the only one.
+
+A river or a forest longer than 10 km (from end to end, not along its bends) has a town and a postcode only if it says so itself, and no parts
+of a town: it isn't in the village at its middle. Source: data.
+Around Liège, Namur and in the Eifel, 29 of 31 such objects with the kind "other" lie mostly outside the municipality of their middle, of
+those between 5 and 10 km 17 of 38, of those under 1 km 1 in 94. In a city that is a state or county itself it keeps the
+town: the Havel stays in Berlin (**assumed**). The border of a part of a municipality stays in it,
+however long; a single line of a border doesn't, it runs between two. A large island is treated like a forest (**assumed**: these
+regions have none, and an island that is one municipality, like Texel, loses it if it is mapped apart from the border).
 
 ### One place, twice on the map
 
