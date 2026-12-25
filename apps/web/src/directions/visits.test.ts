@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  sectionTimes,
   timesAhead,
   tripTimes,
   type Visit,
@@ -106,5 +107,20 @@ describe("shared links", () => {
   it("leave out what can't be", () => {
     for (const stay of ["", "1", "1-", "1--5", "1-1.5", "1-99999", "11-30", "x"])
       expect(visitFrom(new URLSearchParams({ stay, after: "1-soon" }), 1)).toBeUndefined();
+  });
+});
+
+describe("sectionTimes", () => {
+  it("is at the stops when the connections are, late where one has to be somewhere", () => {
+    const sections = [
+      { start: at("08:04"), end: at("08:29") },
+      { start: at("09:33"), end: at("09:52") },
+    ];
+    const visits = [null, { arriveBy: at("08:20") }, null];
+    const trip = sectionTimes(sections, visits, { arriveBy: true, time: at("09:50") });
+    expect(shown(trip)).toEqual(["08:04-08:04", "08:29-09:33", "09:52-09:52"]);
+    expect(trip.map((t) => t.lateS)).toEqual([undefined, 540, 120]);
+    const free = sectionTimes(sections, [], { arriveBy: false, time: at("08:00") });
+    expect(free.map((t) => t.lateS)).toEqual([undefined, undefined, undefined]);
   });
 });

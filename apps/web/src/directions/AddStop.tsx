@@ -1,6 +1,7 @@
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import { tooManyStops } from "../transit/motis.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { MAX_WAYPOINTS, withStop } from "./alongRoute.ts";
 
@@ -10,21 +11,19 @@ interface AddStop {
   add: () => void;
 }
 
-/**
- * Makes the place of a card opened over a planned trip a stop of it. Not for public transport,
- * which goes from start to destination only.
- */
+/** Makes the place of a card opened over a planned trip a stop of it. */
 export function useAddStop(place: Place | undefined): AddStop | undefined {
-  const { overTrip, waypoints, mode, rentals, routes, selectedRoute } = useAppState();
+  const { overTrip, waypoints, mode, rentals, routes, itineraries, selectedRoute } = useAppState();
   const dispatch = useDispatch();
-  if (!place || !overTrip || mode === "transit" || rentals || waypoints.includes(null))
-    return undefined;
+  if (!place || !overTrip || rentals || waypoints.includes(null)) return undefined;
+  const legs = itineraries[selectedRoute]?.legs;
+  const shape = legs?.length ? legs.flatMap((l) => l.shape) : routes[selectedRoute]?.shape;
   return {
-    full: waypoints.length >= MAX_WAYPOINTS,
+    full: waypoints.length >= MAX_WAYPOINTS || tooManyStops(mode, [...waypoints, place]),
     add: () =>
       dispatch({
         type: "addCardStop",
-        waypoints: withStop(waypoints, place, routes[selectedRoute]?.shape),
+        waypoints: withStop(waypoints, place, shape),
       }),
   };
 }

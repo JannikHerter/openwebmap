@@ -1,6 +1,12 @@
 import { lineLength } from "../lib/geo.ts";
 import type { CountryAt } from "../lib/region.ts";
-import type { MotisMode, TransitItinerary, TransitLeg, TransitStop } from "./motis.ts";
+import {
+  type MotisMode,
+  partsOf,
+  type TransitItinerary,
+  type TransitLeg,
+  type TransitStop,
+} from "./motis.ts";
 
 /**
  * What a connection costs, as far as open data lets us say (docs/data-sources/transit.md,
@@ -238,11 +244,13 @@ const ownFare = (leg: TransitLeg, country: string) =>
 
 /** All of it on local transport in Germany, as far as known. */
 export function deutschlandticketCovers(it: TransitItinerary, countryAt?: CountryAt): boolean {
-  const kind = itineraryFare(it, countryAt)?.kind;
-  return kind === "deutschlandticket" || kind === "single";
+  const fare = itineraryFare(it, countryAt);
+  return !!fare && isCovered(fare);
 }
+const isCovered = ({ kind }: Fare) => kind === "deutschlandticket" || kind === "single";
 
 export function itineraryFare(it: TransitItinerary, countryAt?: CountryAt): Fare | undefined {
+  if (it.sections) return fareOfSections(it, countryAt);
   // a shared bike or scooter costs money of its own: no "free"
   if (it.legs.some((l) => l.kind === "rental")) return undefined;
   const rides = it.legs.filter((l) => l.kind === "transit");
@@ -266,4 +274,22 @@ export function itineraryFare(it: TransitItinerary, countryAt?: CountryAt): Fare
     return cents === undefined ? undefined : { kind: "estimate", cents };
   }
   return undefined;
+}
+
+/**
+ * With stops on the way: a ticket per section. Whether a single one is still valid after a stay no
+ * open data says, so where the Deutschlandticket covers all, that is what is said.
+ */
+function fareOfSections(trip: TransitItinerary, countryAt?: CountryAt): Fare | undefined {
+  const { sections: _, ...plain } = trip;
+  if (trip.sections?.some((s) => s.missing)) return undefined;
+  const fares = partsOf(trip)
+    .filter((legs) => legs.some((l) => l.kind === "transit"))
+    .map((legs) => itineraryFare({ ...plain, legs }, countryAt));
+  const known = fares.filter((fare) => fare !== undefined);
+  if (!known.length || known.length < fares.length) return undefined;
+  if (known.every((fare) => fare.kind === "free")) return { kind: "free" };
+  if (known.every(isCovered)) return { kind: "deutschlandticket" };
+  const cents = known.reduce((sum, f) => sum + (f.kind === "estimate" ? f.cents : Number.NaN), 0);
+  return Number.isNaN(cents) ? undefined : { kind: "estimate", cents };
 }

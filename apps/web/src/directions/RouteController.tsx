@@ -10,7 +10,14 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
-import { optionsQuery, planTransit, TransitError, withWalk } from "../transit/motis.ts";
+import {
+  optionsQuery,
+  planTransit,
+  stopsQuery,
+  TransitError,
+  tooManyStops,
+  withWalk,
+} from "../transit/motis.ts";
 import {
   fetchRoutes,
   fetchTrackRoute,
@@ -41,7 +48,7 @@ export function RouteController() {
   const active =
     shown === "directions" || shown === "navigating" || (shown === "place" && !!state.overTrip);
   const filled = waypoints.length >= 2 && !waypoints.includes(null);
-  const complete = filled && !invalidTruck(mode, options);
+  const complete = filled && !invalidTruck(mode, options) && !tooManyStops(mode, waypoints);
   const key = routeRequestKey(state);
   // a route navigation took over as it is (a faster way): nothing to ask the router
   const taken = state.takenRoute === key;
@@ -125,13 +132,11 @@ export function RouteController() {
       TripTime | null,
     ];
     if (m === "transit") {
-      const { time, arriveBy } = when as TripTime;
+      const { time, arriveBy, visits } = when as TripTime;
       const requestedAt = Date.now();
-      // MOTIS plans start → destination; intermediate stops are ignored for transit
       planTransit(
         {
-          from: pts[0] as LngLat,
-          to: pts[pts.length - 1] as LngLat,
+          ...stopsQuery(pts, visits),
           arriveBy,
           missedChanges: true,
           ...(time !== undefined ? { time } : {}),

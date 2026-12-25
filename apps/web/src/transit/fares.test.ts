@@ -335,6 +335,44 @@ describe("itineraryFare", () => {
   });
 });
 
+describe("with stops on the way", () => {
+  const chain = (parts: TransitLeg[][], missing = false): TransitItinerary => ({
+    ...trip(parts.flat()),
+    sections: parts.map((_, k) => ({
+      from: parts.slice(0, k).flat().length,
+      ...{ start: T0, end: T0, stayMin: 0, missing: missing && k === 1 },
+    })),
+  });
+  const there = ride("REGIONAL_RAIL", amsterdam, utrecht);
+  const back = ride("REGIONAL_RAIL", utrecht, amsterdam);
+
+  it("adds the tickets of the sections", () => {
+    const one = itineraryFare(trip([there]));
+    if (one?.kind !== "estimate") throw new Error("no fare for one way");
+    const both = { kind: "estimate", cents: 2 * one.cents };
+    expect(itineraryFare(chain([[there], [back]]))).toEqual(both);
+    // a way on foot costs nothing
+    expect(itineraryFare(chain([[there], [walk(utrecht, utrecht)], [back]]))).toEqual(both);
+  });
+
+  it("says that the Deutschlandticket covers it, but no price of a single ticket", () => {
+    const local = ride("REGIONAL_RAIL", berlinHbf, potsdamHbf);
+    const all = chain([[local], [ride("REGIONAL_RAIL", potsdamHbf, berlinHbf)]]);
+    expect(itineraryFare(all)).toEqual({ kind: "deutschlandticket" });
+    expect(itineraryFare(chain([[local], [there]]))).toBeUndefined();
+  });
+
+  it("says nothing when a section has no connection or its fare isn't known", () => {
+    expect(itineraryFare(chain([[there], []], true))).toBeUndefined();
+    expect(itineraryFare(chain([[there], [ride("COACH", utrecht, amsterdam)]]))).toBeUndefined();
+  });
+
+  it("doesn't group trips by their only ride: they go to stops on foot too", () => {
+    const [a, b] = [chain([[there], [walk(utrecht, utrecht)]]), chain([[there], []])];
+    expect(departureGroups([...[a, b].entries()], 0)).toHaveLength(2);
+  });
+});
+
 it("groups only compatible direct journeys and keeps the selected itinerary index", () => {
   const alex = stop("Alexanderplatz", [13.411, 52.522], "de_de:11000:900100003:2:52");
   const s5 = ride("SUBURBAN", { ...berlinHbf, stopId: "de_de:11000:900003201:3:54" }, alex, {

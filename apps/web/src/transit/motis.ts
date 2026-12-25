@@ -1,5 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import type { RouteOptions } from "../directions/valhalla.ts";
+import { setVisits, type Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
@@ -96,7 +97,13 @@ export interface MotisLeg {
   /** Ours: a step-free walk was asked for, and this one couldn't be checked. */
   stepsUnchecked?: boolean;
   /** Ours (`missedChanges`): the way on when the change to this ride fails; none within a day. */
-  ifMissed?: { risky?: boolean; stranded?: "midnight" | "night"; itinerary?: MotisItinerary };
+  ifMissed?: {
+    risky?: boolean;
+    stranded?: "midnight" | "night";
+    itinerary?: MotisItinerary;
+    /** With stops on the way: when the whole trip arrives then. */
+    endTime?: string;
+  };
   /** Ours: a station exit near the final walk, in the timetable's language. */
   nearbyExit?: string;
   mode: MotisMode;
@@ -147,9 +154,19 @@ export interface MotisItinerary {
   legs: MotisLeg[];
   /** Ours (`missedChanges`): the one to suggest, all things weighed (apps/transit/src/changes.ts). */
   recommended?: boolean;
+  /** Ours (apps/transit/src/chain.ts), with stops on the way: how many legs lead to each. */
+  sections?: Array<{
+    legs: number;
+    startTime: string;
+    endTime: string;
+    stayMin?: number;
+    missing?: true;
+  }>;
 }
 
 export interface MotisPlanResponse {
+  /** Ours: how many stops on the way it was planned with. */
+  stops?: number;
   itineraries: MotisItinerary[];
   direct: MotisItinerary[];
   previousPageCursor?: string;
@@ -230,6 +247,8 @@ export interface TransitLeg {
   vehicle?: VehicleKind;
   /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
   mode?: MotisMode;
+  /** The run and the planned times on it (epoch ms), to ask how it goes now (live.ts). */
+  run?: { id: string; start: number; end: number };
   from: TransitStop;
   to: TransitStop;
   /** Epoch milliseconds (realtime when known). */
@@ -265,13 +284,30 @@ export interface TransitLeg {
      * 5:00) and an hour later or more (apps/transit/src/changes.ts has the rule).
      */
     stranded?: "midnight" | "night";
-    /** The way on to the destination, by any line. None: there is no other within a day. */
+    /**
+     * The way on to the destination (with stops on the way: to the next one), by any line. None:
+     * there is no other within a day.
+     */
     trip?: TransitItinerary;
+    /** With stops on the way: when the whole trip arrives then, epoch ms. None: not known. */
+    end?: number;
   };
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
   notices: TransitNotice[];
+}
+
+/** The way to the next stop of a trip, or to its destination. */
+export interface TransitSection {
+  /** Its first leg, in the trip's `legs`; it goes on until the next section's. */
+  from: number;
+  start: number;
+  end: number;
+  /** Minutes to stay at the stop it leads to. */
+  stayMin: number;
+  /** There is no connection: it has no legs, and takes as long as a car (nothing: not known). */
+  missing: boolean;
 }
 
 export interface TransitItinerary {
@@ -286,9 +322,24 @@ export interface TransitItinerary {
   cancelled: boolean;
   /** The service suggests this one: soon there, few changes, little lost if one fails. */
   recommended?: boolean;
+  /** With stops on the way (at least one): the parts between them. */
+  sections?: TransitSection[];
 }
 
+/** The legs of each section of a trip; without stops on the way that is all of it. */
+export const partsOf = ({ legs, sections }: Pick<TransitItinerary, "legs" | "sections">) =>
+  sections?.map(({ from }, k) => legs.slice(from, sections[k + 1]?.from)) ?? [legs];
+
+/** Seconds on the way, without those at the stops. */
+export const travelS = ({ durationS, sections = [] }: TransitItinerary) =>
+  sections.reduce(
+    (sum, s, k) => sum - ((sections[k + 1]?.start ?? s.end) - s.end) / 1000,
+    durationS,
+  );
+
 export interface TransitPlan {
+  /** The stops on the way were planned: a service from before them leaves them out. */
+  withStops?: boolean;
   itineraries: TransitItinerary[];
   /** Walking the whole way (if MOTIS found that reasonable). */
   walk?: TransitItinerary;
@@ -558,6 +609,10 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const vehicle = vehicleKind(leg.mode);
     out.vehicle = vehicle;
     out.mode = leg.mode;
+    if (leg.tripId) {
+      const { tripId: id, scheduledStartTime, scheduledEndTime } = leg;
+      out.run = { id, start: Date.parse(scheduledStartTime), end: Date.parse(scheduledEndTime) };
+    }
     const line = lineLabel(leg);
     if (line) out.line = line;
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
@@ -569,6 +624,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
         risky: leg.ifMissed.risky === true,
         ...(leg.ifMissed.stranded ? { stranded: leg.ifMissed.stranded } : {}),
         ...(way ? { trip: parseItinerary(way) } : {}),
+        ...(leg.ifMissed.endTime ? { end: Date.parse(leg.ifMissed.endTime) } : {}),
       };
     }
     const forecast = leg.secondClassDepartureForecast;
@@ -609,26 +665,46 @@ function sameStop(a: TransitStop, b: TransitStop, walk: MotisLeg | undefined): b
   );
 }
 
-export function parseItinerary(it: MotisItinerary): TransitItinerary {
+function parseLegs(raw: MotisLeg[]): TransitLeg[] {
   // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise. Not
   // one that has steps or couldn't be checked (a step-free plan): short as it is, it is the
   // stairs out of the station
-  const legs = it.legs
-    .map(parseLeg)
-    // (a placeholder walks from a stop to that same stop; a real 45 s walk across the road
-    // to another stop, or from the last stop to the door, stays)
-    .filter(
-      (l, i, all) =>
-        !(
-          l.kind === "walk" &&
-          l.durationS < 60 &&
-          all.length > 1 &&
-          i > 0 &&
-          sameStop(l.from, l.to, it.legs[i])
-        ) ||
-        l.steps === true ||
-        l.stepsUnchecked === true,
-    );
+  return (
+    raw
+      .map(parseLeg)
+      // (a placeholder walks from a stop to that same stop; a real 45 s walk across the road
+      // to another stop, or from the last stop to the door, stays)
+      .filter(
+        (l, i, all) =>
+          !(
+            l.kind === "walk" &&
+            l.durationS < 60 &&
+            all.length > 1 &&
+            i > 0 &&
+            sameStop(l.from, l.to, raw[i])
+          ) ||
+          l.steps === true ||
+          l.stepsUnchecked === true,
+      )
+  );
+}
+
+export function parseItinerary(it: MotisItinerary): TransitItinerary {
+  const legs: TransitLeg[] = [];
+  let read = 0;
+  const sections = it.sections?.map((s): TransitSection => {
+    const from = legs.length;
+    legs.push(...parseLegs(it.legs.slice(read, read + s.legs)));
+    read += s.legs;
+    return {
+      from,
+      start: Date.parse(s.startTime),
+      end: Date.parse(s.endTime),
+      stayMin: s.stayMin ?? 0,
+      missing: s.missing === true,
+    };
+  });
+  if (!sections) legs.push(...parseLegs(it.legs));
   const start = Date.parse(it.startTime);
   const end = Date.parse(it.endTime);
   return {
@@ -642,6 +718,7 @@ export function parseItinerary(it: MotisItinerary): TransitItinerary {
     realTime: legs.some((l) => l.realTime),
     cancelled: legs.some((l) => l.cancelled),
     ...(it.recommended === true ? { recommended: true } : {}),
+    ...(sections ? { sections } : {}),
   };
 }
 
@@ -649,9 +726,11 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   const plan: TransitPlan = {
     itineraries: res.itineraries
       .map(parseItinerary)
-      // only itineraries that use transit; walking the whole way is `walk`
-      .filter((it) => it.legs.some((l) => l.kind === "transit")),
+      // only itineraries that use transit; walking the whole way is `walk` (but not with stops on
+      // the way: there it is one of the trips)
+      .filter((it) => it.sections || it.legs.some((l) => l.kind === "transit")),
   };
+  if (res.stops) plan.withStops = true;
   const walk = res.direct.find((d) => d.legs.every((l) => l.mode === "WALK"));
   if (walk) plan.walk = parseItinerary(walk);
   // a shared bike or scooter the whole way is a real option next to the connections
@@ -776,9 +855,15 @@ export class TransitError extends Error {
   }
 }
 
+/** The transit service plans at most this many on the way (MAX_STOPS in apps/transit). */
+export const MAX_TRANSIT_STOPS = 4;
+
 export interface TransitQuery {
   from: LngLat;
   to: LngLat;
+  /** Stops on the way, and what is at them (one per waypoint, the start's first). */
+  stops?: LngLat[];
+  visits?: ReadonlyArray<Visit | null>;
   /** Epoch ms; undefined = now. */
   time?: number;
   arriveBy: boolean;
@@ -800,6 +885,21 @@ export interface TransitQuery {
   missedChanges?: boolean;
   /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
   parkRide?: boolean;
+}
+
+export const tooManyStops = (mode: string, waypoints: readonly unknown[]) =>
+  mode === "transit" && waypoints.length > MAX_TRANSIT_STOPS + 2;
+
+/** Where a trip goes. `visits`: what is at its points, one for each. */
+export function stopsQuery(
+  points: LngLat[],
+  visits?: TransitQuery["visits"],
+): Pick<TransitQuery, "from" | "to" | "stops" | "visits"> {
+  return {
+    from: points[0] as LngLat,
+    to: points.at(-1) as LngLat,
+    ...(points.length > 2 ? { stops: points.slice(1, -1), ...(visits ? { visits } : {}) } : {}),
+  };
 }
 
 /** The parts of a plan the route options set (all the panels ask with the same ones). */
@@ -869,6 +969,10 @@ export function planUrl(query: TransitQuery): string {
     detailedTransfers: "false",
     joinInterlinedLegs: "false",
   });
+  if (q.stops?.length) {
+    params.set("stops", q.stops.map(latLon).join(";"));
+    setVisits(params, q.visits ?? []);
+  }
   if (q.time !== undefined) params.set("time", new Date(q.time).toISOString());
   if (q.cursor) params.set("pageCursor", q.cursor.replace(LONG_WALK, ""));
   if (q.sharing) {
@@ -950,10 +1054,10 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
 
 /** One plan request, without planTransit's second try with long walks. */
 export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
-  // shared bikes and scooters make MOTIS search many more ways: give it longer
-  return parsePlan(
-    await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
-  );
+  // shared bikes and scooters make MOTIS search many more ways, and each stop on the way is a
+  // plan of its own: give it longer
+  const timeoutMs = q.sharing || q.stops?.length ? 30_000 : undefined;
+  return parsePlan(await getJson<MotisPlanResponse>(planUrl(q), signal, timeoutMs));
 }
 
 /**
@@ -980,7 +1084,8 @@ export async function planTransit(
       ...(later ? { laterCursor: later } : {}),
     };
   }
-  if (plan.itineraries.length || q.cursor || q.longWalk) return plan;
+  // (with stops on the way the service has looked for the long walks itself)
+  if (plan.itineraries.length || plan.withStops || q.cursor || q.longWalk) return plan;
   if (beforeLongWalk) {
     await beforeLongWalk();
     signal?.throwIfAborted();
@@ -1046,6 +1151,12 @@ export async function fetchBoard(
   }
   const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
   return parseDepartures(res, arrivals);
+}
+
+/** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */
+export function fetchRun(tripId: string, signal: AbortSignal): Promise<MotisItinerary> {
+  const params = new URLSearchParams({ tripId, detailedLegs: "false", language });
+  return getJson<MotisItinerary>(`${BASE}/v6/trip?${params}`, signal);
 }
 
 export async function fetchTripStops(departure: Departure, signal: AbortSignal) {

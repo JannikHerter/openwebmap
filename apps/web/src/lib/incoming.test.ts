@@ -143,7 +143,7 @@ describe("parseShared", () => {
       "origin=Berlin",
       "destination=Berlin&waypoints=A%7C%7CB",
       "destination=52.52,13.41&waypoints=91,10",
-      "destination=Berlin&waypoints=A&travelmode=transit",
+      "destination=Berlin&waypoints=A%7CB%7CC%7CD%7CE&travelmode=transit",
       "destination=https%3A%2F%2Fexample.org",
       "destination=Berlin&travelmode=unknown",
     ]) {

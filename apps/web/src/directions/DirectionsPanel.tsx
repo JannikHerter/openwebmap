@@ -47,7 +47,14 @@ import {
   partialTransitCoverage,
   type TransitGap,
 } from "../transit/coverage.ts";
-import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
+import {
+  optionsQuery,
+  planTransit,
+  stopsQuery,
+  type TransitItinerary,
+  travelS,
+  withWalk,
+} from "../transit/motis.ts";
 import {
   RentalResults,
   TransitDateTime,
@@ -100,12 +107,13 @@ import {
   type Vehicle,
 } from "./valhalla.ts";
 import { chosenVehicle, useVehicles } from "./vehicles.ts";
-import { isFixed, waitedS } from "./visits.ts";
+import { isFixed, sectionTimes, type Visit, waitedS } from "./visits.ts";
 import { type LegLabel, Waypoints } from "./Waypoints.tsx";
 
 /** The quickest of a list of connections (seconds), if any. */
-const shortest = (list: Array<{ durationS: number }>) =>
-  list.length ? Math.min(...list.map((i) => i.durationS)) : undefined;
+/** (Without the time at the stops, as the other modes' tabs.) */
+const shortest = (list: TransitItinerary[]) =>
+  list.length ? Math.min(...list.map(travelS)) : undefined;
 
 /** `short`: the name on the mode tab (the full one is in the vehicle select). */
 const VEHICLES: Array<{ id: Vehicle; label: MessageKey; short: MessageKey }> = [
@@ -801,6 +809,7 @@ function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
 
 interface Trip {
   points?: LngLat[];
+  visits?: Array<Visit | null>;
   options: RouteOptions;
   when: TransitTime;
   mode: TravelMode;
@@ -813,14 +822,13 @@ interface Trip {
  * "avoid tolls" replans the drive but doesn't need another train, bike or walking route.
  * Switching tabs uses the selected mode's full result, even if a preview was still loading.
  */
-function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, attempt }: Trip) {
+function useModeTime(tab: TravelMode, trip: Trip) {
+  const { points, visits, options, when, mode, currentS, attempt } = trip;
   const selected = tab === mode;
   const own = selected ? currentS : undefined;
-  const from = points?.[0];
-  const to = points?.at(-1);
   const transit =
-    tab === "transit" && from && to
-      ? { from, to, ...when, quick: true, ...optionsQuery(options) }
+    tab === "transit" && points
+      ? { ...stopsQuery(points, visits), ...when, quick: true, ...optionsQuery(options) }
       : undefined;
   const invalid = invalidTruck(tab, options);
   const key =
@@ -862,7 +870,8 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
     const { signal } = controller;
     let time: Promise<number | null>;
     if (tab === "transit") {
-      if (!transit) return;
+      // each stop on the way is a plan more for the server: only when the tab is opened
+      if (!transit || transit.stops) return;
       time = planTransit(transit, signal).then((plan) => shortest(withWalk(plan)) ?? null);
     } else {
       // The tab open now decides how much to ask for. Opening another one doesn't start over:
@@ -891,7 +900,8 @@ function useModeDurations(
     waypoints && waypoints.length >= 2 && waypoints.every(Boolean)
       ? waypoints.map((w) => (w as Place).lngLat)
       : undefined;
-  const trip = { points, options, when, mode, currentS, attempt };
+  const visits = waypoints?.map((w) => w?.visit ?? null);
+  const trip = { points, visits, options, when, mode, currentS, attempt };
   return {
     auto: useModeTime("auto", trip),
     bicycle: useModeTime("bicycle", trip),
@@ -1066,11 +1076,9 @@ export function DirectionsPanel() {
         : routes[choices?.fastest ?? 0]?.timeS,
     state.routeAttempt,
   );
-  // MOTIS ignores any intermediate stops left over from driving (RouteController).
-  const tripStops = mode === "transit" ? [waypoints[0], waypoints.at(-1)] : waypoints;
   const noRoute = routeStatus === "no-route" || (routeStatus === "too-far" && mode !== "transit");
   const countryAt = useCountryAt(mode === "transit" || noRoute);
-  const stopsAt = tripStops.flatMap((w) => (w ? [w.lngLat] : []));
+  const stopsAt = waypoints.flatMap((w) => (w ? [w.lngLat] : []));
   const closedArea = useInClosedArea(noRoute, stopsAt);
   const uncovered =
     mode === "transit" && countryAt ? outsideTransitCoverage(stopsAt, countryAt) : undefined;
@@ -1109,7 +1117,10 @@ export function DirectionsPanel() {
   const when = { ...(mode === "auto" ? transitTime : { arriveBy: false }), visits };
   const timed =
     route && routeStatus === "ready" && !outingRoute && times?.length === waypoints.length - 1;
-  const stopTimes = timed ? routeTimes(route, when, Date.now()) : undefined;
+  const { sections } = (mode === "transit" && itineraries[selectedRoute]) || {};
+  const stopTimes = timed
+    ? routeTimes(route, when, Date.now())
+    : sections && sectionTimes(sections, visits, transitTime);
   const stayS = waitedS(stopTimes ?? []);
   const arrival =
     route && !outingRoute
@@ -1188,8 +1199,12 @@ export function DirectionsPanel() {
       </div>
 
       <Waypoints optimize={<OptimizeStops />} legs={legs} />
-      {mode !== "transit" && !state.outing && !following ? (
-        <StopTimes waypoints={waypoints} times={stopTimes} day={when.time ?? Date.now()} />
+      {(mode !== "transit" || sections || !itineraries.length) && !state.outing && !following ? (
+        <StopTimes
+          waypoints={waypoints}
+          times={stopTimes}
+          day={(mode === "transit" ? transitTime : when).time ?? Date.now()}
+        />
       ) : null}
 
       <RouteToolbar mode={mode} options={options} />

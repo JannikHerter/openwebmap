@@ -75,10 +75,31 @@ export function tripTimes(
           latest[i + 1] ?? arrive,
         );
     const by = last ? (arriveBy ? time : undefined) : visit?.arriveBy;
-    const lateS = by === undefined ? 0 : Math.round((arrive - by) / 1000);
-    times.push({ arrive, leave: at, ...(lateS >= 60 ? { lateS } : {}) });
+    times.push({ arrive, leave: at, ...lateness(arrive, by) });
   }
   return times;
+}
+
+function lateness(arrive: number, by: number | undefined): Pick<StopTime, "lateS"> {
+  const lateS = by === undefined ? 0 : Math.round((arrive - by) / 1000);
+  return lateS >= 60 ? { lateS } : {};
+}
+
+/** The same for a trip by public transport, from the times of the ways between its stops. */
+export function sectionTimes(
+  sections: ReadonlyArray<{ start: number; end: number }>,
+  visits: Visits,
+  { time, arriveBy }: TransitTime,
+): StopTime[] {
+  const start = sections[0]?.start ?? 0;
+  return [
+    { arrive: start, leave: start },
+    ...sections.map(({ end }, k) => {
+      const next = sections[k + 1];
+      const by = next ? visits[k + 1]?.arriveBy : arriveBy ? time : undefined;
+      return { arrive: end, leave: next?.start ?? end, ...lateness(end, by) };
+    }),
+  ];
 }
 
 /**
@@ -125,6 +146,18 @@ export function visitParam<K extends keyof Visit>(visits: Visits, key: K): strin
       return [`${i}-${text}`];
     })
     .join(",");
+}
+
+/** What is at the stops, for shared links and the transit service. */
+export function setVisits(params: URLSearchParams, visits: Visits) {
+  for (const [key, field] of [
+    ["stay", "stayMin"],
+    ["after", "leaveAfter"],
+    ["by", "arriveBy"],
+  ] as const) {
+    const value = visitParam(visits, field);
+    if (value) params.set(key, value);
+  }
 }
 
 /** The visit at waypoint `index` of a shared link. What can't be read is left out. */

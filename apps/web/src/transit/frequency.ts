@@ -10,7 +10,7 @@ import type { TransitItinerary } from "./motis.ts";
 export function frequencies(itineraries: readonly TransitItinerary[]): Map<string, number> {
   const groups = new Map<string, { id: string; departure: number }[]>();
   for (const it of itineraries) {
-    if (it.legs.some((l) => l.kind === "rental")) continue;
+    if (it.sections || it.legs.some((l) => l.kind === "rental")) continue;
     const rides = it.legs.filter((l) => l.kind === "transit");
     const first = rides[0];
     if (!first) continue;

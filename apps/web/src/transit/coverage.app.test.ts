@@ -82,12 +82,12 @@ test("step-free walks are asked for, kept in the link and explained", async () =
   expect(new URLSearchParams(location.search).get("wc")).toBe("1");
 });
 
-test("the Belgian warning follows a refreshed start and ignores a skipped stop", async () => {
+test("the Belgian warning follows a refreshed start", async () => {
   let plan: Response | object = connections;
-  const { $, asked, device } = await openApp(
-    "/?dir=;4.3415,50.895;9.524,47.1395&names=|Atomium|Vaduz&mode=transit",
-    { position: [4.3517, 50.8503], routes: { ...driveRoutes, [PLAN]: () => plan } },
-  );
+  const { $, asked, device } = await openApp("/?dir=;9.524,47.1395&names=|Vaduz&mode=transit", {
+    position: [4.3517, 50.8503],
+    routes: { ...driveRoutes, [PLAN]: () => plan },
+  });
   await click(box("Start"));
   await click(await option("Your location"));
   const warning = () =>
@@ -95,7 +95,7 @@ test("the Belgian warning follows a refreshed start and ignores a skipped stop",
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   await waitFor(() => expect(warning()).not.toBeNull());
 
-  // from Schaan to Vaduz: the Atomium, which Transit skips, is the only Belgian point left
+  // from Schaan to Vaduz
   await device.move([9.5091, 47.1666]);
   await click(button("Refresh route"));
   await waitFor(() =>
