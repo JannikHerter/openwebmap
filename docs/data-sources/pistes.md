@@ -119,13 +119,16 @@ Both apps work with a server whose data is older than this layer, and say so:
 
 ## A second theme
 
-`THEMES` in `scripts/data/themes.sh` lists the map layers with an archive of their own. Another one
-(cycle tracks, say) needs:
+`THEMES` in `scripts/data/themes.sh` lists the map layers with an archive of their own.
+[Cycle tracks and lanes](cycleways.md) are the second. Another one needs:
 
 1. its name there, and a `build_<name>` in `build-overlays.sh` that writes `data/tiles/<name>.pmtiles`
    (its tags in `LAYER_FILTERS`, `filter-layer.sh`). Offline regions and `remote-build.sh` follow the list.
 2. the monthly build: the `layer` job in `.github/workflows/region-data.yml` builds and keeps what
    it names.
-3. the web layer (`apps/web/src/ski` is an example, [map-layers.md](map-layers.md#legends-and-states)).
-4. Android: its group in `export-native-style.ts`, `THEMES` in `core/offline/OfflineRegions.kt`, and
-   what `MapController` does with `noPistes`.
+   What the builders share is in `scripts/data/osm-ways.ts`.
+3. the web layer: `useThemeState` and `useThemeLayers` (`map/theme.ts`) ask for the archive and draw it,
+   `describeTheme` (`map/themeTap.ts`) says what a tap found (`apps/web/src/cycling` is the short
+   example, [map-layers.md](map-layers.md#legends-and-states) has the legends).
+4. Android: its group in `export-native-style.ts`, `THEMES` in `core/offline/OfflineRegions.kt`,
+   `THEME_GROUPS` in `map/StyleLayers.kt`, and its tap in `MapController`.

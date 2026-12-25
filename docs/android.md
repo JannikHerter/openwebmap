@@ -1477,6 +1477,8 @@ the app's folder on the shared storage (Android removes them with the app):
   ([pistes.md](data-sources/pistes.md)) and listed under `themes` with its size, 0 for a region
   without any (then there is no file). A build from before them doesn't list it, and the layer's
   legend says so. The app downloads only the themes it knows.
+- `<id>.<build>.cycleways.pmtiles`, its cycle tracks and lanes, the same way
+  ([cycleways.md](data-sources/cycleways.md)). Offline the cycling map has them without the signed routes.
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
@@ -1502,7 +1504,7 @@ cached in `data/offline-wiki/`; the first run for a large region takes hours,
 `OFFLINE_WIKI=cached` takes only what is cached and asks nobody, `OFFLINE_WIKI=0` leaves them
 out). The map, POI and routing files are not copies but recipes
 ([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
-ranges of the basemap, of `pois.pmtiles` and `pistes.pmtiles` (all linked into `data/tiles/offline/.sources`) and of the
+ranges of the basemap, of `pois.pmtiles` and the themes' archives (all linked into `data/tiles/offline/.sources`) and of the
 packed copy of Valhalla's tiles there ([below](#packed-routing-tiles)) that make the file, and the places service assembles it
 when the gateway asks for it, byte for byte the file a cut would write, Range requests and all
 (`apps/places/src/offline-files.ts`). A region's map and routing files cost a few hundred kB

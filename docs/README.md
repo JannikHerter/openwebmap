@@ -19,6 +19,7 @@
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
+- [data-sources/cycleways.md](data-sources/cycleways.md) — cycle tracks and lanes: tiles, tags, coverage by country
 - [data-sources/pistes.md](data-sources/pistes.md) — ski pistes and lifts: tiles, difficulty, coverage by country
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text
 - [data-sources/time-zones.md](data-sources/time-zones.md) — which clock a place keeps: source, licence, lookup, how exact
