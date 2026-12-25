@@ -80,7 +80,7 @@ internal class LegendCard(
     val always: Boolean = false,
     /** What the layer has to say itself while its [state] is null, instead of "nothing here". */
     @param:StringRes val say: Int? = null,
-    /** Never folded away: the map can't be trusted now. */
+    /** Never folded away: what the map shows is old, or nothing is known. */
     val pinned: Boolean = false,
     val body: (@Composable () -> Unit)? = null,
 )
