@@ -10,7 +10,7 @@ import {
 } from "../lib/geo.ts";
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
-import { type CountryAt, loadCountryAt } from "../lib/region.ts";
+import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
@@ -773,6 +773,9 @@ async function request(
     speculative?: boolean;
   } = {},
 ): Promise<ValhallaResponse> {
+  // (no wait where there is nothing to look up)
+  const closed = inClosedArea(waypoints);
+  if (closed && (await closed)) throw new RoutingError("a stop is in a closed area", true);
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
   if (extra.weights || extra.throughClosures)

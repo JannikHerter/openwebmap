@@ -1,0 +1,331 @@
+#!/usr/bin/env node
+/**
+ * The roads and ferries over a line that no route may cross, for download.sh, which leaves them
+ * out of the routing graph (CLOSED_AREAS and CLOSED_BORDERS in regions.sh).
+ *
+ *   node scripts/data/closed-lines.ts ge:2 am-az:3 < <country>.opl   # → "way 123", "country tr" …
+ *
+ * - `ge:2`: Georgia has two areas that OSM calls a partially recognized state
+ *   (`status=partially_recognized_state` on the boundary relation). Nothing crosses their outlines.
+ * - `am-az:3`: nothing crosses the border from Armenia to Azerbaijan, which has three enclaves in
+ *   Armenia, nor the lines around those.
+ * - `am-az:3:trunk`: the same, but roads of this class and above still run through the enclaves (not
+ *   over the border around the country).
+ *
+ * The number is what OSM had when somebody last looked. Any other, or an outline with a gap, is an
+ * error: an edit in OSM must not open a line, or close another one, without anybody noticing.
+ *
+ * Only the ways with nodes on both sides go. After that no node connects the two sides, so there is
+ * no path over the line. The roads inside a closed area stay in the graph on purpose: a stop there
+ * is put on one of them, and the router says "no path". Without them it would be put on the nearest
+ * road outside, and the apps would show a route that ends there.
+ *
+ * The input is OPL, the country relations and the areas with all their members, and the roads and
+ * ferries with their nodes. `country` lines name the countries whose extracts may have the ways too.
+ */
+import { countryAt } from "../../packages/shared/src/countries.ts";
+import type { Position } from "../../packages/shared/src/index.ts";
+
+const CLASSES = ["motorway", "trunk", "primary", "secondary", "tertiary"];
+/** What the router may take as a way (download.sh gives us these). */
+const ROAD =
+  /(?:^|,)(?:highway|route|ferry|public_transport)=|(?:^|,)(?:man_made=pier|railway=platform)(?:,|$)/;
+const AREA_STATUS = "partially_recognized_state";
+
+export interface Osm {
+  nodes: Map<number, Position>;
+  ways: Map<number, number[]>;
+  /** The ways one can travel on (the others are outlines), with their `highway` tag. */
+  roads: Map<number, string>;
+  relations: { id: number; tags: Map<string, string>; ways: number[] }[];
+}
+
+const decode = (s: string) =>
+  s.replace(/%([0-9a-f]+)%/g, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)));
+
+/** osmium's OPL: an object a line, its fields by their first letter. */
+export async function readOpl(chunks: AsyncIterable<string> | Iterable<string>): Promise<Osm> {
+  const osm: Osm = { nodes: new Map(), ways: new Map(), roads: new Map(), relations: [] };
+  const read = (line: string) => {
+    const id = Number.parseInt(line.slice(1), 10);
+    const field = (letter: string) => {
+      const at = line.indexOf(` ${letter}`);
+      if (at < 0) return "";
+      const end = line.indexOf(" ", at + 2);
+      return line.slice(at + 2, end < 0 ? undefined : end);
+    };
+    if (line[0] === "n") osm.nodes.set(id, [Number(field("x")), Number(field("y"))]);
+    else if (line[0] === "w") {
+      const tags = field("T");
+      if (ROAD.test(tags)) osm.roads.set(id, /(?:^|,)highway=([^,]*)/.exec(tags)?.[1] ?? "");
+      osm.ways.set(
+        id,
+        field("N")
+          .split(",")
+          .filter(Boolean)
+          .map((n) => Number.parseInt(n.slice(1), 10)),
+      );
+    } else if (line[0] === "r")
+      osm.relations.push({
+        id,
+        tags: new Map(
+          field("T")
+            .split(",")
+            .map((t) => t.split("=").map(decode) as [string, string]),
+        ),
+        ways: field("M")
+          .split(",")
+          .filter((m) => /^w\d+@(outer|inner)?$/.test(m))
+          .map((m) => Number.parseInt(m.slice(1), 10)),
+      });
+  };
+  // (whole chunks: node:readline takes much longer for millions of lines)
+  let rest = "";
+  for await (const chunk of chunks) {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) read(line);
+  }
+  if (rest) read(rest);
+  return osm;
+}
+
+interface Ring {
+  nodes: number[];
+  /** The way each piece of it is from: `ways[i]` leads from `nodes[i]` to the next one. */
+  ways: number[];
+}
+
+/** The boundary's ways joined to closed rings. */
+function rings(name: string, members: number[], osm: Osm): Ring[] {
+  const at = new Map<number, number[]>();
+  for (const id of members) {
+    const nodes = osm.ways.get(id);
+    if (!nodes) throw new Error(`the outline of ${name} has a gap: way ${id} is missing`);
+    for (const n of new Set([nodes[0], nodes.at(-1)]) as Set<number>)
+      at.set(n, [...(at.get(n) ?? []), id]);
+  }
+  const left = new Set(members);
+  const out: Ring[] = [];
+  for (const first of members) {
+    if (!left.delete(first)) continue;
+    const nodes = [...(osm.ways.get(first) as number[])];
+    const ways = nodes.slice(1).map(() => first);
+    while (nodes[0] !== nodes.at(-1)) {
+      const end = nodes.at(-1) as number;
+      const next = at.get(end)?.find((id) => left.has(id));
+      if (next === undefined) throw new Error(`the outline of ${name} has a gap at node ${end}`);
+      left.delete(next);
+      const more = osm.ways.get(next) as number[];
+      const on = more[0] === end ? more : more.toReversed();
+      nodes.push(...on.slice(1));
+      ways.push(...on.slice(1).map(() => next));
+    }
+    out.push({ nodes, ways });
+  }
+  return out;
+}
+
+interface Edge {
+  a: Position;
+  b: Position;
+  way: number;
+}
+
+/** Bands of latitude, so that a point is only compared with the lines beside it. */
+const BANDS_PER_DEGREE = 1000;
+
+class Outline {
+  readonly edges: Edge[] = [];
+  private readonly box = [180, 90, -180, -90] as [number, number, number, number];
+  private readonly bands = new Map<number, Edge[]>();
+
+  constructor(outline: Ring[], osm: Osm, name: string) {
+    for (const { nodes, ways } of outline)
+      ways.forEach((way, i) => {
+        const [a, b] = [osm.nodes.get(nodes[i] as number), osm.nodes.get(nodes[i + 1] as number)];
+        if (!a || !b) throw new Error(`the outline of ${name} has a gap: a node of way ${way}`);
+        const edge = { a, b, way };
+        this.edges.push(edge);
+        const box = this.box;
+        box[0] = Math.min(box[0], a[0]);
+        box[1] = Math.min(box[1], a[1]);
+        box[2] = Math.max(box[2], a[0]);
+        box[3] = Math.max(box[3], a[1]);
+        const [from, to] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])].map((y) =>
+          Math.floor(y * BANDS_PER_DEGREE),
+        ) as [number, number];
+        for (let band = from; band <= to; band++) {
+          const list = this.bands.get(band);
+          if (list) list.push(edge);
+          else this.bands.set(band, [edge]);
+        }
+      });
+  }
+
+  /** A node on the line itself is on one side of it, for every way that has it the same one. */
+  has([x, y]: Position): boolean {
+    const [west, south, east, north] = this.box;
+    if (x < west || x > east || y < south || y > north) return false;
+    let inside = false;
+    for (const { a, b } of this.bands.get(Math.floor(y * BANDS_PER_DEGREE)) ?? [])
+      if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0])
+        inside = !inside;
+    return inside;
+  }
+
+  /** The boundary way nearest to the middle of a stretch that crosses the outline. */
+  nearest(p: Position, q: Position): number {
+    const k = Math.cos((p[1] * Math.PI) / 180);
+    const [x, y] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    let best = Number.POSITIVE_INFINITY;
+    let way = 0;
+    for (const e of this.edges) {
+      const [dx, dy] = [(e.b[0] - e.a[0]) * k, e.b[1] - e.a[1]];
+      const [px, py] = [(x - e.a[0]) * k, y - e.a[1]];
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+      const d = (px - t * dx) ** 2 + (py - t * dy) ** 2;
+      if (d < best) [best, way] = [d, e.way];
+    }
+    return way;
+  }
+}
+
+const contains = (outer: Ring, inner: Ring, osm: Osm, name: string) =>
+  outer !== inner &&
+  new Outline([outer], osm, name).has(osm.nodes.get(inner.nodes[0] as number) as Position);
+
+export interface Closed {
+  ways: number[];
+  countries: string[];
+  /** For the log: what was closed, with how many ways. */
+  report: string[];
+}
+
+export function closedLines(entries: string[], osm: Osm): Closed {
+  const country = (code: string) => {
+    const found = osm.relations.filter(
+      (r) =>
+        r.tags.get("admin_level") === "2" &&
+        r.tags.get("boundary") === "administrative" &&
+        r.tags.get("ISO3166-1")?.toLowerCase() === code,
+    );
+    if (found.length !== 1)
+      throw new Error(`${found.length} country relations of "${code}" instead of one`);
+    return found[0] as Osm["relations"][number];
+  };
+  const roads = [...osm.roads.keys()].map((id) => {
+    const points: Position[] = [];
+    for (const n of osm.ways.get(id) ?? []) {
+      const p = osm.nodes.get(n);
+      if (p) points.push(p);
+    }
+    return { id, points };
+  });
+  const ways = new Set<number>();
+  const countries = new Set<string>();
+  const report: string[] = [];
+
+  /**
+   * The ways with nodes on both sides of the outline, where `closed` says so of the boundary way.
+   * Roads of the classes in `open` stay.
+   */
+  const cut = (outline: Outline, closed?: (way: number) => boolean, open: string[] = []) => {
+    let count = 0;
+    for (const { id, points: at } of roads) {
+      const sides = at.map((p) => outline.has(p));
+      if (sides.every((side) => side === sides[0])) continue;
+      const crosses = sides.some(
+        (side, i) =>
+          i > 0 &&
+          side !== sides[i - 1] &&
+          (!closed || closed(outline.nearest(at[i - 1] as Position, at[i] as Position))),
+      );
+      if (!crosses || open.includes(osm.roads.get(id)?.replace(/_link$/, "") ?? "")) continue;
+      count++;
+      ways.add(id);
+      // a ferry is also in the extract of the country at its other end
+      for (const p of at) {
+        const there = countryAt(p);
+        if (there) countries.add(there);
+      }
+    }
+    return count;
+  };
+
+  for (const entry of entries) {
+    const [, code = "", other, wanted, from] =
+      /^([a-z]{2})(?:-([a-z]{2}))?:(\d+)(?::([a-z]+))?$/.exec(entry) ?? [];
+    if (!code || (from && (!other || !CLASSES.includes(from))))
+      throw new Error(`"${entry}" is neither like "ge:2" nor like "am-az:3" or "am-az:3:trunk"`);
+    const home = country(code);
+    const around = rings(code, home.ways, osm);
+    // the neighbours' extracts have the roads across the border too
+    countries.add(code);
+    for (const r of osm.relations) {
+      const iso = r.tags.get("ISO3166-1")?.toLowerCase();
+      if (iso && r.ways.some((w) => home.ways.includes(w))) countries.add(iso);
+    }
+    if (other) {
+      const shared = new Set(country(other).ways.filter((w) => home.ways.includes(w)));
+      if (!shared.size) throw new Error(`${entry}: the two countries have no border in OSM`);
+      // enclaves: the neighbour's land inside the country, rings within another one that are
+      // only the neighbour's border
+      const enclaves = around.filter(
+        (r) => r.ways.every((w) => shared.has(w)) && around.some((o) => contains(o, r, osm, code)),
+      );
+      if (enclaves.length !== Number(wanted))
+        throw new Error(
+          `${entry}: OSM has ${enclaves.length} enclaves of "${other}" in "${code}", not ${wanted}. ` +
+            "Look at what changed, then at CLOSED_BORDERS in regions.sh",
+        );
+      const outline = new Outline(
+        around.filter((r) => !enclaves.includes(r)),
+        osm,
+        code,
+      );
+      const over = cut(outline, (w) => shared.has(w));
+      const open = from ? CLASSES.slice(0, CLASSES.indexOf(from) + 1) : [];
+      const into = enclaves.map((r) => cut(new Outline([r], osm, code), undefined, open));
+      report.push(`${entry}: ${over} ways, and at the enclaves ${into.join(", ") || "none"}`);
+      continue;
+    }
+    const land = new Outline(around, osm, code);
+    const areas = osm.relations.filter((r) => {
+      if (r.tags.get("status") !== AREA_STATUS || r.tags.get("boundary") !== "administrative")
+        return false;
+      // (a neighbour's may be in the extract as well)
+      const first = osm.nodes.get(osm.ways.get(r.ways[0] as number)?.[0] as number);
+      return first !== undefined && r.ways.some((w) => insideMostly(land, w, osm));
+    });
+    if (areas.length !== Number(wanted))
+      throw new Error(
+        `${entry}: OSM has ${areas.length} areas with status=${AREA_STATUS} in "${code}", not ${wanted}. ` +
+          "Look at what changed, then at CLOSED_AREAS in regions.sh",
+      );
+    for (const area of areas) {
+      const name = area.tags.get("name:en") ?? area.tags.get("name") ?? `relation ${area.id}`;
+      const count = cut(new Outline(rings(name, area.ways, osm), osm, name));
+      report.push(`${entry}: ${name}, ${count} ways`);
+    }
+  }
+  return { ways: [...ways].sort((a, b) => a - b), countries: [...countries].sort(), report };
+}
+
+/** Whether a boundary way runs through the country instead of along its border. */
+function insideMostly(land: Outline, way: number, osm: Osm): boolean {
+  const known = (osm.ways.get(way) ?? [])
+    .map((n) => osm.nodes.get(n))
+    .filter((p) => p !== undefined);
+  return known.length > 0 && known.filter((p) => land.has(p)).length > known.length * 0.9;
+}
+
+if (import.meta.main) {
+  const entries = process.argv.slice(2);
+  if (!entries.length) throw new Error("usage: closed-lines.ts <ge:2 | am-az:3> … < country.opl");
+  const osm = await readOpl(process.stdin.setEncoding("utf8"));
+  const { ways, countries, report } = closedLines(entries, osm);
+  for (const line of report) console.error(`    ${line}`);
+  for (const id of ways) console.log(`way ${id}`);
+  for (const code of countries) console.log(`country ${code}`);
+}
