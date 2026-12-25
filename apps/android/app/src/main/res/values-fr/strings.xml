@@ -151,6 +151,9 @@
     <string name="shortest">Le plus court</string>
     <string name="followingLocation">Suit votre position</string>
     <string name="forecast">Météo</string>
+    <string name="forecastHours">Prochaines heures</string>
+    <string name="forecastRain">Précipitations</string>
+    <string name="forecastWind">Vent</string>
     <string name="forecastSource">Prévisions : Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Prévisions : d\'après les données de MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Point de départ</string>
@@ -335,6 +338,7 @@
     <string name="saved">Enregistré</string>
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
+    <string name="tooManyRequests">Trop de requêtes sont venues de votre connexion. Attendez une minute, puis réessayez.</string>
     <string name="searchOfflineHint">Résultats hors ligne des cartes enregistrées</string>
     <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
@@ -397,6 +401,20 @@
     <string name="stopNavigation">Terminer</string>
     <string name="stopNumber">Étape %1$s</string>
     <string name="legDurationFrom">%1$s depuis %2$s</string>
+    <string name="stopTimesAt">Horaires à l’étape %1$s</string>
+    <string name="addStay">Ajouter une durée sur place</string>
+    <string name="stay">Durée sur place</string>
+    <string name="noStay">Aucune</string>
+    <string name="stayFor">%1$s sur place</string>
+    <string name="beThereBy">Y être au plus tard à</string>
+    <string name="thereByTime">y être au plus tard à %1$s</string>
+    <string name="leaveNotBefore">Ne pas repartir avant</string>
+    <string name="leaveFromTime">repartir après %1$s</string>
+    <string name="removeStopTimes">Supprimer les horaires</string>
+    <string name="atStops">dont %1$s aux étapes</string>
+    <string name="stopTooLate">Vous arrivez à l’étape %1$s avec %2$s de retard.</string>
+    <string name="closedOnArrival">%1$s est fermé à votre arrivée à %2$s</string>
+    <string name="closesDuringStay">%1$s ferme pendant votre visite, à %2$s.</string>
     <string name="stopReached">Étape atteinte : %1$s</string>
     <string name="stopsBetween">%1$s arrêts</string>
     <string name="stopsBetweenOne">1 arrêt</string>
@@ -1101,6 +1119,7 @@
     <string name="causeWeather">Météo</string>
     <string name="arriveAround">arrivée %1$s</string>
     <string name="localTime">%1$s, heure locale</string>
+    <string name="localTimeLabel">heure locale</string>
     <string name="localTimes">Horaires à l’heure locale de chaque arrêt.</string>
     <string name="chooseCategory">Choisissez une ou plusieurs catégories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

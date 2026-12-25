@@ -64,7 +64,7 @@ function attribution(): string {
   return `${t("wxWarnings")}: Deutscher Wetterdienst (${cc}), KNMI (${cc}), GeoSphere Austria (${cc}), MeteoLux (CC0), ${link(licenseUrl(METEOALARM) ?? "", "EUMETNET – MeteoAlarm")}`;
 }
 
-/** Under the rain radar, the air quality dots and the labels, in whatever order they came. */
+/** Under the other layers over the whole map and the labels, in whatever order they came. */
 function addLayers(map: MapLibreMap) {
   if (map.getSource(SOURCE)) return;
   const empty = { type: "FeatureCollection" as const, features: [] };
@@ -72,9 +72,13 @@ function addLayers(map: MapLibreMap) {
   map.addSource(SOURCE, { type: "geojson", data: empty, attribution: attribution() });
   map.addSource(EXACT, { type: "geojson", data: empty });
   if (!map.hasImage(GAPS)) map.addImage(GAPS, hatch(), { pixelRatio: 2 });
-  const before = ["owm-radar-around", "owm-radar", "owm-air-stations", LABELS_START_LAYER].find(
-    (id) => map.getLayer(id),
-  );
+  const before = [
+    "owm-radar-around",
+    "owm-radar",
+    "owm-air-stations",
+    "owm-sky-middle",
+    LABELS_START_LAYER,
+  ].find((id) => map.getLayer(id));
   const metadata = { "owm:below-labels": true };
   const color = [
     "match",
@@ -310,48 +314,54 @@ export function WarningsLayer() {
           title={t("wxWarnings")}
           state={state}
           onRetry={load}
-          always={Boolean(data)}
           className="warnings-legend"
-        >
-          <fieldset className="warnings-times">
-            <legend className="visually-hidden">{t("wxMapTime")}</legend>
-            {spans.map((s, i) => (
-              <button
-                // biome-ignore lint/suspicious/noArrayIndexKey: always the same four
-                key={i}
-                type="button"
-                aria-pressed={i === picked}
-                onClick={() => setPicked(i)}
-              >
-                {spanName(i, s)}
-              </button>
-            ))}
-          </fieldset>
-          <LegendScale
-            label={t("wxMapLevels")}
-            colors={[...WARNING_COLORS, "var(--hatch)"]}
-            steps={[...LEVELS, "wxMapNone" as const].map((key) => t(key))}
-          />
-          {names.length ? (
-            <p className="air-note">
-              {t("wxMapGaps", {
-                countries:
-                  names.slice(0, 4).join(", ") + (names.length > 4 ? ` +${names.length - 4}` : ""),
-              })}
-            </p>
-          ) : null}
-          <p className="air-note">{t("wxMapNote")}</p>
-          <details className="warnings-sources">
-            <summary>{t("wxMapSources")}</summary>
-            <SourceCredits
-              sources={Object.keys(data?.read.checked ?? {}) as WeatherWarning["source"][]}
-              note={(source) => {
-                const at = data?.read.checked[source];
-                return at ? ` · ${t("wxMapChecked", { ago: formatAgo(at, now) })}` : "";
-              }}
-            />
-          </details>
-        </LayerLegend>
+          // (in every state: it has the times to choose from)
+          note={
+            state === "failed" ? undefined : (
+              <>
+                <fieldset className="warnings-times">
+                  <legend className="visually-hidden">{t("wxMapTime")}</legend>
+                  {spans.map((s, i) => (
+                    <button
+                      // biome-ignore lint/suspicious/noArrayIndexKey: always the same four
+                      key={i}
+                      type="button"
+                      aria-pressed={i === picked}
+                      onClick={() => setPicked(i)}
+                    >
+                      {spanName(i, s)}
+                    </button>
+                  ))}
+                </fieldset>
+                <LegendScale
+                  label={t("wxMapLevels")}
+                  colors={[...WARNING_COLORS, "var(--hatch)"]}
+                  steps={[...LEVELS, "wxMapNone" as const].map((key) => t(key))}
+                />
+                {names.length ? (
+                  <p className="air-note">
+                    {t("wxMapGaps", {
+                      countries:
+                        names.slice(0, 4).join(", ") +
+                        (names.length > 4 ? ` +${names.length - 4}` : ""),
+                    })}
+                  </p>
+                ) : null}
+                <p className="air-note">{t("wxMapNote")}</p>
+                <details className="warnings-sources">
+                  <summary>{t("wxMapSources")}</summary>
+                  <SourceCredits
+                    sources={Object.keys(data?.read.checked ?? {}) as WeatherWarning["source"][]}
+                    note={(source) => {
+                      const at = data?.read.checked[source];
+                      return at ? ` · ${t("wxMapChecked", { ago: formatAgo(at, now) })}` : "";
+                    }}
+                  />
+                </details>
+              </>
+            )
+          }
+        />
       )}
       {map && tapped ? (
         <WarningsPopup key={tapped.id} map={map} tapped={tapped} onChange={setTapped} />

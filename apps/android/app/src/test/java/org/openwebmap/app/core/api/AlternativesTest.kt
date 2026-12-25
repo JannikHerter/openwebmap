@@ -86,6 +86,20 @@ class AlternativesTest {
     }
 
     @Test
+    fun `finds every kilometre of a long ferry, and nothing 100 m beside it`() {
+        fun lonM(lat: Double) = 111_320 * cos(lat * PI / 180)
+        val (a, b) = listOf(km(0, 0), km(200, 240))
+        val index = RouteIndex(listOf(a, b), doubleArrayOf(0.0, 300_000.0))
+        for (i in 0..300) {
+            val f = i / 300.0
+            val lat = a.lat + (b.lat - a.lat) * f
+            val x = a.lon * lonM(a.lat) + (b.lon * lonM(b.lat) - a.lon * lonM(a.lat)) * f
+            assertEquals(i * 1000.0, index.nearest(LngLat(x / lonM(lat), lat))!!.alongM, 0.5)
+            assertNull(index.nearest(LngLat((x + 100) / lonM(lat), lat)))
+        }
+    }
+
+    @Test
     fun `spreads each maneuver's time over its length`() {
         val line = timeline(route(listOf(km(0, 0), km(1, 0), km(3, 0)), 36.0)) // 10 m/s
         assertEquals(3000.0, line.metres[2], 5.0)
