@@ -181,6 +181,22 @@ it("leaves another feed's trips out only while the file that has them too goes o
   expect(await on({}, false)).toBe(true);
 });
 
+it("leaves out trips that another file has only while that file is good", async () => {
+  list({ id: "a", not_in: "b" }, { id: "b" });
+  mkdirSync(feedDir(), { recursive: true });
+  const zip = join(feedDir(), "b.gtfs.zip");
+  const on = async (st: object) => {
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify({ b: st }));
+    const { out } = await run(["shell"], { OWM_TODAY: "2026-12-24" });
+    return out.includes(`prepare a|--not-in|${zip}\n`);
+  };
+  expect(await on({ last_day: "2027-06-01" })).toBe(false); // no file
+  writeFileSync(zip, "");
+  expect(await on({ last_day: "2027-06-01" })).toBe(true);
+  expect(await on({ last_day: "2027-01-06" })).toBe(false);
+  expect(await on({ first_day: "2026-12-25", last_day: "2027-06-01" })).toBe(false);
+});
+
 it("leaves out the feeds that wait for an answer, until it is a yes", async () => {
   list({ id: "a" }, { id: "b", waits_for: "transfer-times" });
   const script = join(root, "scripts/data/transit-feeds.py");

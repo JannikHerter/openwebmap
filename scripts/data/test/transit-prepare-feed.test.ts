@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPT = resolve(import.meta.dirname, "../transit-prepare-feed.py");
@@ -799,6 +799,63 @@ describe("transit-prepare-feed.py", () => {
     rmSync(other);
     run(zip, ...days, "--not-in", other);
     expect(out("trips.txt").trim().split("\n")).toHaveLength(6);
+  });
+
+  it("keeps a trip for the passengers that the other file's one doesn't take", () => {
+    const head =
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n";
+    // [boarding, leaving] at each of the three stops, 1 = no
+    const calls = (trip: string, ...types: string[]) =>
+      types.map((t, i) => `${trip},8:${i}0:00,8:${i}0:00,s${i + 1},${i + 1},${t}\n`).join("");
+    const other = feed(
+      {
+        "calendar.txt": FILES["calendar.txt"],
+        "trips.txt": "route_id,service_id,trip_id\nr,now,theirs\n",
+        // nobody leaves at the second stop there
+        "stop_times.txt": head + calls("theirs", "0,1", "0,1", "1,0"),
+      },
+      "other",
+    );
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id\nr1,now,all\nr1,now,same\nr1,now,ends\nr1,now,less\n",
+      "stop_times.txt":
+        head +
+        calls("all", "0,0", "0,0", "0,0") +
+        calls("same", "0,1", "0,1", "1,0") +
+        // (leaving at the first stop and boarding at the last mean nothing)
+        calls("ends", "0,0", "0,1", "0,0") +
+        calls("less", "0,1", "1,1", "1,0"),
+    });
+    const log = run(zip, "--first-day", "2026-12-10", "--days", "10", "--not-in", other);
+    expect(log).toContain("3 trips left out");
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,all\n");
+  });
+
+  it("keeps all trips when the other file can't be read", () => {
+    const zip = feed(FILES);
+    const other = join(dirname(zip), "broken.gtfs.zip");
+    writeFileSync(other, "no zip");
+    const days = ["--first-day", "2026-12-10", "--days", "10"];
+    run(zip, ...days);
+    const all = out("trips.txt");
+    expect(run(zip, ...days, "--not-in", other)).toContain("all trips kept, broken.gtfs.zip");
+    expect(out("trips.txt")).toBe(all);
+  });
+
+  it.each(["\n", "\r\n"])("reads files with an empty line (%j)", (end) => {
+    const stopTimes = [
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
+      "t1 ,08:00:00,08:00:00,s1,1",
+      "",
+      "t1,08:10:00,08:10:00,s2,2",
+      "",
+      "",
+    ].join(end);
+    const zip = feed({ ...FILES, "stop_times.txt": stopTimes });
+    run(zip, "--first-day", "2026-12-10", "--days", "10");
+    expect(out("stop_times.txt").match(/^t1,/gm)).toHaveLength(2);
   });
 
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {

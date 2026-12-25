@@ -372,7 +372,7 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
   on a runner it read 3.7 GB of it again from disk in 1,900 searches, at 3 GB nothing (2026-12-24). So give it 3 GB first:
   `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` ([hosting.md](hosting.md)). Without the seven small countries 2 GB are enough.
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
-  in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in `PARTLY` there if big parts are missing. Deploy it before the next daily import: until then the server refuses the whole upload if a new
+  in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in the list of gaps there if big parts are missing. Deploy it before the next daily import: until then the server refuses the whole upload if a new
   feed has realtime data, and keeps yesterday's timetable.
 - **Go back:** take the codes out again and run the import.
 

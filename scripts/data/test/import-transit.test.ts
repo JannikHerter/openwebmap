@@ -101,6 +101,70 @@ describe("memory_limit", () => {
   });
 });
 
+describe("prepare_feeds", () => {
+  const body = (name: string) =>
+    script.match(new RegExp(`^${name}\\(\\) \\{[^\\n]*\\n[\\s\\S]*?\\n\\}\\n`, "m"))?.[0] ?? "";
+  /** Feed "short" leaves out what "long" has. `stub`: what stands for the script and its helpers. */
+  const prepare = (stub: string) => {
+    mkdirSync(join(dir, "feeds"), { recursive: true });
+    mkdirSync(join(dir, "scripts/data"), { recursive: true });
+    writeFileSync(join(dir, "scripts/data/transit-prepare-feed.py"), "");
+    const r = spawnSync(
+      "bash",
+      [
+        "-euc",
+        `T="$1" ROOT="$1" FIRST_DAY=2026-12-24 DAYS=60
+        TRANSIT_FEEDS=("long|u" "short|u")
+        TRANSIT_PREPARE=("short|--not-in|$T/feeds/long.gtfs.zip")
+        disk_full() { return 1; }
+        no_room() { exit 9; }
+        ${body("prepare_feed")}${body("prepare_feeds")}${stub}
+        prepare_feeds`,
+        "_",
+        dir,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(r).toMatchObject({ status: 0 });
+    return readFileSync(join(dir, "calls"), "utf8").trim().split("\n").sort();
+  };
+  const files = () => {
+    mkdirSync(join(dir, "feeds"), { recursive: true });
+    for (const id of ["long", "short"]) writeFileSync(join(dir, `feeds/${id}.gtfs.zip`), id);
+  };
+
+  it("prepares a feed again when the one it leaves trips out for is broken", () => {
+    files();
+    const calls = prepare(`
+        prepare_feed() { echo "$1" >>"$T/calls"; [[ $1 != long || ! -e $T/feeds/long.gtfs.zip ]]; }
+        feed_broken() { echo "broken $1" >>"$T/calls"; rm "$T/feeds/$1.gtfs.zip"; }`);
+    expect(calls).toEqual(["broken long", "long", "short", "short"]);
+  });
+
+  it("prepares it once more when both are broken, not twice at a time", () => {
+    files();
+    const calls = prepare(`
+        prepare_feed() { echo "$1" >>"$T/calls"; [[ -e $T/older ]]; }
+        feed_broken() { [[ $1 != short ]] || touch "$T/older"; }`);
+    expect(calls).toEqual(["long", "long", "short", "short"]);
+  });
+
+  it("makes the folder anew when the other file has changed", () => {
+    files();
+    const stub = `
+        python3() { mkdir -p "$4"; echo "$3" | sed 's/.*feeds.//' >>"$T/calls"; }`;
+    prepare(stub);
+    expect(prepare(stub)).toEqual(["long.gtfs.zip", "short.gtfs.zip"]);
+    writeFileSync(join(dir, "feeds/long.gtfs.zip"), "another one");
+    expect(prepare(stub)).toEqual([
+      "long.gtfs.zip",
+      "long.gtfs.zip",
+      "short.gtfs.zip",
+      "short.gtfs.zip",
+    ]);
+  });
+});
+
 it("tells MOTIS whose copy of a trip in two files stays", () => {
   const run = script.match(/^run_import\(\) \{[^\n]*\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
   mkdirSync(join(dir, "build/data"), { recursive: true });

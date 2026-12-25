@@ -19,9 +19,9 @@ private val TIMETABLES = setOf(
 enum class TransitGap { NO_TRAINS, NO_CITIES, SOME }
 
 private val GAPS = mapOf(
-    TransitGap.NO_TRAINS to setOf("pt", "it", "pl"),
+    TransitGap.NO_TRAINS to setOf("pt", "it", "pl", "sk", "hr", "rs"),
     TransitGap.NO_CITIES to setOf("at", "es"),
-    TransitGap.SOME to setOf("cz", "fr", "sk", "si", "hr", "rs", "al", "lv", "is"),
+    TransitGap.SOME to setOf("cz", "fr", "si", "al", "lv", "is"),
 ).flatMap { (gap, countries) -> countries.map { it to gap } }.toMap()
 
 /*

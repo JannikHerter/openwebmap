@@ -228,7 +228,7 @@ prepare_feed() { # feed id
 # unpacked instead, or it is left out. Fails when a required one can't be replaced, or when
 # the disk is full.
 prepare_feeds() {
-  local line id ids=() again
+  local line id ids=() again=()
   for line in "${TRANSIT_FEEDS[@]}"; do
     id="${line%%|*}"
     if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); else echo "    (feed $id not downloaded, left out)" >&2; fi
@@ -252,8 +252,16 @@ prepare_feeds() {
       [[ -e "$T/build/feeds/$id.failed" ]] || continue
       feed_broken "$id" "could not be unpacked" || return 1
       if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then again+=("$id"); fi
+      # a feed that left out trips because this one has them (not_in): with what is there now
+      for line in "${TRANSIT_PREPARE[@]}"; do
+        if [[ $line == *"|--not-in|"*"/$id.gtfs.zip" && -s "$T/feeds/${line%%|*}.gtfs.zip" ]]; then
+          again+=("${line%%|*}")
+        fi
+      done
     done
-    ids=("${again[@]}")
+    # (each once: two at a time would write the same folder)
+    ids=()
+    if [[ ${#again[@]} -gt 0 ]]; then mapfile -t ids < <(printf '%s\n' "${again[@]}" | sort -u); fi
   done
 }
 
