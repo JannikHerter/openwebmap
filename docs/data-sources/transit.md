@@ -1190,10 +1190,6 @@ More systems don't raise the peak: it is about the same with a fifth of them, an
 with 319 systems polled all the time, stayed below 192 MB (RSS, without a container). The rest are the
 plans and the relay. The container's limit and the heap cap (256 MB) stay.
 
-**MOTIS is the tighter one:** 15 plans at once took it from 0.35 GB of heap to 1.4–2.2 GB within seconds, with
-and without shared vehicles (a MOTIS with a 4 GB limit). At its 2 GB limit the kernel killed it twice in
-these runs. Give it `MOTIS_MEMORY=3g` ([hosting](../hosting.md)).
-
 With all 304 polled at their `ttl`, as if somebody planned everywhere, it would be about 530 requests a minute
 (270 to nextbike, 103 to Donkey Republic, 78 to MobiData BW), with all idle about 7,500 a day. The
 first round takes 4 to 5 minutes: until then a plan misses the systems that weren't looked at yet.
