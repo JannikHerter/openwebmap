@@ -76,7 +76,7 @@ struct Address {
 }
 
 /// Names by the number of their key in `Shared`.
-pub(super) type Keyed = Vec<(u32, String)>;
+type Keyed = Vec<(u32, String)>;
 
 impl Addresses {
     fn part(&self, i: u32) -> Option<&PartOf> {
@@ -390,7 +390,7 @@ pub(crate) fn names(r: &mut Reader, keys: &[String]) -> Option<Names> {
 }
 
 /// Names with their keys' numbers; `keys`: how many there are.
-pub(super) fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
+fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
     let mut out = Vec::new();
     for _ in 0..r.count()? {
         let k = r.count()?;

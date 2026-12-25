@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use owm_search::model::{self, Doc, House, Info, Names, dec_coord};
 use owm_search::pack::area::{self, Area, Header, Starts};
-use owm_search::pack::details::{self, Details, IN_BLOCK};
+use owm_search::pack::details::{self, IN_BLOCK};
 use owm_search::pack::houses::Sheet;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
@@ -149,7 +149,11 @@ fn places_come_back_as_they_were() {
 fn further_tags_are_found_by_a_places_number() {
     let shared = shared();
     let tags = |i: u32| {
-        names(&[("cuisine", "coffee_shop"), ("phone", &format!("+352 {i}")), ("website", "https://cafe.example")])
+        names(&[
+            ("cuisine", "coffee_shop"),
+            ("phone", &format!("+352 {i}")),
+            ("website", "https://cafe.example"),
+        ])
     };
     // three blocks, the middle one empty
     let places = [3, 31, 64, 70].map(|i| (i, tags(i)));
@@ -161,23 +165,18 @@ fn further_tags_are_found_by_a_places_number() {
     let blocks = [0, 1, 2].map(block);
     let sizes = [0, 1, 2].map(|i| (blocks[i].len() as u32, i as u32));
     let list = details::write::list(&sizes);
-    let links = details::links(&list, Link { at: 1000, len: 50, crc: 0 }).unwrap();
+    let link = |number| details::link(&list, Link { at: 1000, len: 50, crc: 0 }, number);
     let (first, last) = (blocks[0].len() as u32, blocks[2].len() as u32);
-    assert_eq!(
-        links,
-        [
-            Link { at: 1050, len: first, crc: 0 },
-            Link { at: 1050 + first as u64, len: 0, crc: 0 },
-            Link { at: 1050 + first as u64, len: last, crc: 2 }
-        ]
-    );
+    assert_eq!(link(31), Some(Link { at: 1050, len: first, crc: 0 }));
+    assert_eq!((link(32), link(96)), (None, None));
+    assert_eq!(link(64), Some(Link { at: 1050 + first as u64, len: last, crc: 2 }));
     for (number, tags) in &places {
-        let block = Details::parse(&blocks[(number / IN_BLOCK) as usize], &shared).unwrap();
-        let mut found = block.of(*number, &shared);
+        let block = &blocks[(number / IN_BLOCK) as usize];
+        let mut found = details::tags(block, *number, &shared).unwrap();
         assert_eq!(found.len(), 2);
         found.insert("cuisine".into(), "coffee_shop".into());
         assert_eq!(&found, tags);
-        assert!(block.of(number + 1, &shared).is_empty());
+        assert_eq!(details::tags(block, number + 1, &shared), None);
     }
     for block in [&blocks[0], &list] {
         for i in 0..block.len() {
@@ -185,7 +184,7 @@ fn further_tags_are_found_by_a_places_number() {
                 let mut b = block.clone();
                 b[i] = v;
                 for b in [&b[..], &b[..i]] {
-                    let _ = (Details::parse(b, &shared), details::links(b, Link::default()));
+                    let _ = (details::tags(b, 31, &shared), details::link(b, Link::default(), 70));
                 }
             }
         }
@@ -310,12 +309,12 @@ fn a_small_damaged_block_cant_fill_the_memory() {
         (
             "details",
             details::write::block(&[(5, &sources[1].info.x)], &shared),
-            Box::new(|b| Details::parse(b, &shared).is_some()),
+            Box::new(|b| details::tags(b, 5, &shared).is_some()),
         ),
         (
             "links of details",
             details::write::list(&[(9, 1), (0, 0)]),
-            Box::new(|b| details::links(b, Link::default()).is_some()),
+            Box::new(|b| details::link(b, Link::default(), 5).is_some()),
         ),
         ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
         ("points", vec![2, 0, 2, 2, 1, 2, 2], Box::new(|b| area::points(b, &small).is_some())),

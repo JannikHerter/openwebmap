@@ -1317,17 +1317,18 @@ mod tests {
         let tags = ["cuisine", "website", "contact:phone", "opening_hours", "wikidata"];
         // most places have some, one of three only tags that stand with it, or none
         let tagged = |(i, line): (usize, &str)| {
-            let mut v: Value = serde_json::from_str(line).unwrap();
-            if v["type"] == "Place" && i % 5 > 0 {
-                for place in v["content"].as_array_mut().unwrap() {
-                    place["extra"]["cuisine"] = format!("pizza;{i}").into();
-                    if i % 3 > 0 {
-                        place["extra"]["website"] = format!("https://example.org/{i}").into();
-                        place["extra"]["contact:phone"] = format!("030-{i}").into();
-                    }
-                }
+            let Some(place) = line.strip_suffix("}]}").filter(|l| l.contains("Place") && i % 5 > 0) else {
+                return format!("{line}\n");
+            };
+            let mut tags = format!(r#""cuisine":"pizza;{i}""#);
+            if i % 3 > 0 {
+                tags += &format!(r#","website":"https://example.org/{i}","contact:phone":"030-{i}""#);
             }
-            v.to_string() + "\n"
+            let place = match place.split_once(r#""extra":{"#) {
+                Some((before, own)) => format!(r#"{before}"extra":{{{tags},{own}}}]}}"#),
+                None => format!(r#"{place},"extra":{{{tags}}}}}]}}"#),
+            };
+            place + "\n"
         };
         let places: String = PLACES.lines().enumerate().map(tagged).collect();
         let dir = packed_of("apart", &places, &tags);

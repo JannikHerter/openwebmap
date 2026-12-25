@@ -129,7 +129,7 @@ pub struct Header {
     pub words: Link,
     /// what the streets in the sheets begin with ([`Starts`])
     pub starts: Link,
-    /// where the places' further tags are (`details::links`)
+    /// where the places' further tags are (`details::link`)
     pub details: Link,
     /// the sheets with the area's houses, and the box of each
     pub sheets: Vec<(u32, [i32; 4])>,

@@ -8,44 +8,41 @@
 
 use owm_store::{Link, Reader};
 
-use super::place::{Keyed, Shared, keyed};
+use super::place::{Shared, names};
 use crate::model::Names;
 
 /// Ids of a block. One is loaded for each place that is shown.
 pub const IN_BLOCK: u32 = 32;
 
-/// The blocks of an area, which follow their list. A length of 0: no place there has any.
-pub fn links(bytes: &[u8], list: Link) -> Option<Vec<Link>> {
+/// The block of a place that has any, by its number after the area's first one. `list`: where the list
+/// was, the blocks follow it.
+pub fn link(bytes: &[u8], list: Link, number: u32) -> Option<Link> {
     let mut r = Reader(bytes);
     let mut at = list.at.checked_add(list.len as u64)?;
-    let mut out = Vec::new();
-    for _ in 0..r.count()? {
+    let block = (number / IN_BLOCK) as usize;
+    for i in 0..r.count()? {
+        // (a length of 0: no place there has any)
         let len: u32 = r.varint()?.try_into().ok()?;
         let crc = if len > 0 { r.u32()? } else { 0 };
-        out.push(Link { at, len, crc });
+        if i == block {
+            return (len > 0).then_some(Link { at, len, crc });
+        }
         at = at.checked_add(len as u64)?;
     }
-    Some(out)
+    None
 }
 
-/// The places of a block that have any, by their number in it.
-#[derive(Debug)]
-pub struct Details(Vec<(u8, Keyed)>);
-
-impl Details {
-    pub fn parse(bytes: &[u8], shared: &Shared) -> Option<Details> {
-        let mut r = Reader(bytes);
-        let n = r.count().filter(|n| *n <= IN_BLOCK as usize)?;
-        let numbers = r.take(n)?;
-        let list = numbers.iter().map(|i| Some((*i, keyed(&mut r, shared.extra_keys.len())?)));
-        Some(Details(list.collect::<Option<_>>()?))
+/// The tags of that place in its block.
+pub fn tags(bytes: &[u8], number: u32, shared: &Shared) -> Option<Names> {
+    let mut r = Reader(bytes);
+    let n = r.count()?;
+    for i in r.take(n)? {
+        let tags = names(&mut r, &shared.extra_keys)?;
+        if *i as u32 == number % IN_BLOCK {
+            return Some(tags);
+        }
     }
-
-    /// The tags of a place by its number after the area's first one.
-    pub fn of(&self, number: u32, shared: &Shared) -> Names {
-        let own = self.0.iter().filter(|p| p.0 as u32 == number % IN_BLOCK).flat_map(|p| &p.1);
-        own.filter_map(|(k, v)| Some((shared.extra_keys.get(*k as usize)?.clone(), v.clone()))).collect()
-    }
+    None
 }
 
 #[cfg(feature = "write")]

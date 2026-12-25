@@ -49,7 +49,6 @@ use crate::text;
 use crate::weights::Weights;
 
 use area::{Area, Bucket, Header, Starts};
-use details::{Details, IN_BLOCK};
 use houses::{IN_SHEET, Sheet};
 use place::{Parts, Place, Rare, Shared};
 use shelf::Shelf;
@@ -582,10 +581,10 @@ impl<'a> Searcher<'a> {
         let area = self.pack.area_of(place.id).ok_or(Stop::Damaged)?;
         let number = place.id - self.pack.areas[area].first_id;
         let h = self.header(area)?;
-        let links = self.unpacked("areas", h.details, |b| details::links(b, h.details))?;
-        let link = links.get((number / IN_BLOCK) as usize).filter(|l| l.len > 0).ok_or(Stop::Damaged)?;
-        let block = self.unpacked("areas", *link, |b| Details::parse(b, &self.pack.shared))?;
-        Ok(block.of(number, &self.pack.shared))
+        let list = self.store.linked(self.pack.id, "areas", h.details)?;
+        let link = details::link(&list, h.details, number).ok_or(Stop::Damaged)?;
+        let block = self.store.linked(self.pack.id, "areas", link)?;
+        details::tags(&block, number, &self.pack.shared).ok_or(Stop::Damaged)
     }
 
     fn page(&self, i: usize) -> Answer<Rc<Page>> {
