@@ -187,13 +187,6 @@ private fun OperatorHours(hours: String, zone: ZoneId) {
     if (showWeek) WeekHours(hours, zone)
 }
 
-/** How high a vehicle may be at a car park, and who says so. */
-@Composable
-fun ParkingHeight(height: MaxHeight) {
-    val metres = String.format(LocalConfiguration.current.locales[0], "%.2f m", height.metres)
-    InfoLine("${stringResource(R.string.maxHeight, metres)} · ${height.by}")
-}
-
 /** The charging points with their plugs, power, ad-hoc prices and (NL, LU, DE) how many are free right now. */
 @Composable
 fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long, tags: Map<String, String> = emptyMap()) {
@@ -248,29 +241,38 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long, tags: Map<S
     }
 }
 
-/** Free spaces right now at a car park with live counts, and how full it usually is. */
+/**
+ * Free spaces right now at a car park with live counts, how high a vehicle may be (also where nobody
+ * counts), and how full it usually is.
+ */
 @Composable
-fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null, height: MaxHeight? = null) {
-    val label = freeLabel(site) ?: return
+fun ParkingInfo(site: ParkingSite?, nowMs: Long, typical: ParkingTypical? = null, height: MaxHeight? = null) {
+    val label = site?.let(::freeLabel)
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().testTag("parkingInfo")) {
-        LiveHeader(stringResource(R.string.parkingLive))
-        val total = label.total
-        val count = when {
-            label.free <= 0 -> stringResource(R.string.parkingFull)
-            total != null && label.free == 1 -> stringResource(R.string.parkingFreeOneOf, total.toString())
-            total != null -> stringResource(R.string.parkingFreeOf, label.free.toString(), total.toString())
-            label.free == 1 -> stringResource(R.string.parkingFreeOne)
-            else -> stringResource(R.string.parkingFree, label.free.toString())
+    Column(Modifier.fillMaxWidth().testTag("parkingInfo").padding(top = if (label == null) 8.dp else 0.dp)) {
+        if (label != null) {
+            LiveHeader(stringResource(R.string.parkingLive))
+            val total = label.total
+            val count = when {
+                label.free <= 0 -> stringResource(R.string.parkingFull)
+                total != null && label.free == 1 -> stringResource(R.string.parkingFreeOneOf, total.toString())
+                total != null -> stringResource(R.string.parkingFreeOf, label.free.toString(), total.toString())
+                label.free == 1 -> stringResource(R.string.parkingFreeOne)
+                else -> stringResource(R.string.parkingFree, label.free.toString())
+            }
+            Text(
+                if (site.open == false) "$count · ${stringResource(R.string.closedNow)}" else count,
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                color = freeColor(label.free > 0),
+                fontWeight = FontWeight.SemiBold,
+            )
         }
-        Text(
-            if (site.open == false) "$count · ${stringResource(R.string.closedNow)}" else count,
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            color = freeColor(label.free > 0),
-            fontWeight = FontWeight.SemiBold,
-        )
-        height?.let { ParkingHeight(it) }
-        val reported = site.updated?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingReported, it) }
+        height?.let {
+            val metres = String.format(LocalConfiguration.current.locales[0], "%.2f m", it.metres)
+            InfoLine("${stringResource(R.string.maxHeight, metres)} · ${it.by}")
+        }
+        if (site == null || (label == null && height?.by == "OpenStreetMap")) return@Column
+        val reported = site.updated?.takeIf { label != null }?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingReported, it) }
         // the publisher the licence asks to name, then the platform it came through
         val source = "${stringResource(R.string.chargingSource)}: ${site.publisher?.let { "$it, " } ?: ""}${PARKING_SOURCES[site.source] ?: site.source}"
         SmallNote(listOfNotNull(reported, source).joinToString(" · "))
@@ -280,7 +282,7 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null,
                 modifier = Modifier.padding(horizontal = 4.dp),
             ) { Text(stringResource(R.string.operatorPage)) }
         }
-        typical?.let {
+        typical?.takeIf { label != null }?.let {
             val comparison = nowVsUsual(site, it, nowMs)
             UsualOccupancy(it, nowMs, comparison?.now, comparison?.verdict, percent = true, zone = zoneAt(site.at))
         }

@@ -40,12 +40,29 @@ class ParkingTest {
 
     @Test
     fun `the lower height counts, with its source`() {
-        val rdw = site("a", LngLat(5.0, 52.0)).copy(maxHeightM = 2.0)
-        assertEquals(MaxHeight(2.0, "RDW (CC0)"), maxHeight(rdw, "2.1"))
-        assertEquals(MaxHeight(1.9, "OpenStreetMap"), maxHeight(rdw, "1.9"))
-        assertEquals(MaxHeight(2.0, "Stadt X"), maxHeight(rdw.copy(publisher = "Stadt X"), "none"))
-        assertEquals(MaxHeight(2.1, "OpenStreetMap"), maxHeight(null, "2.1"))
-        assertNull(maxHeight(rdw.copy(maxHeightM = null), null))
+        val rdw = site("a", LngLat(5.0, 52.0)).copy(name = "Garage Forum (Groningen)", maxHeightM = 2.0)
+        assertEquals(MaxHeight(2.0, "RDW"), maxHeight("Forum", "2.1", rdw))
+        assertEquals(MaxHeight(1.9, "OpenStreetMap"), maxHeight("Forum", "1.9", rdw))
+        assertEquals(MaxHeight(2.0, "Stadt X"), maxHeight("Forum", "none", rdw.copy(publisher = "Stadt X")))
+        assertEquals(MaxHeight(2.1, "OpenStreetMap"), maxHeight(null, "2.1", null))
+        // the garage next door
+        assertNull(maxHeight("Provincie", null, rdw))
+        assertEquals(MaxHeight(2.1, "OpenStreetMap"), maxHeight("Provincie", "2.1", rdw))
+    }
+
+    @Test
+    fun `a height needs a word that few car parks have, or the same P-number`() {
+        for ((a, b, same) in listOf(
+            Triple("Parkeergarage Rokin", "GAR061RKN Rokingarage", true),
+            Triple("Tiefgarage Schlossstraße", "Schloßstraße", true),
+            Triple("Bülow Carré", "Bülow Carre", true),
+            Triple("Hoog Catharijne P6", "Garage P6 Rijnkade (Utrecht)", true),
+            Triple("Hoog Catharijne P1", "Garage Hoog Catharijne P2 (Utrecht)", false),
+            Triple("Q-Park Enschede", "Parkeergarage Mooienhof", false),
+            Triple("K&R Station Breda", "P+R Station (Breda)", false),
+            Triple("City Parkhaus", "City-Garage", false),
+            Triple(null, "Garage Forum", false),
+        )) assertEquals(a, same, sharesName(a, b))
     }
 
     @Test

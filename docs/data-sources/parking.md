@@ -34,7 +34,11 @@ A car park's card says "Max. height 2.10 m" and whose number that is. Counted on
 
 Compared with OSM's entrances within 150 m, 67 of 75 Dutch heights are the same or at most 10 cm off, 4 are
 lower and 4 higher. ParkAPI's: 130 of 161, mostly neighbours of open-air lots where not. A number that is too high
-is the dangerous one, so **the lower of the two** is shown. Only 1.5 to 6 m counts, rounded down to the
+is the dangerous one, so **the lower of the two** is shown.
+The operator's counts only when the two names share a word that few car parks have, or their P-number
+(`sharesName`): a card takes the nearest live site within 120 m, which can be the garage next door. Of the 250 cards
+that would get an operator's height, 180 keep it. The 70 others are mostly neighbours ("Provincie" next to "parkeergarage
+Forum"), and some car parks without a name in OSM. Only 1.5 to 6 m counts, rounded down to the
 centimetre. OSM's words (`default`, `below_default`, `none`) and lists (`1.9;2.6`) are left out.
 
 OSM's heights need a search index built with `maxheight` in `EXTRA_TAGS` (`import-geocoder.sh`). Until then, and

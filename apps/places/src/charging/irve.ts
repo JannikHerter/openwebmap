@@ -62,7 +62,8 @@ export function frenchHours(text: string): string | undefined {
   let days: number[] = [];
   for (RULE.lastIndex = 0; RULE.lastIndex < text.length; ) {
     const [, names, from = "", to = ""] = RULE.exec(text) ?? [];
-    if (!from) return undefined;
+    // "Su 00:00-00:00" next to limited days: some mean closed, some all day
+    if (!from || from === to) return undefined;
     if (names) {
       days = names.split(",").flatMap((part) => {
         const [first = -1, last = first] = part.split("-").map((name) => dayOf(name.trim()));

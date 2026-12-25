@@ -760,7 +760,7 @@ open class AppFlowTest : AppTest() {
         val garage = Place("W1", "Total", LngLat(6.96215, 50.93139), category = "amenity=parking", tags = mapOf("maxheight" to "2.3"))
         compose.runOnIdle { model.showPlace(garage) }
         waitForTag("parkingInfo")
-        scrollToInSheet(hasText("2.10 m · RDW (CC0)", substring = true))
+        scrollToInSheet(hasText("2.10 m · RDW", substring = true))
         saveScreen("car-park-height")
         // nobody counts there: OpenStreetMap's height alone
         compose.runOnIdle { model.showPlace(garage.copy(id = "W2", lngLat = LngLat(6.99, 50.95), tags = mapOf("maxheight" to "1.9 m"))) }

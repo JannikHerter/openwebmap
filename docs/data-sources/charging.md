@@ -50,7 +50,7 @@ Counted on 2026-12-25 with our parsers, in sites as the apps see them:
 | NL (NDW's OCPI file) | 76,046 | 164 | 15,946 | 1,577 | 237 |
 | DE register | 67,422 | 19,355 | – | 2,459 | 1,035 |
 | DE live (OCPDB, sample from its 15 sources) | 3,965 | 570 | 1,627 | 0 | 1 |
-| FR (IRVE) | 40,460 | – | 12,549 | – | 1,923 |
+| FR (IRVE) | 40,460 | – | 12,549 | – | 1,922 |
 | CH | 6,057 | 227 | 9 | 0 | 352 |
 | FI | 5,484 | 208 | 162 | 0 | 54 |
 | GR | 4,273 | 11 | 292 | 5 | 611 |

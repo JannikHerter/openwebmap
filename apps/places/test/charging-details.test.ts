@@ -153,6 +153,7 @@ describe("France's horaires", () => {
     ["1: 06:30-22:59, 2: 06:30-22:59", "Mo-Tu 06:30-22:59"],
     ["Mo 8:30-12:00,Tu-Fr14:00-18:00", "Mo 08:30-12:00; Tu-Fr 14:00-18:00"],
     ["Mo-Su 00:00-23:57", undefined],
+    ["Mo-Fr 07:00-19:00, Su 00:00-00:00", undefined],
     [" 24/7", undefined],
     ["Mo-Fr 08:00-18:00 sauf jours fériés", undefined],
     ["Selon ouverture du magasin", undefined],

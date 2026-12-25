@@ -5,6 +5,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.zoneAt
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.floor
@@ -68,11 +69,18 @@ fun osmHeight(value: String?): Double? {
 /** How high a vehicle may be, and who says so. */
 data class MaxHeight(val metres: Double, val by: String)
 
-/** The lower of the operator's number and OpenStreetMap's (web: parking.ts `maxHeight`). */
-fun maxHeight(site: ParkingSite?, tag: String?): MaxHeight? {
+/**
+ * The lower of the operator's number and OpenStreetMap's (web: parking.ts `maxHeight`). The
+ * operator's only when the names agree: the nearest site may be the garage next door, and its
+ * height can be too high for this one.
+ */
+fun maxHeight(name: String?, tag: String?, site: ParkingSite?): MaxHeight? {
     val osm = osmHeight(tag)
     val own = site?.maxHeightM
-    if (own != null && (osm == null || own <= osm)) return MaxHeight(own, site.publisher ?: PARKING_SOURCES[site.source] ?: site.source)
+    if (own != null && (osm == null || own <= osm) && sharesName(name, site.name)) {
+        // the licence is in the source line below
+        return MaxHeight(own, site.publisher ?: (PARKING_SOURCES[site.source] ?: site.source).substringBefore(" ("))
+    }
     return osm?.let { MaxHeight(it, "OpenStreetMap") }
 }
 
@@ -156,6 +164,27 @@ fun sameCarPark(a: String?, b: String?): Boolean {
         .lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     val x = bare(a)
     return x.length >= 3 && x == bare(b)
+}
+
+/** What car parks are called everywhere: no sign that two names mean the same one. */
+private val COMMON_WORDS =
+    Regex("(parkeer|park|tief|stads)?garage|parkhaus|parkplatz|parking|terrein|station|bahnhof|centrum|zentrum|city")
+private val IN_BRACKETS = Regex("\\(.*?\\)")
+private val MARKS = Regex("\\p{M}")
+private val NO_LETTERS = Regex("[^\\p{L}]+")
+
+/** "Rokingarage" and "Parkeergarage Rokin": the same P-number, or a word that few car parks have (web: `sharesName`). */
+fun sharesName(a: String?, b: String?): Boolean {
+    if (sameCarPark(a, b)) return true
+    if (pNumber(a) != null && pNumber(b) != null) return false
+    fun words(s: String?): List<String> {
+        // "(Amsterdam)"
+        val bare = (s ?: "").replace(IN_BRACKETS, " ").lowercase().replace("ß", "ss")
+        return Normalizer.normalize(bare, Normalizer.Form.NFD).replace(MARKS, "")
+            .replace(COMMON_WORDS, " ").split(NO_LETTERS).filter { it.length > 3 }
+    }
+    val known = words(b)
+    return words(a).any { it in known }
 }
 
 /** An OSM car park (or any place) to give a feed site to. */

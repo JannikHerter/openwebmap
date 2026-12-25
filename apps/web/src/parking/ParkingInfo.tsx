@@ -41,53 +41,58 @@ export function ParkingInfo({ place }: { place: Place }) {
   }, [place]);
 
   const label = site ? freeLabel(site) : undefined;
-  const height = maxHeight(site, place.tags?.maxheight);
-  const heightLine = height ? (
-    <p className="charging-price">
-      {t("maxHeight", { h: formatMetres(height.m) })}
-      <span className="muted"> · {height.by}</span>
-    </p>
-  ) : null;
-  if (!site || !label)
-    return height ? (
-      <section className="charging-info" aria-label={t("parking")}>
-        {heightLine}
-      </section>
-    ) : null;
+  const height = maxHeight(place.name, place.tags?.maxheight, site);
+  if (!label && !height) return null;
   return (
-    <section className="charging-info parking-info" aria-label={t("parkingLive")}>
-      <h3>
-        <Icon name="parking" size={16} /> {t("parkingLive")}
-      </h3>
-      <p className={label.free > 0 ? "free" : "busy"}>
-        {label.free > 0
-          ? label.total
-            ? tn("parkingFreeOf", label.free, { total: label.total })
-            : tn("parkingFree", label.free)
-          : t("parkingFull")}
-        {site.open === false ? ` · ${t("closedNow")}` : ""}
-      </p>
-      {heightLine}
-      <p className="muted small">
-        <LicensedText
-          text={[
-            site.updated ? t("chargingReported", { ago: formatAgo(site.updated) }) : undefined,
-            // the publisher the licence asks to name, then the platform it came through
-            `${t("chargingSource")}: ${site.publisher ? `${site.publisher}, ` : ""}${PARKING_SOURCES[site.source]}`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        />
-        {site.url ? (
-          <>
-            {" · "}
-            <a href={site.url} target="_blank" rel="noopener noreferrer">
-              {t("operatorPage")}
-            </a>
-          </>
-        ) : null}
-      </p>
-      <UsualOccupancy site={site} />
+    <section
+      className={`charging-info${label ? " parking-info" : ""}`}
+      aria-label={t(label ? "parkingLive" : "parking")}
+    >
+      {site && label ? (
+        <>
+          <h3>
+            <Icon name="parking" size={16} /> {t("parkingLive")}
+          </h3>
+          <p className={label.free > 0 ? "free" : "busy"}>
+            {label.free > 0
+              ? label.total
+                ? tn("parkingFreeOf", label.free, { total: label.total })
+                : tn("parkingFree", label.free)
+              : t("parkingFull")}
+            {site.open === false ? ` · ${t("closedNow")}` : ""}
+          </p>
+        </>
+      ) : null}
+      {height ? (
+        <p className="charging-price">
+          {t("maxHeight", { h: formatMetres(height.m) })}
+          <span className="muted"> · {height.by}</span>
+        </p>
+      ) : null}
+      {site && (label || height?.by !== "OpenStreetMap") ? (
+        <p className="muted small">
+          <LicensedText
+            text={[
+              label && site.updated
+                ? t("chargingReported", { ago: formatAgo(site.updated) })
+                : undefined,
+              // the publisher the licence asks to name, then the platform it came through
+              `${t("chargingSource")}: ${site.publisher ? `${site.publisher}, ` : ""}${PARKING_SOURCES[site.source]}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          />
+          {site.url ? (
+            <>
+              {" · "}
+              <a href={site.url} target="_blank" rel="noopener noreferrer">
+                {t("operatorPage")}
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {site && label ? <UsualOccupancy site={site} /> : null}
     </section>
   );
 }

@@ -877,11 +877,11 @@ private fun PlacePanel(
         }
         if (isCarPark(place)) {
             val site = extras?.live?.parking
-            val height = maxHeight(site, place.tags["maxheight"])
-            val counted = site != null && freeLabel(site) != null
-            if (counted || height != null) HorizontalDivider(Modifier.padding(top = 12.dp))
-            if (counted) ParkingInfo(site, boardNow, extras.live.parkingTypical, height)
-            else if (height != null) Column(Modifier.padding(top = 8.dp)) { ParkingHeight(height) }
+            val height = maxHeight(place.name, place.tags["maxheight"], site)
+            if (height != null || site?.let(::freeLabel) != null) {
+                HorizontalDivider(Modifier.padding(top = 12.dp))
+                ParkingInfo(site, boardNow, extras?.live?.parkingTypical, height)
+            }
         }
         extras?.live?.takeIf { it.fuel?.prices.orEmpty().isNotEmpty() || it.fuelMax != null }?.let { live ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
