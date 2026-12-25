@@ -1383,6 +1383,8 @@ fn the_nearest_in_the_country() {
     places.push(with(dumped("de", 300, "office=insurance", 0.0, "AOK", (10.13, 54.32)), r#"{"city":"Kiel"}"#));
     let near = r#"{"street":"Kieler Straße","city":"Ulm"}"#;
     places.push(with(dumped("de", 301, "office=insurance", 0.0, "AOK", (9.98, 48.4)), near));
+    // the city is also in its own name
+    places.push(with(dumped("de", 302, "office=insurance", 0.0, "AOK Kiel", (10.13, 54.33)), r#"{"city":"Kiel"}"#));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -1392,7 +1394,7 @@ fn the_nearest_in_the_country() {
         assert_eq!(found, [1, 2, 3, 4, 5], "zoom {zoom}");
         // the village itself is found from there
         assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
-        assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[0], 300);
+        assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[..2], [302, 300]);
     }
 }
 

@@ -1426,7 +1426,8 @@ fn score(
         tx: f64,
         rr: f64,
         sel: f64,
-        /// taken off the final score: the typos in a house's address
+        /// taken off the final score: for being far away (`far_typed`), and the typos in a house's
+        /// address
         less: f64,
         /// every query word matched (word or prefix)
         all: bool,
@@ -1440,8 +1441,6 @@ fn score(
         key: String,
         /// km from the map's centre, and whether it is in another country
         place: (f64, bool),
-        /// a place people go looking for far away (`geographic`)
-        geo: bool,
     }
     // the house numbers typed, each with its readings in order: "12a" and 12 for "12 a",
     // "14/1", "14-1", 14 and 1 for "14 1" (a number read with the next word is one number with
@@ -1729,14 +1728,13 @@ fn score(
                                 + street_sel
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
-                            less,
+                            less: less + far_typed(place(&d, hlon, hlat).0, true, hcity, rr, himp),
                             all: true,
                             other: false,
                             group: None,
                             city: hcity,
                             key: hkey,
                             place: place(&d, hlon, hlat),
-                            geo: true,
                         });
                     }
                 }
@@ -1790,8 +1788,9 @@ fn score(
                 .chain(&vw.old)
                 .any(|n| n.starts_with(&q.norm));
         let away = place(&d, lon, lat);
-        let geo = geographic(k);
-        let city = city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
+        // also when it has the city in its own name ("IHK Ulm")
+        let there = city_named(e, &missing, &info, q, "", &mut part_cache)?;
+        let far = far_typed(away.0, geographic(k), there, rr, imp);
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1803,16 +1802,15 @@ fn score(
             sel: sel(text_sel, rr, imp, lon, lat, other)
                 + if starts { w.sel_start } else { 0.0 }
                 + if rr >= 0.95 { w.sel_exact } else { 0.0 }
-                - w.sel_factor * (border(away, lon, lat, imp) + far_typed(away.0, geo, city, rr, imp)),
-            less: 0.0,
+                - w.sel_factor * (border(away, lon, lat, imp) + far),
+            less: far,
             all,
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
-            city,
+            city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
             key: name_n,
             place: away,
-            geo,
         });
     }
     missing.check()?;
@@ -1945,8 +1943,8 @@ fn score(
             let imp = if c.rr >= 0.95 { c.imp } else { c.imp * imp_factor };
             // Photon's short queries demote objects of type "other" (POIs, land use …)
             let kind = if short && !c.other { w.short_final } else { 0.0 };
-            let away = border(c.place, c.lon, c.lat, c.imp) + far_typed(c.place.0, c.geo, c.city, c.rr, c.imp);
-            let s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
+            let away = border(c.place, c.lon, c.lat, c.imp) + c.less;
+            let s = text + c.rr + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
                 format!("score {s:.3} = text {text:.3} + rerank {:.3} + importance {imp:.4} + location {loc:.3} + address {addr} - away {:.3}; home {}; selection {:.2}", c.rr, away, home_cc.unwrap_or(""), c.sel)
             });

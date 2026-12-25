@@ -1150,10 +1150,8 @@ class OfflineSearch(val index: RegionIndex) {
         val km: Double,
         /** in another country than the map's centre */
         val abroad: Boolean,
-        /** a place people go looking for far away (`geographic`) */
-        val geo: Boolean = true,
-        /** taken off the final score: the typos in a house's address */
-        val less: Double = 0.0,
+        /** taken off the final score: for being far away (`farTyped`), and the typos in a house's address */
+        val less: Double,
     )
 
     private class Idf(val nameWord: DoubleArray, val namePrefix: DoubleArray, val ctxWord: DoubleArray, val ctxPrefix: DoubleArray) {
@@ -1650,7 +1648,8 @@ class OfflineSearch(val index: RegionIndex) {
                         Target(id, i), h.lon, h.lat, himp, 1.0, tx, rr,
                         sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR + streetSel - W.SEL_RERANK * less -
                             W.SEL_FACTOR * border(away, abroad(info), h.lon, h.lat, himp),
-                        all = true, other = false, group = null, city = hcity, key = hkey, km = away, abroad = abroad(info), less = less,
+                        all = true, other = false, group = null, city = hcity, key = hkey, km = away, abroad = abroad(info),
+                        less = less + farTyped(away, true, hcity, rr, himp),
                     )
                 }
             }
@@ -1687,19 +1686,19 @@ class OfflineSearch(val index: RegionIndex) {
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0
             val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others + vw.old).any { it.startsWith(q.norm) }
             val away = km(lon, lat)
-            val geo = geographic(k)
-            val city = cityNamed(info, q, nameN)
+            // also when it has the city in its own name ("IHK Ulm")
+            val far = farTyped(away, geographic(k), cityNamed(info, q, ""), rr, imp)
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
                 sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0) -
-                    W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + farTyped(away, geo, city, rr, imp)),
+                    W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + far),
                 all = all, other = other,
                 group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
-                city = city,
+                city = cityNamed(info, q, nameN),
                 key = nameN,
                 km = away,
                 abroad = abroad(info),
-                geo = geo,
+                less = far,
             )
         }
         for (c in cands) if (c.city) c.sel += W.SEL_CITY
@@ -1759,8 +1758,8 @@ class OfflineSearch(val index: RegionIndex) {
             val city = if (c.city) W.CITY else 0.0
             val imp = if (c.rr >= 0.95) c.imp else c.imp * impFactor
             val kind = if (short && !c.other) W.SHORT_FINAL else 0.0
-            val away = border(c.km, c.abroad, c.lon, c.lat, c.imp) + farTyped(c.km, c.geo, c.city, c.rr, c.imp)
-            val s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if (rank >= head) 100.0 + rank else 0.0
+            val away = border(c.km, c.abroad, c.lon, c.lat, c.imp) + c.less
+            val s = text + c.rr + imp + loc + addr + kind + city - away - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
         return Scored(hits, strong, near, offPhrase)
