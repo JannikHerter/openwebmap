@@ -159,6 +159,39 @@ under the list names the publishers of the prices it shows (MTS-K, Statbel, STAT
   500 now and then: each table keeps its last answer, a failed refresh is retried after 10
   minutes.
 
+## Trip cost
+
+A car route shows what its fuel or electricity costs, next to the litres or kWh: "≈ €56 without
+tolls". A tap opens the sum, what isn't in it and the price (web `directions/tripCost.ts` and
+`TripCost.tsx`, Android `core/api/TripCost.kt` and `ui/TripCost.kt`; both have the same tests).
+
+**The amount** is the [energy estimate](../android.md#car-energy-estimates), an electric car's with
+[its range](charging.md#what-a-trip-uses): the cost is a range too. It is rounded to two digits that
+count (€56, €6.80–9.20), for no estimate is better than that. Only cars have it: the litres
+of a motorcycle or scooter are those of a mid-size car, so its cost would be far off.
+
+**The price** is, in this order:
+
+1. The user's own per litre of petrol or diesel, or per kWh, with its currency. It stays on the device
+   (`owm:trip-prices`, Android's settings) and is never part of a link. After 180 days the
+   line says which month it is from. Saving it again confirms it.
+2. The middle one of the stations' own prices in a box of about 30 km around the start (FR, IT, PT,
+   ES), only stations in the start's country: E10, else E5, or diesel, and never one with service. It is a price that a station really
+   has, with its time and publisher in the details, not an average we made up. MTS-K's prices are left out: they may only be shown with
+   their station.
+3. The official maximum price of the start's country (BE, LU), named as that.
+4. None: the line only has a button to enter one. We don't have an open price of electricity,
+   and none for the other countries.
+
+The apps ask `/v1/fuel` only without an own price, or while the details are open. The box is rounded to
+0.1 degrees, so it says no more than the region of the start. An older server without the publishers in its answer,
+or without prices, is case 4.
+
+**What it doesn't know**, and says: tolls, vignettes, ferries, parking; other prices abroad (one
+price in one currency counts for the whole trip, and nothing is converted); that charging on the
+way costs more than at home, and the losses while charging. Kilometres on a ferry count as driven,
+as in the estimate itself.
+
 ## Germany: MTS-K
 
 Since 2013 every German station must report each price change to the MTS-K within five

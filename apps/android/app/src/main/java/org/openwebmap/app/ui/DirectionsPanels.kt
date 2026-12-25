@@ -137,6 +137,8 @@ import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.partialTransitCoverage
 import org.openwebmap.app.core.api.TransitGap
+import org.openwebmap.app.core.api.PaidEnergy
+import org.openwebmap.app.core.api.paid
 import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
@@ -923,7 +925,7 @@ private fun <T> between(span: Span<T>, format: (T) -> String): String {
 
 /** "≈ 6.1 l petrol · 14 kg CO₂" for the selected car route (web: EvStops.tsx `EnergyLine`). */
 @Composable
-private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale) {
+private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale, cost: @Composable (Span<Double>, String) -> Unit) {
     val e = energyEstimate(route.maneuvers, false, fuel)
     if (e.amount <= 0) return
     val label = when (fuel) {
@@ -931,29 +933,30 @@ private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale) {
         CarFuel.DIESEL -> R.string.energyDiesel
         CarFuel.HYBRID -> R.string.energyHybrid
     }
-    EnergyText(stringResource(label, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()))
+    val amount = String.format(locale, "%.1f", e.amount)
+    EnergyText(stringResource(label, amount, Math.round(e.co2Kg ?: 0.0).toString())) { cost(Span(e.amount, e.amount), amount) }
 }
 
 /** "≈ 17–23 kWh" for the selected route of an electric car. */
 @Composable
-private fun EnergyLine(use: Use, battery: Battery, locale: Locale) {
+private fun EnergyLine(use: Use, battery: Battery, locale: Locale, cost: @Composable (Span<Double>, String) -> Unit) {
     fun inAll(values: DoubleArray) = (values.lastOrNull() ?: 0.0) / battery.fullM * battery.kwh
     val most = inAll(use.high)
     if (most <= 0) return
     // a tenth only counts on a short trip
-    EnergyText(stringResource(R.string.energyKwh, between(Span(inAll(use.low), most)) { String.format(locale, if (most < 10) "%.1f" else "%.0f", it) }))
+    val used = Span(inAll(use.low), most)
+    val amount = between(used) { String.format(locale, if (most < 10) "%.1f" else "%.0f", it) }
+    EnergyText(stringResource(R.string.energyKwh, amount)) { cost(used, amount) }
 }
 
 @Composable
-private fun EnergyText(text: String) {
+private fun EnergyText(text: String, cost: @Composable () -> Unit) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("energyLine"), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(R.drawable.ic_eco, null, size = 16.dp)
-        Text(
-            text,
-            Modifier.padding(start = 6.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FlowRow(Modifier.padding(start = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            cost()
+        }
     }
 }
 
@@ -1276,9 +1279,15 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         ui.route?.let { route ->
             val o = prefs.routing
             val ev = ui.ev?.takeIf { it.route === route }
-            if (o.electric) ev?.let { EnergyLine(it.trip.use, o.battery, locale) }
+            // (the litres are a car's: a motorcycle's money would be wrong by half)
+            @Composable
+            fun cost(energy: PaidEnergy, used: Span<Double>, amount: String) {
+                if (o.vehicle == Vehicle.CAR) TripCost(vm, prefs.tripPrices, route, energy, used, amount, online = !ui.offline, locale)
+            }
+            if (o.electric) ev?.let { EnergyLine(it.trip.use, o.battery, locale) { used, amount -> cost(PaidEnergy.ELECTRIC, used, amount) } }
             else if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) {
-                EnergyLine(route, if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL, locale)
+                val fuel = if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL
+                EnergyLine(route, fuel, locale) { used, amount -> cost(fuel.paid, used, amount) }
             }
             ev?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
             MissedStopLine(

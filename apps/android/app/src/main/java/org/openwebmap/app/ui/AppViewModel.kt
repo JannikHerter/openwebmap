@@ -294,6 +294,11 @@ import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.core.text.findPlusCode
 import org.openwebmap.app.core.text.plusCodeSpot
 import org.openwebmap.app.core.api.firstSettlement
+import org.openwebmap.app.core.api.OpenPrice
+import org.openwebmap.app.core.api.PaidEnergy
+import org.openwebmap.app.core.api.TripPrices
+import org.openwebmap.app.core.api.boxAtStart
+import org.openwebmap.app.core.api.openPrice
 import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
@@ -3259,6 +3264,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(carFuel = fuel) }
         val options = _ui.value.linkOptions ?: prefs.value.routeOptions
         if (options.electric) setOptions(options.copy(evRangeKm = 0))
+    }
+
+    fun setTripPrices(prices: TripPrices) = c.settings.update { it.copy(tripPrices = prices) }
+
+    /** Where a route's published fuel prices are looked for, and in which country. */
+    fun priceArea(route: Route): Pair<BBox?, String?> = route.shape.firstOrNull()?.let(::boxAtStart) to route.countries.firstOrNull()
+
+    /** The published price around the start; null without one, or without an answer. */
+    suspend fun priceAround(route: Route, energy: PaidEnergy): OpenPrice? {
+        val (box, country) = priceArea(route)
+        return openPrice(c.fuel.inBox(box ?: return null) ?: return null, energy, country)
     }
 
     /** One of the user's own vehicles drives the trip that `options` belong to. */
