@@ -353,6 +353,77 @@ test("a departure opens its earlier and onward stops, with where each time comes
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+const HERE = {
+  title: "RB 48 hält hier nicht.",
+  text: "Ursache: Stromausfall.\nBitte S 6 nehmen.",
+  from: "2026-11-20T15:00:00Z",
+  until: "2026-11-20T19:30:00Z",
+};
+const HOLIDAYS = { title: "Ferienfahrplan", from: "2026-11-01T00:00:00Z", general: true };
+
+test("a connection says what the operator reports: at the stop, on the ride, and once for all", async () => {
+  const app = await openPlan((plan) => {
+    const rides = plan.itineraries[0]?.legs.filter((l) => l.mode !== "WALK") ?? [];
+    const [first, second] = rides;
+    Object.assign(first?.from ?? {}, { notices: [HERE] });
+    // (`alerts` are for released Android apps)
+    const alerts = [{ headerText: `Köln Hbf: ${HERE.title}` }];
+    Object.assign(first ?? {}, { notices: [HOLIDAYS], alerts });
+    Object.assign(second ?? {}, { notices: [{ title: "Bistro geschlossen" }, HOLIDAYS] });
+    // a transit service from before `notices`
+    const old = plan.itineraries[1]?.legs.find((l) => l.mode !== "WALK");
+    Object.assign(old ?? {}, { alerts: [{ headerText: "Bauarbeiten" }] });
+  });
+  const { $$, row } = app;
+  // in the list only what may keep one from boarding
+  expect(row(0).querySelector(".notice-line")?.textContent).toContain(HERE.title);
+  expect(row(0).textContent).not.toMatch(/Bistro|Ferienfahrplan/);
+  expect(row(1).querySelector(".notice-line")).toBeNull();
+
+  const [atStop, onRide] = $$(".legs .notice");
+  expect($$(".legs .notice")).toHaveLength(2);
+  expect(atStop?.closest(".transit-leg")?.textContent).toContain("RB 48");
+  expect(atStop?.querySelector(".notice-body")?.textContent).toMatch(
+    /Ursache: Stromausfall\.\nBitte S 6 nehmen\.Fri, Nov 20, 4:00.PM – Fri, Nov 20, 8:30.PM/,
+  );
+  expect(onRide?.textContent).toContain("Bistro geschlossen");
+  // on both rides, said once
+  const all = $$(".notice").map((el) => el.querySelector("summary")?.textContent);
+  expect(all.filter((title) => title === HOLIDAYS.title)).toHaveLength(1);
+  expect(all).toHaveLength(3);
+  expect($$(".notice").at(-1)?.textContent).toMatch(/Since .*Nov 1\b/);
+
+  await click(row(1));
+  expect($$(".legs .notice").map((el) => el.textContent)).toEqual(["Bauarbeiten"]);
+});
+
+test("a board flags the departure a notice is about, and keeps general ones above", async () => {
+  const [first, second, ...rest] = structuredClone(board).stopTimes;
+  const strike = { title: "Streik", general: true };
+  const stopTimes = [
+    { ...first, notices: [HERE, { title: "Kein WLAN" }, HOLIDAYS, strike] },
+    { ...second, notices: [HOLIDAYS, strike] },
+    ...rest,
+  ];
+  const { $, $$ } = await openApp("/?place=6.9583,50.943&name=Köln Hbf&cat=railway=station", {
+    now: "2026-11-20T17:45:00Z",
+    routes: { "/api/transit/v6/stoptimes": { ...board, stopTimes } },
+  });
+  await waitFor(() => expect($$(".departure-list li")).toHaveLength(8));
+  expect($$(".departure-list .notice-line").map((el) => el.textContent)).toEqual([
+    `${HERE.title} ${HERE.text}+1`,
+  ]);
+  const above = $(".departures > .notice");
+  expect(above?.querySelector("summary")?.textContent).toBe("General notices (2)");
+  expect(above?.querySelectorAll(".notice")).toHaveLength(2);
+
+  // all of them with the departure's stops, there also when those can't be loaded
+  await click($(".departure-list button"));
+  const titles = $$(".trip-stops .notice summary").map((el) => el.textContent);
+  expect(titles).toHaveLength(4);
+  expect(titles[0]).toContain(HERE.title);
+});
+
 /** The recorded RB 48 + ICE, with the direct train as the way on when the ICE is missed. */
 function missIce(plan: typeof connections, ifMissed: object) {
   Object.assign(leg(plan.itineraries[0]?.legs, -2), { ifMissed });

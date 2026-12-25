@@ -223,6 +223,9 @@
     <string name="stopPronunciation">Stoppen</string>
     <string name="placeVoiceError">Wiedergabe fehlgeschlagen. Prüfen Sie in den Einstellungen für die Sprachausgabe, ob eine Offline-Stimme für diese Sprache installiert ist.</string>
     <string name="noResults">Keine Ergebnisse</string>
+    <string name="generalNotices">Allgemeine Hinweise (%1$s)</string>
+    <string name="noticeSince">Seit %1$s</string>
+    <string name="noticeUntil">Bis %1$s</string>
     <string name="noRoute">Keine Route gefunden.</string>
     <string name="noSavedPlaces">Noch keine gespeicherten Orte.</string>
     <string name="noServerText">OpenWebMap wird selbst gehostet: Geben Sie in den Einstellungen die Adresse Ihres OpenWebMap-Servers ein.</string>
