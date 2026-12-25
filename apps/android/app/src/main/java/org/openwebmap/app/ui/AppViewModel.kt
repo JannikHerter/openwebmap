@@ -593,6 +593,8 @@ data class UiState(
     val overTrip: Boolean get() = panel == Panel.PLACE && stack.getOrNull(stack.size - 2) in ROUTE_PANELS
     /** Such a card is a small one on the map where the trip's panel has room beside it (web: `tripCard`). */
     val tripCard: Boolean get() = sidePanel && overTrip && !placeDetails
+    /** Whether its place can become a stop: direct rentals go from start to destination only. */
+    val takesCardStop: Boolean get() = overTrip && to != null && Panel.RENTALS !in stack
     /** What the panel shows: beside a small card still the trip. */
     val besideCard: UiState get() = if (tripCard) copy(stack = stack.dropLast(1)) else this
     val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
@@ -1753,8 +1755,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (moveMap) {
             val box = place.bounds
             _camera.trySend(if (box != null) CameraCommand.Fit(box) else CameraCommand.FlyTo(place.lngLat, max(viewZoom, 15.0)))
-        } else {
+        } else if (!_ui.value.tripCard) {
             // tapped on the map: where it is stays, unless the opening sheet would cover it
+            // (a small card moves the map itself, `uncover`)
             _camera.trySend(CameraCommand.Reveal(place.lngLat))
         }
         loadPlaceExtras(place)

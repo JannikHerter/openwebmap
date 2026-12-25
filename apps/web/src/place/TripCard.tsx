@@ -7,7 +7,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { useClosePlace } from "../ui/tripCard.ts";
+import { leaveTripCard, useClosePlace } from "../ui/tripCard.ts";
 import { kindLabel } from "./osmLabels.ts";
 
 /** What and where it is, in a line: "Café · Hauptstraße 5, 10115 Berlin". */
@@ -49,11 +49,9 @@ export function TripCard() {
   }, [map, at]);
 
   if (!place) return null;
-  /** The focus goes back to the map with the card, not to the page. */
-  const leave = (act: () => void) => () => {
-    if (card.current?.contains(document.activeElement))
-      map?.getCanvas().focus({ preventScroll: true });
-    act();
+  const add = () => {
+    leaveTripCard();
+    stop?.add();
   };
   return (
     <article
@@ -77,14 +75,14 @@ export function TripCard() {
           className="icon-button small"
           aria-label={t("close")}
           title={t("close")}
-          onClick={leave(close)}
+          onClick={close}
         >
           <Icon name="close" size={18} />
         </button>
       </header>
       {pendingLabel ? null : (
         <div className="place-actions">
-          {stop ? <AddStopButton full={stop.full} add={leave(stop.add)} /> : null}
+          {stop ? <AddStopButton full={stop.full} add={add} /> : null}
           <button
             type="button"
             className="action"

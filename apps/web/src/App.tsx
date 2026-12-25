@@ -207,12 +207,18 @@ function UrlSync() {
         return;
       }
       onCopy.current = false;
-      const snapshot = (e.state as { owm?: HistorySnapshot } | null)?.owm;
-      const restored = snapshot ?? snapshotOf(stateFromUrl(window.location.search));
+      const entry = e.state as { owm?: HistorySnapshot; under?: string } | null;
+      let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
       const before = { ...initialState, ...restored } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
-      // trip may have been changed in the panel since that entry was made.
-      if (asTripCard(before) && before.place && (now.view === "directions" || asTripCard(now))) {
+      // trip may have been changed in the panel since that entry was made. (Direct rentals
+      // opened after the card go too: that entry is the one under them.)
+      if (
+        asTripCard(before) &&
+        before.place &&
+        (now.view === "directions" || asTripCard(now)) &&
+        (!now.rentals || entry?.under === "directions:rentals")
+      ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
         return;
@@ -222,6 +228,11 @@ function UrlSync() {
         dispatch({ type: "closePlace" });
         return;
       }
+      // Likewise among the pages over one trip (a whole card, a list around it): the trip as it
+      // is now comes along.
+      const { overTrip, waypoints, mode, options, transitTime } = snapshotOf(now);
+      if (overTrip && (restored.overTrip || restored.view === "directions"))
+        restored = { ...restored, waypoints, mode, options, transitTime };
       lastPage.current = pageOf(before);
       dispatch({ type: "restore", snapshot: restored });
     };

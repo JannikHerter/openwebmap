@@ -203,7 +203,7 @@ internal fun PanelContent(
                 extras = ui.placeExtras.takeIf { it.id == place.id },
                 tour = ui.tourDesign?.takeIf { it.goal.id == place.id },
                 // (public transport goes from start to destination only)
-                stops = ui.via.size.takeIf { ui.overTrip && !prefs.transit && ui.to != null },
+                stops = ui.via.size.takeIf { ui.takesCardStop && !prefs.transit },
             )
         }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)

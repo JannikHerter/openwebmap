@@ -31,6 +31,12 @@ export function usePanelView(): View {
   return small ? "directions" : view;
 }
 
+/** Before a small card goes: the focus in it goes back to the map, not to the page. */
+export function leaveTripCard(): void {
+  if (document.activeElement?.closest(".trip-card"))
+    document.querySelector<HTMLElement>(".maplibregl-canvas")?.focus({ preventScroll: true });
+}
+
 /** Closes the place's card (a small one too), also by Escape. */
 export function useClosePlace(): () => void {
   const state = useAppState();
@@ -46,6 +52,7 @@ export function useClosePlace(): () => void {
     (state.overTrip && state.rentals && !small)
   );
   const close = useCallback(() => {
+    leaveTripCard();
     // (likewise the directions under a small card, and that card under its details)
     const { under } = (window.history.state ?? {}) as { under?: string };
     const isUnder = small ? under?.startsWith("directions") : details && under === TRIP_CARD;

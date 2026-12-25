@@ -202,4 +202,13 @@ test("Details opens the whole card, and Back the small one and the directions ag
   await tap(app, OTHER);
   expect(app.$(".trip-card")).not.toBeNull();
   expect(app.$(".route-summary")).not.toBeNull();
+
+  // back through all of them the trip stays as it was changed beside the last one
+  await click(button("Swap start and destination"));
+  for (const small of [false, true, false]) {
+    await goBack();
+    await waitFor(() => expect(!!app.$(".trip-card")).toBe(small));
+  }
+  expect(app.$(".route-summary")).not.toBeNull();
+  expect(names()).toBe("Destination|Via|Origin");
 });
