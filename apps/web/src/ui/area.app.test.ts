@@ -298,6 +298,30 @@ test("credits every MeteoAlarm warning with its service and time of issue", asyn
   expect(text(app, ".area-warning")?.match(/Time delays between/g)).toHaveLength(1);
 });
 
+test("says under each warning where its outline is from and that areas are missing", async () => {
+  const polish = (id: string, headline: string) => ({
+    ...{ id, headline, source: "meteoalarm" as const, severity: "moderate" as const, group: "FOG" },
+    ...{ lang: "en", issuer: "IMGW-PIB", issued: inHours(-1), expires: inHours(9) },
+  });
+  const app = await open(at(RIEDLINGEN, 13), {
+    [WARNINGS]: {
+      warnings: [
+        { ...polish("a", "First"), osmArea: "powiat <b>poznański</b>" },
+        { ...polish("b", "Second"), osmArea: "", areasMissing: true },
+        polish("c", "Third"),
+      ],
+    },
+  });
+  await shows(app, ".area-warning summary", /fog/);
+  const outline = "The outline comes from administrative boundaries in OpenStreetMap.";
+  const [first, second, third] = (text(app, ".area-warning") ?? "").split(/Second|Third/);
+  expect(first).toContain(`FirstArea named by the service: powiat <b>poznański</b>. ${outline}`);
+  expect(first).not.toContain("Not all areas");
+  expect(second).toContain(`${outline} Not all areas of this warning are drawn on the map`);
+  expect(second).not.toContain("Area named by the service");
+  expect(third).not.toMatch(/OpenStreetMap|Not all areas/);
+});
+
 test("a state's name without a district's warning, no card for a whole country", async () => {
   const app = await open(at(RIEDLINGEN, 13));
   await waitFor(() => expect(app.$(".area-warning")).not.toBeNull());
