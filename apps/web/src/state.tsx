@@ -7,6 +7,7 @@ import {
   type RouteOptions,
   type TravelMode,
 } from "./directions/valhalla.ts";
+import type { TripTime, Visit } from "./directions/visits.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
 import type { TripImport } from "./lib/sharedDirections.ts";
@@ -291,12 +292,15 @@ export type Action =
       track?: FollowedTrack;
     }
   | { type: "showHikes"; route?: { id: string; name: string }; at?: LngLat }
-  | { type: "setWaypoint"; index: number; place: Place | null }
+  /** `moved`: the same stop, dragged on the map (it keeps its visit). */
+  | { type: "setWaypoint"; index: number; place: Place | null; moved?: boolean }
   /** A click in Directions with no waypoint pin selected. */
   | { type: "fillNextWaypoint"; basedOn: AppState["waypoints"]; place: Place }
   | { type: "nameWaypoint"; pin: Place; place: Place }
   /** The start, unless the user has chosen one meanwhile (a position that came in late). */
   | { type: "fillStart"; place: Place }
+  /** How long to stay at a stop, and its times (none: it is only passed). */
+  | { type: "setVisit"; index: number; visit?: Visit | undefined }
   | { type: "addWaypoint" }
   | { type: "removeWaypoint"; index: number }
   | { type: "swapWaypoints" }
@@ -517,9 +521,29 @@ export function routeRequestKey(state: AppState): string {
           parkRide: options.parkRide,
         }
       : street,
-    mode === "transit" || mode === "auto" ? transitTime : null,
+    mode === "transit"
+      ? transitTime
+      : mode === "auto"
+        ? { ...transitTime, ...visitsOf(state) }
+        : null,
     state.routeAttempt ?? 0,
   ]);
+}
+
+/**
+ * What moves a drive's departures from its stops, by their place in the trip; nothing without
+ * any. A time to be there by does only on the way to an arrival (the drive leaves earlier): else
+ * it is nothing to ask the router about.
+ */
+function visitsOf({ waypoints, transitTime }: AppState): Pick<TripTime, "visits"> {
+  const toArrival = transitTime.arriveBy && transitTime.time !== undefined;
+  const visits = waypoints.map((w, i) => {
+    if (!w?.visit || i === 0 || i === waypoints.length - 1) return null;
+    const { arriveBy, ...visit } = w.visit;
+    const moves = toArrival && arriveBy !== undefined ? { ...visit, arriveBy } : visit;
+    return Object.keys(moves).length ? moves : null;
+  });
+  return visits.some(Boolean) ? { visits } : {};
 }
 
 /** Whether the card is a tapped town's name that the search hasn't found yet. */
@@ -825,7 +849,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "saved", savedList: action.list };
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
-      waypoints[action.index] = action.place;
+      const visit = action.moved && waypoints[action.index]?.visit;
+      waypoints[action.index] = action.place && visit ? { ...action.place, visit } : action.place;
       // A GPS fix can arrive while a different stop is being picked on the map.
       const picking =
         action.place?.isMyLocation && state.picking !== action.index ? state.picking : undefined;
@@ -846,9 +871,14 @@ export function reducer(state: AppState, action: Action): AppState {
       // The row may have moved or been replaced, even with a pin at the same spot.
       // Keep navigation's original plan in sync without turning a rename into a reroute.
       if (!tripShown(state) && state.view !== "navigating") return state;
+      // (its coordinates are the pin's own: a stay set meanwhile made it another object)
+      const isPin = (p: Place | null) =>
+        p === action.pin || (!!p?.visit && p.lngLat === action.pin.lngLat);
       const rename = (points: AppState["waypoints"]) =>
-        points.includes(action.pin)
-          ? points.map((p) => (p === action.pin ? action.place : p))
+        points.some(isPin)
+          ? points.map((p) =>
+              isPin(p) ? (p?.visit ? { ...action.place, visit: p.visit } : action.place) : p,
+            )
           : points;
       const waypoints = rename(state.waypoints);
       const plan = state.plannedWaypoints;
@@ -861,6 +891,16 @@ export function reducer(state: AppState, action: Action): AppState {
       const { view } = state; // (a card opened meanwhile stays open)
       return { ...reducer(state, { type: "setWaypoint", index: 0, place: action.place }), view };
     }
+    case "setVisit":
+      return withWaypoints(
+        state,
+        state.waypoints.map((p, i) => {
+          if (i !== action.index || !p) return p;
+          const { visit: _visit, ...place } = p;
+          return action.visit ? { ...place, visit: action.visit } : place;
+        }),
+        state.picking,
+      );
     case "addWaypoint": {
       if (state.waypoints.length >= 6) return state;
       const waypoints = [...state.waypoints];

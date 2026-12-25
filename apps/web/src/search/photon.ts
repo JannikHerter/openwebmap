@@ -1,5 +1,6 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
+import type { Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
@@ -28,6 +29,8 @@ export interface Place {
   hiking?: boolean;
   /** Fast charger selected by the EV planner. Time depends on the route and range. */
   charger?: { source: ChargeLocation["source"]; powerKw: number };
+  /** As a stop of the trip: how long to stay there, and its times. */
+  visit?: Visit;
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
   bbox?: [number, number, number, number];

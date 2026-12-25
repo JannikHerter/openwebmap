@@ -146,6 +146,30 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
+- **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long
+  the trip stays, when it leaves at the earliest and when it has to be there. That is `visit` on
+  the place in the list of stops, so it moves with the stop, and it goes into links as
+  `stay=1-45&after=1-…Z&by=2-…Z` (the stop's index in `dir`; older versions ignore them).
+  `tripTimes` works out arrival and departure at every stop from the time of each leg, on the
+  device. A trip with "arrive by" leaves early enough for the stays and for the stops'
+  own times.
+  - **One request still plans the whole drive.** Valhalla takes `waiting` (seconds) per location
+    and moves the next leg's clock by it, forwards and, for "arrive by", backwards. So each leg
+    gets the usual traffic and time restrictions of its own departure, and live speeds fade
+    out within an hour (`LIVE_SPEED_FADE`). Live closures don't fade: the router avoids one of
+    now also on a leg that starts hours later.
+  - A stay costs no request more than the trip without it. A time on the clock ("leave after", or
+    "be there by" on an "arrive by" trip) does, once: the wait depends on when the car gets
+    there, so a short request (`directions_type: none`) asks for the legs' times first. Changing
+    a time of the same trip takes them from the last answer. A reroute doesn't ask for them.
+  - Bike and walking routes don't depend on the clock: no request at all.
+  - Warnings: too late for a time, and a place that is closed on arrival or closes during the
+    stay. Only places picked in the search have opening hours, a shared link's stops are bare
+    coordinates. Scheduled roadworks are looked up for the trip's departure, not per leg.
+  - While driving, the arrival time has the stays ahead in it, and so does the check for a faster
+    way, on both routes it compares: a jam behind a long stay is gone by then. A stop reached
+    counts as done.
+  - "Optimise stop order" isn't offered with a time on the clock: it knows only distances.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
