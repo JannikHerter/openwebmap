@@ -260,6 +260,16 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Saved places move between devices in a link fragment, without a server. Saved places can
   be home or work (one tap to directions from the home screen), carry a note and belong to a
   named list (`src/place/saved.ts`); export, import and transfer keep these.
+- **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
+  3,000, and a full list or a full storage refuses the new one and says so. On the web they are
+  one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both
+  (50 to 90 ms), a write to `localStorage` says at once whether it worked, and older versions
+  of the app read it too. 3,000 with all their tags (about 600 characters each) fit into the
+  5 MiB of every browser; WebKit counts two bytes a character once one isn't Latin. The first saved
+  place asks for persistent storage. WebKit deletes a site's storage after
+  [7 days without a tap on it](https://webkit.org/tracking-prevention/), but not that of an app
+  on the home screen (which starts empty, apart from Safari's): there the app offers a backup
+  file. A transfer link carries about 1,000 places, a shared list 200: more go by file.
 - **Link previews**: a shared place link (`/?place=…&name=…`) shows the place's name, address
   and a map in messengers like other map apps' links do. The app is a single page that sets
   its title only when it runs, and link-preview fetchers don't run it, so the gateway sends
@@ -354,7 +364,9 @@ A small Node process, designed to run as a **single instance per routing graph**
    flow answers are kept per view, compressed, until a poll changes the data
    (`src/response-cache.ts`, about 24 MB of finished answers): a view over the Randstad
    costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304
-   included.
+   included. Places and transit answer `/v1/sources` in the same shape for their feeds; the
+   monitor reads all three and reports a feed that is too old
+   ([hosting.md](hosting.md#feeds-that-are-too-old)).
 
 ### Routing: Valhalla
 
@@ -550,7 +562,10 @@ a number missing there is no reason to answer with a similar street's. One of th
 the street's name ("B 96 Berln" is not every number 96 of Berlin), no longer word of the street typed
 may be missing everywhere ("Rue des Capucins 54" is not Rue des Charretiers 54), and each letter to
 correct costs 0.1.
-Two things keep the typo search affordable on an index of Europe. A last
+Three things keep the typo search affordable on an index of Europe. The words within an edit or two
+are found by walking the word list only where one can still follow; tantivy's own query also reads
+all the places next to it, four times the work. The last words found are kept, as an address asks for
+the same ones twice, for the house and for any place (`words.rs`). A last
 word of three or four letters still being typed fits hundreds of thousands of words one edit
 away ("tor": 283,000), so it is compared with the names of the places the other words found
 (up to 4,000, then the word list after all). And of "at least two of three words" only the two

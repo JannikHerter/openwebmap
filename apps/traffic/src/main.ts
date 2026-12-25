@@ -7,36 +7,8 @@ import { enabledSources } from "./enabled.ts";
 import { LiveTrafficThread } from "./live-thread.ts";
 import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
-import { createA22Source } from "./sources/a22.ts";
-import { createAutobahnSource } from "./sources/autobahn.ts";
-import { createBarcelonaFlowSource } from "./sources/barcelona-flow.ts";
-import { createBisonFuteSource } from "./sources/bison-fute.ts";
-import { createBisonFuteFlowSource } from "./sources/bison-fute-flow.ts";
-import { createBwIncidentsSource } from "./sources/bw-incidents.ts";
-import { createBwRoadworksSource } from "./sources/bw-roadworks.ts";
-import { createCitaSource } from "./sources/cita.ts";
-import { createCitaFlowSource } from "./sources/cita-flow.ts";
-import { createDgtSource } from "./sources/dgt.ts";
-import { createDigitrafficSource } from "./sources/digitraffic.ts";
-import { createDigitrafficTmsSource } from "./sources/digitraffic-tms.ts";
-import { createEismoinfoSource } from "./sources/eismoinfo.ts";
-import { createEismoinfoFlowSource } from "./sources/eismoinfo-flow.ts";
-import {
-  createBordeauxFlowSource,
-  createRennesFlowSource,
-  createStrasbourgFlowSource,
-} from "./sources/french-cities-flow.ts";
-import { createGipodSource } from "./sources/gipod.ts";
-import { createHamburgSource } from "./sources/hamburg.ts";
-import { createHamburgFlowSource } from "./sources/hamburg-flow.ts";
-import { createMivSource } from "./sources/miv.ts";
-import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
-import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
-import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
-import { createSctSource } from "./sources/sct.ts";
+import { createSources } from "./sources/all.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
-import { createVegagerdinSource } from "./sources/vegagerdin.ts";
-import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
 import { TrafficState } from "./state.ts";
 import { ValhallaClient } from "./valhalla.ts";
 
@@ -44,37 +16,7 @@ const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
 waitForSlowHosts();
 
-const allSources: TrafficSource[] = [
-  createAutobahnSource(),
-  createNdwSpeedSource(),
-  createNdwTravelTimeSource(),
-  createNdwClosuresSource(),
-  createNdwBridgesSource(),
-  createCitaSource(),
-  createVerkeerscentrumSource(),
-  createGipodSource(),
-  createBwRoadworksSource(),
-  createBwIncidentsSource(),
-  createHamburgSource(),
-  createHamburgFlowSource(),
-  createMivSource(),
-  createCitaFlowSource(),
-  createDgtSource(),
-  createBisonFuteSource(),
-  createBisonFuteFlowSource(),
-  createBordeauxFlowSource(),
-  createRennesFlowSource(),
-  createStrasbourgFlowSource(),
-  createDigitrafficSource(),
-  createDigitrafficTmsSource(),
-  createEismoinfoSource(),
-  createEismoinfoFlowSource(),
-  createVegagerdinSource(),
-  createA22Source(),
-  createBarcelonaFlowSource(),
-  createSctSource(),
-];
-const enabled = enabledSources(allSources, config.sources, config.countries);
+const enabled = enabledSources(createSources(), config.sources, config.countries);
 
 const valhalla = new ValhallaClient(config.valhallaUrl, config.userAgent);
 const live = new LiveTrafficThread(

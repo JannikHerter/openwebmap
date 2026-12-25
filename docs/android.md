@@ -554,7 +554,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
   The web app's QR code for it is left out: the phone shares the link instead. A saved place
   has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
-  card, which the files and links carry along.
+  card, which the files and links carry along. A full list takes no new place, and a full disk
+  is said too (`PlaceStore.notStored`); a `places.json` it can't read is kept as
+  `places-unreadable.json`.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button on a list in Saved places (the
   general list's in the header) shares it read-only as a `#list=` link, compressed in the
@@ -562,7 +564,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Include my notes". A list link, from the phone or a browser, opens its own panel with the
   places as purple dots on the map; a dot or row opens the place (the user's own saved one, if
   it is saved), "Save a copy" adds the new places to a list of its name and never pushes out
-  the user's own at the 100-place limit. Back closes the list. The web app's QR code is left
+  the user's own when they are full (3,000). A list of more than 200 places doesn't fit into a
+  link, and the dialog says so. Back closes the list. The web app's QR code is left
   out (the phone shares the link), and the list isn't kept when Android ends the app.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
@@ -1437,7 +1440,8 @@ the app's folder on the shared storage (Android removes them with the app):
   the map draws without them.
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
-  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
+  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
+  server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
   The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
   the app downloads that when the list names it and unpacks it on the way into the same
   `.routing.tar` ([below](#packed-routing-tiles)).
