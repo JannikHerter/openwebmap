@@ -38,6 +38,7 @@ import { adjustMotorwayTime } from "./motorway.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 import { CUT_OFF_M, MISSED_STOP_M, post } from "./trace.ts";
+import { isFixed, staysS, type TripTime, tripTimes, waits } from "./visits.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -769,7 +770,7 @@ async function request(
   live: boolean,
   detail: "summary" | "departure" | "single" | "alternates" | "place",
   signal?: AbortSignal,
-  when?: TransitTime,
+  when?: TripTime,
   exclude: ExcludedSpot[] = [],
   timed = true,
   /** On "no path now" (time restrictions), ask again without the time. */
@@ -810,6 +811,9 @@ async function request(
       // allowed (a stop in a dead end). "through" would route past it, and Valhalla's
       // "break_through" makes the leg but forbids the U-turn
       type: "break",
+      // the clock of the next leg moves on by it: that leg gets the usual traffic of then, and
+      // today's jams fade out as they do along a long drive (Valhalla: within an hour)
+      ...(date_time && when?.waitsS?.[i] ? { waiting: when.waitsS[i] } : {}),
       ...(extra.nearby?.includes(i) ? NEARBY : {}),
     })),
     costing,
@@ -1258,7 +1262,7 @@ async function closuresToAvoid(
   mode: StreetMode,
   options: RouteOptions,
   time: number,
-  when: TransitTime | undefined,
+  when: TripTime | undefined,
   signal?: AbortSignal,
 ): Promise<{
   spots: ExcludedSpot[];
@@ -1294,7 +1298,8 @@ async function closuresToAvoid(
     nearby ??= data.nearby;
     const { shape } = routeSummary(data.trip);
     // what is scheduled when the car is on the road: for "arrive by", the departure
-    const at = when?.arriveBy ? time - data.trip.summary.time * 1000 : time;
+    const waitS = (when?.waitsS ?? []).reduce((sum, s) => sum + s, 0);
+    const at = when?.arriveBy ? time - (data.trip.summary.time + waitS) * 1000 : time;
     const events = await fetchPlannedAlong(shape, at, signal).catch((err: unknown) => {
       if ((err as Error).name === "AbortError") throw err;
       incomplete = true;
@@ -1337,8 +1342,9 @@ export async function fetchLiveRoute(
   mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
-  /** A drive planned for a time (an Outing's): no live traffic, the usual one then. */
-  when?: TransitTime,
+  /** A drive planned for a time (an Outing's): no live traffic, the usual one then. And the
+   * seconds at its stops. */
+  when?: TripTime,
   /** With the heights along a bike or walking route (a designed Tour's DIN 33466 time). */
   elevation = false,
 ): Promise<Route> {
@@ -1460,14 +1466,63 @@ export async function fetchThroughClosures(
   return probe && readable(probe) ? probe.shape : undefined;
 }
 
+/** The route's time per leg, if the router gave all of them. */
+function knownLegs({ legTimesS = [] }: Pick<Route, "legTimesS">): number[] | undefined {
+  const known = legTimesS.filter((s) => s !== undefined);
+  return known.length && known.length === legTimesS.length ? known : undefined;
+}
+
+/** When a route is at each waypoint (`tripTimes`), if the router said how long each leg takes. */
+export function routeTimes(route: Route, when: TripTime | undefined, now: number) {
+  const legsS = knownLegs(route);
+  return legsS && tripTimes(legsS, when?.visits ?? [], when ?? { arriveBy: false }, now);
+}
+
+/** The last drive with stops: changing a time there needs no request to know its legs. */
+let lastLegs: { trip: string; legsS: number[] } | undefined;
+const legsKey = (waypoints: LngLat[], options: RouteOptions) =>
+  JSON.stringify([waypoints, costingOptions("auto", options, true), routeSpeed("auto", options)]);
+
+/**
+ * How long the car stands at each stop, for the router: one request then plans every leg from
+ * its own departure. A stay is known. The wait until a chosen time depends on when the car gets
+ * there: known from the last answer for the same trip, else (`ask`) from one short request.
+ */
+async function withWaits(
+  waypoints: LngLat[],
+  options: RouteOptions,
+  when: TripTime,
+  signal: AbortSignal | undefined,
+  ask: boolean,
+): Promise<TripTime> {
+  const visits = when.visits ?? [];
+  const stays = { ...when, waitsS: staysS(visits) };
+  // (`visits` has the times to be there by only where they move a departure: state.tsx `visitsOf`)
+  if (!visits.some(isFixed)) return stays;
+  let legsS = lastLegs?.trip === legsKey(waypoints, options) ? lastLegs.legsS : undefined;
+  if (!legsS && ask) {
+    const live = when.time === undefined;
+    const answer = await request(waypoints, "auto", options, live, "summary", signal, stays).catch(
+      () => undefined,
+    );
+    signal?.throwIfAborted();
+    legsS = knownLegs({ legTimesS: answer?.trip?.legs.map((leg) => leg.summary?.time) });
+  }
+  return legsS ? { ...when, waitsS: waits(tripTimes(legsS, visits, when, Date.now())) } : stays;
+}
+
 export async function fetchRoutes(
   waypoints: LngLat[],
   mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
-  when?: TransitTime,
+  trip?: TripTime,
   { onEnriched, findMore, onReusable, openTab }: RouteUpdates = {},
 ): Promise<Route[]> {
+  const when =
+    mode === "auto" && trip?.visits
+      ? await withWaits(waypoints, options, trip, signal, findMore !== false)
+      : trip;
   // today's jams and closures say nothing about a later trip
   const plannedTime = mode === "auto" ? when?.time : undefined;
   const planned = plannedTime !== undefined;
@@ -1495,7 +1550,7 @@ export async function fetchRoutes(
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
     mode === "auto" && !planned
-      ? request(waypoints, mode, options, false, "summary", signal).catch(() => undefined)
+      ? request(waypoints, mode, options, false, "summary", signal, when).catch(() => undefined)
       : Promise.resolve(undefined);
   let live = await main;
   signal?.throwIfAborted();
@@ -1518,13 +1573,18 @@ export async function fetchRoutes(
     if (live.passesClosure) route.passesClosure = true;
     if (live.nearby) route.nearbyStops = live.nearby;
     if (plannedTime !== undefined) {
-      route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
+      route.departAt =
+        routeTimes(route, when, plannedTime)?.[0]?.leave ??
+        (when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime);
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
       if (avoid.incomplete) route.plannedIncomplete = true;
     }
     return route;
   };
   routes.forEach(marked);
+  const legsS = routes[0] && knownLegs(routes[0]);
+  if (legsS && mode === "auto" && waypoints.length > 2)
+    lastLegs = { trip: legsKey(waypoints, options), legsS };
 
   // A missing label or failed probe doesn't stop us showing the other results now.
   // Give it another chance the next time this tab opens.
@@ -1919,6 +1979,7 @@ export async function fetchDepartureDuration(
   time: number,
   signal: AbortSignal,
   nearby?: number[],
+  waitsS?: number[],
 ): Promise<number | null> {
   const { trip } = await request(
     waypoints,
@@ -1927,7 +1988,7 @@ export async function fetchDepartureDuration(
     false,
     "departure",
     withTimeout(signal, 5000),
-    { time, arriveBy: false },
+    { time, arriveBy: false, ...(waitsS && { waitsS }) },
     [],
     true,
     false,
@@ -1989,6 +2050,68 @@ export async function fetchModeDuration(
     ? await tabRide.ask(rideKey(waypoints, options), (signal) => ask("alternates", signal), signal)
     : await ask("summary", signal);
   return result.trip?.summary.time ?? null;
+}
+
+/**
+ * Seconds for a trip through these points, on roads open now. Throws when there is no such way:
+ * a time through a closure would need the note that says so.
+ */
+export async function tripTime(
+  waypoints: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  live: boolean,
+  signal?: AbortSignal,
+): Promise<number | null> {
+  const result = await request(
+    waypoints,
+    mode,
+    options,
+    live,
+    "summary",
+    signal,
+    undefined,
+    [],
+    true,
+    false,
+  );
+  return result.trip?.summary.time ?? null;
+}
+
+/** Router limit for one matrix request (scripts/data/valhalla-limits.sh). */
+export const MAX_MATRIX_PAIRS = 100;
+
+/**
+ * Seconds from each source to each target; null where the router found no way. It misses some a
+ * route finds, to and from the service areas of motorways above all. `extra`: nobody waits for
+ * them, so they leave a part of what this connection may ask to its routes (ADR 0030).
+ */
+export async function travelTimes(
+  sources: LngLat[],
+  targets: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  live: boolean,
+  signal?: AbortSignal,
+  extra = false,
+): Promise<Array<Array<number | null>>> {
+  const at = ([lon, lat]: LngLat) => ({ lon, lat });
+  const res = await fetch("/api/route/sources_to_targets", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(extra && { "x-owm-lane": "background" }) },
+    body: JSON.stringify({
+      sources: sources.map(at),
+      targets: targets.map(at),
+      costing: costingFor(mode, options),
+      costing_options: costingOptions(mode, options, live),
+    }),
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`travel times: HTTP ${res.status}`);
+  const data = (await res.json()) as {
+    sources_to_targets: Array<Array<{ time?: number | null }>>;
+  };
+  return data.sources_to_targets.map((row) => row.map((cell) => cell.time ?? null));
 }
 
 /**

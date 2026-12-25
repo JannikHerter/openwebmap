@@ -85,8 +85,12 @@ data class SavedPlace(
     val label: PlaceLabel? = null,
     /** A private note. */
     val note: String? = null,
-    /** Name of the user's list ("Holiday 2027"); null = the general list. */
+    /** Name of the user's list ("Holiday 2027"); null = on no list. All of them: `lists`. */
     val list: String? = null,
+    /** The further lists of a place that is on several (Lists.kt). */
+    val moreLists: List<String> = emptyList(),
+    /** The user's own word for the place ("Mum", "🏋️ Gym") instead of `label`: one or the other. */
+    val ownLabel: String? = null,
 )
 
 /** Modes Valhalla routes (street network); `costing` is Valhalla's name. */

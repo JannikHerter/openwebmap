@@ -6,11 +6,13 @@ import { language, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import { OVERTURE_SOURCE } from "../place/overture.ts";
 import { resolveTapped, savedTapped, withResolved } from "../place/saved.ts";
+import { SAVED_LAYER, SAVED_NAMES_LAYER, savedAt } from "../place/savedOnMap.ts";
 import { changeSaved, readSaved } from "../place/savedStore.ts";
 import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { usePanelView } from "../ui/tripCard.ts";
+import { tapWarnings } from "../weather/warningsTap.ts";
 import { POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
@@ -57,10 +59,12 @@ const POINTER_LAYERS = [
   ...OVERLAY_LAYERS,
   ...TRANSIT_CLICK_LAYERS,
   "owm-nearby-dots",
+  SAVED_LAYER,
+  SAVED_NAMES_LAYER,
 ];
 
 /**
- * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
+ * Public transport lines (their popup: RoutePopups) give way to a place under the click, the
  * stops on the track, and in directions to the click that picks a spot: most main roads
  * carry a bus line.
  */
@@ -69,7 +73,7 @@ export function transitLineYields(
   point: { x: number; y: number },
   view: string,
 ): boolean {
-  return view === "directions" || poiAt(map, point) !== undefined;
+  return view === "directions" || !!savedAt(map, point) || poiAt(map, point) !== undefined;
 }
 
 /** A pin at a spot of the map, named by its coordinates until its address is known. */
@@ -177,6 +181,23 @@ export function poiAt(map: maplibregl.Map, point: { x: number; y: number }): Map
     }
   }
   return best;
+}
+
+/**
+ * A place that was saved as a bare label of the map (offline), as that label: a click still asks
+ * the search index for it, to become the place it is.
+ */
+function savedLabel(p: Place): MapPoi | undefined {
+  if (!p.id.startsWith("poi:")) return undefined;
+  const kind = p.category?.split("=")[1];
+  const overture = p.tags?.[OVERTURE_SOURCE];
+  return {
+    name: p.name,
+    lngLat: p.lngLat,
+    named: p.name !== kindLabel(p.category),
+    ...(kind ? { kind } : {}),
+    ...(overture ? { overture } : {}),
+  };
 }
 
 function menuButton(label: string, onClick: () => void): HTMLButtonElement {
@@ -341,7 +362,9 @@ export function MapInteractions() {
       if (overlays.length) return;
       const { panelView: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
-      const poi = poiAt(map, e.point);
+      // one of the user's own places: that one, not the map's label near it
+      const mine = savedAt(map, e.point);
+      const poi = mine ? savedLabel(mine) : poiAt(map, e.point);
       // a public transport line under the click: its popup, unless the line gives way
       const lines = TRANSIT_CLICK_LAYERS.filter((l) => map.getLayer(l));
       const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
@@ -351,7 +374,9 @@ export function MapInteractions() {
       // them filled it shows what is there, as elsewhere: the trip stays, under the card.
       if (currentView === "directions" && wps.includes(null)) {
         const set = (place: Place): Action => ({ type: "fillNextWaypoint", basedOn: wps, place });
-        if (poi) {
+        if (mine) {
+          dispatch(set(mine));
+        } else if (poi) {
           dispatch(
             set({ id: `poi:${poi.name}:${lngLat.join(",")}`, name: poi.name, lngLat: poi.lngLat }),
           );
@@ -364,6 +389,11 @@ export function MapInteractions() {
       // a stop's own pin covers the spot under it
       const target = e.originalEvent.target as Element | null;
       if (target?.closest?.(".marker.start, .marker.via, .marker.end")) return;
+
+      if (mine && !poi) {
+        dispatch({ type: "showPlace", place: mine, tapped: true });
+        return;
+      }
 
       // A town's name on the map: that town (searched by its name there), not a pin next to it
       const label = poi
@@ -401,11 +431,13 @@ export function MapInteractions() {
         return;
       }
       // zoomed out to a country, a pin "here" is a random field: nothing to show
-      if (!poi && map.getZoom() < 9) return;
+      // (but the weather warnings there, when their layer is on)
+      if (!poi && map.getZoom() < 9) return tapWarnings(lngLat);
 
       if (!poi) {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
         // house: that house
+        tapWarnings(lngLat, true);
         await showPin(lngLat, buildingAt(map, e.point));
         return;
       }

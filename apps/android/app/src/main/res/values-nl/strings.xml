@@ -22,11 +22,12 @@
     <string name="attrImagerySources">Beeldbronnen en licenties</string>
     <string name="aboutTraffic">Wegbeheerders publiceren actuele verkeersinformatie als open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Duitsland – Autobahn GmbH, MobiData BW, Polizei Hamburg, de stad Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg en LBV.SH</item>
+        <item>Duitsland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, de stad Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg en LBV.SH</item>
         <item>Nederland – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
-        <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole en Eurométropole de Strasbourg</item>
+        <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg en Département de la Charente-Maritime</item>
+        <item>Kroatië – Grad Zagreb</item>
         <item>Finland – Fintraffic</item>
         <item>Litouwen – Via Lietuva</item>
         <item>IJsland – Vegagerðin</item>
@@ -559,8 +560,10 @@
     <string name="nothingAlong">Niets gevonden vlak bij deze route.</string>
     <string name="alongAt">na %1$s</string>
     <string name="offRoute">%1$s van de route</string>
+    <string name="alongName">Keten, naam of soort plaats</string>
+    <string name="alongSome">%1$d van %2$d, verspreid over de hele route.</string>
+    <string name="alongPartial">Niet de hele route kon worden doorzocht.</string>
     <string name="addAsStop">Als stop toevoegen</string>
-    <string name="addListOrNote">Lijst of notitie toevoegen</string>
     <string name="vehicleCar">Auto</string>
     <string name="vehicleMotorcycle">Motor</string>
     <string name="vehicleScooter">Bromfiets / scooter (45 km/u)</string>
@@ -682,6 +685,24 @@
     <string name="wxDrought">droogte</string>
     <string name="wxIssued">uitgegeven %1$s</string>
     <string name="wxSourceMeteoalarm">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0)</string>
+    <string name="wxWarnings">Weerwaarschuwingen</string>
+    <string name="wxMapTime">Tijd van de waarschuwingen</string>
+    <string name="wxMapLevels">Ernst, van matig tot extreem</string>
+    <string name="wxMapModerate">Matig</string>
+    <string name="wxMapSevere">Ernstig</string>
+    <string name="wxMapExtreme">Extreem</string>
+    <string name="wxMapNone">Niet beschikbaar</string>
+    <string name="wxMapGaps">Hier geen of niet alle waarschuwingen beschikbaar: %1$s.</string>
+    <string name="wxMapNote">Tik op een gebied om de waarschuwingen te zien. Lichte waarschuwingen ontbreken. De gebieden zijn vereenvoudigd.</string>
+    <string name="wxMapSources">Bronnen en ouderdom</string>
+    <string name="wxMapChecked">gecontroleerd %1$s</string>
+    <string name="wxMapTextsFailed">De teksten kunnen nu niet worden geladen.</string>
+    <string name="wxGapNone">Voor %1$s hebben we geen weerwaarschuwingen.</string>
+    <string name="wxGapAreas">%1$s: er zijn waarschuwingen die we niet op de kaart kunnen tonen.</string>
+    <string name="wxGapOld">%1$s: de waarschuwingen kunnen nu niet worden geladen.</string>
+    <string name="wxGapNote">Een lege kaart betekent hier niet dat er geen waarschuwing is.</string>
+    <string name="wxMapToday">Vandaag</string>
+    <string name="wxMapTomorrow">Morgen</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>
@@ -697,10 +718,7 @@
     <string name="airMeasuredAt">Gemeten %1$s</string>
     <string name="airLatest">Laatste meting %1$s</string>
     <string name="airOld">Vage stippen: meting ouder dan 2 uur</string>
-    <string name="airUnavailable">Luchtkwaliteit is nu niet beschikbaar.</string>
     <string name="layerRadar">Buienradar</string>
-    <string name="radarUnavailable">De buienradar kan nu niet worden geladen.</string>
-    <string name="radarFramesLoading">Buienradar wordt geladen…</string>
     <string name="radarNow">Nu</string>
     <string name="radarForecast">verwachting</string>
     <string name="radarForecastArea">alleen Midden-Europa</string>
@@ -824,8 +842,27 @@
     <string name="sharedListFull">Je opgeslagen plaatsen zijn vol: %1$s toegevoegd, %2$s pasten niet meer.</string>
     <string name="sharedListInvalid">Deze gedeelde lijst kan niet worden geopend: de link is onvolledig of beschadigd. Vraag hem opnieuw, of vraag de lijst als bestand.</string>
     <string name="cancel">Annuleren</string>
-    <string name="placeList">Lijst</string>
-    <string name="placeListNone">Opgeslagen plekken</string>
+    <string name="savedHint">De lijsten van een plaats en je eigen naam ervoor (“Mama”, “Sportschool”) staan op de kaart van de plaats.</string>
+    <string name="notOnList">Niet op een lijst</string>
+    <string name="listEmpty">Geen plaatsen op deze lijst.</string>
+    <string name="renameList">Naam wijzigen</string>
+    <string name="listNoIcon">Geen pictogram</string>
+    <string name="listIconHint">Elke andere emoji kan ook: typ hem aan het begin van de naam.</string>
+    <string name="deleteList">Lijst verwijderen</string>
+    <string name="deleteListKeep">Lijst verwijderen, plaatsen bewaren</string>
+    <string name="deleteListAll">Lijst en plaatsen verwijderen</string>
+    <string name="deleteListHint">Plaatsen die op een andere lijst staan of een label hebben, blijven in elk geval bewaard.</string>
+    <string name="listOnMap">Op de kaart</string>
+    <string name="listOnMapNamed">“%1$s” op de kaart</string>
+    <string name="listZoom">Zoom naar de plaatsen</string>
+    <string name="listDeleted">Lijst “%1$s” verwijderd</string>
+    <string name="listsMerged">“%1$s” hoort nu bij “%2$s”</string>
+    <string name="placeOffList">%1$s staat niet meer op “%2$s”</string>
+    <string name="placeLists">Lijsten</string>
+    <string name="newList">Nieuwe lijst</string>
+    <string name="newListHint">bijv. 🏖️ Vakantie</string>
+    <string name="ownLabel">Eigen label</string>
+    <string name="ownLabelHint">bijv. Mama</string>
     <string name="placeNote">Notitie</string>
     <string name="placeNoteHint">Alleen op dit apparaat</string>
     <string name="transferNone">Geen nieuwe plekken in deze link.</string>
@@ -1074,9 +1111,26 @@
     <string name="previousPhoto">Vorige foto</string>
     <string name="nextPhoto">Volgende foto</string>
     <string name="layerStreetPhotos">Straatfoto\'s</string>
-    <string name="streetPhotosZoomIn">Zoom in om te zien waar straatfoto’s zijn.</string>
-    <string name="streetPhotosHint">Tik op een blauwe lijn voor straatfoto’s. Zoom in en tik op een stip voor een foto of op een ring voor een panorama.</string>
     <string name="layerContours">Hoogtelijnen</string>
+    <string name="stateLoading">Laden…</string>
+    <string name="stateFailed">Kan nu niet worden geladen.</string>
+    <string name="stateZoom">Zoom in om dit te zien.</string>
+    <string name="stateEmpty">Niets in dit deel van de kaart.</string>
+    <string name="stateNotHere">Nog geen gegevens voor dit gebied.</string>
+    <string name="stateOld">Mogelijk verouderd, bijgewerkt %1$s.</string>
+    <string name="legendShow">Legenda tonen: %1$s</string>
+    <string name="legendHide">Legenda verbergen: %1$s</string>
+    <string name="legendMore">Zoom in voor meer</string>
+    <string name="legendLongRoute">Internationale of nationale route</string>
+    <string name="legendJunction">Genummerd knooppunt</string>
+    <string name="legendLongDistance">Langeafstandstrein</string>
+    <string name="legendRegionalTrain">Regionale trein</string>
+    <string name="legendUrban">Stadstrein, metro en tram in de kleur van de lijn</string>
+    <string name="legendStop">Station of halte</string>
+    <string name="legendEvery">elke %1$s m</string>
+    <string name="legendPhotoStreet">Straat met foto\'s</string>
+    <string name="legendPhoto">Foto</string>
+    <string name="legendPanorama">360°-foto</string>
     <string name="noTrafficDelay">Geen vertraging bekend uit live verkeersgegevens</string>
     <string name="avoidsAClosure">Vermijdt een wegafsluiting</string>
     <string name="avoidsClosure">Vermijdt een afsluiting op %1$s</string>

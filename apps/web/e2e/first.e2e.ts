@@ -11,7 +11,7 @@ const box = (page: Page, bar: string) =>
       const { x, y, width, height } = (element as Element).getBoundingClientRect();
       return [x, y, width, height].map(Math.round);
     };
-    const [first, last] = [...root.querySelectorAll("button")].filter((b) => b.offsetWidth);
+    const buttons = [...root.querySelectorAll("button")].filter((b) => b.offsetWidth);
     const input = root.querySelector("input") as HTMLInputElement;
     const { backgroundColor, borderRadius } = getComputedStyle(root);
     const { fontSize, fontFamily, color } = getComputedStyle(input);
@@ -19,7 +19,8 @@ const box = (page: Page, bar: string) =>
       input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingLeft);
     return {
       bar: at(root),
-      icons: [first, last].map((button) => at(button?.querySelector("svg") ?? null)),
+      // (by name too: a button pressed on the start page is passed on by its position, handover.ts)
+      buttons: buttons.map((button) => [button.ariaLabel, ...at(button.querySelector("svg"))]),
       text: Math.round(text),
       placeholder: input.placeholder,
       look: { backgroundColor, borderRadius, fontSize, fontFamily, color },

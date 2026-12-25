@@ -83,6 +83,17 @@ class ExchangeTest {
     @Test
     fun `merges without duplicates`() {
         assertEquals(listOf("w123", "pin:4.900300,52.379100"), mergePlaces(listOf(places[0]), places).saved.map { it.place.id })
+        // saved from the search, whose ids are in capitals
+        val found = places[0].copy(place = places[0].place.copy(id = "W123"))
+        assertEquals(listOf(found, places[1]), mergePlaces(listOf(found), places).saved)
+    }
+
+    @Test
+    fun `offers only the places an import would change something of`() {
+        val listed = places[0].copy(list = "Trip")
+        assertEquals(listOf(places[1]), newPlaces(listOf(places[0]), places))
+        assertEquals(listOf(listed), newPlaces(places, listOf(listed, places[1])))
+        assertEquals(emptyList<SavedPlace>(), newPlaces(listOf(listed), listOf(listed, places[0])))
     }
 
     @Test

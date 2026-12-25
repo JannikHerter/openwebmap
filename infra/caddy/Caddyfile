@@ -103,6 +103,9 @@ http://:8004 {
 &(limit-search) {
 	import limit /search X-Size 0
 }
+&(limit-along) {
+	import limit /along X-Size 0
+}
 &(limit-archive) {
 	# (with an If-Range that doesn't fit the answer is all of it)
 	import limit /archive X-Range "{header.Range} {header.If-Range}"
@@ -202,8 +205,14 @@ http://:8080 {$OWM_SITE} {
 		method POST
 	}
 	invoke @line limit-line
-	@searches path /api/search/*
+	@searches {
+		path /api/search/*
+		not path /api/search/along
+	}
 	invoke @searches limit-search
+	# (all places along a whole route: more work than other searches)
+	@along path /api/search/along
+	invoke @along limit-along
 	# A slice of an archive (@slice below) names its bytes in the address. They become its Range here,
 	# before the limits look at that: without one it would cost as much as the whole archive.
 	@sliced {
@@ -310,9 +319,10 @@ http://:8080 {$OWM_SITE} {
 
 	# Geocoding (apps/geocoder, Photon API): search and reverse only (not e.g. debug output),
 	# and the places inside a venue ("At this place" on the place card; Photon has no /inside:
-	# while it stands in, the card just leaves the section out), and our nearest stores of a
-	# chain (/brand; Photon answers it with a 404)
-	@search path /api/search/api /api/search/reverse /api/search/inside /api/search/brand
+	# while it stands in, the card just leaves the section out), our nearest stores of a chain
+	# (/brand; Photon answers it with a 404) and the places along a route (/along; on a 404 the
+	# apps search around points of the route)
+	@search path /api/search/api /api/search/reverse /api/search/inside /api/search/brand /api/search/along
 	handle @search {
 		uri strip_prefix /api/search
 		# no raw index data for anyone

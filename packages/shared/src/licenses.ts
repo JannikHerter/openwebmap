@@ -132,7 +132,7 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     // Serbia's and Strætó's in Iceland (their timetables)
     re: /\bSODL\b/g,
-    url: (m) => ({ text: m[0], url: "https://data.gov.rs/sr/pages/legal/terms/" }),
+    url: (m) => ({ text: m[0], url: "https://data.gov.rs/sr/terms/" }),
   },
   {
     // Madrid's (its timetables)

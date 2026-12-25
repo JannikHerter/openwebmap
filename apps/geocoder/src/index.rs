@@ -44,7 +44,7 @@ pub fn cell_terms(cells: Cells) -> Vec<String> {
 }
 
 impl Engine {
-    fn cells(&self, cells: Cells) -> Box<dyn Query> {
+    pub fn cells(&self, cells: Cells) -> Box<dyn Query> {
         any(cell_terms(cells).iter().map(|c| term(self.fields.g, c)).collect())
     }
 
