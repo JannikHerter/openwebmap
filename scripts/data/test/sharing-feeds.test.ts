@@ -126,6 +126,10 @@ describe("sharing-feeds.py check", () => {
       { ...a, header: "Authorization" },
       { ...a, more: 1 },
       { ...a, every: 60 },
+      { ...a, docks: true }, // its stations that say 0 would take no bikes back
+      { ...a, credit: { ...a?.credit, licence: "CC0" } }, // older apps would show it unnamed
+      { ...a, country: "xx" },
+      { id: a?.id },
       bare, // it would be asked without its header
       entur, // the same, by an older service
       null,

@@ -86,20 +86,18 @@ def write(needs_header):
 
 
 def check(path, needs_header):
-    """The uploader of an import decides about timetables, not about where the box connects to,
-    how often and with which header."""
+    """The uploader of an import decides about timetables. What an entry says about a system is
+    what the box's own list says."""
     name = os.path.basename(path)
     with open(path, encoding="utf-8") as f:
         feeds = json.load(f)
     if not isinstance(feeds, list):
         raise SystemExit(f"{name}: not a list")
-    known = {s["id"]: s for s in active() if bool(s.get("header")) == needs_header}
+    known = {s["id"]: entry(s) for s in active() if bool(s.get("header")) == needs_header}
     for f in feeds:
         s = known.get(f["id"]) if isinstance(f, dict) and isinstance(f.get("id"), str) else None
         # (an import from before the credits has only id and url)
-        if (s is None or not set(f) <= {"id", "url", "country", "credit", "docks", "every", "header"}
-                or any(f.get(k) != s.get(k) for k in ("url", "header"))
-                or ("every" in f and f["every"] != s.get("every"))):
+        if s is None or f.get("url") != s["url"] or {**s, **f} != s or f.get("header") != s.get("header"):
             raise SystemExit(f"{name}: {json.dumps(f)} is not a feed this box lists")
     if len({f["id"] for f in feeds}) != len(feeds):
         raise SystemExit(f"{name}: an id twice")
