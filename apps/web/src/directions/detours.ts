@@ -92,6 +92,7 @@ export async function findDetours(
         options,
         live,
         signal,
+        true,
       ).catch(() => []);
       if (signal.aborted) return;
       const quickest = times[0]?.[stops.length] ?? null;

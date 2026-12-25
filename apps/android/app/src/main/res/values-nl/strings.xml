@@ -151,6 +151,9 @@
     <string name="shortest">Kortste</string>
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
+    <string name="forecastHours">Komende uren</string>
+    <string name="forecastRain">Neerslag</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Verwachting: gebaseerd op gegevens van MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Vertrekpunt</string>
@@ -335,6 +338,7 @@
     <string name="saved">Opgeslagen</string>
     <string name="savedPlaces">Opgeslagen plaatsen</string>
     <string name="searchError">Zoeken is nu niet beschikbaar.</string>
+    <string name="tooManyRequests">Er kwamen te veel verzoeken van je verbinding. Wacht een minuut en probeer het dan opnieuw.</string>
     <string name="searchOfflineHint">Offline resultaten uit opgeslagen kaarten</string>
     <string name="searchRegionsPending">Resultaten uit gedownloade regio\'s · Online zoeken gaat door…</string>
     <string name="searchPlaceholder">Zoek plaatsen en adressen</string>
@@ -1068,6 +1072,7 @@
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
     <string name="localTime">%1$s plaatselijke tijd</string>
+    <string name="localTimeLabel">plaatselijke tijd</string>
     <string name="localTimes">Tijden in de plaatselijke tijd van elke halte.</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

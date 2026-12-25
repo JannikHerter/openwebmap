@@ -238,11 +238,12 @@ class AlongRouteTest {
             if (r.param("lat")!!.toDouble() < 50.1) throw ApiException("timeout") else answer("Esso" to LngLat(6.998, 50.18))
         }
         assertEquals(listOf("Esso"), searchAlongRoute(geocoder, line, FUEL).places.map { it.place.name })
-        http.on("/api/search/reverse") { throw ApiException("no connection") }
+        http.on("/api/search/reverse") { throw TooManyRequestsException() }
         try {
             searchAlongRoute(geocoder, line, FUEL).places
             fail("expected an ApiException")
-        } catch (_: ApiException) {
+        } catch (e: ApiException) {
+            assertTrue(e.tooManyRequests)
         }
     }
 

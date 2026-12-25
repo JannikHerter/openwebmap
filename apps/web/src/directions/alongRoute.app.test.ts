@@ -78,6 +78,9 @@ test("a stop's row says how many minutes it costs, if the router knows", async (
   const [asked] = await askedRouter(app, "sources_to_targets");
   expect(asked.sources).toHaveLength(3);
   expect(asked.costing_options.auto.speed_types).toContain("current");
+  // the next route comes first when there were many requests
+  const request = app.requests.find((r) => r.url.endsWith("/sources_to_targets"));
+  expect(request?.headers.get("x-owm-lane")).toBe("background");
 });
 
 test("a chain typed is searched by name, a kind of place by its tags", async () => {
@@ -127,6 +130,14 @@ test("points too far apart for the whole route: the list says that parts are mis
   await click(within(await along()).getByRole("button", { name: "Gas stations" }));
   await screen.findByText("Not all of the route could be searched.");
   expect(app.asked("/api/search/reverse")).toHaveLength(14);
+});
+
+test("says when there were too many requests, instead of no places", async () => {
+  await openApp(`${TRIP}&mode=auto`, {
+    routes: { ...straightRoutes(), "/api/search/along": () => new Response("", { status: 429 }) },
+  });
+  await click(within(await along()).getByRole("button", { name: "Gas stations" }));
+  await within(await along()).findByText(/too many requests from your connection/);
 });
 
 test.each([

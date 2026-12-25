@@ -23,6 +23,7 @@ import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.ui.alongCategories
 import org.openwebmap.app.ui.icon
 import org.openwebmap.app.ui.label
+import org.openwebmap.app.core.api.tooManyRequests
 
 /** The navigation screen's marker: the screens of a stop along the route go back to it. */
 const val NAVIGATION_MARKER = "navigation"
@@ -62,7 +63,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
         data object Loading : State
         /** `carAlongM`: where the car was on `route` when they were found. */
         data class Found(val places: List<AlongPlace>, val complete: Boolean, val route: Route, val carAlongM: Double) : State
-        data object Failed : State
+        data class Failed(val message: Int) : State
 
         /** The stop is being added (a new route on its way). */
         data object Adding : State
@@ -94,8 +95,8 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
                 State.Found(ahead.places, ahead.complete, route, carAlongM)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                State.Failed
+            } catch (e: Exception) {
+                State.Failed(if (e.tooManyRequests) R.string.tooManyRequests else R.string.searchError)
             }
             invalidate()
         }
@@ -128,7 +129,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
         val template = alongTemplate(carContext.getString(category.label))
         when (val s = state) {
             State.Loading, State.Adding -> template.setLoading(true)
-            State.Failed -> template.setSingleList(ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.searchError)).build())
+            is State.Failed -> template.setSingleList(ItemList.Builder().setNoItemsMessage(carContext.getString(s.message)).build())
             is State.Found -> {
                 val list = ItemList.Builder().setNoItemsMessage(carContext.getString(if (s.complete) R.string.nothingAlong else R.string.alongPartial))
                 for (found in s.places.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {

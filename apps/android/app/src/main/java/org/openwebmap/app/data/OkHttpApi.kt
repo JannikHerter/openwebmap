@@ -417,7 +417,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         return transferring(request) { call ->
             try {
                 call.execute().use { response ->
-                    if (response.code >= 500 || server != baseUrl()) return@use false
+                    if (response.code >= 500 || response.code == 429 || server != baseUrl()) return@use false
                     if (response.header("X-Corridor-Layout") != range.tag) throw RangeRefused()
                     if (partial) {
                         val expected = ContentRange(range.start, range.end - 1, range.total)

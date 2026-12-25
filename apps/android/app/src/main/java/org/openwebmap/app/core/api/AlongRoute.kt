@@ -179,18 +179,20 @@ private suspend fun searchAroundPoints(
 }
 
 private suspend fun <T : Any> searchPoints(points: List<LngLat>, search: suspend (LngLat) -> T): List<T> = coroutineScope {
+    var error: Exception? = null
     val results = points.map { p ->
         async {
             try {
                 search(p)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                error = e
                 null
             }
         }
     }.awaitAll()
-    if (results.all { it == null }) throw ApiException("search along the route failed")
+    if (results.all { it == null }) throw ApiException("search along the route failed", error)
     results.filterNotNull()
 }
 

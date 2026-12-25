@@ -5,6 +5,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.Route
@@ -88,7 +89,8 @@ suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, 
             val live = route.departAt == null
             slots.withPermit {
                 val times = try {
-                    router.travelTimes(listOf(before) + stops, stops + after, route.mode, options, live)
+                    // (nobody waits for these: they leave a part of what this connection may ask to its routes, ADR 0030)
+                    withContext(BackgroundSearch.LONG) { router.travelTimes(listOf(before) + stops, stops + after, route.mode, options, live) }
                 } catch (_: ApiException) {
                     emptyList()
                 }

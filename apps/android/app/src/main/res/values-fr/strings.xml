@@ -151,6 +151,9 @@
     <string name="shortest">Le plus court</string>
     <string name="followingLocation">Suit votre position</string>
     <string name="forecast">Météo</string>
+    <string name="forecastHours">Prochaines heures</string>
+    <string name="forecastRain">Précipitations</string>
+    <string name="forecastWind">Vent</string>
     <string name="forecastSource">Prévisions : Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Prévisions : d\'après les données de MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Point de départ</string>
@@ -335,6 +338,7 @@
     <string name="saved">Enregistré</string>
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
+    <string name="tooManyRequests">Trop de requêtes sont venues de votre connexion. Attendez une minute, puis réessayez.</string>
     <string name="searchOfflineHint">Résultats hors ligne des cartes enregistrées</string>
     <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
@@ -1069,6 +1073,7 @@
     <string name="causeWeather">Météo</string>
     <string name="arriveAround">arrivée %1$s</string>
     <string name="localTime">%1$s, heure locale</string>
+    <string name="localTimeLabel">heure locale</string>
     <string name="localTimes">Horaires à l’heure locale de chaque arrêt.</string>
     <string name="chooseCategory">Choisissez une ou plusieurs catégories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

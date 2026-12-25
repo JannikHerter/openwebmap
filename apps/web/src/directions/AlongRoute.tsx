@@ -1,6 +1,7 @@
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
+import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { extraParams, parseQuery } from "../search/intent.ts";
@@ -116,7 +117,7 @@ export function AlongRoute({ route }: { route: Route }) {
   const [text, setText] = useState("");
   /** A chip, or what was typed and sent. */
   const [asked, setAsked] = useState<{ category: CategoryId } | { text: string } | undefined>();
-  const [answer, setAnswer] = useState<AlongAnswer | "loading" | "error">("loading");
+  const [answer, setAnswer] = useState<AlongAnswer | "loading" | Failure>("loading");
   const [detours, setDetours] = useState<ReadonlyMap<string, number | null>>(new Map());
   const category = asked && "category" in asked ? asked.category : undefined;
   const found = asked && typeof answer === "object" ? answer : undefined;
@@ -153,8 +154,8 @@ export function AlongRoute({ route }: { route: Route }) {
           signal,
         );
       },
-      () => {
-        if (!signal.aborted) setAnswer("error");
+      (err: unknown) => {
+        if (!signal.aborted) setAnswer(failureOf(err));
       },
     );
     return abort;
@@ -233,6 +234,9 @@ export function AlongRoute({ route }: { route: Route }) {
       <div aria-live="polite">
         {asked && answer === "loading" ? <p className="status">{t("searchingAlong")}</p> : null}
         {asked && answer === "error" ? <p className="status error">{t("searchError")}</p> : null}
+        {asked && answer === "too-many" ? (
+          <p className="status error">{t("tooManyRequests")}</p>
+        ) : null}
         {found && !found.places.length ? <p className="muted">{t("nothingAlong")}</p> : null}
         {found && !found.complete ? <p className="muted">{t("alongPartial")}</p> : null}
         {found?.complete && found.total > found.places.length && found.places.length ? (

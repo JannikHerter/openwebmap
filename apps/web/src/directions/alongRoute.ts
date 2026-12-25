@@ -73,6 +73,16 @@ export function lineToSend(shape: LngLat[]): { line: string; offM: number } {
   }
 }
 
+/** What the searches found that worked; an error only when all of them failed. */
+async function whatWorked<T>(searches: Array<Promise<T>>, signal?: AbortSignal): Promise<T[]> {
+  const results = await Promise.allSettled(searches);
+  signal?.throwIfAborted();
+  const found = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const failed = results.find((r) => r.status === "rejected");
+  if (failed && !found.length) throw failed.reason;
+  return found;
+}
+
 export async function searchAlongRoute(
   shape: LngLat[],
   query: AlongQuery,
@@ -101,12 +111,10 @@ async function searchAroundPoints(
     return { places, total: places.length, complete: false };
   }
   const { points, radiusKm } = samplePoints(shape);
-  const answers = await Promise.allSettled(
+  const found = await whatWorked(
     points.map((p) => nearbyStep(p, osmTags ?? [], { radiusKm, limit: 30, extra, signal })),
+    signal,
   );
-  signal.throwIfAborted();
-  const found = answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : []));
-  if (!found.length) throw new Error("Search along the route failed");
   const places = alongTheLine(
     shape,
     found.flatMap((a) => a.answer),
@@ -117,7 +125,7 @@ async function searchAroundPoints(
     places: places.slice(0, 40),
     total: places.length,
     complete:
-      places.length <= 40 && !gaps && found.length === answers.length && !found.some((a) => a.full),
+      places.length <= 40 && !gaps && found.length === points.length && !found.some((a) => a.full),
   };
 }
 
@@ -134,15 +142,15 @@ export async function namedStopsAhead(
   const left = metres.at(-1) ?? 0;
   if (!left) return [];
   const count = Math.min(3, Math.ceil(left / 50_000));
-  const sections = await Promise.allSettled(
+  const lists = await whatWorked(
     Array.from({ length: count }, (_, i) => {
       const near = pointAlong(ahead, metres, (left * (i + 0.5)) / count).point;
-      return search(query, { near, zoom: 10, limit: 20, brands: true, signal });
+      return search(query, { near, zoom: 10, limit: 20, brands: true, signal }).then(
+        (found) => found.places,
+      );
     }),
+    signal,
   );
-  signal.throwIfAborted();
-  const lists = sections.flatMap((s) => (s.status === "fulfilled" ? [s.value.places] : []));
-  if (!lists.length) throw new Error("Search along the route failed");
   // Choose by the best rank in any section before sorting in route order. Otherwise nearby
   // matches (the restaurant at a store, for instance) can crowd out the store itself.
   const rank = new Map<string, number>();

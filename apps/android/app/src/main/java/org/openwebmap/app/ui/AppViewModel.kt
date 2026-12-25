@@ -53,6 +53,7 @@ import org.openwebmap.app.core.api.AlongQuery
 import org.openwebmap.app.core.api.alongQuery
 import org.openwebmap.app.core.api.findDetours
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.tooManyRequests
 import org.openwebmap.app.core.api.BikeTab
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.nearbyPlaces
@@ -474,6 +475,8 @@ data class UiState(
     val selectedRoute: Int = 0,
     /** `LOADING` with routes: the ones on the screen are being replaced (options changed). */
     val routeLoad: RouteLoad = RouteLoad.IDLE,
+    /** With an `ERROR` of routes, a search or an area: the server has had enough of this connection for now. */
+    val tooManyRequests: Boolean = false,
     /** With OUTSIDE_REGION: the country without our roads, if known. */
     val outsideCountry: String? = null,
     /** With TOO_FAR: the router's limit in metres, if it named one. */
@@ -788,6 +791,8 @@ data class AlongSearch(
     val category: Category?,
     val text: String? = null,
     val load: Load = Load.LOADING,
+    /** Why it failed: too many requests from this connection. */
+    val tooManyRequests: Boolean = false,
     val places: List<AlongPlace> = emptyList(),
     /** How many there are; the listed ones are spread over the route. */
     val total: Int = 0,
@@ -1699,8 +1704,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 regionSuggestions.clear()
                 _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             },
-            failed = {
-                _ui.update { it.copy(searchLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
+            failed = { e ->
+                _ui.update { it.copy(searchLoad = Load.ERROR, tooManyRequests = e.tooManyRequests, searchNeedsRegion = searchNeedsRegion()) }
             },
         )
     }
@@ -2454,8 +2459,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                _ui.update { it.copy(categoryLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
+            } catch (e: Exception) {
+                _ui.update { it.copy(categoryLoad = Load.ERROR, tooManyRequests = e.tooManyRequests, searchNeedsRegion = searchNeedsRegion()) }
             }
         }
     }
@@ -3328,9 +3333,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 c.router.isochrone(reach.place.lngLat, reach.minutes, reach.mode, options)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 setSketch("reach", emptyList())
-                _ui.update { it.copy(reach = it.reach?.copy(load = Load.ERROR, area = emptyList())) }
+                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, area = emptyList())) }
                 return@launch
             }
             _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, area = area)) }
@@ -4182,7 +4187,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (found) fitTransit()
         } catch (e: TransitException) {
             val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
-            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) noRoute(outside) else RouteLoad.ERROR, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) noRoute(outside) else RouteLoad.ERROR, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
     }
 
@@ -4371,8 +4376,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                show { if (it.load == Load.LOADING) it.copy(load = Load.ERROR) else it }
+            } catch (e: Exception) {
+                show { if (it.load == Load.LOADING) it.copy(load = Load.ERROR, tooManyRequests = e.tooManyRequests) else it }
             }
         }
     }
@@ -4611,6 +4616,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         modeTimes = it.modeTimes + (currentMode to null),
                         outsideCountry = outside?.country,
                         tooFarM = e.limitM,
+                        tooManyRequests = e.tooManyRequests,
                         routeLoad = when {
                             outside != null -> RouteLoad.OUTSIDE_REGION
                             e.tooFar -> RouteLoad.TOO_FAR

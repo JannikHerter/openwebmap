@@ -8,7 +8,13 @@ import {
   lineLength,
   pointAlong,
 } from "../lib/geo.ts";
-import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
+import {
+  checkShare,
+  REQUEST_TIMEOUT_MS,
+  savesData,
+  slowConnection,
+  withTimeout,
+} from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { type CountryAt, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
@@ -834,6 +840,7 @@ async function request(
       background ? SLOW_SEARCH_TIMEOUT_MS : routeTimeoutMs(mode, waypoints),
     ),
   });
+  checkShare(res);
   let data: ValhallaResponse;
   try {
     data = (await res.json()) as ValhallaResponse;
@@ -1137,6 +1144,7 @@ export async function fetchTrackRoute(
     }),
     signal: withTimeout(signal),
   });
+  checkShare(res);
   const data = (await res.json().catch(() => ({}))) as ValhallaResponse;
   if (!res.ok || !data.trip) {
     throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);
@@ -2002,7 +2010,8 @@ export const MAX_MATRIX_PAIRS = 100;
 
 /**
  * Seconds from each source to each target; null where the router found no way. It misses some a
- * route finds, to and from the service areas of motorways above all.
+ * route finds, to and from the service areas of motorways above all. `extra`: nobody waits for
+ * them, so they leave a part of what this connection may ask to its routes (ADR 0030).
  */
 export async function travelTimes(
   sources: LngLat[],
@@ -2011,11 +2020,12 @@ export async function travelTimes(
   options: RouteOptions,
   live: boolean,
   signal?: AbortSignal,
+  extra = false,
 ): Promise<Array<Array<number | null>>> {
   const at = ([lon, lat]: LngLat) => ({ lon, lat });
   const res = await fetch("/api/route/sources_to_targets", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(extra && { "x-owm-lane": "background" }) },
     body: JSON.stringify({
       sources: sources.map(at),
       targets: targets.map(at),
