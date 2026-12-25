@@ -37,7 +37,8 @@ beforeEach(() => {
     `echo "$*" >>"${root}/docker.log"
 [[ $* == *"osmium fileinfo"* ]] && echo yes # in OSM order
 cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \\
-  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq carparks.geojsonseq \\
+  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq {carparks,areas}.geojsonseq \\
+  {relations,ways}.opl \\
   {routes,indoor,junctions,pois}.mbtiles`,
   );
   stub(join(root, "data/bin/pmtiles"), `echo new >"$3"`);
@@ -80,7 +81,7 @@ it("goes on without cells, the previous build's included, when they can't be wri
   expect(r.out.trimEnd().split("\n").at(-1)).toContain(WARNING);
   expect(existsSync(tiles("junctions"))).toBe(false);
   expect(readFileSync(tiles("junctions-cycling.json"), "utf8")).toBe("[]");
-  for (const f of ["overlays", "pois", "boundaries"])
+  for (const f of ["overlays", "pois", "boundaries", "pistes"])
     expect(readFileSync(tiles(`${f}.pmtiles`), "utf8")).toBe("new\n");
 });
 

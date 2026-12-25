@@ -11,6 +11,8 @@ serves them assembled (apps/offline), byte for byte what build-offline.sh used t
   <id>.<build>.pmtiles          the region's tiles of data/tiles/basemap.pmtiles up to MAP_MAXZOOM,
                                 as `pmtiles extract --bbox` cuts them (header and directories
                                 here, the tiles' bytes from there)
+  <id>.<build>.<layer>.pmtiles  the same of a smaller archive: the extra POIs (pois) and the themes
+                                (themes.sh), where the region has any of their tiles
 
 A recipe is `<file>.virtual`: one line of JSON, then the bytes of its own (headers, directories):
 
@@ -35,7 +37,7 @@ names.
   offline-virtual.py routing <graph or source> <bbox> <recipe> → the region's .routing.tar
   offline-virtual.py packed <source> <routing recipe> <recipe> → its .routing.tar.gz
   offline-virtual.py map <pmtiles> <bbox> <maxzoom> <recipe>   → the region's .pmtiles
-  offline-virtual.py pois <pmtiles> <bbox> <maxzoom> <recipe>  → extra POIs, if any in this area
+  offline-virtual.py layer <pmtiles> <bbox> <maxzoom> <recipe> → extra POIs or a theme, if any here
   offline-virtual.py check-search <file> <id> <bbox>           → check a new search database
   offline-virtual.py write <recipe> <file>                     → the file itself (checks, tests)
   offline-virtual.py size <recipe>                             → its size
@@ -246,7 +248,7 @@ def source(path, store_dir, kind):
     # link itself before Python 3.13 on Linux, and the places container can't follow that one
     path = os.path.realpath(path)
     st = os.stat(path)
-    ext = {"routing": ".tar", "map": ".pmtiles", "pois": ".pmtiles"}[kind]
+    ext = ".tar" if kind == "routing" else ".pmtiles"
     stem = os.path.join(store_dir, f"{kind}.{st.st_size:x}{st.st_mtime_ns:x}")
     link = stem + ext
     os.makedirs(store_dir, exist_ok=True)
@@ -761,10 +763,10 @@ def map_recipe(pmtiles, bbox_text, maxzoom, out, *, optional=False):
         f.seek(h["metadata_offset"])
         metadata = f.read(h["metadata_length"])
     if not entries:
-        # A sparse POI layer can legitimately have no points in a small area.
+        # A sparse layer (POIs, ski pistes) can legitimately have nothing in an area.
         # Omit the download. An empty PMTiles file cannot pass pmtiles verify.
         if optional and not os.path.exists(out):
-            print(f"    no extra POI tiles for {bbox_text}")
+            print(f"    no {os.path.basename(pmtiles).split('.')[0]} tiles for {bbox_text}")
             return
         sys.exit(f"no map tiles for {bbox_text} through z{maxzoom}")
     entries.sort(key=lambda e: e[0])
@@ -863,7 +865,7 @@ def main():
         "store": (2, store),
         "packed": (3, packed),
         "map": (4, map_recipe),
-        "pois": (4, lambda *args: map_recipe(*args, optional=True)),
+        "layer": (4, lambda *args: map_recipe(*args, optional=True)),
         "check-search": (3, check_search),
         "write": (2, write),
         "size": (1, lambda p: print(load(p)[0]["size"])),

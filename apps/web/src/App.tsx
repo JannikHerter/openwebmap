@@ -83,6 +83,7 @@ const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "Measur
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
+const PisteLayer = lazyNamed(() => import("./ski/PisteLayer.tsx"), "PisteLayer");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
@@ -673,6 +674,16 @@ function StyleLegends() {
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
 }
 
+/** Ski pistes, and the lifts, which the hiking map has too: their code comes with the first use. */
+function Pistes() {
+  const [{ pistes, hiking }] = useMapLayers();
+  return pistes || hiking ? (
+    <ErrorBoundary>
+      <PisteLayer />
+    </ErrorBoundary>
+  ) : null;
+}
+
 /** Sun and shade on the streets: its code is loaded when it is first switched on. */
 function StreetSky() {
   const [{ sky }] = useMapLayers();
@@ -754,6 +765,7 @@ export function App() {
           <OfflineNotice />
           <WeatherLayers />
           <StreetSky />
+          <Pistes />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>

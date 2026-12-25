@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 
-const FILTER = /^[nwr]+\/[a-z_:]+(=[\w,*]+)?$/;
+const FILTER = /^[nwr]+\/[a-z_:]+(=[\w,*-]+)?$/;
 
 /** The OSM filters (`nwr/shop=mall,…`) on the osmium command lines of a script. */
 function filters(script: string) {
@@ -46,7 +46,7 @@ it("has only filters osmium understands", () => {
 
 // how many filters each has, at least: a changed way of writing them must not go unseen
 it.each([
-  ["build-overlays.sh", 12],
+  ["build-overlays.sh", 16],
   ["build-venues.sh", 8],
   ["build-transit-lines.sh", 3],
   ["build-overture.sh", 12],

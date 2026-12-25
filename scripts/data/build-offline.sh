@@ -6,6 +6,9 @@
 #                                                 healthcare places the basemap leaves out and the
 #                                                 Overture places OSM lacks (cut from
 #                                                 data/tiles/pois.pmtiles, build-overlays.sh)
+#   data/tiles/offline/<id>.<build>.<theme>.pmtiles  the region's part of each theme there is
+#                                                 (themes.sh, cut from data/tiles/<theme>.pmtiles:
+#                                                 ski pistes), if it has anything of it
 #   data/tiles/offline/<id>.<build>.routing.tar   Valhalla's routing tiles of the region
 #   data/tiles/offline/<id>.<build>.routing.tar.gz  the same packed (gzip members, ~42 %): what
 #                                                 the app downloads and unpacks
@@ -77,7 +80,8 @@
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it), PACK_JOBS (processes
 #      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
 #      recipes), DISK_MARGIN_GB (free disk that has to stay: stops before a region that needs it),
-#      VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
+#      VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), THEMES_DIR (another folder than
+#      data/tiles for the themes' archives), MAP_MAXZOOM.
 set -euo pipefail
 # OFFLINE_ROOT selects the checkout holding the data and the geocoder image
 # settings. Always read the region list and helper scripts beside this script.
@@ -88,6 +92,9 @@ OUT="${OFFLINE_OUT:-data/tiles/offline}"
 BASEMAP="${BASEMAP:-data/tiles/basemap.pmtiles}"
 # (without it, as on a server whose overlays are older than it: builds without their POIs)
 POIS="${POIS:-data/tiles/pois.pmtiles}"
+THEMES_DIR="${THEMES_DIR:-data/tiles}"
+# shellcheck source=themes.sh
+source "$scripts/themes.sh"
 # Valhalla's routing tiles: the archive Valhalla serves from
 TILES_TAR="${VALHALLA_TILES_TAR:-data/valhalla/valhalla_tiles.tar}"
 OFFLINE_FILES="${OFFLINE_FILES:-0}"
@@ -337,6 +344,12 @@ ROUTING_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py"
 MAP_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$BASEMAP" "$OUT/.sources" map)
 POIS_SRC=""
 [[ -s $POIS ]] && POIS_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$POIS" "$OUT/.sources" pois)
+# (a theme without its archive, as on a server whose data is older than it: builds without it)
+declare -A THEME_SRC=()
+for theme in "${THEMES[@]}"; do
+  [[ ! -s $THEMES_DIR/$theme.pmtiles ]] ||
+    THEME_SRC[$theme]=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$THEMES_DIR/$theme.pmtiles" "$OUT/.sources" "$theme")
+done
 # (files, not recipes: each region's tar is packed by itself below, as before the recipes;
 # packing the whole graph first would cost one region's build its 2.9 GB and 15 minutes)
 if [[ $OFFLINE_FILES == 0 ]] && [[ ! -s $ROUTING_SRC.packed || ! -s $ROUTING_SRC.packed.idx ]]; then
@@ -353,7 +366,7 @@ export ROUTING_SRC MAP_SRC POIS_SRC
 # those of all regions). Without: the whole list, and the archives no listed build reads.
 # (the archives of this run stay, also when no build was made of them; with
 # OFFLINE_FILES=1 nothing needs them)
-keep_sources=("$ROUTING_SRC" "$MAP_SRC" ${POIS_SRC:+"$POIS_SRC"})
+keep_sources=("$ROUTING_SRC" "$MAP_SRC" ${POIS_SRC:+"$POIS_SRC"} "${THEME_SRC[@]}")
 [[ $OFFLINE_FILES == 0 ]] || keep_sources=()
 publish() { # <region or ""> <the builds of this run>
   python3 -I - "$scripts/offline-virtual.py" "$OUT" "$regions" "$1" "$2" "${keep_sources[@]}" <<'PY'
@@ -408,7 +421,7 @@ for line in lines:
     def cut_with(build):
         try:
             meta = json.load(open(f"{out}/{rid}.{build}.json", encoding="utf-8"))
-            return {"name": meta["name"], "bbox": meta["bbox"], "pois": meta.get("pois"), "country": meta.get("country")}
+            return {"name": meta["name"], "bbox": meta["bbox"], "pois": meta.get("pois"), "country": meta.get("country"), "themes": meta.get("themes")}
         except (OSError, ValueError, KeyError):
             return said.get((rid, build))
     known = [(b, cut_with(b)) for b in builds]
@@ -420,7 +433,9 @@ for line in lines:
     build, meta = known[-1]
     pm, rt, se = f"{out}/{rid}.{build}.pmtiles", f"{out}/{rid}.{build}.routing.tar", f"{out}/{rid}.{build}.search.sqlite"
     po = f"{out}/{rid}.{build}.pois.pmtiles"
-    for f in (pm, po, rt, rt + ".gz"):
+    themes = meta.get("themes") or {}
+    theme_files = {t: f"{out}/{rid}.{build}.{t}.pmtiles" for t, size in themes.items() if size}
+    for f in (pm, po, rt, rt + ".gz", *theme_files.values()):
         keep |= {os.path.basename(f), os.path.basename(f) + ".virtual"}
     keep |= {os.path.basename(se), f"{rid}.{build}.json"}
     entry = {
@@ -437,6 +452,13 @@ for line in lines:
     poi_bytes = fsize(po)
     if poi_bytes is not None:
         entry["poisBytes"] = poi_bytes
+    # its part of each theme: 0 where it has nothing of it (the app says so), and no entry in a
+    # build made without the theme's archive (the app says that it doesn't know)
+    if themes:
+        entry["themes"] = themes
+    if any(fsize(f) != themes[t] for t, f in theme_files.items()):
+        refuse(f"{rid}: missing or changed theme tiles in {build}")
+        continue
     # its routing tiles packed (a build from before them has none: the app downloads the tar)
     if fsize(rt + ".gz") is not None:
         entry["routingGzBytes"] = fsize(rt + ".gz")
@@ -468,7 +490,7 @@ tmp = f"{out}/regions.json.part"
 json.dump({"regions": regions}, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 os.replace(tmp, f"{out}/regions.json")
 removed = 0
-ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|pois\.pmtiles|routing\.tar|routing\.tar\.gz|search\.sqlite|json)(\.virtual)?")
+ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(([a-z]+\.)?pmtiles|routing\.tar|routing\.tar\.gz|search\.sqlite|json)(\.virtual)?")
 for path in glob.glob(f"{out}/*"):
     name = os.path.basename(path)
     if only and not name.startswith(only + "."):
@@ -522,9 +544,23 @@ while IFS=$'\t' read -r id name bbox country; do
   cut_search "$id" "$build" "$bbox"
   with_pois=0
   if [[ -n $POIS_SRC ]]; then
-    python3 "$scripts/offline-virtual.py" pois "$POIS_SRC" "$bbox" "$POIS_MAXZOOM" "$files.pois.pmtiles.virtual"
+    python3 "$scripts/offline-virtual.py" layer "$POIS_SRC" "$bbox" "$POIS_MAXZOOM" "$files.pois.pmtiles.virtual"
     if [[ -s $files.pois.pmtiles.virtual ]]; then with_pois=1; fi
   fi
+  themes=()
+  for theme in "${!THEME_SRC[@]}"; do
+    file="$files.$theme.pmtiles"
+    python3 "$scripts/offline-virtual.py" layer "${THEME_SRC[$theme]}" "$bbox" "$MAP_MAXZOOM" "$file.virtual"
+    size=0
+    if [[ -s $file.virtual ]]; then
+      size=$(python3 "$scripts/offline-virtual.py" size "$file.virtual")
+      if [[ $OFFLINE_FILES != 0 ]]; then
+        nice -n 10 python3 "$scripts/offline-virtual.py" write "$file.virtual" "$file"
+        rm "$file.virtual"
+      fi
+    fi
+    themes+=("$theme=$size")
+  done
   python3 "$scripts/offline-virtual.py" map "$MAP_SRC" "$bbox" "$MAP_MAXZOOM" "$files.pmtiles.virtual.part"
   if [[ $OFFLINE_FILES != 0 ]]; then
     if [[ $with_pois == 1 ]]; then
@@ -540,12 +576,13 @@ while IFS=$'\t' read -r id name bbox country; do
   fi
   # what this build was cut with, beside it: the list takes the box from here, never from a
   # line of offline-regions.tsv edited since
-  python3 - "$name" "$bbox" "$with_pois" "$country" "$OUT/$id.$build.json" <<'PY'
+  python3 - "$name" "$bbox" "$with_pois" "$country" "$OUT/$id.$build.json" "${themes[@]}" <<'PY'
 import json, sys
-_, name, box, pois, country, path = sys.argv
+_, name, box, pois, country, path, *themes = sys.argv
+themes = {t: int(size) for t, size in (x.split("=") for x in themes)}
 with open(path, "w", encoding="utf-8") as f:
     json.dump({"name": name, "bbox": list(map(float, box.split(","))), "pois": pois == "1",
-               **({"country": country} if country else {})}, f, ensure_ascii=False)
+               **({"country": country} if country else {}), **({"themes": themes} if themes else {})}, f, ensure_ascii=False)
 PY
   if [[ $OFFLINE_FILES != 0 ]]; then
     mv "$files.pmtiles.part" "$files.pmtiles"

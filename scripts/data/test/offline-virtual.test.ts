@@ -7,6 +7,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  copyFileSync,
   existsSync,
   linkSync,
   lstatSync,
@@ -515,11 +516,11 @@ print(json.dumps({"header": h, "metadata": json.loads(meta), "tiles": out}))
     expect(existsSync(output)).toBe(false);
     // A region can have no points of the optional layer even with a valid basemap.
     const sparse = join(dir, "sparse.pmtiles");
-    tool("pois", file, BBOX, "7", `${sparse}.virtual`);
+    tool("layer", file, BBOX, "7", `${sparse}.virtual`);
     tool("write", `${sparse}.virtual`, sparse);
     const elsewhere = "-158,21,-157,22";
     expect(() => tool("map", sparse, elsewhere, "7", output)).toThrow(/no map tiles/);
-    expect(tool("pois", sparse, elsewhere, "7", output)).toContain("no extra POI tiles");
+    expect(tool("layer", sparse, elsewhere, "7", output)).toContain("no sparse tiles");
     expect(existsSync(output)).toBe(false);
   });
 
@@ -544,7 +545,7 @@ with tarfile.open(sys.argv[1], "w") as t:
     writeFileSync(truncated, readFileSync(join(dir, "basemap.pmtiles")).subarray(0, -50));
     expect(() => tool("map", truncated, "-180,-85,180,85", "7", output)).toThrow(/ends before/);
     expect(existsSync(output)).toBe(false);
-    tool("pois", overview, BBOX, "14", output);
+    tool("layer", overview, BBOX, "14", output);
     const optional = join(dir, "optional.pmtiles");
     tool("write", output, optional);
     expect(entries(optional).header.max_zoom).toBe(7);
@@ -581,6 +582,9 @@ PY
 `,
       { mode: 0o755 },
     );
+    // the archive of the ski pistes: any with tiles there
+    mkdirSync(join(root, "themes"));
+    copyFileSync(join(dir, "basemap.pmtiles"), join(root, "themes/pistes.pmtiles"));
     const build = (mode: string, searchOnly = false, texts = "0") =>
       spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), "luxembourg"], {
         env: {
@@ -591,6 +595,7 @@ PY
           OFFLINE_ROOT: root,
           BASEMAP: join(dir, "basemap.pmtiles"),
           POIS: join(dir, "basemap.pmtiles"),
+          THEMES_DIR: join(root, "themes"),
           VALHALLA_TILES_TAR: join(dir, "valhalla_tiles.tar"),
           MODE: mode,
           SEARCH_ONLY: searchOnly ? "1" : "0",
@@ -607,6 +612,9 @@ PY
     const pois = join(out, `luxembourg.${entry.built}.pois.pmtiles.virtual`);
     expect(entry.poisBytes).toBeGreaterThan(0);
     expect(Number(tool("size", pois))).toBe(entry.poisBytes);
+    const pistes = join(out, `luxembourg.${entry.built}.pistes.pmtiles.virtual`);
+    expect(entry.themes).toEqual({ pistes: Number(tool("size", pistes)) });
+    expect(entry.themes.pistes).toBeGreaterThan(0);
     const search = join(out, `luxembourg.${entry.built}.search.sqlite`);
     const hash = sha(search);
     for (const [mode, error] of [
