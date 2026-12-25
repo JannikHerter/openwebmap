@@ -768,17 +768,27 @@ async function findOsm(
   osm: NonNullable<Place["osm"]>,
   lang: string,
 ): Promise<Place | undefined> {
+  const found = await placesNamed(place.name, place.lngLat, undefined, lang);
+  return found.find((p) => p.osm?.type === osm.type && p.osm?.id === osm.id);
+}
+
+/** What the index has under a name near a point: one request, for a place whose name is known. */
+export async function placesNamed(
+  name: string,
+  near: LngLat,
+  signal?: AbortSignal,
+  lang: string = photonLang,
+): Promise<Place[]> {
   const params = new URLSearchParams({
-    q: place.name,
+    q: name,
     limit: "15",
     lang,
-    lon: place.lngLat[0].toFixed(5),
-    lat: place.lngLat[1].toFixed(5),
+    lon: near[0].toFixed(5),
+    lat: near[1].toFixed(5),
     zoom: "16",
     location_bias_scale: "0.1",
   });
-  const found = await recentPlaces(photonUrl(params));
-  return found.find((p) => p.osm?.type === osm.type && p.osm?.id === osm.id);
+  return recentPlaces(photonUrl(params), signal);
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   option,
   screen,
   waitFor,
+  within,
 } from "../test/app.tsx";
 import { straightRoutes } from "../test/router.ts";
 
@@ -30,6 +31,8 @@ const SKY = {
 };
 const AT = "/#map=16/51.96/7.63";
 const LAYERS = ["owm-sky-middle", "owm-sky-sides"];
+/** The layer's own card: live traffic, down as well, may say the same in its card by then. */
+const card = async () => within(await screen.findByRole("region", { name: "Sun and shade" }));
 
 /** For each layer, which kinds the map draws in the shade, and which under trees. */
 const drawn = (map: { getPaintProperty(id: string, name: string): unknown }) =>
@@ -238,7 +241,7 @@ test.each([
   const traffic = () => button("Show live traffic").getAttribute("aria-pressed");
   expect(traffic()).toBe("true");
   await answer.resolve(new Response(null, { status }));
-  await screen.findByText(text);
+  await (await card()).findByText(text);
   expect(traffic()).toBe("true");
 });
 
@@ -281,8 +284,8 @@ test("a failed request can be tried again", async () => {
     stored: { "map-layers": { sky: true } },
     routes: { [PATH]: () => (down ? new Response("", { status: 503 }) : Response.json(SKY)) },
   });
-  const alert = await screen.findByText("Can't be loaded right now.");
+  const retry = await (await card()).findByRole("button", { name: "Try again" });
   down = false;
-  await click(alert.parentElement?.querySelector("button") as HTMLElement);
+  await click(retry);
   await waitFor(() => expect(app.map.getLayer("owm-sky-middle")).toBeDefined());
 });

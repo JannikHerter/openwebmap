@@ -1087,7 +1087,14 @@ describe("opening the Bike tab after its time", () => {
   const open = (options = DEFAULT_ROUTE_OPTIONS, openTab = true) =>
     fetchRoutes([cologne, bonn], "bicycle", options, undefined, undefined, { openTab });
   /** A shared link's options went through JSON, and the request key leaves out the battery. */
-  const { evRangeKm: _, evStartPct: _s, evReservePct: _r, ...fromKey } = DEFAULT_ROUTE_OPTIONS;
+  const {
+    evRangeKm: _,
+    evStartPct: _s,
+    evReservePct: _r,
+    evPlugs: _p,
+    ownVehicle: _o,
+    ...fromKey
+  } = DEFAULT_ROUTE_OPTIONS;
 
   it("shows the route of the tab's time, the same as a new request's", async () => {
     const { sent, release } = router();

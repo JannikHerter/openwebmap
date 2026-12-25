@@ -358,10 +358,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
-  dependency. And what our servers know: departures at stops
-  (asked again every minute while the card is on the screen, only those still to come, and
-  marked when they could not be updated; which places are stops follows the web app's
-  `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
+  dependency. And what our servers know: departures and arrivals at stops
+  (`ui/DepartureBoard.kt`, by time, kind and line as on the web,
+  [Stop boards](data-sources/transit.md#stop-boards); asked again every minute while the card is on the screen,
+  only those still to come, and marked when they could not be updated; which places are stops follows
+  the web app's `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), the weather (a tap opens the next 24 hours with rain and wind,
   `core/model/ForecastHours.kt`), official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
@@ -654,6 +655,7 @@ What to know before changing it:
 
 ### Car energy estimates
 
+[Own vehicles](data-sources/charging.md#own-vehicles) (`core/model/OwnVehicle.kt`) fill these options in.
 Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
 locally. Changing between fuels, or an electric car's range and charge, updates the estimates without requesting a new route,
 changing its speed cap or reordering alternatives. With several routes, `routeEnergy`

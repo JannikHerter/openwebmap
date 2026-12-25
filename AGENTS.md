@@ -294,8 +294,8 @@ reviewed, the specs it touches pass here, its required checks are green and you 
 UI tests included, and merges them. Then wait for the merge (`watch_pull_request` in T3 Code): often 10 to
 20 minutes, an hour or more when CI is busy. The status `merge train` says where it is.
 
-- The base must be main and the pull request not a draft (`gh pr ready <n>`): the train ignores others
-  without a word.
+- The pull request must not be a draft (`gh pr ready <n>`): the train ignores those without a word. One that
+  builds on another open pull request waits for it: the status says for which.
 - If the train can't take or merge it, it loses the label and gets a comment with the reason: solve that and
   set the label again. If it still has the label after a failed train, it is tested again automatically.
   If the status stays at "waits for its own run" and that run was cancelled: `gh run rerun <id>`.

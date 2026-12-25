@@ -24,6 +24,7 @@ import {
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
+import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
 import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
@@ -577,6 +578,7 @@ export function CategoryPanel() {
     brand,
     nearbyIntent,
     nearbyList: saved,
+    options: routeOptions,
   } = useAppState();
   // a list of a kind of place that only the search knows: also after a reload or Back
   const asksKinds = categories.some(isKind);
@@ -633,6 +635,10 @@ export function CategoryPanel() {
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(
     saved?.chargerFilters ?? new Set(),
   );
+  const ownCar = chosenElectric(useVehicles()[0], routeOptions);
+  const forOwnCar =
+    ownCar?.plugs.length === chargerFilters.size &&
+    ownCar.plugs.every((plug) => chargerFilters.has(plug));
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
@@ -1323,6 +1329,16 @@ export function CategoryPanel() {
       {categories.includes("charging") ? (
         <fieldset className="charger-filters">
           <legend>{t("chargerFilters")}</legend>
+          {ownCar ? (
+            <button
+              type="button"
+              className={`chip-button${forOwnCar ? " active" : ""}`}
+              aria-pressed={forOwnCar}
+              onClick={() => setChargerFilters(new Set(forOwnCar ? [] : ownCar.plugs))}
+            >
+              {t("chargerFits", { name: ownCar.name })}
+            </button>
+          ) : null}
           {CHARGER_FILTERS.filter(
             ({ id }) =>
               chargerFilters.has(id) ||

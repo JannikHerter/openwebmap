@@ -33,8 +33,8 @@ import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedLayer } from "./place/SavedLayer.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
-import { placeOnly } from "./place/saved.ts";
-import { useSaved } from "./place/savedStore.ts";
+import { placeOnly, withResolved } from "./place/saved.ts";
+import { changeSaved, readSaved, useSaved } from "./place/savedStore.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import {
@@ -187,8 +187,9 @@ function UrlSync() {
       state.place !== undefined &&
       lastPlace.current !== undefined &&
       distanceM(lastPlace.current, state.place.lngLat) < 60;
+    const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    const pushes = newPage && !sameSpot && !replacesCopy;
+    const pushes = newPage && !sameSpot && !resolved && !replacesCopy;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
     const under =
       pushes || replacesCopy
@@ -538,6 +539,23 @@ function PlaceView({ place }: { place: Place }) {
         setLookupFailed(true);
         dispatch({ type: "lookedUp", id: place.id });
       });
+    return () => controller.abort();
+  }, [place, dispatch]);
+
+  // Imported from another app's file, which has no more than a name and a position: the place of
+  // the index that it is, with its opening hours, takes the bookmark over.
+  useEffect(() => {
+    if (!place.id.startsWith("pin:") || place.isPin || place.osm) return;
+    if (!readSaved().some((p) => p.id === place.id)) return;
+    const controller = new AbortController();
+    void import("./importer/locate.ts")
+      .then(({ indexed }) => indexed(place, controller.signal))
+      .then((found) => {
+        if (!found || controller.signal.aborted) return;
+        changeSaved((saved) => withResolved(saved, place.id, found));
+        dispatch({ type: "showPlace", place: found, resolves: place.id });
+      })
+      .catch(() => {});
     return () => controller.abort();
   }, [place, dispatch]);
 
