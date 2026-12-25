@@ -93,52 +93,27 @@ const known = {
   along: "200 public, max-age=60",
   summary: "200 public, max-age=60",
 };
-const flowDone = () =>
-  state.update("ndw-speed", { ...emptySnapshot(), flow: [flowCompactor()(segment)] }, Date.now());
-
-it("doesn't call a view empty before its feeds have answered once", async () => {
+it("answers for a view once every feed of its country has answered", async () => {
+  // a second feed of reports: the list of the first alone would read as all there is
+  state.register({
+    info: { id: "ndw-bridges", provides: ["events", "closures"], country: "NL", pollIntervalS: 60 },
+    poll: async () => emptySnapshot(),
+  } as unknown as TrafficSource);
   const notYet = "503 no-store";
-  expect(await answers(AMSTERDAM)).toEqual({
-    shapes: notYet,
-    speeds: notYet,
-    events: notYet,
-    planned: notYet,
-    along: notYet,
-    summary: notYet,
-  });
-  expect((await app.request("/v1/events/ndw:1")).status).toBe(503);
+  const flowOnly = { shapes: known.shapes, speeds: known.speeds };
+  const nothing = Object.fromEntries(Object.keys(known).map((name) => [name, notYet]));
+  expect(await answers(AMSTERDAM)).toEqual(nothing);
+  expect((await app.request("/v1/events/ndw:2")).status).toBe(503);
   // no feed of ours measures or reports anything there
   expect(await answers(WARSAW)).toEqual(known);
 
-  flowDone();
-  expect(await answers(AMSTERDAM)).toEqual({
-    ...known,
-    events: notYet,
-    planned: notYet,
-    along: notYet,
-    // the speeds are worth showing, but there may be reports in a moment
-    summary: "200 no-store",
-  });
-
-  // now "nothing" is an answer
-  state.update("ndw-closures", emptySnapshot(), Date.now());
-  expect(await answers(AMSTERDAM)).toEqual(known);
-  expect((await app.request("/v1/events/ndw:1")).status).toBe(404);
-});
-
-it("sends what one feed has while another is still loading, but lets nobody keep it", async () => {
-  state.register({
-    info: { id: "ndw-traveltime", provides: ["flow"], country: "NL", pollIntervalS: 120 },
-    poll: async () => emptySnapshot(),
-  } as unknown as TrafficSource);
-  flowDone();
+  state.update("ndw-speed", { ...emptySnapshot(), flow: [flowCompactor()(segment)] }, Date.now());
+  expect(await answers(AMSTERDAM)).toEqual({ ...nothing, ...flowOnly });
   state.update("ndw-closures", { ...emptySnapshot(), events: [closure] }, Date.now());
-  expect(await answers(AMSTERDAM)).toMatchObject({
-    shapes: "200 no-store",
-    speeds: "200 no-store",
-    events: known.events,
-    summary: "200 no-store",
-  });
+  expect(await answers(AMSTERDAM)).toEqual({ ...nothing, ...flowOnly });
+  state.update("ndw-bridges", emptySnapshot(), Date.now());
+  expect(await answers(AMSTERDAM)).toEqual(known);
+  expect((await app.request("/v1/events/ndw:2")).status).toBe(404);
 });
 
 it("doesn't wait for a feed that is down", async () => {

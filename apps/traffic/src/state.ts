@@ -302,9 +302,9 @@ export class TrafficState {
   }
 
   /**
-   * Whether we can't tell yet that there is nothing in a view: after a start, until the first
-   * poll of every source of a country in it is over. A source that is down doesn't count from
-   * then on, or its country would be "loading" for as long as it is.
+   * Whether we can't tell yet all there is in a view: after a start, until the first poll of
+   * every source of a country in it is over. A source that is down doesn't count from then on,
+   * or its country would be "loading" for as long as it is.
    */
   loading(what: "flow" | "events", bbox?: BBox): boolean {
     for (const { polled, status } of this.sources.values()) {
@@ -529,10 +529,6 @@ export class TrafficState {
         yield item;
       }
     }
-  }
-
-  hasFlow(bbox?: BBox, opts: FlowOptions = {}): boolean {
-    return !this.flowInView(bbox, opts).next().done;
   }
 
   /** Road shapes of the flow segments in view (see `FlowShapesResponse`). */
