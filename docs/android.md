@@ -554,7 +554,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
   The web app's QR code for it is left out: the phone shares the link instead. A saved place
   has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
-  card, which the files and links carry along.
+  card, which the files and links carry along. A full list takes no new place, and a full disk
+  is said too (`PlaceStore.notStored`); a `places.json` it can't read is kept as
+  `places-unreadable.json`.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button on a list in Saved places (the
   general list's in the header) shares it read-only as a `#list=` link, compressed in the
@@ -562,7 +564,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Include my notes". A list link, from the phone or a browser, opens its own panel with the
   places as purple dots on the map; a dot or row opens the place (the user's own saved one, if
   it is saved), "Save a copy" adds the new places to a list of its name and never pushes out
-  the user's own at the 100-place limit. Back closes the list. The web app's QR code is left
+  the user's own when they are full (3,000). A list of more than 200 places doesn't fit into a
+  link, and the dialog says so. Back closes the list. The web app's QR code is left
   out (the phone shares the link), and the list isn't kept when Android ends the app.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
@@ -827,6 +830,26 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Sparing a warm phone
+
+By default the map draws every refresh of the screen. On a screen with 110 Hz or more it draws every second one
+while it follows a drive by itself **and** battery saver is on or the phone is warm (`ui/FrameLimit.kt`). That is
+about half the work for the graphics chip. With a finger on the map, or after moving it away, it draws every frame.
+The map and the vehicle move the same way with fewer frames.
+
+- **Warm** is Android's thermal status "light" or higher (`PowerManager`, API 29 on; before that only battery saver
+  counts). On a Galaxy A52s that is about 38 °C at the skin sensor (the next status, "moderate", came
+  at 40 °C). Ten minutes of a simulated drive indoors reached 35.4 °C, so a normal drive stays below it.
+- **Cool again** counts after three minutes below that status, or the map would switch back and forth.
+- **Battery saver** switches the A52s' whole screen to 60 Hz by itself, so the limit has nothing to do there. It is
+  for phones that keep 120 Hz.
+- The limit has to come from MapLibre: apps can't switch an A52s to 60 Hz (`Surface.setFrameRate` and
+  `preferredRefreshRate` do nothing there).
+
+To try it: `adb -s <serial> shell cmd thermalservice override-status 1` (back with `cmd thermalservice reset`), and
+`cmd power set-mode 1` (back with `0`). To see whether the steps are even, compare the time each frame's camera
+stands for with the time it is shown: the distance has to stay the same, an average frame rate hides uneven steps.
+
 ### Cheap builds
 
 Many agents build on one machine, so `gradle.properties` is set for little CPU time and memory:
@@ -881,6 +904,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is smaller than before all the same (12.4 instead of 13.2 MB for arm64, 2.4 MB less in the APK) |
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
+| `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): on a warm phone it draws every second refresh of a 120 Hz screen during navigation |
 | `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
@@ -920,6 +944,8 @@ the patch that loads each tile once): the tile workers' CPU time went from 355 t
 from 2.7 to 1.6 s in 7 s of zooming in and out, and from 1.2 to 0.6 s in 9 s of a simulated drive through
 Stuttgart, which ran at 96 instead of 84 frames per second. `-O3` was only 1 % faster than `-O2`, and a build
 guided by a recorded profile at best 6 %.
+
+`0023` is for a phone that gets warm on a drive, see [Sparing a warm phone](#sparing-a-warm-phone).
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
@@ -1414,7 +1440,8 @@ the app's folder on the shared storage (Android removes them with the app):
   the map draws without them.
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
-  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
+  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
+  server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
   The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
   the app downloads that when the list names it and unpacks it on the way into the same
   `.routing.tar` ([below](#packed-routing-tiles)).

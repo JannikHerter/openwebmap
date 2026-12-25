@@ -105,6 +105,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.RouteKind
 import org.openwebmap.app.core.model.RouteNetwork
@@ -284,8 +285,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.LOOKUP_NOTHING -> R.string.timelineLookUpNothing
                         Notice.PLACE_NOT_FOUND -> R.string.placeNotFound
                         Notice.UNSUPPORTED_LINK -> R.string.unsupportedLink
+                        Notice.SAVED_FULL -> R.string.savedFull
+                        Notice.SAVED_NOT_STORED -> R.string.savedNotStored
                     },
+                    // (only `savedFull` has a place for it)
+                    MAX_SAVED.toString(),
                 ),
+                duration = if (notice == Notice.SAVED_FULL || notice == Notice.SAVED_NOT_STORED) SnackbarDuration.Long
+                else SnackbarDuration.Short,
             )
         }
     }
@@ -373,7 +380,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val insetTopPx = if (keepMapPadding) 0 else with(density) { insets.calculateTopPadding().roundToPx() }
         val insetBottomPx = if (keepMapPadding) 0 else with(density) { insets.calculateBottomPadding().roundToPx() }
 
-        MapSurface(mapEvents, Modifier.fillMaxSize())
+        MapSurface(mapEvents, Modifier.fillMaxSize(), followingDrive = navigating && ui.navCamera == NavCamera.FOLLOW)
         if (steps != null && turn != null) {
             val map = controller
             DisposableEffect(map, steps) {

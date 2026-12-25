@@ -51,6 +51,7 @@ describe("outsideTransitCoverage", () => {
     expect(partialTransitCoverage([reykjavik])?.country).toBe("is"); // Strætó's buses only
     expect(outsideTransitCoverage([[33.3823, 35.1856]])).toBe("cy"); // Nicosia: waits for an answer
     expect(outsideTransitCoverage([[25.2797, 54.6872]])).toBe("lt"); // Vilnius
+    expect(outsideTransitCoverage([[32.8597, 39.9334]])).toBe("tr"); // Ankara: no feed with a usable licence
     const wholeCountry: LngLat[] = [
       [24.9414, 60.1713], // Helsinki
       [10.7523, 59.9109], // Oslo

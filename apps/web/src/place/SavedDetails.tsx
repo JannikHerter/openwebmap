@@ -8,10 +8,10 @@ import {
   MAX_LIST_NAME,
   MAX_NOTE,
   type PlaceLabel,
-  useSaved,
   withDetails,
   withLabel,
 } from "./saved.ts";
+import { useSaved } from "./savedStore.ts";
 
 const LABELS: Array<{ id: PlaceLabel; icon: string; text: "labelHome" | "labelWork" }> = [
   { id: "home", icon: "home", text: "labelHome" },

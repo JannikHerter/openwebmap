@@ -289,12 +289,15 @@ internal fun hnReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, St
     // "110 00" and "SW1A 2AA" have words that look like house numbers. They are none when
     // another word is one (a postcode in one word, "10115", may be: "Rue du 9 mai 1944").
     fun partOfPostcode(i: Int) = postcodes.any { it.first != it.last && i in it }
-    val otherNumber = words.indices.any { isHnWord(words[it]) && !inPostcode(it) }
+    val streets = rules.streetNumbers(q)
+    val otherNumber = words.indices.any { isHnWord(words[it]) && !inPostcode(it) && !streets[it] }
     // readings of "18/2" and "15-17" don't count towards the limit below ("Straße 7 12 13059 Berlin"),
     // nor do those without the postcode-looking words ("Allée de la Jeunesse Sacrifiée 1940-1945 22A")
     var uncounted = 0
     for ((i, w) in words.withIndex()) {
-        if (!isHnWord(w) || (otherNumber && partOfPostcode(i))) continue
+        // (a street's own number, "1974. Sokak 22": read as a house number it finds every street
+        // with a 22 in its name)
+        if (!isHnWord(w) || streets[i] || (otherNumber && partOfPostcode(i))) continue
         val digits = isDigits(w)
         val next = words.getOrNull(i + 1)?.takeIf { !partOfPostcode(i + 1) || !otherNumber }
         val variants = ArrayList<Pair<String, IntRange>>()
@@ -727,13 +730,16 @@ class OfflineSearch(val index: RegionIndex) {
         // matched well as typed, or no house was found for a house number
         val postcodes = index.rules.postcodes(typed)
         val house = readings.any { (i, _, _) -> postcodes.none { i in it } }
-        fun missing() = !strong || (house && hits0.none { it.target.isHn })
+        // a numbered street alone: "2198. Sokak" elsewhere is a match, but the one here may be "2198 Sk."
+        val numbered = !house && index.rules.streetNumbers(typed).any { it }
+        fun missing() = !strong || numbered || (house && hits0.none { it.target.isHn })
         if (missing()) {
             val others = listOfNotNull(latin(raw)?.let { Rewrite(QueryWords.of(it), emptyMap()) }) + index.rules.rewrites(typed)
             // a house "11/3" somewhere doesn't end the search for number 11, flat 3 of the street
             // typed: the scores decide, and between equals the whole number
-            var enough = strong
+            var enough = strong && !numbered
             var foundHouse = hits0.any { it.target.isHn }
+            var best = Double.NEGATIVE_INFINITY
             for (r in others) {
                 if (enough && (!house || foundHouse)) break
                 val rraw = r.query.words.joinToString(" ") + if (lastPartial) "" else " "
@@ -743,16 +749,25 @@ class OfflineSearch(val index: RegionIndex) {
                 val (rfound, rreadings) = gather(p, rctx, false, includes, hasBias, cells)
                 val rq = RerankQuery((if (q.multiTerm) "," else "") + rraw)
                 val scored = score(p, rctx, rq, rfound, rreadings, bias, false, false)
-                val found = if (r.whole) scored.hits.filter { it.target.isHn } else scored.hits
+                val there = if (r.quarter.isEmpty()) scored.hits else scored.hits.filter { inQuarter(it, r.quarter) }
+                val found = if (r.whole) there.filter { it.target.isHn } else there
                 val more = found.filter { h -> hits0.none { it.target == h.target } }
                 for (h in more) h.score -= if (r.whole) W.SPLIT - 0.05 else W.SPLIT
+                best = max(best, more.filter { it.target.isHn }.maxOfOrNull { it.score } ?: best)
                 strong = strong || (scored.strong && found.isNotEmpty())
                 if (!r.whole) {
-                    enough = enough || scored.strong
+                    enough = enough || (scored.strong && (r.quarter.isEmpty() || there.isNotEmpty()))
                     foundHouse = foundHouse || found.any { it.target.isHn }
                 }
                 seen += rfound.keys
                 hits0 = (hits0 + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
+            }
+            // a house with the whole address: the postcode alone, which has less of it, comes after it
+            // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
+            val before = hits0.filter { it.score >= best && !it.target.isHn && index.flags(it.target.doc) and F_POSTCODE != 0 }
+            if (house && best > Double.NEGATIVE_INFINITY && before.isNotEmpty()) {
+                for (h in before) h.score = best - 0.001
+                hits0 = hits0.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
         }
         val tScore = System.nanoTime()
@@ -1352,6 +1367,16 @@ class OfflineSearch(val index: RegionIndex) {
             importance = index.importance(id),
             local = info.names["default"]?.let { if (it == raw) name else normPhrase(it) }?.takeIf { it.isNotEmpty() },
         )
+    }
+
+    /** A house whose own quarter has these words in its name ("fener", "Fener Mah."). */
+    private fun inQuarter(h: Hit, quarter: List<String>): Boolean {
+        if (!h.target.isHn) return false
+        val house = index.housenumbers(h.target.doc)[h.target.hn]
+        return listOfNotNull(index.part(house.locality), index.part(house.district)).any { names ->
+            val words = wordSet(names.values)
+            quarter.all { it in words }
+        }
     }
 
     /** Some of these names appear in the query as whole words, and not only because the result's own name has them. */
