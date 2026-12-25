@@ -59,12 +59,12 @@ target/release/route-ask out --many 20 --around 5000 --here            # times t
 target/release/route-ask out --routes 100 --valhalla localhost:8002    # against a server with the same graph
 ```
 
-Luxembourg takes 0.2 GB of memory and seconds, Belgium 1.2 GB and, for a new order, some minutes. From Paris to Berlin it is 15 GB: a larger graph needs `--part`.
+Luxembourg takes 0.2 GB of memory and seconds, Belgium 1.2 GB and, for a new order, some minutes. From Paris to Berlin it is 15 GB. A larger graph needs both of these:
 
-Instead of Valhalla's file it also takes a finished pack of `graph-pack` (`<file>.pack`) and adds what is missing (0.7 GB of memory from Paris to Berlin instead of 14): all of its roads, the box is only noted
-in the manifest.
+**A finished road graph.** Instead of Valhalla's file, of which it reads the whole box at once, it also takes a pack of `graph-pack` (`<file>.pack`) and adds what is missing: 0.7 GB from Paris to
+Berlin instead of 14. It takes all of the pack's roads, the box is only noted in the manifest.
 
-**Building in parts.** `--part 3000000` divides the junctions into parts of at most so many (without dead ends and those with two roads), with few roads between them (`split.rs`),
+**Building in parts.** `--part 1000000` divides the junctions into parts of at most so many (without dead ends and those with two roads), with few roads between them (`split.rs`),
 and works on one part after the other. Roads with their ends in two parts are at the top of the hierarchy. Each part is read twice:
 
 1. Its order and its shortcuts. What is left of it are the ways between the roads at its borders. The top is a hierarchy of only those roads, over the ways of all parts.
@@ -72,6 +72,7 @@ and works on one part after the other. Roads with their ends in two parts are at
 
 Before that, the parts say which states the roads between them have: a turn restriction can begin in one part and end in another. So a part is looked at again whenever another one
 brings a new state to its border. The files have the same format and give the same routes as those built in one go, only another order. Now and then a cost differs by the tenth of a second that the hierarchy counts in.
+What is finished waits in memory until the last part is done, so that still grows with the graph: about 1 GB from Paris to Berlin.
 
 `--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs.
 
