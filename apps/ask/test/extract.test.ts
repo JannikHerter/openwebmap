@@ -377,7 +377,8 @@ Gutschein 50,00 €`,
     expect(
       read([
         ...["GOLDFRITTEN GROSS", "Süßkartoffel-Fritten mit Cheddarcreme", "Parmesan Trüffel Fries"],
-        ...["Apfelküchle", "Kaiserschmarrn"],
+        ...["Apfelküchle", "Kaiserschmarrn", "Ponzu-Sauce", "Gemischter Salat"],
+        "Süßkartoffel-Fritten mit Knoblauch, Hartkäse & Schnittlauch",
       ]),
     ).toEqual([]);
   });
@@ -414,6 +415,56 @@ Gutschein 50,00 €`,
       read(`Montag\nLinsen 8,50 €\nHauptgerichte\n${four}\nRostbraten 24,50 €`).at(-1),
     ).toEqual(["Rostbraten", "main"]);
     expect(read(`Jeder BURGER nur 10,90 €\n${four}`)[0]).toEqual(["Jeder BURGER nur", "special"]);
+  });
+
+  it("tells what costs that much at lunchtime only", () => {
+    const read = (text: string, path = "/speisekarte") =>
+      extractMenu(doc(text, { url: `https://gasthof.example${path}` })).map((d) => d.course);
+    const four = "Linsen 8,50 €\nGulasch 8,50 €\nCurry 8,50 €\nLasagne 8,50 €";
+    const all = (course: string) => Array(4).fill(course);
+    for (const heading of [
+      "Mittags-Menü\nMontag bis Freitag von 11:30 - 14:30",
+      "Mittagstisch / Business Lunch",
+      "MITTAGSKARTE",
+      "Lunch specials",
+      "Menu du midi",
+      "HAUPTGERICHTE MITTAGS",
+    ])
+      expect(read(`Willkommen\n${heading}\n${four}`), heading).toEqual(all("lunch"));
+    for (const path of ["/uploads/mittagstisch.pdf", "/karte?menu=mittags-menu", "/lunch"])
+      expect(read(`Karte\n${four}`, path), path).toEqual(all("lunch"));
+    for (const line of ["mittags von 11.30 bis 14.30 Uhr geöffnet", "Nachmittag ab 15 Uhr"])
+      expect(read(`Karte\n${line}\n${four}`), line).toEqual(all("other"));
+    // (then comes the usual menu; a lunch menu with its hours has parts of its own)
+    expect(read(`Karte\nMittagstisch\n${four}\nHauptgerichte\nRostbraten 24,50 €`).at(-1)).toBe(
+      "main",
+    );
+    const parts = `Karte\nMittagstisch 11:30 - 14:00 Uhr\n${four}\nCurry\nChicken Korma 9,50 €\nVorspeisen\nBruschetta 7,50 €\nHauptgerichte\nRostbraten 24,50 €`;
+    expect(read(parts).slice(4)).toEqual(["lunch", "starter", "main"]);
+    // (a link to it above everything)
+    const far = `Karte\nMittagstisch\n${"Ein Satz über uns\n".repeat(12)}${four}`;
+    expect(read(far)).not.toContain("lunch");
+  });
+
+  it("takes no season for a week, and no dish below the extras for one", () => {
+    const text =
+      "Speisekarte\nHauptgerichte\nRostbraten 24,50 €\nExtras: Kräuterbutter 1,50 €, Pfeffersoße 2,00 €\nKässpätzle 9,90 €\nMaultaschen 9,50 €\nLinsen 9,80 €";
+    const read = (t: string) => extractMenu(doc(t, { url: "https://gasthof.example/speisekarte" }));
+    expect(read(text).map((d) => d.price)).toEqual([24.5, 9.9, 9.5, 9.8]);
+    for (const line of [
+      "Winterspeisekarte vom 1.11. bis 28.2.",
+      "Speisekarte - Betriebsferien vom 24.12. bis 6.1.",
+      "Extra große Portion: Schnitzel 19,90 €",
+    ])
+      expect(
+        read(`${line}\nKässpätzle 9,90 €\nMaultaschen 9,50 €\nLinsen 9,80 €\nGulasch 12,50 €`)
+          .slice(-4)
+          .map((d) => d.course),
+        line,
+      ).toEqual(Array(4).fill("other"));
+    expect(
+      read("Wochenkarte vom 28.12. bis 3.1.\nLinsen 9,80 €\nCurry 9 €\nReis 8 €\nSuppe 6 €")[0],
+    ).toMatchObject({ course: "special" });
   });
 
   it("takes no extra for a dish", () => {

@@ -392,8 +392,12 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
     stop.traits.some((t) => t.id === "lunchMenu" && !t.not) || (at >= "11:00" && at <= "14:30");
   const known = place.dishes.filter((d) => fresh(d.seen, now));
   const holds = (d: Dish) =>
-    d.course !== "special" && !ON_DAYS.test(d.name) && (noon || !AT_NOON.test(d.name));
-  const menu = known.filter(holds);
+    d.course !== "special" &&
+    !ON_DAYS.test(d.name) &&
+    (noon || !(d.course === "lunch" || AT_NOON.test(d.name)));
+  const menu = known
+    .filter(holds)
+    .map((d) => (d.course === "lunch" ? { ...d, course: "main" as const } : d));
   if (price.of === "coffee") {
     const cups = menu.filter((d) => d.course === "coffee" && d.price >= 1 && d.price < 12);
     // ("cappuccino under €4": a plain coffee's price says nothing about that)

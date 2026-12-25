@@ -604,8 +604,19 @@ describe("answers come from stored facts only", () => {
       ["lunch", [...dear, ...[1, 2, 3].map((i) => dish(`Mittagsmenü ${i}`, 9.5))]],
       ["monday", [...dear, dish("Schnitzel mit Salat", 8.5, { course: "special" })]],
       ["side", [...dear, dish("Kässpätzle", 3, { course: "side" })]],
+      [
+        "noon",
+        [...dear, ...["Korma", "Masala", "Curry"].map((w) => dish(w, 9, { course: "lunch" }))],
+      ],
     ] as Array<[string, Dish[]]>)
-      db.add({ id, lon: 10, lat: 48.4, tags: { amenity: "restaurant", name: id } }, [], dishes);
+      db.add(
+        {
+          ...{ id, lon: 10, lat: 48.4 },
+          tags: { amenity: "restaurant", name: id, opening_hours: "10:00-23:00" },
+        },
+        [],
+        dishes,
+      );
     const says = (more: object) => {
       const price = { max: 10, of: "main", currency: "EUR" };
       const stop = { find: ["amenity=restaurant"], traits: [], nearby: [], price, ...more };
@@ -619,8 +630,10 @@ describe("answers come from stored facts only", () => {
       );
       return [stops[0]?.fits, unknown].map((list) => list?.map((p) => p.id).sort());
     };
-    expect(says({ traits: [{ id: "lunchMenu", optional: true }] })[0]).toEqual(["lunch"]);
-    expect(says({})).toEqual([[], ["lunch", "monday"]]);
+    expect(says({ traits: [{ id: "lunchMenu", optional: true }] })[0]).toEqual(["lunch", "noon"]);
+    expect(says({ time: { day: "we", at: "12:30" } })[0]).toEqual(["lunch", "noon"]);
+    expect(says({ time: { day: "we", at: "19:00" }, dish: ["curry"] })[0]).toEqual([]);
+    expect(says({})).toEqual([[], ["lunch", "monday", "noon"]]);
     expect(says({ dish: ["schnitzel"] })).toEqual([[], ["monday"]]);
     expect(says({ dish: ["kässpätzle"] })[0]).toEqual([]);
     db.close();

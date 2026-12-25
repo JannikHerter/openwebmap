@@ -1938,3 +1938,21 @@ it("looks for a place that has something nearby, too", () => {
   expect(query?.stops[0]?.name).toBe("Sparkasse");
   expect(sure("Sparkasse in der Nähe")).toBeUndefined();
 });
+
+it("drops no cocktails, no neighbour's price and no view of a town", () => {
+  for (const question of [
+    "a bar with live music and cocktails",
+    "Bar mit Terrasse und Cocktails",
+    "bar met livemuziek en cocktails",
+    "bar avec musique live et cocktails",
+    "playground near a restaurant under €15",
+    "Spielplatz in der Nähe eines Restaurants unter 15 €",
+    "Restaurant neben einem Café unter 15 €",
+    "a bar with a view of Ulm",
+    "bar with views of Ulm",
+  ])
+    expect(sure(question), question).toBeUndefined();
+  expect(sure("restaurant near a playground under €15")?.price?.max).toBe(15);
+  expect(sure("Restaurant unter 15 € neben einem Café")?.price?.of).toBe("main");
+  expect(sure("bar with a view in Ulm")?.traits.map((t) => t.id)).toEqual(["view"]);
+});

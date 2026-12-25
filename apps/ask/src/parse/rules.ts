@@ -671,6 +671,7 @@ const DRINK =
   /^(kaffee|coffee|koffie|((einen )?kaffee|koffie) (trinken|drinken)|drink (a )?coffee|boire un cafe)$/;
 const POURED =
   /^(cocktails?|longdrinks?|drinks?|bier|biere|beers?|biertje|pints?|wein|weine|wines?|vin|vins|wijn|wijntje|aperol|spritz)$/;
+const COCKTAILS = /^(cocktails?|longdrinks?)$/;
 const FED = /mittag|abend|lunch|dinner|diner|d[eé]jeuner|food|essen|\beat\b|eten|manger/i;
 /** "my hotel", "unserer Kita": one of them, and only the user knows which. */
 const MINE = /^(my|our|mein(e[mnrs]?)?|unser(e[mnrs]?)?|mijn|onze?|mon|ma|mes|notre|nos)$/;
@@ -1643,6 +1644,8 @@ function readStop(
         else if (eats && join && !isMeal(kind.find)) left.push(rawOf([p]));
         stop.find = kind.find;
       } else if (both && kind.find.join() === W.EATING.join()) left.push(rawOf([p]));
+      // ("Bar mit Live-Musik und Cocktails": whether it has any, nothing says)
+      else if (COCKTAILS.test(word)) left.push(rawOf([p]));
       else if (kind.find.some((f) => stop.find.includes(f))) continue;
       // ("nach dem Kino essen" is about both, "ein Restaurant zum Essen" isn't)
       else if (
@@ -2329,7 +2332,20 @@ function readSpoken(
   // "a museum, then lunch under €15": it is about the lunch. (Of three, nobody knows which.)
   const atEnd = groups.length > 1 && (price.index ?? 0) >= thenAt(spoken.text);
   const priced = atEnd ? groups.length - 1 : 0;
-  if (price.max !== undefined && (unsaid || (atEnd && groups.length > 2)))
+  // "playground near a restaurant under €15": the price is the neighbour's, and no query can say that
+  const last = pieces(tokensOf(spoken.text.slice(0, price.index ?? 0)))
+    .map((p) => has(p, "kind")?.find)
+    .filter((f) => !!f)
+    .at(-1);
+  const theirs =
+    !!last &&
+    !last.every((f) => OUTSIDE.test(f)) &&
+    !!stops[priced]?.nearby.some((n) => n.find.join() === last.join()) &&
+    // (but "Restaurant neben einem Kino unter 15 €")
+    (last.some((f) => FOODISH.has(f)) ||
+      !stops[priced]?.find.length ||
+      !stops[priced]?.find.every((f) => W.EATING.includes(f)));
+  if (price.max !== undefined && (unsaid || theirs || (atEnd && groups.length > 2)))
     left.push(`${price.max}`);
   // (what a drink costs, nobody asked our facts yet)
   else if (
@@ -2348,6 +2364,8 @@ function readSpoken(
     const base = first.find.length || stops.length > 1 ? first.find : before;
     const of: AskPrice["of"] =
       named === "coffee" &&
+      // ("Restaurant unter 15 € neben einem Café")
+      !first.nearby.some((n) => n.find.includes("amenity=cafe")) &&
       first.traits.every((t) => t.id === "cake") &&
       // ("Café mit Kuchen unter 5 €": there the café is the place, and the cake costs that much)
       !(first.traits.length && first.find.join() === "amenity=cafe")
@@ -2412,7 +2430,15 @@ function readSpoken(
   if (!named && vain && !left.length) left.push(question);
   // "with a view of the lake" looks for no lake, and "etwas mit Terrasse am See" neither
   // (but "a café with a view on Sunday")
-  if (VIEW_OF.test(talk) && kind && first.find.every((f) => OUTSIDE.test(f)) && !left.length)
+  const seen = VIEW_OF.exec(talk);
+  // ("a bar with a view of Ulm" may be anywhere)
+  const viewed =
+    where.is?.kind === "place" &&
+    !!seen &&
+    ` ${talk.slice(seen.index + seen[0].length)} `
+      .replace(/^ (the|den|die|das|dem|de|het|la|le|les) /, " ")
+      .startsWith(` ${foldWords(where.is.text).join(" ")} `);
+  if (seen && kind && (viewed || first.find.every((f) => OUTSIDE.test(f))) && !left.length)
     left.push(question);
   else if (!previous && first.traits.some((t) => INDOORS.has(t.id)) && isPlaced(groups[0] ?? []))
     left.push(question);
