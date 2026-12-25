@@ -1051,6 +1051,7 @@ describe("transit-prepare-feed.py", () => {
 
     // (people stay seated from a1 to a2, so on Wednesdays b1 isn't the same)
     it.each([
+      ["a time has no seconds", "a2,10:05,10:05,s2,1,\na2,10:15,10:15,s3,2,\n", "7", ""],
       [
         "the next trip has no departure at its first stop",
         "a2,08:15:00,,s2,1,\na2,08:25:00,08:25:00,s3,2,\n",
