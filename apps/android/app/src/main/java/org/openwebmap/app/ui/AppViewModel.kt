@@ -85,6 +85,8 @@ import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.refreshMs
+import org.openwebmap.app.core.api.runsToAsk
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
@@ -2218,6 +2220,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.computeForServer(server) { c.transit.trip(departure) }
     } catch (_: TransitException) {
         null
+    }
+
+    /**
+     * Keeps the open connection up to date while its panel is on the screen: about one small
+     * request a minute for each ride still to come (web: LiveTrip.tsx `useLiveTrips`).
+     */
+    suspend fun followTrip(found: TransitItinerary) {
+        while (true) {
+            val server = _ui.value.routeServer ?: return
+            val known = _ui.value.transitSearch?.live(found) ?: return
+            if (runsToAsk(known.trip, now(), known.at).isEmpty()) return
+            delay((known.askedAt + refreshMs(known.trip, now()) - now()).coerceAtLeast(0))
+            val live = c.computeForServer(server) { c.transit.refresh(known, now()) }
+            _ui.update {
+                // (a new search meanwhile has its own)
+                val search = it.transitSearch?.takeIf { s -> s.live(found).trip === known.trip } ?: return@update it
+                it.copy(transitSearch = search.copy(live = search.live + (found.id to live)))
+            }
+        }
+    }
+
+    /** Lets [followTrip] ask at once when it starts again. */
+    fun retryTrip(found: TransitItinerary) = _ui.update {
+        val search = it.transitSearch ?: return@update it
+        it.copy(transitSearch = search.copy(live = search.live + (found.id to search.live(found).copy(askedAt = 0))))
     }
 
     /** The time of day (see `AppContainer.clock`). */
@@ -4364,7 +4391,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         transitFrom = start
         try {
-            val time = s.tripTime ?: now()
+            val asked = now()
+            val time = s.tripTime ?: asked
             val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
@@ -4372,7 +4400,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val outside = if (found) null else outsideRegion(transitEndpoints())
             _ui.update {
                 it.copy(
-                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes),
+                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes, foundAt = asked),
                     routeServer = server, routeLoad = if (found) RouteLoad.READY else noRoute(outside), outsideCountry = outside?.country,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
