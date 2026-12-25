@@ -29,6 +29,11 @@ Looked at:
   busy for up to a second at a time. The map is a canvas 200 px larger than the screen
   in an element that scrolls, which the browser does without the page. In Chrome on an Android
   emulator all touches got through while the page was blocked.
+- **The processor draws it, not the GPU** (`willReadFrequently` on the canvas). On a Galaxy A52s
+  Firefox 150 left areas out when the GPU drew them, another part each time: of four drawings of the
+  same view one was right, the others had 13 to 22 % wrong pixels. Smaller paths, only the shapes on
+  the screen, or drawing in stripes didn't cure it. The processor was right six times out of six, in 52 ms
+  instead of about 110 ms.
 - **The app's map takes over** (`src/first/handover.ts`): invisible at first, it follows the start
   map's camera, and appears once it has drawn the same view, also under a finger. The search
   box hands over its text, cursor and results, not in the middle of a word.
