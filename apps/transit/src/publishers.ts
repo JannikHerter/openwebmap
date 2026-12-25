@@ -33,6 +33,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~",
   },
   {
+    name: "LETEC (TEC)",
+    licence: "CC0",
+    url: "https://transportdata.be/en/dataset/tec-gtfs",
+  },
+  {
     name: "Sofia Municipality",
     licence: "CC BY 4.0",
     url: "https://www.sofia.bg/bg/transport-data",

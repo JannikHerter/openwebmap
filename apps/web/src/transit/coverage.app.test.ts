@@ -6,18 +6,17 @@ import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "j
 
 const PLAN = "/api/transit/v6/plan";
 
-test("public transport in Belgium says why there is no connection, or not all of them", async () => {
-  const BRUSSELS_ANTWERP =
-    "/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit";
-  await openApp(BRUSSELS_ANTWERP, { routes: driveRoutes });
-  expect(await screen.findByText(/Belgium: public transport is not available yet/)).toBeTruthy();
+test("public transport in Montenegro says why there is no connection, or not all of them", async () => {
+  const PODGORICA_BAR = "/?dir=19.2636,42.4411;19.1003,42.0937&names=Podgorica|Bar&mode=transit";
+  await openApp(PODGORICA_BAR, { routes: driveRoutes });
+  expect(await screen.findByText(/Montenegro: public transport is not available yet/)).toBeTruthy();
   // only cross-border trains from the neighbours' timetables
-  const { $ } = await openApp(BRUSSELS_ANTWERP, {
+  const { $ } = await openApp(PODGORICA_BAR, {
     routes: { ...driveRoutes, [PLAN]: connections },
   });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   expect(
-    await screen.findByText(/Belgium: local buses, trams and trains aren't included yet/),
+    await screen.findByText(/Montenegro: local buses, trams and trains aren't included yet/),
   ).toBeTruthy();
 });
 
@@ -93,7 +92,7 @@ test("the Belgian warning follows a refreshed start and ignores a skipped stop",
   await click(box("Start"));
   await click(await option("Your location"));
   const warning = () =>
-    screen.queryByText(/Belgium: local buses, trams and trains aren't included yet/);
+    screen.queryByText(/Belgium: only Wallonia's buses, trams and metro are included so far/);
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   await waitFor(() => expect(warning()).not.toBeNull());
 

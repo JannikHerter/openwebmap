@@ -1036,6 +1036,7 @@
     <string name="transitIncomplete">%1$s : seuls certains horaires sont inclus pour l\'instant, souvent ceux de quelques régions et villes ou des trains seulement, parfois seulement pour les deux prochaines semaines. Des trajets peuvent manquer.</string>
     <string name="transitNoTrains">%1$s : la plupart des trains et le métro de certaines villes manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
     <string name="transitNoCities">%1$s : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes manquent encore. Il peut exister de meilleurs trajets que ceux affichés.</string>
+    <string name="transitOnlyWallonia">%1$s : seuls les bus, trams et métros de Wallonie sont inclus pour l\'instant. Il manque la plupart des trains et tous les transports locaux de Bruxelles et de Flandre. Il peut y avoir une meilleure liaison que celles affichées.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>

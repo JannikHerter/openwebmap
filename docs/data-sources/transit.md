@@ -50,7 +50,6 @@ the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)
 because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
-`at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
 
 **France**: 376 feeds are on (Monaco's one is off), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
@@ -186,6 +185,7 @@ import would never run.
 | `it-sardegna-…` (7) | [Region of Sardinia](https://www.sardegnamobilita.it/open-data), [CTM](https://www.ctmcagliari.it/opendata/) | [Sardinia](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki): ARST's buses, trams and trains, the cities' buses, the ferries to the small islands; no Trenitalia | CC BY 4.0, CTM CC BY 3.0 IT | weekly to when it changes | not used |
 | `it-bologna`, `it-ferrara` | [Tper](https://solweb.tper.it/web/tools/open-data/open-data.aspx) | [Buses of both provinces](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | CC BY 3.0 IT | about monthly | not used |
 | `gr-thessaloniki` | [OSETH](https://data.gov.gr/dataset/dedomena-astikon-sygkoinonion-p-e-thessalonikis) | [Thessaloniki's buses](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki), no metro | CC BY 4.0 | when it changes | none open |
+| `be-tec` | [LETEC](https://transportdata.be/en/dataset/tec-gtfs) (TEC) | [Wallonia](#wallonia-be): buses, Charleroi's light metro, Liège's tram | CC0 1.0 | monthly, made anew daily | not used |
 | `dk` | [Rejseplanen](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs) | [Denmark](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | about every two weeks | not open |
 | `lt` | [Lithuanian Transport Safety Administration](https://data.gov.lt/datasets/1929/) | [Lithuania](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | daily | none |
 | `bg-sofia` | [Sofia Municipality](https://www.sofia.bg/bg/transport-data) | [Sofia](#denmark-lithuania-sofia-and-cyprus): city transport with the metro | CC BY 4.0 | daily | delays, alerts |
@@ -721,6 +721,14 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Cagliari: 29 De
   Thessaloniki: "Creative Commons Attribution 4.0 International".
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
+### Wallonia (BE)
+
+Read and counted on 2026-12-25: TEC's 20,800 trips on Tuesday, 12 January 2027 (19,964 by bus, 518 of Charleroi's light metro, 346 of Liège's tram), valid until 22 March 2027.
+
+- **The note:** Belgium has a text of its own (`onlyWallonia`): only Wallonia's local transport is there, most trains and everything local in Brussels and Flanders are missing.
+- **Licence:** CC0 1.0. It stands on the [file's own page](https://transportdata.be/en/dataset/tec-gtfs/resource/ecd983c4-e48c-4078-85af-835640881dba) at Belgium's access point, entered by the operator
+  ("Conditions for usage: License … License type: Creative Commons CC0 1.0 Universal"), not on the dataset's. We load the address given there, which needs no key.
+
 ### Occupancy forecasts at departure
 
 The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
@@ -754,7 +762,6 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **SNCB/NMBS** (BE rail) | GTFS + GTFS-RT | Download link is personal, issued after accepting the [SNCB open data licence](https://www.belgiantrain.be/en/3rd-party-services/mobility-service-providers/public-data) | Request access, put the personal URL into `TRANSIT_FEEDS` (id `be-sncb`) and `TRANSIT_RT_FEEDS` |
 | **De Lijn** (Flanders) | GTFS + GTFS-RT (trip updates, alerts) | API key (`bmc-partner-key`) from the [De Lijn open data portal](https://data.delijn.be) | Register, then the download needs a header: extend `download-transit.sh` with per-feed headers |
 | **STIB-MIVB** (Brussels) | GTFS | API key from the [STIB open data portal](https://data.stib-mivb.brussels) | Same as De Lijn |
-| **TEC** (Wallonia) | GTFS + GTFS-RT | API key (same BMC portal as De Lijn) | Same as De Lijn |
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
@@ -762,9 +769,9 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 | **Golemio GTFS-RT** (Prague realtime) | Delays, positions, alerts. All 1,408 trips of a snapshot matched the timetable (2026-12-23) | The [documentation](https://api.golemio.cz/docs/openapi/) asks for a personal key, though the server answers without one | Register for a free key, then the fetch needs a header; or ask Golemio whether the feed may be read without |
 
-Without SNCB, De Lijn, STIB and TEC, **Belgium only has the international/cross-border
+Without SNCB, De Lijn and STIB, **Belgium only has Wallonia's local transport (TEC) and the international/cross-border
 trains contained in the DE and NL feeds** (ICE/Eurostar to Brussels, IC Amsterdam–Brussels,
-Aachen–Liège …). Domestic Belgian trains, trams, buses and metro are missing until the owner
+Aachen–Liège …). The other trains, and the trams, buses and metro of Brussels and Flanders, are missing until the owner
 registers.
 
 ## Import
@@ -1945,7 +1952,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
-- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
+- **Belgium:** only [Wallonia's local transport](#wallonia-be), see also "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
   Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
   **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without the trains.
   **Bulgaria:** only [Sofia](#denmark-lithuania-sofia-and-cyprus).

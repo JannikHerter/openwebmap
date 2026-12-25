@@ -86,6 +86,7 @@
   "transitIncomplete": "{country}: only some timetables are included so far, often of single regions and cities or only the trains', and some only for the next two weeks. Connections may be missing.",
   "transitNoTrains": "{country}: most trains and some cities' metros are missing here, because we don't have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.",
   "transitNoCities": "{country}: most trains are included, but many cities' buses, trams and metros are still missing. There may be a better connection than the ones shown.",
+  "transitOnlyWallonia": "{country}: only Wallonia's buses, trams and metro are included so far. Most trains are missing, and so is everything local in Brussels and Flanders. There may be a better connection than the ones shown.",
   "routeError": "Routing is not available right now.",
   "transitError": "Public transport planning is not available right now.",
   "fastest": "Fastest",

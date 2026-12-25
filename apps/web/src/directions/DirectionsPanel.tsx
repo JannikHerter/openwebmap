@@ -721,6 +721,7 @@ const MODES: Array<{
 const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
   noTrains: "transitNoTrains",
   noCities: "transitNoCities",
+  onlyWallonia: "transitOnlyWallonia",
   some: "transitIncomplete",
 };
 

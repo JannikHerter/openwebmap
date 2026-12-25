@@ -2939,7 +2939,7 @@ open class AppFlowTest : AppTest() {
         compose.runOnIdle { model.directionsTo(Place("atomium", "Atomium", LngLat(4.3415, 50.895))) }
         waitForTag("route-0")
         tap("mode-TRANSIT")
-        waitForTag("transitPartlyUncovered")
+        waitForText(app.getString(R.string.transitOnlyWallonia, "Belgium"))
 
         // The last drive started in Belgium. The new transit trip stays in Liechtenstein.
         runBlocking { phone.moveTo(LngLat(9.5091, 47.1666)) }
@@ -2947,7 +2947,7 @@ open class AppFlowTest : AppTest() {
         waitForText("Schloss Vaduz")
         waitForTag("itinerary-0")
         assertEquals("47.166600,9.509100", fakeHttp().planQueries.last()["fromPlace"])
-        assertEquals(0, shown("transitPartlyUncovered"))
+        assertEquals(0, shown("transitIncomplete"))
 
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
