@@ -73,6 +73,14 @@ function dwd(runs: Record<string, "complete" | "growing"> = { [RUN]: "complete" 
   return { asked, fetchImpl, runs, fail: (on: boolean) => (down = on) };
 }
 
+function later() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 let dir = "";
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "weather-map-"));
@@ -218,10 +226,23 @@ describe("the pictures", () => {
 
   it("are made for the hour a slider stopped at before those it passed", async () => {
     const server = dwd();
-    const map = new WeatherMap(dir, "test", server.fetchImpl);
+    // (the downloads wait until all hours are asked for, one after the other)
+    const { promise: asked, resolve: release } = later();
+    const map = new WeatherMap(dir, "test", (async (url: string) => {
+      const answer = server.fetchImpl(url);
+      if (url.includes("T_2M") && url.endsWith(".grib2")) await asked;
+      return answer;
+    }) as typeof fetch);
     await map.hours();
-    const hours = ["027", "030", "033", "036", "039", "042"];
-    await Promise.allSettled(hours.map((h) => map.picture(`2026122512-${h}`, "temperature")));
+    const make = vi.spyOn(map as unknown as { make: () => Promise<void> }, "make");
+    const pictures = [];
+    for (const hour of ["027", "030", "033", "036", "039", "042"]) {
+      pictures.push(map.picture(`2026122512-${hour}`, "temperature"));
+      await vi.waitFor(() => expect(make).toHaveBeenCalledTimes(pictures.length));
+    }
+    const done = Promise.allSettled(pictures);
+    release();
+    await done;
     const files = server.asked.flatMap((p) => /T_2M.*PT(\d+)H/.exec(p)?.[1] ?? []);
     expect(files).toEqual(["027", "030", "033", "042", "039", "036"]);
   });
