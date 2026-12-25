@@ -87,8 +87,9 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    time, or for certain lines or trips, stay.
 9. **The same trip once per set of days** (--same-trips merge, for every feed without realtime
    data): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with the same
-   calls. In Great Britain's bus files these are half of all stop times. The first one in the file
-   stays and runs on the days of all. Only trips that are the same in all a passenger could notice
+   calls. In Great Britain's bus files these are half of all stop times. The one that runs until
+   the latest day stays, so that its id is still there after the next days' imports, and runs on
+   the days of all. Only trips that are the same in all a passenger could notice
    (SAME_TRIP, and every column of the stop times), and that no other row names. Trips that one
    vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
    names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one.
@@ -373,6 +374,16 @@ def service_days(z, names, lo, hi):
                 else:
                     s.discard(d)
     return days
+
+
+def last_days(z, names):
+    """The last day of each service_id, also after the imported ones, as its file has it (YYYYMMDD)."""
+    last = {}
+    for name, column in (("calendar.txt", "end_date"), ("calendar_dates.txt", "date")):
+        for r in read_rows(z, name) if name in names else ():
+            if r and r.get("exception_type", "1").strip() == "1":
+                last[r["service_id"]] = max(last.get(r["service_id"], ""), r[column].strip())
+    return last
 
 
 def trips_in(z, other, keep, lo, hi):
@@ -897,7 +908,8 @@ def merge_days(folder, lo, hi):
     # (a bit for each day)
     days = {k: sum(1 << (d - lo).days for d in v) for k, v in service_days(z, names, lo, hi).items()}
     named = named_trips(z, names)
-    rows, on, looks, blocks, taken = collections.Counter(), {}, {}, {}, set()
+    rows, on, looks, blocks, taken, until = collections.Counter(), {}, {}, {}, set(), {}
+    last = last_days(z, names)
     for r in read_rows(z, "trips.txt"):
         trip, block = r.get("trip_id"), r.get("block_id")
         rows[trip] += 1
@@ -905,6 +917,7 @@ def merge_days(folder, lo, hi):
             blocks.setdefault(block, []).append(trip)
         if trip and trip not in named and days.get(r.get("service_id")):
             on[trip] = days[r["service_id"]]
+            until[trip] = last.get(r["service_id"], "")
             looks[trip] = tuple(r.get(c, "") for c in SAME_TRIP)
     # A block with a trip that can't be compared stays as it is (MOTIS doesn't join any trip of a block
     # by its block_id when a stay-seated transfer names one of them), and so does a very big one
@@ -946,7 +959,9 @@ def merge_days(folder, lo, hi):
         if len(trips) > 1 and trips[0] in in_chain and all(calls.get(t) and t in ends and t not in odd for t in trips):
             whole += [c for c in chains(trips, ends, on) if len({on[t] for t in c}) == 1]
     order = {t: i for i, t in enumerate(on)}
+    # (the first of these stays)
     whole.sort(key=lambda c: min(order[t] for t in c))
+    whole.sort(key=lambda c: max(until[t] for t in c), reverse=True)
     same = {}
     for c in whole:
         c.sort(key=lambda t: (ends[t][0] if len(c) > 1 else b"", looks[t], calls[t]))

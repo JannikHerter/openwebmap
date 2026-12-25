@@ -915,6 +915,27 @@ describe("transit-prepare-feed.py", () => {
       return { log, left };
     };
 
+    it.each([
+      ["its service's last day", "mo,20261214,2\n", "b"],
+      // (not that of a cancellation)
+      ["an exception's day too", "we,20270701,1\nmo,20270801,2\n", "c"],
+    ])("become the one that ends last, by %s", (_, dates, stays) => {
+      const { left } = merged(
+        {
+          a: ["mo", "Eu,1,,", calls("a")],
+          b: ["tu", "Eu,1,,", calls("b")],
+          c: ["we", "Eu,1,,", calls("c")],
+        },
+        {
+          "calendar.txt": calendar
+            .replace(/^mo.*$/m, "mo,1,0,0,0,0,0,0,20261201,20261214")
+            .replace(/^tu.*$/m, "tu,0,1,0,0,0,0,0,20261201,20270630"),
+          "calendar_dates.txt": `service_id,date,exception_type\n${dates}`,
+        },
+      );
+      expect(left).toEqual([["same-trips-0", stays]]);
+    });
+
     it("become the first of them, on the days of all", () => {
       const { log, left } = merged({
         a: ["mo", "Eu,1,,v1", calls("a")],
