@@ -66,6 +66,13 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var reviews: String? = null
 
+    /** A review as signed, by its id. */
+    val reviewOriginals = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Takes a signed review (its JWT), an edit or a deletion; false refuses it. Never sent to Mangrove. */
+    @Volatile
+    var onReview: (String) -> Boolean = { false }
+
     /** The weather service's answer about warnings; without one there are none. */
     @Volatile
     var warnings: String? = null
@@ -204,6 +211,8 @@ class FakeHttp(private val context: Context) : Http {
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
                    {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
             path == "/api/places/v1/reviews" -> reviews ?: return HttpResponse(404, "")
+            path.startsWith("/api/places/v1/reviews/original/") ->
+                reviewOriginals[path.substringAfterLast('/')] ?: return HttpResponse(404, "")
             path == "/api/places/v1/street" -> """{"picture":null}"""
             path == "/api/places/v1/street/viewpoints" -> """
                 {"pictures":[
@@ -381,6 +390,7 @@ class FakeHttp(private val context: Context) : Http {
             }
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
+            "/api/places/v1/reviews" -> if (onReview(org.json.JSONObject(body).getString("jwt"))) HttpResponse(200, """{"ok":true}""") else HttpResponse(502, "")
             "/api/places/v1/notes" -> HttpResponse(201, """{"id":7,"url":"https://www.openstreetmap.org/note/7"}""")
             else -> HttpResponse(404, "Not found")
         }

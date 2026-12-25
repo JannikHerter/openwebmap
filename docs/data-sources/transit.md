@@ -97,7 +97,7 @@ What an earlier trial that day and this one found, and what became of it:
 
 **Realtime has its own licence** (`rt_licence`, `rt_licence_at`): DELFI's timetable is CC BY 4.0, its
 service alerts are CC BY-SA 4.0. Addresses without one aren't used. On 2026-12-23 it was read for all
-of them but Sofia's, Metro Bilbao's and Messina's. DELFI's is on
+of them but Metro Bilbao's and Messina's. DELFI's is on
 [Mobilithek](https://mobilithek.info/offers/747118037921857536), OpenOV's
 [licence file](https://gtfs.openov.nl/LICENSE.TXT) covers "both scheduled and real-time feed", and
 the French addresses are the publisher's own in the dataset whose licence the timetable has. Third
@@ -174,8 +174,12 @@ import would never run.
 | `es-madrid-bus`, `es-madrid-interurban`, `es-madrid-rail` | [CRTM](https://www.crtm.es/licencia-de-uso) | Madrid's buses, the region's, light rail; no metro | [its own terms](https://www.crtm.es/licencia-de-uso) | when it changes | none open |
 | `es-valencia`, `es-malaga`, `es-mallorca`, `es-metro-bilbao` | [València](https://opendata.vlci.valencia.es/dataset/google-transit-lines-stops-bus-schedules), [Málaga](https://datosabiertos.malaga.eu/dataset/lineas-y-horarios-bus-google-transit), [Mallorca](https://www.tib.org/en/sobre-ctm/portal-de-transparencia/dades-obertes), [Bizkaia](https://data.ctb.eus/en/pages/legal-notice) | city buses; Mallorca's buses, metro and trains; Bilbao's metro | CC BY 4.0 | some days to weeks | not used |
 | `pt-carris-metropolitana`, `pt-cascais` | [Carris Metropolitana](https://github.com/carrismetropolitana/gtfs), [Cascais Próxima](https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/) | [Lisbon's region](#spain-portugal-italy-and-poland): buses | CC BY 4.0 | some days | not used |
-| `it-roma`, `it-milano`, `it-genova`, `it-calabria`, `it-lecce`, `it-trento`, `it-toscana-tft` | [Rome](https://www.dati.gov.it/view-dataset/dataset?id=5bb208ed-e7ce-48c7-afc4-bf8dd15ea6fc), [Milan](https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79), [Genoa](https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee), [Calabria](https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536), [Lecce](https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b), [Trento](https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572), [Tuscany](https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb) | [Italy](#spain-portugal-italy-and-poland): city transport, Calabria's buses, two bus lines at Arezzo; no trains | CC BY 4.0 | daily to twice a year | not used |
+| `it-roma`, `it-milano`, `it-genova`, `it-calabria`, `it-lecce`, `it-trento`, `it-toscana-tft` | [Rome](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000), [Milan](https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79), [Genoa](https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee), [Calabria](https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536), [Lecce](https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b), [Trento](https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572), [Tuscany](https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb) | [Italy](#spain-portugal-italy-and-poland): city transport, Calabria's buses, two bus lines at Arezzo; no trains | CC BY 4.0, Rome CC BY-SA 4.0 | daily to twice a year | not used |
 | `pl-krakow-a`, `pl-krakow-m`, `pl-krakow-t`, `pl-gdansk`, `pl-szczecin` | [Kraków](https://gtfs.ztp.krakow.pl/), [Gdańsk](https://ckan.multimediagdansk.pl/dataset/tristar), [Szczecin](https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs) | [Poland](#spain-portugal-italy-and-poland): city buses and trams; no trains | CC BY 4.0, Szczecin CC0 1.0 | daily to weekly | Szczecin's |
+| `dk` | [Rejseplanen](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs) | [Denmark](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | about every two weeks | not open |
+| `lt` | [Lithuanian Transport Safety Administration](https://data.gov.lt/datasets/1929/) | [Lithuania](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | daily | none |
+| `bg-sofia` | [Sofia Municipality](https://www.sofia.bg/bg/transport-data) | [Sofia](#denmark-lithuania-sofia-and-cyprus): city transport with the metro | CC BY 4.0 | daily | delays, alerts |
+| `cy-…` (7) | [CYNAP](https://www.traffic4cyprus.org.cy/dataset/publictransportstatic), Cyprus' access point | [Cyprus](#denmark-lithuania-sofia-and-cyprus): every bus company | CC BY 4.0, and its logo | when it changes | not used |
 | `eu-flixbus` | [FlixBus](https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1), from transport.data.gouv.fr | FlixBus in all of Europe, FlixTrain: [coaches across borders](transit-timetable.md#coaches-across-borders) | ODbL 1.0 | when it changes | published, not used yet |
 | `eu-blablacar-bus` | [BlaBlaCar Bus](https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen), from transport.data.gouv.fr | Its coaches in all of Europe | ODbL 1.0 | daily, with the rides on sale | published, not used yet |
 
@@ -214,7 +218,7 @@ it). The legal notices link to the page too.
   two live reports all listings stay. With the number twice in one file (DELFI's RJX 260 to Salzburg and to München) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
   On timetable-only boards of 2026-12-29 at 22 stations (Luxembourg, Basel, Geneva, Saarbrücken, Czechia and
-  France; not checked: NL, BE, AT, DK, SI) 230 of 6,531 train departures were such second listings (44 of 515
+  France; not checked: NL, BE, AT, SI; Denmark [later](#denmark-lithuania-sofia-and-cyprus)) 230 of 6,531 train departures were such second listings (44 of 515
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
   that is regional in one file and long-distance in the other (railjets at Praha-Holešovice). Searches need no such rule: in 36 in France and across its borders MOTIS
   offered no connection twice.
@@ -557,11 +561,7 @@ only the trains', and the apps say so under a result (`GAPS` in the coverage lis
 - **Slovenia** writes the train's number behind the class ("EC 114"): `transit-prepare-feed.py` reads the class from it. About
   three trains a day stand twice on the boards of Ljubljana and Jesenice, Germany's copy with the number and the destination.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
-- **Cyprus waits** (`"waits_for": "cynap-logo"`): its seven files (CC BY 4.0, tried, all bus companies, no stop in the
-  north) are ready, but its [terms](https://www.traffic4cyprus.org.cy/pages/terms-and-conditions) also ask to show CYNAP's logo "in a
-  clearly visible position". That is an open question for the owner.
-- **Off:** Lithuania's and Sofia's files, whose licence we couldn't read at the publisher (the portal answers 403, the
-  page shows a CAPTCHA), and Latvia's buses: the server answers GitHub's runners, where the import runs, with 403.
+- **Off:** Latvia's buses: the server answers GitHub's runners, where the import runs, with 403.
 
 ### Finland, Norway, Sweden, Ireland and ÖBB
 
@@ -605,7 +605,7 @@ Only what is open, read on 2026-12-24:
 | IT | Rome, Milan, Genoa, Calabria, Lecce, Trento's city, Arezzo | **all trains** but those in the neighbours' files; every other city |
 | PL | Kraków, Gdańsk, Szczecin | **all trains** but those in the neighbours' files; Warsaw and the other cities |
 
-- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Portugal, Italy or Poland, and in Slovakia, Croatia and Serbia, says that most
+- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Portugal, Italy or Poland, and in Slovakia, Croatia, Serbia and Bulgaria, says that most
   trains are missing and there may be one (`noTrains` in both coverage lists). In Spain and Austria it's the other way round: trains, but few cities (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
   Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
@@ -618,9 +618,45 @@ Only what is open, read on 2026-12-24:
   1 December has few trips after 24 December, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".
   Six files end with 2026 and had no successor on 24 December: Lisbon's metro, Messina, Florence's trams and three small operators near Bilbao. They are `off` until
   there is one. The import's report names files that end within seven days.
-- **Licences:** CC BY 4.0, Szczecin CC0. Italy's are the ones entered at [dati.gov.it](https://www.dati.gov.it/). Madrid has [terms of its own](https://www.crtm.es/licencia-de-uso):
+- **Licences:** CC BY 4.0, Szczecin CC0, Rome CC BY-SA. Italy's others are the ones entered at [dati.gov.it](https://www.dati.gov.it/). That is
+  wrong for Rome: dati.gov.it says CC BY 4.0, the [city's own page](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000) "Attribuzione - Condividi allo stesso modo",
+  without a version. We take 4.0: the page it links puts that first, as the only one for data. The pages of Milan, Genoa, Lecce, Trento and
+  Tuscany agree with dati.gov.it (2026-12-25), Calabria's is gone. Madrid has [terms of its own](https://www.crtm.es/licencia-de-uso):
   any use, with "Powered by CRTM" and a link, and data that is kept current. Bilbao's asks not to alter the content.
 - **Off:** Palermo (its page names CC BY-SA and ODbL, and the file is of July 2024), Piedmont (its server doesn't answer GitHub's runners).
+- **None is `required`:** if one can't be loaded, the import goes on without it.
+
+### Denmark, Lithuania, Sofia and Cyprus
+
+Read, counted and tried on 2026-12-24 and 25 (Tuesday, 12 January 2027):
+
+| | Trips a day | There | Valid until |
+|---|---|---|---|
+| DK | 44,000 | everything: trains, S-tog, metro, light rail, buses, ferries | 24 March 2027, a new file about every two weeks |
+| LT | 29,900 | everything: every municipality's buses, Vilnius' and Kaunas' trolleybuses, coaches, LTG Link's 201 trains, Klaipėda's ferries | open-ended, new daily |
+| BG | 16,300 | Sofia's city transport with the metro, **no trains** and no other city | 23 December 2027 |
+| CY | 5,700 | all bus companies, no stop in the north. The island has no railway | 23 March 2027 (Pame Express: 29 January) |
+
+- **The apps show no note** for Denmark, Lithuania and Cyprus. For Bulgaria they say that most trains are missing (`noTrains`).
+- **Swedish trains in Denmark's file:** Öresundståg with its replacement buses (under Skånetrafiken's name) and Snälltåget, 149 to 215 trains a day (with the buses up to 429 trips), also far inside Sweden.
+  They are left out while Sweden's file, which has them from their operators, is good (`replaces`), else Denmark's come in. Compared for every day from 23 December to 24 March,
+  about 17,100 trips: Sweden's file has all of them, as long or longer, except in the nights of 7 to 11 February and on 7 March. In those five nights 43 of its late trains are shorter:
+  31 turn round in Malmö or at the airport (from København H 22:42, 23:44 and 00:26 run, 23:14 and 00:08 don't), 12 at København H instead of Østerport. It looks like
+  work on the track that Denmark's file doesn't know: the operator's own word counts, better than a train that may not run. On 7 March six trains lack a stop or the end.
+- **DSB's trains to Hamburg and Prague** are in Germany's file only in parts, split at Padborg, and Prague's at Děčín too. So Denmark's whole trains stay.
+  Six of them (RJ 382, 384 and 385, ECE 390, 394 and 396) are on some German boards twice, about ten listings a day at Hamburg Hbf, Altona, Berlin Hbf, Schleswig,
+  Dresden-Neustadt and Bad Schandau: the two files' departures there differ by 2 to 10 minutes, and the board joins listings within one. The boards at
+  83 places in Copenhagen and the countries around (5 and 9 January) lost no departure.
+- **Size:** the four make the timetable 0.3 GB bigger (5.4 → 5.7 GB, `tt.bin` 3.1 → 3.2 GB). All of the 434 feeds together import in 13 min.
+- **Classes:** `RJ` is high-speed, `ECE`, `IC` and `ICL` (InterCityLyn) are long-distance, the others regional: `rail_lines`.
+- **Greenland:** Denmark's file has Nuuk's buses. The map ends before that, they are left out.
+- **Licences**, read at the publishers: Denmark's [guidelines](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs): "Adgang til Rejseplans data sker under
+  Creative Commons BY 4.0 licens". They ask not to change the data so that it differs from the original or can be misread. [Lithuania](https://data.gov.lt/datasets/1929/): "Creative
+  Commons Attribution 4.0". [Sofia](https://www.sofia.bg/bg/transport-data): CC BY 4.0 for the timetable and the live data, without a registration.
+- **Cyprus' logo:** besides CC BY 4.0, the [terms](https://www.traffic4cyprus.org.cy/pages/terms-and-conditions) of its access point ask to show CYNAP's logo "in a clearly visible position"
+  in every app that uses its data. It stands at the top of the credits page that both apps link to under every result (`LOGOS` in `apps/transit/src/credits.ts`), as
+  long as one of its files is loaded. The owner said yes on 2026-12-25. The picture is the portal's, from our own server (`apps/web/public/cynap-logo.png`).
+  Android 0.8.0 and older don't open that page: their list of publishers is part of the app, so it lacks the logo and the publishers of every country added since.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
 ### Occupancy forecasts at departure
@@ -1172,10 +1208,62 @@ parameters and answer format, so the app didn't change.
   points are kept, with shared edges stored once at the original precision. The whole
   cache is limited to 256 entries and 6 MiB of arrays. A result over 768 KiB is used
   in full for that plan and left out of the cache.
-- **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time and 16 plans
-  (64 waiting, then 503). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
+- **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time, 16 plans
+  (at most 8 far ones; 64 far and 64 near ones waiting, then 503) and
+  [6 searches in MOTIS](#how-many-searches-at-once). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
   30 plans at once then one per 2 s, plans with sharing 10 then one per 10 s (429 beyond).
+
+### How many searches at once
+
+MOTIS runs one search per core at once. Without a limit a few long trips take all cores, and trips in a
+city, departure boards and live delays wait behind them. So the transit service asks for at most
+6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for far trips
+(`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`). On the server's 8 cores
+that leaves two for everything else, and two of the 6 for trips in a city. More at once hardly get
+more done, each just takes longer (table below). The limit also bounds MOTIS' memory.
+
+- **Every search counts**, also those a plan starts by itself (longer walks, missed changes).
+  Each has a place of its own and none holds one while waiting for another, so plans can't
+  lock each other out. All departures of a missed-changes request are one search here; MOTIS
+  limits [their extra threads](../../scripts/data/transit-motis/README.md#several-departures-in-one-request) itself.
+- **Far trips** (50 km or more) and near ones can't take each other's last places, neither here nor among
+  the 16 plans. A search took MOTIS 13–19 ms of CPU for trips up to 15 km and 220 ms beyond
+  300 km (medians).
+- **A plan whose user has gone** leaves the line. A search that runs keeps its place until MOTIS
+  answers: MOTIS doesn't stop when its client is gone (1.1 s of CPU either way).
+- **After 10 s** a plan that still has to wait is refused with the "busy" 503, before the apps
+  give up by themselves at 15 s. They say that many trips are being planned.
+
+Whole plans while eight far trips are always being planned, 30 trips in cities one after another
+(2026-12-25, a busy 12-core PC, two rounds in turns):
+
+| Limit (far) | City trip, median / slowest 10 % from | Far trip, median / slowest 10 % from |
+|---|---|---|
+| none | 4.6 / 8.7 s | 6.2 / 10.4 s |
+| 4 (2) | 0.9 / 2.8 s | 6.4 / 9.8 s |
+| **6 (4)** | 1.0 / 4.2 s | 5.8 / 8.9 s |
+| 8 (6) | 1.5 / 3.7 s | 5.2 / 9.4 s |
+
+MOTIS' own memory (the cgroup's `anon`, without the page cache), measured 2026-12-25 on the
+Europe timetable, on a busy 12-core PC, with a fresh MOTIS for each row: 101 real searches of
+trips of 60 to 900 km, always so many at once.
+
+| At once | Peak, image with `nigiri-search.patch` | All 101 | Slowest 5 % from | Peak, image before it | All 101 |
+|---|---|---|---|---|---|
+| 1 | 402 MB | 28 s | 0.9 s | 577 MB | 58 s |
+| 2 | 452 MB | 19 s | 1.2 s | 922 MB | 34 s |
+| 4 | 531 MB | 14 s | 1.6 s | 1,246 MB | 26 s |
+| 8 | 695 MB | 12 s | 2.5 s | 2,053 MB | 27 s |
+| 15 | 790 MB | 10 s | 3.1 s | 2,701 MB | 25 s |
+
+It starts at 250–390 MB, and most of a peak is given back within seconds. 15 searches in cities at once
+peaked at 716 MB (2,510 MB before the patch). With an image from before
+`nigiri-search.patch` a burst can therefore reach a 2 GB limit: the shared MOTIS of a PC was killed twice
+that way on 2026-12-25. With a current one memory is no reason for the limit. Both were measured
+before missed changes were one request.
+Not in line, as they need little: 15 departure boards at once took 20 MB, 15 trips'
+details nothing that shows. Hikes ask one at a time anyway.
 
 ### Longer walks
 
@@ -1869,6 +1957,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
   Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
   **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without the trains.
+  **Bulgaria:** only [Sofia](#denmark-lithuania-sofia-and-cyprus).
 - **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in

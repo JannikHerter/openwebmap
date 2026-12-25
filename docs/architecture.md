@@ -369,8 +369,12 @@ A small Node process, designed to run as a **single instance per routing graph**
    flow answers are kept per view, compressed, until a poll changes the data
    (`src/response-cache.ts`, about 24 MB of finished answers): a view over the Randstad
    costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304
-   included. Places and transit answer `/v1/sources` in the same shape for their feeds; the
-   monitor reads all three and reports a feed that is too old
+   included. After a start it takes until the first polls are over (~45 s, longer with a new
+   routing graph, when everything is matched again) before the service knows what is on the
+   roads. Until then the views of a feed's country are a 503, not an empty
+   or partial answer, which the apps would take for all there is. A feed whose first poll fails
+   doesn't count as loading any more. Places and transit answer `/v1/sources` in the same shape
+   for their feeds; the monitor reads all three and reports a feed that is too old
    ([hosting.md](hosting.md#feeds-that-are-too-old)).
 
 ### Routing: Valhalla
@@ -697,6 +701,12 @@ after 1.5 s (`--deadline-ms`) a request stops optional work (more candidate quer
 typo search, wider rings) and answers with what it has. Slow requests are logged with the
 path and parameter names only, never the query. `geocoder health` is the container's health
 check; a missing or damaged index is a clear startup error.
+
+**In memory**: the index is far larger than the memory, and the kernel keeps what was read. But its files
+are mapped with `MADV_RANDOM` (otherwise every page read brings 128 KB), and for those the kernel
+doesn't count which pages are used again. So the server keeps them itself (`keep.rs`, `--keep-mb`):
+a page a search has touched is locked in memory, up to a limit
+([hosting](hosting.md#search-memory)).
 
 **At this place** (`/inside`, `venues.rs`): the shops, cafés and services inside a venue for
 the place card. The venues' outlines (malls, stations, airports and terminals, museums, zoos,

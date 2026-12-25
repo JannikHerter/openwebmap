@@ -21,6 +21,7 @@ use tantivy::query::BooleanQuery;
 use crate::brand;
 use crate::deadline;
 use crate::engine::Engine;
+use crate::keep;
 use crate::store::DocRec;
 use crate::text;
 
@@ -298,6 +299,8 @@ fn near_line(
                 let Some(rank) = rank(id, &d) else { continue };
                 found.push(Near { along, off, rank, id, lon, lat });
             }
+            // (a long line reads much of the index: not only once the search is over, as for others)
+            keep::check();
         }
         found
     };
