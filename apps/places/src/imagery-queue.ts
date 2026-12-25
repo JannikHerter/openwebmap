@@ -2,6 +2,8 @@
 
 export interface PublisherQueueOptions {
   concurrency: number;
+  /** At most this many of them for one service, so that one that hangs leaves some to the others. */
+  perService?: number;
   ratePerSecond: number;
   burst: number;
   /** With this many waiting the next one is refused. */
@@ -22,16 +24,24 @@ export interface Turn {
  * Turns to ask one publisher, first come, first served: at most `concurrency` at a time and
  * `ratePerSecond` on average (token bucket, bursts up to `burst`). Only a granted turn uses a
  * slot and a token: one that leaves before costs the others nothing. `T`: what is waited for.
+ * A publisher can have several `service`s, which share the turns but fail each on its own.
  */
 export class PublisherQueue<T> {
   private readonly opts: PublisherQueueOptions;
   /** In the order they came, so the first deadline is first too. */
-  private waiting: Array<{ item: T; deadline: number; answer: (granted: boolean) => void }> = [];
+  private waiting: Array<{
+    item: T;
+    service: string;
+    deadline: number;
+    answer: (granted: boolean) => void;
+  }> = [];
   private tokens: number;
   private updatedAt: number;
   private active = 0;
-  private failures = 0;
-  private pausedUntil = 0;
+  private readonly activeBy = new Map<string, number>();
+  /** By service: its failures in a row, and until when it is paused. */
+  private readonly failures = new Map<string, number>();
+  private readonly pausedUntil = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: PublisherQueueOptions) {
@@ -40,19 +50,19 @@ export class PublisherQueue<T> {
     this.updatedAt = options.now();
   }
 
-  /** After 5 failures in a row nobody gets a turn for a minute. */
-  get paused(): boolean {
-    return this.opts.now() < this.pausedUntil;
+  /** After 5 failures of a service in a row nobody gets a turn for it for a minute. */
+  paused(service = ""): boolean {
+    return this.opts.now() < (this.pausedUntil.get(service) ?? 0);
   }
 
-  wait(item: T): Turn {
+  wait(item: T, service = ""): Turn {
     let leave = () => false;
     const granted = new Promise<boolean>((answer) => {
-      if (this.waiting.length >= this.opts.maxQueue) {
+      if (this.waiting.length >= this.opts.maxQueue || this.paused(service)) {
         answer(false);
         return;
       }
-      const place = { item, deadline: this.opts.now() + this.opts.maxWaitMs, answer };
+      const place = { item, service, deadline: this.opts.now() + this.opts.maxWaitMs, answer };
       this.waiting.push(place);
       leave = () => {
         const at = this.waiting.indexOf(place);
@@ -80,13 +90,17 @@ export class PublisherQueue<T> {
     this.waiting = this.waiting.filter((place) => !taken.has(place.item));
   }
 
-  /** Ends a granted turn; `ok` is false when the publisher failed. */
-  done(ok: boolean): void {
+  /** Ends a granted turn; `ok` is false when the publisher's service failed. */
+  done(ok: boolean, service = ""): void {
     this.active -= 1;
-    this.failures = ok ? 0 : this.failures + 1;
-    if (this.failures >= 5) {
-      this.pausedUntil = this.opts.now() + 60_000;
-      this.failures = 0;
+    this.activeBy.set(service, (this.activeBy.get(service) ?? 0) - 1);
+    const failures = ok ? 0 : (this.failures.get(service) ?? 0) + 1;
+    this.failures.set(service, failures % 5);
+    if (failures === 5) {
+      this.pausedUntil.set(service, this.opts.now() + 60_000);
+      const refused = this.waiting.filter((place) => place.service === service);
+      this.waiting = this.waiting.filter((place) => place.service !== service);
+      for (const place of refused) place.answer(false);
     }
     this.advance();
   }
@@ -94,27 +108,31 @@ export class PublisherQueue<T> {
   /** Answers everyone whose turn (or deadline) has come and sets a timer for the next one. */
   private advance(): void {
     clearTimeout(this.timer);
-    const { concurrency, ratePerSecond, burst } = this.opts;
+    const { concurrency, perService = concurrency, ratePerSecond, burst } = this.opts;
     const now = this.opts.now();
-    const paused = now < this.pausedUntil;
     this.tokens = Math.min(burst, this.tokens + ((now - this.updatedAt) / 1000) * ratePerSecond);
     this.updatedAt = now;
-    for (let first = this.waiting[0]; first; first = this.waiting[0]) {
-      const slot = !paused && this.active < concurrency;
+    // without a slot the next `done` looks again
+    let tokenMs = Infinity;
+    this.waiting = this.waiting.filter(({ service, deadline, answer }) => {
+      const activeBy = this.activeBy.get(service) ?? 0;
+      const slot = this.active < concurrency && activeBy < perService;
       const granted = slot && this.tokens >= 1;
       if (granted) {
         this.tokens -= 1;
         this.active += 1;
-      } else if (!paused && now < first.deadline) {
-        // without a slot the next `done` looks again
-        const tokenMs = slot ? ((1 - this.tokens) / ratePerSecond) * 1000 : Infinity;
-        const waitMs = Math.ceil(Math.min(tokenMs, first.deadline - now));
-        this.timer = setTimeout(() => this.advance(), waitMs);
-        return;
+        this.activeBy.set(service, activeBy + 1);
+      } else if (now < deadline) {
+        if (slot) tokenMs = ((1 - this.tokens) / ratePerSecond) * 1000;
+        return true;
       }
-      this.waiting.shift();
-      first.answer(granted);
-    }
+      answer(granted);
+      return false;
+    });
+    const [first] = this.waiting;
+    if (!first) return;
+    const waitMs = Math.ceil(Math.min(tokenMs, first.deadline - now));
+    this.timer = setTimeout(() => this.advance(), waitMs);
   }
 }
 

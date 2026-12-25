@@ -619,6 +619,7 @@ before this was added. Speed-ups built in:
 - `timezones.sqlite` is always reused, `admins.sqlite` when the extracts and country relations
   match and all country codes are present (local outlines force a rebuild),
   elevation tiles (`data/valhalla-elevation`) are downloaded once and kept across graph swaps,
+  `default_speeds.json` is downloaded for each build (fallback: the copy in `scripts/data/default-speeds`),
 - no copy-on-write (`chattr +C`) by default for the build directories on Btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
@@ -1217,6 +1218,7 @@ Every action in `.github/workflows` is named by commit, with its version behind 
 `uses: actions/checkout@3d3c42e… # v7.0.1`. A tag like `v7` can be moved: whoever takes over an action's
 repository could run their code in ours, and some of our workflows may push to main or publish images. For a
 new action: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. Dependabot moves commit and comment together.
+`scripts/ci/pinned-actions.test.ts` fails (CI's `check` job) when one isn't.
 
 ### Dependency updates
 
