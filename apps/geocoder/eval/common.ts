@@ -24,7 +24,8 @@ export type Category =
   | "typo"
   | "reverse"
   | "common_near"
-  | "landmark";
+  | "landmark"
+  | "abbreviation";
 
 export type OsmType = "N" | "W" | "R";
 

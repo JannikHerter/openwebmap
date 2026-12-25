@@ -35,6 +35,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
   "bordeaux-flow": "Bordeaux",
+  brandenburg: "Brandenburg",
   "bw-incidents": "Baden-Württemberg",
   "bw-roadworks": "Baden-Württemberg",
   cita: "motorways",
@@ -44,6 +45,8 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   "hamburg-flow": "Hamburg",
   miv: "Flanders",
   "rennes-flow": "Rennes",
+  saxony: "Saxony",
+  "schleswig-holstein": "Schleswig-Holstein",
   sct: "Catalonia",
   "strasbourg-flow": "Strasbourg",
   verkeerscentrum: "Flanders",
@@ -122,6 +125,14 @@ const RADAR_GAPS: Record<string, Cell> = {
   xk: "part",
 };
 
+/**
+ * Served countries whose aerial photos `imagery-coverage.json` alone would get wrong: it only has
+ * outlines of areas with photos, and a source's area can take in a neighbour.
+ */
+const PHOTO_NOTES: Record<string, Cell> = {
+  va: "whole", // in Lazio's
+};
+
 function regionLists(): { served: string[]; timetables: string[] } {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: bash's
   const print = 'source "$1"; echo "${COUNTRY_CODES[@]}"; echo "$TRANSIT_COUNTRIES"';
@@ -184,7 +195,8 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some(live)) return undefined;
-    return own.every(live) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    // where timetables are missing, the delays are too: all of Bulgaria's feeds have them, only Sofia's is there
+    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {
@@ -201,6 +213,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     resolveSources(IMAGERY_SOURCES, outlines).flatMap((s) => s.source.regions),
   );
   const photos = (c: string): Cell => {
+    if (c in PHOTO_NOTES) return PHOTO_NOTES[c];
     const areas = Object.keys(outlines).filter((a) => a.slice(0, 2).toLowerCase() === c);
     const have = areas.filter((a) => withPhotos.has(a));
     return have.length ? (have.length === areas.length ? "whole" : "part") : undefined;
