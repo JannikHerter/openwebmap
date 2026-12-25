@@ -670,6 +670,9 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Warsaw: 29 Dece
 - **Warsaw's headsigns** have the line in front ("197 -> Cm. Wolski"). The import takes it off when it is the trip's own line: the apps show the line already.
 - **Warsaw's metro** isn't in ZTM's file, its file server has only the same files by date, and Poland's portal dane.gov.pl doesn't answer from here (2026-12-25). Another project's conversion has it, but
   we use publishers' files. So a trip along the metro shows the bus or tram beside it, and the note under the trips says that there may be a metro.
+- **Hungary's trains and coaches** (MÁV, GYSEV, Volán) stay off: the [terms](https://www.mavcsoport.hu/sites/default/files/gtfs_zip_gtfs-rt_felhasznalasi_feltetelek_v1_0.pdf) of MÁV's access point
+  (1.2, valid from 9 December 2026, page 13) forbid "az adatokat nyilvánosan újra közölni a Szolgáltató engedélye nélkül" and "az adatokat harmadik fél részére továbbadni" (publishing the data again
+  without permission, passing it on to others). The copies in the feed list are the same data.
 - **Live data** fits the timetables: on 2026-12-25 all 198 trips of Łódź's delays and all 107 of Gdynia's were in the files of the same hour.
 - **Estonia's counties:** the ministry has one file for each county and city as well. They are `off`: the whole country's file has all of it.
 - **Licences**, read at the publishers on 2026-12-25:
