@@ -16,7 +16,7 @@ Both charging endpoints take `&sources=ndw,chargy,…`: the publishers the clien
 Without it they answer with those known before BFE (`ndw,chargy,ocpdb,bnetza`), so an
 Android build from before Switzerland never shows a Swiss site as "Source: bfe" instead of
 the author, title and link BFE's terms ask for. A new publisher is added to the clients'
-lists (web: `charging.ts` `CREDITED`, Android: `Charging.kt` `CHARGING_SOURCE_IDS`) with its
+lists (web: `charging/sources.ts` `CREDITED`, Android: `Charging.kt` `CHARGING_SOURCE_IDS`) with its
 credit line.
 
 | Country | Source | Licence | Live? | Notes |

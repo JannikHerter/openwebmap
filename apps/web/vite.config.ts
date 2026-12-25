@@ -139,6 +139,24 @@ function coveredCountries(): Plugin {
 }
 
 /**
+ * Lucide gives every part of an icon a random `key`, and random text hardly compresses. It only
+ * tells React the parts of one icon apart, as a number does.
+ */
+function shortIconKeys(): Plugin {
+  return {
+    name: "owm-short-icon-keys",
+    apply: "build",
+    transform: {
+      filter: { id: /[\\/]lucide-react[\\/].*[\\/]icons[\\/]/ },
+      handler(code) {
+        let part = 0;
+        return { code: code.replace(/\bkey: "\w+"/g, () => `key: ${part++}`), map: null };
+      },
+    },
+  };
+}
+
+/**
  * Development only: `OWM_TILES=<folder>` serves `/tiles/<file>` from that folder when the file
  * is there (and from the gateway otherwise), with range requests as PMTiles needs them. For
  * trying tiles built in a worktree of your own without replacing the shared data/tiles.
@@ -286,6 +304,7 @@ export default defineConfig({
   plugins: [
     react(),
     compactDictionaries(),
+    shortIconKeys(),
     coveredCountries(),
     parallelDownloads(),
     listAppFiles(),
@@ -408,11 +427,14 @@ export default defineConfig({
             { name: "shell", test: /src[\\/]App\.tsx$/ },
             // The area card, nearby results and traffic list load after the map. They share a
             // file with their helpers (outlines, opening hours, weather): ten small files
-            // compress 5 kB worse.
+            // compress 5 kB worse. The air quality levels and the places along a route are in it
+            // because whatever uses them (cards, directions, a map layer) comes with it or after.
             {
               name: "panels",
-              test: /src[\\/](ui[\\/](AreaCard|CategoryPanel)|traffic[\\/]TrafficPanel)\.tsx$/,
+              test: /src[\\/](ui[\\/](AreaCard|CategoryPanel)\.tsx|traffic[\\/]TrafficPanel\.tsx|weather[\\/]air\.ts|directions[\\/]alongRoute\.ts)$/,
             },
+            // the photo viewer with the ways to the next photos, which its 360° view asks for too
+            { name: "street", test: /src[\\/]street[\\/](StreetViewer\.tsx|walk\.ts)$/ },
           ],
         },
       },
