@@ -801,6 +801,7 @@ fn addresses_with_a_village_and_a_postcode() {
         street("be", 10, "Hospitaalstraat", "Evergem", "9940"),
         street("be", 20, "Hospitaalstraat", "Brugge", "8000"),
         street("be", 30, "Chaussée de Wavre", "Bruxelles", "1300"),
+        street("be", 50, "Dom Modest Van Asschelaan", "Aalst", "9320"),
         postcode("be", 40, "9940", "Evergem"),
         postcode("dk", 41, "9940", "Læsø"),
         postcode("be", 42, "1300", "Wavre"),
@@ -825,8 +826,8 @@ fn addresses_with_a_village_and_a_postcode() {
         let p = first(&e, &format!("q={q}"), false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
     }
-    // the street, where the town has a typo and the house isn't there
-    assert!(features(&e, "q=Hospitaalstraat+131,+9940+Evergen", false).iter().any(|f| f["properties"]["osm_id"] == 10));
+    // the street, where the house isn't there: the typo search finds it with most of the words
+    assert!(features(&e, "q=Dom+Modest+Van+Asschelaan+131,+9320+Nieuwerkerken", false).iter().any(|f| f["properties"]["osm_id"] == 50));
     // no house of another postcode for one that isn't there
     assert!(!features(&e, "q=Hospitaalstraat+31,+3500+Sleidinge", false).iter().any(|f| f["properties"]["housenumber"] == "31"));
 }
