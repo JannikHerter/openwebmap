@@ -1249,21 +1249,21 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
 
 **Measured** on 2026-12-25 in a container with production's limit (768 MB) and Node settings, for 15
 minutes each: 15 plans with shared vehicles at once in 15 cities, again and again from the first second,
-while all 250 live delay feeds are relayed; the last two minutes without plans. The right column is the
-higher of two runs (the second of 10 minutes).
+while all 250 live delay feeds are relayed; the last two minutes without plans. One run each, with at most
+6 searches at once in MOTIS ([below](#how-many-searches-at-once)).
 
 | | Before: 58 systems, all polled all the time | 304 systems, on demand |
 | --- | ---: | ---: |
-| Highest memory of the container (`memory.peak`, with page cache) | 412 MB | 404 MB |
-| Highest without page cache | 375 MB | 374 MB |
-| Usual with plans, without page cache | 312 MB | 322 MB |
-| Settled, two minutes after the last plan | 272 MB | 277 MB |
-| Highest RSS of the process | 454 MB | 438 MB |
+| Highest memory of the container (`memory.peak`, with page cache) | 375 MB | 410 MB |
+| Highest without page cache | 361 MB | 391 MB |
+| Usual with plans, without page cache | 293 MB | 329 MB |
+| Settled, two minutes after the last plan | 251 MB | 264 MB |
+| Highest RSS of the process | 426 MB | 443 MB |
 | Requests to publishers a minute, from the sixth on | 280 | 80 |
 
-More systems don't raise the peak: it is about the same with a fifth of them, and the poller and store alone,
-with 319 systems polled all the time, stayed below 192 MB (RSS, without a container). The rest are the
-plans and the relay. The container's limit and the heap cap (256 MB) stay.
+Plans need some 35 MB more: more of them find a vehicle for the whole way (719 of 780, before 318 of 795).
+The poller and store alone, with 319 systems polled all the time, stayed below 192 MB (RSS, without a
+container). The container's limit and the heap cap (256 MB) stay.
 
 With all 304 polled at their `ttl`, as if somebody planned everywhere, it would be about 530 requests a minute
 (270 to nextbike, 103 to Donkey Republic, 78 to MobiData BW), with all idle about 7,500 a day. The
