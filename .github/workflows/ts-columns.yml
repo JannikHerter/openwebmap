@@ -26,7 +26,6 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift; df -h / | tail -1
           sed '/^echo "==> Build/,$d' scripts/data/build-transit-motis.sh >scripts/data/prep.sh
           MOTIS_SRC=$PWD/new bash scripts/data/prep.sh 2>&1 | tail -20
-          cp -a new old; git -C old/motis/deps/nigiri apply -R "$PWD/scripts/data/transit-motis/nigiri-times.patch"
           mkdir -p bin; nproc; df -h / | tail -1
           cat >run.sh <<'S'
           #!/usr/bin/env bash
@@ -34,16 +33,26 @@ jobs:
           docker run --rm -u "$(id -u):$(id -g)" -e HOME=/w/.home -v "$PWD/$1:/w" -v "$PWD/trial:/t:ro" -v "$PWD/bin:/b" -w /w/motis --entrypoint sh "$BUILD_IMAGE" -c "git config --global --add safe.directory '*'; $2"
           S
           chmod +x run.sh
-          for x in new old; do ./run.sh $x "cmake -G Ninja -S . -B build --preset=linux-amd64-release" >cmake-$x.log 2>&1 || { tail -30 cmake-$x.log; exit 1; }; done
+          for x in new; do ./run.sh $x "cmake -G Ninja -S . -B build --preset=linux-amd64-release" >cmake-$x.log 2>&1 || { tail -30 cmake-$x.log; exit 1; }; done
       - name: The image
         if: "!cancelled()"
         run: |
           MOTIS_SRC=$PWD/new MOTIS_BUILD_JOBS=5 scripts/data/build-transit-motis.sh >build.log 2>&1 || { grep -A12 'error:\|FAILED' build.log | head -100; tail -20 build.log; exit 1; }
           tail -8 build.log; python3 -I scripts/ci/smoke-transit-ticketing.py && python3 -I scripts/ci/smoke-transit-walks.py
-          docker save "$MOTIS_IMAGE" | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst
+          docker save "$MOTIS_IMAGE" | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst; docker tag "$MOTIS_IMAGE" localhost/motis:new
       - if: "!cancelled()"
         uses: actions/upload-artifact@v7
         with: { name: image-new, path: image.tar.zst, retention-days: 3, compression-level: 0 }
+      # main's: the same tree without this patch, so only what reads the timetable is compiled again
+      - name: The old image
+        run: |
+          cp -a new old; git -C old/motis/deps/nigiri apply -R "$PWD/scripts/data/transit-motis/nigiri-times.patch"; rm -f old/motis/build/motis
+          ./run.sh old "cmake -G Ninja -S . -B build --preset=linux-amd64-release >/dev/null && cmake --build build --target motis -j5" >bo.log 2>&1 || { tail -20 bo.log; exit 1; }
+          mkdir ctx; cp old/motis/build/motis ctx/; printf 'FROM %s\nCOPY motis /motis\n' "$(sed -n 's/^UPSTREAM_IMAGE="\(.*\)"$/\1/p' scripts/data/build-transit-motis.sh | sed 's/\$VERSION/2.11.4/')" >ctx/Dockerfile
+          docker build -q -t localhost/motis:old ctx; for i in old new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done
+          docker save localhost/motis:old | zstd -T0 -q -o image-old.tar.zst; df -h / | tail -1
+      - uses: actions/upload-artifact@v7
+        with: { name: image-old, path: image-old.tar.zst, retention-days: 3, compression-level: 0 }
       - name: New nigiri and its tests
         run: |
           ./run.sh new "cmake --build build --target nigiri-test nigiri-benchmark -j5" >b1.log 2>&1 || { grep -A12 'error:\|FAILED' b1.log | head -120; tail -20 b1.log; exit 1; }
@@ -75,15 +84,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: main, path: main, sparse-checkout: scripts/data }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('main/scripts/data/build-transit-motis.sh', 'main/scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
       - name: Images and data
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
-          docker load -qi motis.tar; rm motis.tar; docker tag "$MOTIS_IMAGE" localhost/motis:old
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image-old -D dl; zstd -dc dl/image-old.tar.zst | docker load -q; rm dl/image-old.tar.zst
           run=$GITHUB_RUN_ID; gh run download "$run" -R "$GITHUB_REPOSITORY" -n image-new -D dl; gh run download "$run" -R "$GITHUB_REPOSITORY" -n tools -D bin; chmod +x bin/*
           zstd -dc dl/image.tar.zst | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new; for i in old new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done
           mkdir -p w/old w/new logs dl2; gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p 'set-same.tar.zst*' -D dl2; cat dl2/* | tar -C dl2 --zstd -x; mv "$(dirname "$(find dl2 -name tt.bin)")"/* w/old/; rm -r dl2 dl
@@ -114,16 +119,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: main, path: main, sparse-checkout: scripts/data }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('main/scripts/data/build-transit-motis.sh', 'main/scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
       - name: Images and feeds
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          docker load -qi motis.tar; rm motis.tar; docker tag "$MOTIS_IMAGE" localhost/motis:old
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image-old -D dl; zstd -dc dl/image-old.tar.zst | docker load -q; rm dl/image-old.tar.zst
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image-new -D dl; gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n tools -D bin || true; chmod +x bin/* || true
           zstd -dc dl/image.tar.zst | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new; rm -r dl
           python3 -I scripts/data/transit-store.py restore | tail -3; ls data/transit/feeds | wc -l
