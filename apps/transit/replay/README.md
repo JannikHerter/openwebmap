@@ -222,6 +222,20 @@ this moment. `asks30`, `asks100` and `asks300` do the same among the trips of so
 these are about 6, 20 and 60 requests, and it takes several changes in one. New questions on the try-out days (seed 9). One of them keeps nine tenths or more of what `asks` wins against `today`, in each
 country: the service can build the answer at the start from MOTIS' answers. If not, it needs a search of its own.
 
+**Result** (240 Swiss and 496 German trips; minutes later than the timetable, share at most 5 minutes late, share kept of what `asks` wins against `today`, with whole days drawn again):
+
+| | Switzerland | | | Germany | | |
+|---|---|---|---|---|---|---|
+| `today` | 11.2 | 65.4 % | | 36.1 | 35.7 % | |
+| `asks` | 4.8 | 71.2 % | 100 % | 27.9 | 40.3 % | 100 % |
+| `asks30` | 6.9 | 70.4 % | 67 % (15 to 90) | 29.2 | 39.3 % | 84 % (63 to 112) |
+| `asks100` | 6.6 | 70.8 % | 72 % (25 to 93) | 29.0 | 39.9 % | 86 % (64 to 114) |
+| `asks300` | 6.5 | 71.2 % | 74 % (31 to 94) | 29.8 | 40.1 % | 77 % (54 to 105) |
+
+**By the rule: not good enough, so the service needs a search of its own.** But it is close, not far off, as the first try said, and the ranges are wide: one trip of 150 minutes makes 38 % of the
+Swiss difference to `asks300`. People are on time as often; what is lost are single trips with a long delay. The other reason is the price: 100 connections are about 20 of MOTIS' searches of
+0.3 to 1 s each, and one search of its own looks at everything.
+
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
 
 | | connections one can catch, median | of them those that arrive in time, median / 90 % / most | their trips, median | time to look at all of the first column, median / 90 % |
