@@ -61,7 +61,7 @@ import org.openwebmap.app.core.api.nearbyPlaces
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
 import org.openwebmap.app.core.api.Departure
-import org.openwebmap.app.core.api.DepartureBoard
+import org.openwebmap.app.core.api.BoardQuery
 import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
@@ -863,9 +863,6 @@ data class PlaceExtras(
     val live: PlaceLive = PlaceLive(),
     /** Open reviews (Mangrove); null: none asked for, or no answer. */
     val reviews: ReviewsResponse? = null,
-    val departures: DepartureBoard? = null,
-    /** The board could not be asked for again: its times are of a while ago. */
-    val departuresStale: Boolean = false,
     /** The shops and services inside a venue ("At this place"); null: none, or not a venue. */
     val inside: Inside? = null,
 ) {
@@ -2210,21 +2207,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
         c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
 
-    /**
-     * The departures of a stop's card. The card asks while it is on the screen, again every
-     * minute (`PlacePanel`): a board that was right when the card was opened shows trains that
-     * have left.
-     */
-    suspend fun refreshDepartures(place: Place, server: String) {
-        val board = try {
-            c.computeForServer(server) { c.transit.departures(place.lngLat) }
-        } catch (_: TransitException) {
-            // the board that is there (or none) rather than an error on a place card; what is
-            // still shown of it is said to be of a while ago
-            _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departuresStale = it.placeExtras.departures != null)) else it }
-            return
-        }
-        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departures = board, departuresStale = false)) else it }
+    /** The rows of a stop's board; null: no answer. */
+    suspend fun board(at: LngLat, server: String, query: BoardQuery): List<Departure>? = try {
+        c.computeForServer(server) { c.transit.board(at, query) }
+    } catch (_: TransitException) {
+        null
     }
 
     suspend fun tripStops(departure: Departure, server: String): TripStops? = try {
