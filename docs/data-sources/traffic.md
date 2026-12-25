@@ -637,16 +637,25 @@ None is on a wrong road. The one that isn't placed is the Rue de Saintonge in Le
 missing among the map's open roads, a match would lead round it.
 
 What closes a road: `ROAD_CLOSED` with a direction, a line and an end. Shown only: every other type,
-a `schedule` (some hours of the day). A penalty only: one of several phases with the same dates
-("Travaux réseaux eaux potables Phase 2", while phases 1 and 3 say the same), and pipes or cables
-along more than a kilometre.
+a `schedule` (some hours of the day), a direction that is neither `BOTH_DIRECTIONS` nor
+`ONE_DIRECTION`. A penalty only: a text with "Phase" and a number (phases 1, 2 and 3 of "Travaux réseaux
+eaux potables" had the same dates, though they follow each other), and pipes or cables along more than
+a kilometre. What drivers report (`JAM`, `POLICE`, `CHIT_CHAT`) is left out, and so is a malformed record.
+A different road number contradicts a match (["The road's name and number"](#the-roads-name-and-number)), a
+different street name doesn't: the lines are exact, and by name six right closures would go (the ones
+above) and no wrong one.
 
 Quirks:
 
 - `polyline` is "lat lon lat lon …" and runs in driving direction only for `ONE_DIRECTION`
   (`maxSnapM`, [below](#lines-without-a-driving-direction)). None was in either file.
-- Zagreb has no ids and no dates of change: the id is made of the street and the start, and a file
-  that stopped can't be told. Its closures all have an end, the last one on 29 March.
+- Zagreb has no ids and no dates of change: the id is made of the street and the start. The
+  file is written every 3 minutes, so the poll fails when its `Last-Modified` is more than a day old. A
+  job that keeps writing old content isn't noticed; the closures all have an end, the last one on
+  29 March.
+- 46 of Charente-Maritime's 65 records have the same `updatetime`, 1 December 2026, though some are
+  much older: the penalty for a record untouched for a year hardly works there. The D152e1, closed
+  since February 2025, is closed for the router.
 - Charente-Maritime's streets carry the part of the road: "D212e2" is a road of its own, "D735eb1"
   a slip road of the D735.
 
@@ -1131,7 +1140,7 @@ compares the matched edges with the record, and a closure on another road is sho
 (`notPlaced`):
 
 - **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
-  three German states and Berlin. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
+  three German states and Berlin, and Charente-Maritime. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
   Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
   no number or the other road's. A ramp in the other sources can only speak for a closure.
 - **A different street name** contradicts for the three states and Berlin, unless the number, or its letter where

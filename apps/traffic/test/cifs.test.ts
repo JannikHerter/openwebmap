@@ -66,7 +66,7 @@ describe("Zagreb", () => {
     expect(lat).toBeCloseTo(45.7376, 4);
   });
 
-  it("opens a road when its time is over, also if the file stops", () => {
+  it("opens a road when its time is over", () => {
     const after = Date.parse("2027-01-01T00:00:00Z");
     expect(effects("zagreb", sites, after)).not.toHaveProperty(
       "Strmečka-cesta-2026-11-19T07-22-00-00-00",
@@ -93,7 +93,7 @@ describe("Charente-Maritime", () => {
       "1540_1": "soft",
       // starts in January
       "1626_1": "later",
-      // HAZARD
+      // HAZARD, with works in the text
       "1593_1": "shown as roadworks",
     });
   });
@@ -102,7 +102,8 @@ describe("Charente-Maritime", () => {
     const road = (street: string) => parse({ ...closed, street })[0]?.road;
     expect(road("D243")).toBe("D243");
     expect(road("D212e2")).toBe("D212E2");
-    expect(road("D735eb1")).toBe("D735");
+    // a slip road: the title must not say that the D735 is closed
+    expect(road("D735eb1")).toBeUndefined();
     expect(road("Rue de Saintonge")).toBeUndefined();
   });
 });
@@ -113,7 +114,10 @@ describe("CIFS", () => {
   it("closes a road only when the record is clear", () => {
     expect(closes({})).toBe("hard");
     expect(closes({ type: "HAZARD" })).toBe("none");
-    expect(closes({ direction: undefined })).toBe("none");
+    for (const direction of [undefined, "UNKNOWN", "one_direction", ""])
+      expect(closes({ direction })).toBe("none");
+    expect(closes({ direction: "ONE_DIRECTION" })).toBe("hard");
+    for (const starttime of [undefined, "", "demain"]) expect(closes({ starttime })).toBe("none");
     expect(closes({ endtime: undefined })).toBe("none");
     expect(closes({ schedule: { everyday: "20:00-06:00" } })).toBe("none");
   });
@@ -126,17 +130,61 @@ describe("CIFS", () => {
   it("leaves out a line it can't read", () => {
     expect(parse({ ...closed, polyline: "45.6 -0.8 x 45.7 -0.8" })).toEqual([]);
     expect(parse({ ...closed, polyline: undefined })).toEqual([]);
+    // one number missing: the rest would be read as "lon lat"
+    expect(parse({ ...closed, polyline: "45.60 -0.80 45.601 45.602 -0.80" })).toEqual([]);
     expect(() => parseCifs(Buffer.from('{"error":"gone"}'))).toThrow("no incidents");
   });
 
-  it("fails a poll of a department file that stopped, not of Zagreb's undated one", async () => {
-    stubFetch((url) =>
-      url.includes("zagreb")
-        ? new Response(new Uint8Array(fixture("zagreb.json")))
-        : new Response(new Uint8Array(fixture("charente-maritime.json"))),
-    );
+  it("skips a malformed record, not the file", () => {
+    const bad = [
+      { ...closed, street: 12 },
+      { ...closed, polyline: [45.6, -0.8] },
+      { ...closed, description: { fr: "Travaux" } },
+      null,
+      "x",
+      { incident: null },
+    ];
+    const good = { ...closed, id: "good", description: null };
+    const body = Buffer.from(JSON.stringify([...bad, good]));
+    expect(parseCifs(body).map((s) => s.id)).toEqual(["good"]);
+  });
+
+  it("tells works, hazards and what drivers report apart", () => {
+    const kind = (i: CifsIncident) => parse({ ...closed, ...i })[0]?.kind;
+    // (a collapsed roof, 1633_1)
+    expect(kind({ type: "HAZARD", description: "Effondrement de toiture" })).toBe("hazard");
+    expect(kind({ type: "HAZARD", description: "Travaux sur ouvrage d'art" })).toBe("roadworks");
+    expect(kind({ type: "HAZARD", subtype: "HAZARD_ON_ROAD_CONSTRUCTION" })).toBe("roadworks");
+    expect(kind({ type: "ACCIDENT" })).toBe("accident");
+    for (const type of ["JAM", "POLICE", "CHIT_CHAT"]) expect(kind({ type })).toBeUndefined();
+  });
+
+  it("goes by a different road number, not by a street's name", () => {
+    const road = (street: string) =>
+      siteItems("charente-maritime", parse({ ...closed, street }), NOW)[0]?.road;
+    expect(road("D225e2")).toEqual({ number: "D225E2" });
+    expect(road("Rue de la Barbotière")).toEqual({});
+  });
+
+  it("fails a poll of a department file that stopped", async () => {
+    stubFetch(() => new Response(new Uint8Array(fixture("charente-maritime.json"))));
     const { ctx } = pollContext("2027-01-20T12:00:00Z");
     await expect(createCharenteMaritimeSource().poll(ctx)).rejects.toThrow("nothing new");
-    expect((await createZagrebSource().poll(ctx)).itemCount).toBeGreaterThan(0);
+  });
+
+  it("fails a poll of Zagreb's undated file by the time it was written", async () => {
+    const poll = (now: string, headers: Record<string, string>) => {
+      stubFetch(() => new Response(new Uint8Array(fixture("zagreb.json")), { headers }));
+      return createZagrebSource().poll(pollContext(now).ctx);
+    };
+    const written = { "last-modified": "Fri, 25 Dec 2026 08:07:25 GMT" };
+    const snapshot = await poll("2026-12-25T08:10:21Z", written);
+    expect(snapshot.dataAt).toBe(Date.parse("2026-12-25T08:07:25Z"));
+    expect((await poll("2026-12-26T07:00:00Z", written)).itemCount).toBeGreaterThan(0);
+    await expect(poll("2026-12-26T09:00:00Z", written)).rejects.toThrow("last written");
+    // without the header nobody knows
+    const undated = await poll("2027-01-20T12:00:00Z", {});
+    expect(undated.itemCount).toBeGreaterThan(0);
+    expect(undated.dataAt).toBeUndefined();
   });
 });
