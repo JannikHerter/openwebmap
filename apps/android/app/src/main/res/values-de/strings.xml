@@ -22,11 +22,12 @@
     <string name="attrImagerySources">Bildquellen und Lizenzen</string>
     <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
     <string-array name="aboutTrafficSources">
-        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
         <item>Niederlande – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
-        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole und Eurométropole de Strasbourg</item>
+        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg und Département de la Charente-Maritime</item>
+        <item>Kroatien – Grad Zagreb</item>
         <item>Finnland – Fintraffic</item>
         <item>Litauen – Via Lietuva</item>
         <item>Island – Vegagerðin</item>

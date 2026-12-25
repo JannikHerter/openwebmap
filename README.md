@@ -92,6 +92,7 @@ the routing engine's live traffic memory.
 | Meten-in-Vlaanderen | BE (Flanders) | Measured speeds of ~1,250 loop detector cross-sections on the motorways, every minute (Modellicentie Gratis Hergebruik) |
 | GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
 | MobiData BW | DE (Baden-Württemberg) | Roadworks and closures on federal, state, district and municipal roads; the police's traffic reports (closures, jams, accidents) (dl-de/by-2-0) |
+| Digitale Plattform Stadtverkehr Berlin (VIZ, Landesmeldestelle) | DE (Berlin) | Closures and roadworks in the city's streets (dl-de/by-2-0) |
 | Baustelleninformationssystem Sachsen | DE (Saxony) | Closures and roadworks on federal, state, district and municipal roads (CC BY 4.0) |
 | Landesbetrieb Straßenwesen Brandenburg | DE (Brandenburg) | Closures and roadworks on federal, state and some district roads (dl-de/by-2-0) |
 | LBV.SH | DE (Schleswig-Holstein) | Closures and roadworks on federal, state, district and municipal roads (CC BY 4.0) |
@@ -102,7 +103,7 @@ the routing engine's live traffic memory.
 
 | | 🇳🇱 Netherlands | 🇩🇪 Germany |
 |---|---|---|
-| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg, Brandenburg, Hamburg, Saxony and Schleswig-Holstein |
+| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg, Berlin, Brandenburg, Hamburg, Saxony and Schleswig-Holstein |
 | Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities (2026-11-20) | ⚠️ traffic levels (four classes, km/h estimated) only for Hamburg and the motorways from it to Bremen, Hannover, Lübeck and Flensburg (~20,000 segments in the feed, 2026-12-06); jam reports from the police in Baden-Württemberg and Hamburg; no measured flow elsewhere yet (the few motorway jam warnings from INRIX are off by default, ADR 0010) |
 | City streets | ✅ travel times + municipal closures | ⚠️ Hamburg's traffic state; closures and police reports in Baden-Württemberg and Hamburg |
 
