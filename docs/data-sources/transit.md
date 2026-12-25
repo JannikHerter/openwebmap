@@ -265,7 +265,8 @@ it). The legal notices link to the page too.
   (`germany.motis-project.org/gtfsrt`) returned 404. **For delays in Germany:** subscribe to
   "DELFI-Realtime GTFS-RT Trip Updates" on Mobilithek (CC BY-SA, every minute, no approval by
   DELFI; needs a Mobilithek organisation and a client certificate, see
-  [licence-requests.md](licence-requests.md#mobilithek)); its trip ids match the DELFI GTFS.
+  [licence-requests.md](licence-requests.md#mobilithek)); its trip ids match the DELFI GTFS (take
+  `rt_trips: false` out of the feed's entry then, [Same trips](#import-memory)).
 - **How much realtime there is** (one snapshot, Sat 2026-12-05 14:17, the free gtfs.de stream,
   which is built from the same DELFI data): 69 % of the 24,162 trips running had trip updates
   (buses 64 %, rail and trams 87 %). By state, buses: Brandenburg and Bremen 84 %, Saxony and
@@ -764,8 +765,11 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   (`transfers.txt`, `frequencies.txt`, `translations.txt` …) stays.
 - Trips that one vehicle runs one after the other (`block_id`: passengers may stay seated) are
   merged as a whole chain, or not at all.
-- Realtime data names a trip by its id. So a feed with an `rt` entry in `transit-feeds.jsonl` is
-  never merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
+- Realtime data names a trip by its id. So a feed with an `rt` entry in `transit-feeds.jsonl` isn't
+  merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
+- Germany's is, although it has notices: they name lines and stops, never a trip (none of 31,060 references
+  on 2026-12-25). Its entry says so (`rt_trips: false`). **With delays for Germany that has to go**, or
+  most of them find no trip.
 
 **Shapes.** Of `shapes.txt` only the shapes of imported trips stay, and of equal ones the first.
 If a file can't be read for one of these two steps, the feed is imported without them, and the

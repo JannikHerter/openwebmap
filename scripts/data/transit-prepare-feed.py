@@ -86,14 +86,15 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    comes in was never offered, and the trip before it, an hour earlier, was. Between poles only
    buses call at, at most BUS_CHANGE_M apart, the filler becomes BUS_CHANGE_S. Rows with another
    time, or for certain lines or trips, stay.
-9. **The same trip once per set of days** (--same-trips merge, for every feed without realtime
-   data): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with the same
-   calls. In Great Britain's bus files these are half of all stop times. The one that runs until
+9. **The same trip once per set of days** (--same-trips merge, for every feed whose trips no
+   realtime data names): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with
+   the same calls. In Great Britain's bus files these are half of all stop times. The one that runs until
    the latest day stays, so that its id is still there after the next days' imports, and runs on
    the days of all. Only trips that are the same in all a passenger could notice
    (SAME_TRIP, and every column of the stop times), and that no other row names. Trips that one
    vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
-   names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one.
+   names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one,
+   unless its messages name no trips (rt_trips).
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
 

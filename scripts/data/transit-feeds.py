@@ -53,6 +53,9 @@ The list is transit-feeds.jsonl, one feed per line:
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
+    rt_trips      false: its realtime feeds never name a trip, only lines and stops (notices). Then
+                  its trips can be merged (transit-prepare-feed.py, 9.). Take it out when a feed
+                  with delays comes in: that finds a trip by its id
     off           why it isn't used (the licence, an overlap …)
     waits_for     the open question it waits for (QUESTIONS below): not used until that has a yes
                   A feed with neither is used
@@ -241,7 +244,7 @@ def shell():
         if other and replaces(other, state):
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
-        if not f.get("rt"):
+        if not f.get("rt") or f.get("rt_trips") is False:
             print("prepare", f"{f['id']}|--same-trips|merge")
     for f in feeds:
         if f.get("required"):
