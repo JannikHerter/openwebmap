@@ -1,0 +1,67 @@
+# Europe 38: equal arrival columns once. New and old nigiri: tests, tools, random comparison; then the image.
+name: Trial - stop times once
+on:
+  push:
+    branches: [t3/transit-merge-live-trial]
+    paths: [.github/workflows/ts-columns.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: ts-columns, cancel-in-progress: true }
+env:
+  BUILD_IMAGE: ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 130 }
+  build:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Sources, new and old
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift; df -h / | tail -1
+          sed '/^echo "==> Build/,$d' scripts/data/build-transit-motis.sh >scripts/data/prep.sh
+          MOTIS_SRC=$PWD/new bash scripts/data/prep.sh 2>&1 | tail -20
+          cp -a new old; git -C old/motis/deps/nigiri apply -R "$PWD/scripts/data/transit-motis/nigiri-times.patch"
+          mkdir -p bin; nproc; df -h / | tail -1
+          cat >run.sh <<'S'
+          #!/usr/bin/env bash
+          # run.sh TREE COMMAND: in the build container
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/w/.home -v "$PWD/$1:/w" -v "$PWD/trial:/t:ro" -v "$PWD/bin:/b" -w /w/motis --entrypoint sh "$BUILD_IMAGE" -c "git config --global --add safe.directory '*'; $2"
+          S
+          chmod +x run.sh
+          for x in new old; do ./run.sh $x "cmake -G Ninja -S . -B build --preset=linux-amd64-release" >cmake-$x.log 2>&1 || { tail -30 cmake-$x.log; exit 1; }; done
+      - name: New nigiri and its tests
+        run: |
+          ./run.sh new "cmake --build build --target nigiri-test nigiri-benchmark -j5" >b1.log 2>&1 || { grep -A12 'error:\|FAILED' b1.log | head -120; tail -20 b1.log; exit 1; }
+          for i in 0 1 2 3; do ./run.sh new "cd deps/nigiri && GTEST_TOTAL_SHARDS=4 GTEST_SHARD_INDEX=$i ../../build/deps/nigiri/nigiri-test" >test-$i.log 2>&1 || touch bad & done; wait
+          grep -ahE '^\[  (FAILED|PASSED)|tests ran|Failure' -A8 test-?.log | head -200; [[ ! -e bad ]]
+      - name: Tools, new and old
+        if: "!cancelled()"
+        run: |
+          ./run.sh new "sh /t/tools.sh new" >t1.log 2>&1 || { grep -E 'error|undefined' -A5 t1.log | cut -c1-300 | head -60; tail -5 t1.log; exit 1; }
+          ./run.sh old "cmake --build build --target nigiri-benchmark -j5" >b2.log 2>&1 || { tail -20 b2.log; exit 1; }
+          ./run.sh old "sh /t/tools.sh old -DOLD" >t2.log 2>&1 || { grep -E 'error|undefined' -A5 t2.log | cut -c1-300 | head -60; tail -5 t2.log; exit 1; }
+          ls -la bin
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@v7
+        with: { name: tools, path: bin, retention-days: 3 }
+      - name: Random searches, new and old
+        if: "!cancelled()"
+        run: |
+          mkdir -p out/r; for b in old new; do for s in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "$b $s"; done; done |
+            xargs -P 4 -L1 sh -c './run.sh $1 "cd deps/nigiri && SEED=$2 RUNS=25 OUT=/w/out.$2 timeout 600 /b/dump-$1 --gtest_filter=routing.full" >out/r/$1.$2.log 2>&1 || echo "$1 $2 exit"; mv $1/out.$2 out/r/$1.$2' _
+          python3 -I trial/cover.py r old new
+      - name: The image
+        if: "!cancelled()"
+        run: |
+          MOTIS_SRC=$PWD/new MOTIS_BUILD_JOBS=5 scripts/data/build-transit-motis.sh >build.log 2>&1 || { grep -A12 'error:\|FAILED' build.log | head -100; tail -20 build.log; exit 1; }
+          tail -8 build.log; python3 -I scripts/ci/smoke-transit-ticketing.py && python3 -I scripts/ci/smoke-transit-walks.py
+          docker save "$MOTIS_IMAGE" | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@v7
+        with: { name: image-new, path: image.tar.zst, retention-days: 3, compression-level: 0 }
