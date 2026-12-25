@@ -8,7 +8,8 @@ use std::time::Instant;
 
 use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
-use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
+use owm_search::index::Index;
+use owm_search::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write};
 use owm_search::pack::details::{IN_BLOCK, write as details_write};
 use owm_search::pack::houses::IN_SHEET;
@@ -22,6 +23,7 @@ use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pag
 use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
 use owm_search::pack::{FEW, ROOT, SHEETS, TEXT, VERSION};
+use owm_search::search::Target;
 use owm_search::text;
 use owm_store::{Codec, Kind, Link, PackWriter, put_varint};
 
@@ -121,6 +123,30 @@ impl Input<'_> {
             postcode: info.pc.clone(),
             country: self.countries[d.country as usize],
         }
+    }
+
+    /// Where a street is besides its own point: a point of each further way (1e-7°).
+    fn further_points(&self, i: u32, info: &Info) -> io::Result<Vec<(i32, i32)>> {
+        let enc = |p: &[f32; 2]| (model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64));
+        let own: Vec<(i32, i32)> = info.pts.iter().map(enc).collect();
+        // (the index keeps that many with a street, and all of them by where they are)
+        let Some([w, n, e, s]) = info.e.filter(|_| info.pts.len() >= 64) else {
+            return Ok(own);
+        };
+        let ((x0, y0), (x1, y1)) = (tile(w, n, REV_ZOOM), tile(e, s, REV_ZOOM));
+        let mut all = Vec::new();
+        for x in x0..=x1 {
+            let mut points = Vec::new();
+            self.e.points(x, y0, y1, &mut points).map_err(|_| io::Error::other("points of the index"))?;
+            let of_street = points.iter().filter(|p| p.target == Target::Doc(self.docs[i as usize]));
+            all.extend(of_street.map(|p| (p.lon, p.lat)));
+        }
+        // (some may be outside the extent)
+        all.extend(own.into_iter().filter(|p| {
+            let (x, y) = tile(model::dec_coord(p.0), model::dec_coord(p.1), REV_ZOOM);
+            !(x0..=x1).contains(&x) || !(y0..=y1).contains(&y)
+        }));
+        Ok(all)
     }
 
     /// Everything about a place, as the pack has it.
@@ -1151,9 +1177,11 @@ fn write_area(
         top: top_link,
     };
     let corners = sheets.boxes.iter().flat_map(|b| [(b[0], b[1]), (b[2], b[3])]);
-    let further = members.iter().flat_map(|i| &sources[i].info.pts);
-    let further = further.map(|p| (model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
-    for (lon, lat) in corners.chain(further) {
+    let mut further = HashMap::new();
+    for i in &members {
+        further.insert(*i, input.further_points(*i, &sources[i].info).expect("the index's points"));
+    }
+    for (lon, lat) in corners.chain(further.values().flatten().copied()) {
         let [w, s, e, n] = area.bounds;
         for (reach, out) in area.reach.iter_mut().zip([w - lon, s - lat, lon - e, lat - n]) {
             // (the reader has its points rounded to 1e-5°)
@@ -1173,15 +1201,11 @@ fn write_area(
         .flat_map(|i| {
             let (s, id) = (&sources[i], input.ids[*i as usize] - p.first_id);
             let own = (id, s.doc.lon, s.doc.lat);
-            let more = s
-                .info
-                .pts
-                .iter()
-                .map(move |p| (id, model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
-            std::iter::once(own).chain(more)
+            std::iter::once(own).chain(further[i].iter().map(move |p| (id, p.0, p.1)))
         })
         .collect();
     at.sort_unstable();
+    at.dedup();
     let bytes = area_write::points(&at);
     raw += bytes.len() as u64;
     let where_ = packer.pack(&bytes);
@@ -1510,6 +1534,34 @@ mod tests {
             }
         }
         assert!(fewer[0] == 0 && fewer[1] > 0 && fewer[2] > 0, "{fewer:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A long street is many ways. It is found at each of them, not only at the first 64.
+    #[test]
+    fn a_long_street_is_found_at_all_its_ways() {
+        let at = |i: u32| (9.8 + 0.004 * i as f64, 51.4 + 0.002 * i as f64);
+        let way = |i: u32| {
+            let ((lon, lat), id) = (at(i), 90_000 + i);
+            let what = r#""osm_key":"highway","osm_value":"primary","address_type":"street""#;
+            let name = r#""name":{"name":"Lange Straße"},"address":{"city":"Köln"},"country_code":"de""#;
+            let name = format!(r#""importance":0.05,{name}"#);
+            let place = format!(r#""place_id":{id},"object_type":"W","object_id":{id},{what},{name}"#);
+            let at = format!(r#""centroid":[{lon:.4},{lat:.4}]"#);
+            format!(r#"{{"type":"Place","content":[{{{place},{at}}}]}}"#) + "\n"
+        };
+        let places = PLACES.to_string() + &(0..90).map(way).collect::<String>();
+        let dir = packed_of("long", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+        for i in 0..90 {
+            let (lon, lat) = at(i);
+            let q = format!("lon={lon:.4}&lat={lat:.4}&radius=0.1&layer=street");
+            let server = found(&server::handle_reverse(&e, &q).unwrap());
+            let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
+            assert_eq!((found(&answers[0].1), server.len()), (server, 1), "way {i}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
