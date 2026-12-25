@@ -21,7 +21,7 @@ jobs:
           git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/tests/packs.rs
           use "origin/$(cat trial/new)"
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin
-          { (cd engine && cargo fmt -p owm-search --check) && (cd engine/tools/search-pack && cargo fmt --check); } || touch failed-format
+          { (cd engine && cargo fmt -p owm-search -p owm-store --check; f=$?; cargo clippy -p owm-store --no-deps --all-features --all-targets 2>&1 | tail -60; exit $f) && (cd engine/tools/search-pack && cargo fmt --check); } || touch failed-format
           (cd engine && cargo clippy -p owm-search --no-deps --all-features --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy
           (cd engine/tools/search-pack && cargo clippy --no-deps --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy-tool
           (cd engine && cargo test -p owm-search -p owm-store --all-features 2>&1 | tail -90) || touch failed-test
