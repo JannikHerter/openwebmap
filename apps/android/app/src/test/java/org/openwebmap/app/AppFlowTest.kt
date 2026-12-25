@@ -3614,6 +3614,109 @@ open class AppFlowTest : AppTest() {
 
     private fun at(utc: String) = clockTime(app, ofThatDay(utc))
 
+    /** The recorded connection to RB 48 at 17:52: 106 m on foot, a change of platform, an ICE, 113 m on foot. */
+    private fun openConnection(utc: String, plan: (String) -> String = { it }) {
+        launch()
+        clock(utc)
+        fakeHttp().changePlan = plan
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        tap("itinerary-0")
+        waitForTag("transitTripPanel")
+    }
+
+    @Test
+    fun aWalkOfAConnectionHasStepsAndIsWalkedBackToItsPlaceInTheConnection() {
+        app.container.settings.update { it.copy(simulate = true) }
+        openConnection("17:47") { plan ->
+            org.json.JSONObject(plan).also {
+                it.getJSONArray("itineraries").getJSONObject(0).getJSONArray("legs").getJSONObject(3).getJSONObject("from").put("description", "Bahnsteig Gleis 12")
+            }.toString()
+        }
+        val http = fakeHttp().apply { traced = { followed(it) } }
+        // the change of platform: what is known of it, and nothing to open
+        compose.onNodeWithTag("platformChange", useUnmergedTree = true).assertTextContains("12", substring = true)
+        assertEquals(0, shown("walkSteps-2"))
+        assertEquals(0, http.traces.size)
+        tap("walkSteps-0")
+        waitForText("Turn right.")
+        scrollToInSheet("startWalk")
+        saveScreen("transit-walk-steps")
+        val asked = org.json.JSONObject(http.traces.single())
+        assertEquals("pedestrian", asked.getString("costing"))
+        tap("walkSteps-0")
+        compose.onNodeWithText("Turn right.").assertDoesNotExist()
+        tap("walkSteps-0")
+        waitForText("Turn right.")
+        assertEquals(1, http.traces.size)
+
+        // the last walk starts at the station, not where the phone is
+        tap("walkSteps-4")
+        waitForTag("startsFromHereWalk")
+        tap("walkSteps-4")
+        val plans = http.planQueries.size
+        // (standing still at first: the minutes stay)
+        val speed = app.container.simulationSpeedup
+        app.container.simulationSpeedup = 0.0
+        tap("startWalk")
+        waitForTag("nextRide")
+        val ride = hasAnyAncestor(hasTestTag("nextRide"))
+        compose.onNode(ride and hasText("RB 48"), useUnmergedTree = true).assertExists()
+        compose.onNode(ride and hasText(at("17:52"), substring = true), useUnmergedTree = true).assertExists()
+        waitForText(app.getString(R.string.catchSpare, "3"))
+        saveScreen("transit-walk")
+        tap("navStop")
+        waitForTag("transitTripPanel")
+        app.container.simulationSpeedup = speed
+        tap("walkSteps-0")
+        tap("startWalk")
+        waitForTag("backToConnection")
+        assertEquals(0, shown("arrivalRating"))
+        saveScreen("transit-walk-arrived")
+        tap("backToConnection")
+        waitForTag("transitTripPanel")
+        compose.onNodeWithTag("walkSteps-0").assertIsDisplayed()
+        compose.waitUntil(5_000) { vm().ui.value.showLeg == null }
+        assertEquals(plans, http.planQueries.size)
+        // and it is a connection like any other again
+        pressBack()
+        waitForTag("itinerary-1")
+        assertNull(vm().ui.value.walk)
+    }
+
+    @Test
+    fun aWalkTooLateForItsTrainSaysSoAndEndingItAnywhereLeadsBack() {
+        app.container.settings.update { it.copy(simulate = true) }
+        openConnection("17:53")
+        fakeHttp().traced = { fakeHttp().followed(it) }
+        app.container.simulationSpeedup = 0.0
+        tap("walkSteps-0")
+        tap("startWalk")
+        // 88 seconds to the stop, which RB 48 left a minute ago
+        waitForText(app.getString(R.string.catchLate, "3"))
+        // as the notification and the car do
+        compose.runOnIdle { app.container.navigation.stop() }
+        waitForTag("transitTripPanel")
+    }
+
+    @Test
+    fun aWalkTheRouterCannotFollowHasNoStepsAndAFailureCanBeTriedAgain() {
+        // an on-call bus, too: it has to be booked
+        openConnection("17:47") { it.replaceFirst("\"REGIONAL_RAIL\"", "\"ODM\"") }
+        scrollToInSheet("onDemandRide")
+        val http = fakeHttp().apply { traced = { HttpResponse(503, "") } }
+        tap("walkSteps-0")
+        waitForText(app.getString(R.string.walkStepsFailed))
+        // the way beside it
+        http.traced = { http.followed("""{"shape":[{"lon":6.9,"lat":50.9},{"lon":6.95,"lat":50.9}]}""") }
+        tap("walkStepsAgain")
+        waitForTag("walkNoSteps")
+        assertEquals(0, shown("startWalk"))
+    }
+
     @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()

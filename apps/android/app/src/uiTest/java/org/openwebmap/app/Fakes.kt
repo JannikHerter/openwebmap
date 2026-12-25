@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.location.LocationProvider
 
@@ -215,7 +217,7 @@ class FakeHttp(private val context: Context) : Http {
                     trip.put("legs", org.json.JSONArray().put(trip.getJSONArray("legs").getJSONObject(0))).put("duration", 3993)
                     it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
                 }
-            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
+            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else changePlan(fixture(transitPlan))
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
@@ -321,6 +323,26 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    @Volatile
+    var changePlan: (String) -> String = { it }
+
+    /** What a line to follow is answered with: null, the route of [routeFixture]. */
+    @Volatile
+    var traced: ((body: String) -> HttpResponse)? = null
+    val traces = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** The router following a line on foot: two steps and the arrival. */
+    fun followed(body: String): HttpResponse {
+        val points = org.json.JSONObject(body).getJSONArray("shape")
+        val line = List(points.length()) { i -> points.getJSONObject(i).let { LngLat(it.getDouble("lon"), it.getDouble("lat")) } }
+        val km = lineLength(line) / 1000
+        fun step(type: Int, text: String, at: Int, length: Double) =
+            """{"type":$type,"instruction":"$text","begin_shape_index":$at,"end_shape_index":${line.lastIndex},"length":$length,"time":${length * 833}}"""
+        val steps = listOf(step(1, "Walk east on Domplatte.", 0, km / 2), step(10, "Turn right.", line.size / 2, km / 2), step(4, "You have arrived.", line.lastIndex, 0.0))
+        val summary = """{"length":$km,"time":${km * 833}}"""
+        return HttpResponse(200, """{"trip":{"legs":[{"shape":${org.json.JSONObject.quote(encodePolyline(line, 6))},"summary":$summary,"maneuvers":$steps}],"summary":$summary}}""")
+    }
 
     /** How late the rides of [transitPlan] run now, in minutes by trip id. The others' runs don't answer. */
     @Volatile
@@ -447,7 +469,10 @@ class FakeHttp(private val context: Context) : Http {
                 HttpResponse(200, withoutClosures?.takeIf { comparison } ?: fixture(routeFixture))
             }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
-            "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
+            "/api/route/trace_route" -> if (traced != null && "\"map_snap\"" in body) {
+                traces += body
+                traced!!(body)
+            } else if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
                 else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             // five minutes everywhere, also from the first to the last (a stop's way without the stop)
             "/api/route/sources_to_targets" -> {

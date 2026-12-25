@@ -84,7 +84,11 @@ import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
+import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.TransitStop
+import org.openwebmap.app.core.api.walkOptions
+import org.openwebmap.app.core.api.walkSteps
 import org.openwebmap.app.core.api.refreshMs
 import org.openwebmap.app.core.api.runsToAsk
 import org.openwebmap.app.core.api.VehicleKind
@@ -317,6 +321,7 @@ import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
 import org.openwebmap.app.data.normalizeServerUrl
 import java.util.Locale
+import java.util.WeakHashMap
 import kotlin.math.max
 import kotlin.math.pow
 import androidx.annotation.StringRes
@@ -530,6 +535,10 @@ data class UiState(
     val transitPaging: Boolean = false,
     /** The connection that is open (its legs are on the map). */
     val itinerary: TransitItinerary? = null,
+    /** The walk of a connection that is being walked: the rest of this state waits in it. */
+    val walk: WalkedLeg? = null,
+    /** Back from walking it: the leg of the open connection to show. */
+    val showLeg: Int? = null,
     /**
      * The route options of a trip opened from a link, for that trip only: they aren't stored as
      * this device's (web: the options of a URL are not remembered until changed). Null: the
@@ -806,6 +815,9 @@ const val AIR_REFRESH_MS = 15 * 60_000L
  * readings kept from before a pause are faded as what they are). 0: not yet.
  */
 data class AirUi(val stations: List<AirStation>? = null, val failed: Boolean = false, val atMs: Long = 0)
+
+/** A walk of a connection ([trip] as it was found, its [leg]) on the way [to] its end; [before]: what the phone showed. */
+data class WalkedLeg(val trip: TransitItinerary, val leg: Int, val to: Place, val before: UiState)
 
 /** Panels of a route being planned or looked at. */
 internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, Panel.TRANSIT_TRIP)
@@ -1311,15 +1323,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         setSketch("reach", emptyList())
         setSketch("measure", emptyList())
         // everything of the panels goes; what the map is drawn from does not change with them
-        _ui.update {
-            UiState(
-                following = it.following, offline = it.offline, canGoOnline = it.canGoOnline,
-                offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
-                offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
-                trafficCountries = it.trafficCountries,
-            )
-        }
+        _ui.update { UiState().onMapOf(it) }
     }
+
+    /** What is so whatever the panels show. */
+    private fun UiState.onMapOf(now: UiState) = copy(
+        following = now.following, offline = now.offline, canGoOnline = now.canGoOnline,
+        offlineMap = now.offlineMap, offlineCovered = now.offlineCovered,
+        offlineAvailable = now.offlineAvailable, offlineLoad = now.offlineLoad, liveView = now.liveView,
+        trafficCountries = now.trafficCountries,
+    )
 
     fun setCollapsed(collapsed: Boolean) = _ui.update { it.copy(collapsed = collapsed) }
 
@@ -2266,15 +2279,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun followTrip(found: TransitItinerary) {
         while (true) {
-            val server = _ui.value.routeServer ?: return
-            val known = _ui.value.transitSearch?.live(found) ?: return
+            val server = _ui.value.connections.routeServer ?: return
+            val known = _ui.value.connections.transitSearch?.live(found) ?: return
             if (runsToAsk(known.trip, now(), known.at).isEmpty()) return
             delay((known.askedAt + refreshMs(known.trip, now()) - now()).coerceAtLeast(0))
             val live = c.computeForServer(server) { c.transit.refresh(known, now()) }
             _ui.update {
                 // (a new search meanwhile has its own)
-                val search = it.transitSearch?.takeIf { s -> s.live(found).trip === known.trip } ?: return@update it
-                it.copy(transitSearch = search.copy(live = search.live + (found.id to live)))
+                val search = it.connections.transitSearch?.takeIf { s -> s.live(found).trip === known.trip } ?: return@update it
+                it.withConnections(search.copy(live = search.live + (found.id to live)))
             }
         }
     }
@@ -2284,6 +2297,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val search = it.transitSearch ?: return@update it
         it.copy(transitSearch = search.copy(live = search.live + (found.id to search.live(found).copy(askedAt = 0))))
     }
+
+    /** Those found, also while a walk of one is walked. */
+    private val UiState.connections get() = walk?.before ?: this
+    private fun UiState.withConnections(search: TransitSearch) =
+        if (walk == null) copy(transitSearch = search) else copy(walk = walk.copy(before = walk.before.copy(transitSearch = search)))
 
     /** The time of day (see `AppContainer.clock`). */
     fun now(): Long = c.clock()
@@ -4466,6 +4484,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
     }
 
+    /** By a walk's line: its steps (null: the router can't follow it), for a walking speed. */
+    private val stepsOfWalks = WeakHashMap<List<LngLat>, Pair<Double?, Route?>>()
+
+    /** The steps of a walk, asked for once however often it is opened (web: transit/walk.ts); null: not yet. */
+    fun knownWalkSteps(leg: TransitLeg): Result<Route?>? =
+        stepsOfWalks[leg.shape]?.takeIf { it.first == routing.speeds[TravelMode.WALK] }?.let { Result.success(it.second) }
+
+    suspend fun loadWalkSteps(leg: TransitLeg): Result<Route?> {
+        val server = _ui.value.routeServer ?: return Result.failure(RoutingException("no server"))
+        val options = routing
+        return try {
+            val route = c.computeForServer(server) { c.router.walkSteps(leg, options) }
+            stepsOfWalks[leg.shape] = options.speeds[TravelMode.WALK] to route
+            Result.success(route)
+        } catch (e: RoutingException) {
+            Result.failure(e)
+        }
+    }
+
+    /** A turn of a walk's steps on the map. */
+    fun showWalkStep(at: LngLat) {
+        onMapMovedByUser()
+        _camera.trySend(CameraCommand.FlyTo(at, max(viewZoom, 17.0)))
+    }
+
+    /** Walking navigation for a leg of the open connection. Its end leads back here (`endWalk`). */
+    fun startWalk(leg: Int, route: Route, simulate: Boolean = prefs.value.simulate) {
+        val s = _ui.value
+        val trip = s.itinerary ?: return
+        val walk = trip.legs.getOrNull(leg) ?: return
+        // the trip's own ends keep their names ("Your location"); of a stop only its name is known
+        fun stop(at: TransitStop) = Place(id = "stop:${at.stopId ?: at.lngLat}", name = at.name, lngLat = at.lngLat)
+        val from = if (leg > 0) stop(walk.from)
+            else s.from ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = walk.from.lngLat, isMyLocation = true)
+        val to = s.to?.takeIf { leg == trip.legs.lastIndex } ?: stop(walk.to)
+        val options = walkOptions(routing)
+        val before = s.besideCard.copy(place = null, placeExtras = PlaceExtras(), transitPaging = false)
+        home()
+        _ui.update { it.copy(walk = WalkedLeg(trip, leg, to, before)) }
+        c.navigation.start(route, listOf(from, to), options, simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null)
+    }
+
+    /** From the walk back to its connection, as it is now. */
+    private fun endWalk() {
+        val walk = _ui.value.walk ?: return
+        // (another server knows nothing of that connection)
+        if (walk.before.routeServer != c.settings.serverUrl) return home()
+        _ui.update { walk.before.onMapOf(it).copy(collapsed = false, showLeg = walk.leg) }
+        _camera.trySend(CameraCommand.Fit(bboxOf(walk.trip.legs.flatMap { it.shape })))
+    }
+
+    fun legShown() = _ui.update { it.copy(showLeg = null) }
+
     private fun fitTransit() {
         // what the map shows: the first connection, or the walk when there is none
         val s = _ui.value
@@ -5062,8 +5133,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopNavigation() {
+        val walk = _ui.value.walk
         c.navigation.stop()
-        home()
+        if (walk == null) home() else endWalk()
     }
 
     fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
@@ -5152,7 +5224,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (arrived != null) modeComparison = null
                 if (arrived != true) dismissNextTrip()
                 // Trips ended by the notification or car don't pass through home().
-                if (arrived == null) _ui.update { it.copy(navCamera = NavCamera.FOLLOW) }
+                if (arrived == null) {
+                    _ui.update { it.copy(navCamera = NavCamera.FOLLOW) }
+                    endWalk()
+                }
             }
         }
     }
@@ -5164,6 +5239,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openNextTrip(trip: Incoming.Directions) {
         if (nav.value?.arrived != true || _ui.value.nextTrip != trip) return
         stopNavigation()
+        home()
         openTrip(trip)
     }
 

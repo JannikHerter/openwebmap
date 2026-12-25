@@ -128,6 +128,8 @@ fun BoxScope.NavigationOverlay(
     card: @Composable (Modifier) -> Unit = {},
     /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
     arrival: @Composable () -> Unit = {},
+    /** Last in the banner, on the way and when there: the ride a walk leads to (NextRide), if any. */
+    ride: @Composable () -> Unit = {},
 ) {
     // keep the screen on while navigating (the web app's wake lock)
     val view = LocalView.current
@@ -169,7 +171,7 @@ fun BoxScope.NavigationOverlay(
     val arrivalAt = state.arrivesAt(now)
     val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
         .let { if (isElsewhere(arrivalAt, arrivalZone)) stringResource(R.string.localTime, it) else it }
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival, ride) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         Footer(state, strings, locale, eta, onVoiceMode, onStop, modifier, compact)
     }
@@ -260,7 +262,7 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, arrival: @Composable () -> Unit) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, arrival: @Composable () -> Unit, ride: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
@@ -316,6 +318,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                             Text(listOfNotNull(state.destination?.name, side).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    ride()
                     arrival()
                 }
                 // no position for a while: where the car is on the way to that turn is not
@@ -394,6 +397,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         )
                     }
                 }
+                ride()
             }
         }
     }

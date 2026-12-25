@@ -230,7 +230,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   as the server names them with the answer (`TransitCredits`) and link to its page with all of
   them. `TRANSIT_CREDITS` is for a server that doesn't name them (`core/api/TransitCredits.kt`,
   generated from the feed list by `scripts/data/transit-credits.ts`). A
-  connection is read, not navigated. Changing an option or the mode, or the order of the
+  connection is read, not navigated, but each of its walks has its steps and walking navigation, which ends back in the connection
+  ([The walks of an open connection](data-sources/transit.md#the-walks-of-an-open-connection)). Changing an option or the mode, or the order of the
   stops (dragged, moved or optimised), keeps the routes on the screen, dimmed, until the new
   ones arrive (also while a position is waited for first).
   Switching back to a walk or bike ride within 30 seconds of requesting it can restore the
