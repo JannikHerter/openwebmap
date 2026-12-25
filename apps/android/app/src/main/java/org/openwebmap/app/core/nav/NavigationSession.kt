@@ -16,12 +16,16 @@ import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
+import org.openwebmap.app.core.api.StopTime
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.closesRoad
 import org.openwebmap.app.core.api.eventOnRoute
 import org.openwebmap.app.core.api.snapAhead
 import org.openwebmap.app.core.api.speedLimitAt
 import org.openwebmap.app.core.api.stopShapeIndices
+import org.openwebmap.app.core.api.staysS
+import org.openwebmap.app.core.api.timesAhead
+import org.openwebmap.app.core.api.waits
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
@@ -240,13 +244,21 @@ data class NavState(
     val toTrip: Boolean = false,
     /** Kept across reroutes, which start partway through the trip with an unknown battery level. */
     val chargingMinutesLeft: Int = if (route.mode.motorised && options.electric) {
-        (1 until waypoints.lastIndex).sumOf { waypoints[it].plannedChargingMinutes }
+        (1 until waypoints.lastIndex).sumOf { waypoints[it].chargingMinutes }
     } else 0,
+    /** How many of the stops are still to come. */
+    val stopsAhead: Int = max(0, waypoints.size - 2),
 ) {
     val muted: Boolean get() = voiceMode == VoiceMode.MUTED
 
     val remainingS: Double
         get() = if (arrived) 0.0 else (progress?.remainingS ?: route.timeS) + chargingMinutesLeft * 60
+
+    /** When the trip is at the stops still ahead and the destination, from here (the first one). */
+    fun timesAhead(now: Long): List<StopTime> = timesAhead(remainingS, route.legTimesS, waypoints.map { it.visit }, stopsAhead, now)
+
+    /** When it arrives: what is left to drive and to charge, and the stays at the stops ahead. */
+    fun arrivesAt(now: Long): Long = if (arrived) now else timesAhead(now).last().arrive
 
     /** The signs here say miles per hour. */
     val mph: Boolean get() = progress?.snap?.let { snap -> route.mph.any { snap.index in it } } == true
@@ -685,9 +697,11 @@ class NavigationSession(
         )
 
         if (reachedStops > reachedBefore && s.chargingMinutesLeft > 0) {
-            val minutes = (reachedBefore + 1..reachedStops).sumOf { trip[it].plannedChargingMinutes }
+            val minutes = (reachedBefore + 1..reachedStops).sumOf { trip[it].chargingMinutes }
             s = s.copy(chargingMinutesLeft = s.chargingMinutesLeft - minutes)
         }
+
+        s = s.copy(stopsAhead = max(0, s.stopsAhead - (reachedStops - reachedBefore)))
 
         // Not only along the route: an off-route fix snaps to the end too (300 m past the
         // destination is "0 m to go" on the route). The fix must really be there, and precise.
@@ -945,7 +959,10 @@ class NavigationSession(
         rerouteJob?.cancel()
         rerouteJob = scope.launch {
             try {
-                val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", headingDeg, reroute = true)
+                val route = router.liveRoute(
+                    waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", headingDeg, reroute = true,
+                    waitsS = staysS(waypoints.map { it.visit }),
+                )
                 retries = 0
                 // a stop reached on the detour while the router worked: not one to go back to
                 if (reachedStops > reachedAsked) {
@@ -1042,7 +1059,10 @@ class NavigationSession(
         val index = if (later >= 0) later + 1 else trip.size - 1
         val waypoints = trip.toMutableList().apply { add(index, stop) }
         val route = try {
-            router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", s.fix?.let(::heading))
+            router.liveRoute(
+                waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", s.fix?.let(::heading),
+                waitsS = staysS(waypoints.map { it.visit }),
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1065,6 +1085,7 @@ class NavigationSession(
         _state.value = s.copy(
             route = route,
             waypoints = waypoints,
+            stopsAhead = max(0, waypoints.size - 2),
             status = RouteStatus.READY,
             progress = null,
             ahead = null,
@@ -1112,18 +1133,21 @@ class NavigationSession(
             val remainingShape = listOf(p.snap.point) + route.shape.drop(p.snap.index + 1)
             if (remainingShape.size < 2) continue
             // both with the traffic of now: the planned times of the current route say nothing
-            // about a jam that built up on it since
+            // about a jam that built up on it since. And with the stays ahead: a jam behind a
+            // long one is gone by then, on both
+            val waitsS = waits(s.timesAhead(System.currentTimeMillis()))
             val (candidate, remainingS) = try {
                 coroutineScope {
                     // in the direction the route runs here: a way that starts by turning round
                     // is not one for a moving car
                     val fresh = async {
-                        router.liveRoute(rest.map { it.lngLat }, route.mode, s.options, "live-${++routeCounter}", p.bearingDeg)
+                        router.liveRoute(rest.map { it.lngLat }, route.mode, s.options, "live-${++routeCounter}", p.bearingDeg, waitsS = waitsS)
                     }
                     val left = async {
                         try {
                             val stops = stopShapeIndices(route.maneuvers, p.snap.index)
-                            router.liveTimeS(remainingShape, route.mode, s.options, stops)
+                            // (from the end: a stop counts as reached a little before its point on the route)
+                            router.liveTimeS(remainingShape, route.mode, s.options, stops, waitsS = waitsS.dropLast(1).takeLast(stops.size))
                         } catch (_: ApiException) {
                             null
                         }
