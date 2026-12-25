@@ -30,6 +30,7 @@ import { OfflineNotice } from "./offline/OfflineNotice.tsx";
 import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
+import { SavedLayer } from "./place/SavedLayer.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
 import { placeOnly } from "./place/saved.ts";
@@ -737,6 +738,7 @@ export function App() {
           <RouteLayer driving3d={driving3d} />
           <TransitLayer />
           <PlaceOutline />
+          <SavedLayer />
           <SharedListMarkers />
           <Markers />
           <QuietPois />

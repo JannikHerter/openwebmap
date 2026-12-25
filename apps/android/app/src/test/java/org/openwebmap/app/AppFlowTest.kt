@@ -2431,11 +2431,22 @@ open class AppFlowTest : AppTest() {
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.savedPlaces)).performClick()
         waitForTag("savedList")
+        // off the map with its eye, which a new name doesn't change; "Zoom" puts it back
+        fun hidden() = app.container.places.places.value.hiddenLists
+        compose.onNodeWithContentDescription(app.getString(R.string.listOnMapNamed, "Food")).performClick()
+        assertEquals(setOf("Food"), hidden())
         compose.onNodeWithText("Food").performClick()
         waitForTag("listPlaces")
         rename("🍽️ Eat out")
         waitForText("🍽️ Eat out")
         saveScreen("saved-list")
+        assertTrue("🍽️ Eat out" in hidden())
+        compose.onNodeWithTag("listZoom").performClick()
+        compose.waitUntil(5_000) { "🍽️ Eat out" !in hidden() }
+        // the list leaves room for the map it zooms
+        val screen = compose.onNodeWithTag("root").fetchSemanticsNode().boundsInRoot
+        val list = compose.onNodeWithTag("listPanel").fetchSemanticsNode().boundsInRoot
+        assertTrue("the list covers the map", list.top > screen.height / 5 || list.width < screen.width)
         assertEquals(listOf(listOf("Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")), lists())
         // the name of the other list: one list of two, until "Undo"
         rename("sights")
@@ -4022,9 +4033,9 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { shown("starFilled") == 1 }
         assertTrue(app.container.places.places.value.saved.single().place.id.startsWith("poi:"))
         pressBack()
-        // tapped again, the index answering now: the bookmark becomes its place, one entry, star filled
+        // tapped again (its own icon is on the map now), the index answering: the bookmark becomes its place, one entry, star filled
         fakeHttp().searchHeld = null
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Rudolfplatz", LngLat(6.940605, 50.936596)) }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onSavedTapped(app.container.places.places.value.saved.single().place.id) }
         waitForTag("placePanel")
         compose.waitUntil(10_000) { app.container.places.places.value.saved.singleOrNull()?.place?.id?.startsWith("poi:") == false }
         compose.waitForIdle()

@@ -848,6 +848,9 @@
     <string name="deleteListKeep">Supprimer la liste, garder ses lieux</string>
     <string name="deleteListAll">Supprimer la liste et ses lieux</string>
     <string name="deleteListHint">Les lieux qui sont dans une autre liste ou qui ont un libellé restent enregistrés dans tous les cas.</string>
+    <string name="listOnMap">Sur la carte</string>
+    <string name="listOnMapNamed">« %1$s » sur la carte</string>
+    <string name="listZoom">Zoomer sur les lieux</string>
     <string name="listDeleted">Liste « %1$s » supprimée</string>
     <string name="listsMerged">« %1$s » fait maintenant partie de « %2$s »</string>
     <string name="placeOffList">%1$s n\'est plus dans « %2$s »</string>

@@ -498,6 +498,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   lists, and a list can be renamed, given an emoji, shared or deleted with or without its
   places. The card puts a place on several lists and gives it the user's own label ("Mum"),
   which the shortcuts, the search, the car's destinations and the timeline then use.
+  The eye beside a list takes its places off the map or puts them back
+  ([how they are drawn](architecture.md)); the map in the car doesn't show them.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
   long press drops a pin anywhere. While a route is planned the card opens over it: the
