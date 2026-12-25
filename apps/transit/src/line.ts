@@ -7,6 +7,7 @@ import { PlanError, raceAbort } from "./plan.ts";
  * server has 8: two stay free for departure boards, trip details and live delays, and of the 6 two
  * for trips in cities while far ones wait. More hardly get more done: 101 far searches took 14 s
  * with 4 at once, 12 s with 8 and 10 s with 15 (on 12 cores), each of them longer.
+ * While eight far trips are being planned, one in a city takes 1.0 s (median), without a limit 4.6 s.
  * It also bounds MOTIS' heap: it peaked at 0.5, 0.7 and 0.8 GB then. All missed changes of a plan
  * are one search here; MOTIS limits their threads itself.
  * docs/data-sources/transit.md#how-many-searches-at-once

@@ -1235,6 +1235,16 @@ more done, each just takes longer (table below). The limit also bounds MOTIS' me
 - **After 10 s** a plan that still has to wait is refused with the "busy" 503, before the apps
   give up by themselves at 15 s. They say that many trips are being planned.
 
+Whole plans while eight far trips are always being planned, 30 trips in cities one after another
+(2026-12-25, a busy 12-core PC, two rounds in turns):
+
+| Limit (far) | City trip, median / slowest 10 % from | Far trip, median / slowest 10 % from |
+|---|---|---|
+| none | 4.6 / 8.7 s | 6.2 / 10.4 s |
+| 4 (2) | 0.9 / 2.8 s | 6.4 / 9.8 s |
+| **6 (4)** | 1.0 / 4.2 s | 5.8 / 8.9 s |
+| 8 (6) | 1.5 / 3.7 s | 5.2 / 9.4 s |
+
 MOTIS' own memory (the cgroup's `anon`, without the page cache), measured 2026-12-25 on the
 Europe timetable, on a busy 12-core PC, with a fresh MOTIS for each row: 101 real searches of
 trips of 60 to 900 km, always so many at once.
