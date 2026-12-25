@@ -759,6 +759,7 @@
   "importSave_other": "Importer {n} lieux",
   "importShapes": "Les lignes, traces et surfaces du fichier ne peuvent pas être enregistrées comme lieux.",
   "importTooBig": "Un fichier est trop volumineux. Dans Google Takeout, choisissez seulement « Enregistré » et « Maps (vos adresses) ».",
+  "importDamaged": "Une partie d’un fichier n’a pas pu être lue : il peut manquer des lieux. Si c’est un fichier ZIP, décompressez-le et choisissez les fichiers qu’il contient.",
   "importedN_one": "{n} lieu importé.",
   "importedN_other": "{n} lieux importés.",
   "importNone": "Aucun nouveau lieu trouvé dans ce fichier.",

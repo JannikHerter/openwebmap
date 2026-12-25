@@ -759,6 +759,7 @@
   "importSave_other": "{n} Orte importieren",
   "importShapes": "Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.",
   "importTooBig": "Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.",
+  "importDamaged": "Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.",
   "importedN_one": "{n} Ort importiert.",
   "importedN_other": "{n} Orte importiert.",
   "importNone": "In dieser Datei wurden keine neuen Orte gefunden.",

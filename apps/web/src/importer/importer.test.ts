@@ -189,6 +189,31 @@ describe("ZIP files", () => {
     ).toEqual([]);
   });
 
+  it("says when a file in a ZIP can't be read, and reads the others", async () => {
+    const files = zip([
+      ["Bad.csv", "name,lat,lon\nB,50,6"],
+      ["Good.csv", "name,lat,lon\nA,50,6"],
+    ]);
+    const bytes = new Uint8Array(await files.arrayBuffer());
+    expect((await read("good.zip", files)).damaged).toBe(false);
+    const broken = bytes.slice().fill(0xff, 37, 45);
+    const encrypted = bytes.slice();
+    const directory = Buffer.from(bytes).indexOf("PK\x01\x02");
+    encrypted[directory + 8] = 1;
+    for (const changed of [broken, encrypted]) {
+      const { items, damaged } = await read("x.zip", new Blob([changed]));
+      expect([items.map((i) => i.name), damaged]).toEqual([["A"], true]);
+    }
+    expect((await read("cut.zip", new Blob([bytes.slice(0, -30)]))).damaged).toBe(true);
+  });
+
+  it("isn't confused by a table that begins like a ZIP, numbers of lists, or an open comment", async () => {
+    const csv = "PK,Name,Lat,Lon,Listing ID,Group_ID\n1,A,50,6,77,8";
+    const { items } = await read("Trip.csv", new Blob([csv]));
+    expect(items.map((i) => [i.name, i.extra.list])).toEqual([["A", "Trip"]]);
+    expect((await read("x.kml", new Blob([" <!-- <kml>"]))).items).toEqual([]);
+  });
+
   it("stops unpacking what is too big, whatever size the ZIP claims", async () => {
     const bomb = `Title,Note,URL\n${"x".repeat(MAX_FILE_BYTES)}`;
     const good: Entry = ["Good.csv", "name,lat,lon\nA,50,6"];

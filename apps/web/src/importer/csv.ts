@@ -45,7 +45,8 @@ const COLUMNS = {
   name: /^(?:name|title|titel|titre|naam|nom|label|bezeichnung|isim|ad)$/i,
   address: /^(?:address|adress|adres|anschrift)/i,
   note: /^(?:note|notiz|notit|description|beschr|omschr|comment|kommentar|açıklama)/i,
-  list: /^(?:list|folder|ordner|group|gruppe|collection|map$|dossier)/i,
+  // (not the number of a list, or of a property's listing)
+  list: /^(?!listing|.*[\W_]id$)(?:list|folder|ordner|group|gruppe|collection|map$|dossier)/i,
 };
 type Column = keyof typeof COLUMNS;
 

@@ -68,6 +68,8 @@ describe("the place of a name near a Google link's cell", () => {
     const quarter = at(100, "Volksgarten", { category: "place=quarter", ...wikidata });
     const stop = at(100, "Volksgarten", { category: "highway=bus_stop" });
     expect(placeNamed("Volksgarten", HINT, [quarter])).toBeUndefined();
+    const area = at(100, "Volksgarten", { category: "boundary=statistical" });
+    expect(placeNamed("Volksgarten", HINT, [area])).toBeUndefined();
     expect(placeNamed("Volksgarten", HINT, [quarter, stop])).toBeUndefined();
     const park = at(500, "Volksgarten", { category: "leisure=park", ...wikidata });
     expect(placeNamed("Volksgarten", HINT, [quarter, park])).toBeUndefined();
