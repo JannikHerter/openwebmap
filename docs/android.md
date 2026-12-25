@@ -257,7 +257,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   [why](accessibility.md#wheelchair-routes-what-they-check-and-what-they-dont); the same setting
   as step-free walks in public transport). A car route shows a
   rough [fuel and CO₂ estimate](#car-energy-estimates) for petrol, diesel or a petrol hybrid, or the
-  energy of an electric car with its range: then fast chargers to stop at when the range
+  energy of an electric car with its range: then fast chargers to stop at when its charge
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
   "Optimise stop order" (Valhalla's `optimized_route`).
@@ -418,8 +418,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   each sits where the web app puts it. Offline only the region's map is drawn. A tap on a
   hiking or cycle route, or a transit line, lists the routes or lines there with their network (`core/model/WaymarkedRoutes.kt`,
   web: `map/RoutePopups.tsx`); on the satellite map a line beside the ⓘ button names the
-  publishers of the aerial photos in view for 5 seconds after the layer comes on or the app
-  starts (then they are behind the button), or says to zoom in or that the area has none
+  publishers of the aerial photos in view for 5 seconds when the layer comes on, the app starts
+  or a publisher comes into view that it hasn't named since (then they are behind the button;
+  `CreditLine`), or says to zoom in or that the area has none. While navigating or previewing a turn
+  the publishers are only behind the button. When the server can't say who they are, the line is a
+  general one that links to [their list](data-sources/imagery.md)
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
 - **3D terrain** (online, on the phone or tablet). Turn on Terrain and 3D in Layers, in either
   order. The full-screen viewer opens where the map is, anywhere in the served region
@@ -639,11 +642,11 @@ What to know before changing it:
 ### Car energy estimates
 
 Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
-locally. Changing between fuels updates the estimates without requesting a new route,
+locally. Changing between fuels, or an electric car's range and charge, updates the estimates without requesting a new route,
 changing its speed cap or reordering alternatives. With several routes, `routeEnergy`
 (`core/api/RouteEnergy.kt`, web `directions/routeEnergy.ts`) compares them with the
 selected one and points out the one that uses least. Shared links still carry an electric
-range when set. Electric takes precedence over the stored fuel and uses the existing kWh
+range when set, and its charge at the start. Electric takes precedence over the stored fuel and uses the existing kWh
 estimate and charging planner.
 
 Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
@@ -926,7 +929,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
 | `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): on a warm phone it draws every second refresh of a 120 Hz screen during navigation |
-| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
+| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904). The web app has the same rule: map-style.md#names-keep-their-direction |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per

@@ -24,7 +24,7 @@
     <string name="attrImagerySources">Imagery sources and licences</string>
     <string name="aboutTraffic">Road authorities publish live traffic information as open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Germany – Autobahn GmbH, MobiData BW, Polizei Hamburg and the City of Hamburg</item>
+        <item>Germany – Autobahn GmbH, MobiData BW, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg and LBV.SH</item>
         <item>Netherlands – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
@@ -482,6 +482,7 @@
     <string name="transit">Public transport</string>
     <string name="transitEarlier">Earlier</string>
     <string name="transitError">Public transport is not available right now.</string>
+    <string name="transitBusy">Many trips are being planned right now. Try again in a moment.</string>
     <string name="transitLater">Later</string>
     <string name="transitNone">No connection found.</string>
     <string name="transitSearching">Finding connections…</string>
@@ -639,7 +640,13 @@
     <string name="evChargeMin">≈ %1$s min charging</string>
     <string name="evTotal">About %1$s of charging: %2$s with the stops.</string>
     <string name="evAddStops">Add them to the route</string>
-    <string name="evNote">Fast chargers (50 kW and more) along the route, leaving each one fully charged. Check availability before you go.</string>
+    <string name="evAssumes">Assumes %1$s charge at departure, at least %2$s left at every charger and at the destination, and the range you entered. Speed, cold and hills change it. Check availability before you go.</string>
+    <string name="evStart">Charge at departure</string>
+    <string name="evReserve">Keep at least</string>
+    <string name="evFromTo">%1$s → %2$s charge</string>
+    <string name="evArrive">Arrive with ≈ %1$s charge.</string>
+    <string name="evBelowReserve">The charge drops below what you want to keep.</string>
+    <string name="evTimeUnknown">Charging time and trip total unavailable. Charger power is missing.</string>
     <string name="evNoStop">The range covers this trip without charging.</string>
     <string name="evPlanning">Looking for chargers on the way…</string>
     <string name="evUnavailable">Chargers can\'t be looked up right now. Try again later.</string>
@@ -1130,6 +1137,7 @@
     <string name="networkLocal">Local route</string>
     <string name="routesHere">Routes here</string>
     <string name="imageryCredit">Imagery</string>
+    <string name="imageryCreditUnknown">Aerial and satellite images: see credits</string>
     <string name="imageryZoomIn">Zoom in to see satellite images</string>
     <string name="imageryNoneHere">No open aerial photos for this area yet.</string>
     <string name="activeNow">Now</string>

@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Beeldbronnen en licenties</string>
     <string name="aboutTraffic">Wegbeheerders publiceren actuele verkeersinformatie als open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Duitsland – Autobahn GmbH, MobiData BW, Polizei Hamburg en de stad Hamburg</item>
+        <item>Duitsland – Autobahn GmbH, MobiData BW, Polizei Hamburg, de stad Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg en LBV.SH</item>
         <item>Nederland – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
@@ -468,6 +468,7 @@
     <string name="transit">Openbaar vervoer</string>
     <string name="transitEarlier">Eerder</string>
     <string name="transitError">OV-informatie is nu niet beschikbaar.</string>
+    <string name="transitBusy">Er worden nu heel veel reizen gepland. Probeer het zo opnieuw.</string>
     <string name="transitLater">Later</string>
     <string name="transitNone">Geen verbinding gevonden.</string>
     <string name="transitSearching">Verbindingen zoeken…</string>
@@ -625,7 +626,13 @@
     <string name="evChargeMin">≈ %1$s min laden</string>
     <string name="evTotal">Ongeveer %1$s laden: %2$s met de stops.</string>
     <string name="evAddStops">Aan de route toevoegen</string>
-    <string name="evNote">Snelladers (vanaf 50 kW) langs de route, telkens volgeladen verder. Controleer de beschikbaarheid voor vertrek.</string>
+    <string name="evAssumes">Uitgegaan is van %1$s accu bij vertrek, minstens %2$s over bij elke lader en op de bestemming, en het ingevulde bereik. Snelheid, kou en hellingen veranderen dat. Controleer de beschikbaarheid voor vertrek.</string>
+    <string name="evStart">Accu bij vertrek</string>
+    <string name="evReserve">Minstens overhouden</string>
+    <string name="evFromTo">accu %1$s → %2$s</string>
+    <string name="evArrive">Aankomst met ≈ %1$s accu.</string>
+    <string name="evBelowReserve">De accu zakt onder wat je wilt overhouden.</string>
+    <string name="evTimeUnknown">Laadtijd en totale reistijd onbekend. Het laadvermogen ontbreekt.</string>
     <string name="evNoStop">Het bereik is genoeg zonder te laden.</string>
     <string name="evPlanning">Laadpunten onderweg zoeken…</string>
     <string name="evUnavailable">Laadpalen kunnen nu niet worden opgezocht. Probeer het later opnieuw.</string>
@@ -1114,6 +1121,7 @@
     <string name="networkLocal">Lokale route</string>
     <string name="routesHere">Routes hier</string>
     <string name="imageryCredit">Luchtfoto</string>
+    <string name="imageryCreditUnknown">Lucht- en satellietfoto’s: zie bronvermelding</string>
     <string name="imageryZoomIn">Zoom in voor satellietbeelden</string>
     <string name="imageryNoneHere">Voor dit gebied zijn nog geen open luchtfoto’s.</string>
     <string name="activeNow">Nu</string>
