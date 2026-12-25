@@ -24,5 +24,5 @@ jobs:
       - run: |
           mkdir -p out data/transit/feeds; python3 -I scripts/data/transit-store.py restore >/dev/null
           gh release download trial-transit-countries -p be-feeds.tar -O - | tar -x; cd data/transit/feeds; ls | wc -l
-          for b in be-tec be-delijn be-stib; do python3 -I ../../../trial/dbl.py $b.gtfs.zip 2027-01-12 ../../../trial/zone-be.json de.gtfs.zip nl.gtfs.zip lu.gtfs.zip fr-*.gtfs.zip >../../../out/$b.txt 2>&1 & done; wait
+          for b in be-tec be-delijn be-stib; do python3 -I ../../../trial/dbl2.py $b.gtfs.zip 2027-01-12 $(for o in de nl lu be-tec be-delijn be-stib; do [[ $o == $b ]] || echo $o.gtfs.zip; done) fr-*.gtfs.zip >../../../out/$b.txt 2>&1 & done; wait
           cd ../../..; cat out/*.txt
