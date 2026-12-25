@@ -230,6 +230,8 @@ export interface TransitLeg {
   vehicle?: VehicleKind;
   /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
   mode?: MotisMode;
+  /** The run and the planned times on it (epoch ms), to ask how it goes now (live.ts). */
+  run?: { id: string; start: number; end: number };
   from: TransitStop;
   to: TransitStop;
   /** Epoch milliseconds (realtime when known). */
@@ -558,6 +560,10 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const vehicle = vehicleKind(leg.mode);
     out.vehicle = vehicle;
     out.mode = leg.mode;
+    if (leg.tripId) {
+      const { tripId: id, scheduledStartTime, scheduledEndTime } = leg;
+      out.run = { id, start: Date.parse(scheduledStartTime), end: Date.parse(scheduledEndTime) };
+    }
     const line = lineLabel(leg);
     if (line) out.line = line;
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
@@ -1040,6 +1046,12 @@ export async function fetchBoard(
   }
   const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
   return parseDepartures(res, arrivals);
+}
+
+/** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */
+export function fetchRun(tripId: string, signal: AbortSignal): Promise<MotisItinerary> {
+  const params = new URLSearchParams({ tripId, detailedLegs: "false", language });
+  return getJson<MotisItinerary>(`${BASE}/v6/trip?${params}`, signal);
 }
 
 export async function fetchTripStops(departure: Departure, signal: AbortSignal) {

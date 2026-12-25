@@ -1,0 +1,28 @@
+/* What changed in the open connection since it was found, and how old its times are (LiveTrip.tsx). */
+.live-trip {
+  margin-block: 8px;
+}
+.live-trip p,
+.live-trip ul {
+  margin: 4px 0;
+}
+.live-trip ul {
+  padding-inline-start: 20px;
+}
+.live-trip .trip-fails {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.live-trip .trip-fails > svg {
+  flex: none;
+  color: var(--danger);
+}
+.leg-stop mark {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 25%, transparent);
+  color: inherit;
+}
