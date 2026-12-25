@@ -866,6 +866,20 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe(trips("", "Zemun", '"Lyon, Gare"', "Eu"));
   });
 
+  it("empties a stop's own headsign of blanks, which MOTIS shows instead of the trip's", () => {
+    const calls = (...signs: string[]) =>
+      `trip_id,departure_time,stop_id,stop_sequence,stop_headsign\n${signs.map((s, i) => `t1,8:0${i}:00,s1,${i},${s}\n`).join("")}`;
+    const stopTimes = (...signs: string[]) => ({ ...FILES, "stop_times.txt": calls(...signs) });
+    run(
+      feed(stopTimes(" ", '" "', "Eu", " Lyon", "", '"Köln, Hbf"')),
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(out("stop_times.txt")).toBe(calls("", "", "Eu", " Lyon", "", '"Köln, Hbf"'));
+  });
+
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
     const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
     const places = [
