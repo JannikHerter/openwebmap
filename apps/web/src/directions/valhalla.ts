@@ -1992,6 +1992,68 @@ export async function fetchModeDuration(
 }
 
 /**
+ * Seconds for a trip through these points, on roads open now. Throws when there is no such way:
+ * a time through a closure would need the note that says so.
+ */
+export async function tripTime(
+  waypoints: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  live: boolean,
+  signal?: AbortSignal,
+): Promise<number | null> {
+  const result = await request(
+    waypoints,
+    mode,
+    options,
+    live,
+    "summary",
+    signal,
+    undefined,
+    [],
+    true,
+    false,
+  );
+  return result.trip?.summary.time ?? null;
+}
+
+/** Router limit for one matrix request (scripts/data/valhalla-limits.sh). */
+export const MAX_MATRIX_PAIRS = 100;
+
+/**
+ * Seconds from each source to each target; null where the router found no way. It misses some a
+ * route finds, to and from the service areas of motorways above all. `extra`: nobody waits for
+ * them, so they leave a part of what this connection may ask to its routes (ADR 0030).
+ */
+export async function travelTimes(
+  sources: LngLat[],
+  targets: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  live: boolean,
+  signal?: AbortSignal,
+  extra = false,
+): Promise<Array<Array<number | null>>> {
+  const at = ([lon, lat]: LngLat) => ({ lon, lat });
+  const res = await fetch("/api/route/sources_to_targets", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(extra && { "x-owm-lane": "background" }) },
+    body: JSON.stringify({
+      sources: sources.map(at),
+      targets: targets.map(at),
+      costing: costingFor(mode, options),
+      costing_options: costingOptions(mode, options, live),
+    }),
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`travel times: HTTP ${res.status}`);
+  const data = (await res.json()) as {
+    sources_to_targets: Array<Array<{ time?: number | null }>>;
+  };
+  return data.sources_to_targets.map((row) => row.map((cell) => cell.time ?? null));
+}
+
+/**
  * Best order of the intermediate stops (start and destination stay fixed), via Valhalla's
  * optimized_route. Returns the waypoint indices in the new order.
  */

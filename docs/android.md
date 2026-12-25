@@ -331,8 +331,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   said after the turn prompt ("Near Aral."). Without a map drawn (no tiles loaded around the
   turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
-  fuel, charging, places to eat or park near the planned route; one picked is added as a stop
-  where it comes on the way. Android Auto offers these categories during guidance too.
+  eleven kinds of place, a chain or a name near the planned route, each with the minutes it adds
+  (`core/api/Detours.kt`); one picked is added as a stop where it comes on the way. One question
+  to the search server covers the whole route (docs/architecture.md, "Along a route"). An older
+  server, or the phone's own search without a connection, is asked around 14 points of it, and
+  the list says when that leaves gaps. Android Auto offers the first of these kinds during
+  guidance too, for the part still ahead.
   On the phone, while stopped on a drive, tap the magnifying glass beside the map credits
   and search by name. Up to four places within 6 km of the remaining route show the change
   in driving time compared with the current ETA, excluding time spent at the new stop.

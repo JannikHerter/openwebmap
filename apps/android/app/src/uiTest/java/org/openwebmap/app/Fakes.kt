@@ -165,6 +165,8 @@ class FakeHttp(private val context: Context) : Http {
                 """{"type":"FeatureCollection","features":[${all.joinToString(",")}]}"""
             }
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
+            path == "/api/search/along" ->
+                org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/search/inside" && query.contains("osm" to "W101") -> {
                 // A museum where neither restaurant is in the four-place preview.
@@ -402,6 +404,12 @@ class FakeHttp(private val context: Context) : Http {
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
                 else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            // five minutes everywhere, also from the first to the last (a stop's way without the stop)
+            "/api/route/sources_to_targets" -> {
+                val asked = org.json.JSONObject(body)
+                val row = List(asked.getJSONArray("targets").length()) { """{"time":300}""" }
+                HttpResponse(200, """{"sources_to_targets":${List(asked.getJSONArray("sources").length()) { row }}}""")
+            }
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/reviews" -> if (onReview(org.json.JSONObject(body).getString("jwt"))) HttpResponse(200, """{"ok":true}""") else HttpResponse(502, "")

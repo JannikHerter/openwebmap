@@ -2902,6 +2902,30 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(10_000) { lastTripAsked()?.split("\"lon\"")?.size?.minus(1) == 2 }
     }
 
+    @Test
+    fun placesAlongTheRouteSayWhatTheyCostAndOneBecomesAStop() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("along-FUEL")
+        waitForTag("alongPlace")
+        // there and on again in five minutes each, without the stop in five
+        waitForText(app.getString(R.string.minutesShort, "+5"))
+        scrollToInSheet("alongNote").assert(hasText(app.getString(R.string.alongSome, shown("alongPlace"), 90)))
+        saveScreen("along-route")
+        // a chain typed: the chip's list goes, the chain's comes
+        enterText("alongName", "Total")
+        compose.waitUntil(10_000) { shown("alongPlace") == 0 }
+        tap("alongSearch")
+        waitForTag("alongPlace")
+        scrollToInSheet("alongNote").assert(hasText(app.getString(R.string.alongPartial)))
+        compose.onNodeWithTag("along-FUEL", useUnmergedTree = true).assertIsNotSelected()
+        scrollToInSheet(hasTestTag("alongAdd") and hasContentDescription("Total", substring = true)).performClick()
+        waitForTag("stopField-0")
+        scrollToInSheet("stopField-0").assert(hasText("Total", substring = true))
+    }
+
     /** Ignore duration estimates and alternative probes with extra coordinates. */
     private fun tripsAsked() = fakeHttp().routeRequests.filter {
         "exclude_locations" !in it && "\"directions_type\":\"none\"" !in it

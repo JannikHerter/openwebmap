@@ -556,6 +556,9 @@
     <string name="nothingAlong">Nichts in der Nähe dieser Route gefunden.</string>
     <string name="alongAt">nach %1$s</string>
     <string name="offRoute">%1$s abseits der Route</string>
+    <string name="alongName">Kette, Name oder Art des Ortes</string>
+    <string name="alongSome">%1$d von %2$d, über die ganze Route verteilt.</string>
+    <string name="alongPartial">Die Route konnte nicht vollständig durchsucht werden.</string>
     <string name="addAsStop">Als Stopp hinzufügen</string>
     <string name="addListOrNote">Liste oder Notiz hinzufügen</string>
     <string name="vehicleCar">Auto</string>

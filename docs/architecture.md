@@ -648,6 +648,24 @@ chalets: all within 3 km), and nothing when the nearest store is over 150 km awa
 means something else there (the Dutch DIY chain "Praxis" is 509 km from Munich; nowhere in DE,
 NL, BE or LU is farther than 133 km from an IKEA).
 
+**Along a route** (`along.rs`, `/along?line=&within=&osm_tag=&osm_extra=&q=&limit=`, our own
+endpoint): the places of some kinds, of a chain or with some words in their name within `within`
+metres of `line` (an encoded polyline with 5 decimals, at most 5,000 km). The z12 cells the line
+runs through are asked row by row, by up to 8 threads (they mostly wait for the disk), and each
+match is measured against the parts of the line near its cell, so the work grows with the length of
+the route and nothing between two search points is missed. Hamburg–Barcelona (1,800 km, 12,092
+restaurants) takes 0.1 s of CPU. Of more places than `limit` the answer has the closest to the line of each part of the
+route, not the first ones, in the order they come. `total` says how many there are, `complete`
+whether the time was enough for the whole line. The apps simplify the line until it fits into the
+request, and ask with a wider `within` by as much as it may be off. A server without `/along`
+(Photon, an older one) answers 404: then they search around 14 points of the route as before, and
+say so when that leaves gaps.
+
+What a stop costs comes from the router: one `sources_to_targets` matrix from a point of the route
+15 km before a group of places to them and on to a point 15 km after them (less on foot and by
+bike), minus the way without a stop. Only that part of the trip changes, so no route is computed,
+except to the few places (a tenth of the motorway service areas) the matrix finds no way to.
+
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
 z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no
 ring can hold anything nearer or the radius is exhausted (Photon's distance sort). With an
