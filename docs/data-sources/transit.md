@@ -169,6 +169,13 @@ import would never run.
 | `se` | [Trafiklab](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/) (GTFS Sverige 2, the archive that needs no key) | [Sweden](#finland-norway-sweden-ireland-and-öbb): everything, on to Copenhagen and Oslo | CC0 1.0 | daily | needs a key |
 | `ie`, `ie-ferries` | [National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html) | [Ireland](#finland-norway-sweden-ireland-and-öbb): everything, trains to Belfast | CC BY 4.0 | when it changes | needs a key |
 | `at-oebb` | [ÖBB-Personenverkehr](https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~) | [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb), no city transport | CC BY 4.0 | a file a year | not used |
+| `es-renfe`, `es-renfe-cercanias` | [Renfe](https://data.renfe.com/dataset/horarios-de-alta-velocidad-larga-distancia-y-media-distancia) | [Spain](#spain-portugal-italy-and-poland): Renfe's trains, long-distance to suburban | CC BY 4.0 | daily | not used |
+| `es-fgc` | [Ferrocarrils de la Generalitat de Catalunya](https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/) | Barcelona's FGC: metro and suburban lines, mountain railways | CC BY 4.0 | when it changes | delays |
+| `es-madrid-bus`, `es-madrid-interurban`, `es-madrid-rail` | [CRTM](https://www.crtm.es/licencia-de-uso) | Madrid's buses, the region's, light rail; no metro | [its own terms](https://www.crtm.es/licencia-de-uso) | when it changes | none open |
+| `es-valencia`, `es-malaga`, `es-mallorca`, `es-metro-bilbao` | [València](https://opendata.vlci.valencia.es/dataset/google-transit-lines-stops-bus-schedules), [Málaga](https://datosabiertos.malaga.eu/dataset/lineas-y-horarios-bus-google-transit), [Mallorca](https://www.tib.org/en/sobre-ctm/portal-de-transparencia/dades-obertes), [Bizkaia](https://data.ctb.eus/en/pages/legal-notice) | city buses; Mallorca's buses, metro and trains; Bilbao's metro | CC BY 4.0 | some days to weeks | not used |
+| `pt-carris-metropolitana`, `pt-cascais` | [Carris Metropolitana](https://github.com/carrismetropolitana/gtfs), [Cascais Próxima](https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/) | [Lisbon's region](#spain-portugal-italy-and-poland): buses | CC BY 4.0 | some days | not used |
+| `it-roma`, `it-milano`, `it-genova`, `it-calabria`, `it-lecce`, `it-trento`, `it-toscana-tft` | [Rome](https://www.dati.gov.it/view-dataset/dataset?id=5bb208ed-e7ce-48c7-afc4-bf8dd15ea6fc), [Milan](https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79), [Genoa](https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee), [Calabria](https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536), [Lecce](https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b), [Trento](https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572), [Tuscany](https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb) | [Italy](#spain-portugal-italy-and-poland): city transport, Calabria's buses, two bus lines at Arezzo; no trains | CC BY 4.0 | daily to twice a year | not used |
+| `pl-krakow-a`, `pl-krakow-m`, `pl-krakow-t`, `pl-gdansk`, `pl-szczecin` | [Kraków](https://gtfs.ztp.krakow.pl/), [Gdańsk](https://ckan.multimediagdansk.pl/dataset/tristar), [Szczecin](https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs) | [Poland](#spain-portugal-italy-and-poland): city buses and trams; no trains | CC BY 4.0, Szczecin CC0 1.0 | daily to weekly | Szczecin's |
 | `eu-flixbus` | [FlixBus](https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1), from transport.data.gouv.fr | FlixBus in all of Europe, FlixTrain: [coaches across borders](transit-timetable.md#coaches-across-borders) | ODbL 1.0 | when it changes | published, not used yet |
 | `eu-blablacar-bus` | [BlaBlaCar Bus](https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen), from transport.data.gouv.fr | Its coaches in all of Europe | ODbL 1.0 | daily, with the rides on sale | published, not used yet |
 
@@ -581,6 +588,33 @@ on 2026-12-24 (Tuesday, 12 January 2027):
 - **Finland's licence** is the one of all of Fintraffic's open data; the page with the file doesn't name one.
 - **To book ahead:** Sweden's file has 4,261 trips of shared taxis (`route_type` 1501), most only on request. The apps don't say so yet, as for
   Germany's on-call buses.
+- **None is `required`:** if one can't be loaded, the import goes on without it.
+
+### Spain, Portugal, Italy and Poland
+
+Only what is open, read on 2026-12-24:
+
+| | There | Missing |
+|---|---|---|
+| ES | Renfe's trains, long-distance to suburban; Barcelona's FGC; buses of Madrid and its region, Valencia, Málaga, Mallorca (with metro and trains); Madrid's light rail; Bilbao's metro | Madrid's metro, Barcelona's metro and buses, most cities; Iryo and Ouigo |
+| PT | Lisbon's region (Carris Metropolitana), Cascais | **all trains**, Lisbon's metro and city buses, Porto |
+| IT | Rome, Milan, Genoa, Calabria, Lecce, Trento's city, Arezzo | **all trains** but those in the neighbours' files; every other city |
+| PL | Kraków, Gdańsk, Szczecin | **all trains** but those in the neighbours' files; Warsaw and the other cities |
+
+- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Portugal, Italy or Poland says that most
+  trains are missing and there may be one (`noTrains` in both coverage lists). In Spain and Austria it's the other way round: trains, but few cities (`noCities`).
+- **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
+  Trips that the regional file has whole, on all their days, are left out of the suburban one (`not_in`, about 290 a day). What stays has a stop more or another minute.
+- **Trains without stops.** The suburban file pads the trip ids of `trips.txt` with blanks, but not in `stop_times.txt`. MOTIS takes them for other ids:
+  20,198 of 130,290 trains would have been missing, without a word. The import trims trip ids now, in every file.
+- **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, MD, Regional) regional: `rail_lines`.
+- **How long a file lasts.** Gdańsk's covers two weeks and is made anew every day, Milan's about a month. Both come in anew by themselves. Milan's of
+  1 December has few trips after 24 December, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".
+  Six files end with 2026 and had no successor on 24 December: Lisbon's metro, Messina, Florence's trams and three small operators near Bilbao. They are `off` until
+  there is one. The import's report names files that end within seven days.
+- **Licences:** CC BY 4.0, Szczecin CC0. Italy's are the ones entered at [dati.gov.it](https://www.dati.gov.it/). Madrid has [terms of its own](https://www.crtm.es/licencia-de-uso):
+  any use, with "Powered by CRTM" and a link, and data that is kept current. Bilbao's asks not to alter the content.
+- **Off:** Palermo (its page names CC BY-SA and ODbL, and the file is of July 2024), Piedmont (its server doesn't answer GitHub's runners).
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
 ### Occupancy forecasts at departure
@@ -1781,6 +1815,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   (`timetable.route_shapes`), at the cost of a much longer import.
 - **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
   Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
+  **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without the trains.
 - **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in
