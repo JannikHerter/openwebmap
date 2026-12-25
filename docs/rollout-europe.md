@@ -317,7 +317,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 |---|---|---|
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
-| Türkiye, Georgia | The map's box is a rectangle: it would reach to 46.8° E, over Syria, Iraq and the Caucasus. House numbers on Türkiye's numbered streets are often not found ([addresses](research/2026-12-european-addresses.md)) | extracts 0.76 GB, basemap +5, terrain +7 |
+| Türkiye | Prepared, [below](#türkiye-prepared): waits for room on the server | about +11.5 GB in use |
+| Georgia | The map's box is a rectangle: it would reach to 46.8° E, over the Caucasus. Abkhazia and South Ossetia need a decision first | extract 0.1 GB, terrain +1 more than Türkiye |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
@@ -346,6 +347,48 @@ For the 48, box −24.6,34.5,34.7,71.2:
   one ride slower (Salzburg–Ljubljana, 19.6 → 20.8 h).
 - **Not proven:** none of it has run on the server. How its processor and disk take it shows only there.
 - **Public holidays** are unknown for the United Kingdom, Iceland and some small countries: opening hours there are read as on a normal day.
+
+### Türkiye, prepared
+
+Everything in the code is there, and waits for `tr` in `SERVED` (only
+[three small rules of the search](research/2026-12-european-addresses.md#türkiyes-numbered-streets) are for every country). **To switch it on:** steps 3 to 7 [above](#2-adding-the-next-country) with
+`tr`, and "48 countries … Türkiye" in the texts that name the countries (`git grep "Türkiye and Ukraine"`).
+
+**What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_:
+
+| | Added | How |
+|---|---|---|
+| Basemap | +5 GB before slimming, +4.2 e after | `pmtiles extract --dry-run`, box −24.6,34.5,44.9,71.2 instead of 34.7 in the east: 45 → 50 |
+| Terrain | +6 GB before, +4.8 e after | the same: 20 → 26 |
+| Routing graph | +1.20 GB, `traffic.tar` +0.10 | a graph of Türkiye alone on GitHub, 4 min |
+| Its lower bounds | +0.85 GB | the same, 9 min. Packed on the server, graph and bounds take ~1.0 e together: that is in the sum |
+| Search index | +0.30 GB | an index of Türkiye alone, with 441,000 shops from Overture (on a laptop) |
+| Our layers | +0.07 GB | boundaries, routes, transit lines, POIs and floor plans, built on GitHub |
+| Offline region | +0.65 GB e on the server, ~2 GB e on a phone | its search file is 150 MB m, the rest by the other regions' ratios |
+| Kept downloads | +0.35 GB | Photon's dump and the shops |
+| **In use** | **~11.5 GB e** | and ~5.5 GB e more at the update's tightest moment |
+
+- **Most of it is the rectangle, not Türkiye.** It reaches north to 71° N, so it also gets western Russia with Moscow, eastern Ukraine, Georgia, Armenia, Syria and
+  parts of Iraq and Iran: a map without search and routes. Everything east of 34.7° E is 4.7 GB of basemap and 5.6 of terrain m (before slimming), Türkiye
+  with 0.5° around it only 0.8 and 1.1 m.
+- **Smaller with [#958](https://github.com/JannikHerter/openwebmap/pull/958):** beyond Türkiye and a margin only the zooms up to 10, and the apps enlarge the
+  coarser tile there. It switches on together with `tr`. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
+  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5. Without #958 Türkiye needs the room for the whole map.
+- **Borders**, with a graph of Bulgaria, Greece, Cyprus and Türkiye: Thessaloniki–Istanbul 594 km, 7.0 h; Plovdiv–Istanbul 418 km, 4.9 h; Burgas–Kırklareli 121 km, 2.0 h.
+  Car ferries Çeşme–Chios, Marmaris–Rhodes and Ayvalık–Lesbos; on foot also Kuşadası–Samos and Kaş–Kastellorizo. Bodrum–Kos isn't found: in OSM the
+  line (way 344083305) meets no road in Bodrum's harbour, only other ferries, and the road on Kos' pier is closed to cars.
+- **Nothing leads through a neighbour we don't serve.** Of 1,032 drives between places near the borders with Syria, Iraq, Iran, Armenia and Georgia none leaves
+  Türkiye by more than 268 m, and our borders are only exact to 330 m. The extract has the first kilometres of some roads in Syria and Iraq. A route *to* a place there
+  ends at the last road it has, like one to Ukraine today. Batumi is reached by the ferry from Burgas, which is live already.
+- **Ferries from Türkiye to Cyprus are left out** (`CLOSED_FERRIES="cy-tr"` in `regions.sh`). All five in OSM go to ports in the north (Kyrenia, Famagusta), and
+  Cyprus' government counts entering there as illegal. With them the router also sent Athens – Limassol that way, 23 h instead of the 32 h with the ferry
+  from Piraeus. The checkpoints on the Green Line stay open to routes, as today. The rule is by country pair, for any pair of served countries. To
+  open the ferries: an empty list, then a new graph. The owner decided on 2026-12-25 that they stay out. In a graph without them (2026-12-25, same four
+  countries) Athens – Limassol takes the ferry from Piraeus again (32.6 h). From Türkiye's south coast to Cyprus there is only that way round:
+  Taşucu – Kyrenia is 2,416 km and 54 h.
+- **Search:** [numbered streets](research/2026-12-european-addresses.md#türkiyes-numbered-streets) ("1974. Sokak No:22") are found.
+- **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
+  weather warnings (not in MeteoAlarm), and Turkish in the Android app.
 
 ### Timetables
 

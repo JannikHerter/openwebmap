@@ -78,6 +78,8 @@ fresh() {
 region_current() {
   local dir=$1 out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs" f
   [[ ${FORCE:-0} != 1 && -s $out && -f $stamp && $(<"$stamp") == "${OSM_INPUTS[*]}" ]] || return 1
+  # (the ferries it was made without: closed_ferries)
+  [[ $(cat "$DATA/valhalla/region.closed-ferries" 2>/dev/null) == "${CLOSED_FERRY_PAIRS[*]}" ]] || return 1
   for f in "${OSM_INPUTS[@]}"; do [[ $dir/$f -nt $out ]] && return 1; done
   return 0
 }
@@ -265,10 +267,37 @@ check_snapshots() {
   fi
 }
 
+# The ferries between two countries that no route may take (CLOSED_FERRIES in regions.sh): the two
+# countries' extracts are copied to <out> without them. A line in pieces may have one in each
+# extract, so all are read before any is decided on. No other extract is: a line from one to the
+# other touches no third country.
+closed_ferries() {
+  local dir=$1 out=$2 name names ids
+  mkdir -p "$out"
+  mapfile -t names < <(printf '%s-latest.osm.pbf\n' "${CLOSED_FERRY_EXTRACTS[@]##*/}" | sort -u)
+  for name in "${names[@]}"; do
+    osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- sh -ec '
+      osmium tags-filter "/osm/$1" w/route=ferry w/ferry -o /out/ferries.osm.pbf --overwrite
+      osmium export /out/ferries.osm.pbf -a id --geometry-types=linestring -f geojsonseq \
+        -x print_record_separator=false -o /out/ferries.geojsonl --overwrite' sh "$name"
+    cat "$out/ferries.geojsonl" >>"$out/all.geojsonl"
+  done
+  node "$ROOT/scripts/data/closed-ferries.ts" "${CLOSED_FERRY_PAIRS[@]}" <"$out/all.geojsonl" >"$out/ids"
+  mapfile -t ids <"$out/ids"
+  # (the pair is listed because there are some: none means that the reading went wrong)
+  ((${#ids[@]} > 0)) || { echo "no ferries of ${CLOSED_FERRY_PAIRS[*]} (CLOSED_FERRIES)" >&2; return 1; }
+  echo "==> without ${#ids[@]} ferries (${CLOSED_FERRY_PAIRS[*]}): ${ids[*]}"
+  for name in "${names[@]}"; do
+    osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- osmium removeid "/osm/$name" "${ids[@]}" -o "/out/$name" --overwrite
+  done
+}
+
 # Valhalla should be built from a single extract (separate extracts break routing across
 # their borders), so the region's extracts are merged with osmium (run in a container).
 merge_osm() {
   local dir="${1:-$DATA/osm}" out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs" merge_options=() f
+  local ferries="$DATA/valhalla/.closed-ferries" inputs=("${OSM_INPUTS[@]/#//osm/}")
+  rm -rf "$ferries" # (a run that failed)
   for f in "${OSM_INPUTS[@]}"; do
     [[ -s $dir/$f ]] || { echo "no $dir/$f — run: $0 osm" >&2; return 1; }
   done
@@ -278,11 +307,19 @@ merge_osm() {
   if region_current "$dir"; then echo "==> region.osm.pbf is up to date (kept)"; return; fi
   echo "==> Merging OSM extracts into data/valhalla/region.osm.pbf"
   rm -f "$out.part"
+  if ((${#CLOSED_FERRY_PAIRS[@]})); then
+    closed_ferries "$dir" "$ferries"
+    for f in "${!OSM_INPUTS[@]}"; do
+      [[ ! -s $ferries/${OSM_INPUTS[f]} ]] || inputs[f]="/out/${ferries##*/}/${OSM_INPUTS[f]}"
+    done
+  fi
   if [[ ${#OSM_INPUTS[@]} -eq 1 ]]; then
-    ln "$dir/${OSM_INPUTS[0]}" "$out.part"
+    f="$ferries/${OSM_INPUTS[0]}"
+    [[ -s $f ]] || f="$dir/${OSM_INPUTS[0]}"
+    ln "$f" "$out.part"
   else
     osmium_run -v "$dir:/osm:ro" -v "$DATA/valhalla:/out" -- \
-      osmium merge "${merge_options[@]}" "${OSM_INPUTS[@]/#//osm/}" -o /out/region.osm.pbf.part -f pbf --overwrite
+      osmium merge "${merge_options[@]}" "${inputs[@]}" -o /out/region.osm.pbf.part -f pbf --overwrite
   fi
   [[ -s $out.part ]] || { echo "no merged OSM extract" >&2; return 1; }
   # With no downloads left, freshness is measured from the oldest input.
@@ -292,7 +329,8 @@ merge_osm() {
   touch -r "$oldest" "$stamp.part"
   # Replace, don't overwrite in place: a running graph build may hold a hard link to it.
   # A cut between the two renames must force a re-merge, never accept the old stamp.
-  rm -f "$stamp"
+  rm -rf "$stamp" "$ferries" "$DATA/valhalla/region.closed-ferries"
+  ((${#CLOSED_FERRY_PAIRS[@]} == 0)) || echo "${CLOSED_FERRY_PAIRS[*]}" >"$DATA/valhalla/region.closed-ferries"
   if [[ $out.part -ef $out ]]; then rm "$out.part"; else mv "$out.part" "$out"; fi
   mv "$stamp.part" "$stamp"
 }
