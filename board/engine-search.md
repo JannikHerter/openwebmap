@@ -151,6 +151,7 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
 - **Spanish road codes ("Carretera Lu-P-1412 1, Cervantes") were lost because only 16 streets (32 without a map) were asked for the house number.** `Limits::streets` is 32 now: 8 correct questions lost instead of 13, misspelt 43 instead of 44, pasted the same,
   typing +1 % (run 51808134605, `streets.md`, `streets-loads.txt`; 64 is no better). It wasn't `Limits::work`: ten times as much changes nothing for correct questions.
 - **What typing costs in Europe** (74 addresses and names all over Europe, letter by letter, nothing loaded before, same run): first letter 394 kB (contract 325; the root is 213 of it), each further letter 54 kB in the middle and 473 at 95 %, a whole search 2.8 MB in the middle, 9.0 at 95 %.
+  After the review (run 51811573074, `reviewed.md`, `reviewed-loads.txt`): the same 8 / 43 lost, typing 3,360 kB a search on average instead of 3,610 (a rare word whose places are all known needs no town's areas).
   For Benelux with the small pack a first search was 638 kB. **Traffic is what is left to do for Europe, not quality.**
 - Module: 198,719 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
 - `main` moved on: #884 has it since 25 December (0 of 35,611 answers differ, run 51796544815). For the pack that means new names (`short`, `official`) and `house_parts` for Turkish quarters: check the reader and writer when the stack follows.
