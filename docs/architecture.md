@@ -860,6 +860,34 @@ A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around D
 LU). One static file,
 cacheable by any CDN; no tile server process.
 
+#### Tile cache
+
+The web app reads the archive's header (its first 16 KiB) with a normal range request, kept for a
+day. It names the archive's build by its ETag. Everything after that (directories and tiles) comes
+as **slices**: `/tiles/basemap.pmtiles?s=<first>-<last>&b=<build>`. The gateway answers with
+exactly these bytes as a file of its own (200, `infra/caddy/Caddyfile`), and the browser keeps it
+for 30 days. A new build has other URLs. The reader (`src/map/pmtiles.ts`) also compares the ETag of
+every answer with the header's, so bytes of two builds never meet, also when the archive is swapped
+between two requests.
+
+Slices instead of range requests because browsers cache 206 answers badly (December 2026):
+
+- Firefox keeps none ([PMTiles #272](https://github.com/protomaps/PMTiles/issues/272)).
+- Chrome and Edge on Windows keep them in the "blockfile" cache. It fails requests with
+  `ERR_CACHE_OPERATION_NOT_SUPPORTED` ([crbug 40542704](https://issues.chromium.org/issues/40542704),
+  open), also with one URL per range, and doesn't keep a range's first and last part of a KiB, so
+  every read asks the server anyway. The app asks there with `no-store`.
+- Elsewhere Chrome's cache can end an answer early after a cancelled download and a new build.
+  The reader checks the length.
+
+A slice has no `Content-Range`: Firefox takes the archive's size from it and keeps no file that big.
+It names its bytes in `X-Owm-Slice`, and the reader takes no others.
+
+An answer's `X-Owm-Slices` says that the gateway has slices. Without it (an older gateway, areas
+saved for offline use) the app sends range requests as before. The Android app does so always.
+
+The [limits per client](decisions/0030-limits-per-client.md) price a slice like the range it is.
+
 ### OSM as a store that takes changes (`engine/tools/owm-living`, not in use yet)
 
 A command line program that keeps OSM's data by place, takes OSM's change files into it and redraws only the

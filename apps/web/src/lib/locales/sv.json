@@ -814,7 +814,6 @@
   "evStopsN": "Laddstopp: {n}",
   "evAfter": "efter {distance}",
   "evAddStops": "Lägg till dem på rutten",
-  "evNote": "Laddningsuppskattningen förutsätter fullt batteri vid avresa och tillräcklig laddning för nästa sträcka vid varje stopp. Kontrollera tillgängligheten innan du åker.",
   "evRange": "Elbil: räckvidd ({unit})",
   "motorwaySpeed": "Hastighet på motorvägar utan hastighetsgräns (km/h)",
   "cyclingSpeed": "Cykelhastighet (km/h)",

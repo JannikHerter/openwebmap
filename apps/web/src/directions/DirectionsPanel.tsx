@@ -63,8 +63,8 @@ import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
 import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
-import { EnergyLine, EvStops } from "./EvStops.tsx";
-import { EV_USABLE } from "./ev.ts";
+import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
+import { batteryOf, rangeCovers } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
 import { PinRoute } from "./PinnedRoutes.tsx";
@@ -190,6 +190,7 @@ function CarEngineField({ options }: { options: RouteOptions }) {
           />
         </label>
       ) : null}
+      {options.evRangeKm > 0 ? <ChargeFields options={options} /> : null}
     </>
   );
 }
@@ -1324,7 +1325,7 @@ export function DirectionsPanel() {
                   ) : null}
                 </span>
               ) : null}
-              {electric && route.lengthM > options.evRangeKm * 1000 * EV_USABLE ? (
+              {electric && !rangeCovers(route.lengthM, batteryOf(options)) ? (
                 <span className="muted small">{t("evDrivingOnly")}</span>
               ) : null}
               {routes.length === 1 && route.via.length ? (
@@ -1411,7 +1412,7 @@ export function DirectionsPanel() {
                   fuel={options.vehicle === "car" ? options.carFuel : "petrol"}
                 />
               ) : null}
-              {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
+              {electric ? <EvStops route={route} options={options} /> : null}
               {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
               {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
                 <MissedStop
