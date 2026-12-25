@@ -4154,31 +4154,6 @@ details[open] > summary:not(.plain)::after {
   padding-inline-end: 6px;
 }
 
-.legend-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.legend-key li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.legend-swatch {
-  flex: none;
-  border-radius: 4px;
-}
-
-/* light lines for aerial photos, on a light card */
-.on-photos .legend-swatch {
-  background: #4b5563;
-}
-
 /* a folded legend: its layer's icon, a tap opens it */
 .legend-folded {
   display: grid;
@@ -4346,6 +4321,28 @@ details[open] > summary:not(.plain)::after {
   gap: 1px;
   vertical-align: -0.15em;
   color: var(--star);
+}
+
+.review-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.review-photos img {
+  display: block;
+  width: 88px;
+  height: 88px;
+  border-radius: 8px;
+  background: var(--bg-muted);
+  object-fit: cover;
+}
+
+.review-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
 }
 
 .review-source {
@@ -4943,6 +4940,7 @@ details[open] > summary:not(.plain)::after {
 
   .map,
   .map-controls,
+  .imagery-credit,
   .search-bar,
   .search-chips,
   .sheet-handle,
@@ -5017,12 +5015,26 @@ details[open] > summary:not(.plain)::after {
     display: none;
   }
 
+  /* the picture and its credits stay on one page */
+  .print-figure {
+    margin: 8px 0;
+    break-inside: avoid;
+  }
+
   .print-map {
     width: 100%;
     max-height: 60vh;
     object-fit: contain;
-    margin: 8px 0;
     border: 1px solid #ccc;
+  }
+
+  .print-figure figcaption {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .print-figure a {
+    color: inherit;
   }
 
   .maneuvers li {

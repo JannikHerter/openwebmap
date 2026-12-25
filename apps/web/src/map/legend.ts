@@ -1,4 +1,4 @@
-import type { KeyItem } from "../ui/LayerLegend.tsx";
+import type { KeyItem } from "../ui/LegendKey.tsx";
 import { CONTOUR_STEPS } from "./contourSteps.ts";
 import {
   CONTOUR_SOURCE,
