@@ -8,9 +8,9 @@
  *
  * --n: queries per country and variant. Deterministic for a seed and the same dumps, one pass
  * over each dump. The Latin spellings of Greek and Cyrillic streets are ICU's (`uconv`, the BGN
- * systems; Georgian and Armenian without the
- * apostrophes, which nobody types), not the geocoder's own (owm-search's translit.rs), so that the eval doesn't check it with
- * itself; without `uconv` they are left out.
+ * systems; Georgian and Armenian without the apostrophes, which nobody types), not the geocoder's
+ * own (owm-search's translit.rs), so that the eval doesn't check it with itself; without `uconv`
+ * they are left out.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

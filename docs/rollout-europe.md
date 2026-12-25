@@ -422,7 +422,22 @@ What there is per country (read on 2026-12-25):
 | Weather warnings | none: not in MeteoAlarm, no feed in the WMO's list of sources | the same |
 | Aerial photos | none: the [national geoportal](https://nsdi.gov.ge) refuses automated reading, so its terms are unread. OSM's community uses the photos on its own reading of the law, not on a licence | none: the [national geoportal](https://geoportal.am) says "all rights reserved" |
 | Live traffic, closures | no feed found, only news | no feed found, only news |
-| Timetables | files by volunteers for the [trains](https://georailway.com) and for [Tbilisi's buses and metro](https://jbb.ghsq.de/gtfs/), made from the operators' sites. No licence for the data | the same for the railway: Transitous lists its file as ODbL, but neither its maker nor the railway says so. Yerevan's buses and metro: nothing found |
+| Timetables | none with a licence for the data, [below](#timetables-for-georgia-and-armenia) | the same |
+
+#### Timetables for Georgia and Armenia
+
+None can be used (looked at on 2026-12-25): we import a feed only if its publisher, or whoever made the data, states a licence that lets us
+pass it on. A licence of the converter, or one that only Transitous' list names, isn't enough.
+
+| Feed | What it has | Licence |
+|---|---|---|
+| [georailway.com](https://georailway.com/gtfs/georgian-railway.zip) | all trains in Georgia until 2027-06-25, by volunteers, not by the [railway](https://www.railway.ge) | none stated |
+| [jbb.ghsq.de](https://jbb.ghsq.de/gtfs/), `ge-georgian-railway` | the same trains, older, by volunteers | none for the data |
+| [jbb.ghsq.de](https://jbb.ghsq.de/gtfs/), `ge-tbilisi` | Tbilisi's buses and metro: about 280 routes, 68,000 trips | MIT, for the converter only |
+| `am-railway` in [Transitous' list](https://github.com/public-transport/transitous/blob/main/feeds/am.json) | Armenia's trains, 9 routes | ODbL according to Transitous; neither its maker nor the railway says so |
+| Yerevan's buses and metro | no feed found | |
+
+What would change it: a stated licence or a written permission from Georgian Railway, the city of Tbilisi or Armenia's railway. Nobody has asked them yet.
 
 ### Timetables
 
