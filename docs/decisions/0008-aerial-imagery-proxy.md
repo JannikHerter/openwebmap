@@ -25,7 +25,7 @@ national/state mapping agency publishes 8–40 cm orthophotos as open data throu
 - Terrain (Mapterhorn) is a static PMTiles extract next to the basemap — no service needed.
 
 ## Consequences
-- 26 publishers (2026-12-23) with their own availability and licences; details and the per-source
+- 27 publishers (2026-12-25) with their own availability and licences; details and the per-source
   status are in `docs/data-sources/imagery.md`. A changed service URL means a code change.
 - A country is one entry in the source table and one in the script that writes its outline. It
   can be there before we serve the country: the apps ask only for tiles in the served region.
