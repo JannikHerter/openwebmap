@@ -291,6 +291,11 @@ describe("station departures", () => {
     // it goes on in one of the files
     const on = { ...lu, place: { ...lu.place, scheduledDeparture: "2026-12-28T16:10:00Z" } };
     expect(await board(sncf, on)).toHaveLength(1);
+    // one file has the number twice: each keeps its own start, unless the train comes from further
+    const border = { ...lu, tripId: "y", tripFrom: { stopId: "lu_1", lat: 49.47, lon: 6.1 } };
+    const metz = { ...lu, tripFrom: { stopId: "lu_2", lat: 49.11, lon: 6.178 } };
+    expect(await board(metz, border, sncf)).toEqual([metz, border]);
+    expect(await board(lu, border, sncf)).toEqual([once, { ...border, tripFrom: sncf.tripFrom }]);
   });
 
   // Annemasse on 29 Dec 2026: the town's own file and the Swiss one

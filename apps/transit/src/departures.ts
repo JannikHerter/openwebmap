@@ -164,14 +164,17 @@ function covered(group: Listing[]): Listing[] {
   return group.filter((l) => !twice.includes(l) && !reported(l.row) && reach(l) - far <= BORDER_M);
 }
 
+/** The listing that comes from furthest away. */
+const start = (group: Listing[]): Listing =>
+  group.reduce((a, b) => (reach(b, "tripFrom") > reach(a, "tripFrom") ? b : a));
+
 /** One row of a train's listings: `kept` with what only the others say. */
-function merged(kept: Listing, goal: Listing, group: Listing[]): StopTime {
+function merged(kept: Listing, goal: Listing, origin: Listing, group: Listing[]): StopTime {
   const row = { ...kept.row, place: { ...kept.row.place } };
   if (reach(goal) - reach(kept) > SAME_END_M) {
     row.headsign = goal.row.headsign;
     row.tripTo = goal.row.tripTo;
   }
-  const origin = group.reduce((a, b) => (reach(b, "tripFrom") > reach(a, "tripFrom") ? b : a));
   if (reach(origin, "tripFrom") - reach(kept, "tripFrom") > SAME_END_M)
     row.tripFrom = origin.row.tripFrom;
   const others = group.filter((l) => l !== kept).map((l) => l.row);
@@ -195,7 +198,7 @@ function replace(
   goal: Listing,
 ) {
   for (const l of group) instead.set(l.row, undefined);
-  instead.set(kept.row, merged(kept, goal, group));
+  instead.set(kept.row, merged(kept, goal, start(group), group));
 }
 
 /**
@@ -228,9 +231,13 @@ function oncePerTrain(rows: StopTime[]): StopTime[] {
     if (group.length < 2) continue;
     if (new Set(group.map((l) => l.feed)).size < group.length) {
       const third = covered(group);
-      if (third.length)
-        for (const l of group)
-          instead.set(l.row, third.includes(l) ? undefined : merged(l, l, [l, ...third]));
+      if (!third.length) continue;
+      const both = group.filter((l) => !third.includes(l));
+      // (from Salzburg and from München: a third from München doesn't make both start there)
+      const from = start(third);
+      const further = reach(from, "tripFrom") - reach(start(both), "tripFrom") > BORDER_M;
+      for (const l of third) instead.set(l.row, undefined);
+      for (const l of both) instead.set(l.row, merged(l, l, further ? from : l, [l, ...third]));
       continue;
     }
     const live = group.filter((l) => reported(l.row));
