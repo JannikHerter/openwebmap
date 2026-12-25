@@ -4,12 +4,12 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 45 }
+    with: { jobs: 1, minutes: 15 } # (only the tests; with the packs 45)
   format5:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 20 # (100)
     env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v7
