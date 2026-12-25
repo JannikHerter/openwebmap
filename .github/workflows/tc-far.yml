@@ -1,0 +1,30 @@
+name: Trial - long-distance trains of two files, some minutes apart
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/far.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  far:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # a draft can't be read with less
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p out kept; docker load -qi motis.tar; rm motis.tar
+          gh release download trial-transit-countries -p 'set-four.tar.zst.*' -D n; cat n/* | tar -C kept --zstd -x; rm -r n
+          sed -i '/^      rt:$/,/^      [a-z]/{/^      rt:$/d;/^        /d}' kept/four/config.yml
+          docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/kept/four:/d" localhost/openwebmap-motis:2.11.4-mmap /motis server -d /d >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
+          timeout 1500 python3 -I trial/farpairs.py 8095 out/far.json 2026-12-29 2027-01-12 2027-01-23 2>&1 | tee out/far.txt | cut -c1-300 | head -150
+      # train numbers and times of a few trains, no timetable
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: far, path: out, retention-days: 1 }
