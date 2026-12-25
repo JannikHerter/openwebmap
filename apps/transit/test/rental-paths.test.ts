@@ -4,7 +4,7 @@ import type { LatLon } from "../src/geo.ts";
 import { RentalPathCache, type RentalPaths } from "../src/rental-paths.ts";
 import { ExpansionTree } from "../src/tree.ts";
 import { Valhalla } from "../src/valhalla.ts";
-import { FakeValhalla, offset, star, starGeoJson } from "./fakes.ts";
+import { expansionPbf, FakeValhalla, offset, star, starGeoJson } from "./fakes.ts";
 
 const origin: ReturnStation = {
   lat: 52.5123456,
@@ -127,7 +127,7 @@ describe("RentalPathCache", () => {
         attempts++;
         if (JSON.parse(String(options?.body)).locations[0].search_filter)
           return new Response("", { status: 400 });
-        return Response.json(starGeoJson(origin, [stop], 1.2));
+        return new Response(expansionPbf(starGeoJson(origin, [stop], 1.2)));
       },
     });
     const cache = new RentalPathCache(v);

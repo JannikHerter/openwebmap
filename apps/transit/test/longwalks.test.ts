@@ -195,6 +195,67 @@ describe("plans with longer walks", () => {
     }
   });
 
+  describe("next to the search for trips without pointless walks", () => {
+    /** The plain trip has 10 min on foot to another stop, which that search looks at. */
+    function sideBySide(without: Partial<MotisItinerary>) {
+      const s = setup([["11:27", "12:31"]], [["08:43", "09:34"]], ["08:00", "13:00"]);
+      const answer = s.motis.plan;
+      const waiting = { open: () => {} };
+      const open = new Promise<void>((done) => {
+        waiting.open = done;
+      });
+      const longer = { seen: () => {} };
+      const seen = new Promise<void>((done) => {
+        longer.seen = done;
+      });
+      s.motis.plan = async (query, from, to) => {
+        const res = await answer(query, from, to);
+        const [it] = res.itineraries;
+        if (query.get("numItineraries") !== "0" && it) {
+          const bus = it.legs[1] as MotisLeg;
+          const walk = {
+            ...bus,
+            mode: "WALK",
+            duration: 600,
+            from: { ...bus.from, name: "A", stopId: "a" },
+            to: { ...bus.to, name: "B", stopId: "b", lat: bus.to.lat + 0.005 },
+          };
+          return { ...res, itineraries: [{ ...it, legs: it.legs.toSpliced(2, 0, walk) }] };
+        }
+        if (query.has("maxTransfers")) {
+          longer.seen();
+          return res;
+        }
+        await open;
+        return { ...res, itineraries: res.itineraries.map((i) => ({ ...i, ...without })) };
+      };
+      return { ...s, seen, open: waiting.open };
+    }
+    const changes = (asked: Array<{ query: URLSearchParams }>) =>
+      asked.flatMap((a) => a.query.get("maxTransfers") ?? []);
+
+    it("looks for longer walks meanwhile, once", async () => {
+      const { asked, ask, seen, open } = sideBySide({});
+      const res = ask({ time: time("08:00") });
+      await seen;
+      open();
+      expect(times((await res).itineraries)).toEqual(["08:18-09:38", "11:18-12:35"]);
+      expect(changes(asked)).toEqual(["1"]);
+    });
+
+    it("looks for them again if that finds trips with more changes", async () => {
+      const { asked, ask, seen, open } = sideBySide({
+        transfers: 1,
+        startTime: time("11:17"),
+      });
+      const res = ask({ time: time("08:00") });
+      await seen;
+      open();
+      expect(times((await res).itineraries)).toEqual(["08:18-09:38", "11:18-12:35", "11:18-12:35"]);
+      expect(changes(asked)).toEqual(["1", "2"]);
+    });
+  });
+
   it("offers no trip twice or not at all where a page ends", async () => {
     const { ask } = setup(
       [

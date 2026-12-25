@@ -34,6 +34,42 @@ export function starGeoJson(origin: LatLon, points: LatLon[], speed: number): Ex
   };
 }
 
+/** That tree as Valhalla's protocol buffer (`format: "pbf"`), with fields we don't read. */
+export function expansionPbf({ features }: ExpansionGeoJson): Uint8Array<ArrayBuffer> {
+  const varint = (v: number): number[] =>
+    v < 128 ? [v] : [(v % 128) + 128, ...varint(Math.floor(v / 128))];
+  const bytes = (field: number, content: number[]) => [
+    ...varint(field * 8 + 2),
+    ...varint(content.length),
+    ...content,
+  ];
+  const zigzag = (deg: number) => {
+    const n = Math.round(deg * 1e6);
+    return n < 0 ? -2 * n - 1 : 2 * n;
+  };
+  const list = (field: number, of: (p: (typeof features)[number]["properties"]) => number) =>
+    bytes(
+      field,
+      features.flatMap((f) => varint(Math.round(of(f.properties)))),
+    );
+  const expansion = [
+    ...list(2, (p) => p.duration),
+    ...list(3, (p) => p.distance),
+    ...list(5, (p) => p.edge_id),
+    ...list(6, (p) => p.pred_edge_id),
+    ...features.flatMap((f) =>
+      bytes(
+        7,
+        bytes(
+          1,
+          f.geometry.coordinates.flatMap((c) => c.flatMap((deg) => varint(zigzag(deg)))),
+        ),
+      ),
+    ),
+  ];
+  return new Uint8Array([...bytes(7, expansion), ...bytes(20, [8, 1]), 24, 1]);
+}
+
 export const star = (origin: LatLon, points: LatLon[], speed: number, reverse = false) =>
   new ExpansionTree(starGeoJson(origin, points, speed), origin, reverse, 1.2);
 

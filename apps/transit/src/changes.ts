@@ -142,17 +142,29 @@ function compact(it: MotisItinerary): MotisItinerary {
  */
 export type WaysOn = Map<string, MotisItinerary | null>;
 
-/**
- * Looks for the way on after each change of `trips` that may fail. What fails or isn't done when
- * `signal` ends stays out: the connections themselves are right either way.
- */
-export async function findWaysOn(
+/** Ways on looked for before all trips of the plan are known, and what each was looked for with. */
+export interface WaysAhead {
+  /** By `missedKey`, see `askedFor`. */
+  asked: Map<string, string>;
+  ways: Promise<WaysOn>;
+}
+
+/** All that a search for a way on depends on, within a plan. */
+const askedFor = (change: Change) => `${change.end} ${JSON.stringify(stationOffsets(change))}`;
+
+/** Starts looking for the ways on of trips that will probably be in the plan. */
+export function waysAhead(
   trips: MotisItinerary[],
   query: URLSearchParams,
   search: SearchOn,
   signal: AbortSignal,
-): Promise<WaysOn> {
-  const ways: WaysOn = new Map();
+): WaysAhead {
+  const asked = new Map([...changesToLookAt(trips)].map(([key, c]) => [key, askedFor(c)]));
+  return { asked, ways: findWaysOn(trips, query, search, signal) };
+}
+
+/** The changes of a plan's trips that are worth a search, by `missedKey`. */
+function changesToLookAt(trips: MotisItinerary[]): Map<string, Change> {
   const missed = new Map<string, Change>();
   // The likeliest to fail first: five connections by regional trains only have up to 20 changes,
   // more than are looked at
@@ -162,19 +174,52 @@ export async function findWaysOn(
     if (missed.has(key)) continue;
     if (chanceOf(change) >= MIN_CHANCE && missed.size < MAX_SEARCHES) missed.set(key, change);
   }
-  const next = missed.entries();
-  const worker = async () => {
-    for (const [key, change] of next) {
-      if (signal.aborted) return;
-      const way = await wayOn(change, query, search).catch(() => undefined);
+  return missed;
+}
+
+/**
+ * Looks for the way on after each change of `trips` that may fail. What fails or isn't done when
+ * `signal` ends stays out: the connections themselves are right either way.
+ */
+export async function findWaysOn(
+  trips: MotisItinerary[],
+  query: URLSearchParams,
+  search: SearchOn,
+  signal: AbortSignal,
+  /** What it found isn't looked for again. */
+  ahead?: WaysAhead,
+): Promise<WaysOn> {
+  const ways: WaysOn = new Map();
+  const missed = changesToLookAt(trips);
+  const look = (changes: Array<[string, Change]>) => {
+    const next = changes.values();
+    const worker = async () => {
+      for (const [key, change] of next) {
+        if (signal.aborted) return;
+        const way = await wayOn(change, query, search).catch(() => undefined);
+        if (way !== undefined) ways.set(key, way);
+      }
+    };
+    return Promise.all(Array.from({ length: PARALLEL }, worker));
+  };
+  const isAhead = ([key, change]: [string, Change]) => ahead?.asked.get(key) === askedFor(change);
+  const takeOver = async () => {
+    const known = await ahead?.ways;
+    const failed = [...missed].filter(isAhead).filter(([key]) => {
+      const way = known?.get(key);
       if (way !== undefined) ways.set(key, way);
-    }
+      return way === undefined;
+    });
+    await look(failed);
   };
   const ended = new Promise<void>((resolve) => {
     if (signal.aborted) resolve();
     else signal.addEventListener("abort", () => resolve(), { once: true });
   });
-  await Promise.race([Promise.all(Array.from({ length: PARALLEL }, worker)), ended]);
+  await Promise.race([
+    Promise.all([look([...missed].filter((m) => !isAhead(m))), takeOver()]),
+    ended,
+  ]);
   return ways;
 }
 
@@ -347,9 +392,10 @@ export async function suggest(
     search: SearchOn;
     /** What isn't known when it ends stays out of the answer. */
     signal: AbortSignal;
+    ahead?: WaysAhead | undefined;
   },
 ): Promise<MotisItinerary[]> {
-  const ways = await findWaysOn(trips, o.query, o.search, o.signal);
+  const ways = await findWaysOn(trips, o.query, o.search, o.signal, o.ahead);
   const kept = withoutPointlessChanges(weigh(trips, ways, o.arriveBy));
   const usable = kept.filter(({ it }) => runs(it));
   const best = Math.min(...usable.map((w) => w.cost));
