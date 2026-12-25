@@ -1,5 +1,5 @@
 name: Trial - the memory a day of edits in a large country needs
-# Three times the same day on the same store: shorter parts of the list, and memory given back before the records are made.
+# Three times the same day on the same store, with finished records that keep only the memory they need.
 # To run it: change `asked` below, or start an old run again.
 on:
   push:
@@ -9,19 +9,19 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   STORE_RUN: 51675039483
   GH_TOKEN: ${{ github.token }}
   UPDATES: https://download.geofabrik.de/europe/germany-updates
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 170 }
+    with: { jobs: 1, minutes: 200 }
   memory:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-24.04
-    timeout-minutes: 200
+    timeout-minutes: 230
     steps:
       - name: Room
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
@@ -57,14 +57,15 @@ jobs:
             /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt env "${@:2}" $b/owm-places apply "$1" ~/in/day.osc.gz 2> "out/$1.txt" | tee -a out/days.txt
             tail -5 "out/$1.txt"
           }
-          day long-trim OWM_TRIM=1
+          day long OWM_PART=10000
           day short OWM_PART=2000
           day short-trim OWM_PART=2000 OWM_TRIM=1
-          for other in short short-trim; do $b/owm-living compare long-trim $other | grep -E "differ|memory" | tee -a out/days.txt; done
-          df -h /
+          for other in short short-trim; do $b/owm-living compare long $other | grep -E "differ|memory" | tee -a out/days.txt; done
+          df -h /; rm -r long short-trim store
+          $b/owm-places check short fresh 2>&1 | tee -a out/days.txt
       - if: always()
         run: |
-          { echo '```'; cat out/times.txt out/days.txt; for f in out/long-trim.txt out/short.txt out/short-trim.txt; do echo "$f"; sed -n '1p' $f; tail -5 $f; done; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; cat out/times.txt out/days.txt; for f in out/long.txt out/short.txt out/short-trim.txt; do echo "$f"; sed -n '1p' $f; tail -5 $f; done; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
