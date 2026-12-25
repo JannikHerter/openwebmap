@@ -892,6 +892,11 @@ and the offline regions follow from it. The apps learn it from the server:
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
 
+**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS`
+([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
+(`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
+instead of a request to the router.
+
 **Which country a point is in** doesn't depend on the server: `countryAt`
 (`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52
 countries and territories in 69 kB of text (`borders.ts`, from OpenStreetMap by

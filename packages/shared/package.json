@@ -7,6 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./addresses": "./src/addresses.ts",
+    "./closed-areas": "./src/closed-areas.ts",
+    "./closed-boxes": "./src/closed-boxes.ts",
     "./coarser-tile": "./src/coarser-tile.ts",
     "./countries": "./src/countries.ts",
     "./errors": "./src/errors.ts",

@@ -23,7 +23,7 @@ import {
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
-import { inCountries, unservedCountry, useCountryAt } from "../lib/region.ts";
+import { inCountries, unservedCountry, useCountryAt, useInClosedArea } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
@@ -1077,6 +1077,7 @@ export function DirectionsPanel() {
   const noRoute = routeStatus === "no-route" || (routeStatus === "too-far" && mode !== "transit");
   const countryAt = useCountryAt(mode === "transit" || noRoute);
   const stopsAt = tripStops.flatMap((w) => (w ? [w.lngLat] : []));
+  const closedArea = useInClosedArea(noRoute, stopsAt);
   const uncovered =
     mode === "transit" && countryAt ? outsideTransitCoverage(stopsAt, countryAt) : undefined;
   const partly =
@@ -1087,7 +1088,7 @@ export function DirectionsPanel() {
   const unserved = noRoute ? unservedCountry(stopsAt, countryAt) : undefined;
   const outside = unserved
     ? t("outsideRegion", { country: nameOf(unserved) })
-    : noRoute && stopsAt.some((p) => !inCountries(p))
+    : noRoute && (closedArea || stopsAt.some((p) => !inCountries(p)))
       ? t("outsideRoutingArea")
       : undefined;
   // along a GPX track the other modes' times would be for the direct route
