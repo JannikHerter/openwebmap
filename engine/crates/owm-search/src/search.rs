@@ -2103,8 +2103,14 @@ fn city_named(
             return Ok(true);
         }
     }
-    // the other areas are only among the terms: those that are no name of a larger area
-    let named: Vec<&String> = info.r.iter().filter(|t| names_in_query(std::iter::once(*t), q, own)).collect();
+    // the other areas are only among the terms (folded already): those that are no name of a
+    // larger area
+    let (qq, own) = (format!(" {} ", q.norm), format!(" {own} "));
+    let typed = |t: &&String| {
+        let pat = format!(" {t} ");
+        !t.is_empty() && qq.contains(&pat) && !own.contains(&pat)
+    };
+    let named: Vec<&String> = info.r.iter().filter(typed).collect();
     if named.is_empty() {
         return Ok(false);
     }

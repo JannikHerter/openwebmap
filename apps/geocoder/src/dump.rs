@@ -313,7 +313,7 @@ pub struct Place {
     pub parts: [Option<Names>; 6],
     /// further address names ("other", municipality, village …): searchable, not shown
     pub context: Vec<String>,
-    /// those of them that name an area, folded: a typed one counts in the ranking too
+    /// those of them that name an area, folded: a typed one counts in the ranking too ([`areas`])
     pub areas: Vec<String>,
     pub postcode: Option<String>,
     /// lower case
@@ -589,10 +589,12 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
 fn areas(others: &[String], parts: &[Names; 6], street_names: &[String]) -> Vec<String> {
     let streets: HashSet<String> =
         street_names.iter().chain(parts[0].values()).flat_map(|n| street_name_parts(n)).collect();
-    let said: HashSet<String> = parts[1..].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
+    let said: HashSet<String> =
+        parts[1..].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
     let code = |n: &str| {
         n.split_once('-').is_some_and(|(cc, region)| {
-            cc.len() == 2 && [cc, region].iter().all(|s| s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+            let code = |s: &str| s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+            cc.len() == 2 && code(cc) && code(region)
         })
     };
     let mut out: Vec<String> = others
