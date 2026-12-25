@@ -1181,6 +1181,16 @@
     <string name="cycleBothSides">aan beide kanten</string>
     <string name="cycleAgainst">tegen de eenrichtingsstraat in</string>
     <string name="cycleGuests">Auto’s kunnen ook toegestaan zijn.</string>
+    <string name="trailMountain">T2–T3 bergwandelen</string>
+    <string name="trailAlpine">T4–T6 alpien wandelen</string>
+    <string name="trailFerrata">Via ferrata</string>
+    <string name="trailNote">Ook een pad zonder zo’n lijn kan zwaar zijn: niemand heeft de moeilijkheid nog genoteerd. De kaart weet niet hoe de toestand is, of dat een hut open is.</string>
+    <string name="trailFaint">plaatselijk moeilijk te vinden</string>
+    <string name="trailRopes">met kabels, treden of ladders</string>
+    <string name="trailClosed">soms afgesloten</string>
+    <string name="trailExposed">Er kunnen steile plekken met valgevaar zijn: voor ervaren mensen met een vaste tred.</string>
+    <string name="trailSpring">Bron met drinkwater</string>
+    <string name="trailSeasonal">niet het hele jaar</string>
     <string name="noTrafficDelay">Geen vertraging bekend uit live verkeersgegevens</string>
     <string name="avoidsAClosure">Vermijdt een wegafsluiting</string>
     <string name="avoidsClosure">Vermijdt een afsluiting op %1$s</string>

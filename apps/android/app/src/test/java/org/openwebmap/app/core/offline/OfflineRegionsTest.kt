@@ -164,15 +164,15 @@ class OfflineRegionsTest {
     @Test
     fun `a region's map layers with tiles of their own are files beside its map`() {
         val list = parseRegions(
-            """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"themes":{"pistes":3,"cycleways":2,"huts":9},"routingBytes":240,"built":"20261128T130623Z"}]}""",
+            """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"themes":{"pistes":3,"cycleways":2,"trails":4,"huts":9},"routingBytes":240,"built":"20261128T130623Z"}]}""",
         ).single()
         // (what only a newer app draws is not downloaded)
-        assertEquals(mapOf(PISTES to 3L, CYCLEWAYS to 2L), list.themes)
-        assertEquals(12L + 3 + 2 + 240, list.bytes)
+        assertEquals(mapOf(PISTES to 3L, CYCLEWAYS to 2L, TRAILS to 4L), list.themes)
+        assertEquals(12L + 3 + 2 + 4 + 240, list.bytes)
         assertEquals("/files/koeln.20261128T130623Z.pistes.pmtiles", themeOf("/files/koeln.20261128T130623Z.pmtiles", PISTES))
         // the same build with them is an update of just those files; without any in the region, none
-        assertEquals(5L, koeln.updateBytes(list))
-        assertEquals(2L, koeln.copy(themes = mapOf(PISTES to 3L)).updateBytes(list))
+        assertEquals(9L, koeln.updateBytes(list))
+        assertEquals(6L, koeln.copy(themes = mapOf(PISTES to 3L)).updateBytes(list))
         assertTrue(koeln.updatedBy(list))
         assertFalse(list.updatedBy(list))
         assertFalse(koeln.updatedBy(koeln.copy(themes = mapOf(PISTES to 0L))))

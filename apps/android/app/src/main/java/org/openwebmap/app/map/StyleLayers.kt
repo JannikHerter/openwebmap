@@ -12,6 +12,7 @@ import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.offline.CYCLEWAYS
 import org.openwebmap.app.core.offline.PISTES
 import org.openwebmap.app.core.offline.THEMES
+import org.openwebmap.app.core.offline.TRAILS
 import org.openwebmap.app.core.shields.fillShieldTemplate
 import org.openwebmap.app.core.shields.withLocalShields
 
@@ -26,12 +27,12 @@ private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-pt", "owm-shields") + THEME
 
 /**
  * The source of a map layer with tiles of its own: a server or region from before it has none
- * (web: ski/style.ts, cycling/style.ts).
+ * (web: ski/style.ts, cycling/style.ts, hiking/style.ts).
  */
 internal fun themeSource(theme: String) = "owm-$theme"
 
 /** The style's groups that are drawn from them. */
-private val THEME_GROUPS = mapOf(PISTES to setOf("pistes", "lifts"), CYCLEWAYS to setOf("cycleways"))
+private val THEME_GROUPS = mapOf(PISTES to setOf("pistes", "lifts"), CYCLEWAYS to setOf("cycleways"), TRAILS to setOf("trails"))
 
 /** A download preview must never fill in gaps from the network or another region. */
 internal fun previewStyle(template: String, file: String, language: String): String {

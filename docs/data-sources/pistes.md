@@ -120,7 +120,8 @@ Both apps work with a server whose data is older than this layer, and say so:
 ## A second theme
 
 `THEMES` in `scripts/data/themes.sh` lists the map layers with an archive of their own.
-[Cycle tracks and lanes](cycleways.md) are the second. Another one needs:
+[Cycle tracks and lanes](cycleways.md) are the second, [path difficulty, huts and water](trails.md) the third.
+Another one needs:
 
 1. its name there, and a `build_<name>` in `build-overlays.sh` that writes `data/tiles/<name>.pmtiles`
    (its tags in `LAYER_FILTERS`, `filter-layer.sh`). Offline regions and `remote-build.sh` follow the list.

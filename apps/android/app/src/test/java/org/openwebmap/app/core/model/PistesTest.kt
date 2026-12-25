@@ -35,9 +35,9 @@ class PistesTest {
 
     @Test
     fun `lifts come with the hiking map too, tracks and lanes with the cycling map, and a downloaded region has nothing else of it`() {
-        assertEquals(setOf("hiking", "lifts"), MapLayers(hiking = true).styleGroups)
+        assertEquals(setOf("hiking", "lifts", "trails"), MapLayers(hiking = true).styleGroups)
         assertEquals(setOf("pistes", "lifts"), MapLayers(pistes = true).styleGroups)
-        assertEquals(setOf("lifts", "cycleways"), MapLayers(hiking = true, cycling = true, terrain = true).offline().styleGroups)
+        assertEquals(setOf("lifts", "cycleways", "trails"), MapLayers(hiking = true, cycling = true, terrain = true).offline().styleGroups)
         assertEquals(setOf("pistes", "lifts"), MapLayers(pistes = true, transit = true).offline().styleGroups)
         assertEquals(setOf("cycling", "cycleways"), MapLayers(cycling = true).styleGroups)
         assertEquals(setOf("cycleways"), MapLayers(cycling = true).offline().styleGroups)

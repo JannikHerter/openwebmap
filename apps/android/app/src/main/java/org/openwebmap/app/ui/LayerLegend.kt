@@ -172,6 +172,10 @@ internal fun legendLabel(name: String): Int? = when (name) {
     "legendTour" -> R.string.legendTour
     "legendLift" -> R.string.legendLift
     "legendDragLift" -> R.string.legendDragLift
+    "sacPartT1" -> R.string.sacPartT1
+    "trailMountain" -> R.string.trailMountain
+    "trailAlpine" -> R.string.trailAlpine
+    "trailFerrata" -> R.string.trailFerrata
     "cycleTrack" -> R.string.cycleTrack
     "cycleLane" -> R.string.cycleLane
     "cycleShared" -> R.string.cycleShared

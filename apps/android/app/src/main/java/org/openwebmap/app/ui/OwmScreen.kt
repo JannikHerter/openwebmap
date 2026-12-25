@@ -1303,6 +1303,7 @@ private fun RoutesDialog(tap: MapTap.Routes, strings: AppStrings, onStages: (Way
                 }
                 PisteItems(tap.pistes, strings)
                 CyclewayItems(tap.cycleways)
+                TrailItems(tap.trails, strings.language)
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },

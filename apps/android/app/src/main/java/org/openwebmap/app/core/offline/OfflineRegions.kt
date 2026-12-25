@@ -153,8 +153,11 @@ const val PISTES = "pistes"
 /** Cycle tracks and lanes. */
 const val CYCLEWAYS = "cycleways"
 
+/** How hard paths are, huts, shelters and drinking water. */
+const val TRAILS = "trails"
+
 /** The themes this app draws: a newer server's others are not downloaded. */
-val THEMES = setOf(PISTES, CYCLEWAYS)
+val THEMES = setOf(PISTES, CYCLEWAYS, TRAILS)
 
 @Serializable
 internal data class RegionList(val regions: List<OfflineRegion> = emptyList())
