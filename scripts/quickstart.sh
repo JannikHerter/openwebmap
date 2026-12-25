@@ -106,6 +106,49 @@ fi
 
 ((${#problems[@]} == 0)) || die "${problems[@]}"
 
+# ---- which programs ----
+osm_file="$DATA/valhalla/region.osm.pbf" ready=0
+# everything was built before: this run starts it again
+if [[ -s $STATE/routing && -s $osm_file ]]; then ready=1; fi
+
+# shellcheck source=dev/lib/stack.sh
+source "$ROOT/scripts/dev/lib/stack.sh"
+# whether a commit's images are what this checkout would build
+same_services() { git diff --quiet "$1" -- "${STACK_PATHS[@]}" apps/tiles 2>/dev/null; }
+# The newest commit with such images. Nothing, when a service was changed here or CI has none (yet)
+image_commit() {
+  local commit out
+  for commit in $(git rev-list --first-parent -n 40 HEAD); do
+    same_services "$commit" || return 0
+    if out="$(docker manifest inspect "$IMAGES/tiles:$commit" 2>&1 >/dev/null)"; then
+      echo "$commit"
+      return
+    fi
+    # (compiling them because the registry didn't answer would surprise)
+    [[ $out =~ "manifest unknown"|"not found"|denied ]] ||
+      die "can't ask for CI's images: ${out##*$'\n'}" "Try again later, or build them here: --build"
+  done
+}
+# there, pull (CI's of $commit), kept (older than the checkout: they build no data, so that newer ones
+# will) or compile
+programs=compile commit=""
+# (tiles is the last one that is pulled or built: when it is there, all are. Without a commit: built here)
+have="$(docker image inspect --format "{{index .Config.Labels \"$STACK_LABEL\"}}" openwebmap/tiles:local 2>/dev/null || true)"
+if ((build == 0)); then
+  if [[ -n $have ]] && same_services "$have"; then
+    programs=there
+  else
+    commit="$(image_commit)"
+    if [[ -n $commit ]]; then
+      programs=pull
+    elif ((ready)) && docker image inspect openwebmap/{valhalla,geocoder,traffic,places,tiles}:local >/dev/null 2>&1; then
+      programs=kept
+    else
+      log "no images of these services from CI: they are built here (10 to 30 min the first time)"
+    fi
+  fi
+fi
+
 # ---- how much ----
 # the last answer's length (there are redirects before it)
 remote_size() {
@@ -116,10 +159,7 @@ gb() { awk -v b="$1" 'BEGIN { printf (b < 1e8 ? "%.2f" : "%.1f"), b / 1e9 }'; }
 row() { printf '  %-42s %6s GB\n' "$1" "$(gb "$2")"; }
 
 extract=${GEOFABRIK_EXTRACTS[0]} dump=${PHOTON_COUNTRIES[0]}
-osm_file="$DATA/valhalla/region.osm.pbf" ready=0
-if [[ -s $STATE/routing && -s $osm_file ]]; then
-  # everything was built before: this run starts it again
-  ready=1
+if ((ready)); then
   osm="$(stat -c %s "$osm_file")"
 else
   log "sizes for ${country^^}"
@@ -164,8 +204,13 @@ memory=$((4 * GB + osm * 2))
 # the builds stay within that, less what the rest of the stack uses
 build_memory=$(((memory - GB) / 1000000))m
 threads=$(($(nproc) > 4 ? 4 : $(nproc)))
-disk_images=$((3 * GB))
-((build == 0)) || disk_images=$((8 * GB))
+case $programs in
+  pull) disk_images=$((3 * GB)) ;;
+  compile) disk_images=$((8 * GB)) ;;
+  *) disk_images=$GB ;;
+esac
+# (compiled by an earlier run, which stopped later on)
+if [[ $programs == compile && -z $have ]] && docker image inspect openwebmap/tiles:local >/dev/null 2>&1; then disk_images=$GB; fi
 if ((ready)); then
   disk_data=$GB memory=$GB
 else
@@ -176,7 +221,6 @@ else
   [[ ! -d $STATE ]] || disk_data=$((disk_data - $(du -sB1 "$DATA" | cut -f1)))
   ((disk_data > GB)) || disk_data=$GB
 fi
-if docker image inspect openwebmap/places:local >/dev/null 2>&1; then disk_images=$GB; fi
 avail() { df -B1 --output=avail "$1" 2>/dev/null | tail -n 1; }
 short=()
 fits() { # what, needed, where
@@ -232,11 +276,10 @@ run() { # name, command …
   summary+=("$(printf '%-9s %d:%02d min' "$name" $(((SECONDS - started) / 60)) $(((SECONDS - started) % 60)))")
 }
 # step <name> <key> <output> <command …>: not again while its key is the same and its output there
-kept=0 # 1: the programs are older than the checkout. They build nothing, so that newer ones will
 step() {
   local name=$1 key=$2 output=$3
   shift 3
-  if [[ -e $output && -f $STATE/$name ]] && { ((kept)) || [[ $(<"$STATE/$name") == "$key" ]]; }; then
+  if [[ -e $output && -f $STATE/$name ]] && { [[ $programs == kept ]] || [[ $(<"$STATE/$name") == "$key" ]]; }; then
     log "$name: done already"
     return
   fi
@@ -251,24 +294,6 @@ key() { # paths … -- inputs …
   { git ls-tree HEAD -- "${paths[@]}"; (($# == 0)) || stat -c '%Y %s' "$@"; } | cksum
 }
 
-# shellcheck source=dev/lib/stack.sh
-source "$ROOT/scripts/dev/lib/stack.sh"
-# whether a commit's images are what this checkout would build
-same_services() { git diff --quiet "$1" -- "${STACK_PATHS[@]}" apps/tiles 2>/dev/null; }
-# The newest commit with such images. Nothing, when a service was changed here or CI has none (yet)
-image_commit() {
-  local commit out
-  for commit in $(git rev-list --first-parent -n 40 HEAD); do
-    same_services "$commit" || return 0
-    if out="$(docker manifest inspect "$IMAGES/tiles:$commit" 2>&1 >/dev/null)"; then
-      echo "$commit"
-      return
-    fi
-    # (compiling them because the registry didn't answer would surprise)
-    [[ $out =~ "manifest unknown"|"not found"|denied ]] ||
-      die "can't ask for CI's images: ${out##*$'\n'}" "Try again later, or build them here: --build"
-  done
-}
 pull_images() {
   local service
   for service in "${OURS[@]}" tiles; do
@@ -284,27 +309,13 @@ build_images() {
   for service in "${OURS[@]}"; do "${COMPOSE[@]}" build "$service" || return 1; done
   scripts/data/convert-tiles.sh --check
 }
-commit="" have=""
-if ((build == 0)); then
-  # (tiles is the last one that is pulled: when it is there, all are)
-  have="$(docker image inspect --format "{{index .Config.Labels \"$STACK_LABEL\"}}" openwebmap/tiles:local 2>/dev/null || true)"
-  if [[ -z $have ]] || ! same_services "$have"; then
-    have=""
-    commit="$(image_commit)"
-  fi
-fi
-if [[ -n $have ]]; then
-  log "programs: done already"
-elif [[ -n $commit ]]; then
-  run programs pull_images "$commit"
-elif ((ready && build == 0)) && docker image inspect openwebmap/{valhalla,geocoder,traffic,places,tiles}:local >/dev/null 2>&1; then
-  kept=1
-  log "programs: kept, although the services' code is another now. To build all, and their data: --build." \
-    "Only traffic or places: docker compose -f infra/docker-compose.yml up -d --build <service>"
-else
-  ((build)) || log "no images of these services from CI: building them here (10 to 30 min the first time)"
-  run programs build_images
-fi
+case $programs in
+  there) log "programs: done already" ;;
+  pull) run programs pull_images "$commit" ;;
+  kept) log "programs: kept, although the services' code is another now. To build all, and their data: --build." \
+    "Only traffic or places: docker compose -f infra/docker-compose.yml up -d --build <service>" ;;
+  compile) run programs build_images ;;
+esac
 
 # Settings of the stack: compose reads them from infra/.env for every later command too
 env_file="$ROOT/infra/.env"

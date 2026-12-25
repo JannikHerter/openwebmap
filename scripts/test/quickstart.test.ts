@@ -160,8 +160,10 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
   it("builds the images when a service was changed here, or with --build", () => {
     alone();
     write(join(tmp, "registry"), "");
+    expect(quickstart([...FORCE, "--dry-run"]).text).toMatch(/disk for .*programs.* [34]\.0 GB/);
     write(join(root, "infra/docker-compose.yml"), "services: { mine: {} }\n");
-    quickstart(FORCE);
+    // (which takes more disk, and has to be known before the check)
+    expect(quickstart(FORCE).text).toMatch(/built here[\s\S]*disk for .*programs.* [89]\.0 GB/);
     expect(calls()).toMatch(/docker compose .* build geocoder\n/);
     expect(calls()).not.toContain("docker pull");
   });
