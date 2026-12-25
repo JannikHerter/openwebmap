@@ -43,7 +43,7 @@ const titleOf = (path: string) =>
     .trim();
 
 /** The places in the text of a file; none if it is something else, or damaged. */
-export function readText(text: string, path: string): Contents {
+export function readText(text: string, path: string): Imported {
   const content = text.replace(/^\uFEFF/, "");
   try {
     switch (formatOf(content.slice(0, HEAD_BYTES))) {
@@ -58,6 +58,7 @@ export function readText(text: string, path: string): Contents {
     }
   } catch {
     // broken JSON, or XML that is none
+    return { items: [], damaged: true };
   }
   return { items: [] };
 }
@@ -121,6 +122,7 @@ export async function readFiles(
     if (read.items.length > room) tooBig = true;
     items.push(...read.items.slice(0, room));
     shapes ||= read.shapes ?? false;
+    damaged ||= read.damaged ?? false;
   };
 
   const unzip = async (blob: Blob, inside: boolean) => {
