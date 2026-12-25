@@ -172,6 +172,8 @@
     <string name="layerSatellite">Satellit</string>
     <string name="alwaysShowScale">Kartenmaßstab immer anzeigen</string>
     <string name="alwaysShowScaleHint">Wenn ausgeschaltet, erscheint der Maßstab kurz beim Zoomen.</string>
+    <string name="localNames">Namen auch in der örtlichen Schrift</string>
+    <string name="localNamesHint">Orte und Bahnhöfe wie auf ihren Schildern: Αθήνα unter Athen.</string>
     <string name="layerTraffic">Live-Verkehr</string>
     <string name="layers">Kartenebenen</string>
     <string name="leaveNow">Jetzt los</string>

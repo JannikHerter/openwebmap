@@ -312,6 +312,17 @@ At 10, where the villages arrive, the names keep more room around them (`text-pa
 instead of 8): 116 names instead of 152 in Upper Swabia. MapLibre takes the padding at the
 tile's zoom, a whole number, so the curve changes 10 only; 9 and 11 keep 7 and 9.
 
+**Two names.** Names in other letters are translated (`labelText`), but the road sign says
+"Αθήνα". So from zoom 8 towns, and among the POIs stations, airports, bus stations and ferry
+terminals, have the local name under the translated one, at 0.8 of its size (`withLocalName`: a
+`format` in the same label, no layer of its own). Where: names the tiles mark with `script`
+(Greek, Cyrillic) that have a translation; with the Arabic interface every translated name.
+Settings → Map switches it off. It costs room: in the views of Greece at zoom 8 to 10 on a
+desktop, 5 to 8 of 33 to 44 names wait for the next zoom, the smaller towns, in Bulgaria 2 to 4 of 25 to 60. Further out
+than 8 it would cost more, and the start map (below) stays the same picture. Streets, districts,
+countries and bus stops have one name only. The Android app's styles have
+`"owm:local-names"` in the condition, which the app replaces with `true` or `false`.
+
 ## Close zoom
 
 House numbers from 17 (buildings' `addr_housenumber`), one-way arrows from 16,

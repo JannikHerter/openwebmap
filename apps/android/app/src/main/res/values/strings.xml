@@ -186,6 +186,8 @@
     <string name="layerSatellite">Satellite</string>
     <string name="alwaysShowScale">Always show map scale</string>
     <string name="alwaysShowScaleHint">When off, the scale appears briefly when you zoom.</string>
+    <string name="localNames">Names in the local script too</string>
+    <string name="localNamesHint">Towns and stations as their signs spell them: Αθήνα under Athens.</string>
     <string name="layerTraffic">Live traffic</string>
     <string name="layers">Map layers</string>
     <string name="leaveNow">Leave now</string>

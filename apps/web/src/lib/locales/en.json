@@ -185,6 +185,7 @@
   "photoNearby": "Taken nearby",
   "softwareRendering": "Your browser draws the map on the CPU instead of the graphics card, so a lighter map is shown. Check its hardware acceleration and graphics driver.",
   "mapDetail": "Map detail",
+  "localNames": "Names in the local script too, as on signs (Athens, Αθήνα)",
   "mapScale": "Map scale",
   "mapScaleAlways": "Always",
   "mapScaleZoom": "Only when zooming",

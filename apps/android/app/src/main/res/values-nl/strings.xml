@@ -172,6 +172,8 @@
     <string name="layerSatellite">Satelliet</string>
     <string name="alwaysShowScale">Kaartschaal altijd tonen</string>
     <string name="alwaysShowScaleHint">Als dit uitstaat, verschijnt de schaal kort bij het zoomen.</string>
+    <string name="localNames">Namen ook in het lokale schrift</string>
+    <string name="localNamesHint">Plaatsen en stations zoals op hun borden: Αθήνα onder Athene.</string>
     <string name="layerTraffic">Live verkeer</string>
     <string name="layers">Kaartlagen</string>
     <string name="leaveNow">Nu vertrekken</string>

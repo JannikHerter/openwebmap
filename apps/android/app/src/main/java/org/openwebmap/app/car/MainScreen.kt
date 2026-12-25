@@ -28,7 +28,7 @@ class MainScreen(private val env: CarEnv) : Screen(env.carContext) {
     init {
         lifecycleScope.launch {
             // the server is entered on the phone, maybe while this screen says there is none
-            container.settings.prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect {
+            container.settings.prefs.map { it.serverUrl to it.layers.localNames }.distinctUntilChanged().drop(1).collect {
                 env.map.applyStyle()
                 invalidate()
             }

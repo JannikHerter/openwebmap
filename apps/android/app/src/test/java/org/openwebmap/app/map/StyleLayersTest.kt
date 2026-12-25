@@ -105,6 +105,20 @@ class StyleLayersTest {
         assertFalse(styleWithLayers(asset("satellite"), MapLayers()).contains("/history/"))
     }
 
+    @Test
+    fun `local names under the translated ones as the setting says`() {
+        for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
+            val on = styleWithLayers(asset(name), MapLayers())
+            val off = styleWithLayers(asset(name), MapLayers(localNames = false))
+            assertFalse("owm:local-names" in on || "owm:local-names" in off)
+            // the condition of the second name (apps/web/src/map/basemap/layers.ts withLocalName)
+            assertTrue("""["all",true,["has","script"]""" in on)
+            assertTrue("""["all",false,["has","script"]""" in off)
+        }
+        // another style for the map: it is loaded again
+        assertFalse(MapLayers().styleSelection == MapLayers(localNames = false).styleSelection)
+    }
+
     private fun poiFilter(json: String, layer: String = "pois") = Json.parseToJsonElement(json).jsonObject.getValue("layers").jsonArray
         .first { it.jsonObject.getValue("id").jsonPrimitive.content == layer }.jsonObject["filter"].toString()
 

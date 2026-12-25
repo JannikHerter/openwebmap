@@ -172,6 +172,8 @@
     <string name="layerSatellite">Satellite</string>
     <string name="alwaysShowScale">Toujours afficher l’échelle</string>
     <string name="alwaysShowScaleHint">Sinon, l’échelle apparaît brièvement lors du zoom.</string>
+    <string name="localNames">Noms aussi dans l’écriture locale</string>
+    <string name="localNamesHint">Villes et gares comme sur leurs panneaux : Αθήνα sous Athènes.</string>
     <string name="layerTraffic">Trafic en direct</string>
     <string name="layers">Couches de la carte</string>
     <string name="leaveNow">Partir maintenant</string>

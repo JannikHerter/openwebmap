@@ -18,7 +18,7 @@ import { firstMap } from "../first/started.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
 import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion.ts";
-import { useStored } from "../lib/storage.ts";
+import { readStored, useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
 import { trackSavedMap } from "../offline/savedMap.ts";
 import { desktopQuery, isMobile } from "../ui/layout.ts";
@@ -27,7 +27,7 @@ import { loadContours } from "./contours.ts";
 import { DEFAULT_VIEW } from "./defaultView.ts";
 import { guardHashWrites } from "./hashGuard.ts";
 import { trackLabelOcclusion } from "./labelOcclusion.ts";
-import { readMapLayers, useMapLayers } from "./layers.ts";
+import { LOCAL_NAMES, readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
 import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
@@ -102,6 +102,7 @@ function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
     transit: layers.transit,
     imageryYear: layers.imageryYear,
     globe: layers.globe,
+    localNames: readStored(LOCAL_NAMES, true),
     // contours load lazily once the map is up (MapStyle)
   };
 }
@@ -132,6 +133,7 @@ function MapStyle({
   }, [map, region]);
   const [layers] = useMapLayers();
   const [detail] = useMapDetail();
+  const [localNames] = useStored(LOCAL_NAMES, true);
   const lite = isLite(detail, map.getCanvas());
   const dark = useDark();
   const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
@@ -176,6 +178,7 @@ function MapStyle({
       transit: layers.transit,
       imageryYear: layers.imageryYear,
       globe: layers.globe,
+      localNames,
     };
     const key = JSON.stringify([options, region.bounds]);
     if (key === applied.current) return;
@@ -201,6 +204,7 @@ function MapStyle({
     layers.transit,
     layers.imageryYear,
     layers.globe,
+    localNames,
     tilted,
     contoursUrl,
     lite,

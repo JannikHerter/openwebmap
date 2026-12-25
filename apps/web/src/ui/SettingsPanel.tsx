@@ -18,6 +18,7 @@ import { useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
+import { LOCAL_NAMES } from "../map/layers.ts";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
 import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
@@ -246,6 +247,7 @@ export function SettingsPanel() {
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
   const [alwaysShowScale, setAlwaysShowScale] = useStored("always-show-scale", true);
+  const [localNames, setLocalNames] = useStored(LOCAL_NAMES, true);
   const [theme, setTheme] = useTheme();
   const [voiceMode, setVoiceMode] = useVoiceMode();
   const [northUp, setNorthUp] = useStored("navigation-north-up", false);
@@ -322,6 +324,17 @@ export function SettingsPanel() {
         {detail === "auto" && usesSoftwareRendering() ? (
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>{t("map")}</legend>
+        <label className="settings-option">
+          <input
+            type="checkbox"
+            checked={localNames}
+            onChange={(event) => setLocalNames(event.target.checked)}
+          />
+          <span>{t("localNames")}</span>
+        </label>
       </fieldset>
       <fieldset className="settings-group">
         <legend>{t("mapScale")}</legend>
