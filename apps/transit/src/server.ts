@@ -243,6 +243,12 @@ export function createApp(deps: AppDeps): Hono {
     const tooMany = () =>
       c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
     if (!limits.plans.take(client)) return tooMany();
+    const { timetable } = deps;
+    if (timetable && (time + HOUR_MS <= timetable.from || time >= timetable.until)) {
+      const none = "outside-timetable";
+      const empty = { type: "FeatureCollection", features: [], none, timetable };
+      return c.json(contours ? { ...empty, credits: TRANSIT_CREDITS } : { stops: [], none });
+    }
     // (no place somebody starts from is kept as such)
     const key = createHash("sha256")
       .update(salt)
@@ -259,11 +265,7 @@ export function createApp(deps: AppDeps): Hono {
       const until = Date.now() + MAX_WAIT_MS;
       const query: ReachQuery = { from, time, maxS, modes };
       const turn = turnsIn(searches, "near", until);
-      const { timetable } = deps;
-      const outside = timetable && (time + HOUR_MS <= timetable.from || time >= timetable.until);
-      const found = outside
-        ? "outside-timetable"
-        : await reachedStops({ ...deps, turn }, query, signal);
+      const found = await reachedStops({ ...deps, turn }, query, signal);
       const none = typeof found === "string" ? { none: found } : {};
       const stops = typeof found === "string" ? [] : found;
       const { walkSpeed } = deps.valhalla;
@@ -274,7 +276,6 @@ export function createApp(deps: AppDeps): Hono {
               ? await reachAreas(from, stops, contours, walkSpeed, signal)
               : [],
             ...none,
-            ...(outside ? { timetable } : {}),
             credits: TRANSIT_CREDITS,
           }
         : { stops: thinned(stops, maxS, walkSpeed, REACH_STOPS), ...none };

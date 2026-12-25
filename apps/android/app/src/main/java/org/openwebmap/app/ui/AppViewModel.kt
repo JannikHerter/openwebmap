@@ -3817,7 +3817,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val options = routing
         reachJob = viewModelScope.launch {
             val area = try {
-                c.router.isochrone(reach.place.lngLat, reach.minutes, reach.mode, options)
+                c.router.isochrone(reach.place.lngLat, reachChoice(false, reach.minutes).second, reach.mode, options)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

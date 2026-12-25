@@ -362,6 +362,7 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+    val isochroneMinutes = java.util.concurrent.CopyOnWriteArrayList<Int>()
     val reachQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     @Volatile
@@ -472,7 +473,10 @@ class FakeHttp(private val context: Context) : Http {
                 val row = List(asked.getJSONArray("targets").length()) { """{"time":300}""" }
                 HttpResponse(200, """{"sources_to_targets":${List(asked.getJSONArray("sources").length()) { row }}}""")
             }
-            "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
+            "/api/route/isochrone" -> {
+                isochroneMinutes += org.json.JSONObject(body).getJSONArray("contours").getJSONObject(0).getInt("time")
+                HttpResponse(200, fixture("isochrone.json"))
+            }
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/reviews" -> if (onReview(org.json.JSONObject(body).getString("jwt"))) HttpResponse(200, """{"ok":true}""") else HttpResponse(502, "")
             "/api/places/v1/notes" -> HttpResponse(201, """{"id":7,"url":"https://www.openstreetmap.org/note/7"}""")

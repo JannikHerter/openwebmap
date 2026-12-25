@@ -4133,8 +4133,12 @@ open class AppFlowTest : AppTest() {
         fakeHttp().noReach = true
         scenario!!.onActivity { vm.setReachTime(java.time.Instant.parse("2027-01-18T08:00:00Z").toEpochMilli()) }
         waitForText(app.getString(R.string.reachNoTransit))
+        // 90 minutes aren't offered on foot: the area is the 60 the title says
+        tap("reach-90")
         tap("reach-WALK")
         waitForText(app.getString(R.string.reachHint))
+        waitForText(app.getString(R.string.reachTitle, 60))
+        compose.waitUntil(10_000) { fakeHttp().isochroneMinutes.lastOrNull() == 60 }
     }
 
     @Test

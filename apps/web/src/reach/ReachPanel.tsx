@@ -1,6 +1,6 @@
 import type { FeatureCollection } from "geojson";
 import type { ExpressionSpecification, GeoJSONSource } from "maplibre-gl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
@@ -16,6 +16,8 @@ import { TransitReach } from "./TransitReach.tsx";
 import { fetchTransitArea, leavingFrom, type TransitArea } from "./transitArea.ts";
 
 const SOURCE = "owm-reach";
+/** A time typed is asked for once it is whole: each area is much work for the server. */
+const TYPING_MS = 500;
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 const MODES = [
@@ -147,6 +149,7 @@ export function ReachPanel() {
   useReachLayer(data, place?.lngLat);
   const [opened] = useState(Date.now);
   const time = leavingFrom(transitTime, opened);
+  const asked = useRef(time);
 
   const key = JSON.stringify([place?.lngLat, mode, options, minutes, mode === "transit" && time]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the inputs
@@ -155,22 +158,29 @@ export function ReachPanel() {
     const controller = new AbortController();
     setStatus("loading");
     const { signal } = controller;
-    (mode === "transit"
-      ? fetchTransitArea(place.lngLat, minutes, time, options, signal)
-      : fetchIsochrone(place.lngLat, minutes, mode, options, signal)
-    )
-      .then((fc) => {
-        setData(fc);
-        setStatus("ready");
-      })
-      .catch((err: unknown) => {
-        if ((err as Error).name === "AbortError") return;
-        setData(undefined);
-        const transit = err instanceof TransitError ? err : undefined;
-        // (a server from before there was this)
-        setStatus(transit?.busy ? "busy" : transit?.noRoute ? "missing" : failureOf(err));
-      });
-    return () => controller.abort();
+    const ask = () => {
+      asked.current = time;
+      (mode === "transit"
+        ? fetchTransitArea(place.lngLat, minutes, time, options, signal)
+        : fetchIsochrone(place.lngLat, minutes, mode, options, signal)
+      )
+        .then((fc) => {
+          setData(fc);
+          setStatus("ready");
+        })
+        .catch((err: unknown) => {
+          if ((err as Error).name === "AbortError") return;
+          setData(undefined);
+          const transit = err instanceof TransitError ? err : undefined;
+          // (a server from before there was this)
+          setStatus(transit?.busy ? "busy" : transit?.noRoute ? "missing" : failureOf(err));
+        });
+    };
+    const typed = setTimeout(ask, mode === "transit" && time !== asked.current ? TYPING_MS : 0);
+    return () => {
+      clearTimeout(typed);
+      controller.abort();
+    };
   }, [key]);
 
   if (!place) return null;

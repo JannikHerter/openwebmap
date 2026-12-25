@@ -132,10 +132,13 @@ test("by public transport: an area per time step for the hour chosen, kept in th
   expect(hint).toContain("An estimate");
   screen.getByText(/Timetables:/);
 
+  // typed: only the time it ends with is asked for
+  await fill(screen.getByLabelText("Depart at"), "2027-01-13T02:30");
   await fill(screen.getByLabelText("Depart at"), "2027-01-13T22:30");
   await waitFor(() =>
     expect(asked(app).at(-1)?.time).toBe(String(Date.parse("2027-01-13T21:30:00Z"))),
   );
+  expect(new Set(asked(app).map((q) => q.time)).size).toBe(2);
   await click(button("90 min"));
   await waitFor(() => expect(asked(app).at(-1)?.contours).toBe("30,60,90"));
   const link = new URLSearchParams(location.search);
