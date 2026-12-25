@@ -1,9 +1,13 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { LineIndex } from "../along.ts";
+import { type Closing, closingOf, datesIn } from "../closure-text.ts";
 import { germanTime } from "../schedule.ts";
 import {
+  closedWithin,
   geoJsonFeatures,
   linesOf,
+  QUIET_S,
   type Site,
   SiteFile,
   siteItems,
@@ -48,18 +52,30 @@ interface Properties {
   Zeitstempel?: string;
 }
 
+const CLOSED = { kind: "closure", title: "Road closed", measure: "roadClosed" } as const;
+
 /** "2026-12-31" → epoch ms of its start, or of its end. */
 function day(text: string | undefined, end = false): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text ?? "");
   return m ? germanTime(Number(m[1]), Number(m[2]), Number(m[3]), end ? 24 : 0) : Number.NaN;
 }
 
-const RANGE = /(\d{2})\.(\d{2})\.(\d{4})\s*(?:bis|-|–)\s*(\d{2})\.(\d{2})\.(\d{4})/g;
-
 export interface TextClosure {
   start: number;
   end: number;
+  closes: Closing;
 }
+
+/** Cars may pass again, on the road or on a track beside it, which the dates don't say. */
+const REOPENED = /Teilfreigabe|\b(prov\w*|örtliche) Umfahrung/i;
+
+/**
+ * What takes back a closure wherever it stands in the text. Not "halbseitig" or a traffic light:
+ * those are about another part of the site (the junction at the end of the closure), and the
+ * closure's own paragraph is read more strictly (`closingOf`).
+ */
+const TAKEN_BACK =
+  /(?<!Fußgängerverkehr |Radverkehr )(wieder frei|freigegeben|aufgehoben)|\bAn(lieger|wohner)[^.!]{0,40}\bfrei\b|\bnachts\b|\bnur (am|an|von|zwischen|in)\b/i;
 
 /**
  * The closure of `road` that the text describes, with its dates (NaN where it gives none);
@@ -79,36 +95,18 @@ export function closureInText(text: string, road: string): TextClosure | undefin
   if (!first || `${first[1]}${first[2]}` !== road) return undefined;
   if (/Abzweig|kommunale/i.test(item.slice(0, first.index))) return undefined;
 
-  const window: TextClosure = { start: Number.NaN, end: Number.NaN };
   // a range above the word belongs to it as well ("3. Bauabschnitt vom … bis …\n> VOLLSPERRUNG"),
   // but not one of another item ("> Halbseitige Sperrung vom …")
   const above = told.slice(0, at).split(/\n\s*>/);
   const heading = [above[0], above.length > 1 ? above.at(-1) : ""]
     .filter((s) => !/halbseitig/i.test(s ?? ""))
     .join("\n");
-  for (const m of `${heading}\n${item}`.matchAll(RANGE)) {
-    const [d1, m1, y1, d2, m2, y2] = m.slice(1).map(Number) as [
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-    ];
-    const start = germanTime(y1, m1, d1);
-    const end = germanTime(y2, m2, d2, 24);
-    if (!(window.start > start)) window.start = start;
-    if (!(window.end < end)) window.end = end;
-  }
-  return window;
+  const { start, end, unsure } = datesIn(`${heading}\n${item}`);
+  const [paragraph = ""] = item.split(/\n\s*\n/);
+  const closing = closingOf(paragraph);
+  const closes = closing === "hard" && (unsure || TAKEN_BACK.test(text)) ? "soft" : closing;
+  return { start, end, closes };
 }
-
-/** The later start, the earlier end; whichever is known. */
-const later = (a: number, b: number) => (a > b || Number.isNaN(b) ? a : b);
-const earlier = (a: number, b: number) => (a < b || Number.isNaN(b) ? a : b);
-
-/** Cars may pass again, on the road or on a track beside it, which the dates don't say. */
-const REOPENED = /Teilfreigabe|\b(prov\w*|örtliche) Umfahrung/i;
 
 const SAME_SECTION_M = 100;
 
@@ -122,6 +120,26 @@ function sameSection(a: Position[], b: Position[]): boolean {
   ];
   const near = (p: Position, q: Position) => distanceM(p, q) < SAME_SECTION_M;
   return (near(a1, b1) && near(a2, b2)) || (near(a1, b2) && near(a2, b1));
+}
+
+/** As far apart as two drawings of one lane may be. */
+const SAME_LINE_M = 15;
+/** Two sections that follow each other share an end. */
+const OVERLAP_M = 30;
+
+/** Whether `open` runs along the closed line for more than an end. */
+function runsAlong(open: Position[], closed: Position[]): boolean {
+  const along = (a: Position[], b: Position[]) => {
+    const index = new LineIndex(b, SAME_LINE_M);
+    let m = 0;
+    for (let i = 1; i < a.length; i++) {
+      const [p, q] = [a[i - 1], a[i]] as [Position, Position];
+      if (index.near(p) && index.near(q)) m += distanceM(p, q);
+    }
+    return m > OVERLAP_M;
+  };
+  // (a segment longer than the overlap has no end in it: then the other line's segments do)
+  return along(open, closed) || along(closed, open);
 }
 
 /** Pure, unit-tested. */
@@ -141,9 +159,11 @@ export function parseBrandenburg(body: Buffer): Site[] {
       : [];
   });
   const shut = features.filter((f) => f.shut);
+  // (the status is one of a direction: "Fahrstreifen offen in positive Richtung")
+  const open = features.filter((f) => !f.shut && /offen/.test(f.p.Status_Fahrstreifen ?? ""));
   const drawn = new Set(shut.map(({ line }) => line.join(" ")));
 
-  return features.map(({ p, line, road, shut: closed, text }): Site => {
+  return features.map(({ p, line, road, shut: gesperrt, text }): Site => {
     const [works = "", ...more] = text.split(/\n+/);
     const site: Site = {
       id: p.ID as string,
@@ -156,26 +176,31 @@ export function parseBrandenburg(body: Buffer): Site[] {
       changed: Date.parse(p.Zeitstempel ?? ""),
     };
     if (road) site.road = road;
-    const closure = road && closed ? closureInText(text, road) : undefined;
+    const closure = road && gesperrt ? closureInText(text, road) : undefined;
     if (!closure) return site;
     // (two sites can share a section: the L70 was "closed" by one record and open to cars by
     // the other)
     if (shut.some((o) => o.road === road && REOPENED.test(o.text) && sameSection(o.line, line)))
       return site;
-    const start = later(site.start, closure.start);
-    const end = earlier(site.end, closure.end);
-    if (!(start < end)) return site;
-    return {
+    const closed: Site = {
       ...site,
-      kind: "closure",
-      title: "Road closed",
-      measure: "roadClosed",
-      closes: "hard",
+      ...CLOSED,
+      closes: closure.closes,
       ...(drawn.has(line.toReversed().join(" ")) ? {} : { oneWay: true }),
-      start,
-      end,
-      ...(end < site.end ? { worksEnd: site.end } : {}),
     };
+    if (closure.closes === "none") return site;
+    const within = closedWithin(closed, closure);
+    // the record contradicts itself, or another one it: a lane is open along part of the section
+    const passable =
+      within.closes === "hard" &&
+      open.some(
+        (o) =>
+          o.road === road &&
+          day(o.p.Baustellen_Beginn) < within.end &&
+          day(o.p.Baustellen_Ende, true) > within.start &&
+          runsAlong(o.line, line),
+      );
+    return passable ? { ...within, closes: "soft" } : within;
   });
 }
 
@@ -193,12 +218,14 @@ export function createBrandenburgSource(): TrafficSource {
       provides: ["events", "closures"],
       // written once a day; ~110 KB gzipped, the server knows no conditional requests
       pollIntervalS: 3600,
+      maxAgeS: QUIET_S,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const sites = await file.read(ctx.userAgent);
       const now = ctx.now();
-      verifyAlive(sites, now);
-      return applyItems(siteItems("brandenburg", sites, now), ctx, "brandenburg");
+      const dataAt = verifyAlive(sites, now);
+      const snapshot = await applyItems(siteItems("brandenburg", sites, now), ctx, "brandenburg");
+      return { ...snapshot, dataAt };
     },
   };
 }

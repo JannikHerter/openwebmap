@@ -58,6 +58,32 @@ describe("Saxony", () => {
     });
   });
 
+  it("ends a closure with the dates in its text", () => {
+    const { features } = JSON.parse(fixture("saxony.geojson").toString());
+    const real = features.find(
+      (f: { properties: { ID: string } }) => f.properties.ID === "5243302026B01210",
+    );
+    const saying = (Bemerkung: string) => {
+      const properties = { ...real.properties, Bemerkung };
+      const body = Buffer.from(JSON.stringify({ features: [{ ...real, properties }] }));
+      return effects("saxony", parseSaxony(body))["5243302026B01210"];
+    };
+    expect(saying("Vollsperrung vom 03.11.26 bis 08.01.27")).toBe("hard");
+    expect(saying("Vollsperrung vom 03.11.26 bis 23.11.26")).toBe("shown");
+    expect(saying("Vollsperrung vom 11.01. bis 23.01.2027")).toBe("later");
+  });
+
+  it("knows which street or road each closure is on", () => {
+    const at = (id: string) => {
+      const { road, street, roadLetter } = sites.find((s) => s.id === id) as Site;
+      return { road, street, roadLetter };
+    };
+    expect(at("5243302026B01210")).toMatchObject({
+      street: "Ulmenweg, Zwickau, zwischen Haus-Nr. 28 und 42",
+    });
+    expect(sites.filter((s) => s.roadLetter).every((s) => !s.road)).toBe(true);
+  });
+
   it("leaves out motorways and parking bans", () => {
     const ids = sites.map((s) => s.id);
     expect(ids).not.toContain("AdBNLOBAB_000011");
@@ -151,6 +177,7 @@ describe("Brandenburg", () => {
     expect(closureInText(`VOLLSPERRUNG auf der L 30, Bernauer Straße\n${range}`, "L30")).toEqual({
       start: Date.parse("2026-07-26T22:00:00Z"),
       end: Date.parse("2027-05-31T22:00:00Z"),
+      closes: "hard",
     });
     for (const text of [
       `VOLLSPERRUNG auf der Dorfstraße, Abzweig von der L863\n${range}`,
@@ -159,6 +186,95 @@ describe("Brandenburg", () => {
       `Halbseitige Sperrung auf der L863 ${range}`,
     ])
       expect(closureInText(text, "L863")).toBeUndefined();
+  });
+
+  describe("with a sentence more in a real record (the L30, hard as it is)", () => {
+    const { features } = JSON.parse(fixture("brandenburg.json").toString());
+    const real = features.find((f: { properties: { ID: string } }) =>
+      f.properties.ID.startsWith("LS/221-F/25/157_7"),
+    );
+    /** What the closure becomes when its text is changed. */
+    const changed = (change: (text: string) => string) => {
+      const properties = {
+        ...real.properties,
+        Verkehrsinformation: change(real.properties.Verkehrsinformation),
+      };
+      const body = Buffer.from(JSON.stringify({ features: [{ ...real, properties }] }));
+      return Object.values(effects("brandenburg", parseBrandenburg(body)))[0];
+    };
+    const range = "vom 13.07.2026  bis 31.12.2026";
+
+    it("reads the closure's own paragraph", () => {
+      expect(changed((t) => t)).toBe("hard");
+      for (const [said, effect] of [
+        ["Nur nachts von 20 bis 5 Uhr.", "shown"],
+        ["Anlieger frei.", "soft"],
+        ["seit dem 18.12.2026 wieder frei", "shown"],
+        ["halbseitige Sperrung mit Baustellenampel", "shown"],
+      ] as const)
+        expect([said, changed((t) => t.replace(range, `${range}\n${said}`))]).toEqual([
+          said,
+          effect,
+        ]);
+    });
+
+    it("trusts it less when it is taken back further down", () => {
+      for (const said of [
+        "Nur nachts von 20 bis 5 Uhr.",
+        "Anlieger frei.",
+        "seit dem 18.12.2026 wieder frei",
+      ])
+        expect([said, changed((t) => `${t}\n\n${said}`)]).toEqual([said, "soft"]);
+      // … but not for the junction at its end, or for pedestrians
+      for (const said of [
+        "Um den Knotenpunkt B1/B102 besteht zudem eine halbseitige Sperrung.",
+        "Ab dem 04.06.2026 ist die Brücke für den Fußgängerverkehr freigegeben.",
+      ])
+        expect([said, changed((t) => `${t}\n\n${said}`)]).toEqual([said, "hard"]);
+    });
+
+    it("closes hard only between dates it can read", () => {
+      const dated = (dates: string) => changed((t) => t.replace(range, dates));
+      expect(dated("vom 14.12. bis 28.12.2026")).toBe("hard");
+      expect(dated("vom 14.12. bis 16.12.2026")).toBe("shown");
+      expect(dated("ab dem 14.12.2026")).toBe("soft");
+      expect(dated("ab dem 11.01.2027")).toBe("shown");
+      expect(dated("bis zum 10.12.2026")).toBe("shown");
+      expect(dated("bis zum 10.01.2027")).toBe("soft");
+      expect(dated("bis Ende Januar")).toBe("soft");
+    });
+  });
+
+  it("doubts a closure along which the same road is open", () => {
+    const line = (...at: number[]) => ({
+      type: "LineString",
+      coordinates: at.map((x) => [13 + x / 1000, 52.5]),
+    });
+    const record = (ID: string, status: string, geometry: object, more: object = {}) => ({
+      properties: {
+        ID,
+        Straßenummner: "L96",
+        Baustellen_Beginn: "2025-05-16",
+        Baustellen_Ende: "2027-07-31",
+        Verkehrsinformation: "Straßenbau\n\nVOLLSPERRUNG auf der L96, OD Milow",
+        Status_Fahrstreifen: status,
+        Zeitstempel: "2026-06-08",
+        ...more,
+      },
+      geometry,
+    });
+    const shut = record("a", "Fahrstreifen gesperrt", line(0, 4, 8, 12));
+    const withOpen = (geometry: object, more: object = {}) => {
+      const open = record("b", "Fahrstreifen offen in positive Richtung", geometry, more);
+      const body = Buffer.from(JSON.stringify({ features: [shut, open] }));
+      return effects("brandenburg", parseBrandenburg(body)).a;
+    };
+    expect(withOpen(line(5, 7))).toBe("soft");
+    expect(withOpen(line(-9, 20))).toBe("soft");
+    // the next section, another road, over
+    expect(withOpen(line(12, 16))).toBe("hard");
+    expect(withOpen(line(5, 7), { Straßenummner: "L97" })).toBe("hard");
+    expect(withOpen(line(5, 7), { Baustellen_Ende: "2025-04-30" })).toBe("hard");
   });
 });
 
@@ -237,6 +353,8 @@ describe("Schleswig-Holstein", () => {
     const snapshot = await createSchleswigHolsteinSource().poll(ctx);
     expect(urls).toHaveLength(1);
     expect(snapshot.itemCount).toBeGreaterThan(8);
+    // for `/v1/sources`: the newest change in the file, not the time of the poll
+    expect(iso(snapshot.dataAt as number)).toMatch(/^2026-12-/);
   });
 });
 
@@ -290,6 +408,26 @@ describe("sites", () => {
     expect(() => verifyAlive([site], site.changed + 20 * 86_400_000)).not.toThrow();
     expect(() => verifyAlive([site], site.changed + 22 * 86_400_000)).toThrow("nothing new");
     expect(() => verifyAlive([], NOW)).toThrow("no dated records");
+    // a date in the future is a typo: it must not keep a stopped file alive
+    const typo = { ...site, changed: Date.parse("2099-01-01T00:00:00Z") };
+    expect(() => verifyAlive([typo], NOW)).toThrow("no dated records");
+    expect(() => verifyAlive([site, typo], site.changed + 22 * 86_400_000)).toThrow("nothing new");
+    expect(verifyAlive([site, typo], NOW - 40 * 86_400_000)).toBe(site.changed);
+    expect(() => verifyAlive([site], site.changed + 8 * 86_400_000, 7 * 86_400_000)).toThrow();
+  });
+
+  it("stops reading a file that is far too big", async () => {
+    let read = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        read++;
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response(endless));
+    const file = new SiteFile("https://example.org/", () => []);
+    await expect(file.read("test")).rejects.toThrow("more than");
+    expect(read).toBeLessThan(30);
   });
 
   it("asks for a file again only when it has changed", async () => {

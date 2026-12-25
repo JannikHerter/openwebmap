@@ -1,10 +1,12 @@
-import { type Closing, closingOf } from "../closure-text.ts";
+import { type Closing, closingOf, datesIn } from "../closure-text.ts";
 import { transverseMercator } from "../projections.ts";
 import { germanTime } from "../schedule.ts";
 import { unzipFile } from "../zip.ts";
 import {
+  closedWithin,
   geoJsonFeatures,
   linesOf,
+  QUIET_S,
   type Site,
   SiteFile,
   siteItems,
@@ -99,6 +101,15 @@ function closingOfRecord(p: Properties): Closing {
   return closingOf(text, /\b[BSK] ?\d{1,4}\b/.test(p.Umleitung_ueber ?? ""));
 }
 
+/**
+ * The texts that name the street, if `Strasse` has more than a number ("K 8921" with "Kreisstraße"
+ * for a town). The place is among them for closures on both sides of a corner.
+ */
+function streetOf({ Strasse, Ort, Ortslage }: Properties): string | undefined {
+  const street = (Strasse ?? "").replace(/\b(OD|[ABSK]) ?\d+[a-z]?\b/g, "");
+  return /\p{L}{3}/u.test(street) ? [Strasse, Ort, Ortslage].filter(Boolean).join(", ") : undefined;
+}
+
 /** The file's records. Pure, unit-tested. */
 export function parseSaxony(body: Buffer): Site[] {
   return geoJsonFeatures<Properties>(body).flatMap(({ properties: p, geometry }): Site[] => {
@@ -133,7 +144,10 @@ export function parseSaxony(body: Buffer): Site[] {
     };
     const road = roadOf(p);
     if (road) site.road = road;
-    return [site];
+    else if (/^[BSK]$/.test(p.Strassenklasse ?? "")) site.roadLetter = p.Strassenklasse as string;
+    const street = streetOf(p);
+    if (street) site.street = street;
+    return [closedWithin(site, datesIn([p.Sperrung_Grund, p.Bemerkung].join("\n")))];
   });
 }
 
@@ -151,12 +165,14 @@ export function createSaxonySource(): TrafficSource {
       provides: ["events", "closures"],
       // written once a night; an unchanged file is a "304"
       pollIntervalS: 3600,
+      maxAgeS: QUIET_S,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const sites = await file.read(ctx.userAgent);
       const now = ctx.now();
-      verifyAlive(sites, now);
-      return applyItems(siteItems("saxony", sites, now), ctx, "saxony");
+      const dataAt = verifyAlive(sites, now);
+      const snapshot = await applyItems(siteItems("saxony", sites, now), ctx, "saxony");
+      return { ...snapshot, dataAt };
     },
   };
 }

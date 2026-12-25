@@ -1,4 +1,5 @@
 import type { Position, SourceId, TrafficEvent } from "@openwebmap/shared";
+import type { TextDates } from "../closure-text.ts";
 import { lineLengthM } from "../polyline.ts";
 import { type Classified, days } from "./situations.ts";
 
@@ -20,6 +21,10 @@ export interface Site {
   cause?: string;
   /** "B101" */
   road?: string;
+  /** The text that names the street; the closure has to lie on it (`contradicts`). */
+  street?: string;
+  /** The letter of the road's number, where only that is known. */
+  roadLetter?: string;
   /** The publisher's texts. */
   description: string[];
   /**
@@ -63,6 +68,26 @@ function trusted(site: Site, now: number): Site["closes"] {
     !!site.activeAt ||
     (PIPES.test(site.description.join(" ")) && lineLengthM(site.line) > PIPES_M);
   return doubtful ? "soft" : "hard";
+}
+
+/** The later start, the earlier end; whichever is known. */
+export const later = (a: number, b: number) => (a > b || Number.isNaN(b) ? a : b);
+export const earlier = (a: number, b: number) => (a < b || Number.isNaN(b) ? a : b);
+
+/**
+ * `site` closed only between the dates its text gives, where those are narrower than the
+ * record's; as works without a closure when the two have no day in common.
+ */
+export function closedWithin(site: Site, dates: Pick<TextDates, "start" | "end">): Site {
+  if (site.closes === "none") return site;
+  const start = later(site.start, dates.start);
+  const end = earlier(site.end, dates.end);
+  if (!(start < end)) {
+    const { oneWay: _, ...works } = site;
+    return { ...works, ...WORKS, closes: "none" };
+  }
+  const worksEnd = site.worksEnd ?? site.end;
+  return { ...site, start, end, ...(end < worksEnd ? { worksEnd } : {}) };
 }
 
 /** Works that leave the road open. */
@@ -125,6 +150,11 @@ function siteItem(source: SourceId, site: Site, now: number): Classified | undef
     allLines: [line],
     rampOnly: false,
     ...(site.oneWay ? { oneWay: true } : {}),
+    road: {
+      ...(site.road ? { number: site.road } : {}),
+      ...(site.roadLetter ? { letter: site.roadLetter } : {}),
+      ...(site.street ? { text: site.street } : {}),
+    },
     maxSnapM: LINE_SNAP_M,
     ...(active ? { closure: closes } : {}),
   };
@@ -182,20 +212,52 @@ export function siteItems(source: SourceId, sites: readonly Site[], now: number)
   return out;
 }
 
+/** The last change in a file (epoch ms). One dated in the future says nothing. */
+export function newestChange(
+  sites: ReadonlyArray<Pick<Site, "changed">>,
+  now: number,
+): number | undefined {
+  let newest: number | undefined;
+  for (const { changed } of sites)
+    if (changed <= now && !(newest !== undefined && changed <= newest)) newest = changed;
+  return newest;
+}
+
+/** Weeks, because nobody at a road authority may change anything over Christmas. */
+const STOPPED_MS = days(21);
+
 /**
  * Fails a poll whose newest change is weeks old: the publisher's file has stopped, and its
- * closures expire like those of a server that doesn't answer. Weeks, because nobody at a road
- * authority may change anything over Christmas.
+ * closures expire like those of a server that doesn't answer. Returns the newest change, for the
+ * snapshot (`dataAt`).
  */
-export function verifyAlive(sites: readonly Site[], now: number): void {
-  let newest = Number.NEGATIVE_INFINITY;
-  for (const { changed } of sites) if (changed > newest) newest = changed;
-  if (now - newest <= days(21)) return;
-  throw new Error(
-    Number.isFinite(newest)
-      ? `nothing new in the feed since ${new Date(newest).toISOString()}`
-      : "no dated records in the feed",
-  );
+export function verifyAlive(
+  sites: ReadonlyArray<Pick<Site, "changed">>,
+  now: number,
+  limitMs = STOPPED_MS,
+): number {
+  const newest = newestChange(sites, now);
+  if (newest === undefined) throw new Error("no dated records in the feed");
+  if (now - newest <= limitMs) return newest;
+  throw new Error(`nothing new in the feed since ${new Date(newest).toISOString()}`);
+}
+
+/** … and the operator hears of it before (`FeedStatus.maxAgeS`). */
+export const QUIET_S = 14 * 86_400;
+
+/** The files have 0.1 to 1 MB. */
+const MAX_BYTES = 20 * 1024 * 1024;
+
+/** The body, unless it is far too big for such a file: then it isn't read to its end. */
+async function bodyOf(res: Response): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const chunk of res.body ?? []) {
+    bytes += chunk.byteLength;
+    if (bytes > MAX_BYTES) throw new Error(`GET ${res.url} -> more than ${MAX_BYTES} bytes`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 /**
@@ -220,7 +282,7 @@ export class SiteFile<T = Site[]> {
     });
     if (res.status === 304 && this.content !== undefined) return this.content;
     if (!res.ok) throw new Error(`GET ${this.url} -> HTTP ${res.status}`);
-    const content = this.parse(Buffer.from(await res.arrayBuffer()));
+    const content = this.parse(await bodyOf(res));
     const etag = res.headers.get("etag");
     const modified = res.headers.get("last-modified");
     // (only now: a file that couldn't be read is asked for again)

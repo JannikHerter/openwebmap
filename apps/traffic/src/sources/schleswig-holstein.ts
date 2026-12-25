@@ -1,8 +1,10 @@
-import { type Closing, closingOf } from "../closure-text.ts";
+import { type Closing, closingOf, datesIn } from "../closure-text.ts";
 import { germanTime, type RecurringWindow, scheduleActive } from "../schedule.ts";
 import {
+  closedWithin,
   geoJsonFeatures,
   linesOf,
+  QUIET_S,
   type Site,
   SiteFile,
   siteItems,
@@ -147,6 +149,15 @@ const hints = (p: Properties) =>
     "$1. $2",
   );
 
+/**
+ * The hints name the street in "Town, Street, works. Vollsperrung …" and "… im Bereich Town,
+ * Street. …". "Verbindungsstr. Wulfen-Burg" and "Sperrung gemäß VZ-Plan" name none.
+ */
+function streetOf(p: Properties): string | undefined {
+  const text = hints(p).replace(/\bVerbindungsstr[^,.]*\.?[^,.]*/i, "");
+  return /, *\p{Lu}/u.test(text) ? text : undefined;
+}
+
 function closingOfRecord(p: Properties): Closing {
   if (p.Verkehrseinschränkung !== "Vollsperrung" || !closedLanes(p.Fahrbahnquerschnitt))
     return "none";
@@ -186,11 +197,16 @@ export function parseSchleswigHolstein(body: Buffer): Site[] {
       ...period,
     };
     if (road) site.road = road;
+    const street = streetOf(p);
+    if (street) site.street = street;
     if (closes !== "none" && lanes !== "both") site.oneWay = true;
-    return linesOf(geometry).map((line) => ({
-      ...site,
-      line: closes !== "none" && lanes === "back" ? line.toReversed() : line,
-    }));
+    const dates = datesIn(hints(p));
+    return linesOf(geometry).map((line) =>
+      closedWithin(
+        { ...site, line: closes !== "none" && lanes === "back" ? line.toReversed() : line },
+        dates,
+      ),
+    );
   });
 }
 
@@ -208,12 +224,18 @@ export function createSchleswigHolsteinSource(): TrafficSource {
       provides: ["events", "closures"],
       // planned works; ~750 KB, the server knows no conditional requests
       pollIntervalS: 3600,
+      maxAgeS: QUIET_S,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const sites = await file.read(ctx.userAgent);
       const now = ctx.now();
-      verifyAlive(sites, now);
-      return applyItems(siteItems("schleswig-holstein", sites, now), ctx, "schleswig-holstein");
+      const dataAt = verifyAlive(sites, now);
+      const snapshot = await applyItems(
+        siteItems("schleswig-holstein", sites, now),
+        ctx,
+        "schleswig-holstein",
+      );
+      return { ...snapshot, dataAt };
     },
   };
 }

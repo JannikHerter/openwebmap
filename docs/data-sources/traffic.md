@@ -308,19 +308,21 @@ authorities enter them. Asked hourly.
 
 How many closures there are, on 25 December 2026:
 
-| Area | Records | "Vollsperrung" in force, without motorways | Closed for the router (+ penalty only) | Line / only a point | Placed on a road |
-|---|---|---|---|---|---|
-| Saxony | 335 | 146 | 111 (+ 11) | 122 / 0 | 96 |
-| Brandenburg | 198 | 60 (30 sections, once per direction) | 21 | 21 / 0 | 17 |
-| Schleswig-Holstein | 545 | 115 current | 61 (+ 20) | 81 / 0 | 58 |
+| Area | Records | "Vollsperrung" in force, without motorways | Closed for the router (+ penalty only) | Line / only a point | Placed on a road | On another road: not placed |
+|---|---|---|---|---|---|---|
+| Saxony | 335 | 146 | 111 (+ 11) | 122 / 0 | 90 | 6 |
+| Brandenburg | 198 | 60 (30 sections, once per direction) | 19 (+ 2) | 21 / 0 | 17 | 0 |
+| Schleswig-Holstein | 545 | 115 current | 61 (+ 20) | 81 / 0 | 56 | 2 |
 
 (The columns behind the second count pieces after joining the two directions of a closure.) The
-53 that couldn't be placed are mostly roads the map has closed already: 44 have no road open to
+other 53 that couldn't be placed are mostly roads the map has closed already: 44 have no road open to
 cars within 10 m at two of three points along the line (the Carolabrücke in Dresden, the B 5 near
-Heide, the B 76 in Plön). All 171 placed ones were compared by hand with the road's name or number
-in the record: 161 lie on that road or on a side road the record draws as well, 5
-(Schleswig-Holstein) have no name to compare, 5 (Saxony) lie on a small street next to the one
-named. None of those five is a through road.
+Heide, the B 76 in Plön). Eight lie on a street with another name than the record's
+([below](#the-roads-name-and-number)): Hohe Straße, Brandsteig, Ziegenberg, Alte Gohrischer Straße,
+Marktsteig and Traugoth-Schmiedgen-Straße in Saxony, Alter Postweg and Alte Dorfstraße in
+Schleswig-Holstein, all of them small side streets. The one through road whose street name differs is
+the S 45 near Klinga ("Staudnitzstraße"): the record's class is S and its line lies on the S 45, so it
+is closed.
 
 What closes a road (`src/closure-text.ts`, `src/sources/{saxony,brandenburg,schleswig-holstein}.ts`,
 shared in `src/sources/sites.ts`). The category "Vollsperrung" isn't enough in any of the three:
@@ -331,12 +333,20 @@ shared in `src/sources/sites.ts`). The category "Vollsperrung" isn't enough in a
   Fahrtrichtung" doesn't say which direction: shown only.
 - **Brandenburg**: the section's `Status_Fahrstreifen` "gesperrt", the text's "VOLLSPERRUNG" on the
   record's own road (often it is a side street: "Abzweig von der L863"), and the text's dates,
-  which end before the works do. A section with a partial reopening or a provisional road beside it
+  which end before the works do. The closure's own paragraph goes through the same check as Saxony's
+  texts. A penalty only: a date without its other end ("ab dem …") or that can't be read, a sentence
+  further down that takes the closure back ("wieder frei", "Anlieger frei", "nur nachts"), and a
+  section along which another one of the same road is open (the L 96 in Milow: "offen in positive
+  Richtung" on 532 m of 1.9 km). A section with a partial reopening or a provisional road beside it
   stays open, also when a second record on it says otherwise (the L 70 near Sperenberg).
 - **Schleswig-Holstein**: "Vollsperrung" and a cross-section code (`Fahrbahnquerschnitt`) in which
   every lane is closed: `x2x` both ways, `2x` one carriageway. The code isn't documented; it was
   read off 545 records. `Aktualität` other than 0 (73 records) is what the publisher no longer
   holds for current: left out.
+
+The free text keeps a road open when it speaks of lorries only, one direction, a one-way street,
+one lane, traffic lights, hours, nights or weekends, or says that the closure is over. Dates in it
+("vom 12.10.26 bis 23.10.26") limit the closure where they are narrower than the record's.
 
 In all three, only a penalty: open to residents or farmers, a site that moves along the road or is
 built in phases, pipe or cable works over more than a kilometre, day sites with hours, a record
@@ -353,7 +363,11 @@ Quirks:
 - Schleswig-Holstein's service has more layers. `Verkehrsstoerungen` had four reports, all on the A1
   and A23: two works we have from the `autobahn` source, two disturbances minutes old. Lower
   Saxony's and Mecklenburg-Vorpommern's are not what the licence record is about.
-- A file without a change for three weeks fails the poll (`verifyAlive`), so its closures expire.
+- `/v1/sources` has the newest change in the file as `dataAt`, and the monitor reports a source
+  after 14 days without one (Brandenburg's newest was a week old on 25 December). A file without a
+  change for three weeks fails the poll (`verifyAlive`), so its closures expire. Dates in the future
+  don't count. The older event sources have no `dataAt`: several have nothing new for days
+  (`verkeerscentrum` 21, `bw-incidents` 6), and the monitor would take them for dead.
 
 ### Verkehrslage Hamburg (DE) — `hamburg-flow`
 
@@ -998,6 +1012,22 @@ Of 438 test routes that ran over a closed road without live traffic, none did wi
 placed: a tunnel OSM already has as closed (Vuosaari, twice), a street drawn as a straight line 44 m
 from the road (Tampere), a phase outside its roadwork's line (Pori), and three ends of roads at the
 Lithuanian border.
+
+### The road's name and number
+
+A closure's line can lie on another road than the one the record names: drawn over a side street, or
+snapped to it because the map has the closed road closed already. `contradicts` (`src/road-names.ts`)
+compares the matched edges with the record, and a closure on another road is shown but not placed
+(`notPlaced`):
+
+- **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
+  three German states. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
+  Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
+  no number or the other road's. A ramp in the other sources can only speak for a closure.
+- **A different street name** contradicts for the three states, unless the number, or its letter where
+  the record has only that, agrees or any edge of the line carries the name. The comparison is loose:
+  case, accents, "Str.", "Alte" and "Verlängerte", initials and one wrong letter don't matter
+  ("Moorchausee"). A record without a street name, or a road without one, contradicts nothing.
 
 ## Observability
 
