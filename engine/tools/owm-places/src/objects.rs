@@ -11,6 +11,7 @@ use owm_living::cell::World;
 use owm_living::model::{Kind, Node, ObjId, Pos, Relation, Tags, Way};
 
 use crate::extract::{is_ring, is_whole, joined, line, rings};
+use crate::postcodes::is_area;
 use crate::{middle, tags};
 
 fn spot(p: &Pos) -> Spot {
@@ -121,7 +122,8 @@ pub struct Object {
 impl Object {
     /// Whether anything is written about it: a record of its own, or that its postcode exists.
     pub fn is_asked(&self) -> bool {
-        !self.rows.is_empty() || self.thing.tags.get("addr:postcode").is_some()
+        let tags = &self.thing.tags;
+        !self.rows.is_empty() || tags.get("addr:postcode").is_some() || is_area(tags)
     }
 }
 
