@@ -21,6 +21,7 @@
 - [data-sources/street-signs.md](data-sources/street-signs.md) — where speed limit signs (street photos, Flanders' register) disagree with the map
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text
 - [data-sources/time-zones.md](data-sources/time-zones.md) — which clock a place keeps: source, licence, lookup, how exact
+- [data-sources/coverage.md](data-sources/coverage.md) — which country has which data (timetables, traffic, photos, …), generated from the code
 - [data-sources/licence-requests.md](data-sources/licence-requests.md) — open licence questions and who was asked, registrations (Mobilithek)
 - [roadmap.md](roadmap.md)
 - [decisions/](decisions/) — architecture decision records (ADRs)

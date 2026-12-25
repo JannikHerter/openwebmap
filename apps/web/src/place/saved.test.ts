@@ -20,12 +20,12 @@ const office: Place = { id: "n2", name: "Office", lngLat: [6.9, 50.9] };
 
 describe("withLabel", () => {
   it("saves the place, keeps one home and takes the label back on a second tap", () => {
-    let saved = withLabel([], dom, "home");
+    let saved = withLabel([], dom, "home") ?? [];
     expect(saved).toEqual([{ ...dom, label: "home" }]);
-    saved = withLabel(saved, office, "home");
+    saved = withLabel(saved, office, "home") ?? [];
     expect(saved.find((p) => p.id === "w1")?.label).toBeUndefined();
     expect(saved.find((p) => p.id === "n2")?.label).toBe("home");
-    saved = withLabel(saved, office, "home");
+    saved = withLabel(saved, office, "home") ?? [];
     expect(saved.some((p) => p.label)).toBe(false);
     expect(saved).toHaveLength(2);
   });
@@ -57,7 +57,7 @@ describe("export and import", () => {
   });
 });
 
-describe("withSaved", () => {
+describe("a full list", () => {
   const places = (prefix: string, n: number): SavedPlace[] =>
     Array.from({ length: n }, (_, i) => ({
       id: `${prefix}${i}`,
@@ -65,43 +65,24 @@ describe("withSaved", () => {
       lngLat: [6, 50],
     }));
 
-  it("imports only what fits, so the next save drops none of it", () => {
-    const own = places("own", 90);
+  it("takes no new place, and never drops one for it", () => {
+    const room = places("own", MAX_SAVED - 1);
+    const full = withSaved(room, dom);
+    expect(full).toEqual([dom, ...room]);
+    expect(withSaved(full ?? [], office)).toBeUndefined();
+    expect(withLabel(full ?? [], office, "home")).toBeUndefined();
+    // a place on it can still become home
+    expect(withLabel(full ?? [], dom, "home")).toEqual([{ ...dom, label: "home" }, ...room]);
+  });
+
+  it("imports only what fits", () => {
+    const own = places("own", MAX_SAVED - 10);
     const { saved, added, skipped } = mergePlaces(own, [
       ...places("imp", 200),
       own[0] as SavedPlace,
     ]);
-    expect(saved).toHaveLength(MAX_SAVED);
-    expect(added).toBe(10);
-    expect(skipped).toBe(190);
-    expect(saved.slice(0, 90)).toEqual(own);
-    const next = withSaved(saved, dom);
-    expect(next).toHaveLength(MAX_SAVED);
-    expect(next.filter((p) => p.id.startsWith("own"))).toHaveLength(90);
-    expect(next.filter((p) => p.id.startsWith("imp"))).toHaveLength(9);
-  });
-
-  it("drops one place at most from a list over the limit", () => {
-    // imported before imports kept to the limit
-    const over = places("p", 290);
-    const next = withSaved(over, dom);
-    expect(next).toHaveLength(290);
-    expect(next[0]?.id).toBe("w1");
-    expect(next.some((p) => p.id === "p289")).toBe(false);
-  });
-
-  it("drops the oldest place when full, but never home or work", () => {
-    const many: SavedPlace[] = Array.from({ length: 100 }, (_, i) => ({
-      id: `n${i}`,
-      name: `P${i}`,
-      lngLat: [6, 50],
-      ...(i === 99 ? { label: "work" as const } : {}),
-    }));
-    const next = withSaved(many, dom);
-    expect(next).toHaveLength(100);
-    expect(next[0]?.id).toBe("w1");
-    expect(next.some((p) => p.label === "work")).toBe(true);
-    expect(next.some((p) => p.id === "n98")).toBe(false);
+    expect(saved).toEqual([...own, ...places("imp", 10)]);
+    expect([added, skipped]).toEqual([10, 190]);
   });
 });
 

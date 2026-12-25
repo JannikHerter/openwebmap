@@ -40,8 +40,12 @@ import {
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage, partialTransitCoverage } from "../transit/coverage.ts";
-import { optionsQuery, planTransit } from "../transit/motis.ts";
+import {
+  outsideTransitCoverage,
+  partialTransitCoverage,
+  type TransitGap,
+} from "../transit/coverage.ts";
+import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
   RentalResults,
   TransitDateTime,
@@ -375,7 +379,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
             checked={options.wheelchair}
             onChange={(e) => set({ wheelchair: e.target.checked })}
           />
-          {t("wheelchairRoute")}
+          {t("wheelchairAvoidSteps")}
         </label>
       ) : null}
       {speedApplies(mode, options) ? <SpeedField key={mode} mode={mode} options={options} /> : null}
@@ -713,6 +717,13 @@ const MODES: Array<{
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
 
+/** What to say about a country's missing timetables. */
+const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
+  noTrains: "transitNoTrains",
+  noCities: "transitNoCities",
+  some: "transitIncomplete",
+};
+
 const nameOf = (country: string) => countryName(country) ?? country.toUpperCase();
 
 /** Countries with a working live traffic feed (from the traffic service), loaded once. */
@@ -850,7 +861,7 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
     let time: Promise<number | null>;
     if (tab === "transit") {
       if (!transit) return;
-      time = planTransit(transit, signal).then((plan) => shortest(plan.itineraries) ?? null);
+      time = planTransit(transit, signal).then((plan) => shortest(withWalk(plan)) ?? null);
     } else {
       // The tab open now decides how much to ask for. Opening another one doesn't start over:
       // that would throw away seconds of searching.
@@ -1206,7 +1217,7 @@ export function DirectionsPanel() {
       {partly && (routeStatus === "ready" || routeStatus === "no-route") ? (
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t("transitIncomplete", { country: nameOf(partly) })}</span>
+          <span>{t(TRANSIT_GAP_TEXTS[partly.gap], { country: nameOf(partly.country) })}</span>
         </p>
       ) : null}
       {mode === "transit" ? (
@@ -1406,6 +1417,13 @@ export function DirectionsPanel() {
                   <span>{t("wheelchairSteps")}</span>
                 </p>
               ) : null}
+              {/* the router knows steps, but no kerbs, widths or slopes (docs/accessibility.md) */}
+              {mode === "pedestrian" && options.wheelchair ? (
+                <p className="fact info">
+                  <Icon name="warning" size={16} />
+                  <span>{t("wheelchairUnchecked")}</span>
+                </p>
+              ) : null}
               <WeatherWarnings points={warningPoints} />
               {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
               {mode === "auto" && route.timeRestricted ? (
@@ -1532,7 +1550,7 @@ const Maneuvers = memo(function Maneuvers({
                 if (panel) setPreview({ index, button, top, panel, maneuvers });
               }}
             >
-              <Icon name={maneuverIcon(m.type)} />
+              <Icon name={maneuverIcon(m)} />
               <span>
                 {/* Valhalla's language, English in an Arabic UI: its own direction */}
                 <bdi lang={speechLanguage}>

@@ -1,0 +1,58 @@
+/**
+ * SNCF's names for the lines of its long-distance trains: "601A", in Switzerland's file "IC190A" too,
+ * and "INCONNU" (unknown) for some night trains.
+ */
+const LINE_CODE = /^(?:(?:IC)?\d{3}[A-Z]|INCONNU)$/;
+const CLASS: Record<string, string> = {
+  HIGHSPEED_RAIL: "TGV",
+  LONG_DISTANCE: "IC",
+  NIGHT_RAIL: "IC",
+};
+/**
+ * SNCF's stop ids name the product: these aren't TGVs or Intercités for passengers. "Train" is Ouigo's
+ * slower one (Paris to Nantes, Rennes, Bordeaux and Brussels).
+ */
+const PRODUCT = /StopPoint:OCE(ICE|OUIGO|Train)-/;
+
+export interface Named {
+  mode: string;
+  displayName?: string;
+  tripShortName?: string;
+  agencyName?: string;
+  /** a leg's first stop */
+  from?: { stopId?: string };
+  /** a departure's stop */
+  place?: { stopId?: string };
+}
+
+/**
+ * A train's number as its line's name, from a file that has it nowhere else (Sweden's, for the
+ * long-distance trains of every operator). DELFI's lines are numbers too ("43"), but there the trains
+ * have their own beside it.
+ */
+const NUMBER_AS_LINE = /^[1-9]\d*$/;
+
+/**
+ * "TGV 6607" instead of "601A": what stands on the ticket and on the station's boards. The train is
+ * known by its number, as the apps show "ICE 104" for DELFI's. Here and not in the apps, so that
+ * released Android apps have it too. MOTIS names a trip after its line, whatever file it is from.
+ *
+ * And "SJ 385" instead of "385": the apps put a class of their own before a bare number ("ICE 385").
+ * The number also goes where the other files have it, for `departures` to know the train by.
+ */
+export function nameTrains(rows: Iterable<Named>): void {
+  for (const row of rows) {
+    const line = row.displayName ?? "";
+    if (CLASS[row.mode] && !row.tripShortName && row.agencyName && NUMBER_AS_LINE.test(line)) {
+      row.tripShortName = line;
+      row.displayName = `${row.agencyName} ${line}`;
+      continue;
+    }
+    const number = row.tripShortName?.match(/^0*([1-9]\d*)$/)?.[1];
+    const stopId = (row.from ?? row.place)?.stopId;
+    const product = stopId?.match(PRODUCT)?.[1]?.replace("Train", "OUIGO");
+    const cls = CLASS[row.mode] && (product ?? CLASS[row.mode]);
+    if (cls && number && LINE_CODE.test(row.displayName ?? ""))
+      row.displayName = `${cls} ${number}`;
+  }
+}

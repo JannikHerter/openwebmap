@@ -45,7 +45,7 @@
 # router find long routes quickly. They belong to exactly this graph, so they are built with
 # it and swapped with it. Without them the router works as before, and refuses the routes that
 # would take it minutes (valhalla-limits.sh). So a failure here is only a warning: fix it, then
-# run `build-routing.sh bounds`.
+# run `build-routing.sh bounds`. LOWER_BOUNDS=0 leaves them for that command.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
@@ -102,6 +102,10 @@ build() {
     echo "region.inputs is missing or disagrees with regions.sh — run scripts/data/download.sh osm" >&2
     exit 1
   fi
+  if [[ $(cat "$CUR/region.closed-ferries" 2>/dev/null) != "${CLOSED_FERRY_PAIRS[*]}" ]]; then
+    echo "region.osm.pbf was made with other CLOSED_FERRIES than regions.sh has — run scripts/data/download.sh osm" >&2
+    exit 1
+  fi
   local variant="${VALHALLA_BUILD_IMAGE:-patched}" build_image="$IMAGE"
   case "$variant" in
     patched | upstream) ;;
@@ -148,6 +152,7 @@ build() {
   fi
   ln "$CUR/region.osm.pbf" "$NEXT/region.osm.pbf" 2>/dev/null || cp "$CUR/region.osm.pbf" "$NEXT/"
   cp -p "$CUR/region.inputs" "$NEXT/"
+  [[ ! -s $CUR/region.closed-ferries ]] || cp -p "$CUR/region.closed-ferries" "$NEXT/"
 
   [[ -s "$CUR/timezones.sqlite" ]] && cp "$CUR/timezones.sqlite" "$NEXT/" && log "reusing timezones.sqlite"
   local admins_stamp="$REGION_STAMP"
@@ -225,7 +230,7 @@ PY
   if [[ $elev_env == True ]]; then
     log "elevation: $(find "$ELEVATION/" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION/" | cut -f1)"
   fi
-  build_bounds "$NEXT" || echo "WARNING: no lower bounds, long routes won't work — fix it, then run $0 bounds" >&2
+  [[ ${LOWER_BOUNDS:-1} == 0 ]] || build_bounds "$NEXT" || echo "WARNING: no lower bounds, long routes won't work — fix it, then run $0 bounds" >&2
   mv -T "$NEXT" "$READY"
   log "graph built in $(((SECONDS - started) / 60)) min"
 }

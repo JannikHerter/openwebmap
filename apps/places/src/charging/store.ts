@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
+import { type Feed as FeedState, feedOf, type PlacesFeedId } from "../feeds.ts";
 import { sameOperator } from "./ocpdb.ts";
 import { cellId, cellX, cellY, PackedLocations } from "./packed.ts";
 import {
@@ -31,7 +32,7 @@ import {
  */
 
 interface FeedFile {
-  source: ChargeLocation["source"];
+  source: ChargeLocation["source"] & PlacesFeedId;
   url: string;
   /** The current file's address, when it changes with each release (read from `url`). */
   resolve?: (page: string) => string | undefined;
@@ -99,6 +100,8 @@ export class ChargingStore {
   private bySource = new Map<ChargeLocation["source"], PackedLocations>();
   private fetched: ChargingResponse["fetched"] = {};
   private etags = new Map<string, string>();
+  /** The feeds this store polls itself (`start`), by source. */
+  private readonly polled = new Map<string, FeedState>();
 
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
@@ -109,6 +112,23 @@ export class ChargingStore {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.cacheDir = cacheDir;
+  }
+
+  feeds(): FeedState[] {
+    return [...this.polled.values()];
+  }
+
+  private statusOf({ source }: Feed): FeedState {
+    const known = this.polled.get(source);
+    if (known) return known;
+    const status = feedOf(source);
+    this.polled.set(source, status);
+    return status;
+  }
+
+  private noteNews(feed: Feed, at = Date.now()): void {
+    const packed = this.bySource.get(feed.source);
+    this.statusOf(feed).ok(packed?.added ?? 0, { at, dataAt: packed?.newest || undefined });
   }
 
   private cacheFile(feed: Feed): string | undefined {
@@ -135,6 +155,7 @@ export class ChargingStore {
       if (!locations.added) return false;
       locations.seal();
       this.set(feed.source, locations, mtime);
+      this.noteNews(feed, mtime.getTime());
       this.loadEtag(file);
       return true;
     } catch {
@@ -377,6 +398,7 @@ export class ChargingStore {
     const res = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(240_000) });
     if (res.status === 304) {
       this.fetched[feed.source] = new Date().toISOString();
+      this.noteNews(feed);
       return;
     }
     if (!res.ok) throw new Error(`${feed.source}: HTTP ${res.status}`);
@@ -420,6 +442,7 @@ export class ChargingStore {
       part?.write(body);
       saved = part?.commit() ?? false;
     }
+    this.noteNews(feed);
     const newTag = res.headers.get("etag");
     if (newTag) this.etags.set(url, newTag);
     if (file && saved) this.saveEtag(file, url, newTag);
@@ -431,6 +454,8 @@ export class ChargingStore {
    */
   start(feeds = FEEDS): void {
     let last = Promise.resolve();
+    // all of them at once: one missing from /v1/sources counts as switched off
+    for (const feed of feeds) this.statusOf(feed);
     for (const feed of feeds) {
       const log = (msg: string) =>
         console.log(`${new Date().toISOString()} charging ${feed.source}: ${msg}`);
@@ -442,7 +467,7 @@ export class ChargingStore {
         if (waiting) return;
         waiting = true;
         last = last
-          .then(() => this.refresh(feed))
+          .then(() => this.statusOf(feed).watch(() => this.refresh(feed)))
           .then(() => log(`${count()} locations`))
           .catch((err: unknown) =>
             console.warn(

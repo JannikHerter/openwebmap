@@ -61,8 +61,17 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bEstonian open data licence\b""", I) to { m -> LicensePart.Licence(m.value, "https://geoportaal.maaruum.ee/opendata-licence") },
     // Croatia's open licence: its address register
     Regex("""\bOtvorena dozvola\b""", I) to { m -> LicensePart.Licence(m.value, "https://data.gov.hr/otvorena-dozvola") },
+    // Serbia's and Strætó's in Iceland (their timetables)
+    Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/pages/legal/terms/") },
+    // Madrid's (its timetables)
+    Regex("""\bCRTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.crtm.es/licencia-de-uso") },
+    Regex("""\bStrætó open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.straeto.is/en/open-data") },
     // the Italian state's (its fuel prices)
     Regex("""\bIODL 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://www.dati.gov.it/iodl/2.0/") },
+    // the Catalan government's (its traffic reports)
+    Regex("""\bLlicència oberta d['’]ús d['’]informació [-–] Catalunya\b""", I) to { m ->
+        LicensePart.Licence(m.value, "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies")
+    },
     // opendata.swiss's terms (the Swiss charging data, BFE)
     Regex("""\bOpendata BY ASK\b""", I) to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/terms-of-use#terms_by_ask") },
     // not a licence: a dataset whose terms ask for its title linked (BFE)

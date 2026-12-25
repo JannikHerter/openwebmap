@@ -63,7 +63,13 @@ defaults:
     shell: bash
 
 jobs:
+  slots:
+    uses: ./.github/workflows/experiment-slots.yml
+    with: { minutes: 60 }
+
   test:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     # 4 vCPU, 16 GB like the serve host's 8 vCPU, 16 GB
     runs-on: ubuntu-latest
     timeout-minutes: 240

@@ -74,6 +74,18 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   each road's live and usual speed (`edge.speeds_non_faded`: `current_flow` / `no_flow`,
   `src/directions/routeTraffic.ts`); stretches below 75 % of the usual speed are drawn
   yellow, orange or red over the route line.
+- **Cut off by a closure** (web and Android): when a live closure shuts the only road of a
+  village, Valhalla either finds no path or moves the trip's end, without a word, to the nearest
+  road from which 50 junctions can be reached (`minimum_reachability`), perhaps kilometres away.
+  So when a drive misses its start, a stop or its destination by 500 m or more, the app asks
+  once more with `ignore_closures`. If that comes at least twice as near, the closure is why: the
+  route goes through it and says that there is no way round, as after "no path"
+  (`passesClosure`). Otherwise the route stays, without a note: the rest is a walk. Why 500 m: of
+  1,500 trips to random spots within 2 km of a real closure (2026-12-24), 167 ended 200 m or
+  more away and 21 ended 500 m or more away. Those that a closure had moved by 200 to 500 m
+  mostly had an open road about as near as the closed one, where the way through the closure
+  would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
+  there the router says "no path".
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for
@@ -248,6 +260,16 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Saved places move between devices in a link fragment, without a server. Saved places can
   be home or work (one tap to directions from the home screen), carry a note and belong to a
   named list (`src/place/saved.ts`); export, import and transfer keep these.
+- **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
+  3,000, and a full list or a full storage refuses the new one and says so. On the web they are
+  one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both
+  (50 to 90 ms), a write to `localStorage` says at once whether it worked, and older versions
+  of the app read it too. 3,000 with all their tags (about 600 characters each) fit into the
+  5 MiB of every browser; WebKit counts two bytes a character once one isn't Latin. The first saved
+  place asks for persistent storage. WebKit deletes a site's storage after
+  [7 days without a tap on it](https://webkit.org/tracking-prevention/), but not that of an app
+  on the home screen (which starts empty, apart from Safari's): there the app offers a backup
+  file. A transfer link carries about 1,000 places, a shared list 200: more go by file.
 - **Link previews**: a shared place link (`/?place=…&name=…`) shows the place's name, address
   and a map in messengers like other map apps' links do. The app is a single page that sets
   its title only when it runs, and link-preview fetchers don't run it, so the gateway sends
@@ -342,7 +364,9 @@ A small Node process, designed to run as a **single instance per routing graph**
    flow answers are kept per view, compressed, until a poll changes the data
    (`src/response-cache.ts`, about 24 MB of finished answers): a view over the Randstad
    costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304
-   included.
+   included. Places and transit answer `/v1/sources` in the same shape for their feeds; the
+   monitor reads all three and reports a feed that is too old
+   ([hosting.md](hosting.md#feeds-that-are-too-old)).
 
 ### Routing: Valhalla
 
@@ -381,6 +405,10 @@ Our own geocoder (ADR 0011) with Photon's HTTP API (`/api`, `/reverse`, `/status
 parameters and GeoJSON properties the web app uses, incl. `osm_tag` filters, `lang`,
 `zoom`/`location_bias_scale`, `bbox`, `layer`). Photon stays available as the compose profile
 `photon`; the gateway uses it only when the geocoder is down.
+
+The ranking, how a query is read and Photon's JSON are in `engine/crates/owm-search`, without
+files, threads or a clock. It asks an index through the trait `Index` (`src/index.rs`):
+`apps/geocoder/src/index.rs` answers with tantivy.
 
 **Index** (`scripts/data/import-geocoder.sh` → `data/geocoder/index`), built from the same
 GraphHopper/Nominatim dumps Photon imports, so names, the address hierarchy and importance
@@ -498,6 +526,10 @@ in the request language ("Museum Island"), only a tie goes to the name in the re
 (the city of Tournai before its district, "Dornick" in German, which would otherwise stand for
 both; from nearby, the district's nearer centre still wins); another name typed whole counts more
 than the start of this one ("Avenue Clemenceau" of "Avenue Clemenceau - Clemenceaulaan").
+An address counts with whichever of its street's names explains the query best: the one on the sign
+("Gedimino pr. 16") finds the house in every language, also where the street is shown translated
+("Gediminas-Prospekt"). A former name doesn't count. The answer has the street's other names
+(`street_names`): the apps put the address that was typed first, and compare it with them too.
 
 An index of many countries needs four more rules, none of them about single places or countries:
 
@@ -523,7 +555,17 @@ Typos: like Photon's lenient retry
 wherever it is (near the map is no criterion: on a wide view it is the whole region); a typo
 result is reranked as if the query had been typed right, corrected by one of its names at a
 time ("brandenburgr tor" by "Brandenburger Tor", not by the closest words of all names:
-"brandenburg" from "Brandenburg Gate"). Two things keep them affordable on an index of Europe. A last
+"brandenburg" from "Brandenburg Gate"). For an address ("Pfarrtsraße 19 Mariapfarr") it also
+looks for streets with house numbers by the words besides the number, each with its typo in the
+name or the address, and then for the house, but only when no such street has these words as typed:
+a number missing there is no reason to answer with a similar street's. One of the words has to be in
+the street's name ("B 96 Berln" is not every number 96 of Berlin), no longer word of the street typed
+may be missing everywhere ("Rue des Capucins 54" is not Rue des Charretiers 54), and each letter to
+correct costs 0.1.
+Three things keep the typo search affordable on an index of Europe. The words within an edit or two
+are found by walking the word list only where one can still follow; tantivy's own query also reads
+all the places next to it, four times the work. The last words found are kept, as an address asks for
+the same ones twice, for the house and for any place (`words.rs`). A last
 word of three or four letters still being typed fits hundreds of thousands of words one edit
 away ("tor": 283,000), so it is compared with the names of the places the other words found
 (up to 4,000, then the word list after all). And of "at least two of three words" only the two
@@ -534,12 +576,14 @@ typed) is searched written apart as well ("Rastatter Straße", as German writes 
 after a place; the two words next to each other in the name, a complete street word as a whole
 word, the last word as a prefix like every last word); those results rank 0.2 below the same
 name as typed.
-How addresses are written differs by country and is one table, `src/countries.json`, a row per
-country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
+How addresses are written differs by country and is one table,
+`engine/crates/owm-search/src/countries.json`, a row per country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
 languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
-("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201") and the order of the parts. Only the rows of
+("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201"), streets that have a number for a name
+(`numbered`: in "1974. Sokak No:22" 1974 is no house number), the word after a quarter's name (`quarters`: "Kızıltoprak Mah." only says
+which "1974. Sokak" of a town is meant, so it is searched without it too) and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
 no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the
@@ -548,7 +592,7 @@ number 21 and 16), "no." and "s/n" and with either way to write
 an abbreviation, without the generic street word, and with the street word joined to the name;
 these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
 countries, so the Android port has no table of its own
-(`testdata/address-vectors.json` compares the two).
+(`engine/crates/owm-search/testdata/address-vectors.json` compares the two).
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
 whole word ("Haupt" in "Landpension Haupt" is no better than in "Hauptstraße"); names that
 start with the query get a selection bonus like Photon's `name.prefix` field, a name that is

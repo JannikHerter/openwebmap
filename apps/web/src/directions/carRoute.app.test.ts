@@ -278,6 +278,25 @@ test("the Start bar explains a closure only once lifting it changes the live rou
   expect($(".route-incidents")).toBeNull();
 });
 
+test("in a village cut off by a closure, the route begins there and says it passes one, also while driving", async () => {
+  const village: LngLat = [7, 51];
+  const town: LngLat = [7.2, 51];
+  const { $ } = await openApp("/?dir=7,51;7.2,51&names=Village|Town&mode=auto&simulate=1", {
+    routes: straightRoutes((body) => {
+      if (body.exclude_locations) return noPath();
+      const { ignore_closures, speed_types } = body.costing_options.auto ?? {};
+      // the router starts at the nearest road that leads on, 1.2 km away
+      const from: LngLat =
+        speed_types?.includes("current") && !ignore_closures ? [7, 51.011] : village;
+      return { trip: straightTrip([from, town]) };
+    }),
+  });
+  const warning = "There is no way round a road closure";
+  await waitFor(() => expect($(".route-facts")?.textContent).toContain(warning));
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await waitFor(() => expect($(".nav-banner")?.textContent).toContain(warning));
+});
+
 test.each(["auto", "transit"])(
   "a %s trip from a place drops the room the place took on the map",
   async (mode) => {

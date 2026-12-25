@@ -15,7 +15,7 @@ import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
 import { loadOccupancy } from "./occupancy.ts";
 import { CarParks } from "./parkride.ts";
-import { loadRtFeedList, loadRtHostGaps, RtRelay } from "./realtime.ts";
+import { copiesDir, loadRtFeedList, loadRtHostGaps, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
 import { type AppDeps, createApp } from "./server.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
@@ -69,15 +69,18 @@ if (config.rtFeeds && existsSync(config.rtFeeds)) {
     realtime = new RtRelay({
       feeds,
       userAgent: config.userAgent,
-      // (in the container the same after every restart: nothing piles up)
-      dir: join(tmpdir(), `owm-gtfs-rt-${process.pid}`),
+      // (the fallback: in the container the same after every restart, nothing piles up)
+      dir: copiesDir(config.rtDir, join(tmpdir(), `owm-gtfs-rt-${process.pid}`), log),
       hostGapS: config.rtHostGapS,
       // written next to the list (scripts/data/import-transit.sh)
       hostGaps: await loadRtHostGaps(join(dirname(config.rtFeeds), "gtfsrt-hosts.json")),
       log,
     });
+    const restored = await realtime.restore();
     realtime.start();
-    log(`GTFS-RT: relaying ${feeds.length} feeds to MOTIS`);
+    log(
+      `GTFS-RT: relaying ${feeds.length} feeds to MOTIS, ${restored} of them from before the restart`,
+    );
   }
 } else if (config.rtFeeds)
   log(`GTFS-RT: no feed list at ${config.rtFeeds}, MOTIS fetches realtime itself`);
@@ -96,7 +99,10 @@ const deps: AppDeps = {
   valhalla,
   stationExits,
   ...(store
-    ? { rental: new RentalPlanner(store, motis, valhalla), sharingStatus: () => store?.status() }
+    ? {
+        rental: new RentalPlanner(store, motis, valhalla),
+        sharingStatus: () => store?.status() ?? [],
+      }
     : {}),
   ...(realtime ? { realtime } : {}),
   ...(carParks.size ? { carParks } : {}),
@@ -124,6 +130,8 @@ watchFile(config.hikingRoutes, { interval: 10 * 60_000, persistent: false }, asy
 });
 const app = createApp(deps);
 
+// No SIGTERM handler, on purpose: node as PID 1 then runs on for the 10 s Docker gives it. An
+// import restarts MOTIS at the same time, which is back after 1 s and asks for its realtime feeds.
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>
   log(
     `transit service on :${info.port} (MOTIS ${config.motisUrl}, Valhalla ${config.valhallaUrl})`,

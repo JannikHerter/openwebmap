@@ -12,15 +12,17 @@ path = "src/main.rs"
 
 # Every dependency needs a reason (AGENTS.md):
 [dependencies]
+# the ranking, how queries are read and Photon's answers: shared with the search on the device
+owm-search = { path = "../../engine/crates/owm-search" }
 # inverted index with FST term dictionary and compressed, mmap'd postings
 tantivy = { version = "0.27", default-features = false, features = ["mmap"] }
+# its word lists, which the typo search walks itself (words.rs); the version tantivy has
+tantivy-fst = "0.5"
 # reading the dumps and writing Photon's JSON
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # our own stores (docs, house numbers, reverse grid) are mmap'd like the index
 memmap2 = "0.9"
-# diacritics folding (NFKD) for matching "Köln" = "Koln"; needed for all scripts at planet scale
-unicode-normalization = "0.1"
 # the offline regions' search index for the Android app is one SQLite file (offline.rs, ADR 0014):
 # Android reads it without a library of its own; bundled, so the build needs no system SQLite
 rusqlite = { version = "0.32", features = ["bundled"] }

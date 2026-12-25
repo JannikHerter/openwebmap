@@ -12,11 +12,12 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **Search**: addresses and places with autocomplete, categories ("cafés nearby"),
   place details with opening hours ("open now · closes 18:00"), phone, website.
 - **Directions**: car, motorcycle, moped, truck (height/weight), bike (city, road, mountain,
-  e-bike) and walking (incl. wheelchair-accessible routes); alternative routes; stops with
+  e-bike) and walking (incl. a wheelchair option that avoids steps); alternative routes; stops with
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein and parts of Czechia (Prague, Brno, Plzeň).
+  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Ireland and parts of fourteen more countries
+  (listed below).
   Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
 - **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
@@ -61,13 +62,15 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
   and Arabic.
 
-Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
-🇨🇭 Switzerland, 🇱🇮 Liechtenstein, 🇫🇷 France (without its overseas territories), 🇲🇨 Monaco,
-🇩🇰 Denmark, 🇨🇿 Czechia and 🇸🇮 Slovenia (map, search, and routing by car, bike and on foot
-everywhere; public transport in Germany, the Netherlands, Luxembourg, Switzerland,
-Liechtenstein and parts of France (not the local transport of Paris, Lyon and Toulouse) and Czechia; live traffic in Germany, the Netherlands, Belgium (Flanders), Luxembourg and on
-France's toll-free national roads, **much better in the Netherlands than in Germany for now**,
-see below).
+Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
+routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
+Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden and Ireland, and parts of Austria (ÖBB's trains), France (not the local transport of
+Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (Bratislava), Slovenia (not the city
+buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon's region), Italy and Poland (some cities, no trains), and long-distance
+coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
+(Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
+**much better in the Netherlands than in Germany for now**, see below.
 
 ## How the traffic works
 
@@ -80,7 +83,7 @@ the routing engine's live traffic memory.
 | Source | Country | What |
 |---|---|---|
 | Die Autobahn GmbH des Bundes | DE | Closures and roadworks on motorways (no formal licence: see [ADR 0010](docs/decisions/0010-autobahn-traffic-feed.md); INRIX jam warnings off by default) |
-| NDW loop detectors | NL | Measured speeds every minute (~1.5k of ~20k sites matched so far, mostly motorways) |
+| NDW loop detectors | NL | Measured speeds every minute (~20k sites, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
 | NDW bridge openings | NL | Movable bridges open for shipping right now, every minute |

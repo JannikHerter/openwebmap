@@ -4,7 +4,7 @@ import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import type { MatchResult } from "../valhalla.ts";
 import { fetchStream, streamRecords } from "../xml.ts";
-import { closureEdges } from "./ndw-closures.ts";
+import { type ClosureMatchOptions, closureEdges, placeScheduled } from "./ndw-closures.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -23,6 +23,8 @@ import {
 export interface Classified {
   event: TrafficEvent;
   lines: Position[][];
+  /** Where `lines` leaves out what isn't in force now: all of them. */
+  allLines?: Position[][];
   /** "hard" = closed in routing, "soft" = heavy penalty (still routable). */
   closure?: "hard" | "soft";
   /** Assumed speed for a reported queue (capped at the road's own speed). */
@@ -93,6 +95,11 @@ export function createSituationSource(opts: SituationSourceOptions): TrafficSour
   };
 }
 
+const matchOptions = (item: Classified): ClosureMatchOptions => ({
+  oneWay: !!item.oneWay,
+  ...(item.maxSnapM === undefined ? {} : { maxSnapM: item.maxSnapM }),
+});
+
 /**
  * The snapshot of classified items: their events, and the edges of what affects routing
  * (closures map-matched and closed or penalized, queues slowed down).
@@ -113,10 +120,7 @@ export async function applyItems(
     async (item) => {
       try {
         if (item.closure) {
-          const result = await closureEdges(item, ctx.matcher, {
-            oneWay: !!item.oneWay,
-            ...(item.maxSnapM === undefined ? {} : { maxSnapM: item.maxSnapM }),
-          });
+          const result = await closureEdges(item, ctx.matcher, matchOptions(item));
           errors += result.errors;
           for (const [id, speed] of result.edges) {
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;
@@ -139,6 +143,7 @@ export async function applyItems(
       }
     },
   );
+  await placeScheduled(items, ctx.matcher, matchOptions);
   if (errors) ctx.log(`${sourceId}: ${errors} map-matching requests failed`);
   return snapshot;
 }
