@@ -1779,6 +1779,7 @@ private fun TransitIncomplete(vm: AppViewModel, locale: Locale) {
     val (country, gap) = partialTransitCoverage(vm.transitEndpoints()) ?: return
     val text = when (gap) {
         TransitGap.NO_TRAINS -> R.string.transitNoTrains
+        TransitGap.NO_TRAINS_OR_WARSAW_METRO -> R.string.transitNoTrainsOrWarsawMetro
         TransitGap.NO_CITIES -> R.string.transitNoCities
         TransitGap.ONLY_WALLONIA -> R.string.transitOnlyWallonia
         TransitGap.SOME -> R.string.transitIncomplete

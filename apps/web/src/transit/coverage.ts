@@ -38,14 +38,20 @@ const TIMETABLES: ReadonlySet<string> = new Set([
 
 /**
  * What the open timetables of a country lack: most trains (`noTrains`: a trip by bus must not look
- * as if there were no train), many cities' buses, trams and metros (`noCities`), or a bit of all
+ * as if there were no train; `noTrainsOrWarsawMetro` names the metro too, which Warsaw's file
+ * lacks), many cities' buses, trams and metros (`noCities`), or a bit of all
  * (`some`: only single regions, cities or operators). `onlyWallonia` is Belgium: no trains, and nothing local elsewhere.
  */
-export type TransitGap = "noTrains" | "noCities" | "onlyWallonia" | "some";
+export type TransitGap =
+  | "noTrains"
+  | "noTrainsOrWarsawMetro"
+  | "noCities"
+  | "onlyWallonia"
+  | "some";
 export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["pt", "noTrains"],
   ["it", "noTrains"],
-  ["pl", "noTrains"],
+  ["pl", "noTrainsOrWarsawMetro"],
   ["sk", "noTrains"],
   ["hr", "noTrains"],
   ["rs", "noTrains"],
@@ -81,5 +87,5 @@ export function partialTransitCoverage(
     const gap = country && GAPS.get(country);
     return country && gap ? [{ country, gap }] : [];
   });
-  return gaps.find((g) => g.gap === "noTrains" || g.gap === "onlyWallonia") ?? gaps[0];
+  return gaps.find((g) => g.gap.startsWith("noTrains") || g.gap === "onlyWallonia") ?? gaps[0];
 }

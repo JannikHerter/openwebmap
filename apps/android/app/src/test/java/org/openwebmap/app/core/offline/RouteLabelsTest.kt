@@ -192,6 +192,20 @@ class RouteLabelsTest {
     }
 
     @Test
+    fun `the phone's router doesn't send an eco car round the motorways`() = runTest {
+        http.on(route) { HttpResponse(503, "") }
+        http.on(trace) { HttpResponse(503, "") }
+        val asked = ArrayList<String>()
+        engine = RouteEngine { _, path, body -> if (path == route) directions.also { asked += body } else names }
+        router.routes(points, TravelMode.CAR, RouteOptions(eco = true))
+        fun car(body: String) = Json.parseToJsonElement(body).jsonObject.getValue("costing_options").jsonObject.getValue("auto").jsonObject
+        assertEquals("100", car(asked.single()).getValue("top_speed").jsonPrimitive.content)
+        assertEquals("0", car(asked.single()).getValue("speed_penalty_factor").jsonPrimitive.content)
+        // to the server without it: long routes need the options its lower bounds were made for
+        assertFalse("speed_penalty_factor" in http.to(route).first().json.toString())
+    }
+
+    @Test
     fun `an answer adjusted or asked for another way keeps the graph that found it`() = runTest {
         installed = listOf(city, state)
         val closed = routeFixture("route/koeln-car.json").shape.subList(10, 15).joinToString(",") { "[${it.lon},${it.lat}]" }

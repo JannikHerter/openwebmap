@@ -183,7 +183,7 @@ function fromKML(xml: string): Place[] {
   return out;
 }
 
-/** Places from a GeoJSON, GPX or KML file (at most 1000). */
+/** Places from a GeoJSON, GPX or KML file: all of them, `mergePlaces` says how many fit. */
 export function parsePlaces(text: string): SavedPlace[] {
   const trimmed = text.trimStart();
   let places: SavedPlace[] = [];
@@ -198,7 +198,7 @@ export function parsePlaces(text: string): SavedPlace[] {
   } else if (/<kml\b/i.test(trimmed)) {
     places = fromKML(trimmed);
   }
-  return places.slice(0, 1000);
+  return places;
 }
 
 /**
@@ -224,8 +224,7 @@ function pointsOf(text: string, tag: "trkpt" | "rtept"): LngLat[] {
 /**
  * Adds imported places to the saved ones, skipping duplicates. Home and work stay
  * where they are: an imported label only counts if no saved place has it yet. Only as many as
- * fit into the saved places (MAX_SAVED): the next save would drop the rest again, and the
- * user's own with them.
+ * fit into the saved places (MAX_SAVED).
  */
 export function mergePlaces(
   saved: SavedPlace[],

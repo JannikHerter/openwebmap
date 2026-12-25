@@ -101,6 +101,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://geoportaal.maaruum.ee/opendata-licence" }),
   },
   {
+    // the Faroese Environment Agency's (its aerial photos), which ask for a link to them
+    re: /\bFøroyakort terms\b/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    }),
+  },
+  {
     // Croatia's open licence: its address register
     re: /\bOtvorena dozvola\b/gi,
     url: (m) => ({ text: m[0], url: "https://data.gov.hr/otvorena-dozvola" }),
