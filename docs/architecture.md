@@ -484,9 +484,9 @@ are Nominatim's:
   the other languages spoken in its country (`languages` in `countries.json`: Swedish in
   Finland, Catalan in Spain). Towns, villages, regions, countries and well-known places
   (importance from 0.3) also have `PLACE_LANGUAGES` (`import-geocoder.sh`), the languages of
-  Europe and of the apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in Polish. A country's
-  names in those languages aren't in its places' addresses (they would make the index a sixth bigger):
-  the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
+  Europe and of the apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in
+  Polish. A country's names in those languages aren't in its places' addresses (they would make the
+  index a sixth bigger): the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
   Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
   never shown), so "Ermou" finds "Ερμού".
 - Abbreviations and official names (OSM's `short_name` and `official_name`, which Photon's dump

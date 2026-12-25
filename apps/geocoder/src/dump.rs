@@ -333,8 +333,8 @@ pub enum Item {
 pub struct Config {
     /// languages of the names of every place (and of a country's own: `countries::languages`)
     pub languages: Vec<String>,
-    /// more languages for the names of towns, regions, countries and well-known places
-    /// ("Kopenhaga", "Viyana"): what people look up in another country
+    /// more languages for the names of towns, villages, regions, countries and well-known
+    /// places ("Kopenhaga", "Viyana"): what people look up in another country
     pub place_languages: Vec<String>,
     pub extra_tags: HashSet<String>,
 }
@@ -608,7 +608,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
     let kind = object_kind(d.address_type.as_deref(), d.rank_address);
     let country = d.country_code.map(|c| c.to_lowercase()).unwrap_or_default();
     let own = countries::languages(&country);
-    // (a village that belongs to a town is a "district" there)
+    // (a village that belongs to a town is a "district", as are the quarters of a city, which stay out)
     let settlement = d.osm_key.as_ref().is_some_and(|k| k.0 == "place")
         && d.osm_value.as_ref().is_some_and(|v| matches!(&*v.0, "city" | "town" | "village"));
     let known = importance >= KNOWN_IMPORTANCE
@@ -852,7 +852,8 @@ mod tests {
             let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!("no place") };
             p.names.contains_key("pl")
         };
-        assert!(polish("place", "village", "district") && polish("place", "town", "city"));
+        assert!(polish("place", "village", "district") && polish("place", "town", "district"));
+        assert!(!polish("place", "suburb", "district"));
         assert!(!polish("place", "hamlet", "locality") && !polish("shop", "bakery", "house"));
     }
 
