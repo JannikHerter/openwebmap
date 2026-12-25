@@ -29,7 +29,7 @@ jobs:
           printf 'OWM_IMAGES=%s\nOWM_VERSION=%s\nPLACES_UPSTREAM=places:8091\nUID=%s\nGID=%s\n' "$OWM_IMAGES" "$OWM_VERSION" "$(id -u)" "$(id -g)" >infra/.env
       - run: set -o pipefail; .github/trial/wayback.sh 2>&1 | tee wayback.txt
       - if: always()
-        run: docker ps -a; docker logs openwebmap-valhalla-1 2>&1 | tail -20 || true; df -h .
+        run: docker ps -a; docker logs openwebmap-places-1 2>&1 | tail -30 || true; docker logs openwebmap-valhalla-1 2>&1 | tail -20 || true; df -h .
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: wayback, path: wayback.txt, retention-days: 14, if-no-files-found: ignore }

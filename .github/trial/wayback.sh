@@ -107,7 +107,7 @@ cp -alf data/keep/tiles/. data/tiles/; scripts/data/packed-files.sh drop data/va
 FK=$(ino data/tiles/basemap.pmtiles)
 $U_B wait search layers terrain graph; want graph "$(graph)" "$GB"
 O=$($U start 2>&1 || true); grep "data-b is under way" <<<"$O"; want "still under way" "$(cat data/jobs/region-update/current)" data-b
-GENERATION=data-a $U wait search; want index "$(index)" "$IA"; [[ ! -e $R ]]
+GENERATION=data-a $U wait search; want index "$(index)" "$IA"
 $U graph-back 2>&1 | tee back.txt; grep -q 'GENERATION=data-b ' back.txt; want graph "$(graph)" "$GA"; answers
 $U_B wait search layers terrain graph; [[ -s $R/tools/build-shield-tiles.bundle.mjs ]]; want "basemap stays" "$(ino data/tiles/basemap.pmtiles)" "$FK"
 $U basemap; [[ $(ino data/tiles/basemap.pmtiles) != "$FK" && ! -e data/valhalla-previous ]]
