@@ -4,10 +4,14 @@ import { describe, expect, it } from "vitest";
 import type { Position } from "../../../packages/shared/src/index.ts";
 import { zoneLookup } from "../../../packages/shared/src/zone.ts";
 import { ZONE_BORDERS } from "../../../packages/shared/src/zone-borders.ts";
-import { GRID_ROWS, GRID_ZONES } from "../../../packages/shared/src/zone-grid.ts";
+import {
+  GRID_ROWS,
+  GRID_SOUTH,
+  GRID_WEST,
+  GRID_ZONES,
+} from "../../../packages/shared/src/zone-grid.ts";
 import { countryTable } from "../offline-areas.ts";
 import {
-  BOX,
   borderLines,
   encodeBorders,
   encodeGrid,
@@ -122,9 +126,13 @@ it("the Android app has the same borders", () => {
 });
 
 it("covers every country a build can take: outside it a place would get Berlin's clock", () => {
+  // (the generated table's box, not the script's: that one can be wider until somebody runs it)
+  const gridEast = GRID_WEST + (GRID_ROWS[0]?.length ?? 0);
+  const gridNorth = GRID_SOUTH + GRID_ROWS.length;
   for (const { code, box } of countryTable()) {
     const [west, south, east, north] = box;
-    const inside = west >= BOX.west && south >= BOX.south && east <= BOX.east && north <= BOX.north;
+    const inside =
+      west >= GRID_WEST && south >= GRID_SOUTH && east <= gridEast && north <= gridNorth;
     expect([code, inside]).toEqual([code, true]);
   }
 });

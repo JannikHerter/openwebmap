@@ -208,7 +208,7 @@ export function encodeBorders(lines: Line[], rename: (zone: string) => string): 
   const names = [...new Set(lines.flatMap((l) => [l.left, l.right]))].filter(Boolean).sort();
   const letter = (zone: string) =>
     String.fromCharCode(65 + (zone ? names.indexOf(zone) : names.length));
-  // (Asia/Dubai: Georgia's and Armenia's clock, in this box nobody else's but Azerbaijan's)
+  // (Asia/Dubai: the clock of Georgia and Armenia, and here also of Azerbaijan and a part of Russia)
   const served = (zone: string) => zone.startsWith("Europe/") || zone === "Asia/Dubai";
   const rows = lines.flatMap(({ left, right, points }) => {
     const fine = left && right && (served(left) || served(right));

@@ -408,7 +408,7 @@ Switched off like Türkiye, and meant to follow it: Georgia first, then Armenia.
 
 - **Closed areas:** no route goes into Abkhazia and South Ossetia, over Armenia's borders to Azerbaijan and Türkiye, or through Azerbaijan's three enclaves in
   Armenia. Armenia's main road south (M2) runs through one of them, so whether that road opens has to be decided before Armenia is served.
-- **Time zones:** both keep UTC+4 all year. The zone table reached only to 45° E: 403 places in the east of Georgia and 357 in Armenia had Berlin's clock.
+- **Time zones:** both keep UTC+4 all year. Abkhazia gets Moscow's clock (UTC+3): the source has both there. The zone table reached only to 45° E: 403 places in the east of Georgia and 357 in Armenia had Berlin's clock.
 
 What there is per country (read on 2026-12-25):
 

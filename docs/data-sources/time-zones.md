@@ -26,7 +26,7 @@ belong to. Where that differs from the device's clock, the apps say "local time"
    side of it the point is on. At sea the nearest coast's zone counts.
 3. Outside the box it is the region's zone (`REGION_TIME_ZONE`).
 
-The web app has the grid in its bundle and loads the borders (45 kB) only near one
+The web app has the grid in its bundle and loads the borders (54 kB) only near one
 (`apps/web/src/lib/zone.ts`). The places service imports both (`zone-at.ts`). The Android app
 has a port, `core/geo/Zones.kt`; both are tested with the same 76 real places near borders
 (`packages/shared/testdata/zones.json`).
@@ -40,7 +40,7 @@ Kyiv `Europe/Athens`, Istanbul `Europe/Moscow`. Times in the past can therefore 
 
 ## How exact it is
 
-Compared with the source's polygons at random points (2026-12-23), along every border in the
+Compared with the source's polygons at random points (2026-12-23, when it ended at 45° E), along every border in the
 box, those in North Africa and the Middle East included:
 
 | Distance from a border | Same zone |
