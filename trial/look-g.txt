@@ -1,0 +1,23 @@
+Bratislava hl.st. > Košice
+Bratislava hl.st. > Praha hl.n.
+Praha hl.n. > Bratislava hl.st.
+Wien Hbf > Bratislava hl.st.
+Petržalka > Wien Hbf
+Budapest-Nyugati > Praha hl.n.
+Berlin Hbf > Bratislava hl.st.
+Žilina > Praha hl.n.
+Brno > Bratislava hl.st.
+Poprad > Žilina
+Bratislava hl.st. > Banská Bystrica
+București Nord > Cluj Napoca
+București Nord > Brașov
+Timișoara Nord > Arad
+Lisboa Sete Rios > Setúbal
+Pragal > Marquês
+Martim Moniz > Prazeres
+Cais Sodré > Belém
+Funchal > Funchal airport
+Amarante > Penafiel
+Kragujevac > Kragujevac centre
+Monaco Place d'Armes > Monaco Saint-Roman
+Nice > Monaco Saint-Roman
