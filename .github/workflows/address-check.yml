@@ -1,0 +1,57 @@
+name: Trial - days of edits in Belgium, the same as records made anew
+# Two days of edits on Belgium's store with the newest program: time, memory, and is every block the same as in a store
+# whose records are all made anew?
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-check.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  DATE: 261219
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  check:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-short-records
+          persist-credentials: false
+      - run: cargo build --release --locked -p owm-places -p owm-living
+        working-directory: engine
+      - name: The store
+        run: |
+          get() { curl -fsSL -A osm-replication-client --retry 6 --retry-delay 60 --retry-all-errors "$@"; }
+          mkdir -p ~/in out; git rev-parse --short HEAD | tee out/version.txt; free -g; nproc
+          get -o ~/in/map.osm.pbf "https://download.geofabrik.de/europe/belgium-$DATE.osm.pbf"
+          engine/target/release/owm-living build ~/in/map.osm.pbf store 1024 | tail -3
+          first=$(( $(sed -n 's/^sequence //p' store/manifest) + 1 ))
+          for n in $first $((first + 1)); do
+            p=$(printf %09d "$n"); get -o ~/in/$n.osc.gz "https://download.geofabrik.de/europe/belgium-updates/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"
+          done; ls -l ~/in
+      - name: All records, two days, all records anew
+        run: |
+          set -o pipefail; b=engine/target/release
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          timed "all records" $b/owm-places records store 2>&1 | tee out/records.txt
+          $b/owm-living info store | tee out/store.txt
+          for day in ~/in/*.osc.gz; do timed "$(basename "$day")" $b/owm-places apply store "$day" 2>> out/steps.txt | tee -a out/days.txt; done
+          timed "check" $b/owm-places check store fresh 2>&1 | tee -a out/days.txt
+      - if: always()
+        run: |
+          { echo '```'; cat out/times.txt out/days.txt out/store.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-check
+          path: out/
+          retention-days: 30
