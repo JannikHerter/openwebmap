@@ -168,13 +168,19 @@ function yearOf(time: unknown): number | undefined {
   return m && Number(m[1]) > 0 ? Number(m[1]) : undefined;
 }
 
-/** A property's statements that hold today, for the whole place: only its preferred ones, if any. */
+/**
+ * A property's statements that hold today, for the whole place: of its preferred ones, if there are
+ * any. (A doubtful preferred one doesn't make a lower one right.)
+ */
 function statements(claims: Record<string, unknown>, id: Id): Claim[] {
-  const all = (claims[PROPERTY[id]] ?? []) as Claim[];
+  const all = claims[PROPERTY[id]];
+  const usable = ((Array.isArray(all) ? all : []) as Claim[]).filter(
+    (c) => c.rank !== "deprecated",
+  );
+  const preferred = usable.filter((c) => c.rank === "preferred");
   const has = (c: Claim, qualifier: string) => !!c.qualifiers?.[qualifier]?.length;
-  const good = (Array.isArray(all) ? all : []).filter(
+  return (preferred.length ? preferred : usable).filter(
     (c) =>
-      c.rank !== "deprecated" &&
       value(c.mainsnak) &&
       // over (P582), or "about" and "presumably" (P1480)
       !has(c, "P582") &&
@@ -185,8 +191,6 @@ function statements(claims: Record<string, unknown>, id: Id): Claim[] {
       // a lake's mean depth (P1013: by which criterion)
       !(id === "depth" && idOf(c.qualifiers?.P1013?.[0]) === "Q202785"),
   );
-  const preferred = good.filter((c) => c.rank === "preferred");
-  return preferred.length ? preferred : good;
 }
 
 /** A number in metres, m² or as counted; undefined with a unit we don't know. */
@@ -283,8 +287,8 @@ export function parseFacts(
   const opened = facts.find((f) => f.id === "opened");
   const years = (f: RawFact) => (f.precision === "century" ? 100 : 1) * (f.value ?? 0);
   const once = start && opened && Math.abs(years(opened) - years(start)) < SAME_TIME_YEARS;
-  // a state's or a very large municipality's elevation says nothing
-  const large = facts.some((f) => f.id === "area" && (f.value ?? 0) > 5e9);
+  // a state's or a very large municipality's elevation says nothing (a lake's does)
+  const large = kind !== "lake" && facts.some((f) => f.id === "area" && (f.value ?? 0) > 5e9);
   return facts.filter((f) => !(once && f === start) && !(large && f.id === "elevation"));
 }
 

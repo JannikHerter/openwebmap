@@ -102,6 +102,7 @@ describe("facts of a place's Wikidata item", () => {
     for (const P571 of [
       [time("+1200", 9, { qualifiers: { P1480: is("Q5727902") } })],
       [time("+1200"), time("+1350")],
+      [time("+1200", 9, { rank: "preferred", qualifiers: { P1480: is("Q1") } }), time("+1350")],
       [time("+2031")],
       [time("+1200", 9, { qualifiers: { P518: is("Q27136782") } })],
     ])

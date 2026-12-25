@@ -20,7 +20,8 @@ export function SightFacts({ place, known }: { place: Place; known: PlaceFacts |
           </div>
         ))}
       </dl>
-      {known ? (
+      {/* (not for OSM's elevation alone) */}
+      {known && facts.some((f) => known.items.includes(f)) ? (
         <a className="muted" href={known.url} target="_blank" rel="noopener noreferrer">
           Wikidata
         </a>

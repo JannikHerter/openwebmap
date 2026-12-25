@@ -43,7 +43,11 @@ test("a sight's card shows how high, how old and by whom, in the user's units", 
 
 test("a peak's elevation comes from OpenStreetMap, without Wikidata too", async () => {
   const { $ } = await openApp(`${LINK}Zugspitze`, {
-    routes: { "/api/search/*": place("natural", "peak", "Zugspitze", { ele: "2962" }) },
+    routes: {
+      "/api/search/*": place("natural", "peak", "Zugspitze", { ele: "2962" }),
+      // Wikidata's isn't shown, so its link isn't either
+      "/api/places/v1/media": media([{ id: "elevation", value: 2950 }]),
+    },
   });
   await waitFor(() =>
     expect($(".place-facts")?.textContent?.replace(/\s/g, " ")).toBe("Elevation2,962 m"),

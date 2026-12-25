@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -216,6 +217,7 @@ private fun factLabel(id: String): Int = when (id) {
 @Composable
 internal fun PlaceFactsSection(place: Place, known: PlaceFacts?, locale: Locale) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val units = LocalDistanceUnits.current
     val facts = remember(place, known) { cardFacts(place, known) }
     if (facts.isEmpty()) return
@@ -225,14 +227,15 @@ internal fun PlaceFactsSection(place: Place, known: PlaceFacts?, locale: Locale)
             for (fact in row) Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                 Text(stringResource(factLabel(fact.id)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    factValue(fact, units, locale, { context.getString(R.string.factDecade, it) }, { context.getString(R.string.factCentury, it) }),
+                    factValue(fact, units, locale, { resources.getString(R.string.factDecade, it) }, { resources.getString(R.string.factCentury, it) }),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             if (row.size == 1) Box(Modifier.weight(1f))
         }
-        if (known != null) Text(
+        // (not for OSM's elevation alone)
+        if (known != null && facts.any { fact -> known.items.any { it === fact } }) Text(
             "Wikidata",
             Modifier.clickable(role = Role.Button) { openPage(context, known.url) },
             style = MaterialTheme.typography.labelMedium,

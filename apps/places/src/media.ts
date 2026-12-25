@@ -532,8 +532,11 @@ async function loadMedia(
         source: "Wikidata",
         url: `https://www.wikidata.org/wiki/${wikidataId}`,
       };
-    if (q.kind && !q.brief && (located || !needsNearItem(q.kind)))
-      facts = factsOf(item as FactsItem, q.kind, `https://www.wikidata.org/wiki/${wikidataId}`);
+    const { kind } = q;
+    if (kind && !q.brief && (located || !needsNearItem(kind)))
+      facts = extra(() =>
+        factsOf(item as FactsItem, kind, `https://www.wikidata.org/wiki/${wikidataId}`),
+      );
   }
 
   /** The item's facts. Names of an architect or a style are items of their own: one more request. */
