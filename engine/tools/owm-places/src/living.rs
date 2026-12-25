@@ -213,7 +213,7 @@ fn encode_records(records: &Records) -> io::Result<Vec<u8>> {
         out.u((id.kind as u64) << 1 | written.stated.is_some() as u64);
         out.i(id.id);
         out.bytes(&written.lines);
-        for (key, Place { at, size }) in &written.stated {
+        if let Some((key, Place { at, size })) = &written.stated {
             write_key(&mut out, key, *at);
             size.iter().for_each(|v| out.u(*v as u64));
         }
@@ -1478,9 +1478,9 @@ mod tests {
         let out = String::from_utf8(out).unwrap();
         let mut lines = out.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
         let line = lines.find(|l| dump::id(&l["content"][0]) == "lu 4799").expect("no record for 4799");
-        let extent: Vec<f64> = serde_json::from_value(line["content"][0]["extent"].clone()).unwrap();
-        let [west, north, east, south] = extent[..] else { panic!("{extent:?}") };
-        assert!((0.2..0.4).contains(&(east - west)) && (0.02..0.07).contains(&(north - south)), "{extent:?}");
+        let bbox: Vec<f64> = serde_json::from_value(line["content"][0]["bbox"].clone()).unwrap();
+        let [west, north, east, south] = bbox[..] else { panic!("{bbox:?}") };
+        assert!((0.2..0.4).contains(&(east - west)) && (0.02..0.07).contains(&(north - south)), "{bbox:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
