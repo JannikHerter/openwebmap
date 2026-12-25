@@ -48,6 +48,7 @@ import urllib.request
 
 CHUNK = int(os.environ.get("CHUNK_BYTES", 1_900_000_000))  # an asset "must be under 2 GiB"
 BLOCK = 1 << 20
+DROP = 64 << 20  # how much of a file being written may be in memory
 API = os.environ.get("GITHUB_API", "https://api.github.com")
 WORKFLOW = "region-data.yml"
 PART = re.compile(r"[a-z][a-z0-9-]*")
@@ -64,9 +65,36 @@ def gb(n):
     return f"{n / 1e9:.2f} GB"
 
 
+def passing(f, blocks):
+    """The blocks, one by one, and what of the file f they were read from or written to is out of the
+    page cache soon after: tens of GB that pass through it once push out what the live services need."""
+    since = 0
+
+    def drop():
+        if f.writable():
+            f.flush()
+        os.fdatasync(f.fileno())  # (only what is on the disk can go)
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+    for block in blocks:
+        yield block
+        since += len(block)
+        if since >= DROP:
+            drop()
+            since = 0
+    drop()
+
+
+def blocks_of(source):
+    return iter(lambda: source.read(BLOCK), b"")
+
+
 def sha256(path):
+    digest = hashlib.sha256()
     with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        for block in passing(f, blocks_of(f)):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def write_json(path, value):
@@ -367,7 +395,8 @@ class Chunks:
                 path = coming()
                 coming = self.ahead(i + 1)
                 with open(path, "rb") as f:
-                    shutil.copyfileobj(f, pipe, BLOCK)
+                    for block in passing(f, blocks_of(f)):
+                        pipe.write(block)
                 if not self.keep:
                     os.remove(path)
         except Exception as error:  # reported by fetch
@@ -486,14 +515,14 @@ def fetch(generation_path, name, target, inside="", *patterns):
                     raise ValueError(f"unexpected file in the archive: {member.name!r}")
                 digest, source = hashlib.sha256(), tar.extractfile(member)
                 if member.name in packed:
-                    while block := source.read(BLOCK):
+                    for block in blocks_of(source):
                         digest.update(block)
                         packer.write(block)
                 else:
                     path = os.path.join(unpacked, member.name)
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     with open(path, "xb") as f:
-                        while block := source.read(BLOCK):
+                        for block in passing(f, blocks_of(source)):
                             digest.update(block)
                             f.write(block)
                         # (on the disk before <dir> gets its name: complete after a power cut too)
