@@ -17,7 +17,7 @@ jobs:
       - name: The programs, the index, the pack
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$(cat trial/new)" -- engine/crates/owm-search engine/tools/search-pack engine/crates/owm-store/src/write.rs
+          git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$(cat trial/new)" -- engine/crates/owm-search engine/tools/search-pack engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/src/pack.rs
           node trial/edit.mjs ./explain.mjs
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin data
           (for i in 0 1 2 3 4 5; do
