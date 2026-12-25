@@ -722,14 +722,25 @@ fn the_municipality_of_a_village_is_typed() {
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
         r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België / Belgique"}}]}"#.to_string(),
     ];
-    for (id, street, hn, address, lon) in [
-        (1, "Rue de Boncelles", "84", r#""city":"Ougrée","other":["BE-WAL","Seraing"]"#, 5.53),
-        (2, "Rue de Fraigneux", "84", r#""city":"Seraing","suburb":"Boncelles","other":["BE-WAL"]"#, 5.52),
-        (3, "Rue Abel", "11", r#""city":"Morlanwelz-Mariemont","other":["BE-WAL","Morlanwelz"]"#, 4.24),
-        (4, "Rue Abel Hélin", "11", r#""city":"Morlanwelz-Mariemont","suburb":"Morlanwelz""#, 4.25),
+    // (the last two: a street of the same name in the town and in the rest of its province)
+    for (id, street, hn, importance, address, lon) in [
+        (1, "Rue de Boncelles", "84", 0.00001, r#""city":"Ougrée","other":["BE-WAL","Seraing"]"#, 5.53),
+        (2, "Rue de Fraigneux", "84", 0.00001, r#""city":"Seraing","suburb":"Boncelles","other":["BE-WAL"]"#, 5.52),
+        (3, "Rue Abel", "11", 0.00001, r#""city":"Morlanwelz-Mariemont","other":["BE-WAL","Morlanwelz"]"#, 4.24),
+        (4, "Rue Abel Hélin", "11", 0.00001, r#""city":"Morlanwelz-Mariemont","suburb":"Morlanwelz""#, 4.25),
+        (5, "Rue du Pont", "3", 0.00001, r#""city":"Namur","county":"Namur""#, 4.86),
+        (6, "Rue du Pont", "3", 0.2, r#""city":"Dinant","county":"Namur""#, 4.91),
+        // the house is on another street than the one Nominatim put it under ("other")
+        (7, "Rue Vieille", "7", 0.2, r#""city":"Dinant","other":["Rue Basse"]"#, 4.92),
+        (8, "Rue Basse", "7", 0.00001, r#""city":"Dinant""#, 4.93),
     ] {
         dump.push(format!(
-            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{street}",{address},"county":"Hainaut","state":"Wallonie"}},"country_code":"be","centroid":[{lon},50.6]}}]}}"#
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","importance":{importance},"housenumber":"{hn}","address":{{"street":"{street}",{address},"state":"Wallonie"}},"country_code":"be","centroid":[{lon},50.6]}}]}}"#
+        ));
+    }
+    for (id, name) in [(20, "Seraing"), (21, "Morlanwelz"), (22, "Namur"), (23, "Dinant")] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"R","object_id":{id},"osm_key":"place","osm_value":"town","address_type":"city","importance":0.4,"name":{{"name":"{name}"}},"country_code":"be","centroid":[4.5,50.5]}}]}}"#
         ));
     }
     let dump = dump.join("\n") + "\n";
@@ -741,11 +752,22 @@ fn the_municipality_of_a_village_is_typed() {
         ("q=Rue+de+Boncelles+84+Seraing", 1),
         ("q=Rue+de+Fraigneux+84+Seraing", 2),
         ("q=Rue+Abel+11+Morlanwelz", 3),
+        ("q=Rue+Abel+11+Morlanwelz-Mariemont", 3),
         ("q=Rue+Abel+H%C3%A9lin+11+Morlanwelz", 4),
+        // the province isn't the town
+        ("q=Rue+du+Pont+3+Namur", 5),
+        ("q=Rue+Basse+7+Dinant", 8),
     ] {
         let p = first(&e, q, false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
     }
+    // of the names in "other" only the towns' are there, after the address's own parts
+    let table = crate::store::Table::open(&opts.out, "terms").unwrap();
+    let terms: Vec<&str> = (0..).map_while(|i| table.get_str(i)).collect();
+    let has = |end: &str| terms.iter().any(|t| t.ends_with(end));
+    assert!(has(r#""morlanwelz mariemont","wallonie","morlanwelz"]"#), "{terms:?}");
+    assert!(has(r#""ougree","wallonie","seraing"]"#), "{terms:?}");
+    assert!(!terms.iter().any(|t| t.contains("rue basse") || t.contains("be wal")), "{terms:?}");
 }
 
 /// What `countries.json` adds, on one index of four countries: another script, a flat, a street
@@ -1094,12 +1116,20 @@ fn one_index_for_any_threads_and_memory() {
             ),
         };
         format!(
-            r#"{{"type":"Place","content":[{{"place_id":{i},"object_type":"W","object_id":{i},{named},"importance":{},"address":{{"street":"Straße {street}","city":"Stadt {city}","state":"Land"}},"postcode":"{}","centroid":[{lon},{lat}],"country_code":"de"}}]}}"#,
+            r#"{{"type":"Place","content":[{{"place_id":{i},"object_type":"W","object_id":{i},{named},"importance":{},"address":{{"street":"Straße {street}","city":"Stadt {city}","state":"Land","other":["Stadt {}","Straße 1"]}},"postcode":"{}","centroid":[{lon},{lat}],"country_code":"de"}}]}}"#,
             [0.1, 0.00001, 0.3][i as usize % 3],
+            i % 5,
             10000 + city
         )
     };
-    let dump: String = (1..9000).map(|i| place(i) + "\n").collect();
+    // the towns that some addresses name besides their own
+    let towns = (0..5).map(|i| {
+        format!(
+            r#"{{"type":"Place","content":[{{"place_id":{0},"object_type":"R","object_id":{0},"osm_key":"place","osm_value":"town","address_type":"city","name":{{"name":"Stadt {i}"}},"centroid":[6.5,50.5],"country_code":"de"}}]}}"#,
+            9000 + i
+        )
+    });
+    let dump: String = (1..9000).map(place).chain(towns).map(|p| p + "\n").collect();
     let index = |threads: usize, mem_mb: usize| {
         let dir = TempDir::new(&format!("same-{threads}-{mem_mb}"));
         let opts = build::Options { threads, mem_mb, ..options(&dir) };

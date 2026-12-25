@@ -545,7 +545,8 @@ are Nominatim's:
   `rev.bin` (8-byte points sorted by z16 cell, coordinates relative to their cell's, for
   reverse geocoding; the cells in `revcells.bin`), interned address parts and the
   rescoring terms of an address (`terms.*`, shared by every place with that address): its parts, and
-  the areas a dump has only in `other`, such as the municipality of a village.
+  the towns a dump names only in `other`, such as the municipality of a village (`other` has regions'
+  codes and other streets' names too: only names that a town, village or district of the dump has).
   Format version 3 (2026-12): 43 % of version 2's size with the same answers
   ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
   geocoder still reads version 2 indexes.
@@ -697,9 +698,9 @@ district, or the municipality of its village (not just its county or state), giv
 and results of the same name in the named city share their importance, so the nearest wins
 (likewise, from zoom 13 on, the streets named exactly what was typed that are near the map); a
 place whose name is the typed address comes before the bare house. (The Android app's offline files
-don't have the municipality: there it finds nothing and counts for nothing.) Address results carry the house's own locality and
-district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
-`GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
+don't have the municipality: there it finds nothing and counts for nothing.) Address results carry
+the house's own locality and district (`hnparts.*`), not the street's. Weights can be overridden for
+tuning: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 
 **Chains** (`brand.rs`, `/brand?q=&lat=&lon=&limit=`, our own endpoint; Photon answers it
 with a 404, which the app takes as "no chain"): every document with an OSM `brand` gets a

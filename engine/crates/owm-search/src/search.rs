@@ -8,6 +8,7 @@
 //! importance, location bias).
 
 use std::cell::Cell;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
@@ -2095,34 +2096,51 @@ fn city_named(
         return Ok(false);
     }
     for id in info.a[..3].iter().filter(|id| **id != 0) {
-        if !cache.contains_key(id) {
-            let names = missing.now(e.part(*id))?.flatten().unwrap_or_default();
-            cache.insert(*id, names.into_values().collect());
-        }
-        if names_in_query(cache[id].iter(), q, own) {
+        if names_in_query(part_names(e, missing, cache, *id)?.iter(), q, own) {
             return Ok(true);
         }
     }
-    // the other areas are only among the terms (folded already): those that are no name of a
-    // larger area
+    // the other areas are only among the terms (folded already): those that are no name of
+    // something larger, or the postcode
     let (qq, own) = (format!(" {} ", q.norm), format!(" {own} "));
-    let typed = |t: &&String| {
-        let pat = format!(" {t} ");
-        !t.is_empty() && qq.contains(&pat) && !own.contains(&pat)
-    };
-    let named: Vec<&String> = info.r.iter().filter(typed).collect();
-    if named.is_empty() {
-        return Ok(false);
-    }
     let cc = info.cc.to_lowercase();
-    let mut larger: Vec<String> = vec![cc.clone()];
-    larger.extend(e.country_names(&cc).into_iter().flat_map(|n| n.values()).map(|n| text::norm_phrase(n)));
-    larger.extend(info.pc.iter().flat_map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]));
-    for id in info.a[3..].iter().filter(|id| **id != 0) {
-        let names = missing.now(e.part(*id))?.flatten().unwrap_or_default();
-        larger.extend(names.values().map(|n| text::norm_phrase(n)));
+    let pc = info.pc.as_ref().map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]);
+    let mut named: Vec<&String> = info
+        .r
+        .iter()
+        .filter(|t| {
+            let pat = format!(" {t} ");
+            !t.is_empty() && qq.contains(&pat) && !own.contains(&pat)
+        })
+        .filter(|t| **t != cc && !pc.iter().flatten().any(|pc| pc == *t))
+        .collect();
+    if !named.is_empty()
+        && let Some(names) = e.country_names(&cc)
+    {
+        named.retain(|t| !names.values().any(|n| text::norm_phrase(n) == **t));
     }
-    Ok(named.iter().any(|t| !larger.contains(t)))
+    for id in info.a[3..].iter().filter(|id| **id != 0) {
+        if named.is_empty() {
+            break;
+        }
+        let names = part_names(e, missing, cache, *id)?;
+        named.retain(|t| !names.iter().any(|n| text::norm_phrase(n) == **t));
+    }
+    Ok(!named.is_empty())
+}
+
+/// The names of an address part, read once.
+fn part_names<'a>(
+    e: &dyn Index,
+    missing: &Missing,
+    cache: &'a mut HashMap<u32, Vec<String>>,
+    id: u32,
+) -> Answer<&'a [String]> {
+    if let Entry::Vacant(new) = cache.entry(id) {
+        let names = missing.now(e.part(id))?.flatten().unwrap_or_default();
+        new.insert(names.into_values().collect());
+    }
+    Ok(&cache[&id])
 }
 
 /// Feature class for "same feature" rules: ways/areas of linear or area features; place and

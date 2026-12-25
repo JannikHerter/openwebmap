@@ -313,7 +313,7 @@ pub struct Place {
     pub parts: [Option<Names>; 6],
     /// further address names ("other", municipality, village …): searchable, not shown
     pub context: Vec<String>,
-    /// those of them that name an area, folded: a typed one counts in the ranking too ([`areas`])
+    /// those of them that may name an area, folded: a town typed counts in the ranking too ([`areas`])
     pub areas: Vec<String>,
     pub postcode: Option<String>,
     /// lower case
@@ -583,27 +583,25 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
     })
 }
 
-/// The areas an address names besides its parts, folded: the municipality "Seraing" of a house whose
-/// city is its village Ougrée. Not the region's code ("BE-WAL"), nor a street's name (see
-/// `translations_of_another_street`), nor what a part of the address says already.
-fn areas(others: &[String], parts: &[Names; 6], street_names: &[String]) -> Vec<String> {
-    let streets: HashSet<String> =
-        street_names.iter().chain(parts[0].values()).flat_map(|n| street_name_parts(n)).collect();
+/// The names of an address's context that may be areas its parts don't say, folded: the municipality
+/// "Seraing" of a house whose city is its village Ougrée. Both halves of "Spiere-Helkijn -
+/// Espierres-Helchin" too, and the Latin spelling. There are also regions' codes ("BE-WAL") and other
+/// streets' names among them (`translations_of_another_street`): the build keeps those that are a
+/// town's name in the dump. Longer names first, as the rescoring takes them out of the query.
+fn areas(others: &[String], parts: &[Names; 6], country: &str) -> Vec<String> {
     let said: HashSet<String> =
         parts[1..].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
-    let code = |n: &str| {
-        n.split_once('-').is_some_and(|(cc, region)| {
-            let code = |s: &str| s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
-            cc.len() == 2 && code(cc) && code(region)
-        })
-    };
     let mut out: Vec<String> = others
         .iter()
-        .filter(|n| !code(n) && !street_name_parts(n).any(|p| streets.contains(&p)))
-        .map(|n| text::norm_phrase(n))
-        .filter(|n| !n.is_empty() && !said.contains(n))
+        .flat_map(|n| [Some(n.clone()), translit::latin(n, country)])
+        .flatten()
+        .flat_map(|n| {
+            let halves = n.split(" - ").flat_map(|s| s.split(" / ")).map(text::norm_phrase);
+            halves.chain([text::norm_phrase(&n)]).collect::<Vec<_>>()
+        })
+        .filter(|n| n.chars().any(char::is_alphabetic) && !said.contains(n))
         .collect();
-    out.sort_unstable();
+    out.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     out.dedup();
     out
 }
@@ -751,12 +749,14 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 }
             }
         }
-        p.areas = areas(&p.areas, &parts, &street_names);
         let latin: Vec<String> = p.context.iter().filter_map(|n| translit::latin(n, &p.country)).collect();
         p.context.extend(latin);
-        for (i, mut names) in parts.into_iter().enumerate() {
+        for names in &mut parts {
+            add_latin(names, None, &p.country);
+        }
+        p.areas = areas(&p.areas, &parts, &p.country);
+        for (i, names) in parts.into_iter().enumerate() {
             if !names.is_empty() {
-                add_latin(&mut names, None, &p.country);
                 p.parts[i] = Some(names);
             }
         }
@@ -870,20 +870,24 @@ mod tests {
     }
 
     #[test]
-    fn the_municipality_of_a_village_counts_as_an_area() {
-        let areas = |address: &str| {
+    fn the_areas_an_address_names_besides_its_parts() {
+        let areas = |cc: &str, address: &str| {
             let line = format!(
-                r#"{{"type":"Place","content":[{{"object_type":"N","object_id":1,"osm_key":"building","osm_value":"yes","categories":[],"address_type":"house","housenumber":"84","address":{{{address}}},"country_code":"be","centroid":[5.6,50.4]}}]}}"#
+                r#"{{"type":"Place","content":[{{"object_type":"N","object_id":1,"osm_key":"building","osm_value":"yes","categories":[],"address_type":"house","housenumber":"84","address":{{{address}}},"country_code":"{cc}","centroid":[5.6,50.4]}}]}}"#
             );
             let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!("no place") };
             p.areas
         };
-        // not the region's code, nor what the city says already
-        let ougree = r#""street":"Rue de Boncelles","city":"Ougrée","other":["BE-WAL","Seraing","Ougrée"]"#;
-        assert_eq!(areas(ougree), ["seraing"]);
-        // a street's other name is no area
-        let street = r#""street":"Kerkstraat","street:fr":"Rue de l'Église","other":["Kerkstraat - Rue de l'Église"]"#;
-        assert!(areas(street).is_empty());
+        // not what the city says already, nor a number
+        assert_eq!(areas("be", r#""city":"Ougrée","other":["Seraing","Ougrée","5"]"#), ["seraing"]);
+        // either name of a municipality with two
+        assert_eq!(
+            areas("be", r#""city":"Spiere","other":["Spiere-Helkijn - Espierres-Helchin"]"#),
+            ["spiere helkijn espierres helchin", "espierres helchin", "spiere helkijn"]
+        );
+        // in Latin letters, as the parts are
+        let latin = text::norm_phrase(&translit::latin("Μαραθώνας", "gr").unwrap());
+        assert!(areas("gr", r#""city":"Βαρνάβας","other":["Μαραθώνας"]"#).contains(&latin));
     }
 
     /// The street names of an address line of the dump, and whether its context has `name`.
