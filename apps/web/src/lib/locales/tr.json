@@ -86,6 +86,7 @@
   "transitIncomplete": "{country}: şimdilik yalnızca bazı tarifeler dahil, çoğu zaman tek tek bölge ve şehirlerin ya da yalnızca trenlerin; bir kısmı yalnızca önümüzdeki iki hafta için. Bazı bağlantılar eksik olabilir.",
   "transitNoTrains": "{country}: tarifeleri bizde olmadığı için burada trenlerin çoğu ve bazı şehirlerin metrosu eksik. Hiçbiri gösterilmese de bir tren veya metro olabilir. Şimdilik yalnızca bazı şehir ve bölgelerin yerel ulaşımı dahil, bir kısmı yalnızca önümüzdeki günler için.",
   "transitNoCities": "{country}: trenlerin çoğu dahil, ancak birçok şehrin otobüs, tramvay ve metroları henüz eksik. Gösterilenlerden daha iyi bir bağlantı olabilir.",
+  "transitOnlyWallonia": "{country}: şimdilik yalnızca Valonya'nın otobüsleri, tramvayları ve metrosu dahil. Trenlerin çoğu ile Brüksel ve Flandre'deki yerel ulaşımın tamamı eksik. Gösterilenlerden daha iyi bir bağlantı olabilir.",
   "routeError": "Güzergâh hesaplama şu anda kullanılamıyor.",
   "transitError": "Toplu taşıma planlaması şu anda kullanılamıyor.",
   "fastest": "En hızlı",

@@ -11,7 +11,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Albania | ◐ | – | – | – | – | – | – | – | – | – | – | ◐ |
 | Andorra | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Austria | ◐ | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
-| Belgium | – | – | ◐ | ◐ | ◐ | ✅ | ◐ | ◐ | ◐ | ✅ | – | ✅ |
+| Belgium | ◐ | – | ◐ | ◐ | ◐ | ✅ | ◐ | ◐ | ◐ | ✅ | – | ✅ |
 | Bosnia & Herzegovina | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Bulgaria | ◐ | ◐ | – | – | – | – | – | – | – | – | – | ◐ |
 | Croatia | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
@@ -26,7 +26,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Gibraltar | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Greece | ◐ | – | – | – | – | – | – | – | – | – | – | – |
 | Guernsey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Hungary | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Hungary | ◐ | ◐ | – | – | – | – | – | – | – | – | – | ✅ |
 | Iceland | ◐ | – | – | ✅ | – | – | – | – | – | – | – | ✅ |
 | Ireland | ✅ | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Isle of Man | – | – | – | – | – | – | – | – | – | – | – | ✅ |
@@ -56,7 +56,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 48** | 13 ✅ 17 ◐ | 1 ✅ 5 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 3 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
+| **All 48** | 13 ✅ 18 ◐ | 1 ✅ 6 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 3 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
 
 <!-- /table -->
 
@@ -69,7 +69,7 @@ What the columns mean, and what ◐ stands for:
 - **Timetables**: ◐ trains, cities or regions are missing; the apps say so under a result
   ([transit.md](transit.md)). Trains and coaches across a border come from other files too,
   also where the table has nothing.
-- **Delays**: live times from the operators (GTFS-RT). ◐ some networks only, or (Germany) notices without delays.
+- **Delays**: live times from the operators (GTFS-RT). ◐ some networks only, or (Germany; Hungary, for one town) notices without delays.
 - **Shared bikes**: also scooters and cars ([GBFS](transit.md#bike-and-scooter-sharing-gbfs)).
   Always ◐: an operator is in or not.
 - **Closures**: closures, queues and roadworks that the router knows; **Speeds**: measured speeds or

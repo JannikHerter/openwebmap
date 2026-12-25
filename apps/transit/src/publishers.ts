@@ -33,6 +33,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~",
   },
   {
+    name: "LETEC (TEC)",
+    licence: "CC0",
+    url: "https://transportdata.be/en/dataset/tec-gtfs",
+  },
+  {
     name: "Sofia Municipality",
     licence: "CC BY 4.0",
     url: "https://www.sofia.bg/bg/transport-data",
@@ -64,7 +69,7 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
   },
   {
     name: "Regionaal- ja Põllumajandusministeerium",
-    licence: "open data",
+    licence: "CC BY-SA 3.0",
     url: "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed",
   },
   {
@@ -1158,9 +1163,14 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
   },
   {
-    name: "BKK Zrt.",
+    name: "Data source: BKK Zrt.",
     licence: "CC BY 4.0",
     url: "https://opendata.bkk.hu/data-sources",
+  },
+  {
+    name: "Mór helyi járat – M-BUSSAL Kft.",
+    licence: "CC BY 4.0",
+    url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
   },
   {
     name: "National Transport Authority (Ireland)",
@@ -1775,6 +1785,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Keolis Menton Riviera",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-reseau-zest",
+  },
+  {
+    name: "Mór helyi járat – M-BUSSAL Kft.",
+    licence: "CC BY 4.0",
+    url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
   },
   {
     name: "ZKM Gdynia",

@@ -107,7 +107,9 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
+      ..."de nl lu ch al-tirana at-oebb be-tec bg-sofia cy-famagusta cy-intercity cy-larnaca".split(
+        " ",
+      ),
       ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
       ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
       ..."es-euskadi-bizkaibus es-euskadi-dbus es-euskadi-ekialdebus".split(" "),
@@ -120,7 +122,9 @@ describe("transit-feeds.jsonl", () => {
       ..."es-euskadi-xorrola-oiartzun es-euskadi-zarauzko-hiribusa es-fgc es-madrid-bus".split(" "),
       ..."es-madrid-interurban es-madrid-rail es-malaga es-mallorca es-metro-bilbao".split(" "),
       ..."es-renfe es-renfe-cercanias es-valencia eu-blablacar-bus eu-flixbus fi".split(" "),
-      ..."gr-thessaloniki hr-zagreb hu-bkk ie ie-ferries is it-bologna it-calabria".split(" "),
+      ..."gr-thessaloniki hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(
+        " ",
+      ),
       ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
       ..."it-sardegna-arst it-sardegna-aspo-olbia it-sardegna-atp-nuoro".split(" "),
       ..."it-sardegna-atp-sassari it-sardegna-contributate it-sardegna-ctm".split(" "),
@@ -132,9 +136,9 @@ describe("transit-feeds.jsonl", () => {
       ..."si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
-      ..."pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 328",
-      "prepare 386",
+      ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      "merged 329",
+      "prepare 387",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

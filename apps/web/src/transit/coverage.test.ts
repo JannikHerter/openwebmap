@@ -9,7 +9,7 @@ const outsideTransitCoverage = (points: LngLat[]) =>
   coverage.outsideTransitCoverage(points, countryAt);
 
 describe("outsideTransitCoverage", () => {
-  it("knows Belgian cities and not the neighbours", () => {
+  it("knows a country without timetables, and Belgium with Wallonia's only", () => {
     for (const p of [
       [4.3517, 50.8503], // Brussels
       [4.4025, 51.2194], // Antwerp
@@ -17,7 +17,10 @@ describe("outsideTransitCoverage", () => {
       [2.9186, 51.2154], // Ostend
       [5.8167, 49.6833], // Arlon
     ] as const)
-      expect(outsideTransitCoverage([[p[0], p[1]]])).toBe("be");
+      expect(partialTransitCoverage([[p[0], p[1]]])).toEqual({
+        country: "be",
+        gap: "onlyWallonia",
+      });
     for (const p of [
       [6.0839, 50.7753], // Aachen
       [5.6913, 50.8514], // Maastricht
@@ -84,6 +87,8 @@ describe("outsideTransitCoverage", () => {
     expect(partialTransitCoverage([paris, milan])).toEqual({ country: "it", gap: "noTrains" });
     expect(partialTransitCoverage([madrid, lisbon])).toEqual({ country: "pt", gap: "noTrains" });
     expect(partialTransitCoverage([paris, madrid])).toEqual({ country: "fr", gap: "some" });
+    const brussels: LngLat = [4.3517, 50.8503];
+    expect(partialTransitCoverage([paris, brussels])?.country).toBe("be");
   });
 
   it("knows Austrian cities", () => {
