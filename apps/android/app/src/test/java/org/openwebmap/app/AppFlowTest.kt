@@ -4772,4 +4772,76 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText(app.getString(R.string.settings)).performClick()
         waitForTag("serverSave")
     }
+
+    @Test
+    fun aCarParkedByHandKeepsItsNoteAndItsEndAndLeadsBackOnFoot() {
+        launch()
+        scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].onMapLongPress(LngLat(6.9583, 50.9413)) }
+        tap("parkedHere")
+        waitForTag("parkedPanel")
+        enterText("parkedNote", "Level 3, row F")
+        tap("endIn60")
+        waitForTag("remindAt")
+        tap("spare20")
+        scrollToInSheet("spare20").assertIsSelected()
+        scrollToInSheet("walkCounted")
+        saveScreen("parked-car")
+        val car = app.container.settings.prefs.value.parked!!
+        assertEquals("Level 3, row F", car.note)
+        assertEquals(20, car.spareMin)
+        // moved to where the phone is
+        tap("moveParked")
+        tap("moveToMe")
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.parked?.lngLat == app.container.location.lastKnown()?.lngLat }
+        compose.onNodeWithTag("moveHint").assertDoesNotExist()
+        pressBack()
+        // on the start screen, then the way back
+        tap("parkedCar")
+        waitForTag("parkedPanel")
+        scrollToInSheet("parkedNote").assertTextContains("Level 3, row F")
+        tap("walkToCar")
+        compose.waitUntil(5_000) { vm().ui.value.panel == org.openwebmap.app.ui.Panel.DIRECTIONS }
+        assertEquals(org.openwebmap.app.core.model.TravelMode.WALK, app.container.settings.prefs.value.mode)
+        assertEquals(app.getString(R.string.parkedCar), vm().ui.value.to?.name)
+    }
+
+    @Test
+    fun aCarParkedOverATripLeavesTheTripAlone() {
+        launch()
+        val vm = vm()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        val spot = LngLat(6.9583, 50.9413)
+        fun car() = app.container.settings.prefs.value.parked
+        compose.runOnIdle { vm.parkHere(spot) }
+        if (panelBesideMap()) {
+            waitForTag("tripCard")
+            tap("placeDetails")
+        }
+        waitForTag("parkedPanel")
+        tap("moveParked")
+        if (panelBesideMap()) {
+            // back on the small card a tap is a tap on the map again
+            pressBack()
+            waitForTag("tripCard")
+            assertFalse(vm.ui.value.movesCar)
+            tap("placeDetails")
+        }
+        // forgotten: the trip again, not a small card of a car that isn't there
+        tap("forgetParking")
+        waitForTag("route-0")
+        assertNull(car())
+        assertNull(vm.ui.value.place)
+    }
+
+    @Test
+    fun theParkingReminderOpensTheCarsCard() {
+        app.container.settings.update { it.copy(parked = org.openwebmap.app.core.nav.ParkedCar(6.9583, 50.9413, app.container.clock())) }
+        launch(Intent(app, MainActivity::class.java).setAction(org.openwebmap.app.parking.ACTION_OPEN_PARKING))
+        waitForTag("parkedPanel")
+        tap("forgetParking")
+        waitForTag("searchBar")
+        assertNull(app.container.settings.prefs.value.parked)
+    }
 }
