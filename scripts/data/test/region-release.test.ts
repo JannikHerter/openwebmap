@@ -405,3 +405,72 @@ print(json.dumps([written, len(calls)]))
   );
   expect(read).toBe(8);
 });
+
+it("has every file on the disk before the folder gets its name, and out of the page cache", async () => {
+  await release();
+  answer = serveAssets;
+  // the script as it is, and what it asks the system for
+  const watched = join(root, "watched.py");
+  writeFileSync(
+    watched,
+    `
+import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("release", ${JSON.stringify(SCRIPT)})
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+calls = [["limit", "", release.DROP]]
+path = lambda fd: os.path.relpath(os.readlink(f"/proc/self/fd/{fd}"), ${JSON.stringify(root)})
+fsync, rename, replace = os.fsync, os.rename, os.replace
+def synced(fd):
+    calls.append(["disk", path(fd), os.fstat(fd).st_size])
+    fsync(fd)
+def renamed(old, new):
+    calls.append(["name", os.path.relpath(new, ${JSON.stringify(root)}), 0])
+    rename(old, new)
+os.fsync = synced
+os.rename = os.replace = renamed
+os.posix_fadvise = lambda fd, *_: calls.append(["drop", path(fd), os.fstat(fd).st_size])
+release.main(*sys.argv[1:])
+json.dump(calls, open(${JSON.stringify(join(root, "calls.json"))}, "w"))
+`,
+  );
+  const r = await run(
+    ["fetch", join(root, "generation.json"), "layers", join(root, "got")],
+    {},
+    watched,
+  );
+  expect(r.code, r.out).toBe(0);
+  expect(same()).toBe("");
+  const calls = JSON.parse(readFileSync(join(root, "calls.json"), "utf8")) as [
+    string,
+    string,
+    number,
+  ][];
+  expect(calls[0]?.[2]).toBeLessThanOrEqual(64 << 20);
+  const before = (what: string, name: string) =>
+    calls
+      .slice(
+        0,
+        calls.findIndex(([call, path]) => call === "name" && path === name),
+      )
+      .filter(([call]) => call === what)
+      .map(([, path, size]) => `${path} ${size}`);
+  const files = [
+    "tiles/overlays.pmtiles",
+    "tiles/junctions/cycling-1-2.json",
+    "tiles/lez.geojson.br",
+  ];
+  for (const file of files) {
+    const whole = `got.partial/${file} ${statSync(data(file)).size}`;
+    expect(before("disk", "got")).toContain(whole);
+    expect(before("drop", "got")).toContain(whole);
+  }
+  for (const chunk of chunks()) {
+    const size = statSync(join(root, "release", chunk)).size;
+    // as it arrives and when it is checked; then when it is unpacked
+    const arrived = `got.chunks/${chunk}.part ${size}`;
+    expect(before("disk", `got.chunks/${chunk}`).filter((c) => c === arrived)).toHaveLength(2);
+    expect(before("drop", `got.chunks/${chunk}`).filter((c) => c === arrived)).toHaveLength(2);
+    expect(before("drop", "got")).toContain(`got.chunks/${chunk} ${size}`);
+  }
+});
