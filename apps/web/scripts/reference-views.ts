@@ -115,7 +115,9 @@ async function shoot(
   const have = await page.evaluate(() => localStorage.getItem("owm:map-layers") ?? "{}");
   if (have !== want) {
     await page.evaluate((value) => localStorage.setItem("owm:map-layers", value), want);
-    await page.reload({ waitUntil: "load" });
+    // not a reload: the address has the previous view's layers by now, and they'd win
+    await page.goto("about:blank");
+    await page.goto(url, { waitUntil: "load" });
   }
   // the map is idle once every tile, glyph and icon is in
   await page

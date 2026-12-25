@@ -184,7 +184,15 @@ export function LayersPanel({
       {showOwn ? (
         <p className="layers-note">
           {t("layersFromLink")}{" "}
-          <button type="button" className="link-button" onClick={showOwn}>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              // this button goes away: the keyboard stays in the panel
+              ref.current?.querySelector<HTMLElement>("button[aria-pressed]")?.focus();
+              showOwn();
+            }}
+          >
             {t("layersOwn")}
           </button>
         </p>
