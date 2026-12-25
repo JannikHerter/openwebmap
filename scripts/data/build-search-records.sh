@@ -8,13 +8,16 @@
 #
 # In:  the region's extract, default data/valhalla/region.osm.pbf (download.sh osm). All countries
 #      in one file: a house near a border belongs to a country only if its border is in there.
+#      How often people read about a place decides which one comes first: QRank's page views (CC0,
+#      126 MB), fetched into data/records/qrank.csv.gz when there are none or they are a month old.
 # Out: data/records/region.jsonl.zst, only ever complete. The store it is made in
 #      (data/records/store) is removed again. It needs up to about three times the extract's
 #      size for a while: its files are merged into new ones before the old ones go.
 #
 # Env: OWM_DATA (default <checkout>/data), RECORDS_MEMORY (the container's limit, default 12g:
 #      the positions of all nodes are in memory, about 6.3 bytes each, 9 GB for twelve countries),
-#      RECORDS_SORT_MB (for sorting while the store is built, default 1024).
+#      RECORDS_SORT_MB (for sorting while the store is built, default 1024), RECORDS_VIEWS=none
+#      (without page views: large towns still come first, sights don't).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
@@ -22,15 +25,33 @@ in="$(realpath "${1:-$DATA/valhalla/region.osm.pbf}")"
 [[ -s $in ]] || { echo "no $in (run scripts/data/download.sh osm)" >&2; exit 1; }
 out="$DATA/records" name="owm-records-$$"
 mkdir -p "$out"
+views="$out/qrank.csv.gz"
+if [[ ${RECORDS_VIEWS:-} == none ]]; then
+  views=/dev/null
+elif [[ -z $(find "$views" -mtime -30 2>/dev/null) ]]; then
+  if curl -fsSL --retry 3 --max-time 900 -A "OpenWebMap-data-scripts" -o "$views.part" https://qrank.toolforge.org/download/qrank.csv.gz &&
+    gzip -t "$views.part"; then
+    mv "$views.part" "$views"
+  elif [[ -s $views ]]; then
+    echo "no newer page views, using those of $(date -r "$views" +%F)" >&2
+  else
+    echo "can't fetch the page views (RECORDS_VIEWS=none goes on without)" >&2
+    exit 1
+  fi
+fi
 docker build -q -t openwebmap/records:local -f "$ROOT/infra/records/Dockerfile" "$ROOT/engine" >/dev/null
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$out/store" "$out/region.jsonl.zst.part"' EXIT
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$out/store" "$out/region.jsonl.zst.part" "$views.part"' EXIT
 rm -rf "$out/store"
 start=$(date +%s)
 docker run --rm --init -e TINI_KILL_PROCESS_GROUP=1 --name "$name" --network none --cpu-shares 128 --memory "${RECORDS_MEMORY:-12g}" \
-  --user "$(id -u):$(id -g)" -v "$in:/in.osm.pbf:ro" -v "$out:/out" openwebmap/records:local bash -c '
+  --user "$(id -u):$(id -g)" -v "$in:/in.osm.pbf:ro" -v "$views:/views.gz:ro" -v "$out:/out" openwebmap/records:local bash -c '
     set -eo pipefail
     owm-living build /in.osm.pbf /out/store "$1"
-    owm-places records /out/store
+    if [[ -s /views.gz ]]; then
+      owm-places records --views <(gzip -dc /views.gz) /out/store
+    else
+      owm-places records /out/store
+    fi
     time=$(osmium fileinfo -g header.option.osmosis_replication_timestamp /in.osm.pbf)
     owm-places records /out/store - "$time" | zstd -q -T0 -f -o /out/region.jsonl.zst.part
   ' records "${RECORDS_SORT_MB:-1024}"

@@ -18,7 +18,7 @@ input always makes the same bytes: the order is that of the OSM ids, and there a
 | `compute [--views <qrank.csv>] <country> <dump> <osm.pbf> [<changes.osc.gz> …]` | Makes a dump of an extract, brought up to date with change files. `country`: two small letters for what lies in no border, or `""` if the extract has the border of its country. `qrank.csv`: page views, see [importance](#importance) |
 | `changes <dump before> <dump> <changes>` | The objects whose records were added, changed or removed |
 | `score <our dump> <dump> <differences>` | Compares record by record: the share that is equal, by kind and field, and of those with the same street, town and postcode ("letter"). It prints which fields count. Every difference is a line in a file |
-| `records <store> [<dump> [<time>]]` | The same inside a store of [`owm-living`](../owm-living): makes all records if there are none of this version, and writes them as a dump, or to a pipe if it is `-`. `<time>`: how old the data is, for the dump's header |
+| `records [--views <qrank.csv>] <store> [<dump> [<time>]]` | The same inside a store of [`owm-living`](../owm-living): makes all records if there are none of this version or there are new page views, and writes them as a dump, or to a pipe if it is `-`. `<time>`: how old the data is, for the dump's header |
 | `apply <store> <changes.osc.gz> …` | Takes the region's daily files into the store, records included |
 | `follow <folder> <region.poly> <daily url> [once]` | `owm-living follow` with records: keeps `<folder>/live` up to date with OSM |
 | `since <mark> <store> <changes>` | Which records changed since `<mark>`, with what they are now, and sets the mark anew |
@@ -44,7 +44,8 @@ and all the records it has now.
 A store with records takes changes only through this program: `owm-living` alone would leave them as they were, and refuses.
 After a new version of the rules or the format (`VERSION`) `records` makes them all again.
 
-Not in there yet: page views (they would have to be in the store for every Wikidata item).
+The page views for the importance are in the store too (56 MB): of all Wikidata items, because the next edit can link any of
+them. They stay as they are until `records --views` brings newer ones, which makes all records again.
 
 ## The dump
 
@@ -64,13 +65,13 @@ neighbours without the old ones around them, so the result isn't the same as fro
 
 ### Importance
 
-How well known a place is decides which Paris comes first. Our number comes from
-[QRank](https://qrank.toolforge.org), the page views of Wikipedia for each Wikidata item (one file of 126 MB, CC0, made
-from Wikimedia's public statistics). `compute` reads it unpacked: `--views <(zcat qrank.csv.gz)`. A place without a `wikidata`
-tag has the number of its kind.
+How well known a place is decides which Paris comes first. The number is made by the address rules
+([address-rules.md](../../../docs/address-rules.md)) from the place's kind, its population and the page views of its article. Those are
+[QRank](https://qrank.toolforge.org)'s, by Wikidata item (one file of 126 MB, CC0, made from Wikimedia's public statistics). `compute`
+and `records` read it unpacked: `--views <(zcat qrank.csv.gz)`. Without it, only the kind and the population count.
 
-The dumps' own numbers come from links between Wikipedia's articles. In Luxembourg, 97 % of the items in OSM are in
-QRank, and the order by page views goes with the order in the dump with a rank correlation of 0.71, for towns 0.86.
+The dumps' own numbers come from links between Wikipedia's articles. With ours the search finds a well-known place first a
+little more often: 88.4 % of 388 landmarks in Germany and Benelux, 86.3 % with the dumps' (December 2026).
 
 ## Where the code comes from
 

@@ -26,7 +26,8 @@ use serde_json::Value;
 
 const USAGE: &str =
     "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
-owm-places records <store> [<records.jsonl or -> [<time>]]  the same inside a store of owm-living: `apply` keeps them up to date
+owm-places records [--views <qrank.csv>] <store> [<records.jsonl or -> [<time>]]
+                                                            the same inside a store of owm-living: `apply` keeps them up to date
 owm-places apply <store> <changes.osc.gz>…                  takes the region's daily files into the store
 owm-places follow <folder> <region.poly> <daily url> [once] keeps <folder>/live up to date with OSM: `owm-living follow`, with records
 owm-places since <mark> <store> <changes.jsonl>             which records changed since <mark>, and sets it anew. It is a fork
@@ -35,8 +36,7 @@ owm-places check <store> <new store>                        makes the records an
 owm-places changes <dump before> <dump.jsonl> <changes.jsonl>
 owm-places score <our dump> <dump.jsonl> <differences.tsv>";
 
-/// (page views aren't in the store yet: they'd have to be there for every Wikidata item, also for those not in OSM yet)
-const SETTINGS: living::Settings = living::Settings { home: "", views: &importance::Views::NONE };
+const SETTINGS: living::Settings = living::Settings { home: "" };
 
 fn read(path: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
     for line in BufReader::with_capacity(1 << 20, File::open(path)?).lines() {
@@ -61,8 +61,10 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|a| &**a).collect();
     let (views, args) = match &args[..] {
-        ["compute", "--views", file, rest @ ..] => (*file, [&["compute"], rest].concat()),
-        all => ("/dev/null", all.to_vec()),
+        [what @ ("compute" | "records"), "--views", file, rest @ ..] => {
+            (Some(*file), [&[*what], rest].concat())
+        }
+        all => (None, all.to_vec()),
     };
     let touched = RefCell::new(living::Touched::default());
     let update = |store: &mut Store, delta: &Delta, part: Part| {
@@ -72,11 +74,14 @@ fn main() -> ExitCode {
         ["compute", home, out, pbf, changes @ ..] => (|| {
             let changes: Vec<PathBuf> = changes.iter().map(PathBuf::from).collect();
             let region = extract::Region::read(Path::new(pbf), &changes)?;
-            let views = BufReader::with_capacity(1 << 20, File::open(views)?);
+            let views = BufReader::with_capacity(1 << 20, File::open(views.unwrap_or("/dev/null"))?);
             write(out, |each| compute::run(&region, home, views, each))
         })(),
         ["records", dir, out @ ..] if out.len() <= 2 => (|| {
             let mut store = Store::open(Path::new(dir))?;
+            if let Some(file) = views {
+                importance::keep(&mut store, BufReader::with_capacity(1 << 20, File::open(file)?))?;
+            }
             if store.kv.records != Some(living::VERSION) {
                 living::build(&mut store, &SETTINGS)?;
                 store.kv.commit()?;
