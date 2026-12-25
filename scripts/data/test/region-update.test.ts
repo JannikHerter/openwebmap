@@ -386,7 +386,7 @@ it("goes back to the previous graph, also after a cut, and forward again", async
   expect((await run(["graph"], wait)).out).toContain("run the step graph-back again");
   const back = await run(["graph-back"], wait);
   expect(back.code, back.out).toBe(0);
-  expect(log()).toContain("docker restart valhalla traffic");
+  expect(log()).toMatch(/docker restart valhalla\n(.*\n)*docker restart traffic/);
   expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
   expect(read("valhalla-next/valhalla_tiles.tar")).toBe("new graph");
   expect((await run(["basemap"], wait)).out).toContain("the step graph comes first");

@@ -383,7 +383,8 @@ graph_back() {
     bash "$SCRIPTS/build-routing.sh" rollback
   else
     # (cut after its renames: the containers may be stopped, or on the other graph)
-    compose restart valhalla traffic
+    compose restart valhalla
+    [[ -z $(compose ps -q traffic) ]] || compose restart traffic
   fi
   rm -f "$RUN/graph.done"
   bash "$SCRIPTS/swap-staged.sh" "$ROOT" check-routing || fail "the previous graph is back in data/valhalla, but Valhalla doesn't answer"
