@@ -598,7 +598,7 @@ candidate of its own ("Rue du 9 mai 1944 50B"); of one number, only its first re
 street has ("12 a": 12a, not 12 too). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add
 anything), which keeps full addresses fast. A name too common for the global cut
-("Bahnhofstraße": thousands) with fewer than three matches in those cells is looked up in
+("Bahnhofstraße": thousands) with fewer than eight different matches in those cells is looked up in
 wider blocks around the point (±15, ±40, ±60, ±110, ±300 km) until the nearest few are in.
 The country at the map's centre (that of the nearest place or house) has a pool of its own: however
 many countries the index has, their better-known places can't crowd out this one's.
@@ -631,7 +631,8 @@ An index of many countries needs four more rules, none of them about single plac
   a shop, a street: `geographic` says which isn't) loses it from 30 km on, also when its name only begins
   with the word: "aok" in the country is the next town's, not the one called just that in Berlin. At street
   zoom the location score alone can't say so, it is almost nothing from about 50 km on. On a map wider than 30 km
-  the distance grows with it, and with the continent in view names that only begin so lose nothing.
+  the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
+  anything in a city the query names ("aok hof").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.

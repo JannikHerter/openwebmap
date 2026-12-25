@@ -1511,11 +1511,12 @@ class OfflineSearch(val index: RegionIndex) {
         val shortName = 1.0 - ramp(qlen.toDouble(), 8.0, 4.0)
         // on a wide map all in view is near
         val farSpotKm = bias?.radius?.coerceIn(W.FAR_SPOT_KM, W.FAR_KM) ?: W.FAR_KM
-        // what a little-known place loses for being far away while the word may go on; three
-        // letters begin the names of countless villages ("Hnojné"), "Drogh" those of few; with the
-        // continent in view, nothing whose name isn't complete yet is too far away
-        fun farTyped(km: Double, geo: Boolean, rr: Double, imp: Double): Double =
-            if (!ctx.lastPartial || (rr < 0.95 && (farSpotKm >= W.FAR_KM || geo && qlen > W.SHORT_LEN))) 0.0
+        // what a little-known place loses for being far away while the word may go on, unless the
+        // query names its city ("aok hof"); three letters begin the names of countless villages
+        // ("Hnojné"), "Drogh" those of few; with the continent in view, nothing whose name isn't
+        // complete yet is too far away
+        fun farTyped(km: Double, geo: Boolean, city: Boolean, rr: Double, imp: Double): Double =
+            if (!ctx.lastPartial || city || (rr < 0.95 && (farSpotKm >= W.FAR_KM || geo && qlen > W.SHORT_LEN))) 0.0
             else W.FAR_TYPED * ramp(km, if (geo) W.FAR_KM else farSpotKm, 300.0) * shortName * (1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY))
         // pre-selection from the records alone (they don't have the country: a region has few)
         val postcodes = index.rules.postcodes(ctx.query).map { ctx.words.subList(it.first, it.last + 1).joinToString("") }
@@ -1687,13 +1688,14 @@ class OfflineSearch(val index: RegionIndex) {
             val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others + vw.old).any { it.startsWith(q.norm) }
             val away = km(lon, lat)
             val geo = geographic(k)
+            val city = cityNamed(info, q, nameN)
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
                 sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0) -
-                    W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + farTyped(away, geo, rr, imp)),
+                    W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + farTyped(away, geo, city, rr, imp)),
                 all = all, other = other,
                 group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
-                city = cityNamed(info, q, nameN),
+                city = city,
                 key = nameN,
                 km = away,
                 abroad = abroad(info),
@@ -1757,7 +1759,7 @@ class OfflineSearch(val index: RegionIndex) {
             val city = if (c.city) W.CITY else 0.0
             val imp = if (c.rr >= 0.95) c.imp else c.imp * impFactor
             val kind = if (short && !c.other) W.SHORT_FINAL else 0.0
-            val away = border(c.km, c.abroad, c.lon, c.lat, c.imp) + farTyped(c.km, c.geo, c.rr, c.imp)
+            val away = border(c.km, c.abroad, c.lon, c.lat, c.imp) + farTyped(c.km, c.geo, c.city, c.rr, c.imp)
             val s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })

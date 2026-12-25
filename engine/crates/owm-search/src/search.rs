@@ -1480,12 +1480,13 @@ fn score(
     let short_name = 1.0 - ramp(qlen as f64, 8.0, 4.0);
     // on a wide map all in view is near
     let far_spot_km = bias.map_or(w.far_km, |b| b.radius.clamp(w.far_spot_km, w.far_km));
-    // what a little-known place loses for being far away while the word may go on
-    let far_typed = |km: f64, geo: bool, rr: f64, imp: f64| -> f64 {
+    // what a little-known place loses for being far away while the word may go on, unless the
+    // query names its city ("aok hof")
+    let far_typed = |km: f64, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
         // three letters begin the names of countless villages ("Hnojné"), "Drogh" those of few;
         // with the continent in view, nothing whose name isn't complete yet is too far away
         let begun = rr < 0.95 && (far_spot_km >= w.far_km || geo && qlen > w.short_len);
-        if !ctx.last_partial || begun {
+        if !ctx.last_partial || begun || city {
             return 0.0;
         }
         let far_km = if geo { w.far_km } else { far_spot_km };
@@ -1790,6 +1791,7 @@ fn score(
                 .any(|n| n.starts_with(&q.norm));
         let away = place(&d, lon, lat);
         let geo = geographic(k);
+        let city = city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1801,13 +1803,13 @@ fn score(
             sel: sel(text_sel, rr, imp, lon, lat, other)
                 + if starts { w.sel_start } else { 0.0 }
                 + if rr >= 0.95 { w.sel_exact } else { 0.0 }
-                - w.sel_factor * (border(away, lon, lat, imp) + far_typed(away.0, geo, rr, imp)),
+                - w.sel_factor * (border(away, lon, lat, imp) + far_typed(away.0, geo, city, rr, imp)),
             less: 0.0,
             all,
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
-            city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
+            city,
             key: name_n,
             place: away,
             geo,
@@ -1943,7 +1945,7 @@ fn score(
             let imp = if c.rr >= 0.95 { c.imp } else { c.imp * imp_factor };
             // Photon's short queries demote objects of type "other" (POIs, land use …)
             let kind = if short && !c.other { w.short_final } else { 0.0 };
-            let away = border(c.place, c.lon, c.lat, c.imp) + far_typed(c.place.0, c.geo, c.rr, c.imp);
+            let away = border(c.place, c.lon, c.lat, c.imp) + far_typed(c.place.0, c.geo, c.city, c.rr, c.imp);
             let s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
                 format!("score {s:.3} = text {text:.3} + rerank {:.3} + importance {imp:.4} + location {loc:.3} + address {addr} - away {:.3}; home {}; selection {:.2}", c.rr, away, home_cc.unwrap_or(""), c.sel)

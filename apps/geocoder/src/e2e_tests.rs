@@ -1378,6 +1378,11 @@ fn the_nearest_in_the_country() {
             dumped("de", 200 + i, "amenity=doctors", 0.1, "HNO", (12.0 + east, 52.5)),
         ]
     }));
+    // a named city's own, and one 50 km away whose street only begins so
+    let with = |place: String, address: &str| place.replace(r#""centroid""#, &format!(r#""address":{address},"centroid""#));
+    places.push(with(dumped("de", 300, "office=insurance", 0.0, "AOK", (10.13, 54.32)), r#"{"city":"Kiel"}"#));
+    let near = r#"{"street":"Kieler Straße","city":"Ulm"}"#;
+    places.push(with(dumped("de", 301, "office=insurance", 0.0, "AOK", (9.98, 48.4)), near));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -1387,6 +1392,7 @@ fn the_nearest_in_the_country() {
         assert_eq!(found, [1, 2, 3, 4, 5], "zoom {zoom}");
         // the village itself is found from there
         assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
+        assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[0], 300);
     }
 }
 
