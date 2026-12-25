@@ -542,7 +542,7 @@ impl Towns {
                 out.push(whole);
             }
         }
-        out.retain(|n| !n.is_empty());
+        out.retain(|n| n.chars().any(char::is_alphabetic));
         out.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         out.dedup();
         out

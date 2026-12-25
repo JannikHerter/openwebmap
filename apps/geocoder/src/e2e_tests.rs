@@ -722,12 +722,12 @@ fn the_municipality_of_a_village_is_typed() {
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
         r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België / Belgique"}}]}"#.to_string(),
     ];
-    // (the last two: a street of the same name in the town and in the rest of its province)
     for (id, street, hn, importance, address, lon) in [
         (1, "Rue de Boncelles", "84", 0.00001, r#""city":"Ougrée","other":["BE-WAL","Seraing"]"#, 5.53),
         (2, "Rue de Fraigneux", "84", 0.00001, r#""city":"Seraing","suburb":"Boncelles","other":["BE-WAL"]"#, 5.52),
         (3, "Rue Abel", "11", 0.00001, r#""city":"Morlanwelz-Mariemont","other":["BE-WAL","Morlanwelz"]"#, 4.24),
         (4, "Rue Abel Hélin", "11", 0.00001, r#""city":"Morlanwelz-Mariemont","suburb":"Morlanwelz""#, 4.25),
+        // a street of the same name in the town and in the rest of its province
         (5, "Rue du Pont", "3", 0.00001, r#""city":"Namur","county":"Namur""#, 4.86),
         (6, "Rue du Pont", "3", 0.2, r#""city":"Dinant","county":"Namur""#, 4.91),
         // the house is on another street than the one Nominatim put it under ("other")
