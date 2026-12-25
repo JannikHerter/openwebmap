@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Make room on the runner's disk
@@ -93,7 +93,7 @@ jobs:
           REGION_COUNTRIES="$(jq -r .countries data/generation.json)"
           export REGION_COUNTRIES
           scripts/ci/measure.sh "cut the regions" scripts/data/cut-offline-search.sh data/search/geocoder/index data/cut "${regions[@]}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: offline-cut
           path: data/cut
@@ -108,15 +108,15 @@ jobs:
     timeout-minutes: 350
     outputs: { left: "${{ steps.ask.outputs.left }}" }
     steps: &texts
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: offline-cut
           path: data/cut
       # (of the jobs before this one, and of this one's earlier attempt; none is no error)
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: wiki-texts-*
           path: data/parts
@@ -136,7 +136,7 @@ jobs:
           python3 -I -c 'import sqlite3, sys; assert sqlite3.connect(sys.argv[1]).execute("PRAGMA integrity_check").fetchone() == ("ok",)' data/cache.sqlite
           zstd -q -T0 -10 data/cache.sqlite -o data/cache.sqlite.zst
           [[ $code == 0 || $code == 75 ]] || echo "refused=1" >>"$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wiki-${{ github.job }} # (wiki-texts-1)
           path: data/cache.sqlite.zst
@@ -175,21 +175,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: offline-cut
           path: data/cut
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: wiki-texts-*
           path: data/parts
       - run: |
           scripts/data/offline-wiki-release.sh get data/cache.sqlite
           scripts/ci/measure.sh "add the texts" scripts/data/offline-search-files.py texts data/cut data/cache.sqlite
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: offline-search
           path: data/cut
