@@ -199,6 +199,7 @@ prepare_feed() { # feed id
   for line in "${TRANSIT_PREPARE[@]}"; do
     rest="${line#*|}"
     if [[ ${line%%|*} == "$id" ]]; then own+=("${rest%%|*}" "${rest#*|}"); fi
+    if [[ $line == "$id|--not-in|"* ]]; then stamp+=" $(stat -c '%s %Y' "${rest#*|}" 2>/dev/null || true)"; fi
   done
   stamp+="${own[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"

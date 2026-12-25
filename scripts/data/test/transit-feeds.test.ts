@@ -107,10 +107,23 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb cz-brno cz-pid cz-pmdp eu-blablacar-bus eu-flixbus".split(" "),
-      ..."fi hr-zagreb ie ie-ferries is lv-vivi no rs-beograd rs-beograd-suburban".split(" "),
-      ..."rs-nis se si-nap sk-bratislava de nl nl nl".split(" "),
-      "prepare 52",
+      ..."de nl lu ch al-tirana at-oebb cz-brno cz-pid cz-pmdp".split(" "),
+      ..."es-fgc es-madrid-bus es-madrid-interurban es-madrid-rail es-malaga es-mallorca".split(
+        " ",
+      ),
+      ..."es-metro-bilbao es-renfe es-renfe-cercanias es-valencia".split(" "),
+      ..."eu-blablacar-bus eu-flixbus".split(" "),
+      ..."fi hr-zagreb ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
+        " ",
+      ),
+      ..."it-toscana-tft it-trento lv-vivi no pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(
+        " ",
+      ),
+      ..."pl-szczecin pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(" "),
+      ..."rs-nis se si-nap sk-bratislava".split(" "),
+      // realtime
+      ..."de nl nl nl es-fgc pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      "prepare 54",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -529,11 +542,14 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(late.out).toContain("most trips end within days");
     expect((await report("2027-01-08")).code).toBe(1);
 
+    expect((await report("2026-12-29")).out).not.toContain("that end within");
     // not when the whole file ends, as with the timetable year
     files["/a.zip"] = { body: gtfs(60, "20261201", "20270105"), date: "2026-12-24" };
     await run(["download"]);
     Object.assign(st, state());
-    expect((await report("2027-01-04")).code).toBe(0);
+    const ending = await report("2027-01-04");
+    expect(ending.code).toBe(0);
+    expect(ending.out).toMatch(/Files that end within 7 days.*: a \(2027-01-05\)/);
     expect((await report("2027-01-06")).code).toBe(1);
   });
 

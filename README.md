@@ -16,7 +16,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Ireland and parts of ten more countries
+  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Ireland and parts of fourteen more countries
   (listed below).
   Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
@@ -67,7 +67,7 @@ Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Tür
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
 Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden and Ireland, and parts of Austria (ÖBB's trains), France (not the local transport of
 Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (Bratislava), Slovenia (not the city
-buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Albania (Tirana), Latvia (trains) and Iceland (Strætó), and long-distance
+buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon's region), Italy and Poland (some cities, no trains), and long-distance
 coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
 (Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
 **much better in the Netherlands than in Germany for now**, see below.

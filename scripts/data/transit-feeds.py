@@ -47,6 +47,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   everybody (transit-prepare-feed.py, 6.)
     filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
                   bus poles next to each other (transit-prepare-feed.py, 8.)
+    not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
+                  that one are left out here, while it's good enough to replace them (see replaces)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -136,6 +138,8 @@ COMPARE_DAYS = 14
 RETRY_BROKEN_DAYS = 7
 # another feed's trips are left out only while the file with the same ones goes on for this long
 REPLACES_DAYS = 14
+# The report names files that end within this many days
+ENDS_SOON_DAYS = 7
 
 
 class Bad(Exception):
@@ -236,6 +240,9 @@ def shell():
             print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
         if f.get("filler_transfer"):
             print("prepare", f"{f['id']}|--filler-transfer|{f['filler_transfer']}")
+        other = next((g for g in feeds if g["id"] == f.get("not_in")), None)
+        if other and replaces(other, state):
+            print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])
@@ -658,12 +665,19 @@ def report(out):
             live.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid,
                          "url": f.get("rt_licence_at") or f.get("licence_at"), "licence": name, "licenceUrl": licence_url,
                          "realtime": True})
+    # (not a fault: many publishers renew their files days before the end)
+    soon = sorted((state[f["id"]]["last_day"], f["id"]) for f in feeds if os.path.exists(zip_of(f["id"]))
+                  and day.isoformat() <= state.get(f["id"], {}).get("last_day", "")
+                  < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat())
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
+    if soon:
+        text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
+                 + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
     print(text, end="")
