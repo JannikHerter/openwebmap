@@ -123,10 +123,6 @@ QUESTIONS = {
     # its conditions for the ODbL want published again? Waiting: the ODbL files with a
     # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
     "transfer-times": False,
-    # Cyprus' access point asks to show its logo, not only its name, in every app that uses its data
-    # (https://www.traffic4cyprus.org.cy/pages/terms-and-conditions, read 2026-12-24). Do we? With a
-    # yes "cy" also goes into TIMETABLES (regions.sh) and into both apps' coverage lists.
-    "cynap-logo": False,
 }
 
 # a zip must at least have these
@@ -244,6 +240,9 @@ def shell():
         other = next((g for g in feeds if g["id"] == f.get("not_in")), None)
         if other and replaces(other, state):
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
+        # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
+        if not f.get("rt"):
+            print("prepare", f"{f['id']}|--same-trips|merge")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])

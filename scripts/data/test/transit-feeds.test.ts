@@ -98,7 +98,7 @@ describe("transit-feeds.jsonl", () => {
       "bash",
       [
         "-c",
-        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "prepare \${#TRANSIT_PREPARE[@]}"`,
+        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "merged $(printf '%s\n' "\${TRANSIT_PREPARE[@]}" | grep -c same-trips)" "prepare \${#TRANSIT_PREPARE[@]}"`,
         "_",
         join(root, "scripts/data"),
       ],
@@ -107,7 +107,8 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb cz-brno cz-pid cz-pmdp".split(" "),
+      ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
+      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk".split(" "),
       ..."es-fgc es-madrid-bus es-madrid-interurban es-madrid-rail es-malaga es-mallorca".split(
         " ",
       ),
@@ -116,14 +117,15 @@ describe("transit-feeds.jsonl", () => {
       ..."fi hr-zagreb ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
         " ",
       ),
-      ..."it-toscana-tft it-trento lv-vivi no pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(
-        " ",
-      ),
+      ..."it-toscana-tft it-trento lt lv-vivi no".split(" "),
+      ..."pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(" "),
       ..."pl-szczecin pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(" "),
       ..."rs-nis se si-nap sk-bratislava".split(" "),
       // realtime
-      ..."de nl nl nl es-fgc pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "prepare 54",
+      ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
+      ..."pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      "merged 289",
+      "prepare 347",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -146,7 +148,7 @@ it("takes the coaches across borders only where the countries have eu, as coache
   );
   const without = (await run(["shell"])).out;
   expect(without).toContain("feed a|");
-  expect(without).not.toMatch(/feed c|prepare/);
+  expect(without).not.toMatch(/feed c|prepare c|--drop/);
   const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "de eu" });
   expect(out).toMatch(/^feed c\|/m);
   // whose trips the country's own file then leaves out
@@ -195,6 +197,13 @@ it("leaves out trips that another file has only while that file is good", async 
   expect(await on({ last_day: "2027-06-01" })).toBe(true);
   expect(await on({ last_day: "2027-01-06" })).toBe(false);
   expect(await on({ first_day: "2026-12-25", last_day: "2027-06-01" })).toBe(false);
+});
+
+it("merges trips that are the same on other days, but not of a feed with realtime data", async () => {
+  const rt = "https://a.example/rt";
+  list({ id: "a" }, { id: "b", rt }, { id: "c", rt, rt_licence: "CC-BY-4.0" });
+  const { out } = await run(["shell"]);
+  expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual(["prepare a|--same-trips|merge"]);
 });
 
 it("leaves out the feeds that wait for an answer, until it is a yes", async () => {

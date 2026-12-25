@@ -90,8 +90,25 @@ class DocInfo(
 ) {
     /** Without an airport's codes, for a query they don't count for (`airportCodesCount`). */
     fun withoutCodes(): DocInfo =
-        if ("iata" !in names && "icao" !in names) this
-        else DocInfo(osm, names - "iata" - "icao", housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points)
+        if ("iata" !in names && "icao" !in names) this else with(names - "iata" - "icao")
+
+    /**
+     * For a typo search, which corrects words to those of a place's names, but not to its
+     * abbreviations and official names, which nobody sees: "hhu düseldorf" is the university, but
+     * "Verdun" not the town Verden (Aller), "Verden" for short (search.rs `only_typed_right`).
+     */
+    fun onlyTypedRight(words: Collection<String>): DocInfo {
+        if ("short" !in names && "official" !in names) return this
+        val left = names.toMutableMap()
+        for (k in listOf("short", "official")) {
+            val typed = names[k]?.split(';')?.filter { n -> normPhrase(n).split(' ').all { it in words } }.orEmpty()
+            if (typed.isEmpty()) left -= k else left[k] = typed.joinToString(";")
+        }
+        return with(left)
+    }
+
+    private fun with(names: Map<String, String>) =
+        DocInfo(osm, names, housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points)
 }
 
 @Serializable

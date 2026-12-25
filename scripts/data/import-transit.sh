@@ -92,9 +92,9 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
   echo "  update_interval: 60"
   echo "  http_timeout: 30"
   echo "  feeds:"
-  local line id url licence publisher
+  local line id url
   for line in "${TRANSIT_GBFS_FEEDS[@]}"; do
-    IFS='|' read -r id url licence publisher <<<"$line"
+    IFS='|' read -r id url _ <<<"$line"
     echo "    $id:"
     echo "      url: $url"
   done
@@ -164,7 +164,7 @@ print()' >"$out"
 # zip itself if the feed can't be unpacked: that import needs more memory, but works). Fails when
 # a feed with stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it
 # can't unroll too (the Swiss feed: an hour and 10 GB instead of a minute). Likewise one with
-# options of its own (TRANSIT_PREPARE). Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
+# options of its own (TRANSIT_PREPARE), but for --same-trips, which only makes it smaller. Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
 # when the disk is full.
 FIRST_DAY="$(date -u +%F)"
 # Whether a feed's zip has stay-seated transfers (transfer_type 4 in transfers.txt).
@@ -194,11 +194,15 @@ prepare_feed() { # feed id
   # on the same day reuses it)
   stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
   if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
-  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() line rest rc=0
+  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() must=0 line rest rc=0
   if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then options=(); fi
   for line in "${TRANSIT_PREPARE[@]}"; do
     rest="${line#*|}"
-    if [[ ${line%%|*} == "$id" ]]; then own+=("${rest%%|*}" "${rest#*|}"); fi
+    if [[ ${line%%|*} == "$id" ]]; then
+      own+=("${rest%%|*}" "${rest#*|}")
+      # (only makes the import smaller)
+      if [[ ${rest%%|*} != --same-trips ]]; then must=1; fi
+    fi
     if [[ $line == "$id|--not-in|"* ]]; then stamp+=" $(stat -c '%s %Y' "${rest#*|}" 2>/dev/null || true)"; fi
   done
   stamp+="${own[*]}"
@@ -210,7 +214,7 @@ prepare_feed() { # feed id
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
-  elif [[ ${#own[@]} -gt 0 ]] || seated_transfers "$src"; then
+  elif [[ $must == 1 ]] || seated_transfers "$src"; then
     echo "    could not unpack $id, and it must not be imported from the zip (stay-seated transfers, or options of its own)" >&2
     return 1
   else
@@ -223,7 +227,7 @@ prepare_feed() { # feed id
   fi
 }
 
-# Unpacks the feeds, as many at once as there are cores (a core and up to 0.4 GB each), each
+# Unpacks the feeds, as many at once as there are cores (a core and up to 2 GB each, for Finland), each
 # with its log in one piece. A feed that fails is broken (transit-feeds.py): its older file is
 # unpacked instead, or it is left out. Fails when a required one can't be replaced, or when
 # the disk is full.
@@ -371,10 +375,10 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url licence publisher rt rt_id rt_url rt_gap n
+    local line id url rt rt_id rt_url n
     CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
-      IFS='|' read -r id url licence publisher <<<"$line"
+      IFS='|' read -r id url _ <<<"$line"
       [[ -s "$T/feeds/$id.gtfs.zip" ]] || continue
       CONFIG_DATASETS+=("$id")
       echo "    $id:"
@@ -388,7 +392,7 @@ YAML
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
         for rt_line in "${TRANSIT_RT_FEEDS[@]}"; do
-          IFS='|' read -r rt_id rt_url rt_gap <<<"$rt_line"
+          IFS='|' read -r rt_id rt_url _ <<<"$rt_line"
           [[ $rt_id == "$id" ]] || continue
           n=$((n + 1))
           # the same ids as write_rt_feeds
