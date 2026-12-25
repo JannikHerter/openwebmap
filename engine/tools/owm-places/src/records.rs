@@ -118,6 +118,15 @@ impl Parts {
         }
     }
 
+    /// Another town that it can be searched for with, by its tags.
+    pub fn also_in<'a>(&mut self, tags: impl Iterator<Item = (&'a str, &'a str)>) {
+        for (l, name) in local_names(tags) {
+            if self.parts.get("city").and_then(|city| city.get(&l)) != Some(&name) {
+                self.also(&l, &name);
+            }
+        }
+    }
+
     pub fn json(&self) -> Map<String, Value> {
         let mut out = Map::new();
         for (field, names) in &self.parts {
