@@ -237,6 +237,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   same two points, options and language, with Valhalla's own alternatives, elevations and
   road labels. Refresh, a new position, a change of server or going offline starts over.
   Weather warnings are fetched again. Driving, transit and guidance requests stay live.
+- **Stays at the stops** (`core/api/Visits.kt`, a port of the web app's `directions/visits.ts`,
+  and `ui/StopTimes.kt`): how long the trip stays at a stop, when it leaves at the earliest and
+  when it has to be there, with the arrival and departure at each stop and a warning when it is
+  too late or the place is closed then. What is asked of the router for it, and what it doesn't
+  know, is the same as [on the web](architecture.md#web-app-appsweb). Guidance and
+  Android Auto count the stays ahead in the arrival time. A pinned shortcut keeps the stays,
+  not the times on the clock.
 - **Moving a pin on the map** (web: `map/Markers.tsx`, draggable in the directions view): a
   long press on the start, a stop or the destination picks it up, and the trip goes to where
   it is let go (named after the address there if one is within 60 m, as the web app's
@@ -331,7 +338,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   in driving time compared with the current ETA, excluding time spent at the new stop.
   Only **Add stop** switches guidance to that route. Moving or losing GPS closes the search.
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
-  as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
+  as vegan, outdoor seating or card payment from the web app's `place/attributes.ts`, opening
   hours with "open now" where they are simple enough to work out, on the place's clock
   (Europe/Brussels, as the web app's `place/simpleHours.ts`) and, on a tap, as a week from
   today on; phone, website, the menu: `website:menu`, or at a restaurant, café or bar without
@@ -351,14 +358,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
-  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
+  party; each photo with its credit), the weather (a tap opens the next 24 hours with rain and wind,
+  `core/model/ForecastHours.kt`), official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
   and its disclaimer) and the air quality of the nearest
   measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
   (Wikivoyage) and open reviews (Mangrove, `core/api/Reviews.kt`). A review is written without
-  an account: the phone signs it with its own P-256 key, made in the Android keystore and never
-  leaving it (`data/ReviewKeys.kt`), as an ES256 JWT of the same shape as the browser's; the
-  places service checks it as it does the web app's. The card's footer reports a problem as an
+  an account: the phone signs it with its own P-256 key (`data/ReviewKeys.kt`), as an ES256 JWT of
+  the same shape as the browser's; the places service checks it as it does the web app's. With the
+  key it can be edited and deleted, and the key can be backed up in the settings
+  ([places.md](data-sources/places.md#editing-and-deleting)). The card's footer reports a problem as an
   anonymous OpenStreetMap note through the places service (ADR 0006), opens the object in
   OpenStreetMap's editor, and links to it. "Add a missing place" (a dropped pin's card, the end of the
   search results) sends such a note with the place's name, kind and suggested tags
@@ -469,8 +478,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   back from the snackbar.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
-  long press drops a pin anywhere. While a route is planned an empty spot does nothing. A
-  place tapped low on the map is moved above the opening sheet.
+  long press drops a pin anywhere. While a route is planned the card opens over it: the
+  route stays on the map, "Add stop" puts the place where it comes along the way, and Back
+  returns to the trip. Beside a side panel it is a small card on the map (`TripCard`), so the
+  directions stay in view; "Details" opens the whole card in the panel. A place tapped low on the map is moved above the opening sheet.
 - **Reachable area and measuring** (the web app's `reach/` and `measure/`): every card has
   "Reachable within" (`Router.isochrone`, `core/api/Isochrone.kt`: the area reachable in 10,
   15, 30 or 60 minutes by car, bike or on foot, with the route options and, by car, live
@@ -554,7 +565,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
   The web app's QR code for it is left out: the phone shares the link instead. A saved place
   has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
-  card, which the files and links carry along.
+  card, which the files and links carry along. A full list takes no new place, and a full disk
+  is said too (`PlaceStore.notStored`); a `places.json` it can't read is kept as
+  `places-unreadable.json`.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button on a list in Saved places (the
   general list's in the header) shares it read-only as a `#list=` link, compressed in the
@@ -562,7 +575,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Include my notes". A list link, from the phone or a browser, opens its own panel with the
   places as purple dots on the map; a dot or row opens the place (the user's own saved one, if
   it is saved), "Save a copy" adds the new places to a list of its name and never pushes out
-  the user's own at the 100-place limit. Back closes the list. The web app's QR code is left
+  the user's own when they are full (3,000). A list of more than 200 places doesn't fit into a
+  link, and the dialog says so. Back closes the list. The web app's QR code is left
   out (the phone shares the link), and the list isn't kept when Android ends the app.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
@@ -690,8 +704,9 @@ keyPassword=…
 
 Without it (CI, other machines) `assembleRelease` makes `app-release-unsigned.apk` as before.
 The key (made 2026-12-05: RSA 4096, PKCS12, `CN=OpenWebMap, O=OpenWebMap`, valid until 2056)
-lives only on the maintainer's PC, outside the repository. **Back up both files**, together
-with the password: an app can only be updated with the key it was first published with.
+lives only on the maintainer's PC, outside the repository. **Back up both files** with
+`scripts/backup.sh key` (encrypted, [hosting.md](hosting.md#backup)) and keep a copy on a second
+device: an app can only be updated with the key it was first published with.
 Its SHA-256 fingerprint
 `F6:57:F4:C4:3B:0B:B6:13:42:32:F7:82:7E:56:89:6A:4C:15:9E:A8:ED:47:3A:F1:F8:BA:A1:1F:86:8D:45:48`
 is `OWM_ANDROID_CERT_SHA256` on openwebmap.org (`infra/.env`), so the server vouches for the
@@ -1437,7 +1452,8 @@ the app's folder on the shared storage (Android removes them with the app):
   the map draws without them.
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
-  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
+  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
+  server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
   The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
   the app downloads that when the list names it and unpacks it on the way into the same
   `.routing.tar` ([below](#packed-routing-tiles)).

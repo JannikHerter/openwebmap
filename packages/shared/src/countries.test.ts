@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync } from "node:zlib";
 import { expect, it } from "vitest";
-import { countryAt, KNOWN_COUNTRIES } from "./countries.ts";
+import { countryAt, countryBox, KNOWN_COUNTRIES } from "./countries.ts";
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8");
 
@@ -29,6 +29,17 @@ it("says nothing outside the countries it knows, instead of guessing one", () =>
     [-74, 40.7, "New York"],
   ] as const)
     expect([name, countryAt([lon, lat])]).toEqual([name, undefined]);
+});
+
+it("knows the box around a country", () => {
+  const [w = 0, s = 0, e = 0, n = 0] = countryBox("nl") ?? [];
+  // from the North Sea to Bad Nieuweschans, from Vaals to the Wadden islands
+  expect(w).toBeLessThan(3.36);
+  expect(s).toBeCloseTo(50.75, 1);
+  expect(e).toBeCloseTo(7.2, 1);
+  expect(n).toBeGreaterThan(53.5);
+  expect(n).toBeLessThan(56);
+  expect(countryBox("us")).toBeUndefined();
 });
 
 it("knows exclaves and holes", () => {

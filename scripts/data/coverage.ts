@@ -41,6 +41,9 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
   "barcelona-flow": "Barcelona",
   sct: "Catalonia",
+  saxony: "Saxony",
+  brandenburg: "Brandenburg",
+  "schleswig-holstein": "Schleswig-Holstein",
 };
 
 /**
@@ -51,7 +54,19 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
  */
 const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
   sharing: { de: "part", be: "part", lu: "part" },
-  charging: { nl: "whole", lu: "whole", de: "part", ch: "whole", li: "whole", be: "part" },
+  charging: {
+    nl: "whole",
+    lu: "whole",
+    ch: "whole",
+    li: "whole",
+    fi: "whole",
+    lt: "whole",
+    ie: "whole",
+    gr: "whole",
+    de: "part",
+    fr: "part",
+    be: "part",
+  },
   fuel: { be: "part", lu: "part" },
   parking: { de: "part", nl: "part", be: "part" },
   air: { de: "whole", be: "whole" },
@@ -88,6 +103,14 @@ const RADAR_GAPS: Record<string, Cell> = {
   cy: undefined, // outside the composite
   fo: undefined,
   va: undefined,
+};
+
+/**
+ * Served countries whose aerial photos `imagery-coverage.json` alone would get wrong: it only has
+ * outlines of areas with photos, and a source's area can take in a neighbour.
+ */
+const PHOTO_NOTES: Record<string, Cell> = {
+  va: "whole", // in Lazio's
 };
 
 function regionLists(): { served: string[]; timetables: string[] } {
@@ -152,7 +175,8 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some(live)) return undefined;
-    return own.every(live) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    // where timetables are missing, the delays are too: all of Bulgaria's feeds have them, only Sofia's is there
+    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {
@@ -169,6 +193,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     resolveSources(IMAGERY_SOURCES, outlines).flatMap((s) => s.source.regions),
   );
   const photos = (c: string): Cell => {
+    if (c in PHOTO_NOTES) return PHOTO_NOTES[c];
     const areas = Object.keys(outlines).filter((a) => a.slice(0, 2).toLowerCase() === c);
     const have = areas.filter((a) => withPhotos.has(a));
     return have.length ? (have.length === areas.length ? "whole" : "part") : undefined;

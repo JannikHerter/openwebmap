@@ -33,9 +33,6 @@ import kotlin.math.abs
 private val OSM_LETTERS = mapOf("node" to "n", "way" to "w", "relation" to "r")
 private val OSM_TYPES = mapOf("n" to "node", "w" to "way", "r" to "relation")
 
-/** At most this many places from one file. */
-const val MAX_IMPORT = 1000
-
 @OptIn(ExperimentalSerializationApi::class)
 private val pretty = Json {
     prettyPrint = true
@@ -224,16 +221,15 @@ private fun fromKML(xml: String): List<SavedPlace> = PLACEMARK.findAll(xml).mapN
     makePlace(lon, lat, tagText(POINT.replaceFirst(body, ""), "name"))
 }.toList()
 
-/** Places from a GeoJSON, GPX or KML file (at most 1000). */
+/** Places from a GeoJSON, GPX or KML file: all of them, `mergePlaces` says how many fit. */
 fun parsePlaces(text: String): List<SavedPlace> {
     val trimmed = text.trimStart()
-    val places = when {
+    return when {
         trimmed.startsWith("{") -> runCatching { fromGeoJSON(Json.parseToJsonElement(trimmed)) }.getOrDefault(emptyList())
         Regex("<gpx\\b", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> fromGPX(trimmed)
         Regex("<kml\\b", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> fromKML(trimmed)
         else -> emptyList()
     }
-    return places.take(MAX_IMPORT)
 }
 
 /**
@@ -259,8 +255,7 @@ private fun pointsOf(text: String, tag: String): List<LngLat> =
 /**
  * Adds imported places to the saved ones, skipping duplicates (same id). Home and work stay
  * where they are: an imported label only counts if no saved place has it yet. Only as many as
- * fit into the saved places (MAX_SAVED): the next save would drop the rest again, and the
- * user's own with them.
+ * fit into the saved places (MAX_SAVED).
  */
 fun mergePlaces(saved: List<SavedPlace>, imported: List<SavedPlace>): MergedPlaces {
     val ids = saved.map { it.place.id }.toMutableSet()

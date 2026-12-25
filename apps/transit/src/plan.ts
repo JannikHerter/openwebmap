@@ -25,6 +25,7 @@ import type {
   MotisPlace,
   MotisPlan,
   PlanOffset,
+  Turn,
 } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
@@ -53,6 +54,8 @@ export interface AccessSide {
 }
 
 export interface PlanDeps {
+  /** Every search of the plan in MOTIS waits for its turn here (line.ts); none: at once. */
+  turn?: Turn;
   motis: Motis;
   valhalla: Valhalla;
   stationExits?: StationExits;
@@ -327,6 +330,7 @@ const LONG_WALK_LAST_MS = 8_000;
  * When MOTIS' first search took longer than this, those for better trips (transfers.ts,
  * longwalks.ts) together get this share of that time: the apps wait 15 s, and the first answer
  * is right without them. What missed changes cost has a limit of its own.
+ * The time in line for MOTIS (line.ts) counts too: the apps wait through both.
  */
 const SLOW_MS = 3_000;
 const SLOW_MORE = 0.3;
@@ -417,6 +421,7 @@ function longWalkSearch(
                   chargedOffsets(a, q.preMaxS),
                   chargedOffsets(b, q.postMaxS),
                   signal,
+                  deps.turn,
                 ),
               ),
         ),
@@ -712,7 +717,7 @@ export async function plan(
     const ended = left() > 0 ? AbortSignal.timeout(left()) : AbortSignal.abort();
     const stop = signal ? AbortSignal.any([signal, ended]) : ended;
     const search: SearchOn = async (q, departures) => {
-      const found = await deps.motis.departures(q, departures, toOffsets, left(), stop);
+      const found = await deps.motis.departures(q, departures, toOffsets, left(), stop, deps.turn);
       const complete = async (itineraries: MotisItinerary[]) => {
         for (const { legs } of itineraries) nameTrains(legs);
         const filled = await Promise.all(itineraries.map((it) => fillLegs(it, [], destSides)));
@@ -739,9 +744,9 @@ export async function plan(
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
   ) => {
-    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal);
+    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal, deps.turn);
     const began = Date.now();
-    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal);
+    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal, deps.turn);
     const tookMs = Date.now() - began;
     if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
     else {
@@ -752,12 +757,12 @@ export async function plan(
     }
     try {
       const itineraries = await withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
-        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal);
+        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal, deps.turn);
         const leftMs = Math.max(0, slow.until - Date.now());
         q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
         const deadline = AbortSignal.timeout(leftMs);
         const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop), stop);
+        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn), stop);
       });
       return { ...res, itineraries };
     } catch (e) {
