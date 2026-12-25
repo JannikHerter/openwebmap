@@ -26,7 +26,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
-import { OfflineNotice } from "./offline/OfflineMaps.tsx";
+import { OfflineNotice } from "./offline/OfflineNotice.tsx";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
@@ -60,8 +60,7 @@ import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { asTripCard, TRIP_CARD, useClosePlace, usePanelView, useTripCard } from "./ui/tripCard.ts";
-import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
-import { RadarLayer } from "./weather/RadarLayer.tsx";
+import { preloadWeatherLayers, WeatherLayers } from "./weather/WeatherLayers.tsx";
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
 // them for offline use). The home panel, search and map stay in the main bundle.
@@ -84,8 +83,8 @@ const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation")
 
 /**
  * Fetches the views most visits open soon: a category's places, whose chips are on the first
- * screen, once MapLibre is there; a place's card, street photos and directions once the map has
- * drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
+ * screen, once MapLibre is there; a place's card, street photos, directions and the weather layers
+ * once the map has drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
  * SearchChips and SearchBar get a head start.
  */
 function PreloadViews() {
@@ -100,6 +99,8 @@ function PreloadViews() {
         void PlaceCard.preload();
         void StreetViewer.preload();
         void DirectionsPanel.preload();
+        // switched on during navigation after a deploy, their old file would be gone: a reload ends it
+        preloadWeatherLayers();
       });
     };
     map.once("idle", preload);
@@ -709,7 +710,7 @@ export function App() {
           <QuietPois />
           <MapInteractions />
           <MapKeyboard />
-          {view !== "navigating" ? <MapControls /> : null}
+          {view !== "navigating" ? <MapControls onReachLayers={preloadWeatherLayers} /> : null}
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
@@ -717,8 +718,7 @@ export function App() {
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
-          <RadarLayer />
-          <AirQualityLayer />
+          <WeatherLayers />
           <StreetSky />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
