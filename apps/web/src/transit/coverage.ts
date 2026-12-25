@@ -34,7 +34,7 @@ const TIMETABLES: ReadonlySet<string> = new Set([
  * (`some`: only single regions, cities or operators).
  */
 export type TransitGap = "noTrains" | "noCities" | "some";
-const GAPS: ReadonlyMap<string, TransitGap> = new Map([
+export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["pt", "noTrains"],
   ["it", "noTrains"],
   ["pl", "noTrains"],

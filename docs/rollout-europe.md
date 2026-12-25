@@ -405,7 +405,8 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 - **The map while `data/keep` is there** (seconds): `cp -alf data/keep/tiles/. data/tiles/`. If Türkiye's offline region is there already, run `offline` after it:
   the app offers it until then.
 
-After any of these the next update is a new one, with the step `start`: a run without a step would go on with the release of the 48.
+The graph that was live stays next to it (~60 GB): `scripts/data/packed-files.sh drop data/valhalla-previous` once the old one is good.
+After going back to a release, `rm data/jobs/region-update/current` before the next update: a run without a step would go on with that release.
 
 **What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_, before the tiles left out below:
 
@@ -441,7 +442,7 @@ After any of these the next update is a new one, with the step `start`: a run wi
   Taşucu – Kyrenia is 2,416 km and 54 h.
 - **Search:** [numbered streets](research/2026-12-european-addresses.md#türkiyes-numbered-streets) ("1974. Sokak No:22") are found.
 - **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
-  weather warnings (not in MeteoAlarm), and Turkish in the Android app.
+  weather warnings (not in MeteoAlarm), rain radar (no data in OPERA's image, most of the country is outside it), and Turkish in the Android app.
 
 ### Timetables
 
