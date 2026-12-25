@@ -528,7 +528,8 @@ fn a_section_with_several_villages_does_not_say_which_one_it_is() {
         let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city=Stadt{own}"));
         let parts = ask("de", &town, &[], &shop).parts;
         let has = |id| parts.iter().any(|p| p.1 == Named::Object(Id::Node(id)));
-        assert!(has(2) && !has(3), "{own}: {parts:?}");
+        // the nearest village, and the hamlet that is nearer still
+        assert!(has(2) && has(3), "{own}: {parts:?}");
     }
     let shop = point(9, (1900.0, 0.0), "shop=bakery, addr:city=Stadt");
     assert!(ask("de", &town, &[], &shop).parts.iter().all(|p| p.1 != Named::Object(Id::Node(2))));

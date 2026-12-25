@@ -689,7 +689,7 @@ impl<'a> Case<'a> {
             }
         }
         // "Hohenlepte" is a section with four villages: that somebody names it too says nothing about which of them this is.
-        // (a hamlet nearby is no news then: it belongs to one of them.) A section called after a suburb is that suburb
+        // A section called after a suburb is that suburb
         let old =
             |name: &Named| seat.is_some_and(|s| s.size <= Size::Village && *name == Named::Object(s.id));
         let unknown = found.iter().all(|f| old(&f.1)) && seat.is_none_or(|s| s.size <= Size::Village);
@@ -701,8 +701,7 @@ impl<'a> Case<'a> {
             // a hamlet belongs to a village, and people write either; if the hamlet is known, the village has to be in the same
             // part of the municipality
             let village = || self.nearest_settlement(|s| s.size <= Size::Village && here(s));
-            let any = |s: &Settlement| here(s) && (seat.is_none() || s.size != Size::Hamlet);
-            let nearest = if unknown { self.nearest_settlement(any) } else { None };
+            let nearest = if unknown { self.nearest_settlement(here) } else { None };
             let village = if unknown || (part.is_some() && hamlet) { village() } else { None };
             let near = [village, nearest].into_iter().flatten();
             found.extend(near.map(|s| (smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))));
