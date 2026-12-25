@@ -37,22 +37,7 @@ jobs:
         with: { name: motis-pr1040, path: server, retention-days: 14, compression-level: 0 }
       - name: Luxembourg's streets
         run: |
-          mkdir -p data/{osm,tiles,assets,valhalla,valhalla-elevation,transit/upload,traffic}
-          scripts/data/download.sh osm 2>&1 | tail -3
-          BUILD_ELEVATION=0 VALHALLA_BUILD_IMAGE=upstream VALHALLA_IMAGE=openwebmap/valhalla:local scripts/data/build-routing.sh >routing.log 2>&1 || { tail -40 routing.log; exit 1; }
-          ls -la data/valhalla | head -20
-      - name: Its timetables, with both images
-        env: { TRANSIT_IMPORT_MEM: none }
-        run: |
-          scripts/data/download-transit.sh 2>&1 | tail -5
-          for i in before-1040 pr1040; do
-            MOTIS_IMAGE=localhost/openwebmap-motis:$i scripts/data/import-transit.sh build >import-$i.log 2>&1 || { tail -40 import-$i.log; exit 1; }
-            echo '[]' >data/transit/build/data/gbfs-feeds.json; echo '[]' >data/transit/build/data/gtfsrt-feeds.json
-            head -c 8 data/transit/build/data/tt.bin | xxd -p; du -sh data/transit/build/data
-            [[ $i == pr1040 ]] || cp -a data/transit/build/data data/transit/live
-          done
-      - name: The stack, as on the server
-        run: |
+          # (first: the containers run as this user)
           cat >infra/.env <<S
           UID=$(id -u)
           GID=$(id -g)
@@ -68,6 +53,23 @@ jobs:
           TRANSIT_PLAN_BURST=100000
           TRANSIT_PLAN_RATE=1000
           S
+          mkdir -p data/{osm,tiles,assets,valhalla,valhalla-elevation,transit/upload,traffic}
+          scripts/data/download.sh osm 2>&1 | tail -3
+          BUILD_ELEVATION=0 VALHALLA_BUILD_IMAGE=upstream VALHALLA_IMAGE=openwebmap/valhalla:local scripts/data/build-routing.sh >routing.log 2>&1 || { tail -15 routing.log; docker logs --tail 40 openwebmap-valhalla-1; ls -la data/valhalla; exit 1; }
+          ls -la data/valhalla | head -20
+      - name: Its timetables, with both images
+        env: { TRANSIT_IMPORT_MEM: none }
+        run: |
+          scripts/data/download-transit.sh 2>&1 | tail -5
+          for i in before-1040 pr1040; do
+            MOTIS_IMAGE=localhost/openwebmap-motis:$i scripts/data/import-transit.sh build >import-$i.log 2>&1 || { tail -40 import-$i.log; exit 1; }
+            echo '[]' >data/transit/build/data/gbfs-feeds.json; echo '[]' >data/transit/build/data/gtfsrt-feeds.json
+            head -c 8 data/transit/build/data/tt.bin | xxd -p; du -sh data/transit/build/data
+            [[ $i == pr1040 ]] || cp -a data/transit/build/data data/transit/live
+          done
+      - name: The stack, as on the server
+        id: stack
+        run: |
           docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml up -d --no-deps --no-build motis transit gateway valhalla 2>&1 | tail -5
           scripts/dev/wait-http.sh "http://127.0.0.1:8080/api/transit/v6/plan?fromPlace=49.5999,6.1342&toPlace=49.4940,5.9860&time=2026-12-28T08:00:00Z" --timeout 300 || { docker ps -a; docker logs --tail 30 openwebmap-transit-1; docker logs --tail 30 openwebmap-motis-1; docker logs --tail 20 openwebmap-gateway-1; exit 1; }
           curl -s "http://127.0.0.1:8080/api/transit/v6/plan?fromPlace=49.5999,6.1342&toPlace=49.4940,5.9860&time=2026-12-28T08:00:00Z" | head -c 500; echo; curl -skI https://localhost/ | head -2
@@ -75,7 +77,7 @@ jobs:
         run: trial/rehearse.sh small
       # the same with 424 feeds: how long the server will be without an answer
       - name: 424 feeds in both formats
-        if: "!cancelled()"
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           C="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
@@ -93,4 +95,4 @@ jobs:
           scripts/dev/wait-http.sh "http://127.0.0.1:8080/api/transit/v6/plan?fromPlace=49.5999,6.1342&toPlace=49.4940,5.9860&time=2026-12-28T08:00:00Z" --timeout 300; du -sm data/transit/*; df -h / | tail -1
           trial/rehearse.sh full
       - if: always()
-        run: for f in out/*/*.log; do echo "##[group]$f"; tail -40 "$f"; echo "##[endgroup]"; done; for f in out/*/all-events.txt; do echo "$f"; cat "$f"; done
+        run: shopt -s nullglob; for f in out/*/*.log; do echo "##[group]$f"; tail -40 "$f"; echo "##[endgroup]"; done; for f in out/*/all-events.txt; do echo "$f"; cat "$f"; done
