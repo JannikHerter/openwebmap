@@ -39,6 +39,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   brandenburg: "Brandenburg",
   "bw-incidents": "Baden-Württemberg",
   "bw-roadworks": "Baden-Württemberg",
+  "charente-maritime": "Charente-Maritime",
   cita: "motorways",
   "cita-flow": "motorways",
   gipod: "Flanders",
@@ -51,6 +52,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   sct: "Catalonia",
   "strasbourg-flow": "Strasbourg",
   verkeerscentrum: "Flanders",
+  zagreb: "Zagreb",
 };
 
 /**
