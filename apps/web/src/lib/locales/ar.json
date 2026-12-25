@@ -1045,6 +1045,7 @@
   "wxFire": "خطر حرائق الغابات",
   "wxDrought": "جفاف",
   "wxIssued": "صدر {time}",
+  "wxOsmArea": "المنطقة كما سمّتها الجهة: {area}. الحدود المستخدمة هي الحدود الإدارية من OpenStreetMap.",
   "wxSourceMeteoalarm": "المصدر: EUMETNET – MeteoAlarm (شروط مكافئة لـ CC BY 4.0)",
   "wxMapTime": "وقت التحذيرات",
   "wxMapLevels": "الشدة، من متوسطة إلى قصوى",

@@ -1,0 +1,164 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { WarningStore } from "../src/weather/dwd.ts";
+import { MeteoAlarm, parseCap } from "../src/weather/meteoalarm.ts";
+import { AREA_RULES, foldName, loadOsmAreas } from "../src/weather/osm-areas.ts";
+import { inShape, shapeOf } from "../src/weather/shapes.ts";
+
+type At = [lon: number, lat: number];
+const osm = loadOsmAreas();
+const holds = (ids: string[], areaDesc: string, at: At) =>
+  osm.place(ids, areaDesc).shapes.some((shape) => inShape(at, shape));
+
+const CAP = readFileSync(join(import.meta.dirname, "fixtures/meteoalarm-cap.xml"), "utf8");
+const geocode = (id: string) => {
+  const [type, value] = id.split(":");
+  return `<geocode><valueName>${type}</valueName><value>${value}</value></geocode>`;
+};
+/** The fixture's warning for these areas, each a name and its codes instead of the polygon. */
+const capFor = (...areas: [areaDesc: string, ...ids: string[]][]) =>
+  CAP.replace(
+    /<area>[\s\S]*?<\/area>/g,
+    areas
+      .map(([d, ...ids]) => `<area><areaDesc>${d}</areaDesc>${ids.map(geocode).join("")}</area>`)
+      .join(""),
+  );
+const POZNAN: [string, string] = ["powiat poznański", "EMMA_ID:PL3021"];
+const SWARZEDZ: At = [17.08, 52.41];
+const DURING = Date.parse("2026-12-21T23:00:00Z");
+const ENDS = Date.parse("2026-12-22T05:00:00Z");
+
+describe("OSM's outlines for area codes", () => {
+  it("places what the services warn for, by number or by name", () => {
+    // (codes and names as in warnings of December 2026)
+    const areas: [ids: string[], areaDesc: string, inside: At, outside: At][] = [
+      // around the city of Poznań, which is a district of its own
+      [["EMMA_ID:PL3021"], "województwo wielkopolskie powiat poznański", SWARZEDZ, [16.93, 52.41]],
+      [["EMMA_ID:PL3064"], "Wielkopolskie Province Poznań County", [16.93, 52.41], SWARZEDZ],
+      // Lyon is in it
+      [["NUTS3:FR716"], "Rhône", [4.84, 45.76], [5.72, 45.19]],
+      [["EMMA_ID:IT005"], "Piemonte", [7.68, 45.07], [9.19, 45.46]],
+      [["NUTS2:HU31"], "Észak-Magyarország", [20.78, 48.1], [19.04, 47.5]],
+    ];
+    for (const [ids, areaDesc, inside, outside] of areas) {
+      expect(holds(ids, areaDesc, inside), areaDesc).toBe(true);
+      expect(holds(ids, areaDesc, outside), areaDesc).toBe(false);
+    }
+  });
+
+  it("leaves out what it can't confirm", () => {
+    const missing: [string[], string][] = [
+      // sea and coast
+      [["EMMA_ID:HR802"], "Rijeka region"],
+      // the number of one district and the name of another
+      [["EMMA_ID:PL3021"], "powiat gnieźnieński"],
+      [["EMMA_ID:PL9999"], "powiat poznański"],
+      // a zone with a region's code
+      [["EMMA_ID:IT005"], "Piemonte settentrionale"],
+      [["EMMA_ID:PT009"], "Regiões Montanhosas"],
+      // a service with its own zones
+      [["EMMA_ID:ES1"], "Madrid"],
+    ];
+    for (const [ids, areaDesc] of missing)
+      expect(osm.place(ids, areaDesc), areaDesc).toEqual({ shapes: [], missing: 1 });
+    expect(osm.knows(["EMMA_ID:HR802"])).toBe(false);
+    expect(osm.knows(["EMMA_ID:PL9999"])).toBe(false);
+    expect(osm.knows(["EMMA_ID:PL3021"])).toBe(true);
+  });
+
+  it("counts several codes of one type as areas, and those of another type as the same ones", () => {
+    const list = ["EMMA_ID:FI027", "EMMA_ID:FI001"];
+    const two = osm.place(list, "Pohjois-Savo, Pohjois-Karjala");
+    expect(two).toMatchObject({ missing: 0, shapes: { length: 2 } });
+    expect(osm.place(list, "Pohjois-Savo, Suomenlahden itäosa")).toMatchObject({
+      missing: 1,
+      shapes: { length: 1 },
+    });
+    const alias = osm.place(["EMMA_ID:HR025", "NUTS3:HR034"], "Šibensko-kninska");
+    expect(alias).toMatchObject({ missing: 0, shapes: { length: 1 } });
+  });
+
+  it("compares names without accents, case, hyphens and words like 'county'", () => {
+    const fold = (name: string, country: string) =>
+      foldName(name, AREA_RULES[country] as (typeof AREA_RULES)[string]);
+    expect(fold("Emilia e Romagna", "it")).toBe(fold("Emilia-Romagna", "it"));
+    expect(fold("Raionul Hîncești", "md")).toBe(fold("Hâncești", "md"));
+    // (one letter of the alphabet or a letter and an accent)
+    expect(fold("Župa".normalize("NFD"), "hr")).toBe(fold("Župa", "hr"));
+  });
+
+  it("covers a country without gaps or overlaps", () => {
+    const file = JSON.parse(
+      readFileSync(join(import.meta.dirname, "../src/weather/osm-areas.json"), "utf8"),
+    ) as { areas: Record<string, [string, string, string][]> };
+    expect(Object.keys(file.areas).sort()).toEqual(Object.keys(AREA_RULES).sort());
+    const districts = (file.areas.pl ?? []).flatMap(
+      ([code, , name]) => osm.place([`EMMA_ID:PL${code}`], name).shapes,
+    );
+    expect(districts).toHaveLength(380);
+    for (let x = 17; x <= 22; x += 0.13)
+      for (let y = 50.5; y <= 53; y += 0.13)
+        expect(districts.filter((shape) => inShape([x, y], shape)).length, `${x} ${y}`).toBe(1);
+  });
+});
+
+describe("MeteoAlarm warnings with OSM's outlines", () => {
+  it("places the warning and keeps the service's words for the area", () => {
+    const { warnings, unplaced } = parseCap(capFor(POZNAN), "x", "IMGW-PIB", { osm });
+    expect(warnings).toMatchObject([{ warning: { osmArea: "powiat poznański" } }]);
+    expect(warnings[0]?.shapes).toEqual(osm.place([POZNAN[1]], POZNAN[0]).shapes);
+    expect(warnings[0]?.coded).toBeUndefined();
+    expect(unplaced).toEqual([]);
+  });
+
+  it("names all areas, and tells of the one it can't place", () => {
+    const cap = capFor(POZNAN, ["Zatoka", "EMMA_ID:PL801"]);
+    const { warnings, unplaced } = parseCap(cap, "x", undefined, { osm });
+    expect(warnings).toMatchObject([{ warning: { osmArea: "powiat poznański, Zatoka" } }]);
+    expect(unplaced).toEqual([ENDS]);
+  });
+
+  it("prefers them to EUMETNET's; a warning with one of those stays coded", () => {
+    const theirs = shapeOf([[Float32Array.from([9, 47, 10, 47, 10, 48, 9, 47])]]);
+    const eumetnet = new Map([
+      ["EMMA_ID:PL3021", theirs],
+      ["EMMA_ID:PL801", theirs],
+    ]);
+    const [own] = parseCap(capFor(POZNAN), "x", undefined, { osm, eumetnet }).warnings;
+    expect(own?.coded).toBeUndefined();
+    expect(own?.shapes).not.toContain(theirs);
+    const mixed = capFor(POZNAN, ["Zatoka", "EMMA_ID:PL801"]);
+    const [both] = parseCap(mixed, "x", undefined, { osm, eumetnet }).warnings;
+    expect(both?.coded).toBe(true);
+    expect(both?.shapes).toContain(theirs);
+  });
+
+  it("draws them on the map; a gap stays only while an area is missing", async () => {
+    const entry = (id: string, code: string) =>
+      `<entry>${geocode(code)}<expires>2026-12-22T07:00:00Z</expires><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-poland/${id}"/></entry>`;
+    const poll = async (...areas: [string, string][]) => {
+      const files = Object.fromEntries(areas.map((area, i) => [`w${i}`, capFor(area)]));
+      const feed = `<feed>${areas.map(([, code], i) => entry(`w${i}`, code)).join("")}</feed>`;
+      const answer = (async (url: string) =>
+        new Response(files[url.slice(url.lastIndexOf("/") + 1)] ?? feed)) as typeof fetch;
+      const store = new MeteoAlarm(["pl"], "test", answer, osm);
+      await store.poll(DURING);
+      const all = new WarningStore("test", answer, [], { store, own: [], asked: [] });
+      const { warnings, gaps } = all.onMap(["pl"], ["meteoalarm"], DURING);
+      // (the small states have no service at all)
+      return { warnings, gaps: gaps.filter((gap) => gap.why !== "none") };
+    };
+    const placed = await poll(POZNAN);
+    expect(placed.warnings).toHaveLength(1);
+    expect(placed.gaps).toEqual([]);
+    const part = await poll(POZNAN, ["Zatoka", "EMMA_ID:PL801"]);
+    expect(part.warnings).toHaveLength(1);
+    expect(part.gaps).toMatchObject([{ country: "pl", why: "areas" }]);
+  });
+
+  it("shares an outline between warnings", () => {
+    const place = () => osm.place([POZNAN[1]], POZNAN[0]).shapes;
+    expect(place()).toBe(place());
+  });
+});

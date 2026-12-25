@@ -42,6 +42,7 @@ import { WarningStore } from "./weather/dwd.ts";
 import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
 import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
+import { loadOsmAreas } from "./weather/osm-areas.ts";
 import { shapeOf } from "./weather/shapes.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
@@ -122,9 +123,10 @@ const coverage = JSON.parse(
 // regions divide the country's outline); PLACES_WARNINGS=0 disables polling
 //
 // The region's other countries come from MeteoAlarm; PLACES_METEOALARM=0 leaves them out.
-// PLACES_METEOALARM_AREAS=1 also places the warnings that name their area only by a code, with
-// EUMETNET's outlines: not without its permission (docs/data-sources/licence-requests.md)
-const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent);
+// Areas named only by a code get their outline from OSM where it has them (osm-areas.ts);
+// PLACES_METEOALARM_AREAS=1 also takes EUMETNET's: not without its permission
+// (docs/data-sources/licence-requests.md)
+const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent, fetch, loadOsmAreas());
 onRegionChange(() => meteoalarm.serve(servedCountries()));
 const outlines = (own: boolean) =>
   Object.entries(coverage)

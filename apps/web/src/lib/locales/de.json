@@ -965,6 +965,7 @@
   "wxFire": "Waldbrandgefahr",
   "wxDrought": "Trockenheit",
   "wxIssued": "ausgegeben {time}",
+  "wxOsmArea": "Vom Dienst genanntes Gebiet: {area}. Als Umriss dient dessen Verwaltungsgrenze aus OpenStreetMap.",
   "wxSourceMeteoalarm": "Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0)",
   "wxMapTime": "Zeitraum der Warnungen",
   "wxMapLevels": "Schwere, von mäßig bis extrem",

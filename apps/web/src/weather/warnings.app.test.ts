@@ -86,6 +86,17 @@ test("a warning from MeteoAlarm names its service, time of issue, link and discl
   ]);
 });
 
+test("a warning with an outline from OSM says so, with the area in the service's words", async () => {
+  const poznan = { ...meteoalarm, issuer: "IMGW-PIB", osmArea: "powiat <b>poznański</b>" };
+  await openApp("/?place=17.08,52.41&name=Swarz%C4%99dz", {
+    routes: { [WARNINGS]: { warnings: [poznan] } satisfies WarningsResponse },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toContain(
+    "Area named by the service: powiat <b>poznański</b>. The outline we use is that administrative boundary in OpenStreetMap.",
+  );
+});
+
 test("a MeteoAlarm warning without the UI's language or English shows its own text", async () => {
   const { translations: _, ...only } = meteoalarm;
   await openApp("/?place=7.447,46.948&name=Bern", {

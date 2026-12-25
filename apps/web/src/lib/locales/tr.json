@@ -965,6 +965,7 @@
   "wxFire": "orman yangını riski",
   "wxDrought": "kuraklık",
   "wxIssued": "yayınlanma: {time}",
+  "wxOsmArea": "Servisin belirttiği bölge: {area}. Sınır olarak OpenStreetMap’teki idari sınır kullanılır.",
   "wxSourceMeteoalarm": "Kaynak: EUMETNET – MeteoAlarm (CC BY 4.0 ile eşdeğer koşullar)",
   "wxMapTime": "Uyarıların zamanı",
   "wxMapLevels": "Şiddet, ortadan aşırıya",

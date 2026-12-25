@@ -965,6 +965,7 @@
   "wxFire": "risque de feux de forêt",
   "wxDrought": "sécheresse",
   "wxIssued": "émis {time}",
+  "wxOsmArea": "Zone nommée par le service : {area}. Son contour est la limite administrative d’OpenStreetMap.",
   "wxSourceMeteoalarm": "Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)",
   "wxMapTime": "Moment des alertes",
   "wxMapLevels": "Gravité, de modérée à extrême",

@@ -650,6 +650,7 @@
     <string name="wxFire">risque de feux de forêt</string>
     <string name="wxDrought">sécheresse</string>
     <string name="wxIssued">émis %1$s</string>
+    <string name="wxOsmArea">Zone nommée par le service : %1$s. Son contour est la limite administrative d’OpenStreetMap.</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
     <string name="wxWarnings">Alertes météo</string>
     <string name="wxMapTime">Moment des alertes</string>

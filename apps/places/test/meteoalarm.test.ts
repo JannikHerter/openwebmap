@@ -146,10 +146,15 @@ describe("CAP files", () => {
       /<polygon>[^<]*<\/polygon>/g,
       "<geocode><valueName>NUTS3</valueName><value>XX1</value></geocode>",
     );
-    expect(parseCap(coded, "x", undefined)).toMatchObject({ warnings: [], unplaced: 1 });
+    expect(parseCap(coded, "x", undefined)).toMatchObject({
+      warnings: [],
+      unplaced: [Date.parse("2026-12-22T05:00:00Z")],
+    });
     const outline = square(9, 47, 10, 48);
     const codes = new Map([["NUTS3:XX1", outline]]);
-    expect(parseCap(coded, "x", undefined, codes).warnings[0]?.shapes).toEqual([outline]);
+    expect(parseCap(coded, "x", undefined, { eumetnet: codes }).warnings[0]?.shapes).toEqual([
+      outline,
+    ]);
     const both = (use: string) =>
       CAP.replaceAll(
         "<polygon>",
@@ -158,10 +163,12 @@ describe("CAP files", () => {
         "<parameter><valueName>awareness_type",
         `<parameter><valueName>use_polygon_over_geocode</valueName><value>${use}</value></parameter>$&`,
       );
-    expect(parseCap(both("False"), "x", undefined, codes).warnings[0]?.shapes).toEqual([outline]);
-    expect(parseCap(both("True"), "x", undefined, codes).warnings[0]?.shapes).not.toEqual([
-      outline,
-    ]);
+    expect(
+      parseCap(both("False"), "x", undefined, { eumetnet: codes }).warnings[0]?.shapes,
+    ).toEqual([outline]);
+    expect(
+      parseCap(both("True"), "x", undefined, { eumetnet: codes }).warnings[0]?.shapes,
+    ).not.toEqual([outline]);
   });
 
   it("refuses broken polygons", () => {

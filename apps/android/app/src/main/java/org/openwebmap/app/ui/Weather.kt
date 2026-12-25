@@ -142,6 +142,9 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, z
                         text.description?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium) }
                         text.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
+                    w.osmArea?.let {
+                        Text(stringResource(R.string.wxOsmArea, it), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     // (and its link and disclaimer)
                     for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" })) {
                         Text(

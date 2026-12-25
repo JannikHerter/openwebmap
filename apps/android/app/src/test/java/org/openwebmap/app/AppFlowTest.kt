@@ -3223,7 +3223,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aMeteoAlarmWarningIsCredited() {
         fakeHttp().warnings = """{"warnings":[{"id":"meteoalarm:x:0","group":"SNOW_ICE","severity":"moderate",
-            "headline":"Privel da vias glischas","lang":"rm","source":"meteoalarm","issuer":"MeteoSwiss",
+            "headline":"Privel da vias glischas","lang":"rm","source":"meteoalarm","issuer":"MeteoSwiss","osmArea":"Surselva",
             "issued":"2026-12-21T19:52:13Z","translations":{"en":{"headline":"Danger of road icing",
             "description":"<b>slippery</b> icy roads","instruction":"Stay informed."}}}]}"""
         launch()
@@ -3237,6 +3237,7 @@ open class AppFlowTest : AppTest() {
         waitForText("Danger of road icing")
         waitForText("<b>slippery</b> icy roads")
         waitForText("Stay informed.")
+        waitForText(app.getString(R.string.wxOsmArea, "Surselva"))
         waitForText(app.getString(R.string.wxSourceMeteoalarm))
         waitForText(app.getString(R.string.wxMeteoalarmDelay))
     }

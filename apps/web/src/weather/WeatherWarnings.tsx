@@ -208,6 +208,7 @@ export function WarningDetails({
         </span>
       </summary>
       <WarningText warning={w} />
+      {w.osmArea ? <p className="muted">{t("wxOsmArea", { area: w.osmArea })}</p> : null}
       <WarningCredits warnings={[w]} />
     </details>
   );

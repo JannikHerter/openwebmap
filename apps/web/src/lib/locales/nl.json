@@ -965,6 +965,7 @@
   "wxFire": "natuurbrandgevaar",
   "wxDrought": "droogte",
   "wxIssued": "uitgegeven {time}",
+  "wxOsmArea": "Door de dienst genoemd gebied: {area}. Als omtrek dient de bestuurlijke grens uit OpenStreetMap.",
   "wxSourceMeteoalarm": "Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0)",
   "wxMapTime": "Tijd van de waarschuwingen",
   "wxMapLevels": "Ernst, van matig tot extreem",

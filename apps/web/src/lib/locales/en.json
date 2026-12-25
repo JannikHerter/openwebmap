@@ -965,6 +965,7 @@
   "wxFire": "wildfire risk",
   "wxDrought": "drought",
   "wxIssued": "issued {time}",
+  "wxOsmArea": "Area named by the service: {area}. The outline we use is that administrative boundary in OpenStreetMap.",
   "wxSourceMeteoalarm": "Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)",
   "wxMapTime": "Time of the warnings",
   "wxMapLevels": "Severity, from moderate to extreme",

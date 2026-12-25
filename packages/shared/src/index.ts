@@ -723,6 +723,11 @@ export interface WeatherWarning {
   issuer?: string;
   issued?: string;
   /**
+   * MeteoAlarm: the area in the service's own words, where the warning names it by a code and its
+   * outline is an administrative boundary from OSM. The apps show both facts with the warning.
+   */
+  osmArea?: string;
+  /**
    * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
    * with German and English as translations). GeoSphere's have none: headline "". MeteoAlarm's
    * in the country's language, nearly always with English as a translation.
