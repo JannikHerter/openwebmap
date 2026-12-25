@@ -790,10 +790,12 @@ async function request(
     maxBusyRoads?: number;
     /** Nobody is waiting for it: a long search (`isLongSearch`) leaves the router to others. */
     speculative?: boolean;
+    /** The first waypoint is where the user is on the way, not a stop: no reason to refuse. */
+    underway?: boolean | undefined;
   } = {},
 ): Promise<ValhallaResponse> {
   // (no wait where there is nothing to look up)
-  const closed = inClosedArea(waypoints);
+  const closed = inClosedArea(extra.underway ? waypoints.slice(1) : waypoints);
   if (closed && (await closed)) throw new RoutingError("a stop is in a closed area", true);
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
@@ -1444,6 +1446,8 @@ interface RouteUpdates {
   onReusable?: (routes: Route[]) => void;
   /** Opening the Bike tab shows the route its time came from. */
   openTab?: boolean;
+  /** While navigating: from where the user is, which may be a road through a closed area. */
+  underway?: boolean;
 }
 
 export async function fetchThroughClosures(
@@ -1520,7 +1524,7 @@ export async function fetchRoutes(
   options: RouteOptions,
   signal?: AbortSignal,
   trip?: TripTime,
-  { onEnriched, findMore, onReusable, openTab }: RouteUpdates = {},
+  { onEnriched, findMore, onReusable, openTab, underway }: RouteUpdates = {},
 ): Promise<Route[]> {
   const when =
     mode === "auto" && trip?.visits
@@ -1537,7 +1541,9 @@ export async function fetchRoutes(
   // closures that can't be avoided (the only way in): the normal route, and say so
   let avoidFailed = false;
   const ask = (cancel = signal) =>
-    request(waypoints, mode, options, !planned, "alternates", cancel, when);
+    request(waypoints, mode, options, !planned, "alternates", cancel, when, [], true, true, {
+      underway,
+    });
   const ready =
     openTab && mode === "bicycle" ? openTabRide(waypoints, options, ask, signal) : undefined;
   const main = exclude.length
@@ -1553,7 +1559,9 @@ export async function fetchRoutes(
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
     mode === "auto" && !planned
-      ? request(waypoints, mode, options, false, "summary", signal, when).catch(() => undefined)
+      ? request(waypoints, mode, options, false, "summary", signal, when, [], true, true, {
+          underway,
+        }).catch(() => undefined)
       : Promise.resolve(undefined);
   let live = await main;
   signal?.throwIfAborted();

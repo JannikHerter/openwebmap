@@ -1016,7 +1016,9 @@ class Router(
         waitsS: List<Int> = emptyList(),
     ): VResponse {
         currentCoroutineContext().ensureActive()
-        if (waypoints.any { inClosedArea(it, servedRegion.value.countries) }) throw RoutingException("a stop is in a closed area", noRoute = true)
+        // (a driver underway starts where they are, not at a stop: maybe on the road through an enclave)
+        val stopsOnly = if (purpose == Purpose.REROUTE || headingDeg != null) waypoints.drop(1) else waypoints
+        if (stopsOnly.any { inClosedArea(it, servedRegion.value.countries) }) throw RoutingException("a stop is in a closed area", noRoute = true)
         val costing = costingFor(mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
         // As on the web, keep the line and travel time but don't generate spoken directions

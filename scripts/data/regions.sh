@@ -234,14 +234,15 @@ unset pair
 # CLOSED_AREAS, "ge:2": Georgia has two areas that OSM calls a partially recognized state, Abkhazia and
 # South Ossetia. The owner decided on 2026-12-25 that no route goes in, out or through.
 # CLOSED_BORDERS, "am-az:3": no road from Armenia to Azerbaijan, nor into its three enclaves in
-# Armenia. "am-az:3:trunk": but roads of this class and above run through the enclaves.
+# Armenia. "am-az:3:trunk:1": but roads of this class and above run through the enclaves, which one
+# of them has: the M2, Armenia's main road to the south (the owner's decision of 2026-12-25).
 # To open one: take it out, then a new graph.
 CLOSED_AREAS="${CLOSED_AREAS-ge:2}"
-CLOSED_BORDERS="${CLOSED_BORDERS-am-az:3 am-tr:0}"
+CLOSED_BORDERS="${CLOSED_BORDERS-am-az:3:trunk:1 am-tr:0}"
 CLOSED_LINES=()
 for line in $CLOSED_AREAS $CLOSED_BORDERS; do
   form='^[a-z]{2}:[1-9][0-9]*$' name=CLOSED_AREAS
-  [[ " $CLOSED_AREAS " == *" $line "* ]] || form='^[a-z]{2}-[a-z]{2}:[0-9]+(:[a-z]+)?$' name=CLOSED_BORDERS
+  [[ " $CLOSED_AREAS " == *" $line "* ]] || form='^[a-z]{2}-[a-z]{2}:[0-9]+(:[a-z]+:[0-9]+)?$' name=CLOSED_BORDERS
   code=${line:0:2}
   if [[ ! $line =~ $form || $(awk -v a="$code" 'NF == 5 && $1 == a' <<<"$EUROPE_TABLE" | wc -l) != 1 ]]; then
     echo "regions.sh: $name can't be \"$line\" (as in \"ge:2\" for an area, \"am-az:3\" for a border)" >&2
