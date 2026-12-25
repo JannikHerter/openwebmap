@@ -31,7 +31,7 @@ import {
   DROP_EVERY_S,
   type FeedTimes,
   type FeedUpdate,
-  maxStatusAgeS,
+  MAX_STATUS_AGE_S,
   PARTS,
   type PackedPart,
   type Part,
@@ -420,16 +420,16 @@ class StatusAge {
     this.now = opts.now ?? Date.now;
   }
 
-  private fresh(at: number | undefined, ttlS: number | undefined): boolean {
-    return at !== undefined && this.now() - at <= (maxStatusAgeS(ttlS) - DROP_EVERY_S) * 1000;
+  private fresh(at: number | undefined): boolean {
+    return at !== undefined && this.now() - at <= (MAX_STATUS_AGE_S - DROP_EVERY_S) * 1000;
   }
 
   stationsFresh(t: FeedTimes): boolean {
-    return this.fresh(t.stationStatusAt, t.stationStatusTtlS);
+    return this.fresh(t.stationStatusAt);
   }
 
   vehiclesFresh(t: FeedTimes): boolean {
-    return this.fresh(t.vehicleStatusAt, t.vehicleStatusTtlS);
+    return this.fresh(t.vehicleStatusAt);
   }
 
   /** Station/vehicle status was loaded but is too old to use. */

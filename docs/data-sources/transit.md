@@ -973,10 +973,10 @@ remaining battery ranges or prices.
   are capped at 16 MiB; implausible timestamps, coordinates and station areas are dropped.
 - **15 minutes.** Where vehicles stand and how many a station has is neither used nor kept for longer
   than 15 minutes after the fetch, or after the file's own `last_updated` if that is older
-  (`maxStatusAgeS`, `GbfsStore.dropOld`; used for 10 s less, since what got too old is deleted
-  every 10 s). Only a feed whose own `ttl` is longer than that keeps them for its `ttl`, at most an
-  hour. Stations' places, zones, vehicle types and names stay. After such a gap the poller
-  asks for the file in full: a "not modified" can't bring back what is deleted. The service writes no
+  (`MAX_STATUS_AGE_S`, `GbfsStore.dropOld`; used for 10 s less, since what got too old is deleted
+  every 10 s). That goes for a file with a longer `ttl` too: it isn't asked for again before that is over, so
+  its system is left out in between. None in the list has one (2026-12-25). Stations' places,
+  zones, vehicle types and names stay. After such a gap the poller asks for the file in full: a "not modified" can't bring back what is deleted. The service writes no
   feed to the disk, and there is no tool to save one. No cache of ours has vehicles in it: the
   gateway and the service worker don't cache `/api/transit`, and the service's own caches hold
   walks and the streets' geometry. A page that stays open shows the plan it has until it asks again.
@@ -984,8 +984,7 @@ remaining battery ranges or prices.
   ([bolt.eu](https://bolt.eu/en/legal/micromobility/security-gbfs-license/), read 2026-12-25): it
   allows "to display the availability of Bolt's vehicles in your application or product" and forbids
   "Caching, storing, retaining, displaying, or analysing Data that is older than 15 minutes from
-  the most recently available Data". So if Bolt ever sends a `ttl` of more than 15 minutes, its
-  feeds need the limit all the same.
+  the most recently available Data".
 - **Licences the feeds name themselves.** MobiData BW's catalogue has the fleets it republishes under
   DL-DE-BY-2.0, but some of its feeds point to terms of the operator as well: Bolt's to the
   licence above, Lime's to <https://www.li.me/gbfs-terms>, a page a program can't read (nobody

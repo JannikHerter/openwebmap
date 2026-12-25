@@ -12,7 +12,7 @@
 //   at most MAX_REDIRECTS.
 // - A failing file keeps its last good data; the error is reported per feed in status() and
 //   logged when it changes.
-//   The store deletes station/vehicle status that is too old (maxStatusAgeS). A 304 can't
+//   The store deletes station/vehicle status that is too old (MAX_STATUS_AGE_S). A 304 can't
 //   bring it back: after a gap that long the file is asked for in full (forgetOld).
 // - Several feeds at a time (concurrency, at most hostConcurrency from one publisher), after
 //   the first round spread over minIntervalS; files of one feed are fetched one after another.
@@ -22,7 +22,7 @@
 import { hash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { describeError } from "@openwebmap/shared/errors";
-import { MAX_INTERVAL_S, maxStatusAgeS, PARTS, type Part, packFeed } from "./packed.ts";
+import { MAX_INTERVAL_S, MAX_STATUS_AGE_S, PARTS, type Part, packFeed } from "./packed.ts";
 import { applyFile, FEED_FILES, type FeedFileName, parseDiscovery } from "./parse.ts";
 import type { GbfsStore } from "./store.ts";
 import type { FeedConfig, ParsedFeed } from "./types.ts";
@@ -118,7 +118,7 @@ function keepValidators(s: FileState, r: Fetched): void {
  */
 function forgetOld(s: FileState, name: FeedFileName, now: number, timeoutMs: number): void {
   if (!LIVE_FILES.has(name) || s.fetchedAt === undefined) return;
-  if (now - s.fetchedAt < (maxStatusAgeS(s.ttlS) - FORGET_MARGIN_S) * 1000 - timeoutMs) return;
+  if (now - s.fetchedAt < (MAX_STATUS_AGE_S - FORGET_MARGIN_S) * 1000 - timeoutMs) return;
   delete s.etag;
   delete s.lastModified;
   delete s.digest;
@@ -493,10 +493,7 @@ function dropFile(f: FeedState, name: FeedFileName): void {
   const part = PART_OF[name];
   f.parsed = { ...f.parsed };
   delete f.parsed[part];
-  if (part === "stationStatus" || part === "vehicleStatus") {
-    delete f.parsed[`${part}At`];
-    delete f.parsed[`${part}TtlS`];
-  }
+  if (part === "stationStatus" || part === "vehicleStatus") delete f.parsed[`${part}At`];
   f.gone.add(part);
 }
 
