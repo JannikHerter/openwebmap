@@ -12,21 +12,22 @@ const OSM = '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>'
 
 async function print(routes: Routes, stored = {}) {
   const app = await openApp(DRIVE, { routes: { ...driveRoutes, ...routes }, stored });
+  const { map } = app; // a late frame can come after the test, when the app has no map any more
   await waitFor(() => button("Print"));
   // MapLibre's credit, which the stub map doesn't write
   const credit = document.createElement("div");
   credit.className = "maplibregl-ctrl-attrib-inner";
   credit.innerHTML = `<a href="https://protomaps.com">Protomaps</a> ${OSM} | ${OSM}, more`;
-  app.map.getContainer().append(credit);
-  app.map.getCanvas().toDataURL = () => "data:image/png;base64,AA==";
+  map.getContainer().append(credit);
+  map.getCanvas().toDataURL = () => "data:image/png;base64,AA==";
   // a drawn frame, as the picture waits for one
-  app.map.triggerRepaint = () => queueMicrotask(() => app.map.fire("render"));
+  map.triggerRepaint = () => queueMicrotask(() => map.fire("render"));
   // MapLibre is idle some time after a move, the stub map already during it
-  app.map.on("moveend", () => queueMicrotask(() => app.map.fire("idle")));
+  map.on("moveend", () => queueMicrotask(() => map.fire("idle")));
   const printed = vi.fn();
   window.print = printed;
   // somewhere else than the route
-  await act(async () => void app.map.jumpTo({ center: [4.9, 52.4], zoom: 15 }));
+  await act(async () => void map.jumpTo({ center: [4.9, 52.4], zoom: 15 }));
   await click(button("Print"));
   await waitFor(() => expect(printed).toHaveBeenCalledOnce());
   return app;
