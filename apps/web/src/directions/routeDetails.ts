@@ -55,7 +55,7 @@ const CHUNK_M = 150_000;
 
 /**
  * Valhalla's map matching breaks a trace where two points are more than 2 km apart
- * (meili.breakage_distance, which a request can't change): it answers the first part as the
+ * (meili.breakage_distance, which the gateway lets no app change): it answers the first part as the
  * trip and the rest as "alternates", so a long straight motorway with few vertices went
  * missing from times, speed limits and colours. Pieces get points at most this far apart.
  */

@@ -90,6 +90,36 @@ services:
       retries: 3
       start_period: 20s
 
+  # What one client may ask of routing, search and the map's tiles (ADR 0030,
+  # docs/hosting.md#limits-per-client). The gateway asks it before it passes such a request on, and
+  # passes everything on when it doesn't answer. The geocoder's image, without an index.
+  limits:
+    build:
+      context: ..
+      dockerfile: infra/geocoder/Dockerfile
+    image: openwebmap/geocoder:local
+    # points at once / points back per second, for each client (apps/geocoder/src/limits.rs)
+    command:
+      - "limits"
+      - "--route"
+      - "${LIMIT_ROUTE:-3000/100}"
+      - "--search"
+      - "${LIMIT_SEARCH:-2400/80}"
+      - "--tiles"
+      - "${LIMIT_TILES:-10000/200}"
+    environment:
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
+    mem_limit: "${LIMITS_MEMORY:-32m}"
+    # (stops at once: as the container's first process it wouldn't hear SIGTERM)
+    init: true
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "geocoder", "health", "127.0.0.1:2324"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   # Photon, the previous search backend: fallback only (`--profile photon`, index from
   # scripts/data/import-photon.sh). The gateway uses it when the geocoder is down.
   photon:
@@ -362,6 +392,8 @@ services:
       # How many of those may be over 100 km, the slowest: one fewer, so that they can't keep
       # the shorter ones waiting
       VALHALLA_FAR_SEARCHES: "${VALHALLA_FAR_SEARCHES:-3}"
+      # Who counts what each client asks (`limits`, docs/hosting.md#limits-per-client)
+      LIMITS_UPSTREAM: "${LIMITS_UPSTREAM:-limits:2324}"
       # Android App Links (docs/android.md#links): the fingerprint of the key the app is
       # signed with, served in /.well-known/assetlinks.json. Empty: links open in the browser.
       OWM_ANDROID_CERT_SHA256: "${OWM_ANDROID_CERT_SHA256:-}"

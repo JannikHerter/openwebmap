@@ -31,9 +31,12 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript). The ranking itself is in
-                         engine/crates/owm-search, which reads an index through a trait.
+                         engine/crates/owm-search, which reads an index through a trait. Also `geocoder limits`,
+                         what one client may ask of routing, search and tiles (ADR 0030), a container of its own.
 engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
                          blocks, by byte range; `owm-search` is the search's ranking.
+                         `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
+                         changes, and the map tiles made from it.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
                          leaves out of the basemap what no app reads, by the rules in keep.json
                          (docs/map-style.md#slim-tiles), `terrain` coarsens the terrain's height
@@ -97,6 +100,7 @@ node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web basemap-keep          # what the basemap must carry (apps/tiles/keep.json), after a style change
+node apps/web/scripts/first-map.ts                  # the map the page brings with it (src/first/overview.mvt), after a change of the default view or of the style at zoom 5-7
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)

@@ -624,6 +624,7 @@ class TransitTest {
             fail("expected a TransitException")
         } catch (e: TransitException) {
             assertFalse(e.noRoute)
+            assertTrue(e.tooManyRequests)
         }
         http.on("/api/transit/v6/plan") { HttpResponse(502, "") }
         try {
