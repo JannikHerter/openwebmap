@@ -58,7 +58,7 @@ for Belgium. With images built here (`--build`, or after a change to a service) 
 - **After an error or a reboot** run the same command again. Finished steps are skipped, the
   stack is started and checked. One step's output is in `data/logs/quickstart-<step>.log`.
 - **Newer data:** `rm -r data/quickstart`, then run it again.
-- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 48 countries.
+- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 49 countries.
 - **It is one stack per machine** (compose project `openwebmap`). The script refuses to
   start next to another checkout's, or in a data folder with other countries. Agents: never run it on a
   shared machine. `gh workflow run quickstart.yml -f country=si --ref <branch>` runs it on GitHub.
@@ -79,7 +79,7 @@ For several countries, or to run the steps one by one. For a single country the 
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh: 48 countries, more than 100 GB of
+# 1. Download data for the region in scripts/data/regions.sh: 49 countries, more than 100 GB of
 #    downloads, too much for most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
 #    export OWM_COUNTRIES="de nl be lu at ch li"
 #    The OSM extracts are merged with osmium (in a container).
