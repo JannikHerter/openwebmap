@@ -56,8 +56,19 @@ Options looked at:
   288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
 - **With the bounds the searches' queues start at 0**, not at the bound for the whole route: they don't sort what costs
   less than their start. A start in the sea, 28 km from the next road, cost less than nothing (Valhalla rounds its score), and its
-  route was 0.43 % dearer than the best. Without a departure time and live speeds, none of 289 car trips of 300–1,100 km
-  without a customs post is dearer with the bounds.
+  route was 0.43 % dearer than the best. Trucks gained most: of 174 trips of 300–1,100 km 26 were dearer with the bounds than without, now 5.
+  Of 801 car trips 3 are, by about 1 % at most.
+- **Valhalla's limit for small roads stays as it is.** A search may change up to larger roads 400 and 100 times (`max_up_transitions`), then it
+  leaves the smaller ones. That misses the best route now and then, with and without bounds. On the graph of 48 countries, car trips of 300–1,100 km:
+
+  | Limits | Dearer than the cheapest found | By over 1 % | Worst | Computing time for one route |
+  | --- | --- | --- | --- | --- |
+  | 400 / 100, no bounds | 185 of 398 | 85 | 7.4 % | |
+  | **400 / 100** | 71 | 22 | 7.4 % | 107 ms |
+  | 400 / 400 | 25 | 8 | 7.4 % | 127 ms |
+  | 4,000 / 1,000 | 1 | 0 | 0.05 % | 173 ms |
+
+  The last column is for 200–1,400 km; over 1,500 km it is 204 ms today and 461 ms with the highest limits. Raising them is a decision of its own.
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
@@ -70,7 +81,9 @@ Options looked at:
 - A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build lost
   on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)). Graphs built with `border-control.patch` keep it.
 - With alternatives, long drives are hardly faster than before: looking for them is most of the work. From
-  500 to 1,000 km the search for the best route comes on top: 0.21 → 0.26 s (median, GitHub runner).
+  500 to 1,000 km they take as long as before the bounds, because both searches run at once: 0.21 s (median of 240 trips, GitHub runner; 0.25 s
+  one after the other). They cost about 20 % more computing time, so with four such requests at once on four cores they are
+  about a quarter slower than before the bounds.
 - Rides may now be 450 km instead of 300 ([why not more](../research/2026-12-long-routes.md#how-far-a-ride-may-be)): in
   the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
   about 25 s _(estimate)_.
