@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { box, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
 import { askedRouter, straightRoutes } from "../test/router.ts";
 
@@ -133,8 +133,11 @@ test("by public transport: an area per time step for the hour chosen, kept in th
   screen.getByText(/Timetables:/);
 
   // typed: only the time it ends with is asked for
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await fill(screen.getByLabelText("Depart at"), "2027-01-13T02:30");
   await fill(screen.getByLabelText("Depart at"), "2027-01-13T22:30");
+  vi.advanceTimersByTime(500);
+  vi.useRealTimers();
   await waitFor(() =>
     expect(asked(app).at(-1)?.time).toBe(String(Date.parse("2027-01-13T21:30:00Z"))),
   );
