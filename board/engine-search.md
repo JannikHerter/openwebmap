@@ -104,7 +104,20 @@ The app asks four questions a letter (near the map, far, in the local language, 
 after the other, the last letter's last ("Rue de la Montagne": 5.9 s after the last key). Now a new letter cancels the one before, and each step computes in a task of its own: 0.8 s.
 A store of 24 MB loads the same bytes as 64 MB in five searches in a town (14 towns): 278 kB for the fifth, pasted.
 
-## All of Europe: an estimate, nothing built
+## All of Europe: built and measured (25 December, run 51708025098, format 5, `work/engine/search/europe/`)
+
+One pack of the 48 countries (42.2 million places, 151.7 million houses), on a GitHub runner with 16 GB and 12 GB of swap (no swap used):
+
+- **13.36 GB** (houses 1.9, areas 5.3, tree 5.9, slips 0.3; the estimate was 16). **84 minutes**, 41 of them the tree; at most 12.4 GB of memory with the index's mapped pages.
+- **Quality: right place among the first five in 92.8 % of 22,175 questions, server 91.6 %** (452 won, 188 lost). Best: Sweden +7.5, Ireland +4.8, Latvia +4.2; worse only in Spain and France (-1), Moldova, Portugal, Bulgaria (-0.3 to -0.9).
+  By kind: a name with a typo and its town 74.8 -> 84.8 %; correct addresses 98.0 -> 97.5, number first 98.0 -> 97.2, name + town 98.9 -> 98.1. **13 correct questions find nothing** ("George Crescent 30, London",
+  "Boulevard de la Tara 78, La Plaine-sur-Mer"): common words, a large town or one named by common words, no map. Presumably the budgets (`Limits::anywhere` 96 kB, 16 areas of a town) are too tight for so many places.
+- **Typing in Benelux with this pack** against the small one: a whole first search 995 kB instead of 638, slow network last letter 1200 / 4103 ms instead of 683 / 2935, fast 152 / 589 instead of 97 / 269. The question for airports loads
+  115 kB of the tree instead of 30, the areas near the map 385 instead of 273.
+- **The root is 211 kB** (areas 105, countries and kinds 54), loaded before the first letter: with the second letter's 190 kB over the contract's 325.
+- Next: the pack is kept as artifacts `europe-0` to `-2` of run 51721756164 (7 days), to try other limits without building again. Then the list of areas in two steps, the airports.
+
+## All of Europe: the estimate before
 
 The live index of 48 countries has 42.2 million places (7 countries: 10.3) and about 146 million houses (40.5); file sizes on the server, read only.
 

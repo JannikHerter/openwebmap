@@ -1,0 +1,28 @@
+section                      unpacked       stored
+houses                     2476363874   1861398528
+areas                      9407654909   5346406746
+  headers                           0     57362110
+  top                               0     19428250
+  points                            0    224837607
+  word lists                        0     95251256
+  street starts                     0     27916561
+  websites and the like             0    495852589
+tree                      11576868810   5858345406
+  of countries, kinds               0    461921702
+pages of the tree            17650121     14581047
+words of addresses           25228490     12898917
+slips                      1158647360    270204928
+with the root                  268744       211495
+all                                 0  13364047205
+streets reach out of a side of their area: middle 0.012°, 90 % 0.041, most 1.212
+42220311 places, each 2.67 times in the areas
+tree, words: 102556 nodes, 590908701 bytes, 0.14 times each place, 96.6 bytes a place, 59.6 places of 33.7 areas a block
+tree, words: 334696 leaves, 2117888703 bytes, 0.63 times each place, 80.1 bytes a place, 79.0 places of 39.2 areas a block
+tree, words: 349327 parts, 2687626300 bytes, 0.96 times each place, 66.6 bytes a place, 115.5 places of 42.4 areas a block
+tree, words of countries, kinds: 12419 nodes, 66969833 bytes, 0.02 times each place, 98.8 bytes a place, 54.6 places of 28.5 areas a block
+tree, words of countries, kinds: 50399 leaves, 288680559 bytes, 0.10 times each place, 65.9 bytes a place, 86.9 places of 31.0 areas a block
+tree, words of countries, kinds: 18544 parts, 106271310 bytes, 0.05 times each place, 51.1 bytes a place, 112.2 places of 22.5 areas a block
+9410804 words with 72415460 forms in 65968 sheets
+root, countries, kinds: 54292 bytes, 17455 on their own
+root, areas: 104815 bytes, 97826 on their own
+root, one-letter nodes: 13040 bytes, 11704 on their own
