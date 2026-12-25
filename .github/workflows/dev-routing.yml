@@ -1,25 +1,33 @@
 name: Development routing build
-# A measuring branch: files for our own routing engine (engine/tools/route-build) for a large box, and what long
-# routes load. Disposable runner, no deployment credentials.
+# A measuring branch: files for our own routing engine (engine/tools/route-build) from a finished road graph, part by
+# part, and what long routes load. Disposable runner, no deployment credentials.
 on:
   workflow_dispatch:
     inputs:
       graph:
-        description: "A finished Valhalla graph, artifact:run id"
+        description: "Artifact with a pack of graph-pack and its run, artifact:run id"
         type: string
-        default: "graph-europe-14g:51338860306"
+        default: "routing-files-65536:51622779622"
       box:
-        description: "west,south,east,north"
+        description: "west,south,east,north, for the manifest"
         type: string
         default: "2.0,48.3,14.0,52.8"
       part:
         description: "Junctions of a part (route-build --part)"
         type: string
-        default: "3000000"
-      before:
-        description: "Run whose files for the same box to compare with"
+        default: "1000000"
+      fast:
+        description: "States below a fast road (route-build --fast)"
         type: string
-        default: ""
+        default: "65536"
+      kilometres:
+        description: "Lengths of the routes to measure"
+        type: string
+        default: "5 20 50 100 250 500 800"
+      minutes:
+        description: "How long it takes, roughly"
+        type: number
+        default: 75
 permissions:
   contents: read
   actions: read
@@ -27,20 +35,13 @@ permissions:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 75 }
+    with: { jobs: 1, minutes: "${{ inputs.minutes }}" }
 
   long-routes:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      matrix:
-        fast: [65536]
-    permissions:
-      contents: read
-      actions: read # (artifacts of another run)
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,71 +52,67 @@ jobs:
         env:
           GRAPH: ${{ inputs.graph }}
           BOX: ${{ inputs.box }}
+          NUMBERS: ${{ inputs.part }} ${{ inputs.fast }} ${{ inputs.kilometres }}
         run: |
           [[ $GRAPH =~ ^([a-z0-9-]+):([0-9]+)$ ]] || { echo "not artifact:run id: $GRAPH" >&2; exit 1; }
           echo "name=${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
           echo "run=${BASH_REMATCH[2]}" >>"$GITHUB_OUTPUT"
           [[ $BOX =~ ^-?[0-9.]+(,-?[0-9.]+){3}$ ]] || { echo "not a box: $BOX" >&2; exit 1; }
+          [[ $NUMBERS =~ ^[0-9\ ]+$ ]] || { echo "not numbers: $NUMBERS" >&2; exit 1; }
           nproc; free -g; df -h /
-          free=$(df -BG --output=avail . | tail -n 1 | tr -dc 0-9)
-          if ((free < 90)); then
-            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
-            df -h /
-          fi
       - uses: actions/download-artifact@v8
         with:
           name: ${{ steps.graph.outputs.name }}
           run-id: ${{ steps.graph.outputs.run }}
           github-token: ${{ github.token }}
-          path: graph
-      - run: |
-          zstd -dq --rm graph/valhalla_tiles.tar.zst
-          # more memory than the runner has would only be needed for minutes
-          sudo fallocate -l 16G /mnt/more && sudo chmod 600 /mnt/more && sudo mkswap /mnt/more && sudo swapon /mnt/more || true
-          free -g; df -h /
+          path: before
       - name: Build
         env:
           RUST_BACKTRACE: 1
           BOX: ${{ inputs.box }}
           PART: ${{ inputs.part }}
+          FAST: ${{ inputs.fast }}
         run: |
           set -o pipefail
-          [[ $PART =~ ^[0-9]+$ ]] || { echo "not a number: $PART" >&2; exit 1; }
+          ls -l before
+          pack=(before/*.pack)
+          [[ -e before/graph.pack ]] && pack=(before/graph.pack)
           mkdir out
           (while sleep 15; do echo "$(date +%T) $(free -m | awk '/Mem/ {m=$3} /Swap/ {print "used " m " MB, swap " $3 " MB"}')"; done >>memory.txt) &
-          scripts/ci/measure.sh "route-build" engine/target/release/route-build graph/valhalla_tiles.tar "$BOX" out --name long --fast ${{ matrix.fast }} --part "$PART" 2>&1 | tee build.txt
+          scripts/ci/measure.sh "route-build" engine/target/release/route-build "${pack[0]}" "$BOX" out --fast "$FAST" --part "$PART" 2>&1 | tee build.txt
           ls -l out | tee -a build.txt
           kill %1; cp build.txt memory.txt out/
-          cp graph/LICENCE.txt out/ || echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
+          echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: routing-files-${{ matrix.fast }}
+          name: hierarchy
           compression-level: 0
-          path: out
+          path: |
+            out
+            !out/graph.pack
           if-no-files-found: error
           retention-days: 14
-      - name: Long routes
-        run: |
-          for km in 5 20 50 100 250 500 800; do
-            echo "=== about $km km" | tee -a routes.txt
-            timeout 600 engine/target/release/route-ask out --routes 60 --km $km 2>&1 | tee -a routes.txt || true
-          done
       # built in one piece from the same graph
-      - if: inputs.before
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ inputs.before }}
+      - name: Compare
         run: |
           set -o pipefail
-          [[ $BEFORE =~ ^[0-9]+$ ]]
-          gh run download "$BEFORE" --name routing-files-65536 --dir before
+          [[ -e before/hierarchy.car.pack ]] || exit 0
           (cmp before/graph.pack out/graph.pack && echo "the same graph.pack") | tee compare.txt || true
           timeout 1200 node research/two.mjs 3000 engine/target/release/route-ask before engine/target/release/route-ask out | tee -a compare.txt
+      - name: Long routes
+        if: ${{ !cancelled() }}
+        env:
+          KILOMETRES: ${{ inputs.kilometres }}
+        run: |
+          for km in $KILOMETRES; do
+            echo "=== about $km km" | tee -a routes.txt
+            timeout 600 engine/target/release/route-ask out --routes 60 --km "$km" 2>&1 | tee -a routes.txt || true
+          done
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: long-routes-${{ matrix.fast }}
+          name: long-routes
           path: |
             routes.txt
             build.txt
