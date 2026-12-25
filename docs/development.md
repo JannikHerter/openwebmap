@@ -1162,6 +1162,7 @@ that has numbers).
 
 | metric | what |
 |---|---|
+| `web.initial.page` | the page itself, with the start map in it: its data, its code and both themes' style. Every byte here comes before the first picture |
 | `web.initial.js`, `web.initial.css` | what the app's page loads before anything else (its scripts, preloads and stylesheets, MapLibre and its worker included), in Brotli as the gateway sends it |
 | `web.initial.files` | the number of those files: requests before the map can start |
 | `web.app.total` | all the app's files: every view, the languages every text needs, the sprite (the service worker keeps them all once an area is saved for offline use). The languages that may miss texts aren't in it: a device keeps only those it uses (docs/i18n.md#languages-that-may-miss-texts) |
