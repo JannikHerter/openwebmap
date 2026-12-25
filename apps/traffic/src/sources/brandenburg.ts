@@ -1,7 +1,8 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { LineIndex } from "../along.ts";
-import { type Closing, closingOf, datesIn, type TextDates } from "../closure-text.ts";
+import { datesIn, type Period, type TextDates } from "../closure-dates.ts";
+import { type Closing, closingOf } from "../closure-text.ts";
 import { germanTime } from "../schedule.ts";
 import {
   closedWithin,
@@ -80,9 +81,14 @@ const TAKEN_BACK =
  * The closure of `road` that the text describes, with its dates; undefined when it describes none,
  * or one of another road.
  */
-export function closureInText(text: string, road: string): TextClosure | undefined {
-  // the detour is a list of road numbers of its own
-  const [what = ""] = text.split(/\n\s*[^\n]*Umleitung[^\n]*:/);
+export function closureInText(
+  text: string,
+  road: string,
+  record?: Period,
+): TextClosure | undefined {
+  // the detour is a list of road numbers of its own, up to the next paragraph
+  const [what = "", ...detours] = text.split(/\n\s*[^\n]*Umleitung[^\n]*:/);
+  const below = detours.map((t) => /\n\s*\n[\s\S]*/.exec(t)?.[0] ?? "").join("\n");
   // the whole project's time says nothing about the closure
   const lines = what.split("\n").filter((l) => !/Gesamt(zeitraum|dauer|maßnahme)/.test(l));
   const told = lines.join("\n");
@@ -97,19 +103,21 @@ export function closureInText(text: string, road: string): TextClosure | undefin
   const [paragraph = ""] = item.split(/\n\s*\n/);
   const closing = closingOf(paragraph);
   const closes = closing === "hard" && TAKEN_BACK.test(text) ? "soft" : closing;
-  const [own, more] = [datesIn(paragraph), datesIn(item.slice(paragraph.length))];
-  if (own.periods.length || own.unsure) {
-    // (dates further down as well: they may change those above)
-    const unsure = own.unsure || more.unsure || more.periods.length > 0;
-    return { dates: { ...own, unsure }, closes };
-  }
-  // none of its own: a range above the word ("3. Bauabschnitt vom … bis …\n> VOLLSPERRUNG"), but
-  // not one of another item ("> Halbseitige Sperrung vom …")
+  // what stands above it ("3. Bauabschnitt vom … bis …\n> VOLLSPERRUNG"), but not another item
+  // ("> Halbseitige Sperrung vom …")
   const above = told.slice(0, at).split(/\n\s*>/);
   const heading = [above[0], above.length > 1 ? above.at(-1) : ""]
     .filter((s) => !/halbseitig/i.test(s ?? ""))
     .join("\n");
-  return { dates: datesIn(`${heading}\n${item}`), closes };
+  const own = datesIn(paragraph, record);
+  // the dates of its own count before those above it; more of them anywhere cast a doubt
+  const has = own.periods.length > 0 || own.unsure;
+  const dates = has ? own : datesIn(`${heading}\n${item}`, record);
+  const others = has ? [heading, item.slice(paragraph.length), below] : [below];
+  const unsure =
+    dates.unsure ||
+    others.map((t) => datesIn(t, record)).some((d) => d.unsure || d.periods.length > 0);
+  return { dates: { ...dates, unsure }, closes };
 }
 
 const SAME_SECTION_M = 100;
@@ -180,7 +188,7 @@ export function parseBrandenburg(body: Buffer): Site[] {
       changed: Date.parse(p.Zeitstempel ?? ""),
     };
     if (road) site.road = road;
-    const closure = road && gesperrt ? closureInText(text, road) : undefined;
+    const closure = road && gesperrt ? closureInText(text, road, site) : undefined;
     if (!closure) return site;
     // (two sites can share a section: the L70 was "closed" by one record and open to cars by
     // the other)

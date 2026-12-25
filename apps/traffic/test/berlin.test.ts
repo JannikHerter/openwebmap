@@ -81,6 +81,19 @@ describe("Berlin", () => {
       "Bauarbeiten",
     ])
       expect([content, saying(content)]).toEqual([content, []]);
+    // … and is only a penalty when it says something about time that isn't clear
+    for (const content of [
+      "gesperrt, Baupause vom 21.12.2026 bis 03.01.2027",
+      "gesperrt, 7-16 h",
+      "gesperrt, Arbeiten abgeschlossen",
+    ]) {
+      const changed = tic.map((f) => ({ ...f, properties: { ...f.properties, content } }));
+      const found = Object.values(effects(parseBerlin(changed, viz)));
+      expect([content, found.filter((e) => e.startsWith("soft")).length]).toEqual([content, 5]);
+      expect([content, saying(content)]).toEqual([content, []]);
+    }
+    expect(saying("gesperrt vom 01.12.2026 bis 20.12.2026")).toEqual([]);
+    expect(saying("gesperrt vom 01.12.2026 bis 20.01.2027")).toHaveLength(5);
     // a street closed one way is a one-way street
     expect(saying("gesperrt, Einbahnstraßenregelung, Baustelle")).toEqual(
       Array(3).fill("hard one way"),

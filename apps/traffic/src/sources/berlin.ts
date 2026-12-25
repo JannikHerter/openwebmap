@@ -1,7 +1,9 @@
 import type { Position } from "@openwebmap/shared";
+import { datesIn } from "../closure-dates.ts";
 import { closingOf } from "../closure-text.ts";
 import { germanTime } from "../schedule.ts";
 import {
+  closedWithin,
   earlier,
   geoJsonFeatures,
   linesOf,
@@ -107,7 +109,7 @@ const NEXT_PHASE = /,? ?\bim Anschluss folgen weitere Arbeiten[^.]*\.?/i;
  */
 const withoutDirection = (text: string) =>
   text.replace(
-    /\b(Fahrtrichtung|Richtungsfahrbahn|Einbahnstraße(nregelung)?|stadt(ein|aus)wärts|Richtung(?=[^.,]*gesperrt))\b/g,
+    /\b(Fahrtrichtung|Richtungsfahrbahn|Einbahnstraße(nregelung)?|stadt(ein|aus)wärt\w*|FR|Richtung(?=[^.,]*gesperrt))\b/g,
     "",
   );
 
@@ -171,6 +173,15 @@ function shutInTic(t: Report, part: "both" | "one" | "none"): boolean {
   return /gesperrt|sperrung/i.test(said) && closingOf(said) === "hard";
 }
 
+/** Closed only when both texts say so: a penalty where they say something about time that isn't clear. */
+function inItsTime(site: Site, t: Report | undefined, v: Report | undefined): Site {
+  if (site.closes === "none") return site;
+  const text = [v?.content?.replace(NEXT_PHASE, ""), t?.content].filter(Boolean).join("\n");
+  const dates = datesIn(text, site);
+  if (dates.periods.length) return closedWithin(site, dates);
+  return dates.unsure ? { ...site, closes: "soft" } : site;
+}
+
 /** One report out of its records in the two files, of which one may be missing. */
 function reportSites(tic: Feature | undefined, viz: Feature | undefined): Site[] {
   const [t, v] = [tic?.properties, viz?.properties];
@@ -211,7 +222,7 @@ function reportSites(tic: Feature | undefined, viz: Feature | undefined): Site[]
   const id = siteId(t?.id ?? v?.id ?? "");
   return lines.map((line) => {
     const oneWay = part === "one";
-    return {
+    const site: Site = {
       id,
       ...kind,
       closes: part === "none" || (oneWay && !drawnAlike(line)) ? "none" : "hard",
@@ -225,6 +236,7 @@ function reportSites(tic: Feature | undefined, viz: Feature | undefined): Site[]
       ...(v ? { street: closedStreet(v) } : {}),
       changed,
     };
+    return inItsTime(site, t, v);
   });
 }
 

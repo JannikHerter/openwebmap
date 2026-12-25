@@ -140,6 +140,7 @@
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
     <string name="droppedPin">Markierter Ort</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Höhenprofil</string>
     <string name="elevationRange">Tiefster Punkt %1$s m, höchster %2$s m</string>
     <string name="exitNumber">Ausfahrt %1$s</string>

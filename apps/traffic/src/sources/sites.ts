@@ -1,5 +1,5 @@
 import type { Position, SourceId, TrafficEvent } from "@openwebmap/shared";
-import type { Period, TextDates } from "../closure-text.ts";
+import type { Period, TextDates } from "../closure-dates.ts";
 import { lineLengthM } from "../polyline.ts";
 import { type Classified, days } from "./situations.ts";
 
