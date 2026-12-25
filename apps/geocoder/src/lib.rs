@@ -21,5 +21,6 @@ pub mod store;
 pub mod streets;
 pub mod venues;
 pub mod wire;
+pub mod words;
 
 pub(crate) use owm_search::{countries, format, search, text, translit};
