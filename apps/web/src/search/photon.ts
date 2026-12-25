@@ -1,7 +1,8 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
+import type { Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
@@ -17,6 +18,8 @@ export interface Place {
   addr?: { street?: string; housenumber?: string; postcode?: string; city?: string };
   /** An address's street in the other languages: the name on the sign, when the app's is another. */
   streetNames?: string[];
+  /** Its abbreviations and official names ("KaDeWe"): searched by, not shown. */
+  otherNames?: string[];
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
@@ -26,6 +29,8 @@ export interface Place {
   hiking?: boolean;
   /** Fast charger selected by the EV planner. Time depends on the route and range. */
   charger?: { source: ChargeLocation["source"]; powerKw: number };
+  /** As a stop of the trip: how long to stay there, and its times. */
+  visit?: Visit;
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
   bbox?: [number, number, number, number];
@@ -54,6 +59,7 @@ interface PhotonProperties {
   housenumber?: string;
   street?: string;
   street_names?: string[];
+  other_names?: string[];
   postcode?: string;
   city?: string;
   district?: string;
@@ -143,6 +149,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   };
   if (Object.keys(addr).length) place.addr = addr;
   if (p.street_names?.length) place.streetNames = p.street_names;
+  if (p.other_names?.length) place.otherNames = p.other_names;
   if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
@@ -407,6 +414,49 @@ function brandUrl(query: string, near: LngLat | undefined, limit: number): strin
   return `/api/search/brand?${params}`;
 }
 
+/** The geocoder's `/along`: what to look for close to a line. */
+export interface AlongQuery {
+  osmTags?: string[];
+  /** Filters on extra tags (`osm_extra`): "cuisine:pizza". */
+  extra?: string[];
+  /** A chain, or words of a name. */
+  name?: string;
+}
+
+/**
+ * Places within `withinM` of an encoded line (5 decimals), spread over all of it, and how many
+ * there are. Undefined when the search server doesn't know `/along` (an older one, or Photon).
+ */
+export async function placesAlong(
+  line: string,
+  withinM: number,
+  query: AlongQuery,
+  signal?: AbortSignal,
+): Promise<{ places: Place[]; total: number; complete: boolean } | undefined> {
+  const params = new URLSearchParams({
+    line,
+    within: String(withinM),
+    limit: "40",
+    lang: photonLang,
+  });
+  for (const tag of query.osmTags ?? []) params.append("osm_tag", tag);
+  for (const extra of query.extra ?? []) params.append("osm_extra", extra);
+  if (query.name) params.set("q", query.name);
+  const res = await fetch(`/api/search/along?${params}`, { signal: withTimeout(signal) });
+  if (res.status === 404) return undefined;
+  checkShare(res);
+  if (!res.ok) throw new Error(`search along the route failed: ${res.status}`);
+  const data = (await res.json()) as PhotonResponse & { total: number; complete: boolean };
+  // (what somebody typed may begin with a number: "7-Eleven")
+  const places = data.features.map(placeFromPhoton).filter((p) => query.name || hasName(p));
+  return { places, total: data.total, complete: data.complete };
+}
+
+/** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
+const hasName = (p: Place) =>
+  !!p.name &&
+  (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`));
+
 const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
 
 /**
@@ -480,11 +530,15 @@ export function mergeResults(
   // … in the name as shown or in its own language: near Brussels "Grote Markt" is the
   // Grand-Place ("Grand-Place - Grote Markt"), shown in English as "Grand Place"
   const nativeName = new Map(native.map((p) => [p.id, normalize(p.name)]));
+  // … or the query is its abbreviation or official name ("KaDeWe"), one of up to 4 letters only in
+  // capitals, as the geocoder ranks them ("tum" can be the start of a street's name)
+  const abbreviation = q.length > 4 || !/\p{Ll}/u.test(query);
   const hasWord = (p: Place) =>
     q.length >= 2 &&
-    [normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
+    ([normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
       words.every((w) => wholeWord(name, w)),
-    );
+    ) ||
+      (abbreviation && !!p.otherNames?.some((name) => normalize(name) === q)));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
@@ -667,6 +721,7 @@ async function recentPlaces(url: string, signal?: AbortSignal, brand = false): P
   const hit = cachedAnswer(url);
   if (hit) return hit.places;
   const res = await fetch(url, { signal: withTimeout(signal) });
+  checkShare(res);
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
   const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
@@ -1033,6 +1088,7 @@ export async function nearbyStep(
         params.delete("min_results");
         res = await request();
       }
+      checkShare(res);
       if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
       const data = (await res.json()) as PhotonResponse & { radius_km?: number };
       return keepAnswer(url, data.features.map(placeFromPhoton), data.radius_km);
@@ -1059,12 +1115,7 @@ export async function nearbyStep(
       .slice(0, limit);
   const km = answers[0]?.radiusKm;
   return {
-    // (a place without a name is called by its address, "12 Rue Haute")
-    answer: places.filter(
-      (p) =>
-        p.name &&
-        (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`)),
-    ),
+    answer: places.filter(hasName),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
     full: places.length >= limit || answers.some((a) => a.places.length >= limit),
   };

@@ -79,6 +79,7 @@ it("serves live readings first, then hourly counts independent of card views, ev
 it("adds a publisher with its own credit, clock and no scale beside the others", () => {
   const library: OccupancyPublisher = {
     id: "library",
+    feed: "zurich",
     source: "University (CC BY 4.0)",
     timeZone: "Europe/London",
     url: "https://example.org/seats",

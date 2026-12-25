@@ -1,4 +1,5 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
+import { type Feed, feedOf, type OnDemand } from "./feeds.ts";
 import { decodePng, encodeIndexedAlphaPng, encodePngAsync } from "./png.ts";
 import { type Area, type AroundArea, DWD_AREA } from "./radar/area.ts";
 import {
@@ -208,6 +209,7 @@ interface Extras {
 }
 
 export class RadarService {
+  private readonly feed = feedOf("radar-de");
   private capabilities: { at: number; frames: RadarFramesResponse } | undefined;
   /** DWD's frames as DWD sends them. */
   private readonly images = new Map<string, CachedImage>();
@@ -255,6 +257,23 @@ export class RadarService {
     if (foreign || opera) setInterval(() => this.trim(), 60_000).unref();
   }
 
+  feeds(): Feed[] {
+    return this.onDemand().map((f) => f.feed);
+  }
+
+  /** Each product, and how to ask it for its newest picture (feeds.ts `askIdle`). */
+  onDemand(): OnDemand[] {
+    const newest = async () => {
+      const { now } = await this.frames();
+      await this.download(frameTime(now));
+    };
+    return [
+      { feed: this.feed, ask: newest },
+      ...(this.foreign?.radar.onDemand() ?? []),
+      ...(this.opera?.radar.onDemand() ?? []),
+    ];
+  }
+
   /** Drops what only making frames needs when nobody has looked at the radar for a while. */
   trim(): void {
     if (Date.now() - this.usedAt < WARM_WHILE_USED_MS) return;
@@ -295,6 +314,7 @@ export class RadarService {
       end = parseRadarEnd(await res.text());
       if (end === undefined) throw new Error("radar capabilities without a time dimension");
     } catch (err) {
+      this.feed.fail(err);
       console.warn(`radar: ${(err as Error).message}`);
       // DWD's map server has short outages: the last list (up to two hours old: its frames
       // are still in the product's window) beats an empty overlay
@@ -691,9 +711,13 @@ export class RadarService {
         signal: AbortSignal.timeout(45_000),
       });
       const type = res.headers.get("content-type") ?? "";
-      if (!res.ok || !type.startsWith("image/png")) return { status: "error" };
-      return { status: "ok", body: Buffer.from(await res.arrayBuffer()) };
-    } catch {
+      if (!res.ok || !type.startsWith("image/png"))
+        throw new Error(`radar image: HTTP ${res.status} ${type}`);
+      const body = Buffer.from(await res.arrayBuffer());
+      this.feed.ok(1, { dataAt: this.end - NOWCAST_MS });
+      return { status: "ok", body };
+    } catch (err) {
+      this.feed.fail(err);
       return { status: "error" };
     } finally {
       this.active -= 1;

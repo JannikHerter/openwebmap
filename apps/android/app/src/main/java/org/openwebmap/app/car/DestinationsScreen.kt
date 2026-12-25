@@ -26,6 +26,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.ui.icon
 import org.openwebmap.app.ui.label
+import org.openwebmap.app.core.api.tooManyRequests
 
 @Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
 private fun listTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
@@ -115,7 +116,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
         data object Loading : State
         data class Found(val places: List<Place>, val from: LngLat) : State
         data object NoPosition : State
-        data object Failed : State
+        data class Failed(val message: Int) : State
     }
 
     private var state: State = State.Loading
@@ -140,8 +141,8 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
                 State.Found(places, here)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                State.Failed
+            } catch (e: Exception) {
+                State.Failed(if (e.tooManyRequests) R.string.tooManyRequests else R.string.searchError)
             }
             invalidate()
         }
@@ -159,7 +160,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
             }
             // what went wrong, as a row that tries again: the same template, whatever the host's version
             State.NoPosition -> template.setSingleList(retry(R.string.locationUnavailable)).build()
-            State.Failed -> template.setSingleList(retry(R.string.searchError)).build()
+            is State.Failed -> template.setSingleList(retry(s.message)).build()
         }
     }
 

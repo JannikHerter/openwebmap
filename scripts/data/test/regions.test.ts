@@ -45,6 +45,22 @@ describe("regions.sh", () => {
     });
   });
 
+  it("closes ferries between served countries only, and refuses a pair it doesn't know", () => {
+    const closed = (countries: string, pairs?: string) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, OWM_COUNTRIES: countries };
+      if (pairs === undefined) delete env.CLOSED_FERRIES;
+      else env.CLOSED_FERRIES = pairs;
+      const print = `source "$1"; echo "\${CLOSED_FERRY_PAIRS[*]}|\${CLOSED_FERRY_EXTRACTS[*]}"`;
+      const r = spawnSync("bash", ["-euc", print, "bash", REGIONS], { encoding: "utf8", env });
+      return r.status === 0 ? r.stdout.trim() : r.stderr.trim();
+    };
+    expect(closed("gr cy")).toBe("|");
+    expect(closed("gr cy tr")).toBe("cy-tr|europe/cyprus europe/turkey");
+    expect(closed("gr cy tr", "")).toBe("|");
+    for (const wrong of ["cytr", "CY-TR", "cy,tr", "cy-xx", "cy-cy"])
+      expect(closed("gr cy tr", wrong)).toContain(`no pair of countries in "${wrong}"`);
+  });
+
   it("takes a country more from its line alone: inputs and box follow", () => {
     const more = region("de nl be lu at ch li fr mc cz");
     expect(more.box).toBe("-5.2,41.3,18.9,55.1");
@@ -96,6 +112,26 @@ describe("regions.sh", () => {
     expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} mc` })).toBe(FIRST_SEVEN);
     expect(timetables({ OWM_COUNTRIES: "lu" })).toBe("lu");
     expect(timetables({ TRANSIT_COUNTRIES: "fr mc" })).toBe("fr mc");
+  });
+
+  it("leaves deep tiles out only in what a country at the edge adds to the others' box", () => {
+    const coarse = (countries: string, env: Record<string, string> = {}) =>
+      execFileSync("bash", ["-euc", 'source "$1"; echo "$COARSE_OUTSIDE"', "bash", REGIONS], {
+        encoding: "utf8",
+        env: { ...process.env, OWM_COUNTRIES: countries, ...env },
+      }).trim();
+    // today's countries: the box of the 48 before Türkiye stays whole
+    expect(coarse("")).toBe("10:-24.6,34.5,34.7,71.2;25.1,35.3,45.4,42.7");
+    // without it, alone, and with others around it
+    for (const set of [FIRST_SEVEN, "tr", "all"]) expect(coarse(set), set).toBe("");
+    expect(coarse("de gr tr")).toBe("10:5.8,34.7,29.7,55.1;25.1,35.3,45.4,42.7");
+    expect(coarse("tr gr de")).toBe(coarse("de gr tr"));
+    // region-update.sh always names the box of the release: the countries' own
+    expect(coarse("de tr", { REGION_BBOX: region("de tr").box ?? "" })).toMatch(/^10:/);
+    expect(coarse("de tr", { REGION_BBOX: "5,35,45,56" })).toBe("");
+    expect(coarse("de tr", { TILES_REGION: "outline.geojson" })).toBe("");
+    expect(coarse("de tr", { COARSE_AROUND: "" })).toBe("");
+    expect(coarse("de gr", { COARSE_AROUND: "\ngr\n" })).toMatch(/^10:5.8,47.2,15.1,55.1;18.8/);
   });
 
   it("stops a build on a country that is unknown, listed twice or missing", () => {
