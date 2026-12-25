@@ -8,6 +8,7 @@ use std::io::{self, BufRead};
 use owm_address::answer::{Kind as What, Rules};
 use owm_address::country::Role;
 use owm_address::geo::Spot;
+use owm_address::names;
 use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_address::{Answer, Evidence, Named};
 use owm_living::model::{Pos, Relation, Tags};
@@ -214,10 +215,19 @@ pub fn postcode<'a>(
 ) -> Option<Value> {
     let answer = owm_address::postcodes::answer(country, code, &houses.homes, |id| tags(id)?.get("name"));
     let mut parts = parts(&answer, None, &tags);
-    // the other towns can be searched for, if one house in 20 is there
-    let mut others: Vec<_> = houses.homes.iter().filter(|(_, n)| **n * 20 >= houses.count).collect();
-    others.sort_by_key(|(_, n)| Reverse(**n));
-    for town in others.into_iter().filter_map(|(home, _)| home.town.as_ref()) {
+    // the other towns can be searched for, if one house in 20 is there (a town can lie in two municipalities, and be an
+    // object for some houses and a text for others)
+    let mut towns: BTreeMap<String, (u64, &Named)> = BTreeMap::new();
+    for (town, n) in houses.homes.iter().filter_map(|(home, n)| Some((home.town.as_ref()?, n))) {
+        let name = match town {
+            Named::Object(id) => tags(*id).and_then(|t| t.get("name")),
+            Named::Text(name) => Some(&**name),
+        };
+        towns.entry(names::key(name.unwrap_or_default())).or_insert((0, town)).0 += n;
+    }
+    let mut others: Vec<_> = towns.into_values().filter(|(n, _)| n * 20 >= houses.count).collect();
+    others.sort_by_key(|(n, _)| Reverse(*n));
+    for (_, town) in others {
         match town {
             Named::Object(id) => parts.also_in(tags(*id).into_iter().flat_map(|t| t.iter())),
             Named::Text(name) => parts.also_in([("name", &**name)].into_iter()),
@@ -303,6 +313,28 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use owm_address::postcodes::Home;
+
+    #[test]
+    fn a_town_in_two_municipalities_is_one_for_a_postcode() {
+        let text = |name: &str| Named::Text(name.into());
+        let home = |town: &str, around: &str| Home {
+            town: Some(text(town)),
+            parts: vec![(Role::Municipality, text(around))],
+        };
+        let homes = [
+            (home("Ort", "Ort"), 47),
+            (home("Dorf", "Ort"), 2),
+            (home("Dorf", "Au"), 2),
+            (home("Hof", "Au"), 2),
+        ];
+        let one = Spot { x: 2_200_000_000, y: 1_400_000_000 };
+        let (x, y) = (one.x as u64, one.y as u64);
+        let (xx, yy) = (53 * (x * x) as u128, 53 * (y * y) as u128);
+        let houses = Sum { count: 53, x: 53 * x, y: 53 * y, xx, yy, homes: homes.into() };
+        let line = postcode(&("de".into(), "12345".into()), &houses, |_| None).unwrap();
+        assert_eq!(line["content"][0]["address"], json!({"city": "Ort", "other": ["Ort", "Dorf"]}));
+    }
 
     #[test]
     fn a_town_can_be_found_by_the_names_of_its_border_and_of_its_point() {
