@@ -301,6 +301,15 @@ layers() {
 STAGE="$DATA/tiles/.next"
 # what the stage was made for (COARSE_AROUND: with or without the tiles around a country at the edge)
 stage_request() { echo "$generation-$1${COARSE_AROUND+-around-${COARSE_AROUND:-none}}"; }
+# Is every file of the stage still there, or in service from it? (Not after going back with a copy
+# of the previous map: then they have to come again.)
+tiles_staged() {
+  local name identity
+  [[ $(cat "$STAGE/.request" 2>/dev/null) == "$(stage_request "$1")" && -s $STAGE/.done ]] || return 1
+  while read -r name identity; do
+    [[ $(stat -c '%i %s' "$STAGE/$name" 2>/dev/null || stat -c '%i %s' "$DATA/tiles/$name" 2>/dev/null) == "$identity" ]] || return 1
+  done <"$STAGE/.done"
+}
 tiles_stage() {
   local what=$1 files=(terrain.pmtiles) keep=() build
   local -x OWM_DATA="$DATA" TILES_OUT="$STAGE" EXTRACT_RESERVE_GB="${DISK_MARGIN_GB:-10}"
@@ -312,7 +321,7 @@ tiles_stage() {
   # a swap waits until the stage is complete
   exec 6>>"$DATA/.region-stage.lock"
   flock -s 6
-  if [[ $(cat "$STAGE/.request" 2>/dev/null) != "$(stage_request "$what")" || ! -s $STAGE/.done ]]; then
+  if ! tiles_staged "$what"; then
     mkdir -p "$STAGE"
     # (download.sh goes on with a basemap cut short, if it is this build and area)
     [[ $what != basemap ]] || keep=(! -name 'basemap.slim.pmtiles*')

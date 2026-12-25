@@ -574,6 +574,23 @@ it("leaves another job's stage alone", async () => {
   expect(read("geocoder/index.next/data")).toBe("built here");
 });
 
+it("downloads the map again after somebody went back to a copy of the previous one", async () => {
+  publish();
+  const steps = await run(["wait", "search", "layers", "graph", "basemap"], { GENERATION });
+  expect(steps.code, steps.out).toBe(0);
+  const downloads = () => log().match(/^tiles 20261223/gm)?.length;
+  expect(downloads()).toBe(1);
+  // the same step again has nothing to do
+  expect((await run(["basemap"])).code).toBe(0);
+  expect(downloads()).toBe(1);
+  rmSync(data("tiles/basemap.pmtiles"));
+  write("data/tiles/basemap.pmtiles", "kept basemap");
+  const again = await run(["basemap"]);
+  expect(again.code, again.out).toBe(0);
+  expect(downloads()).toBe(2);
+  expect(read("tiles/basemap.pmtiles")).toBe("new basemap\n");
+});
+
 it("starts no second build of a release, or next to one that still runs", async () => {
   publish();
   const named = await run(["start", "wait"], { GENERATION });

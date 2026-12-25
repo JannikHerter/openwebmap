@@ -351,6 +351,13 @@ For the 48 without Türkiye, box −24.6,34.5,34.7,71.2:
 
 Served from its data update on. The owner decided on 2026-12-25 to add it.
 
+**Before the data goes live**, all of these:
+
+- The checks of the release on GitHub's runners are green: routes, search, sizes, the update with its ways back.
+- The load test with the new graph stays within the limits.
+- The geocoder's fix for page eviction is live, and a new speed baseline is taken. Without it search takes seconds when routes, trips and tiles from all over
+  Europe are asked at the same time: the kernel throws out the index' pages first.
+
 **The update from 48 to 49 countries, on the server.** GB = 10⁹ bytes, `df -B1 data`.
 
 1. Deploy first: the update asks the web app whether it [knows left-out tiles](map-style.md#tiles-left-out), and it needs this version's `tiles` image.
@@ -382,7 +389,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
    Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on.
 5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job can go on now, with Türkiye's region.
 6. Once all is well, delete `data/keep`.
-7. Later: stop the texts job, `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`. It needs ~25 GB e and took 3 h 40 min for 48 countries.
+7. Later: stop the texts job, `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`. It needs ~37 GB free right before it e, the 10 GB reserve included, and took 3 h 40 min for 48 countries.
    Until it is through, the app offers the old regions. They stay complete: their recipes read the previous basemap through hard links in `data/tiles/offline/.sources`.
 
 **The way back** once a step's own health check has passed:
@@ -395,8 +402,9 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
 - **Terrain:** not needed, the new one has the old area as it was. But a web app from before 2026-12-25 shows its left-out tiles as errors, so while it is
   there, don't deploy an older one.
-- **The graph before the step `basemap`** (a minute, no download): `scripts/data/region-update.sh graph-back`.
-- **The graph after it**, from the release (a download of 26 GB, the free disk of the step `graph`):
+- **The graph before the step `basemap`** (16 s on a GitHub runner m, no download, no more disk): `scripts/data/region-update.sh graph-back`.
+- **The graph after it**, from the release: a download of 26 GB, 70 GB free disk with the 10 GB reserve. 4 minutes on a GitHub runner m, longer where the
+  network is slower:
 
   ```bash
   GENERATION=data-europe48-20261224 scripts/data/region-update.sh wait graph
