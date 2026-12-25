@@ -1074,7 +1074,25 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   `/v1/sources` has a line per operator for the monitor
   ([hosting](../hosting.md#feeds-that-are-too-old)).
 
-MEASURE
+**Measured** on 2026-12-25 with 319 systems (all without Entur, 15 of them taken out since) and the
+service's own poller:
+
+| | All systems at their `ttl`, as if somebody planned everywhere | On demand, plans in 15 cities |
+| --- | ---: | ---: |
+| Requests a minute | 532 | 48 |
+| of these nextbike / Donkey Republic / MobiData BW | 270 / 103 / 78 | 22 / 20 / 4 |
+| Received (compressed) a minute | 4.6 MB | 1.3 MB |
+| CPU | 6 % of one core | 16 % (mostly the plans) |
+| Poller's heap, before and after a collection | 14–23, 13 MB | 13–20, 12 MB |
+| Main thread's heap after a collection, buffers | 12, 21 MB | 49–53, 42–80 MB |
+| Highest memory of the process | 192 MB | 524 MB |
+
+The left column is the poller and store alone (18 minutes, without the first four), the right one the whole service with its
+plans and without its realtime feeds (15 minutes, without the first six); both collected garbage once a minute for the
+numbers. In the left one no system
+failed or was too old (119,000 vehicles, 39,000 stations). The first round took 4 minutes: until then a
+plan misses the systems that weren't looked at yet. With all systems idle it is about
+7,500 requests a day. The container's limit (768 MB) and the heap cap (256 MB for each thread) stay.
 
 ### Entur (Norway)
 
