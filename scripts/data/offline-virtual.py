@@ -45,10 +45,12 @@ Python's standard library only, like the rest of the build scripts.
 
 import bisect
 import copy
+import ctypes
 import gzip
 import hashlib
 import json
 import math
+import mmap
 import os
 import sqlite3
 import struct
@@ -56,8 +58,9 @@ import sys
 import tarfile
 import zlib
 from collections import deque
-from contextlib import closing
-from multiprocessing import Pool
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import closing, contextmanager
+from itertools import groupby
 from pathlib import Path
 
 FORMATS = (1, 2)
@@ -224,6 +227,7 @@ def fingerprint(tar):
     its first bytes (its header and nodes)."""
     h = hashlib.sha256()
     with open(tar, "rb") as f:
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)  # (a page per tile, not what follows)
         for m in tar_members(tar).values():
             f.seek(m.offset_data)
             h.update(f"{m.name} {m.size}\n".encode())
@@ -306,7 +310,8 @@ def tar_header(member):
 
 
 def tar_members(tar):
-    with tarfile.open(tar) as src:
+    with open(tar, "rb") as f, tarfile.open(fileobj=f) as src:
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
         return {m.name: m for m in src if m.isfile()}
 
 
@@ -367,19 +372,56 @@ def routing_of_store(tar, bbox, out):
 DROP = 64 << 20  # how much of the written file may be in memory
 
 
-def drop(f, start=0, length=0):
-    """What was read or written of a file, out of the page cache: a graph that is read once pushed out
-    what the live search needs. What another process has mapped stays."""
-    os.posix_fadvise(f.fileno(), start, length, os.POSIX_FADV_DONTNEED)
+def cached(f, start, end):
+    """Which pages of this part of a file are in the page cache (mincore(2): a byte each, bit 0). The
+    kernel tells it only to who may write the file, to others all of them look cached."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.mmap.restype = ctypes.c_void_p
+    libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]
+    libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
+    size = end - start
+    at = libc.mmap(None, size, mmap.PROT_READ, mmap.MAP_SHARED, f.fileno(), start)
+    if at == ctypes.c_void_p(-1).value:
+        raise OSError(ctypes.get_errno(), "mmap failed")
+    try:
+        pages = ctypes.create_string_buffer(-(-size // mmap.PAGESIZE))
+        if libc.mincore(at, size, pages):
+            raise OSError(ctypes.get_errno(), "mincore failed")
+        return pages.raw
+    finally:
+        libc.munmap(at, size)
+
+
+@contextmanager
+def passing(f, start, length):
+    """Reads this part of a file without leaving it in the page cache: tens of GB that are read once
+    push out what the live services need. What was there before stays: the router's own warm-up
+    (infra/valhalla/warm-up.py) has loaded parts of the same graph."""
+    if not length:
+        yield
+        return
+    # (no reading ahead: what comes after it would look as if it had been there)
+    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
+    first = start // mmap.PAGESIZE
+    before = cached(f, first * mmap.PAGESIZE, start + length)
+    yield
+    page = 0
+    for there, run in groupby(before, lambda flags: flags & 1):
+        n = len(list(run))
+        if not there:
+            os.posix_fadvise(f.fileno(), (first + page) * mmap.PAGESIZE, n * mmap.PAGESIZE, os.POSIX_FADV_DONTNEED)
+        page += n
 
 
 def _pack(job):
     tar, member = job
     out, length, left = [], 0, member.size
     piece, padding = bytearray(tar_header(member)), bytes(-member.size % tarfile.BLOCKSIZE)
-    with open(tar, "rb") as f:
+    # (unbuffered: a buffer reads on into the next tile)
+    with open(tar, "rb", buffering=0) as f, passing(f, member.offset_data, member.size):
         f.seek(member.offset_data)
-        # (never the whole tile: several are packed at once)
+        # (never the whole tile unpacked: several are packed at once)
         while left or piece:
             while left and len(piece) < MEMBER:
                 data = f.read(min(left, MEMBER - len(piece)))
@@ -395,19 +437,18 @@ def _pack(job):
             out.append(c.compress(piece[:MEMBER]) + c.flush())
             length += len(piece[:MEMBER])
             del piece[:MEMBER]
-        drop(f, member.offset_data, member.size)
     return member.name, length, b"".join(out)
 
 
 def in_order(pool, function, jobs, ahead):
-    """pool.imap, but at most `ahead` results wait for a slow disk."""
+    """The results one after the other, and at most `ahead` of them wait for a slow disk."""
     waiting = deque()
     for job in jobs:
-        waiting.append(pool.apply_async(function, (job,)))
+        waiting.append(pool.submit(function, job))
         if len(waiting) >= ahead:
-            yield waiting.popleft().get()
+            yield waiting.popleft().result()
     while waiting:
-        yield waiting.popleft().get()
+        yield waiting.popleft().result()
 
 
 def store(tar, out):
@@ -419,13 +460,13 @@ def store(tar, out):
     jobs = [(tar, m) for name, m in sorted(members.items(), key=lambda kv: kv[1].offset) if name.endswith(".gph")]
     workers = int(os.environ.get("PACK_JOBS") or max(1, (os.cpu_count() or 2) // 2))
     idx, at, raw = {}, 0, 0
-    with open(out + ".packed.part", "wb") as f, Pool(workers) as pool:
+    with open(out + ".packed.part", "wb") as f, ProcessPoolExecutor(workers) as pool:
         for name, n, packed in in_order(pool, _pack, jobs, 2 * workers):
             f.write(packed)
             if at // DROP != (at + len(packed)) // DROP:
                 f.flush()
                 os.fdatasync(f.fileno())  # (only what is on the disk can leave the memory)
-                drop(f)
+                os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
             idx[name] = [at, len(packed), n]
             at += len(packed)
             raw += n
