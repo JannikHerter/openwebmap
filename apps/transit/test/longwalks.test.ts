@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onCall, worthWalking } from "../src/longwalks.ts";
-import type { MotisItinerary, MotisLeg, PlanOffset } from "../src/motis.ts";
+import type { MotisItinerary, MotisLeg, PlanOffset, Turn } from "../src/motis.ts";
 import { plan } from "../src/plan.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
@@ -94,11 +94,12 @@ describe("plans with longer walks", () => {
    * search window; `plan` asks for one more page with a cursor.
    */
   function setup(near: string[][], far: string[][], first: [string, string]) {
-    const asked: Array<{ query: URLSearchParams; from: PlanOffset[] }> = [];
+    const asked: Array<{ query: URLSearchParams; from: PlanOffset[]; inLine: boolean }> = [];
     const motis = new FakeMotis(stops, () => ({ direct: [], itineraries: [] }));
+    const turn: Turn = (ask) => ask();
     let page = first;
-    motis.plan = async (query, from) => {
-      asked.push({ query, from });
+    motis.plan = async (query, from, _to, _signal, waits) => {
+      asked.push({ query, from, inLine: waits === turn });
       const arriveBy = query.get("arriveBy") === "true";
       const long = query.get("numItineraries") === "0";
       const time = Date.parse(query.get("time") ?? "");
@@ -145,6 +146,7 @@ describe("plans with longer walks", () => {
       return plan(
         {
           motis: motis.asMotis(),
+          turn,
           valhalla: new FakeValhalla(stops),
           maxPrePostS: 1800,
           maxDirectS: 7200,
@@ -208,8 +210,8 @@ describe("plans with longer walks", () => {
       const seen = new Promise<void>((done) => {
         longer.seen = done;
       });
-      s.motis.plan = async (query, from, to) => {
-        const res = await answer(query, from, to);
+      s.motis.plan = async (query, from, to, signal, turn) => {
+        const res = await answer(query, from, to, signal, turn);
         const [it] = res.itineraries;
         if (query.get("numItineraries") !== "0" && it) {
           const bus = it.legs[1] as MotisLeg;
@@ -241,6 +243,7 @@ describe("plans with longer walks", () => {
       open();
       expect(times((await res).itineraries)).toEqual(["08:18-09:38", "11:18-12:35"]);
       expect(changes(asked)).toEqual(["1"]);
+      expect(asked.every((a) => a.inLine)).toBe(true);
     });
 
     it("looks for them again if that finds trips with more changes", async () => {
