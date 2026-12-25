@@ -1,9 +1,25 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b893762..da3d151 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -109,6 +109,11 @@ target_link_libraries(
+ )
+ target_compile_features(nigiri PUBLIC cxx_std_23)
+ target_compile_options(nigiri PRIVATE ${nigiri-compile-options})
++if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
++  # Counts bits for every look-up of stop times (route_stop_columns). x86
++  # processors have an instruction for it since about 2008.
++  target_compile_options(nigiri PUBLIC -mpopcnt)
++endif()
+ target_compile_definitions(nigiri PUBLIC PUGIXML_COMPACT=1)
+ 
+ # --- IMPORTER ---
 diff --git a/include/nigiri/route_stop_times.h b/include/nigiri/route_stop_times.h
 new file mode 100644
-index 0000000..e92e266
+index 0000000..b8970e2
 --- /dev/null
 +++ b/include/nigiri/route_stop_times.h
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,65 @@
 +#pragma once
 +
 +#include <cinttypes>
@@ -41,14 +57,13 @@ index 0000000..e92e266
 +      stop_idx_t const stop_idx,
 +      event_type const ev_type) {
 +    auto const arr = ev_type == event_type::kArr ? 1U : 0U;
-+    // The stops up to this one. For an arrival without it: if the stop has one
-+    // column, that is where its arrival column would be.
-+    auto const bit = std::uint64_t{1U} << (stop_idx % kBits);
-+    auto const upto = (arr != 0U ? 0U : bit) | (bit - 1U);
++    // The stops up to this one, moved to the top. For an arrival without it: if
++    // the stop has one column, that is where its arrival column would be.
++    auto const upto = same << (~stop_idx % kBits) << arr;
 +#if defined(__CUDA_ARCH__)
-+    auto const n = static_cast<unsigned>(__popcll(same & upto));
++    auto const n = static_cast<unsigned>(__popcll(upto));
 +#else
-+    auto const n = static_cast<unsigned>(std::popcount(same & upto));
++    auto const n = static_cast<unsigned>(std::popcount(upto));
 +#endif
 +    return stop_idx * 2U - arr - before - n;
 +  }
@@ -113,7 +128,7 @@ index a75e611..9011f04 100644
    d_vecmap_view<route_idx_t, clasz> route_clasz_;
  
 diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
-index dae3d52..ad7bc2f 100644
+index dae3d52..da7d797 100644
 --- a/include/nigiri/routing/raptor/raptor.h
 +++ b/include/nigiri/routing/raptor/raptor.h
 @@ -572,19 +572,21 @@ private:
@@ -143,6 +158,106 @@ index dae3d52..ad7bc2f 100644
      delta const* times_;
    };
  
+@@ -1724,33 +1726,31 @@ private:
+         break;
+       }
+ 
++      auto const boarding =
++          times.at_stop(stop_idx, kFwd ? event_type::kDep : event_type::kArr);
+       for (auto v = 0U; v != Vias + 1; ++v) {
+         // fresh boardings from a slot-v label always enter rider (v, 0);
+         // carried riders (e < v with crossings) continue unaffected
+         auto& fresh = et[v][0];
+         auto const et_time_at_stop =
+-            fresh.is_valid()
+-                ? time_at_stop(times, fresh, stop_idx,
+-                               kFwd ? event_type::kDep : event_type::kArr)
+-                : kInvalid;
++            fresh.is_valid() ? time_of(times, fresh, boarding) : kInvalid;
+         auto const prev_round_time = round_times_[k - 1][l_idx][v];
+         if (prev_round_time != kInvalid &&
+             is_better_or_eq(prev_round_time, et_time_at_stop)) {
+           auto const [day, mam] = split(prev_round_time);
+           auto const new_et =
+-              is_same_search(last, times, stop_idx, day, prev_round_time)
++              is_same_search(last, times, boarding, day, prev_round_time)
+                   ? last.found_
+                   : (last.found_ =
+-                         get_earliest_transport(k, r, times, stop_idx, day, mam,
+-                                                stp.location_idx(), last));
++                         get_earliest_transport(k, r, times, boarding, stop_idx,
++                                                day, mam, stp.location_idx(),
++                                                last));
+           current_best[v] =
+               get_best(current_best[v], best_[l_idx][v], tmp_[l_idx][v]);
+           if (new_et.is_valid() &&
+               (current_best[v] == kInvalid ||
+-               is_better_or_eq(
+-                   time_at_stop(times, new_et, stop_idx,
+-                                kFwd ? event_type::kDep : event_type::kArr),
+-                   et_time_at_stop))) {
++               is_better_or_eq(time_of(times, new_et, boarding),
++                               et_time_at_stop))) {
+             fresh = new_et;
+             trace("┊ │k={} v={}    update et: time_at_stop={}\n", k, v,
+                   to_unix(et_time_at_stop));
+@@ -1784,14 +1784,12 @@ private:
+ 
+   bool is_same_search(last_search const& last,
+                       route_times const& times,
+-                      stop_idx_t const stop_idx,
++                      std::span<delta const> const event_times,
+                       day_idx_t const day_at_stop,
+                       delta_t const t) const {
+     if (last.day_ == day_idx_t::invalid()) {
+       return false;
+     }
+-    auto const event_times =
+-        times.at_stop(stop_idx, kFwd ? event_type::kDep : event_type::kArr);
+     auto const time_of = [&](transport_idx_t const x, int const day) {
+       return (day - as_int(base_)) * 1440 +
+              event_times[to_idx(x - times.first_transport_)].count();
+@@ -1812,7 +1810,8 @@ private:
+   transport get_earliest_transport(unsigned const k,
+                                    route_idx_t const r,
+                                    route_times const& times,
+-                                   stop_idx_t const stop_idx,
++                                   std::span<delta const> const event_times,
++                                   [[maybe_unused]] stop_idx_t const stop_idx,
+                                    day_idx_t const day_at_stop,
+                                    minutes_after_midnight_t const mam_at_stop,
+                                    location_idx_t const l,
+@@ -1821,8 +1820,6 @@ private:
+ 
+     // Loaded once, compilers don't see that they stay the same.
+     auto const& active_days = tt_.bitfields_[tt_.route_traffic_days_[r]];
+-    auto const event_times =
+-        times.at_stop(stop_idx, kFwd ? event_type::kDep : event_type::kArr);
+ 
+     auto const seek_first_day = [&]() {
+       return linear_lb(get_begin_it(event_times), get_end_it(event_times),
+@@ -1941,11 +1938,16 @@ private:
+                        transport const t,
+                        stop_idx_t const stop_idx,
+                        event_type const ev_type) {
+-    return to_delta(
+-        t.day_, times
+-                    .at_stop(stop_idx,
+-                             ev_type)[to_idx(t.t_idx_ - times.first_transport_)]
+-                    .count());
++    return time_of(times, t, times.at_stop(stop_idx, ev_type));
++  }
++
++  // `event_times`: of the route's vehicles at one stop.
++  delta_t time_of(route_times const& times,
++                  transport const t,
++                  std::span<delta const> const event_times) {
++    return to_delta(t.day_,
++                    event_times[to_idx(t.t_idx_ - times.first_transport_)]
++                        .count());
+   }
+ 
+   delta_t rt_time_at_stop(rt_transport_idx_t const rt_t,
 diff --git a/include/nigiri/timetable.h b/include/nigiri/timetable.h
 index 0419497..9fb66d2 100644
 --- a/include/nigiri/timetable.h
