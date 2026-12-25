@@ -131,6 +131,11 @@ function isLegend(all: string[], at: number): boolean {
     (own.search(SAID) >= 0 && (OF_THEM.test(own) || FOR_ALLERGICS.test(own)))
   )
     return true;
+  // "In der Küche verarbeiten wir Milch, Eier und Fisch", "Allergien? Fisch, Nüsse und Milch: …"
+  const named = new Set([...own.matchAll(SAID)].map((m) => m[0].toLowerCase())).size;
+  if (named > 1 && /allerg|unvertr[äa]glich|intoleran/iu.test(all[at - 1]?.slice(-80) ?? ""))
+    return true;
+  if (named > 2 && /k[üu]che/iu.test(own) && /verarbeite[nt]/iu.test(own)) return true;
   const said = (line: string) => {
     const kinds = [...line.matchAll(SAID)].map((m) => m[0].toLowerCase());
     return /\p{L}/u.test(line.replace(SAID, " ").replace(BESIDE, " ")) ? [] : kinds;

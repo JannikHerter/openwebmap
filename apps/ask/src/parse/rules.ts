@@ -710,6 +710,9 @@ const EATEN = new Set<TraitId>([
   ...(["kidsMenu", "cake"] as const),
 ]);
 
+/** What a place may take money for beside itself: "Hôtel avec petit déjeuner gratuit". */
+const COSTS = new Set<TraitId>([...EATEN, "parking"]);
+
 /** Things without a door: nobody asks for a playground's wifi. */
 const OUTSIDE =
   /^(leisure=(park|playground|pitch|garden|nature_reserve|dog_park|picnic_table|firepit|marina)|natural=.*|water.*|landuse=.*|highway=.*|railway=.*|public_transport=.*|tourism=(viewpoint|picnic_site|information|artwork)|historic=(memorial|monument|ruins)|amenity=(parking|bicycle_parking|bench|bbq|drinking_water|fountain|charging_station|atm|post_box|recycling|toilets|bus_station|shelter|taxi))$/;
@@ -1597,6 +1600,12 @@ function readStop(
       // "Hotel mit kostenlosem Parkplatz": the parking is to be free, not the hotel
       const it = next && !next.words[0]?.comma && (has(next, "trait") || has(next, "kind"));
       if (trait.id === "free" && it && stop.find.length) {
+        left.push(rawOf([p]));
+        continue;
+      }
+      // "Hôtel avec parking gratuit": the same with the word behind it
+      const its = !p.words[0]?.comma && parts[i - 1] && has(parts[i - 1] as Piece, "trait")?.id;
+      if (trait.id === "free" && its && stop.find.length && COSTS.has(its)) {
         left.push(rawOf([p]));
         continue;
       }

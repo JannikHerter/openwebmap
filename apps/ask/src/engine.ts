@@ -20,8 +20,8 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import { currencyAt, moneysOn } from "./area.ts";
 import { fold } from "./extract/match.ts";
 import { isMeal, isSnack, mains } from "./extract/menu.ts";
+import { NEGATED } from "./extract/traits.ts";
 import { type Dish, namesPerson, type Place, quote, type Source } from "./facts.ts";
-import { isMusicOn } from "./music-days.ts";
 import { EDGE_M, kindsOf, NAMESAKES } from "./places.ts";
 import { type Box, type Known, type Row, type Spot, SQUARE, type Store } from "./store.ts";
 import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
@@ -135,12 +135,6 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
   return weigh(site, site && tags?.likely ? undefined : tags);
 }
 
-/** Whether a page promises live music then. */
-function isOnThen(quote: string, time: AskTime, now: Date): boolean {
-  const days = spansOf(time, now).map(({ from }) => (from.getDay() + 6) % 7);
-  return isMusicOn(quote, days, time.at === "now" ? now.toTimeString().slice(0, 5) : time.at);
-}
-
 function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean): Says {
   const read = (value: string, evidence: AskEvidence): Says => {
     const then = openThen(
@@ -217,7 +211,7 @@ const MADE_WITH =
   /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
 const NAMESAKE =
-  /seelachs|(wal|gold)fisch(?!\p{L})|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
+  /seelachs|(wal|gold)fisch(?!\p{L})|golden fish|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
 /** Nor are "Maultaschen" what a "Maultaschensuppe" is. */
 const IN_A_SOUP = /(?<!\p{L})(maultaschen|nudel|kn[öo]del|sp[äa]tzle)-?(?=suppe)/giu;
 /** No coffee is in a "Matcha Latte", but matcha is. */
@@ -335,25 +329,36 @@ const isEarly = (place: Known, stop: AskStop, clock: Clock) =>
  */
 const SELLS =
   "s|n|e|en|es|(er|r)?ia|(er)?ei|haus|house|hutte|stube|stuble|laden|imbiss|express|service|lieferservice|lieferdienst|rausch|liebhaber|bar|braterei|me|backerei|bude|box|blitz|grill|kuche|kitchen|restaurant|lokal|manufaktur|bistro|cafe|eck|ecke|station|welt|world|king|factory|lounge|shop|werk|werkstatt|zeit|meister|mobil|truck|theke|kiosk|gerichte?n?|spezialitaten|variationen|teller|platten?|salate?|suppen?|kreationen|rie|huis|boerderij|wirt|paradies|taxi|halle|heart|ista|palast|corner|point|hut|company|club|ya";
-/** "Zur Forelle", "Goldene Forelle", "Landgasthof Lamm": inns are called after them. */
+/** "Zur Forelle", "Goldene Forelle", "Landgasthof Lamm": inns are called after them, and their
+ * descriptions repeat the name. */
 const ON_THE_SIGN =
   /^(forellen?|lachs|salmon|oysters?|austern?|hirsch|lamm|enten?|g[äa]nse?|gans|krebse?|hechte?|ochsen?|hasen?|reh|karpfen|hahn|huhn|fasan|aal|schwan|trout|duck|lamb|deer|goose|swan|truite|canard|agneau|cerf|eend|hert|forel)$/iu;
+/** "Hamburger Stube", but not "Best Hamburger Ulm" or "Hamburger Union". */
+const FROM_HAMBURG =
+  /(?<!\p{L})(?<!([Bb]e(st|ste|sten|ster)|[Tt]he|[Yy]our|[Oo]ur) )H(amburger|AMBURGER)(?=[ -]\p{Lu})(?![ -]([Hh]aus|HAUS|[Hh]ouse|HOUSE|Union|UNION|Bar|BAR|Grill|GRILL|Company|Restaurant|Manufaktur|Laden|Imbiss|Station|Factory|Bude|Menü|Variationen|Spezialitäten)(?!\p{L}))/gu;
+/** "Neben der Pizzeria Roma", "Kein Fisch": a description may speak of what isn't there. */
+const ELSEWHERE =
+  /(?<!\p{L})(neben|gegen[üu]ber|nahe|bei der|hinter|oberhalb|unterhalb|ehemalig\p{L}*|fr[üu]here?[rsn]?|vormals|next to|opposite|near|behind|above|former(ly)?|naast|tegenover|voormalig\p{L}*|vroeger|à c[ôo]t[ée]|en face|pr[èe]s|ancien(ne)?)(?!\p{L}).*$/iu;
 function promises(key: string, tag: string, dish: string): boolean {
   // ("Peking Ente" is no inn)
-  if (key === "name" && ON_THE_SIGN.test(dish.trim()) && !/peking|beijing/iu.test(tag))
-    return false;
+  if (ON_THE_SIGN.test(dish.trim()) && !/peking|beijing/iu.test(tag)) return false;
   const w = words(dish).trim();
+  const said =
+    key === "description"
+      ? tag
+          .split(/(?<=[.!?;])\s+/)
+          .filter((s) => !NEGATED.test(s))
+          .map((s) => s.replace(ELSEWHERE, ""))
+          .join(" | ")
+      : tag;
   // ("Hamburger Hof", and a pizzeria has pizza)
-  const text = tag
-    .replace(
-      /(?<!\p{L})hamburger(?=\s+(hof|\p{L}*(markt|hafen|stra(ß|ss)e|allee|tor|berg|platz)))/giu,
-      " ",
-    )
+  const text = said
+    .replace(FROM_HAMBURG, " ")
     .replace(key === "name" ? /(?<!\p{L})pizz(eri|ab[äa]ck)\p{L}+/giu : /(?!)/u, "$& pizza");
   return (
     serves(text, dish) &&
     new RegExp(
-      `(?<! (zu[rm]|zu[rm] \\p{L}+en|golden\\p{L}*|a[mn]|gasthaus|gasthof|hotel|pension)) ((ham)?${w}(n?(${SELLS}))?|\\p{L}{3,}${w}(s|n|e|en)?) `,
+      `(?<! (zu[rm]|zu[rm] \\p{L}+en|golden(e|er|es|en)|a[mn]|gasthaus|gasthof|hotel|pension)) ((ham)?${w}(n?(${SELLS}))?|\\p{L}{3,}${w}(s|n|e|en)?) `,
       "u",
     ).test(words(text))
   );
@@ -988,9 +993,10 @@ export class Engine {
   ): AskCheck[] {
     return traits.map(({ id, optional, not }) => {
       let says = checkTrait(place, id, clock.now);
-      // "live music tonight": somebody has to say that it is tonight
+      // "live music tonight": that there is some at times doesn't say when, and pages name the days
+      // in too many ways ("not in July", "every other Friday") to read them
       if (id === "liveMusic" && time && !time.optional && says.verdict === "yes")
-        if (!isOnThen(says.evidence?.quote ?? "", time, clock.now)) says = { verdict: "unknown" };
+        says = { verdict: "unknown" };
       const outdoors = kindsOf(place.tags).includes("amenity=biergarten");
       const beside = BESIDE[id]?.[outdoors ? "outdoors" : "indoors"];
       if (says.verdict === "unknown" && beside) {

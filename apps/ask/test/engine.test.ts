@@ -708,14 +708,8 @@ describe("answers come from stored facts only", () => {
       expect(proves(name, wanted), name).toBe(true);
   });
 
-  it("finds live music tonight only where somebody says that it is tonight", () => {
-    // Wednesday 2027-01-13 to Saturday 2027-01-16 (more sentences: music-days.test.ts)
-    const said: Record<string, string> = {
-      "Live-Musik, Quiz und Karaoke": "",
-      "Live music every night": "we th fr sa",
-      "Pub quiz on Wednesdays and live music on Fridays": "fr",
-    };
-    for (const [quote, days] of Object.entries(said)) {
+  it("doesn't say on which day there is live music", () => {
+    for (const quote of ["Live-Musik, Quiz und Karaoke", "Live music every night"]) {
       const db = new Store(":memory:", true);
       db.setMeta("area", "[9.9,48.3,10.1,48.5]");
       const fact = { type: "trait", trait: "liveMusic", value: true, quote } as const;
@@ -723,22 +717,27 @@ describe("answers come from stored facts only", () => {
         { ...fact, url: "https://bar.example/", seen: "2026-12-20" },
       ]);
       db.add({ id: "inn", lon: 10, lat: 48.4, tags: { amenity: "restaurant", name: "Inn" } }, []);
-      const on = (stop: object, wish: string) =>
-        ["we", "th", "fr", "sa"].filter((day) => {
-          const all = { traits: [], nearby: [], time: { day }, ...stop };
-          const query = { stops: [all], where: { kind: "map" }, notUnderstood: [] };
-          const { stops } = new Engine(db).answer(
-            { query: query as unknown as AskQuery, around: [10, 48.4] },
-            clock,
-          );
-          return [...(stops[0]?.fits ?? []), ...(stops[0]?.closest ?? [])].some((p) =>
-            p.checks.some((c) => c.wish.type === wish && c.verdict === "yes"),
-          );
-        });
+      const says = (stop: object, wish: string, time?: object) => {
+        const all = { traits: [], nearby: [], ...(time ? { time } : {}), ...stop };
+        const query = { stops: [all], where: { kind: "map" }, notUnderstood: [] };
+        const { stops } = new Engine(db).answer(
+          { query: query as unknown as AskQuery, around: [10, 48.4] },
+          clock,
+        );
+        const shown = [...(stops[0]?.fits ?? []), ...(stops[0]?.closest ?? [])];
+        return shown.some((p) => p.checks.some((c) => c.wish.type === wish && c.verdict === "yes"));
+      };
       const traits = [{ id: "liveMusic" }];
-      expect(on({ find: ["amenity=bar"], traits }, "trait").join(" "), quote).toBe(days);
-      const nearby = [{ find: ["amenity=bar"], traits, withinM: 300 }];
-      expect(on({ find: ["amenity=restaurant"], nearby }, "nearby").join(" "), quote).toBe(days);
+      const bar = { find: ["amenity=bar"], traits };
+      const near = { find: ["amenity=restaurant"], nearby: [{ ...bar, withinM: 300 }] };
+      for (const [stop, wish] of [
+        [bar, "trait"],
+        [near, "nearby"],
+      ] as Array<[object, string]>) {
+        expect(says(stop, wish), quote).toBe(true);
+        for (const time of [{ day: "fr" }, { day: "today", at: "20:00" }])
+          expect(says(stop, wish, time), quote).toBe(false);
+      }
       db.close();
     }
   });
@@ -772,6 +771,7 @@ describe("answers come from stored facts only", () => {
       "Landgasthof Lamm": "lamm",
       "Hamburger Hof": "burger",
       "Goldener Lachs": "lachs",
+      "Hamburger Kaffeerösterei": "burger",
     }))
       expect(proves({ name }, wanted), name).toBe(false);
     const yes = { "Fischhaus am See": "fisch", Pizzarausch: "pizza", "Haus des Döners": "döner" };
@@ -782,11 +782,19 @@ describe("answers come from stored facts only", () => {
       Suppenbar: "suppe",
       "Pizzeria Roma": "pizza",
       "Peking Ente": "ente",
+      "Hamburger Union": "burger",
+      "Golden Curry": "curry",
       Pannenkoekenhuis: "pannenkoeken",
     }))
       expect(proves({ name }, wanted), name).toBe(true);
-    const description = "Italienisches Restaurant im Fischerviertel";
-    expect(proves({ description }, "fisch")).toBe(false);
+    for (const [description, wanted] of [
+      ["Italienisches Restaurant im Fischerviertel", "fisch"],
+      ["Traditionsgasthaus Lamm", "lamm"],
+      ["Burgerrestaurant. Kein Döner", "döner"],
+      ["Imbiss neben der Pizza Bude", "pizza"],
+    ] as Array<[string, string]>)
+      expect(proves({ description }, wanted), description).toBe(false);
+    expect(proves({ description: "Burgerrestaurant. Kein Döner" }, "burger")).toBe(true);
     expect(proves({ cuisine: "kebab" }, "döner")).toBe(true);
     expect(proves({ cuisine: "soup;crepe" }, "crepe")).toBe(true);
   });

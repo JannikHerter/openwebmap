@@ -387,7 +387,7 @@ it("hands back what no query can say, in every order", () => {
     // one day
     ...["Restaurant am Muttertag", "Restaurant am Valentinstag", "Café am Neujahrstag"],
     // the parking is to be free, not the hotel
-    ...["Hotel mit kostenlosem Parkplatz", "Bank am See"],
+    ...["Hotel mit kostenlosem Parkplatz", "Hôtel avec parking gratuit", "Bank am See"],
   ];
   for (const question of all) {
     const { query, left } = parseRules(question, undefined, lexicon);
