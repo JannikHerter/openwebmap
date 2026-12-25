@@ -1350,8 +1350,8 @@ runner with 4 processors (villages, cities and long trips; "before" is one reque
 Without a time limit both find the same trips, warnings, suggestions and ways on (286 plans, and all 1,142
 before the last change to the patch). With the 2.5 s it depends on what fits in. One person at a time: 6,131 →
 6,141 ways on known, 1,197 → 1,198 trips with a warning, 4 plans differ. Four at once, all processors
-busy: 5,970 → 5,914 and 1,140 → 1,098, because one request gets less of the machine than
-several side by side.
+busy: 5,970 → 5,914 and 1,140 → 1,098, probably because one request gets less of a busy machine
+than several side by side.
 `apps/transit/scripts/missed.ts` measures this against any MOTIS.
 
 Tried and left out: a second search with at least 15 minutes at every change, for the safer
