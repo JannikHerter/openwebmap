@@ -1,0 +1,207 @@
+package org.openwebmap.app.core.importer
+
+import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.util.zip.ZipInputStream
+import kotlin.math.min
+
+/*
+ * Reads the files a user picked, a port of the web app's importer/readFiles.ts and zip.ts. A file of
+ * another app comes as a stream here, so a ZIP is read from front to back: the photos of a whole
+ * Google account in it are passed over, never kept.
+ */
+
+/** Bigger ones are no list of places: 3,000 (MAX_SAVED) with long notes take a few megabytes. */
+const val MAX_FILE_BYTES = 20_000_000
+
+/** All files of one import together, unpacked. */
+const val MAX_TOTAL_BYTES = 100_000_000
+
+/** So many places are read: no more than 3,000 can be saved, but a file can have one several times. */
+const val MAX_ITEMS = 10_000
+
+/** What a file is shows at its beginning: so much is read of the others in a ZIP. */
+private const val HEAD_BYTES = 4096
+
+/** A file the user picked. */
+class PickedFile(val name: String, val open: () -> InputStream?)
+
+/** What is in the files. `tooBig`: something was left out because it was too big. */
+data class Imported(val items: List<ImportItem>, val shapes: Boolean = false, val tooBig: Boolean = false)
+
+internal enum class Format { GEOJSON, GPX, KML, CSV }
+
+private val FEATURE = Regex("\"Feature(?:Collection)?\"")
+private val ROOT = Regex("<(?:\\w+:)?(gpx|kml)\\b", RegexOption.IGNORE_CASE)
+
+/** What a text is, by how it begins: names and types of files say little, or nothing on a phone. */
+internal fun formatOf(head: String): Format? {
+    val start = head.removePrefix("\uFEFF").trimStart()
+    return when {
+        start.startsWith("{") -> if (FEATURE.containsMatchIn(start)) Format.GEOJSON else null
+        start.startsWith("<") -> when (ROOT.find(start)?.groupValues?.get(1)?.lowercase()) {
+            "gpx" -> Format.GPX
+            "kml" -> Format.KML
+            else -> null
+        }
+        else -> if (isPlacesCsv(start)) Format.CSV else null
+    }
+}
+
+private val ENDING = Regex("\\.\\w+$")
+private val PART = Regex("\\(\\d+\\)$")
+
+/** A file's name without folders and ending; Takeout splits a long list into "Name(1).csv". */
+private fun titleOf(path: String) = path.substringAfterLast('/').replace(ENDING, "").replace(PART, "").trim()
+
+/** The places in the text of a file; none if it is something else, or damaged. */
+internal fun readText(text: String, path: String): Contents {
+    val content = text.removePrefix("\uFEFF")
+    return try {
+        when (formatOf(content.take(HEAD_BYTES))) {
+            Format.GEOJSON -> readGeoJson(content, isLabelled(content, path))
+            Format.GPX -> readGpx(content)
+            Format.KML -> readKml(content)
+            Format.CSV -> readCsv(content, titleOf(path))
+            null -> Contents()
+        }
+    } catch (_: IllegalArgumentException) {
+        // broken JSON, or XML that is none
+        Contents()
+    }
+}
+
+private val LABELLED = Regex("label+ed places\\.json$", RegexOption.IGNORE_CASE)
+private val IN_TAKEOUT = Regex("(?:^|/)Takeout/")
+private val GOOGLE_LINK = Regex("google_maps_url|Google Maps URL")
+
+/**
+ * Google's "My labelled places". Its file and folder have a name in the user's language, but
+ * nothing else in an export is GeoJSON without links to Google Maps.
+ */
+private fun isLabelled(json: String, path: String) =
+    LABELLED.containsMatchIn(path) || (IN_TAKEOUT.containsMatchIn(path) && !GOOGLE_LINK.containsMatchIn(json))
+
+/** The endings of the files worth a look in a ZIP. */
+private val WANTED = Regex("\\.(?:csv|json|geojson|gpx|kml)$", RegexOption.IGNORE_CASE)
+private val KMZ = Regex("\\.kmz$", RegexOption.IGNORE_CASE)
+
+/**
+ * The places in the files a user picked. Everything happens on this device. Reads the storage: not
+ * on the main thread. `proceed` is asked while reading; it throws to stop.
+ */
+fun readFiles(files: List<PickedFile>, maxFile: Int = MAX_FILE_BYTES, maxTotal: Int = MAX_TOTAL_BYTES, proceed: () -> Unit = {}): Imported =
+    FileReader(maxFile, maxTotal, proceed).read(files)
+
+private class FileReader(private val maxFile: Int, maxTotal: Int, private val proceed: () -> Unit) {
+    private val items = ArrayList<ImportItem>()
+    private var shapes = false
+    private var tooBig = false
+    private var left = maxTotal
+    private val buffer = ByteArray(64 * 1024)
+
+    fun read(files: List<PickedFile>): Imported {
+        for (file in files) {
+            try {
+                file.open()?.use { read(file.name, BufferedInputStream(it)) }
+            } catch (_: IOException) {
+                // not readable: says so by having no places
+            } catch (_: SecurityException) {
+                // the other app took the permission back
+            } catch (_: OutOfMemoryError) {
+                tooBig = true
+            }
+        }
+        return Imported(joinGoogle(items), shapes, tooBig)
+    }
+
+    private fun read(name: String, input: BufferedInputStream) {
+        input.mark(2)
+        val zip = input.read() == 'P'.code && input.read() == 'K'.code
+        input.reset()
+        if (zip) unzip(input, inside = false) else add(name, input)
+    }
+
+    /** The whole of a file, if it begins like one of ours (`wanted`) and isn't too big. */
+    private fun collect(input: InputStream, wanted: (String) -> Boolean): ByteArray? {
+        val out = ByteArrayOutputStream()
+        var known = false
+        while (true) {
+            proceed()
+            val n = input.read(buffer)
+            if (n < 0) break
+            out.write(buffer, 0, n)
+            if (!known && out.size() >= HEAD_BYTES) {
+                if (!wanted(String(out.toByteArray(), 0, HEAD_BYTES, Charsets.UTF_8))) return null
+                known = true
+            }
+            if (out.size() > min(maxFile, left)) {
+                tooBig = true
+                left -= min(out.size(), left)
+                return null
+            }
+        }
+        val all = out.toByteArray()
+        if (!known && !wanted(all.toString(Charsets.UTF_8))) return null
+        left -= all.size
+        return all
+    }
+
+    private fun add(name: String, input: InputStream) {
+        val bytes = collect(input) { formatOf(it) != null } ?: return
+        val read = readText(bytes.toString(Charsets.UTF_8), name)
+        val room = MAX_ITEMS - items.size
+        if (read.items.size > room) tooBig = true
+        items += read.items.take(room)
+        shapes = shapes || read.shapes
+    }
+
+    private fun unzip(input: InputStream, inside: Boolean) {
+        // (Latin 1 takes any bytes, where UTF-8 would give up on an old ZIP with "Orte in Köln.csv")
+        ZipInputStream(input, Charsets.ISO_8859_1).use { zip ->
+            while (true) {
+                val name = nameOf((zip.nextEntry ?: break).name)
+                if (WANTED.containsMatchIn(name)) {
+                    add(name, zip)
+                } else if (KMZ.containsMatchIn(name) && !inside) {
+                    // (Takeout packs the maps of Google My Maps as KMZ; other ZIPs in it are files from Drive)
+                    collect(zip) { true }?.let { bytes ->
+                        try {
+                            unzip(ByteArrayInputStream(bytes), inside = true)
+                        } catch (_: IOException) {
+                            // one damaged file: the others still count
+                        }
+                    }
+                }
+                // (its end is only found by unpacking it: here, where the user can stop it)
+                while (zip.read(buffer) >= 0) proceed()
+            }
+        }
+    }
+}
+
+/** A name read as Latin 1, as the UTF-8 it nearly always is. */
+private fun nameOf(latin: String): String = try {
+    if (latin.any { it.code > 0xFF }) latin
+    else Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(latin.toByteArray(Charsets.ISO_8859_1))).toString()
+} catch (_: CharacterCodingException) {
+    latin
+}
+
+/**
+ * Google's starred places come with coordinates, its lists without: a place that is on both
+ * has them on the list too.
+ */
+private fun joinGoogle(items: List<ImportItem>): List<ImportItem> {
+    val exact = items.filter { it.cid != null && it.lngLat != null && !it.approximate }.associateBy { it.cid }
+    return items.map { item ->
+        val same = item.cid?.let(exact::get)
+        if (same == null || (item.lngLat != null && !item.approximate)) return@map item
+        item.copy(lngLat = same.lngLat, approximate = false, extra = item.extra.copy(address = item.extra.address ?: same.extra.address))
+    }
+}

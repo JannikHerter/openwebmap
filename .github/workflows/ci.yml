@@ -144,7 +144,7 @@ jobs:
       - id: changed
         run: |
           scripts/ci/skip-unchanged.sh apps/android apps/web/src/search/intent-cases.json \
-            apps/web/src/search/fixtures/plus-codes engine/crates/owm-search/testdata/text-vectors.json \
+            apps/web/src/search/fixtures/plus-codes apps/web/src/importer/fixtures engine/crates/owm-search/testdata/text-vectors.json \
             engine/crates/owm-search/testdata/address-vectors.json engine/crates/owm-search/src/countries.json \
             scripts/data/pack-routing.py scripts/data/regions.sh \
             packages/shared/src/fixtures/towns.tsv packages/shared/testdata/zones.json
