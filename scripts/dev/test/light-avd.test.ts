@@ -64,7 +64,7 @@ it("only starts on a free emulator serial and releases its own emulator after te
     expect(existsSync(join(root, "started"))).toBe(false);
     expect(run("emulator-5556")).toBe(42);
     expect(readFileSync(join(root, "started"), "utf8")).toContain(
-      "-port 5556 -no-window -gpu host",
+      "-port 5556 -no-window -gpu host -feature VulkanAllocateHostMemory",
     );
     expect(existsSync(join(root, "stopped"))).toBe(true);
     stub("emulator/emulator", "exit 17");

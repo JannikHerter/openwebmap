@@ -1274,6 +1274,34 @@ Things that cost runs before:
   rendering in software cause most of that load: start them with `-gpu host`, and run heavy
   jobs through `scripts/dev/heavy-lock.sh` (docs/development.md#shared-machine).
 
+#### Spikes from the 3D buildings on an emulator
+
+Black, yellow or green spikes and faces over the tilted map, while labels and flat layers stay right,
+or an emulator that dies with `VK_ERROR_DEVICE_LOST`: the spikes are the emulator's fault, not the app's
+or MapLibre's. Seen with `-gpu host` on an NVIDIA card (emulator 37.3.10, driver 620.85, Intel CPU).
+
+MapLibre writes vertices into memory that Vulkan calls *host coherent*: what the CPU wrote, the GPU
+sees, without a flush. In this emulator some of it stays in the CPU's cache, and the GPU reads what an
+older buffer left there, e.g. a colour (61162) as the height of a building of 8 m. Probably because KVM
+on Intel caches the guest's memory as write-back whatever the driver asked for.
+
+Measured in December 2026 with a MapLibre that let the GPU copy each new vertex and index buffer back
+and compared it with what was written:
+
+| | buffers | wrong |
+| --- | --- | --- |
+| as it is | 146,663 | 1,181 |
+| the CPU's cache flushed after each write | 44,604 | 0 |
+| in the emulator's *cached* coherent memory | 26,288 | 0 |
+| emulator started with `-feature VulkanAllocateHostMemory` | 24,275 | 0 |
+
+In the same runs MapLibre bound no freed buffer, no outdated descriptor and nothing beyond a buffer's
+end. A phone has to keep its coherent memory coherent, so this can't happen there for this reason (not
+tried on one). The lost device wasn't traced to its cause: `journalctl -k | grep Xid` shows it.
+
+So start emulators with `-gpu host -feature VulkanAllocateHostMemory`, as `light-avd.sh` does. It still
+draws on the GPU. Spikes with that switch, or on a phone, are something else: look into them.
+
 Driving the app by hand with agent-device (the device tool):
 
 - `swipe` is a very fast fling; a finger-like drag is `gesture pan <x> <y> <dx> <dy> <ms>`.
