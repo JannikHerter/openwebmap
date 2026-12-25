@@ -73,6 +73,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (docs/data-sources/charging.md) are added, since many stations have no name in OSM and are missing
   from the search index.
+- **Kinds of place** ("Spielplatz", "apteka", "dentist"): `parseQuery` (`search/intent.ts`) has the
+  words of the categories with an icon and a label of their own. The ~245 other kinds come from one
+  generated table for web and Android, `packages/shared/src/place-kinds.json` (a chunk of its own
+  here, loaded when the search field is focused; [development.md](development.md#the-kinds-of-place-the-search-knows)).
+  Such a kind is known by its OSM tag, which is also its filter in the lookup. "Köln Apotheke"
+  can be a pharmacy's name or a question: the client asks the geocoder for "Köln" as well, and
+  offers the pharmacies there if it is a town and nothing found has exactly the name typed.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
   (`speed_types` incl. `current`) and without, to show "X min slower due to traffic". The
   selected car route is coloured by traffic: one `trace_attributes` request per 150 km asks
@@ -598,7 +605,7 @@ candidate of its own ("Rue du 9 mai 1944 50B"); of one number, only its first re
 street has ("12 a": 12a, not 12 too). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add
 anything), which keeps full addresses fast. A name too common for the global cut
-("Bahnhofstraße": thousands) with fewer than three matches in those cells is looked up in
+("Bahnhofstraße": thousands) with fewer than eight different matches in those cells is looked up in
 wider blocks around the point (±15, ±40, ±60, ±110, ±300 km) until the nearest few are in.
 The country at the map's centre (that of the nearest place or house) has a pool of its own: however
 many countries the index has, their better-known places can't crowd out this one's.
@@ -625,8 +632,14 @@ An index of many countries needs four more rules, none of them about single plac
   the index is opened, so the index format is the same.
 - **A place abroad loses up to 0.3 of its location score**, in full from 100 km on. Zoomed out, a
   "Saint-Denis" 200 km away counts as nearly as near as the one 20 km away.
-- **A short name typed in full, far away** ("Ton", a village in Italy, from Cologne) loses up to 0.5
-  while the word may go on ("Tongasse"): in part from 600 km, in full from 900 km on.
+- **What is far away loses up to 0.5 while the word may go on**, in part from 600 km, in full from 900 km
+  on: a village of just the typed name ("Ton" in Italy, from Cologne: rather "Tongasse"), or, for up to four
+  letters, one whose name begins so ("hno", Hnojné in Slovakia). What is in every town (a doctor, an office,
+  a shop, a street: `geographic` says which isn't) loses it from 30 km on, also when its name only begins
+  with the word: "aok" in the country is the next town's, not the one called just that in Berlin. At street
+  zoom the location score alone can't say so, it is almost nothing from about 50 km on. On a map wider than 30 km
+  the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
+  anything in a city the query names ("aok hof").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.

@@ -27,6 +27,7 @@ import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineNotice.tsx";
+import { PARKED_ID, useParked } from "./parking/parked.ts";
 import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
@@ -73,6 +74,7 @@ const DirectionsPanel = lazyNamed(
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
+const ParkedCard = lazyNamed(() => import("./parking/ParkedCard.tsx"), "ParkedCard");
 const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
@@ -83,6 +85,7 @@ const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "Measur
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
+const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
@@ -643,6 +646,8 @@ function Panel({
   const body =
     view === "place" && pendingLabel ? (
       <LabelCard label={pendingLabel} />
+    ) : view === "place" && place?.id === PARKED_ID ? (
+      <ParkedCard place={place} />
     ) : view === "place" && place ? (
       <PlaceView place={place} />
     ) : view === "reach" ? (
@@ -689,6 +694,16 @@ function Panel({
 function StyleLegends() {
   const [{ transit, hiking, cycling, contours, indoor }] = useMapLayers();
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
+}
+
+/** The parked car on the map: its code and style are loaded when there is one. */
+function ParkedOnMap() {
+  const [spot] = useParked();
+  return spot ? (
+    <ErrorBoundary>
+      <ParkedMarker />
+    </ErrorBoundary>
+  ) : null;
 }
 
 /** Sun and shade on the streets: its code is loaded when it is first switched on. */
@@ -758,6 +773,7 @@ export function App() {
           <PlaceOutline />
           <SavedLayer />
           <SharedListMarkers />
+          <ParkedOnMap />
           <Markers />
           <QuietPois />
           <MapInteractions />

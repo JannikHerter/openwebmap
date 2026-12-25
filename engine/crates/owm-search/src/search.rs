@@ -610,10 +610,9 @@ fn local_levels(lat: f64, zoom: i32) -> Vec<u32> {
 }
 
 /// Wider cell blocks (level, radius in cells) tried in turn for a common name until
-/// `NEAR_WANTED` matches near the location bias were found: ~±15, ±40, ±60, ±110, ±300 km
-/// at 51°.
+/// `Weights::near_wanted` matches near the location bias were found: ~±15, ±40, ±60, ±110,
+/// ±300 km at 51°.
 const WIDER_CELLS: [(u32, u32); 5] = [(12, 2), (10, 1), (10, 2), (10, 4), (7, 1)];
-const NEAR_WANTED: usize = 3;
 
 /// The candidates of a query (its words in `ctx`): which of the cheap questions found each.
 struct Gather<'a> {
@@ -646,13 +645,14 @@ impl Gather<'_> {
                 add(&mut self.found, ids.ids, rank, hn);
             }
         }
-        let mut near = 0;
+        // each once: the blocks around the map overlap
+        let mut near: HashSet<u32> = HashSet::new();
         let mut first_count = 0;
         for (i, cells) in ctx.cells.iter().enumerate() {
             // After the first block and its parent, local_levels only asks for finer
             // 3×3 blocks inside the first one. A complete first block already has
-            // those ids. Still count repeats while they could change whether we widen.
-            if i >= 2 && first_count < kl && (first_count == 0 || near >= NEAR_WANTED) && !self.missing.any() {
+            // those ids.
+            if i >= 2 && first_count < kl && !self.missing.any() {
                 break;
             }
             let around = Ask { cells: Some(*cells), ..ask.clone() };
@@ -660,7 +660,7 @@ impl Gather<'_> {
             if i == 0 {
                 first_count = ids.len();
             }
-            near += ids.len();
+            near.extend(&ids);
             add(&mut self.found, ids, rank, hn);
         }
         // a name too common for the global cut ("Bahnhofstraße": thousands) with none of it
@@ -668,12 +668,12 @@ impl Gather<'_> {
         // most important ones far away compete)
         if let (true, Some((lon, lat))) = (ctx.has_bias && !self.missing.any(), self.bias) {
             for (z, r) in WIDER_CELLS {
-                if near >= NEAR_WANTED || e.out_of_time() {
+                if near.len() >= e.weights().near_wanted || e.out_of_time() {
                     break;
                 }
                 let wide = Ask { cells: Some(Cells::around(lon, lat, z, r)), ..ask.clone() };
                 let Some(First { ids, .. }) = self.missing.now(e.first_k(&wide, kl))? else { break };
-                near += ids.len();
+                near.extend(&ids);
                 add(&mut self.found, ids, rank, hn);
             }
         }
@@ -1459,7 +1459,8 @@ fn score(
         tx: f64,
         rr: f64,
         sel: f64,
-        /// taken off the final score: the typos in a house's address
+        /// taken off the final score: for being far away (`far_typed`), and the typos in a house's
+        /// address
         less: f64,
         /// every query word matched (word or prefix)
         all: bool,
@@ -1506,14 +1507,22 @@ fn score(
             None => w.abroad_weak * unknown,
         }
     };
+    let qlen = q.norm.chars().count();
     // less from 8 letters on, nothing from 12: that is hardly the start of another name
-    let short_name = 1.0 - ramp(q.norm.chars().count() as f64, 8.0, 4.0);
-    // what a name typed in full loses for being far away while the word may go on
-    let far_typed = |km: f64, rr: f64, imp: f64| -> f64 {
-        if rr < 0.95 || !ctx.last_partial {
+    let short_name = 1.0 - ramp(qlen as f64, 8.0, 4.0);
+    // on a wide map all in view is near
+    let far_spot_km = bias.map_or(w.far_km, |b| b.radius.clamp(w.far_spot_km, w.far_km));
+    // what a little-known place loses for being far away while the word may go on, unless the
+    // query names its city ("aok hof")
+    let far_typed = |km: f64, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
+        // three letters begin the names of countless villages ("Hnojné"), "Drogh" those of few;
+        // with the continent in view, nothing whose name isn't complete yet is too far away
+        let begun = rr < 0.95 && (far_spot_km >= w.far_km || geo && qlen > w.short_len);
+        if !ctx.last_partial || begun || city {
             return 0.0;
         }
-        w.far_typed * ramp(km, w.far_km, 300.0) * short_name * (1.0 - ramp(imp, w.known, w.known_by))
+        let far_km = if geo { w.far_km } else { far_spot_km };
+        w.far_typed * ramp(km, far_km, 300.0) * short_name * (1.0 - ramp(imp, w.known, w.known_by))
     };
     let sel = |text: f64, rr: f64, imp: f64, lon: f64, lat: f64, other: bool| {
         let mut s = w.sel_text * text + w.sel_rerank * rr + w.sel_factor * wimp * imp;
@@ -1769,7 +1778,7 @@ fn score(
                                 + street_sel
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
-                            less,
+                            less: less + far_typed(place(&d, hlon, hlat).0, true, hcity, rr, himp),
                             all: true,
                             other: false,
                             group: None,
@@ -1831,6 +1840,10 @@ fn score(
                 .chain(&vw.others)
                 .chain(&vw.old)
                 .any(|n| n.starts_with(&q.norm));
+        let away = place(&d, lon, lat);
+        // also when it has the city in its own name ("IHK Ulm")
+        let there = city_named(e, &missing, &info, q, "", &mut part_cache)?;
+        let far = far_typed(away.0, geographic(k), there, rr, imp);
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1842,15 +1855,15 @@ fn score(
             sel: sel(text_sel, rr, imp, lon, lat, other)
                 + if starts { w.sel_start } else { 0.0 }
                 + if rr >= 0.95 { w.sel_exact } else { 0.0 }
-                - w.sel_factor * border(place(&d, lon, lat), lon, lat, imp),
-            less: 0.0,
+                - w.sel_factor * (border(away, lon, lat, imp) + far),
+            less: far,
             all,
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
             city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
             key: name_n,
-            place: place(&d, lon, lat),
+            place: away,
         });
     }
     missing.check()?;
@@ -1883,7 +1896,6 @@ fn score(
     // reserve for when duplicates are removed
     // Photon's index has one document per way, so for a short prefix its candidates are
     // crowded with nearby street segments; we merged those, and keep fewer for short queries
-    let qlen = q.norm.chars().count();
     let ext = if qlen <= w.short_len { w.ext_short } else { w.ext };
     // a few letters typed: what is near the map matters more than how well-known a place is
     let imp_factor =
@@ -2002,8 +2014,8 @@ fn score(
             let imp = if c.rr >= 0.95 { c.imp } else { c.imp * imp_factor };
             // Photon's short queries demote objects of type "other" (POIs, land use …)
             let kind = if short && !c.other { w.short_final } else { 0.0 };
-            let away = border(c.place, c.lon, c.lat, c.imp) + far_typed(c.place.0, c.rr, c.imp);
-            let s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
+            let away = border(c.place, c.lon, c.lat, c.imp) + c.less;
+            let s = text + c.rr + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
                 format!("score {s:.3} = text {text:.3} + rerank {:.3} + importance {imp:.4} + location {loc:.3} + address {addr} - away {:.3}; home {}; selection {:.2}", c.rr, away, home_cc.unwrap_or(""), c.sel)
             });
@@ -2194,16 +2206,15 @@ fn has_postcode(e: &dyn Index, h: &Hit, postcodes: &[String]) -> Answer<bool> {
 
 /// Some of these names (normalized) appear in the query as whole words, and not just because
 /// the result's own name has them ("Berliner Dom Berlin" names the city; "Berlin Hbf" doesn't).
+/// One of them alone ("Bad Homburg") asks for the city, not for what is in it.
 fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query, own: &str) -> bool {
     if !q.norm.contains(' ') {
         return false;
     }
     let qq = format!(" {} ", q.norm);
     let own = format!(" {own} ");
-    names.into_iter().map(|n| text::norm_phrase(n)).any(|n| {
-        let pat = format!(" {n} ");
-        !n.is_empty() && qq.contains(&pat) && !own.contains(&pat)
-    })
+    let names: Vec<String> = names.map(|n| format!(" {} ", text::norm_phrase(n))).collect();
+    !names.contains(&qq) && names.iter().any(|n| n != "  " && qq.contains(n) && !own.contains(n))
 }
 
 /// One of a street's names is in the query (normalized, between spaces) as a whole.
@@ -2257,6 +2268,25 @@ fn feature_class(osm: &str, key: &str) -> Option<&'static str> {
         "leisure" => Some("leisure"),
         _ => None,
     }
+}
+
+/// Villages, mountains, rivers, stations and sights: whoever types their name often means one far
+/// away. Not so for what is in every town (a doctor, an office, a shop, a street).
+fn geographic(key: &str) -> bool {
+    matches!(
+        key,
+        "place"
+            | "boundary"
+            | "natural"
+            | "water"
+            | "waterway"
+            | "mountain_pass"
+            | "railway"
+            | "aeroway"
+            | "tourism"
+            | "historic"
+            | "man_made"
+    )
 }
 
 /// The point lies in the extent ([min lon, max lat, max lon, min lat]) grown by ~200 m.

@@ -141,8 +141,10 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.PlaceKind
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RouteArea
@@ -225,6 +227,8 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("licencesList").performScrollToNode(hasText("MapLibre Android 13", substring = true))
         // code of another project ported into ours (aboutlibraries/libraries), not a Maven library
         compose.onNodeWithTag("licencesList").performScrollToNode(hasText("Open Location Code", substring = true))
+        // the names of the kinds of place: ISC wants its notice in every copy too
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasText("iD Tagging Schema", substring = true))
         compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceToggle:BSD-2-Clause"))
         compose.onNodeWithTag("licenceToggle:BSD-2-Clause").performClick()
         waitForTag("licenceText:BSD-2-Clause")
@@ -1261,10 +1265,11 @@ open class AppFlowTest : AppTest() {
             .assertTextContains(app.getString(R.string.switchToRoute, lower))
             .assertTextContains(app.getString(R.string.lessKwh, amount(0.4)), substring = true)
             .assertTextContains(app.getString(R.string.driveSlower, 7), substring = true)
-        compose.onNodeWithTag("route-0").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(6.2)), substring = true)
+        compose.onNodeWithTag("route-0").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(7.1)), substring = true)
         saveScreen("route-energy")
         tap("energySwitch")
-        compose.onNodeWithTag("route-1").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(5.8)), substring = true)
+        waitForText(app.getString(R.string.energyKwh, amount(6.8)))
+        compose.onNodeWithTag("route-1").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(6.8)), substring = true)
         compose.onNodeWithTag("energySwitch").assertDoesNotExist()
         assertTrue(vm.ui.value.ev?.route === vm.ui.value.route)
     }
@@ -1287,7 +1292,7 @@ open class AppFlowTest : AppTest() {
             scenario!!.onActivity { vm.selectRoute(1) }
             val ready = checkNotNull(vm.ui.value.route)
             assertEquals(1, vm.ui.value.selectedRoute)
-            assertTrue(ready === vm.ui.value.ev?.route)
+            compose.waitUntil(10_000) { ready === vm.ui.value.ev?.route }
             labels.complete(Unit)
             compose.waitUntil(10_000) { vm.ui.value.routes.firstOrNull()?.baselineTimeS != null }
             assertEquals(1, vm.ui.value.selectedRoute)
@@ -2081,6 +2086,35 @@ open class AppFlowTest : AppTest() {
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
         compose.onNodeWithTag("categoryNear").assertTextEquals(app.getString(R.string.nearby))
+    }
+
+    @Test
+    fun aKindOfPlaceWithoutAChipListsItsPlacesTooAndATownBesideAWordIsWhereToLook() {
+        launch()
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        val playground = kindWords(app.getString(R.string.languageCode)).phrases["spielplatz"] as PlaceKind
+        val name = playground.name(app.getString(R.string.languageCode))
+        compose.onNodeWithTag("searchBar").performClick()
+        // Polish, no language of the app
+        enterText("searchField", "plac zabaw")
+        waitForTag("searchCategory")
+        compose.onNodeWithTag("searchCategory").assertTextContains(name)
+        saveScreen("search-kind")
+        compose.onNodeWithTag("searchCategory").performClick()
+        waitForText("Räuberwald")
+        // its chip is there while it is chosen
+        compose.onNodeWithTag("categoryChip_leisure=playground").assertIsSelected()
+        saveScreen("nearby-kind")
+        pressBack()
+
+        // back in the search: the next question
+        waitForTag("searchField")
+        enterText("searchField", "Köln Tankstelle", replace = true)
+        waitForText(app.getString(R.string.nearbyPlace, "Köln"))
+        saveScreen("search-town-kind")
+        compose.onNodeWithTag("searchCategory").performClick()
+        waitForTag("categoryResults")
+        compose.onNodeWithTag("categoryNear").assertTextEquals(app.getString(R.string.nearbyPlace, "Köln"))
     }
 
     @Test
@@ -2948,12 +2982,16 @@ open class AppFlowTest : AppTest() {
         val asked = fakeHttp().routeRequests.size
         tap("evStart")
         tap("evStart-50")
-        waitForText(app.getString(R.string.evArrive, java.text.NumberFormat.getPercentInstance(locale).format(0.3)))
+        val charge = java.text.NumberFormat.getPercentInstance(locale).format(0.3).replace("30", "25–30")
+        waitForText(app.getString(R.string.evArrive, charge))
+        // it says what it doesn't know: the test's router has no heights, its forecast is of another day
+        waitForText(app.getString(R.string.evBasis, app.getString(R.string.evClimbUnknown), app.getString(R.string.evTempAssumed, "10°")))
         assertEquals(asked, fakeHttp().routeRequests.size)
-        val kwh = app.getString(R.string.energyKwh, String.format(locale, "%.1f", 6.2))
+        val kwh = app.getString(R.string.energyKwh, listOf(6.1, 8.2).joinToString("–") { String.format(locale, "%.1f", it) })
         waitForText(kwh)
-        // (the route's card has the same text)
         compose.onNode(hasText(kwh) and hasAnyAncestor(hasTestTag("energyLine"))).assertExists()
+        scrollToInSheet("evBasis")
+        saveScreen("electric-estimate")
 
         tap("carEngine")
         tap("carEngine-HYBRID")
@@ -4883,5 +4921,77 @@ open class AppFlowTest : AppTest() {
         // and it leads to where the server is entered
         compose.onNodeWithText(app.getString(R.string.settings)).performClick()
         waitForTag("serverSave")
+    }
+
+    @Test
+    fun aCarParkedByHandKeepsItsNoteAndItsEndAndLeadsBackOnFoot() {
+        launch()
+        scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].onMapLongPress(LngLat(6.9583, 50.9413)) }
+        tap("parkedHere")
+        waitForTag("parkedPanel")
+        enterText("parkedNote", "Level 3, row F")
+        tap("endIn60")
+        waitForTag("remindAt")
+        tap("spare20")
+        scrollToInSheet("spare20").assertIsSelected()
+        scrollToInSheet("walkCounted")
+        saveScreen("parked-car")
+        val car = app.container.settings.prefs.value.parked!!
+        assertEquals("Level 3, row F", car.note)
+        assertEquals(20, car.spareMin)
+        // moved to where the phone is
+        tap("moveParked")
+        tap("moveToMe")
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.parked?.lngLat == app.container.location.lastKnown()?.lngLat }
+        compose.onNodeWithTag("moveHint").assertDoesNotExist()
+        pressBack()
+        // on the start screen, then the way back
+        tap("parkedCar")
+        waitForTag("parkedPanel")
+        scrollToInSheet("parkedNote").assertTextContains("Level 3, row F")
+        tap("walkToCar")
+        compose.waitUntil(5_000) { vm().ui.value.panel == org.openwebmap.app.ui.Panel.DIRECTIONS }
+        assertEquals(org.openwebmap.app.core.model.TravelMode.WALK, app.container.settings.prefs.value.mode)
+        assertEquals(app.getString(R.string.parkedCar), vm().ui.value.to?.name)
+    }
+
+    @Test
+    fun aCarParkedOverATripLeavesTheTripAlone() {
+        launch()
+        val vm = vm()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        val spot = LngLat(6.9583, 50.9413)
+        fun car() = app.container.settings.prefs.value.parked
+        compose.runOnIdle { vm.parkHere(spot) }
+        if (panelBesideMap()) {
+            waitForTag("tripCard")
+            tap("placeDetails")
+        }
+        waitForTag("parkedPanel")
+        tap("moveParked")
+        if (panelBesideMap()) {
+            // back on the small card a tap is a tap on the map again
+            pressBack()
+            waitForTag("tripCard")
+            assertFalse(vm.ui.value.movesCar)
+            tap("placeDetails")
+        }
+        // forgotten: the trip again, not a small card of a car that isn't there
+        tap("forgetParking")
+        waitForTag("route-0")
+        assertNull(car())
+        assertNull(vm.ui.value.place)
+    }
+
+    @Test
+    fun theParkingReminderOpensTheCarsCard() {
+        app.container.settings.update { it.copy(parked = org.openwebmap.app.core.nav.ParkedCar(6.9583, 50.9413, app.container.clock())) }
+        launch(Intent(app, MainActivity::class.java).setAction(org.openwebmap.app.parking.ACTION_OPEN_PARKING))
+        waitForTag("parkedPanel")
+        tap("forgetParking")
+        waitForTag("searchBar")
+        assertNull(app.container.settings.prefs.value.parked)
     }
 }

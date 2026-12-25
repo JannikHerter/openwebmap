@@ -178,7 +178,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
 
 /** Photon types of places people search for by name from far away. */
 private val MAJOR_KINDS = setOf("city", "state", "country")
-private val SETTLEMENT_KINDS = MAJOR_KINDS + setOf("county", "district", "locality")
+internal val SETTLEMENT_KINDS = MAJOR_KINDS + setOf("county", "district", "locality")
 
 /** The first city, town or district among search results, else the first result: the town a short plus code names (web: `firstSettlement`). */
 fun firstSettlement(places: List<Place>): Place? = places.firstOrNull { it.kind in SETTLEMENT_KINDS } ?: places.firstOrNull()
