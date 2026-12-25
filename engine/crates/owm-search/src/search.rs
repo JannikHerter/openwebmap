@@ -2043,7 +2043,8 @@ fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query
     })
 }
 
-/// The query names the result's locality, district or city (county and state don't count).
+/// The query names the result's locality, district or city, or another area its address names, such
+/// as the municipality its village belongs to (county, state and country don't count).
 fn city_named(
     e: &dyn Index,
     missing: &Missing,
@@ -2064,7 +2065,20 @@ fn city_named(
             return Ok(true);
         }
     }
-    Ok(false)
+    // the other areas are only among the terms: those that are no name of a larger area
+    let named: Vec<&String> = info.r.iter().filter(|t| names_in_query(std::iter::once(*t), q, own)).collect();
+    if named.is_empty() {
+        return Ok(false);
+    }
+    let cc = info.cc.to_lowercase();
+    let mut larger: Vec<String> = vec![cc.clone()];
+    larger.extend(e.country_names(&cc).into_iter().flat_map(|n| n.values()).map(|n| text::norm_phrase(n)));
+    larger.extend(info.pc.iter().flat_map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]));
+    for id in info.a[3..].iter().filter(|id| **id != 0) {
+        let names = missing.now(e.part(*id))?.flatten().unwrap_or_default();
+        larger.extend(names.values().map(|n| text::norm_phrase(n)));
+    }
+    Ok(named.iter().any(|t| !larger.contains(t)))
 }
 
 /// Feature class for "same feature" rules: ways/areas of linear or area features; place and
