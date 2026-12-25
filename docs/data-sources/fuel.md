@@ -11,7 +11,7 @@ prices. Browsers never contact the publishers.
 | FR | every station's SP95, SP95-E10, SP98, Gazole, E85, GPLc | [prix-carburants.gouv.fr](https://www.prix-carburants.gouv.fr/rubrique/opendata/), "flux instantané" | Licence Ouverte 2.0 | ✅ ([below](#france-italy-portugal-spain-station-prices)) |
 | IT | every station's Benzina, Gasolio, GPL, as of 8 in the morning the day before | [MIMIT](https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti), two CSV files | IODL 2.0 | ✅ |
 | PT | every station's Gasolina simples 95, Gasolina 98, Gasóleo simples, GPL Auto | [DGEG](https://precoscombustiveis.dgeg.gov.pt/), the JSON its own site loads | free reuse with source and time | ✅ |
-| ES | every station's Gasolina 95 E5, 95 E10, 98 E5, Gasóleo A, GLP | [MITECO](https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4), its REST service | CC BY 4.0 | ✅ |
+| ES | every station's Gasolina 95 E5, 98 E5, Gasóleo A, GLP, 95 E85 | [MITECO](https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4), its REST service | CC BY 4.0 | ✅ |
 | AT | — | E-Control's Spritpreisrechner | reuse refused ([below](#left-out)) | ❌ |
 | DE | every station's E5, E10, diesel, minutes after a change | [Markttransparenzstelle für Kraftstoffe (MTS-K)](https://www.bundeskartellamt.de/DE/Aufgaben/MarkttransparenzstelleFuerKraftstoffe/mtsk_node.html), via the Mobilithek | only for approved consumer information services (§ 47k GWB, §§ 6–7 MTSKraftV) | parser and UI ready, **approval needed** (see below); a hand-written example in the data model's structure for development |
 | BE | official maximum prices, daily | FPS Economy ([official rates](https://economie.fgov.be/en/themes/energy/energy-prices/maximum-prices-petroleum/official-rate-petroleum), PDF) via [Statbel be.STAT](https://bestat.statbel.fgov.be/bestat/api/views/772cef7e-f9c5-4f88-b7bd-6b514bed4800/result/JSON) (JSON) | Statbel open data CC BY 4.0; FPS site CC0 | ✅ shown as "maximum prices" on Belgian stations |
@@ -55,7 +55,7 @@ dropped when the country leaves the region.
   The catalogue's [terms](https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html): "Debe citarse
   la fuente", "Debe mencionarse la fecha de la última actualización".
 
-So every price has its own time next to it, and the publisher is linked on the card and named
+So every price has a time next to it (Spain's: the file's), and the publisher is linked on the card and named
 under the list.
 
 | | Asked every | File | Quirks |
@@ -63,7 +63,7 @@ under the list.
 | FR | 30 min (new every 10) | ZIP, 1 MB, XML in Latin-1 | positions in 1/100,000 degree, some with decimals; no name and no brand of a station |
 | IT | 3 h (new once a day) | two CSVs with a vertical bar between the fields, 3.5 and 4 MB | up to two prices per fuel, self-service and with service ("servito"): we show the self-service one, and the other, marked, only without it |
 | PT | 3 h (most prices change weekly) | JSON, 5 MB | the endpoint isn't documented and may change; one row per station and fuel; "1,899 €" as text |
-| ES | 3 h (new every 30 min) | JSON, 12 MB, never compressed | one time for the whole file, none per price: prices are "en vigor en ese momento", so how long ago a station changed or confirmed its price is unknown; numbers as text with a comma; one station at 0, 0; signs like "Nº 10.935" or "(SIN RÓTULO)" are no brand |
+| ES | 3 h (new every 30 min) | JSON, 12 MB, never compressed | one time for the whole file, none per price: prices are "en vigor en ese momento", so how long ago a station changed or confirmed its price is unknown; numbers as text with a comma; one station at 0, 0; signs like "Nº 10.935" or "(SIN RÓTULO)" are no brand; 95 E10 is left out: 28 stations sell it, 21 of them also E5, and the apps' lists show E10 as soon as one station has it, which would hide all other prices |
 
 - **Times** are the station's wall clock (Spain's file: Madrid's, also for the Canary Islands). They stay that: the answer has them with
   their offset ("2026-12-18T10:08+01:00") and the apps show the clock part, whatever zone the

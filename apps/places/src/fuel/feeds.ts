@@ -208,19 +208,22 @@ export function parsePortugal(json: { resultado?: unknown }): FeedStation[] {
   return [...byId.values()];
 }
 
-/** MITECO's columns. "Premium" and "Renovable" ones are other products at other prices: left out. */
+/**
+ * MITECO's columns. "Premium" and "Renovable" ones are other products at other prices: left out.
+ * So is "Precio Gasolina 95 E10": 28 of 11,555 stations have one, and the apps' lists show E10
+ * as soon as one station has it, which would hide the others' prices.
+ */
 const SPANISH: ReadonlyArray<readonly [column: string, kind: FuelKind]> = [
   ["Precio Gasolina 95 E5", "e5"],
-  ["Precio Gasolina 95 E10", "e10"],
   ["Precio Gasolina 98 E5", "super98"],
   ["Precio Gasoleo A", "diesel"],
   ["Precio Gases licuados del petróleo", "lpg"],
   ["Precio Gasolina 95 E85", "e85"],
 ];
 
-/** A sign that names no brand: "Nº 10.935", "13344", "-", "(SIN RÓTULO)", "LIBRE". */
+/** A sign that names no brand: "Nº 10.935", "13344", "-", "(SIN RÓTULO)", "NO TIENE", "GASOLINERA". */
 const NO_SIGN =
-  /^(?:N[º°.]*\s*[\d.]+|[^\p{L}]*|\(?SIN (?:R[ÓO]TULO|DETERMINAR|ASIGNAR)\)?|LIBRE)$/iu;
+  /^(?:N[º°.]*\s*[\d.]+|[^\p{L}]*|\(?SIN (?:R[ÓO]TULO|DETERMINAR|ASIGNAR)\)?|NINGUNO|NADA|NO(?: TIENE| HAY| R[ÓO]TULO)?|(?:ESTACI[ÓO]N )?LIBRE|GASOLINERA|ES|(?:ESTACI[ÓO]N|UNIDAD) DE SERVICIO)$/iu;
 
 /**
  * Spain: one row per station with a column per fuel, all numbers as text with a comma. No price
@@ -334,7 +337,6 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
       url: "https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4",
       names: {
         e5: "Gasolina 95 E5",
-        e10: "Gasolina 95 E10",
         super98: "Gasolina 98 E5",
         diesel: "Gasóleo A",
         lpg: "GLP",
