@@ -126,13 +126,18 @@ const ADDRESS: [&str; 13] = [
     "addr:housename",
 ];
 
+/// The postcode of an area that has one of its own (https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dpostal_code).
+pub(crate) fn area_postcode(tags: &Tags) -> Option<&str> {
+    tags.first(&["postal_code", "ref", "name"]).filter(|_| tags.get("boundary") == Some("postal_code"))
+}
+
 /// What the rules need `tags` for. An object without any use here can still be asked about.
 pub fn uses(tags: &Tags) -> Use {
     let named = tags.iter().any(|(k, _)| k == "name" || (k.starts_with("name:") && is_name(k)));
     let border = tags.get("boundary");
     Use {
         area: (border == Some("administrative") && tags.get("admin_level").is_some() && named)
-            || (border == Some("postal_code") && tags.first(&["postal_code", "ref", "name"]).is_some()),
+            || area_postcode(tags).is_some(),
         settlement: named && tags.get("place").and_then(size).is_some(),
         // not all of `highway` is a road: https://wiki.openstreetmap.org/wiki/Key:highway#Other_highway_features
         road: named
