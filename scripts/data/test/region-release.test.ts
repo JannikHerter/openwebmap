@@ -362,3 +362,46 @@ it("hands the files that are packed on arrival to pack-stream.py, not to the dis
       `${sha(tiles)} ${time("tiles.tar")} tiles.tar\n`,
   );
 });
+
+it("keeps little of a large file in the page cache, read or written, and all of it on the disk", () => {
+  const path = join(root, "large");
+  const out = execFileSync(
+    "python3",
+    [
+      "-I",
+      "-c",
+      `
+import hashlib, importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("release", sys.argv[1])
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+release.DROP = 3 * release.BLOCK
+data = os.urandom(10 * release.BLOCK + 5)
+calls = []
+release.os.fsync = lambda fd: calls.append(["disk", os.fstat(fd).st_size])
+release.os.posix_fadvise = lambda fd, start, length, advice: calls.append(
+    ["drop", start, length, advice == os.POSIX_FADV_DONTNEED])
+with open(sys.argv[2], "xb") as f:
+    blocks = (data[i : i + release.BLOCK] for i in range(0, len(data), release.BLOCK))
+    for block in release.passing(f, blocks):
+        f.write(block)
+written, calls[:] = list(calls), []
+assert release.sha256(sys.argv[2]) == hashlib.sha256(data).hexdigest()
+print(json.dumps([written, len(calls)]))
+`,
+      SCRIPT,
+      path,
+    ],
+    { encoding: "utf8" },
+  );
+  const [written, read] = JSON.parse(out);
+  const mib = 1 << 20;
+  // what was written so far is on the disk each time before it is dropped
+  expect(written).toEqual(
+    [3 * mib, 6 * mib, 9 * mib, 10 * mib + 5].flatMap((size) => [
+      ["disk", size],
+      ["drop", 0, 0, true],
+    ]),
+  );
+  expect(read).toBe(8);
+});
