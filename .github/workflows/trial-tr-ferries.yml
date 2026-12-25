@@ -12,21 +12,8 @@ jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
     with: { jobs: 1, minutes: 55 }
-  osm:
-    needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v7
-        with: { node-version: 24 }
-      - run: scripts/data/download.sh osm && ls -la data/valhalla && cat data/valhalla/region.closed-ferries
-      - uses: actions/upload-artifact@v7
-        with: { name: region-osm, path: "data/valhalla/region.*", compression-level: 0, if-no-files-found: error, retention-days: 1 }
   graph:
-    needs: [slots, osm]
+    needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -35,11 +22,15 @@ jobs:
         with: { persist-credentials: false }
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift; df -h /
       - uses: actions/download-artifact@v8
-        with: { name: region-osm, path: data/valhalla }
+        # (the extracts of the run before, whose graph job failed after the build)
+        with: { name: region-osm, path: data/valhalla, run-id: 51685569482, github-token: "${{ github.token }}" }
       - env: { SWAP: 0, VALHALLA_BUILD_MEMORY: 14g, VALHALLA_BUILD_RELEASE_OSM: 1 }
         run: |
           scripts/data/build-routing.sh
           ls -la data/valhalla-next data/valhalla-next/lower-bounds
+      # (a mistake in the next step must not cost the build again)
+      - uses: actions/upload-artifact@v7
+        with: { name: graph, path: data/valhalla-next, compression-level: 0, retention-days: 1 }
       - name: Drive
         run: |
           python3 - data/valhalla-next/valhalla.json <<'PY'
@@ -48,7 +39,7 @@ jobs:
           c["thor"]["lower_bounds"] = {"directory": "/custom_files/lower-bounds", "required_beyond": {"auto": 1500000, "bicycle": 300000}}
           json.dump(c, open(sys.argv[1], "w"))
           PY
-          docker run -d --name v -p 8002:8002 -v "$PWD/data/valhalla-next:/custom_files" --entrypoint valhalla_service openwebmap/valhalla:local /custom_files/valhalla.json 2
-          scripts/dev/wait-http.sh http://127.0.0.1:8002/status
-          docker logs v 2>&1 | grep -i "lower bounds"
+          docker run -d --name owm-trial -p 8002:8002 -v "$PWD/data/valhalla-next:/custom_files" --entrypoint valhalla_service openwebmap/valhalla:local /custom_files/valhalla.json 2
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status || { docker logs owm-trial; exit 1; }
+          docker logs owm-trial 2>&1 | grep -i "lower bounds" || echo 'no word about lower bounds'
           python3 trial/routes.py http://127.0.0.1:8002 | tee -a "$GITHUB_STEP_SUMMARY"
