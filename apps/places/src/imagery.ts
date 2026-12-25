@@ -31,8 +31,15 @@ export const IMAGERY_MAX_ZOOM = 19;
 export const TILE_SIZE = 256;
 
 type Upstream =
-  /** Tile template with {z}/{x}/{y} in Web Mercator (EPSG:3857, GoogleMapsCompatible). */
-  | { kind: "wmts"; template: string; contentType: "image/jpeg" | "image/png" }
+  /**
+   * Tile template with {z}/{x}/{y} in Web Mercator (EPSG:3857, GoogleMapsCompatible).
+   * "image/jpgpng": a JPEG where photos fill the tile, else a PNG that is transparent beside them.
+   */
+  | {
+      kind: "wmts";
+      template: string;
+      contentType: "image/jpeg" | "image/png" | "image/jpgpng";
+    }
   /** WMS 1.3.0 GetMap in EPSG:3857; `bgcolor` (0xRRGGBB) fills where the layer has no data. */
   | {
       kind: "wms";
@@ -61,6 +68,11 @@ export interface ImagerySource extends ImagerySourceInfo {
   /** Coverage: region codes in imagery-coverage.json (ISO 3166-2 / 3166-1). */
   regions: string[];
   upstream: Upstream;
+  /**
+   * The publisher's last tile zoom, where that is below IMAGERY_MAX_ZOOM. The apps ask for tiles up
+   * to there, so further in they get the part of this zoom's tile (imagery-cache.ts).
+   */
+  maxZoom?: number;
   /** For a small publisher: less than the service asks the others for (config.ts `imagery`). */
   limits?: { concurrency: number; ratePerSecond: number };
   /** Off by default, and why (e.g. licence not confirmed); enable with IMAGERY_ENABLE=id,id. */
@@ -70,6 +82,29 @@ export interface ImagerySource extends ImagerySourceInfo {
 const DL_BY = "https://www.govdata.de/dl-de/by-2-0";
 const DL_ZERO = "https://www.govdata.de/dl-de/zero-2-0";
 const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
+
+/**
+ * Italy's photos (AGEA): a service per year, each with the regions flown in it, as its record
+ * names them, and transparent elsewhere. The regions here are what the record names *and* the service
+ * has (docs/data-sources/imagery.md#italy).
+ */
+const agea = (year: number, record: string, regions: string[]): ImagerySource => ({
+  id: `it-${year}`,
+  regions: regions.map((code) => `IT-${code}`),
+  name: "AGEA (Agenzia per le Erogazioni in Agricoltura)",
+  attribution: `Ortofoto ${year}: AGEA (CC BY 4.0)`,
+  license: "CC BY 4.0",
+  licenseUrl: CC_BY,
+  url: `https://data.europa.eu/data/datasets/${record}`,
+  upstream: {
+    kind: "wmts",
+    // row ({y}) before column
+    template: `https://geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_${year}/ImageServer/WMTS/tile/1.0.0/AgEA_Ortofoto_AgEA_${year}/default/GoogleMapsCompatible/{z}/{y}/{x}`,
+    contentType: "image/jpgpng",
+  },
+  // z19 answers HTTP 400
+  maxZoom: 18,
+});
 
 /**
  * Checked in this order (the coverage polygons have no holes, so enclosed city states come
@@ -485,6 +520,14 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     // a small agency's server, which draws each tile (0.4-0.8 s)
     limits: { concurrency: 4, ratePerSecond: 5 },
   },
+  // Italy ends a little beyond its border, but by Menton a few kilometres: over France's there.
+  // Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise
+  agea(2024, "agea-oi-ortoimmagini-m006", ["21", "23", "25", "34", "67"]),
+  // Trentino-Alto Adige, Friuli-Venezia Giulia, Umbria, Lazio (with the Vatican), Campania,
+  // Basilicata
+  agea(2023, "agea-oi-ortoimmagini-m005", ["32", "36", "55", "62", "72", "77"]),
+  // Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna
+  agea(2022, "agea-oi-ortoimmagini-m004", ["42", "52", "57", "65", "75", "82", "88"]),
   // The photos of the next three go on beyond the border to the end of their sheets, so they
   // lie below their neighbours' that are cut at it; the newest first.
   {
@@ -709,7 +752,7 @@ export function selectSource(
 
 /** Whether a source can send tiles that are transparent where it has no photos. */
 export function canBeTransparent(source: ImagerySource): boolean {
-  return source.upstream.kind === "wms" || source.upstream.contentType === "image/png";
+  return source.upstream.kind === "wms" || source.upstream.contentType !== "image/jpeg";
 }
 
 /** A source drawn into a tile; `transparent`: fetched as a PNG transparent outside its photos. */
