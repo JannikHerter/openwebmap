@@ -201,7 +201,8 @@ if [[ ${#failed[@]} -gt 0 ]]; then
   done
   failed=("${again[@]}")
 fi
-if ((restarted)); then failed+=(restart); fi
+# (an error of its own only counts when it is switched on)
+if [[ $restarted == 3 || ($restarted != 0 && $restarts != 0) ]]; then failed+=(restart); fi
 
 [[ $MODE == outside ]] || feeds_age
 {
@@ -212,7 +213,8 @@ if ((restarted)); then failed+=(restart); fi
     printf '%-4s %-10s %6s  %s\n' "$s" "$c" "${took[$c]}" "${detail[$c]:-}"
   done
   if [[ $MODE != outside ]]; then
-    if ((restarted)); then s=FAIL; else s=ok; fi
+    s=ok
+    [[ " ${failed[*]} " == *" restart "* ]] && s=FAIL
     printf '%-4s %-10s %6s  %s\n' "$s" restart "" "${detail[restart]}"
     data_age
     echo "data: $DATA_DETAIL old (update due from ${MONITOR_DATA_MAX_DAYS:-35} d)"

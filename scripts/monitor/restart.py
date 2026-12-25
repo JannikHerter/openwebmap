@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 WAIT_S = 240  # (the runs are 5 min apart, give or take the timer's 30 s)
+CHECK_S = 35  # a health check that times out, and the pause until the next (docker-compose.yml)
 HOUR = 3_600
 DAY = 86_400
 MANY = 3
@@ -82,9 +83,12 @@ def look(found, before, now):
             "healthy": old.get("healthy", False) or status == "healthy",
         }
         if status == "unhealthy":
-            # (checks failed in a row: fewer than last time means that one has passed)
-            seen["streak"] = state["Health"]["FailingStreak"]
-            same = "since" in old and seen["streak"] >= old["streak"]
+            # Checks failed in a row. One that passed began the count anew: then it is smaller
+            # than what the time since the last look adds up to (2: checks can take longer)
+            seen["at"], seen["streak"] = now, state["Health"]["FailingStreak"]
+            same = "since" in old and (
+                seen["streak"] >= old["streak"] + (now - old["at"]) / CHECK_S - 2
+            )
             seen["since"] = min(old["since"], now) if same else now
     return after
 

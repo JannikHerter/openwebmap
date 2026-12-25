@@ -5,12 +5,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,7 +68,7 @@ beforeEach(() => {
   // a checkout of its own: the locks of a data swap are in its data/
   for (const dir of ["bin", "state", "scripts", "data/transit"])
     mkdirSync(join(tmp, dir), { recursive: true });
-  symlinkSync(MONITOR, join(tmp, "scripts/monitor"));
+  cpSync(MONITOR, join(tmp, "scripts/monitor"), { recursive: true });
   for (const [name, body] of Object.entries({ docker: DOCKER, curl: CURL, openssl: OPENSSL })) {
     writeFileSync(join(tmp, "bin", name), body);
     chmodSync(join(tmp, "bin", name), 0o755);
@@ -108,7 +108,7 @@ function run(env: Record<string, string> = {}, ...args: string[]) {
 
 type Health = "healthy" | "unhealthy";
 /** What docker says of the services from now on; the streak: health checks failed in a row. */
-function containers(services: Record<string, Health | "exited">, streak = 10) {
+function containers(services: Record<string, Health | "exited">, streak = 3) {
   const state = (h: Health | "exited") =>
     h === "exited"
       ? { Status: h, StartedAt: "1" }
@@ -128,10 +128,13 @@ function containers(services: Record<string, Health | "exited">, streak = 10) {
 function wait(s: number) {
   const file = join(tmp, "state/restarts.json");
   const state = JSON.parse(readFileSync(file, "utf8")) as {
-    containers: Record<string, { since?: number }>;
+    containers: Record<string, { since?: number; at?: number }>;
     restarts: Array<{ at: number }>;
   };
-  for (const c of Object.values(state.containers)) if (c.since) c.since -= s;
+  for (const c of Object.values(state.containers)) {
+    if (c.since) c.since -= s;
+    if (c.at) c.at -= s;
+  }
   for (const r of state.restarts) r.at -= s;
   writeFileSync(file, JSON.stringify(state));
 }
@@ -144,7 +147,7 @@ function hang(...names: string[]) {
   containers(all("unhealthy"));
   const first = run();
   wait(5 * MIN);
-  containers(all("unhealthy"), 20);
+  containers(all("unhealthy"), 11);
   return first;
 }
 
@@ -183,12 +186,13 @@ it("reports a restart again until the report has arrived", () => {
 it("leaves alone what a restart wouldn't help", () => {
   // slow, not hung: a health check has passed since the last run
   hang("geocoder");
-  containers({ geocoder: "unhealthy" }, 4);
+  containers({ geocoder: "unhealthy" }, 8);
   expect(run().restart).toContain("geocoder: looked at again");
   // never healthy since its start: the data or the version is broken
   containers({ motis: "unhealthy" });
   run();
   wait(5 * MIN);
+  containers({ motis: "unhealthy" }, 11);
   expect(run().restart).toContain("motis: unhealthy for 5 min, not healthy since its start");
   // stopped by somebody
   containers({ motis: "exited" });
@@ -210,6 +214,7 @@ it("restarts one service in a run and only so many in an hour", () => {
   expect(lines("restarted")).toHaveLength(2);
   expect(run({ MONITOR_RESTARTS: "2" }).restart).toContain("2 restarts in the last hour");
   wait(60 * MIN);
+  containers({ traffic: "unhealthy" }, 125);
   run({ MONITOR_RESTARTS: "2" });
   expect(lines("restarted")).toEqual(["geocoder", "motis", "traffic"]);
 });
