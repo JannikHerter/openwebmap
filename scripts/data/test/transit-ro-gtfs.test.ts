@@ -1,5 +1,5 @@
 // scripts/data/transit-ro-gtfs.py: Romania's official train timetable (XML) as GTFS, and the table
-// of its stations' positions. The fixture has nine real trains.
+// of its stations' positions. The fixture has ten real trains.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +22,11 @@ function convert(xml = readFileSync(FIXTURE, "utf8"), ...args: string[]) {
   const file = join(dir, "in.xml");
   const zip = join(dir, "out.zip");
   writeFileSync(file, xml);
-  const run = spawnSync("python3", ["-I", SCRIPT, zip, file, ...args], { encoding: "utf8" });
+  // (ten trains aren't what a company usually has, and one of them stops at many halts without a position)
+  const few = ["--min-trains", "0", "--max-missing", "100"];
+  const run = spawnSync("python3", ["-I", SCRIPT, ...few, zip, file, ...args], {
+    encoding: "utf8",
+  });
   return { ...run, zip };
 }
 
@@ -54,6 +58,59 @@ function stations(...codes: string[]): string {
   const lines = codes.map((code) => `${code},Name ${code},45.0,25.0,rinf`);
   writeFileSync(path, `${["code,name,lat,lon,source", ...lines].join("\n")}\n`);
   return path;
+}
+
+interface Fake {
+  number: string;
+  /** [station, minute of arrival, minute of departure] */
+  stops: [string, number, number][];
+  from?: string;
+  to?: string;
+  days?: number;
+  operator?: string;
+}
+
+/** A timetable in the files' form, for what the ten trains don't have. */
+function timetable(trains: Fake[], until = "20271211"): string {
+  const xml = trains.map(({ number, stops, from, to, days, operator }) => {
+    const sections = stops.map(([code, arrival, departure], n) => {
+      const next = stops[n + 1] ?? [code, departure];
+      return (
+        `<ElementTrasa CodStaOrigine="${code}" DenStaOrigine="S${code}" CodStaDest="${next[0]}" ` +
+        `DenStaDestinatie="S${next[0]}" OraP="${departure * 60}" OraS="${next[1] * 60}" ` +
+        `Km="${(next[1] - departure) * 1000}" StationareSecunde="${(departure - arrival) * 60}" TipOprire="C"/>`
+      );
+    });
+    return (
+      `<Tren Numar="${number}" Operator="${operator ?? "6100826"}" CategorieTren="R"><Trase><Trasa>${sections.join("")}</Trasa></Trase>` +
+      `<RestrictiiTren><CalendarTren DeLa="${from ?? "20261213"}" PinaLa="${to ?? until}" Tip="Da" Zile="${days ?? 16767}"/></RestrictiiTren></Tren>`
+    );
+  });
+  return (
+    `<XmlIf><XmlMts><Mt DataExport="20261202" MtValabilDeLa="20261213" MtValabilPinaLa="${until}">` +
+    `<Trenuri>${xml.join("")}</Trenuri></Mt></XmlMts></XmlIf>`
+  );
+}
+
+/** Each trip's stations, on a day. */
+function on(gtfs: Record<string, Row[]>, date: string): Record<string, string> {
+  const runs = new Set<string>();
+  const weekday = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"][
+    new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T12:00Z`).getUTCDay()
+  ] as string;
+  for (const c of gtfs.calendar ?? []) {
+    const id = c.service_id as string;
+    const other = gtfs.calendar_dates?.find((d) => d.service_id === id && d.date === date);
+    const inside = (c.start_date as string) <= date && date <= (c.end_date as string);
+    if (other ? other.exception_type === "1" : inside && c[weekday] === "1") runs.add(id);
+  }
+  const trips = gtfs.trips?.filter((t) => runs.has(t.service_id as string)) ?? [];
+  return Object.fromEntries(
+    trips.map((t) => {
+      const stops = gtfs.stop_times?.filter((s) => s.trip_id === t.trip_id) ?? [];
+      return [t.trip_id?.replace("6100826-", ""), stops.map((s) => s.stop_id).join(" ")];
+    }),
+  );
 }
 
 describe("transit-ro-gtfs.py", () => {
@@ -88,6 +145,14 @@ describe("transit-ro-gtfs.py", () => {
       "24:06:00 24:06:30 70029",
       "24:17:00 24:17:00 10017",
     ]);
+  });
+
+  it("leaves out the spare night trains of this timetable only", () => {
+    const run = convert();
+    expect(run.stdout).toContain("spare night trains left out: 7964, 7964A\n");
+    const gtfs = read(
+      convert(readFileSync(FIXTURE, "utf8").replaceAll("20271211", "20271210")).zip,
+    );
     // 4 minutes at Mogoșoaia (70031) are for a train the other way
     expect(calls(gtfs, "7964")).toEqual(["01:39:00 01:39:00 69989", "02:12:00 02:12:00 10017"]);
   });
@@ -104,6 +169,12 @@ describe("transit-ro-gtfs.py", () => {
     expect(first).toEqual(["07:10:00 07:10:00 936", "07:18:00 08:08:00 61092"]);
   });
 
+  it("ends there too", () => {
+    const gtfs = read(convert().zip);
+    expect(calls(gtfs, "1062")?.slice(-1)).toEqual(["20:31:00 20:31:00 936"]);
+    expect(gtfs.trips?.find((t) => t.trip_id === "6100826-1062")?.trip_headsign).toBe("Ungheni");
+  });
+
   it("knows the days: weekdays, weekends and public holidays", () => {
     const gtfs = read(convert().zip);
     const service = (train: string) => {
@@ -116,7 +187,7 @@ describe("transit-ro-gtfs.py", () => {
           .map((d) => `${d.exception_type === "1" ? "+" : "-"}${d.date}`),
       };
     };
-    expect(service("7964")).toEqual({ week: "1111", dates: [] });
+    expect(service("7948")).toEqual({ week: "1111", dates: [] });
     // Good Friday, Easter Monday and Whit Monday of the Orthodox calendar among them
     const holidays = ["20261225", "20270101", "20270106", "20270107", "20270430"];
     holidays.push("20270503", "20270601", "20270621", "20271130", "20271201");
@@ -131,42 +202,128 @@ describe("transit-ro-gtfs.py", () => {
     const early = xml.replaceAll('DeLa="20261213" Id=', 'DeLa="20251214" Id=');
     expect(early).not.toBe(xml);
     expect(read(convert(early).zip).calendar).toEqual(read(convert().zip).calendar);
+    const late = xml.replaceAll('PinaLa="20271211" Tip=', 'PinaLa="20271231" Tip=');
+    expect(late).not.toBe(xml);
+    expect(read(convert(late).zip).calendar).toEqual(read(convert().zip).calendar);
   });
 
-  it("leaves out trains that never run, and a train's second version on the same days", () => {
+  it("leaves out trains that never run", () => {
     const run = convert();
     expect(run.stdout).toContain("never run: 13501\n");
-    expect(run.stdout).toMatch(/same number .*: 7964A\n/);
-    const ids = read(run.zip).trips?.map((t) => t.trip_id);
-    expect(ids).toHaveLength(7);
-    expect(ids).not.toContain("6100826-7964A");
+    expect(read(run.zip).trips?.map((t) => t.trip_id)).not.toContain("6100826-13501");
   });
 
-  it("keeps a second version on the other days", () => {
-    const xml = readFileSync(FIXTURE, "utf8");
-    const at = xml.indexOf('Numar="7964A"');
-    expect(at).toBeGreaterThan(0);
-    const daily = 'PinaLa="20271211" Tip="Da" Zile="16767"';
-    const other = xml.indexOf('Numar="7964"');
-    const until = xml.indexOf(daily, other);
-    const cut = `${xml.slice(0, until)}PinaLa="20270215" Tip="Da" Zile="16767"${xml.slice(until + daily.length)}`;
-    const gtfs = read(convert(cut).zip);
-    const second = gtfs.trips?.find((t) => t.trip_id === "6100826-7964A");
-    expect(second?.trip_short_name).toBe("R-M 7964");
-    expect(gtfs.calendar?.find((c) => c.service_id === second?.service_id)).toMatchObject({
-      start_date: "20270216",
-      end_date: "20271211",
+  const A: [string, number, number] = ["1", 600, 600];
+  const B: [string, number, number] = ["2", 620, 621];
+  const C: [string, number, number] = ["3", 640, 641];
+  const D: [string, number, number] = ["4", 660, 660];
+  const four = () => ["--stations", stations("1", "2", "3", "4", "5")];
+
+  it("keeps a second version of a train only on the days without the first", () => {
+    const xml = timetable([
+      { number: "72A", stops: [A, B, D] },
+      { number: "72", stops: [A, C, D], to: "20270215" },
+    ]);
+    const run = convert(xml, ...four());
+    expect(run.stdout).toContain("twice, left out: 72A on 65 days of 72\n");
+    const gtfs = read(run.zip);
+    expect(on(gtfs, "20270215")).toEqual({ "72": "1 3 4" });
+    expect(on(gtfs, "20270216")).toEqual({ "72A": "1 2 4" });
+    expect(gtfs.trips?.map((t) => t.trip_short_name)).toEqual(["R 72", "R 72"]);
+  });
+
+  it("cuts the stretch that a bus of the same number runs, on the bus's days", () => {
+    const bus: Fake = {
+      number: "AUTO9553",
+      stops: [
+        ["2", 610, 610],
+        ["3", 650, 650],
+      ],
+    };
+    const xml = timetable([
+      { number: "9553", stops: [A, B, C, D] },
+      { ...bus, from: "20270217", to: "20271130" },
+    ]);
+    const run = convert(xml, ...four());
+    expect(run.stdout).toContain("a bus runs instead, cut: 9553 from S2 to S3 on 287 days\n");
+    const gtfs = read(run.zip);
+    const cut = { "9553-part1": "1 2", "9553-part2": "3 4", AUTO9553: "2 3" };
+    expect(on(gtfs, "20270216")).toEqual({ "9553": "1 2 3 4" });
+    expect(on(gtfs, "20270217")).toEqual(cut);
+    expect(on(gtfs, "20271130")).toEqual(cut);
+    expect(on(gtfs, "20271201")).toEqual({ "9553": "1 2 3 4" });
+    expect(gtfs.trips?.map((t) => t.trip_short_name).sort()).toEqual([
+      "Auto 9553",
+      "R 9553",
+      "R 9553",
+      "R 9553",
+    ]);
+  });
+
+  it("cuts two stretches with two buses", () => {
+    const xml = timetable([
+      { number: "9553", stops: [A, B, C, D, ["5", 680, 680]] },
+      {
+        number: "AUTO9553",
+        stops: [
+          ["1", 600, 600],
+          ["2", 630, 630],
+        ],
+      },
+      {
+        number: "AUTO9553A",
+        stops: [
+          ["3", 640, 640],
+          ["4", 670, 670],
+        ],
+      },
+    ]);
+    expect(on(read(convert(xml, ...four()).zip), "20270401")).toMatchObject({
+      "9553-part2": "2 3",
+      "9553-part3": "4 5",
     });
+  });
+
+  it("keeps a train whose bus only goes on from its last station", () => {
+    const xml = timetable([
+      { number: "1537", stops: [A, B] },
+      {
+        number: "Auto1537",
+        stops: [
+          ["2", 630, 630],
+          ["4", 660, 660],
+        ],
+      },
+    ]);
+    expect(on(read(convert(xml, ...four()).zip), "20270401")).toEqual({
+      "1537": "1 2",
+      Auto1537: "2 4",
+    });
+  });
+
+  it("takes two trains of a company at the same minute for one, the one made for the day", () => {
+    const xml = timetable([
+      { number: "5055", stops: [A, B, C, D] },
+      { number: "5057", stops: [A, B, C, ["4", 665, 665]], days: 0b100010000 },
+      // over an hour later, so by another way
+      { number: "16028", stops: [A, ["4", 730, 730]] },
+      { number: "11086", stops: [A, B, C, D], operator: "236037" },
+    ]);
+    const run = convert(xml, ...four());
+    expect(run.stdout).toMatch(/twice, left out: 5055 on 5\d days of 5057\n/);
+    const gtfs = read(run.zip);
+    const always = ["16028", "236037-11086"];
+    expect(Object.keys(on(gtfs, "20270401")).sort()).toEqual([...always, "5055"].sort());
+    expect(Object.keys(on(gtfs, "20270402")).sort()).toEqual([...always, "5057"].sort());
   });
 
   it("leaves out a stop without a position and keeps the train and its destination", () => {
     const run = convert(undefined, "--stations", stations("61092", "61080"));
     const gtfs = read(run.zip);
     expect(calls(gtfs, "1061")).toEqual(["07:18:00 08:08:00 61092", "08:17:00 08:18:00 61080"]);
-    expect(gtfs.trips).toHaveLength(1);
-    expect(gtfs.trips?.[0]?.trip_headsign).toBe("Iași");
-    expect(run.stdout).toMatch(/fewer than two stops with a position: .*7964/);
-    expect(run.stdout).toMatch(/without a position left out: .*Ungheni \(936\) 1/);
+    expect(gtfs.trips?.map((t) => t.trip_headsign)).toEqual(["Iași", "Ungheni"]);
+    expect(run.stdout).toMatch(/fewer than two stops with a position: .*7948/);
+    expect(run.stdout).toMatch(/without a position left out: .*Ungheni \(936\) 2/);
   });
 
   it("writes the same bytes again", () => {
@@ -182,12 +339,113 @@ describe("transit-ro-gtfs.py", () => {
       [xml.replace("<XmlIf", "<!DOCTYPE x [<!ENTITY a 'b'>]>\n<XmlIf"), "DTD"],
       [xml.replaceAll('Operator="6100826"', 'Operator="1"'), "unknown company 1"],
       [xml.replace('Tip="Da"', 'Tip="Nu"'), "unknown calendar type Nu"],
+      [xml.replace('TipOprire="A"', 'TipOprire="X"'), "unknown kind of stop X"],
+      [xml.replaceAll('Zile="799"', 'Zile="1598"'), "unknown days 1598"],
+      [xml.replace('StationareSecunde="60"', 'StationareSecunde="1"'), "another wait"],
+      [
+        xml.replace(/(OraP|OraS|StationareSecunde)="(\d+)"/g, (_, k, s) => `${k}="${s / 60}"`),
+        "", // (halves of minutes)
+      ],
+      [xml.replace(/ Km="(\d+)"/g, (_, km) => ` Km="${km * 60}"`), "km/h"],
     ] as const) {
       const run = convert(bad);
       expect(run.status).toBe(1);
       expect(run.stderr).toContain(why);
       expect(existsSync(run.zip)).toBe(false);
     }
+  });
+
+  it("refuses half a file, and too many stops without a position", () => {
+    const xml = readFileSync(FIXTURE, "utf8");
+    const half = convert(xml, "--min-trains", "67");
+    expect(half.status).toBe(1);
+    expect(half.stderr).toContain("trains a day of CFR Călători, usually 1107");
+    const lost = convert(xml, "--max-missing", "7", "--stations", stations("61092", "61080"));
+    expect(lost.status).toBe(1);
+    expect(lost.stderr).toContain("stops have no position, more than 7 %");
+    expect(existsSync(lost.zip)).toBe(false);
+  });
+
+  it("goes on without a smaller company's file, and says so", () => {
+    const small = join(dir, "small.xml");
+    writeFileSync(small, "<html></html>");
+    const run = convert(undefined, small, join(dir, "missing.xml"));
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("LOOK: left out small.xml: no trains\n");
+    expect(run.stdout).toContain("LOOK: left out missing.xml: ");
+    expect(read(run.zip).agency).toHaveLength(1);
+  });
+
+  it("names stations that the table lacks", () => {
+    const run = convert(undefined, "--stations", stations("61092", "61080"));
+    expect(run.stdout).toMatch(/LOOK: stations that aren't in stations.csv: .*Ungheni \(936\)/);
+  });
+});
+
+describe("transit-ro-stations.py", () => {
+  it("weighs the sources, takes nothing from OpenStreetMap and leaves out what it contradicts", () => {
+    const SCRIPT_STATIONS = resolve(import.meta.dirname, "../transit-ro-stations.py");
+    // six stations in a line, 5 km apart: 0.0636° of longitude at 45° north
+    const at = (n: number, north = 0) => [45 + north / 111.2, 25 + n * 0.0636] as const;
+    const names = ["Alba", "Brad", "Cernavoda", "Deva", "Eforie", "Fetesti"];
+    // the register has Cernavoda and Eforie 4 km too far north
+    const rinf = names.map((name, n) => [
+      `RO${n + 1}`,
+      name,
+      "",
+      ...at(n, n === 2 || n === 4 ? 4 : 0.2),
+    ]);
+    const point = (n: number, north: number) => `Point(${at(n, north)[1]} ${at(n, north)[0]})`;
+    const geonames = [
+      ["1", "Eforie", "", "", ...at(4, 0.05), "S", "RSTN", ..."RO,,,,,,,,,,".split(",")],
+    ];
+    const osm = names.map((name, n) => ({
+      content: {
+        osm_key: "railway",
+        osm_value: "station",
+        name: { name },
+        centroid: [...at(n)].reverse(),
+      },
+    }));
+    const write = (name: string, text: string) => writeFileSync(join(dir, name), text);
+    write("rinf.csv", ["uopid,name,type,lat,long", ...rinf.map((r) => r.join(","))].join("\n"));
+    // Brad's point is OpenStreetMap's, Deva's isn't
+    write(
+      "wikidata.csv",
+      `i,iLabel,c\nQ1,Gara Brad,${point(1, 0)}\nQ2,Gara Deva,${point(3, 0.03)}\n`,
+    );
+    write("aiga.json", JSON.stringify([["Staţia Fetesti", ...at(5, 0.04), 1]]));
+    write("osm.jsonl", osm.map((o) => JSON.stringify(o)).join("\n"));
+    write("RO.txt", geonames.map((g) => g.join("\t")).join("\n"));
+    spawnSync("python3", ["-I", "-m", "zipfile", "-c", "geonames.zip", "RO.txt"], { cwd: dir });
+    const line = names.map((_, n): [string, number, number] => [`${n + 1}`, n * 5, n * 5]);
+    write(
+      "trains.xml",
+      timetable([{ number: "1", stops: line }]).replace(
+        /DenSta(\w+)="S(\d)"/g,
+        (_, k, n) => `DenSta${k}="${names[Number(n) - 1]} h."`,
+      ),
+    );
+    const table = join(dir, "table.csv");
+    write("table.csv", "code,name,lat,lon,source\n");
+    const run = spawnSync("python3", ["-I", SCRIPT_STATIONS, dir, table, join(dir, "trains.xml")], {
+      encoding: "utf8",
+    });
+    expect(run.stderr).toBe("");
+    const rows = readFileSync(table, "utf8").trimEnd().split("\n").slice(1);
+    expect(rows.map((row) => row.split(",")).map(([, name, , , source]) => [name, source])).toEqual(
+      [
+        ["Alba", "rinf"],
+        ["Brad", "rinf"],
+        ["Cernavoda", ""],
+        ["Deva", "wikidata"],
+        ["Eforie", "geonames"],
+        ["Fetesti", "aiga"],
+      ],
+    );
+    expect(run.stdout).toContain(
+      "without: Cernavoda h. (3), 1 trains: 4.0 km from OpenStreetMap's",
+    );
   });
 });
 

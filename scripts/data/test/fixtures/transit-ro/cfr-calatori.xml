@@ -412,6 +412,42 @@
                     <Grupe/>
                     <RestrictiiTren/>
                 </Tren>
+                <Tren CategorieTren="R" KmCum="22258.0" Lungime="175" Numar="1062" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="350">
+                    <Trase>
+                        <Trasa CodStatieFinala="936" CodStatieInitiala="60921" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="60878" CodStaOrigine="60921" DenStaDestinatie="Nicolina Hm." DenStaOrigine="Iaşi"
+                                Km="2219" Lungime="175" OraP="68460" OraS="68760" Rci="R" Rco="R" Restrictie="0" Secventa="1" StationareSecunde="0"
+                                TipOprire="N" Tonaj="350" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="61016" CodStaOrigine="60878" DenStaDestinatie="Socola" DenStaOrigine="Nicolina Hm."
+                                Km="2478" Lungime="175" OraP="68820" OraS="69420" Rci="R" Rco="R" Restrictie="0" Secventa="2" StationareSecunde="60"
+                                TipOprire="C" Tonaj="350" VitezaLivret="50"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="61066" CodStaOrigine="61016" DenStaDestinatie="Holboca Hm." DenStaOrigine="Socola"
+                                Km="6918" Lungime="175" OraP="69480" OraS="70080" Rci="R" Rco="R" Restrictie="60" Secventa="3" StationareSecunde="60"
+                                TipOprire="C" Tonaj="350" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="61080" CodStaOrigine="61066" DenStaDestinatie="Cristeşti Jijia"
+                                DenStaOrigine="Holboca Hm." Km="3544" Lungime="175" OraP="70140" OraS="70500" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="4" StationareSecunde="60" TipOprire="C" Tonaj="350" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="61092" CodStaOrigine="61080" DenStaDestinatie="Ungheni Prut Hm."
+                                DenStaOrigine="Cristeşti Jijia" Km="6053" Lungime="175" OraP="70560" OraS="71100" Rci="R" Rco="R" Restrictie="60"
+                                Secventa="5" StationareSecunde="60" TipOprire="C" Tonaj="350" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="936" CodStaOrigine="61092" DenStaDestinatie="Ungheni Prut Fr."
+                                DenStaOrigine="Ungheni Prut Hm." Km="246" Lungime="175" OraP="73500" OraS="73620" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="6" StationareSecunde="2400" TipOprire="C" Tonaj="350" VitezaLivret="40"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="936" CodStaOrigine="936" DenStaDestinatie="Ungheni"
+                                DenStaOrigine="Ungheni Prut Fr." Km="800" Lungime="175" OraP="73680" OraS="73860" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="7" StationareSecunde="60" TipOprire="C" Tonaj="350" VitezaLivret="40"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="936" CodStaOrigine="936" DenStaDestinatie="Ungheni" DenStaOrigine="Ungheni" Km="0"
+                                Lungime="175" OraP="73860" OraS="73860" Rci="R" Rco="R" Restrictie="0" Secventa="8" StationareSecunde="0"
+                                TipOprire="N" Tonaj="350" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="16767"/>
+                    </RestrictiiTren>
+                </Tren>
             </Trenuri>
         </Mt>
     </XmlMts>
