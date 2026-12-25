@@ -416,6 +416,23 @@ runner. The load test there, with a limit of 10.5 GB, drives of
 - Bikes have a file of their own per kind of bike, too large to read them all. Their first long ride after a start stays slow.
 - `VALHALLA_WARM_UP=0` in `infra/.env` turns it off (from the container's next start: `docker compose … up -d valhalla`).
 
+### Search memory
+
+The geocoder's index (16 GB for the 48 countries) is memory-mapped with `MADV_RANDOM`: without it a new
+address read ~60 MB instead of 0.9 MB (kernel 6.18). The price: the kernel
+(`vma_has_recency`, 6.x) doesn't count uses of such pages. When routes, trips and tiles fill the
+machine's memory, the pages that every search needs are dropped like all others, and known addresses wait for
+the disk again.
+
+So the geocoder locks a page in memory once a search has used it, up to `GEOCODER_KEEP_MB` (300; 0 turns it
+off). Nothing is read for it in advance. Above the limit all pages are let go, and those used again are locked
+again (`apps/geocoder/src/keep.rs`).
+
+- The locked pages count towards the container's limit (`GEOCODER_MEMORY`) like its other page cache, and the
+  kernel can't take them back: leave room for the process itself (~170 MB) and for what is only cached.
+- It needs `ulimits: memlock: -1` of `infra/docker-compose.yml`. `docker logs openwebmap-geocoder-1 | grep memory`
+  says whether it works: "keeping up to 300 MB of the index in memory".
+
 ### Router queue
 
 Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
