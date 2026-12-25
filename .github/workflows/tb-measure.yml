@@ -1,7 +1,7 @@
-name: Trial - groups 2 and 3, measure the sets
+name: Trial - Belgium, measure the sets
 on:
   push:
-    branches: [t3/transit-countries-trial]
+    branches: [t3/transit-belgium-trial]
     paths: [trial/measure2.run]
   # after an import of the same night
   workflow_call:
@@ -73,7 +73,7 @@ jobs:
           sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; free -m | tee -a out/summary.txt
           serve today today 18201 $a $GA; serve new new 18202 $b $GB; docker inspect -f '{{.Name}} {{.HostConfig.Memory}}' today new | tee -a out/summary.txt
           # whole weeks back, to 5 January at the latest: Prague's metro, trams and buses end there
-          cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' | shuf --random-source=<(yes) >w/q.txt; wc -l w/q.txt
+          cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt trial/q-be.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' | shuf --random-source=<(yes) >w/q.txt; wc -l w/q.txt
           # (realtime comes once a minute: two rounds of it before the first question)
           [[ -z $RT ]] || { sleep 130; for x in today new; do docker logs "$x" 2>&1 | grep -ci 'rt update\|gtfsrt\|trip_resolve' || true; docker logs --tail 12 "$x" 2>&1 | cut -c1-300; done; }
           LOAD=3 python3 -I trial/europe.py out w/q.txt 60 "${args[@]}" 2>&1 | tee -a out/summary.txt
