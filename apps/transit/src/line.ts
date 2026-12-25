@@ -43,7 +43,7 @@ export class Line {
   constructor(max: number, maxFar: number, queue = Number.POSITIVE_INFINITY) {
     this.max = max;
     this.queue = queue;
-    this.room = { near: Math.max(1, max - 1), far: Math.min(max, Math.max(1, maxFar)) };
+    this.room = { near: Math.max(1, max - 1), far: Math.max(1, Math.min(max - 1, maxFar)) };
   }
 
   /** How many work and wait now (/health). */
