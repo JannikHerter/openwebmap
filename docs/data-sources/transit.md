@@ -1783,8 +1783,8 @@ goes on until the last does. All connections of a section are used for all of th
 trips that no other beats stay (leaves later, arrives earlier, fewer changes). So the work grows with the
 stops and not with the combinations. "Arrive by" does the same from the destination backwards. If nothing
 can be there in time, or one had to leave before now, the trip is planned forwards and is late (and has no
-earlier and later pages). A section between two others is walked when one is there on foot before the
-next vehicle leaves.
+earlier and later pages). After a stop one walks on when one is there on foot before the
+next vehicle leaves, or when only the walk is there in time.
 Times are instants (UTC) all the way, so midnight and a change of the clock need no rule.
 
 - **Earlier and later** move the first section with a connection (the last one for "arrive by"), and the others are planned
@@ -1801,7 +1801,7 @@ the connection between the ways to and from the stop. [Live times](#an-open-conn
 late train moves the next section only when the stay doesn't take the delay in. A price is said when all
 sections have the same kind: free, the Deutschlandticket, or the Dutch estimates added up. The Transit
 tab has no time for a trip with stops until it is opened, so that a drive with four stops doesn't cost five plans.
-The Android app still leaves the stops out and says so.
+The Android app hides the stops in this tab and plans from the start to the destination.
 
 ### Why not MOTIS' `via`
 

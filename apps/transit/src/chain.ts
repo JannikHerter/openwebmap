@@ -331,16 +331,24 @@ export async function planChain(
     return s;
   };
   /**
-   * What a part of a trip can go on with: those of `rides` it reaches. Or on foot, when one is there
-   * before the first of them leaves (backwards: leaves after the last of them is there).
+   * What a part of a trip can go on with in section `k`: those of `rides` it reaches. Or on foot, when
+   * one is there before the first of them leaves (backwards: leaves after the last of them is there).
    */
-  const choices = ({ other, walk }: Section, part: Part, rides: Pick[], back: boolean): Pick[] => {
+  const choices = (k: number, section: Section, part: Part, rides: Pick[], back: boolean) => {
+    const { other, walk } = section;
+    const isPaged = paged?.section === section;
     const onFoot = other ?? walk;
-    if (!onFoot) return rides;
+    // (the way from the start, or to the end, is all its connections: one can walk it at any time)
+    if (!onFoot || (isPaged && (cursor || k === (back ? n - 1 : 0)))) return rides;
     const [from, to] = back
       ? [part.next - onFoot.lasts, part.next]
       : [part.next, part.next + onFoot.lasts];
-    if (!other && rides.some((r) => (back ? r.to > from : r.from < to))) return rides;
+    // (a ride that is late is no reason not to walk when that isn't)
+    const { by } = visit(k + 1);
+    const goes = (r: Pick) => (back ? r.to > from : r.from < to && (r.to <= by || to > by));
+    if (!other && rides.some(goes)) return rides;
+    // only walks up to here then: the pages are those of a later section
+    if (isPaged) paged = undefined;
     return [moved(onFoot, from)];
   };
 
@@ -360,9 +368,7 @@ export async function planChain(
       parts = best(
         parts.flatMap((part) => {
           const rides = section.rides.filter((r) => r.from >= floorMin(part.next));
-          // (the section with the pages is all connections: one can walk there at any time)
-          const all = paged?.section === section ? rides : choices(section, part, rides, false);
-          return all.map((r) => go(part, r));
+          return choices(k, section, part, rides, false).map((r) => go(part, r));
         }),
         (a, b) =>
           a.next <= b.next &&
@@ -388,8 +394,9 @@ export async function planChain(
       });
       const fits = parts.flatMap((part) => {
         const rides = section.rides.filter((r) => r.to <= part.next);
-        const all = paged?.section === section ? rides : choices(section, part, rides, true);
-        return all.filter((p) => p.from >= after).map((p) => go(part, p));
+        return choices(k, section, part, rides, true)
+          .filter((p) => p.from >= after)
+          .map((p) => go(part, p));
       });
       if (!fits.length && Number.isFinite(after) && !cursor) {
         // nothing leaves late enough and is there in time: then it is there late, not nowhere

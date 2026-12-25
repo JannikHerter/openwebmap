@@ -277,6 +277,13 @@ describe("a trip with stops", () => {
     const walk = { ...world, walks: { "Home>Doctor": 15 } };
     const back = await go(walk, names, { stay: "1-40", arriveBy: "true", time: at(90) });
     expect(back.trips.at(-1)).toBe("19-34 74-84");
+    // also when the way to the stop is a walk too, and by the time one has to be there
+    const both = { ...world, walks: { "Home>Doctor": 10, "Doctor>Shop": 15 } };
+    const first = await go(both, names, { stay: "1-20", after: `1-${at(30)}` });
+    expect(first.trips).toEqual(["0-10 30-45"]);
+    // (the bus at 74 leaves sooner, and is there at 84)
+    const visits = { after: `1-${at(60)}`, by: `2-${at(80)}` };
+    expect((await go(both, [...names, "Home"], visits)).trips[0]).toMatch(/ 60-75 /);
   });
 
   it("names the section without a connection and keeps the others", async () => {
