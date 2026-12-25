@@ -18,7 +18,7 @@ jobs:
         run: |
           (cd engine && cargo --version && cargo fmt --version && cargo clippy --version) && (cd engine/tools/search-pack && cargo --version)
           use() { git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$1" -- engine/crates/owm-search engine/tools/search-pack; }
-          git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/src/pack.rs engine/crates/owm-store/tests/packs.rs
+          git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/src/pack.rs engine/crates/owm-store/tests/packs.rs engine/crates/owm-store/src/sort.rs; grep -q "mod sort" engine/crates/owm-store/src/lib.rs || sed -i "s/^mod store;/pub mod sort;\nmod store;/" engine/crates/owm-store/src/lib.rs
           use "origin/$(cat trial/new)"
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin
           { (cd engine && cargo fmt -p owm-search -p owm-store --check; f=$?; cargo clippy -p owm-store --no-deps --all-features --all-targets 2>&1 | tail -60; exit $f) && (cd engine/tools/search-pack && cargo fmt --check); } || touch failed-format
