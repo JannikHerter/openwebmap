@@ -47,6 +47,7 @@ interface Feed {
   headsigns?: string;
   rt?: string[];
   rt_licence?: string;
+  rt_trips?: false;
   rt_licence_at?: string;
   off?: string;
   waits_for?: string;
@@ -123,8 +124,8 @@ describe("transit-feeds.jsonl", () => {
       ..."rs-nis se si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl es-fgc pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 280",
-      "prepare 334",
+      "merged 281",
+      "prepare 335",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -198,11 +199,15 @@ it("leaves out trips that another file has only while that file is good", async 
   expect(await on({ first_day: "2026-12-25", last_day: "2027-06-01" })).toBe(false);
 });
 
-it("merges trips that are the same on other days, but not of a feed with realtime data", async () => {
+it("merges trips that are the same on other days, but not where realtime data names them", async () => {
   const rt = "https://a.example/rt";
-  list({ id: "a" }, { id: "b", rt }, { id: "c", rt, rt_licence: "CC-BY-4.0" });
+  const live = { rt, rt_licence: "CC-BY-4.0" };
+  list({ id: "a" }, { id: "b", rt }, { id: "c", ...live }, { id: "d", ...live, rt_trips: false });
   const { out } = await run(["shell"]);
-  expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual(["prepare a|--same-trips|merge"]);
+  expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual([
+    "prepare a|--same-trips|merge",
+    "prepare d|--same-trips|merge",
+  ]);
 });
 
 it("leaves out the feeds that wait for an answer, until it is a yes", async () => {

@@ -52,7 +52,7 @@ Before the import, per file
    MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
    stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
-5. In files without realtime data, trips that are the same in everything but their days become one trip that
+5. In files whose trips no realtime data names, trips that are the same in everything but their days become one trip that
    runs on all of these days, under the id of the one that ends last. In all files the ways on the map (`shapes.txt`) that
    no trip uses, or that are another one's copy, are left out
    ([details](transit.md#import-memory)).
