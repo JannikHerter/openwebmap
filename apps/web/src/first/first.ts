@@ -1,11 +1,13 @@
 /**
  * The start map: runs from the page itself, before any file of the app has arrived, and draws the
  * view most visits begin with. It can be moved at once. The app's own map takes over from it
- * (handover.ts) when it has drawn the same view.
+ * (handover.ts) when it has drawn the same view. Where the page brings no map for the view, it
+ * shows the search box alone.
  *
  * Built into index.html by first-plugin.ts, so every byte here is one before the first picture.
  */
 import { DEFAULT_VIEW } from "../map/defaultView.ts";
+import { openLastView } from "../map/openLastView.ts";
 import { type Camera, Drawing, type FirstLayer, WORLD } from "./draw.ts";
 import { type Gestures, listen } from "./gestures.ts";
 import { type FirstSearch, startSearch } from "./search.ts";
@@ -15,6 +17,8 @@ import { sheetOn } from "./sheet.ts";
 declare const FIRST_STYLE: { light: FirstLayer[]; dark: FirstLayer[] };
 
 export interface FirstMap {
+  /** There is a map to see. Else only the search box, over an empty one. */
+  map: boolean;
   /** A frame with the map has been on the screen. */
   painted: boolean;
   camera(): { center: [lon: number, lat: number]; zoom: number };
@@ -52,7 +56,8 @@ function firstView(): Camera | undefined {
   let { zoom } = DEFAULT_VIEW;
   let [lon, lat] = DEFAULT_VIEW.center;
   if (location.hash) {
-    const [, z, y, x] = /^#map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)$/.exec(location.hash) ?? [];
+    const [, z, y, x] =
+      /^#map=(\d+\.?\d*)\/(-?\d+\.?\d*)\/(-?\d+\.?\d*)$/.exec(location.hash) ?? [];
     if (!z) return;
     [zoom, lat, lon] = [Number(z), Number(y), Number(x)];
   }
@@ -96,20 +101,15 @@ export interface Texts {
 function start(texts: Record<string, Texts>) {
   const html = document.documentElement;
   const element = document.getElementById("first-map");
-  // on a phone, without a place or a route to show, and near where the map opens. The others wait
-  // for the app, as before
-  const layers = stored("map-layers") as Record<string, unknown> | null;
+  // on a phone, without a place or a route to show. The others wait for the app, as before
+  openLastView();
   const camera = firstView();
-  if (
-    !element ||
-    !camera ||
-    !isBrought(camera) ||
-    location.search ||
-    innerWidth >= 768 ||
-    innerHeight > 1024 ||
-    (layers && (layers.globe || layers.terrain || (layers.base ?? "map") !== "map"))
-  )
-    return;
+  if (!element || !camera || location.search || innerWidth >= 768 || innerHeight > 1024) return;
+  const layers = stored("map-layers") as Record<string, unknown> | null;
+  // never a picture of another place, or of another map
+  const map =
+    isBrought(camera) &&
+    !(layers && (layers.globe || layers.terrain || (layers.base ?? "map") !== "map"));
 
   const theme = stored("theme");
   const dark =
@@ -136,6 +136,7 @@ function start(texts: Record<string, Texts>) {
   const sheet = sheetOn(drawing, element, appIsHere());
   const resized = () => gestures?.resized();
   const first: FirstMap = {
+    map,
     painted: false,
     camera: () => ({
       center: [
@@ -169,6 +170,14 @@ function start(texts: Record<string, Texts>) {
   // only now: this hides the page's boot screen and the app's map until it takes over
   html.dataset.first = "";
   document.getElementById("first")?.classList.add("on");
+  // the frame with it, and then the task after that
+  const painted = () =>
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        first.painted = true;
+      });
+    });
+  if (!map) return painted();
   const begin = () => {
     gestures = listen({
       element,
@@ -182,12 +191,7 @@ function start(texts: Record<string, Texts>) {
       },
       ended: () => ended(),
     });
-    // the frame with it, and then the task after that
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        first.painted = true;
-      });
-    });
+    painted();
   };
   addEventListener("resize", resized);
 

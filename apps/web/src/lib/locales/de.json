@@ -781,6 +781,8 @@
   "yourData": "Ihre Daten",
   "rememberRecent": "Zuletzt gesuchte Orte merken",
   "rememberRecentHint": "Orte, die Sie in der Suche auswählen, in diesem Browser speichern. Beim Ausschalten bleiben bisherige Einträge erhalten.",
+  "rememberView": "Beim Öffnen dort weitermachen, wo die Karte zuletzt war",
+  "rememberViewHint": "Der letzte Kartenausschnitt liegt nur in diesem Browser. Beim Ausschalten wird er gelöscht.",
   "dataHint": "Gespeicherte Orte liegen nur in diesem Browser. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.",
   "yourReviews": "Ihre Bewertungen",
   "reviewKeyHint": "Ihre Bewertungen sind mit einem Schlüssel signiert, den nur dieser Browser hat, und nur damit können Sie sie bearbeiten oder löschen. Sichern Sie ihn, sonst geht er verloren, wenn die Browserdaten gelöscht werden.",

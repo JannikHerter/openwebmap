@@ -781,6 +781,8 @@
   "yourData": "Verileriniz",
   "rememberRecent": "Son yerleri hatırla",
   "rememberRecentHint": "Arama sonuçlarından seçtiğiniz yerleri bu tarayıcıda saklayın. Bu seçeneği kapattığınızda önceki kayıtlar silinmez.",
+  "rememberView": "Haritayı kaldığınız yerden aç",
+  "rememberViewHint": "Son görünüm yalnızca bu tarayıcıda saklanır. Bu seçeneği kapattığınızda silinir.",
   "dataHint": "Kayıtlı yerler yalnızca bu tarayıcıda saklanır. Yedek almak veya başka bir cihaza ya da uygulamaya taşımak için dışa aktarın.",
   "yourReviews": "Değerlendirmeleriniz",
   "reviewKeyHint": "Değerlendirmeleriniz yalnızca bu tarayıcıda bulunan bir anahtarla imzalanır; onları ancak bu anahtarla düzenleyebilir veya silebilirsiniz. Yedekleyin, yoksa tarayıcı verileri silindiğinde kaybolur.",

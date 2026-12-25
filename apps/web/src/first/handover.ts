@@ -11,7 +11,9 @@ const FADE_MS = 200;
  */
 export function takeOver(map: MapLibreMap): void {
   const first = firstMap();
-  if (!first) return;
+  // nothing to cover: the app's map is seen from its first tile on
+  if (first && !first.map) first.remove();
+  if (!first?.map) return;
   const container = map.getContainer();
   let following = false;
   let shown = false;

@@ -18,6 +18,7 @@ import { useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
+import { LAST_VIEW } from "../map/openLastView.ts";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
 import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
@@ -34,6 +35,7 @@ const MAX_IMPORT_BYTES = 20_000_000;
 /** Recent searches and backup/transfer of saved places in this browser. */
 function DataSettings() {
   const [rememberRecent, setRememberRecent] = useStored("remember-recent", true);
+  const [lastView, setLastView] = useStored<string | false>(LAST_VIEW, "");
   const [saved, setSaved] = useSaved();
   const [message, setMessage] = useState<string | undefined>();
   const [transfer, setTransfer] = useState<string>();
@@ -131,6 +133,19 @@ function DataSettings() {
       </label>
       <p className="hint" id="remember-recent-hint">
         {t("rememberRecentHint")}
+      </p>
+      <label className="settings-option">
+        <input
+          type="checkbox"
+          checked={lastView !== false}
+          aria-describedby="remember-view-hint"
+          // off takes the place of the view: nothing of it is left
+          onChange={(e) => setLastView(e.target.checked && "")}
+        />
+        <span>{t("rememberView")}</span>
+      </label>
+      <p className="hint" id="remember-view-hint">
+        {t("rememberViewHint")}
       </p>
     </fieldset>
   );

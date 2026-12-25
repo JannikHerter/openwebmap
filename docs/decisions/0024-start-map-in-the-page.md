@@ -43,8 +43,11 @@ Looked at:
   200 bytes). On a reload its files are on the phone already: it started right behind the drawing, and
   the browser showed the finished map only when the app was done.
 - **Only where it is right for sure:** on phones, in and around the default view, with the
-  normal base map. Everything else opens as before.
-- **The view comes from the address in the browser** (`#map=…`). The server doesn't see it and
+  normal base map. For another view or base map the page shows the search box over an empty map,
+  and the app's map from its first tile on: never a picture of another place. A place, a route or a
+  tilted map opens as before.
+- **The view comes from the address in the browser** (`#map=…`), or from the last visit
+  (`src/map/openLastView.ts` puts it into the address first). The server doesn't see it and
   isn't told: the page is the same file for everyone, so it stays cacheable and private.
 - **The inline scripts are allowed by their hashes** in the Content-Security-Policy, not by
   `unsafe-inline`. The build writes them to `first-csp.txt`, which Caddy puts into the header. If
