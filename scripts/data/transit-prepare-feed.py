@@ -95,6 +95,9 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
 
+11. **Empty lines** go from every file: MOTIS stops at the first one and says nothing. Mallorca's
+   file has one in the middle of its stops, and lost the 40 after it.
+
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
 MOTIS would get the groups that can't be unrolled too: the import stops instead). A feed none
@@ -825,6 +828,26 @@ def chains(trips, ends, on):
     return list(out.values())
 
 
+def without_empty_lines(path):
+    """Takes the empty lines out of a file: MOTIS stops reading at the first one, without a word
+    (utl::line_range). Returns whether there were any."""
+
+    def pieces():
+        with open(path, "rb") as src:
+            before = b"\n"
+            while chunk := src.read(1 << 20):
+                yield before, chunk
+                before = chunk[-1:]
+
+    if not any(b"\n\n" in chunk or before == b"\n" == chunk[:1] for before, chunk in pieces()):
+        return False
+    with open(path + ".new", "wb") as dst:
+        for before, chunk in pieces():
+            dst.write(re.sub(rb"\n+", b"\n", chunk.lstrip(b"\n") if before == b"\n" else chunk))
+    os.replace(path + ".new", path)
+    return True
+
+
 def id_and_rest(line, col):
     """A line's id (its field `col`), and all of the rest, to compare with another line's."""
     if col == 0 and not line.startswith(b'"'):
@@ -1149,6 +1172,8 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         if shorten:
             n = shorten_fillers(os.path.join(part, "transfers.txt"), z, filler, not_bus)
             print(f"    {n} changes between buses take {BUS_CHANGE_S} s instead of the filler {filler}")
+    if cut := [n for n in sorted(os.listdir(part)) if n.endswith(".txt") and without_empty_lines(os.path.join(part, n))]:
+        print(f"    empty lines left out of {', '.join(cut)}: MOTIS reads no further than the first")
     if keep:
         # (only to make it smaller: whatever can't be read stays as it is)
         try:

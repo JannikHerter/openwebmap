@@ -858,6 +858,14 @@ describe("transit-prepare-feed.py", () => {
     expect(out("stop_times.txt").match(/^t1,/gm)).toHaveLength(2);
   });
 
+  it("leaves out empty lines, where MOTIS stops reading", () => {
+    const stops = "stop_id,stop_name,stop_lat,stop_lon\ns1,One,50,7\n";
+    const long = `s3,${"x".repeat(1 << 20)},50,7\n`;
+    const zip = feed({ ...FILES, "stops.txt": `\n${stops}\n\ns2,Two,50.1,7.1\n${long}\n\n` });
+    expect(run(zip)).toContain("empty lines left out of stops.txt:");
+    expect(out("stops.txt")).toBe(`${stops}s2,Two,50.1,7.1\n${long}`);
+  });
+
   it("keeps each shape once, and only those of the imported trips", () => {
     const head = "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n";
     const shape = (id: string, lat = "50.1") => `${id},50.0,8.0,1\n${id},${lat},8.1,2\n`;
@@ -945,6 +953,15 @@ describe("transit-prepare-feed.py", () => {
     it("are left out as copies on the same days", () => {
       const two = { a: ["mo", "Eu,1,,", calls("a")], b: ["mo", "Eu,1,,", calls("b")] };
       expect(merged(two as Trips).left).toEqual([["mo", "a"]]);
+    });
+
+    it("get their days before an empty last line, where MOTIS stops reading", () => {
+      merged(
+        { a: ["mo", "Eu,1,,", calls("a")], b: ["we", "Eu,1,,", calls("b")] },
+        { "calendar_dates.txt": "service_id,date,exception_type\ntu,20261215,2\n\n" },
+      );
+      expect(out("calendar_dates.txt")).toMatch(/^same-trips-0,20261209,1$/m);
+      expect(out("calendar_dates.txt")).not.toContain("\n\n");
     });
 
     it("stay when a passenger could notice a difference", () => {
