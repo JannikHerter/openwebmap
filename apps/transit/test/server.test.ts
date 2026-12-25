@@ -1,7 +1,7 @@
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { parseTransitCredits, type TransitCredits } from "@openwebmap/shared/transit-attribution";
 import { describe, expect, it } from "vitest";
-import { createApp, defaultLimits } from "../src/server.ts";
+import { createApp, defaultLimits, MAX_PLANS } from "../src/server.ts";
 import { FakeMotis, FakeValhalla } from "./fakes.ts";
 
 describe("server", () => {
@@ -26,11 +26,13 @@ describe("server", () => {
     expect((await plan(a, "2.2.2.2")).status).toBe(200);
   });
 
-  it("has room for ten trips with shared vehicles in a row, then for one plan every 5 s", () => {
+  it("leaves others a slot when one client asks for all the plans with shared vehicles it may", () => {
     const { sharing } = defaultLimits();
     const at = (s: number) => sharing.take("1.1.1.1", s * 1000);
-    // (a quick and a full plan each)
-    expect(Array.from({ length: 21 }, () => at(0)).filter(Boolean)).toHaveLength(20);
+    const atOnce = Array.from({ length: 30 }, () => at(0)).filter(Boolean).length;
+    expect(atOnce).toBe(15);
+    expect(atOnce).toBeLessThan(MAX_PLANS);
+    // then one every 5 s
     expect([at(4), at(5), at(6), at(10)]).toEqual([false, true, false, true]);
   });
 

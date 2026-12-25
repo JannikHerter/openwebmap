@@ -79,12 +79,12 @@ export const config = {
   rtHostGapS: atLeast(Number(env("TRANSIT_RT_HOST_GAP_S", "30")), 5, 30),
   /**
    * Per client: plans at once and per second, plans with shared vehicles at once and per
-   * second (server.ts defaultLimits). Locally every browser and benchmark is one client.
+   * second (server.ts defaultLimits, which says why not more). Locally every browser and benchmark is one client.
    */
   limits: {
     planBurst: Number(env("TRANSIT_PLAN_BURST", "30")),
     planRate: Number(env("TRANSIT_PLAN_RATE", "0.5")),
-    sharingBurst: Number(env("TRANSIT_SHARING_BURST", "20")),
+    sharingBurst: Number(env("TRANSIT_SHARING_BURST", "15")),
     sharingRate: Number(env("TRANSIT_SHARING_RATE", "0.2")),
   },
   userAgent: env("TRANSIT_USER_AGENT", "OpenWebMap-transit"),

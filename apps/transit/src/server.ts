@@ -43,14 +43,18 @@ export interface AppDeps extends PlanDeps {
   heights?: Heights;
 }
 
+/** Plans computed at once, unless `maxPlans` says otherwise. */
+export const MAX_PLANS = 16;
+
 /**
  * The app asks for a quick and a full plan per trip, sometimes a second pair with longer
  * walks, and pages: 30 at once then one every 2 s is far above a person planning trips. A
- * plan with shared vehicles costs Valhalla seconds of CPU: 20 at once, then one per 5 s, for
- * somebody who compares a few trips. How many run at a time is limited apart (Gate, RentalPlanner).
+ * plan with shared vehicles costs Valhalla seconds of CPU: 15 at once, then one per 5 s. Not more
+ * at once: each holds one of the MAX_PLANS slots while it waits for its turn (RentalPlanner), and
+ * one client mustn't hold them all.
  */
 export function defaultLimits() {
-  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(20, 0.2) };
+  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(15, 0.2) };
 }
 
 function remoteOf(c: { env?: unknown }): string | undefined {
@@ -95,7 +99,7 @@ const MAX_HIKE_TRAVEL_S = 3 * 3600;
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
-  const gate = new Gate(deps.maxPlans ?? 16, deps.maxQueued ?? 64);
+  const gate = new Gate(deps.maxPlans ?? MAX_PLANS, deps.maxQueued ?? 64);
   const limits = deps.limits ?? defaultLimits();
   const sharingCredits: SharingCredits = deps.sharingCredits ?? new Map();
   const planDeps: PlanDeps = { ...deps, forOldApps: forOldApps(sharingCredits) };
