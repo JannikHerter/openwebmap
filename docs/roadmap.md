@@ -80,6 +80,8 @@
 - Türkiye: map, search, routing and an offline region. Beyond it, towards Russia, the Caucasus and the Middle East, the map has less detail.
   No timetables, public holidays or weather warnings there yet ([what is missing](rollout-europe.md#türkiye))
   (2026-12-25, live after its own data build)
+- Wildfires as a map layer: heat seen by satellites and burnt areas, from EFFIS
+  ([data-sources/fires.md](data-sources/fires.md)) (2026-12)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 

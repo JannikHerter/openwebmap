@@ -862,7 +862,7 @@ one line per feed with its publisher, licence, last success, last error and its 
   change in the file. Traffic's other events (roadworks, closures) and a few
   others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
 - **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
-  key everyone shares is often refused), the DWD radar 6 h, transit delays 12 h, most others a
+  key everyone shares is often refused), the DWD radar and the wildfires 6 h, transit delays 12 h, most others a
   day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
   Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
   `apps/transit/src/sources.ts`. A traffic feed has a day. Data that changes seldom has a limit of

@@ -78,19 +78,26 @@ internal class LegendCard(
     val tag: String = "legend-$id",
     /** The legend stays in every state: it has controls, like the time to look at. */
     val always: Boolean = false,
+    /** What the layer has to say itself while its [state] is null, instead of "nothing here". */
+    @param:StringRes val say: Int? = null,
+    /** Never folded away: what the map shows is old, or nothing is known. */
+    val pinned: Boolean = false,
     val body: (@Composable () -> Unit)? = null,
 )
+
+@Composable
+private fun cardText(card: LegendCard): String? = card.state?.let { stateText(it) } ?: card.say?.let { stringResource(it) }
 
 /** The cards above each other, the folded ones as buttons in a row on top. */
 @Composable
 internal fun LayerLegends(cards: List<LegendCard>, folded: Set<String>, onFold: (id: String, folded: Boolean) -> Unit) {
-    val (buttons, open) = cards.partition { it.id in folded }
+    val (buttons, open) = cards.partition { it.id in folded && !it.pinned }
     if (cards.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         if (buttons.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (card in buttons) {
-                    val state = card.state?.let { stateText(it) }
+                    val state = cardText(card)
                     MapButton(
                         card.icon,
                         stringResource(R.string.legendShow, stringResource(card.title)),
@@ -101,7 +108,7 @@ internal fun LayerLegends(cards: List<LegendCard>, folded: Set<String>, onFold: 
                 }
             }
         }
-        for (card in open) LegendSurface(Modifier.testTag(card.tag)) { LegendContent(card) { onFold(card.id, true) } }
+        for (card in open) LegendSurface(Modifier.testTag(card.tag)) { LegendContent(card, if (card.pinned) null else ({ onFold(card.id, true) })) }
     }
 }
 
@@ -118,7 +125,7 @@ internal fun LegendSurface(modifier: Modifier = Modifier, content: @Composable (
 @Composable
 internal fun LegendContent(card: LegendCard, onFold: (() -> Unit)?) {
     val title = stringResource(card.title)
-    val state = card.state?.let { stateText(it) }
+    val state = cardText(card)
     Column(Modifier.padding(start = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OwmIcon(card.icon, null, size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)

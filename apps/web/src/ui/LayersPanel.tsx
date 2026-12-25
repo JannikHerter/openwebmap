@@ -108,6 +108,13 @@ export function LayersPanel({
       toggle: () => setLayers({ warnings: !layers.warnings }),
     },
     {
+      id: "fires",
+      icon: "fire",
+      label: t("fires"),
+      on: layers.fires,
+      toggle: () => setLayers({ fires: !layers.fires }),
+    },
+    {
       id: "contours",
       icon: "contours",
       label: t("layerContours"),

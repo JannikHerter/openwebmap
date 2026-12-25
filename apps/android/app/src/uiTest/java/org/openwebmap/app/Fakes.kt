@@ -84,6 +84,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var warningAreas: String? = null
 
+    /** The answer about wildfires; without one the server fails, as one that has no such layer. */
+    @Volatile
+    var fires: String? = null
+
     /** What `/v1/fuel` answers instead of the example's prices. */
     @Volatile
     var fuelPrices: String? = null
@@ -244,6 +248,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
             path == "/api/places/v1/warnings/map" -> warningsMap ?: return HttpResponse(503, "")
             path == "/api/places/v1/warnings/areas" -> warningAreas ?: return HttpResponse(503, "")
+            path == "/api/places/v1/fires" -> fires ?: return HttpResponse(404, "")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
                 """{"frames":[{"id":"202611201745","time":"2026-11-20T17:45:00Z"},{"id":"202611201800","time":"2026-11-20T18:00:00Z","forecast":true}],"now":"202611201745","bounds":[1,45,17,56],"around":{"bounds":[-12,36,32,64]}}"""

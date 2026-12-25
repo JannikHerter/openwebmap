@@ -399,6 +399,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Asked again every 4 minutes while the app is on the screen, not offline and not while
   navigating (web: `weather/WarningsLayer.tsx`; `ui/WarningsLayer.kt`,
   `core/model/WarningsMap.kt`, [weather.md](data-sources/weather.md#on-the-map)).
+- **Wildfires** (layers menu): heat that satellites saw in the last 24 hours and burnt land; a tap
+  below zoom 14 says when and how sure. Asked again every 15 minutes, not offline and not while
+  navigating (web: `fires/FiresLayer.tsx`; `ui/FiresLayer.kt`, `core/model/Fires.kt`,
+  [fires.md](data-sources/fires.md)).
 - **Legends and states of the map layers** (`ui/LayerLegend.kt`, `ui/MapLegends.kt`,
   `core/model/LayerState.kt`): a card for each layer that is on, with its colours and why the
   map shows nothing of it, foldable to a button; the web app's parts, described in

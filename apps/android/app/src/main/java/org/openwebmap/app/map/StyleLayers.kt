@@ -38,7 +38,7 @@ internal fun previewStyle(template: String, file: String, language: String): Str
 }
 
 /** Only these settings require a different base style. The other overlays are added at runtime. */
-internal val MapLayers.styleSelection get() = copy(streetPhotos = false, contours = false, air = false, warnings = false)
+internal val MapLayers.styleSelection get() = copy(streetPhotos = false, contours = false, air = false, warnings = false, fires = false)
 
 /**
  * The last style assembled from app assets can serve another view (rotation, reopening

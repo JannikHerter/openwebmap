@@ -24,7 +24,9 @@ export type LayerState =
   /** We have no data for this area. */
   | "notHere"
   /** The newest data is from then (ISO), too old for this layer. */
-  | { old: string };
+  | { old: string }
+  /** What the layer has to say itself, instead of "nothing here". */
+  | { say: string };
 
 const TEXTS = {
   loading: "stateLoading",
@@ -36,7 +38,11 @@ const TEXTS = {
 
 /** One wording for every layer: it follows the layer's name. */
 export const stateText = (state: LayerState): string =>
-  typeof state === "string" ? t(TEXTS[state]) : t("stateOld", { ago: formatAgo(state.old) });
+  typeof state === "string"
+    ? t(TEXTS[state])
+    : "say" in state
+      ? state.say
+      : t("stateOld", { ago: formatAgo(state.old) });
 
 let stack: HTMLElement | null = null;
 const listeners = new Set<() => void>();

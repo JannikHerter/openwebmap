@@ -11,6 +11,7 @@ import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
 import { askIdle, type FeedReader, statusOf } from "./feeds.ts";
+import { FireStore } from "./fires/store.ts";
 import { ComplaintLog } from "./fuel/complaints.ts";
 import { FuelStore } from "./fuel/store.ts";
 import {
@@ -158,6 +159,12 @@ if (process.env.PLACES_WARNINGS !== "0") {
     readers.push(meteoalarm);
   }
 }
+// wildfires (EFFIS, all of Europe); PLACES_FIRES=0 disables polling
+const fires = new FireStore(config.userAgent, region);
+if (process.env.PLACES_FIRES !== "0") {
+  fires.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+  readers.push(fires);
+}
 const tiles = new TileCache({
   dir: join(config.cacheDir, "imagery"),
   maxBytes: config.imagery.cacheMaxBytes,
@@ -212,6 +219,7 @@ const app = createApp({
     limiter: new NoteLimiter(10, 1000),
   },
   warnings,
+  fires,
   air: [air, airBe],
   // at most 10 new shares per client and hour
   live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },

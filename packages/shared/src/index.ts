@@ -921,6 +921,51 @@ export interface WarningAreasResponse {
   areas: Position[][][][];
 }
 
+// --- wildfires (/api/places/v1/fires) -----------------------------------------------------
+
+/** Decimal places of the positions in `FiresResponse` (about 100 m; the satellites see coarser). */
+export const FIRES_PRECISION = 3;
+
+/** What one satellite saw while it passed: places with more heat than around them. */
+export interface FirePass {
+  /** When it looked (ISO). */
+  at: string;
+  /** Its name: "NOAA-21", "Sentinel-3". */
+  satellite: string;
+  /** The middles of the squares with heat, as one polyline of `FIRES_PRECISION`. */
+  spots: string;
+  /** The same where heat is seen all year: factories, gas flares, volcanoes. */
+  usual: string;
+}
+
+/** Land that burnt, as mapped from satellite images days later. */
+export interface BurntArea {
+  id: string;
+  /** First and last day it was seen burning (YYYY-MM-DD, UTC). */
+  from: string;
+  to: string;
+  /** The day it was mapped, or changed last. */
+  mapped: string;
+  hectares: number;
+  /** Polygons, each an outer ring and its holes, as polylines of `FIRES_PRECISION`. */
+  shape: string[][];
+}
+
+/**
+ * `/v1/fires`: heat seen by satellites in the last 24 hours, and land burnt in the last 30 days.
+ * No spot never means "no fire": docs/data-sources/fires.md#what-it-cant-tell.
+ */
+export interface FiresResponse {
+  /** Asked for within this box (west, south, east, north): nothing is known outside. */
+  bounds: [number, number, number, number];
+  /** The newest first. */
+  passes: FirePass[];
+  burnt: BurntArea[];
+  /** When the publisher last answered for `passes`, and for `burnt`. Missing: not yet. */
+  checked?: string;
+  burntChecked?: string;
+}
+
 // --- weather forecast (/api/places/v1/forecast) ------------------------------------------
 
 /** What the sky does in an hour or a day, for an icon and a word (from DWD's `ww` codes, MET Norway's symbols). */

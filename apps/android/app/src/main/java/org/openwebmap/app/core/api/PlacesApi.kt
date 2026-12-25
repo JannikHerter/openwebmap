@@ -498,6 +498,9 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     suspend fun warningsMap(): WarningsMapAnswer? =
         get<WarningsMapAnswer>("/api/places/v1/warnings/map", listOf("sources" to WARNING_SOURCES.joinToString(",")))
 
+    /** Heat that satellites saw and burnt land in Europe; null when the service has no answer. */
+    suspend fun fires(): FiresAnswer? = get<FiresAnswer>("/api/places/v1/fires", emptyList())
+
     /** These warnings (at most 50) with their texts and their areas as published; null when the service has no answer. */
     suspend fun warningAreas(ids: List<String>): WarningAreas? =
         get<WarningAreas>("/api/places/v1/warnings/areas", ids.take(50).map { "id" to it })

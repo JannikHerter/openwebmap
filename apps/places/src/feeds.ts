@@ -94,6 +94,15 @@ const RDW = {
   provides: ["parking"],
 };
 
+const EFFIS = {
+  country: "EU",
+  publisher: "European Forest Fire Information System (EFFIS), Copernicus",
+  license: "CC BY 4.0",
+  attribution: "EFFIS, Copernicus Emergency Management Service, European Union",
+  homepage: "https://forest-fire.emergency.copernicus.eu/",
+  provides: ["fires"],
+};
+
 const INFO = {
   ndw: {
     name: "NDW DOT-NL charge points",
@@ -421,6 +430,22 @@ const INFO = {
     homepage: "https://api.met.no/",
     provides: ["forecast"],
     pollIntervalS: IDLE,
+  },
+  "fires-hotspots": {
+    ...EFFIS,
+    name: "EFFIS hotspots seen by satellites",
+    pollIntervalS: 30 * MINUTE,
+    // people look at it in danger: soon noticed, but satellites leave gaps of up to 12 hours, and
+    // their data is up to 4 hours old when it comes
+    maxAgeS: 6 * HOUR,
+    maxDataAgeS: 18 * HOUR,
+  },
+  "fires-burnt": {
+    ...EFFIS,
+    name: "EFFIS burnt areas",
+    pollIntervalS: 3 * HOUR,
+    // (mapped on working days, and rarely in a wet winter)
+    maxDataAgeS: 21 * DAY,
   },
   mangrove: {
     name: "Mangrove reviews",

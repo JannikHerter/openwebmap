@@ -71,6 +71,7 @@ const ICONS: Record<string, string> = {
   toilets: "toilet",
   post: "mailbox",
   warning: "triangle-alert",
+  fire: "flame",
   info: "info",
   // a place's features (place/attributes.ts) and its card's footer
   leaf: "leaf",

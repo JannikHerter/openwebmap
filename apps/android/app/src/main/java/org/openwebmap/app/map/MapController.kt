@@ -81,6 +81,7 @@ import org.openwebmap.app.core.model.SAVED_MIN_ZOOM
 import org.openwebmap.app.core.model.ShownPlace
 import org.openwebmap.app.core.model.IndoorFeature
 import org.openwebmap.app.core.model.Polygons
+import org.openwebmap.app.core.model.SPOT_RADIUS_M
 import org.openwebmap.app.core.model.WARNING_COLORS
 import org.openwebmap.app.core.model.farFrom
 import org.openwebmap.app.core.model.levelsOf
@@ -262,6 +263,12 @@ private const val SRC_WARNING_GAPS = "owm-warnings-gaps"
 /** The area as published, of the warnings that were tapped. */
 private const val SRC_WARNINGS_EXACT = "owm-warnings-exact"
 private const val LAYER_WARNING_EDGES = "owm-warnings-edges"
+/** Heat that satellites saw. */
+private const val SRC_FIRES = "owm-fires-spots"
+/** Where it is hot all year. */
+private const val LAYER_FIRES_USUAL = "owm-fires-usual"
+private const val SRC_BURNT = "owm-fires-burnt"
+private const val LAYER_BURNT_EDGES = "owm-fires-burnt-edges"
 private const val LAYER_RADAR = "owm-radar"
 private const val LAYER_RADAR_AROUND = "owm-radar-around"
 
@@ -623,7 +630,7 @@ class MapController(
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
         layers: MapLayers = MapLayers(), offline: Boolean = false,
     ) {
-        // (the street photos, contours, air quality and weather warnings are our own layers, not the style's: no reload for them)
+        // (the street photos, contours, air quality, weather warnings and wildfires are our own layers, not the style's: no reload for them)
         restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
@@ -682,6 +689,7 @@ class MapController(
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
                 if (warnings != null) syncWarnings(loaded)
+                if (fires != null) syncFires(loaded)
                 if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
                 syncLayerStates(fresh = true)
@@ -985,6 +993,62 @@ class MapController(
         // under the rain radar, the air quality dots and the labels, whichever came first
         val below = listOf(LAYER_RADAR_AROUND, LAYER_RADAR, LAYER_AIR, LABELS_START_LAYER).firstOrNull { style.getLayer(it) != null }
         for (layer in layers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+    }
+
+    private var fires: FireShapes? = null
+
+    /** The wildfire layer (web: fires/FiresLayer.tsx): a dot where a satellite saw heat, burnt land hatched. Null: off. */
+    fun setFires(shapes: FireShapes?) {
+        if (shapes === fires) return
+        fires = shapes
+        style?.let(::syncFires)
+    }
+
+    private fun syncFires(style: Style) {
+        val shapes = fires
+        if (shapes == null) {
+            for (layer in listOf(SRC_FIRES, LAYER_FIRES_USUAL, LAYER_BURNT_EDGES, SRC_BURNT)) style.removeLayer(layer)
+            for (source in listOf(SRC_FIRES, SRC_BURNT)) style.removeSource(source)
+            return
+        }
+        val existing = style.getSourceAs<GeoJsonSource>(SRC_FIRES)
+        if (existing != null) {
+            existing.setGeoJson(shapes.spots)
+            style.getSourceAs<GeoJsonSource>(SRC_BURNT)?.setGeoJson(shapes.burnt)
+            return
+        }
+        val dark = styleKind != MapStyleKind.LIGHT
+        style.addSource(GeoJsonSource(SRC_BURNT, shapes.burnt))
+        style.addSource(GeoJsonSource(SRC_FIRES, shapes.spots))
+        style.addImage(SRC_BURNT, hatchBitmap(12, burntColor(dark)))
+        // from zoom 10 on a dot covers the kilometre in which the heat may be, so that it never
+        // points at a house (at the middle of Europe a metre is 2^zoom / 52,000 dp)
+        fun size(small: Float) = circleRadius(
+            interpolate(exponential(2f), zoom(), stop(4, small), *listOf(10, 18).map { stop(it, (SPOT_RADIUS_M * (1 shl it) / 52_000).toFloat()) }.toTypedArray()),
+        )
+        val older = eq(get("kind"), literal("older"))
+        val usual = eq(get("kind"), literal("usual"))
+        val layers = listOf(
+            FillLayer(SRC_BURNT, SRC_BURNT).withProperties(PropertyFactory.fillPattern(SRC_BURNT)),
+            LineLayer(LAYER_BURNT_EDGES, SRC_BURNT).withProperties(lineColor(burntColor(dark)), lineWidth(1.5f)),
+            // a hollow ring: heat, but probably no fire
+            CircleLayer(LAYER_FIRES_USUAL, SRC_FIRES).withFilter(usual).withProperties(
+                circleColor("rgba(0, 0, 0, 0)"),
+                size(2f),
+                circleStrokeColor(if (dark) "#d1d5db" else "#4b5563"),
+                circleStrokeWidth(1.5f),
+            ),
+            CircleLayer(SRC_FIRES, SRC_FIRES).withFilter(Expression.not(usual)).withProperties(
+                circleColor(Expression.switchCase(older, Expression.color(FIRE_OLDER.toInt()), Expression.color(FIRE_NEW.toInt()))),
+                size(3f),
+                circleOpacity(interpolate(linear(), zoom(), stop(10, 0.9f), stop(13, 0.25f))),
+                circleStrokeColor(FIRE_EDGE.toInt()),
+                circleStrokeWidth(Expression.switchCase(older, literal(0.5f), literal(1.25f))),
+            ),
+        )
+        // under the labels, over the areas of the other layers
+        val labels = LABELS_START_LAYER.takeIf { style.getLayer(it) != null }
+        for (layer in layers) if (labels != null) style.addLayerBelow(layer, labels) else style.addLayer(layer)
     }
 
     private var styleKind = MapStyleKind.LIGHT

@@ -14,3 +14,4 @@ services:
       PLACES_AIR: "0"
       PLACES_REVIEWS_MIRROR: "0"
       PLACES_WARNINGS: "0"
+      PLACES_FIRES: "0"

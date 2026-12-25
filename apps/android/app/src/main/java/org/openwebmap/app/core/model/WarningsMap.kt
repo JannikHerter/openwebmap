@@ -81,7 +81,7 @@ class DrawnGap(val gap: WarningGap, val area: WarningArea)
 
 class WarningsData(val warnings: List<DrawnWarning>, val gaps: List<DrawnGap>, val checked: Map<String, String>)
 
-private fun areaOf(shape: WarningShape) = WarningArea(shape.map { rings -> rings.map { decodePolyline(it, WARNINGS_MAP_PRECISION) } })
+internal fun areaOf(shape: WarningShape) = WarningArea(shape.map { rings -> rings.map { decodePolyline(it, WARNINGS_MAP_PRECISION) } })
 
 private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 

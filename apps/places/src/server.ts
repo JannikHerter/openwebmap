@@ -18,6 +18,7 @@ import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
+import type { FireStore } from "./fires/store.ts";
 import { type ComplaintLog, validateComplaint } from "./fuel/complaints.ts";
 import type { FuelStore } from "./fuel/store.ts";
 import {
@@ -155,6 +156,7 @@ export function createApp(
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
     fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
     warnings?: WarningStore;
+    fires?: FireStore;
     /** Point forecasts (DWD MOSMIX, MET Norway); without it /v1/forecast answers 404. */
     forecast?: Pick<ForecastService, "at">;
     notes?: {
@@ -275,6 +277,7 @@ export function createApp(
   app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/warnings/*", compress());
+  app.use("/v1/fires", compress());
   app.use("/v1/forecast", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
@@ -668,6 +671,18 @@ export function createApp(
     if (!deps.warnings) return c.json({ error: "warnings disabled" }, 503);
     c.header("cache-control", "public, max-age=60");
     return c.json(deps.warnings.areasOf(ids));
+  });
+
+  /** Heat seen by satellites and burnt areas, all of the region's (fires/store.ts). */
+  let fires: { at: number; body: string } | undefined;
+  app.get("/v1/fires", (c) => {
+    if (!fires || Date.now() - fires.at > 60_000) {
+      const answer = deps.fires?.answer();
+      // (the apps keep what they have, and offer to try again)
+      if (!answer) return c.json({ error: "no answer of EFFIS yet" }, 503);
+      fires = { at: Date.now(), body: JSON.stringify(answer) };
+    }
+    return c.body(fires.body, 200, { ...JSON_TYPE, "cache-control": "public, max-age=60" });
   });
 
   /**
