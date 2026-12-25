@@ -1,0 +1,46 @@
+name: Trial - timetables of groups 2 and 3, the same trips as one, ride by ride
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/rides.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+  NOW: de nl be lu at ch li cz fr eu sk si hr rs al lv is
+  NEW: fi no se ie gb pt es it pl
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 40 }
+  # every ride of every day, before and after the merging, counted by a script of its own
+  rides:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: { contents: write }
+    strategy: { fail-fast: false, matrix: { part: [2, 3] } }
+    env: { GH_TOKEN: "${{ github.token }}", PART: "${{ matrix.part }}", TRANSIT_COUNTRIES: "de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl gb" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir -p out w k; scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          big="gb-wales gb-north-east gb-east-anglia gb-east-midlands gb-yorkshire gb-west-midlands gb-north-west fi no se ie it-roma pt-carris-metropolitana"; at=2
+          # part 3: every other feed that is merged, today's countries' too (read only, never "save")
+          [[ $PART == 2 ]] || python3 -I scripts/data/transit-store.py restore >/dev/null
+          gh release download trial-transit-countries -p new-feeds.tar -O - | tar -x
+          gh release download trial-transit-countries -p 'g23-feeds.tar.*' -D k; cat k/g23-feeds.tar.* | tar -x; rm -r k
+          python3 -I scripts/data/transit-feeds.py shell >shell.txt; ids=$big
+          [[ $PART == 2 ]] || { at=4; ids=$(sed -n 's/^prepare \([^|]*\)|--same-trips|merge$/\1/p' shell.txt | grep -vxFf <(tr ' ' '\n' <<<"$big")); }
+          one() { i=$1; f=data/transit/feeds/$i.gtfs.zip; [[ -s $f ]] || { echo "no $i"; return; }
+            own=(); while IFS='|' read -r o v; do [[ $o == --same-trips ]] || own+=("$o" "$v"); done < <(sed -n "s/^prepare $i|//p" shell.txt)
+            for m in a b; do s=$SECONDS; x=("${own[@]}"); [[ $m == a ]] || x+=(--same-trips merge)
+              python3 -I scripts/data/transit-prepare-feed.py $f w/$i/$m/$i --first-day 2026-12-25 --days 60 "${x[@]}" 2>&1 | grep -E "Error|another|stay as"; echo "$i $m $((SECONDS - s)) s"; done
+            python3 -I trial/rides.py w/$i/a/$i w/$i/b/$i || echo "ERR $i"; rm -rf w/$i; }
+          export -f one; for i in $ids; do mkdir -p w/$i/a w/$i/b; echo $i; done | xargs -P$at -I{} bash -c 'one {} >out/{}.txt 2>&1'
+          grep -hE ' rides, ' out/*.txt >rides.txt || true; echo "$(wc -w <<<"$ids") feeds, $(wc -l <rides.txt) compared, with a difference:"; grep -vE ', 0 missing, 0 new' rides.txt || true; grep -hE '^(ERR|no )|Error|stay as' out/*.txt || true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "rides-${{ matrix.part }}", path: out, retention-days: 1 }
