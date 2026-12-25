@@ -84,6 +84,32 @@ test("an electric car gets charging stops on a long drive, and can add them", as
   expect((await stops()).querySelector(".ev-total")?.textContent).toMatch(total);
 });
 
+test("the time without traffic arriving late doesn't plan the stops again", async () => {
+  let answerUsual = () => {};
+  const usual = new Promise<void>((resolve) => {
+    answerUsual = resolve;
+  });
+  const app = await openApp(`${COLOGNE_BERLIN}&ev=450`, {
+    routes: {
+      ...straightRoutes(async (body) => {
+        const stops = stopsOf(body) as [LngLat, LngLat];
+        const live = body.costing_options?.auto?.speed_types?.includes("current");
+        if (!live) await usual;
+        const lines = [densify(stops, 3000)];
+        return { trip: straightTrip(stops, { lines, speed: live ? 100 : 130 }) };
+      }),
+      [ALONG]: (_: Request, url: URL) => chargerOn(url),
+    },
+  });
+  await screen.findByText(/Charging stops: 2/);
+  const asked = app.asked(ALONG).length;
+  expect(screen.queryByText(/slower due to traffic/)).toBeNull();
+  await act(async () => answerUsual());
+  await screen.findByText(/slower due to traffic/);
+  expect(screen.queryByText(/Charging stops: 2/)).not.toBeNull();
+  expect(app.asked(ALONG)).toHaveLength(asked);
+});
+
 test("changing the engine or typing an electric car's range keeps the route", async () => {
   const trip = "/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=auto";
   const routes = straightRoutes();
@@ -125,7 +151,9 @@ test("changing the engine or typing an electric car's range keeps the route", as
   await change(screen.getByLabelText<HTMLSelectElement>("Charge at departure"), "45%");
   await change(screen.getByLabelText<HTMLSelectElement>("Keep at least"), "10%");
   await waitFor(() => expect(location.search).toContain("ev=300&evs=45&evr=10"));
-  expect($(".ev-note")?.textContent).toMatch(/without charging\. Arrive with ≈ 35–40% charge\./);
+  await waitFor(() =>
+    expect($(".ev-note")?.textContent).toMatch(/without charging\. Arrive with ≈ 35–40% charge\./),
+  );
   expect(localStorage.getItem("owm:route-options")).toContain('"evReservePct":10');
   expect(localStorage.getItem("owm:route-options")).not.toContain("evStartPct");
   await fill(range(), "");

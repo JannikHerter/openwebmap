@@ -997,11 +997,11 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
     fun arrival(charges: ChargePlan) = stringResource(R.string.evArrive, charge(charges.arrive)) +
         if (charges.below(options.evReservePct)) " " + stringResource(R.string.evBelowReserve) else ""
     when {
-        !plan.needed -> {
+        plan.ready && !plan.needed -> {
             note(R.string.evNoStop, more = " " + arrival(chargePlan(emptyList(), use, options.battery)))
-            if (plan.ready) TripBasis(plan.trip, locale, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            TripBasis(plan.trip, locale, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
+        !plan.ready || plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
         plan.load == Load.ERROR -> note(R.string.evUnavailable, error = true)
         stops == null -> note(R.string.evNoCharger, error = true)
         stops.isEmpty() -> {

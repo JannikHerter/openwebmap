@@ -52,8 +52,9 @@ export function useTripUse(route: Route | undefined) {
     (shape: LngLat[], heights: Height[]) => setTraced({ shape, heights }),
     [],
   );
-  const shape = route?.shape;
-  const departAt = route?.departAt;
+  // The labels and the time without traffic come later, on a new object of the same route:
+  // they must not start the plan again.
+  const { shape, maneuvers, lengthM = 0, timeS = 0, departAt } = route ?? {};
   // biome-ignore lint/correctness/useExhaustiveDependencies: the line and the time are the trip
   useEffect(() => {
     if (!route) return;
@@ -64,16 +65,16 @@ export function useTripUse(route: Route | undefined) {
     return () => controller.abort();
   }, [shape, departAt]);
   const trip = useMemo((): TripUse | undefined => {
-    if (!route) return undefined;
-    const heights = traced?.shape === route.shape ? traced.heights : undefined;
-    const known = weather?.shape === route.shape ? weather : undefined;
+    if (!shape || !maneuvers) return undefined;
+    const heights = traced?.shape === shape ? traced.heights : undefined;
+    const known = weather?.shape === shape ? weather : undefined;
     return {
-      use: tripUse(route, heights, known?.warmth),
+      use: tripUse({ shape, maneuvers, lengthM, timeS }, heights, known?.warmth),
       ready: !!heights && !!known,
       heights: heights ?? [],
       warmth: known?.warmth ?? [],
       forecasts: known?.forecasts ?? [],
     };
-  }, [route, traced, weather]);
+  }, [shape, maneuvers, lengthM, timeS, traced, weather]);
   return { trip, onHeights };
 }

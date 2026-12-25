@@ -283,11 +283,11 @@ export function EvStops({
       <p className="muted ev-note">
         {t("evNoStop")} {arrival(chargePlan([], use, battery), evReservePct)}
       </p>
-      {ready ? <TripBasis trip={trip} /> : null}
+      <TripBasis trip={trip} />
     </>
   );
-  if (!needed) return covered;
-  if (stops === undefined) return <p className="muted ev-note">{t("evPlanning")}</p>;
+  if (ready && !needed) return covered;
+  if (!ready || stops === undefined) return <p className="muted ev-note">{t("evPlanning")}</p>;
   if (stops === null)
     return (
       <p className="status error ev-note">{t(unavailable ? "evUnavailable" : "evNoCharger")}</p>

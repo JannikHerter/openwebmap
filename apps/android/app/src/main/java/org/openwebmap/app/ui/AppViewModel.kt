@@ -731,8 +731,10 @@ data class EvPlan(
 ) {
     // Keep the range warning when its route stays on screen. An empty list means the
     // driver's own waypoints already cover the route, independent of the station feed.
+    // Heights and weather that haven't answered won't any more.
     fun withoutServerSuggestions() =
-        if (!needed || stops?.isEmpty() == true) this else copy(load = Load.ERROR, stops = null)
+        if (!needed || stops?.isEmpty() == true) copy(load = Load.DONE, ready = true)
+        else copy(load = Load.ERROR, stops = null, ready = true)
 }
 
 /** How often the rain radar's frames are asked for again (web: RadarLayer.tsx REFRESH_MS). */
@@ -1937,16 +1939,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
 
-    /** Of the last route for an electric car: its chart and its plan want the same answer. */
+    /** Of the last car route: its chart and the plan for an electric car want the same answer. */
     private class Traced(val line: List<LngLat>, val stops: List<Int>, val server: String, val answer: Deferred<RoadBreakdown?>)
     private var traced: Traced? = null
 
     /** Road types, surfaces, heights and traffic lights of a route; null offline or when unknown. */
     suspend fun roadBreakdown(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
-        if (route.mode != TravelMode.CAR || !routing.electric) return traceRoads(route, server, hikeDifficulty)
+        if (route.mode != TravelMode.CAR) return traceRoads(route, server, hikeDifficulty)
         val stops = stopShapeIndices(route.maneuvers)
         val asked = traced?.takeIf { it.line === route.shape && it.stops == stops && it.server == server && !it.answer.isCancelled }
-            ?: Traced(route.shape, stops, server, viewModelScope.async { traceRoads(route, server) }).also { traced = it }
+            ?: Traced(route.shape, stops, server, viewModelScope.async { traceRoads(route, server) }).also {
+                traced?.answer?.cancel()
+                traced = it
+            }
         // (no answer: the next one to ask tries again)
         return asked.answer.await().also { if (it == null && traced === asked) traced = null }
     }
@@ -4300,7 +4305,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // another battery changes nothing about the way
             val known = before?.takeIf { it.ready }?.trip
             var plan = planFor(ready = known != null || server == null) { known ?: TripUse(route) }
-            show(if (!plan.needed) plan.copy(load = Load.DONE) else if (server == null) plan.copy(load = Load.ERROR) else plan)
+            show(if (plan.ready && !plan.needed) plan.copy(load = Load.DONE) else if (server == null) plan.copy(load = Load.ERROR) else plan)
             if (server == null) return@launch
             if (!plan.ready) {
                 val warmth = async { c.computeForServer(server) { warmthAlong(route, route.departAt ?: System.currentTimeMillis(), c.placeInfo::forecast) } }
