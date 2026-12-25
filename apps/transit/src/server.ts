@@ -7,14 +7,14 @@ import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
-import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, type Reach, reachOf, turnsIn } from "./line.ts";
+import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { boardNotices, planNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";
 import { transitSources } from "./sources.ts";
-import { askForChances, type ChancesToAsk } from "./strategy/chances.ts";
+import { askForChances, type ChancesOf, type TripChances } from "./strategy/chances.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
@@ -78,8 +78,14 @@ export function createApp(deps: AppDeps): Hono {
     deps.maxFarSearches ?? MAX_FAR_SEARCHES,
   );
   const limits = deps.limits ?? defaultLimits();
+  // One at a time, and not in the line of the plans, which never wait for them: a search looks at
+  // everything that runs between two places, up to some 100 MB
+  const chanceSearches = new Line(1, 1);
   /** By the plan's `chancesId`: the apps ask as soon as the plan is there. */
-  const chances = new TtlCache<ChancesToAsk & { reach: Reach }>(200, 5 * 60_000);
+  const chances = new TtlCache<{ of: ChancesOf; trips?: Promise<TripChances[] | undefined> }>(
+    200,
+    5 * 60_000,
+  );
 
   app.get("/api/v6/stoptimes", async (c) => {
     try {
@@ -119,7 +125,7 @@ export function createApp(deps: AppDeps): Hono {
       leave = await plans.enter(reach, until, signal);
       const turn = turnsIn(searches, reach, until);
       const res = await plan(
-        { ...deps, turn, chances: { set: (id, of) => chances.set(id, { ...of, reach }) } },
+        { ...deps, turn, chances: { set: (id, of) => chances.set(id, { of }) } },
         params,
         signal,
       );
@@ -147,20 +153,24 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/v6/chances", async (c) => {
     if (!limits.plans.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
       return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
-    const of = chances.get(c.req.query("id") ?? "");
-    if (!of) return c.json({ error: "unknown plan" }, 404);
-    const ended = AbortSignal.timeout(MAX_WAIT_MS);
-    const signal = AbortSignal.any([c.req.raw.signal, ended]);
-    const turn = turnsIn(searches, of.reach, Date.now() + MAX_WAIT_MS);
+    const plan = chances.get(c.req.query("id") ?? "");
+    if (!plan) return c.json({ error: "unknown plan" }, 404);
+    const { of } = plan;
+    // (one search a plan, however often it is asked for, also when who asked first has gone)
+    plan.trips ??= askForChances(of, Date.now(), (query, question) => {
+      const signal = AbortSignal.timeout(MAX_WAIT_MS);
+      const turn = turnsIn(chanceSearches, "near", Date.now() + MAX_WAIT_MS);
+      return deps.motis.strategy(query, question, of.fromOffsets, of.toOffsets, signal, turn);
+    });
     try {
-      const trips = await askForChances(of, Date.now(), (query, question) =>
-        deps.motis.strategy(query, question, of.fromOffsets, of.toOffsets, signal, turn),
-      );
+      const trips = await plan.trips;
       return trips ? c.json({ trips }) : c.json({ error: "no chances" }, 501);
     } catch (e) {
-      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
-      if (ended.aborted || (e instanceof PlanError && e.status === 503))
+      delete plan.trips;
+      if (e instanceof PlanError || (e as Error).name === "TimeoutError")
         return c.json({ error: "busy" }, 503);
+      // (such a question, with stops on the way for example, it doesn't take)
+      if (e instanceof MotisError && e.status < 500) return c.json({ error: "no chances" }, 501);
       console.error(`${new Date().toISOString()} chances failed:`, e);
       return c.json({ error: "chances failed" }, 502);
     }

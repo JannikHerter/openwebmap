@@ -55,13 +55,10 @@ export interface ChancesOf {
   deadline?: number;
   /** One of them is to be suggested. */
   suggesting: boolean;
-}
-
-/** One question for the chances of a plan, asked after it: a plan doesn't wait for them. */
-export type ChancesToAsk = ChancesOf & {
+  /** The ways to and from the stops, the trips' own among them. */
   fromOffsets: PlanOffset[];
   toOffsets: PlanOffset[];
-};
+}
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -124,6 +121,20 @@ function asked(it: MotisItinerary): StrategyQuestion["trips"][number] | undefine
   return rides.length ? { rides, egress: Math.round(egress) } : undefined;
 }
 
+/**
+ * The plan's ways to or from the stops, and its trips' own: some walk further than the others go
+ * (plan.ts, `planLongWalks`).
+ */
+function withOwn(offsets: PlanOffset[], own: PlanOffset[]): PlanOffset[] {
+  const known = new Map(offsets.map((o) => [o.stopId, o.duration]));
+  const missing = own.filter((o) => {
+    if ((known.get(o.stopId) ?? Number.POSITIVE_INFINITY) <= o.duration) return false;
+    known.set(o.stopId, o.duration);
+    return true;
+  });
+  return [...offsets, ...missing];
+}
+
 /** The minute by which one is there with this chance. */
 function by({ arrivals }: ArrivalChances, chance: number): string | undefined {
   let left = chance - ROUNDED;
@@ -168,7 +179,12 @@ function best(rated: Rated[], { until, worth, deadline }: ChancesOf): Rated["tri
 /** What to ask for the chances of a plan's trips; undefined: nothing, there is no vehicle in them. */
 export function chancesOf(
   trips: MotisItinerary[],
-  plan: { query: URLSearchParams; deadline?: number | undefined },
+  plan: {
+    query: URLSearchParams;
+    fromOffsets: PlanOffset[];
+    toOffsets: PlanOffset[];
+    deadline?: number | undefined;
+  },
 ): ChancesOf | undefined {
   const first = Math.min(...trips.map((it) => ms(it.endTime)));
   const asking = trips.map((it) => (ms(it.endTime) <= first + MUCH_LATER ? asked(it) : undefined));
@@ -196,6 +212,22 @@ export function chancesOf(
     worth: changeWorth(known),
     ...(plan.deadline === undefined ? {} : { deadline: plan.deadline }),
     suggesting: trips.some((it) => it.recommended === true),
+    fromOffsets: withOwn(
+      plan.fromOffsets,
+      trips.flatMap(({ legs }, i): PlanOffset[] => {
+        const stopId = asking[i]?.rides[0]?.fromStopId;
+        const access = legs.slice(0, legs.findIndex(isRide));
+        const duration = Math.round(access.reduce((sum, l) => sum + l.duration, 0));
+        return stopId ? [{ stopId, duration, mode: "WALK" }] : [];
+      }),
+    ),
+    toOffsets: withOwn(
+      plan.toOffsets,
+      asking.flatMap((ask): PlanOffset[] => {
+        const stopId = ask?.rides.at(-1)?.toStopId;
+        return ask && stopId ? [{ stopId, duration: ask.egress, mode: "WALK" }] : [];
+      }),
+    ),
   };
 }
 

@@ -140,6 +140,9 @@ export interface PlanOffset {
   mode: "WALK" | "BIKE" | "CAR";
 }
 
+/** Seconds MOTIS may look for the chances of a plan's trips: without an answer there are none. */
+const STRATEGY_S = 8;
+
 /** What is left of a time limit for MOTIS' answer to get here, once its search is over. */
 const ANSWER_MS = 300;
 
@@ -407,10 +410,12 @@ export class Motis {
     signal?: AbortSignal,
     turn?: Turn,
   ): Promise<ArrivalChances[] | undefined> {
+    const q = new URLSearchParams(query);
+    q.set("timeout", String(STRATEGY_S));
     const body = () => {
       return { fromOffsets, toOffsets, strategy: { ...question, delays: delaysForMotis() } };
     };
-    const answer = await this.postPlan(query, body, signal, turn);
+    const answer = await this.postPlan(q, body, signal, turn);
     return (answer.strategy as { trips: ArrivalChances[] } | undefined)?.trips;
   }
 

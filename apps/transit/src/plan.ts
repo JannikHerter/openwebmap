@@ -31,7 +31,7 @@ import type {
 import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
-import { type ChancesToAsk, chancesOf } from "./strategy/chances.ts";
+import { type ChancesOf, chancesOf } from "./strategy/chances.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -73,7 +73,7 @@ export interface PlanDeps {
   maxDirectS: number;
   now?: () => Date;
   /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
-  chances?: { set: (id: string, question: ChancesToAsk) => void };
+  chances?: { set: (id: string, question: ChancesOf) => void };
 }
 
 export class PlanError extends Error {
@@ -754,10 +754,10 @@ export async function plan(
   const withChancesId = (res: MotisPlan): MotisPlan => {
     if (params.get("chances") !== "true" || !deps.chances) return res;
     const deadline = arriveBy ? time.getTime() : undefined;
-    const of = chancesOf(res.itineraries, { query: routed, deadline });
+    const of = chancesOf(res.itineraries, { query: routed, fromOffsets, toOffsets, deadline });
     if (!of) return res;
     const id = randomUUID();
-    deps.chances.set(id, { ...of, fromOffsets, toOffsets });
+    deps.chances.set(id, of);
     return { ...res, chancesId: id };
   };
   const search = async (
