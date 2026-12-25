@@ -450,8 +450,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         }
         MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
         // (a route has its own warnings, and the road should stay clear)
-        WarningsOnMap(controller, vm.warnings, prefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
-        ForecastOnMap(controller, vm.forecast, prefs.layers.forecast.takeIf { !ui.offline && !navigating }, prefs.serverUrl)
+        WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
+        ForecastOnMap(controller, vm.forecast, mapPrefs.layers.forecast.takeIf { !ui.offline && !navigating }, prefs.serverUrl)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
         LaunchedEffect(controller, streetServer, streetView) {

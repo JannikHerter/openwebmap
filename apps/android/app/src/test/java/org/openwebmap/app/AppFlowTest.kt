@@ -3705,6 +3705,15 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { shapes("owm-warnings") == null && shown("legend-warnings") == 0 }
         tapMap(COLOGNE)
         compose.onNodeWithTag("warningsAt").assertDoesNotExist()
+
+        // the map to pick an offline area on is plain, and the layer is back after it
+        toggle()
+        compose.waitUntil(5_000) { levels() == listOf(2) }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.pickOfflineArea() }
+        waitForTag("offlineAreaPicker")
+        compose.waitUntil(5_000) { shapes("owm-warnings") == null }
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { levels() == listOf(2) }
     }
 
     /** Web: weather/forecastLayer.app.test.ts, with the same pictures (packages/shared). */
@@ -3761,6 +3770,13 @@ open class AppFlowTest : AppTest() {
         tap("forecastPlay")
         waitForText("7:00")
         tap("forecastPlay")
+
+        // the map to pick an offline area on is plain, and the layer is back after it
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm().pickOfflineArea() }
+        waitForTag("offlineAreaPicker")
+        compose.waitUntil(5_000) { numbers().isEmpty() }
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { numbers().isNotEmpty() }
 
         choose("layerWind")
         compose.waitUntil(5_000) { numbers().isEmpty() && shown("legend-forecast") == 0 }

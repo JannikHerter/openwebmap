@@ -117,6 +117,10 @@ write_map(sys.argv[3], 2, ov.gz(meta), *ov.build_directories(out, 16384 - ov.HEA
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+/** Only stops a build-offline.sh that hangs: one takes seconds, on a busy machine half a minute
+ * and more. A test here runs it up to a dozen times, so those have a limit of their own. */
+const BUILD_LIMIT_MS = 120_000;
+
 describe("offline-virtual.py", () => {
   it("selects exactly the tiles of a rectangle at every zoom, including runs across gaps", () => {
     // Independent enumeration at small zooms. A single shared payload spanning
@@ -596,7 +600,7 @@ PY
           SEARCH_ONLY: searchOnly ? "1" : "0",
         },
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: BUILD_LIMIT_MS,
       });
     const first = build("good");
     expect(first.status, first.stdout + first.stderr).toBe(0);
@@ -659,7 +663,7 @@ PY
     expect(fewer.status).not.toBe(0);
     expect(fewer.stderr).toContain("0 texts, the region the app offers now has 10");
     expect(readFileSync(catalog, "utf8")).toBe(now);
-  }, 90_000);
+  }, 600_000);
 
   it("lists each region when it is built and removes its older files then", () => {
     const root = join(dir, "one-by-one");
@@ -703,7 +707,7 @@ PY
           ...env,
         },
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: BUILD_LIMIT_MS,
       });
     const listed = () =>
       JSON.parse(readFileSync(join(out, "regions.json"), "utf8")).regions as {
@@ -759,7 +763,7 @@ PY
     const without = build({ REGION: "" });
     expect(without.status, without.stdout + without.stderr).toBe(0);
     expect(listed().map((r) => r.id)).toEqual(["luxembourg"]);
-  }, 90_000);
+  }, 600_000);
 
   // (shown as skipped where the pmtiles tool isn't installed; CI's check job installs it)
   it.skipIf(!existsSync(PMTILES))("cuts the map as pmtiles extract does, same bytes", () => {
