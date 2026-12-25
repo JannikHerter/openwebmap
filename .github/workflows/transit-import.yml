@@ -50,6 +50,8 @@ on:
       - scripts/data/refresh-transit.sh
       - scripts/data/transit-exits.py
       - scripts/data/regions.sh
+      - scripts/data/sharing-feeds.jsonl
+      - scripts/data/sharing-feeds.py
       - scripts/data/transit-feeds.jsonl
       - scripts/data/transit-feeds.py
       - scripts/data/transit-feeds.sh
