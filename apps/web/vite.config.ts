@@ -12,6 +12,7 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
+import { firstMap } from "./first-plugin.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
 import { isFollowing } from "./src/lib/languages.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
@@ -306,6 +307,7 @@ export default defineConfig({
     coveredCountries(),
     parallelDownloads(),
     listAppFiles(),
+    firstMap(),
     thirdPartyLicenses(),
     precompress(),
     checkoutEndpoint(),

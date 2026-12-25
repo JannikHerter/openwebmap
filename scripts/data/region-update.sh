@@ -17,9 +17,17 @@
 #   search   the search index (first: its health check must pass before the map changes)
 #   layers   our own map layers and the car park, route and zone lists
 #   terrain  only when the served one is older than 90 days or doesn't cover the region
-#   map      the basemap with its road shields, and the routing graph: live together
+#   graph    the routing graph. The previous one stays in data/valhalla-previous, to go back to
+#   basemap  deletes that previous graph, once the new one has answered a route again and the
+#            basemap then fits; after that the basemap with its road shields. The two would not
+#            fit next to each other, so a run without a step stops before this one (exit 10): look
+#            at the new graph for some hours, then run it again with the step's name
+#            (DROP_PREVIOUS_GRAPH=1: doesn't stop)
 #   offline  the Android app's regions of them (build-offline.sh; it also frees the previous
 #            basemap and graph, which the recipes of the old regions hold)
+#
+# Only by name: graph-back goes back to the graph in data/valhalla-previous, in a minute. After
+# basemap has deleted it: GENERATION=<the release before> scripts/data/region-update.sh wait graph
 #
 # Interrupted (a reboot, a full disk, a failed check)? Run it again: finished steps are kept.
 # A part whose download was cut comes again (its unpacked chunks are gone: disk is scarcer than
@@ -48,10 +56,10 @@ log() { echo "==> $(date +%H:%M:%S) $*"; }
 drop() { "$SCRIPTS/packed-files.sh" drop "$@"; }
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
-STEPS=(start wait search layers terrain map offline)
+STEPS=(start wait search layers terrain graph basemap offline)
 case "${1:-}" in -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit ;; esac
 for s in "$@"; do
-  [[ " ${STEPS[*]} disk " == *" $s "* ]] || fail "unknown step: $s (${STEPS[*]}, disk)"
+  [[ " ${STEPS[*]} graph-back disk " == *" $s "* ]] || fail "unknown step: $s (${STEPS[*]}, graph-back, disk)"
 done
 
 CONF="${REGION_UPDATE_CONF:-$HOME/.config/openwebmap/region-update.env}"
@@ -103,11 +111,15 @@ need() { # <bytes> <what>
   ((free >= $1 + margin)) || fail "not enough disk for $2: make room and run this again (docs/hosting.md#disk-during-an-update)"
 }
 setting() { sed -n "s/^$1=//p" "$ROOT/infra/.env" 2>/dev/null | tail -n 1 | tr -d "\"'" || true; }
+compose() {
+  local command
+  read -r -a command <<<"${COMPOSE:-docker compose -f $ROOT/infra/docker-compose.yml}"
+  "${command[@]}" "$@"
+}
 # the geocoder image that serves here: it has to read the index
 serving_image() {
   local id
-  read -r -a compose <<<"${COMPOSE:-docker compose -f $ROOT/infra/docker-compose.yml}"
-  id="$("${compose[@]}" ps -q geocoder 2>/dev/null || true)"
+  id="$(compose ps -q geocoder 2>/dev/null || true)"
   [[ -z $id ]] || docker inspect --format '{{.Config.Image}}' "$id"
 }
 
@@ -241,7 +253,7 @@ layers() {
     # (cut after the rename below: from the start)
     [[ -d $RUN/layers/tiles ]] || rm -rf "${RUN:?}/layers"
     fetch_part layers
-    # the shields' builder, for the step "map"
+    # the shields' builder, for the step "basemap"
     mkdir -p "$RUN/tools"
     cp "$RUN/layers/tools/build-shield-tiles.bundle.mjs" "$RUN/tools/"
     check_layers "$RUN/layers/tiles"
@@ -299,7 +311,8 @@ tiles_stage() {
       files=(basemap.pmtiles shields.pmtiles world-low.pmtiles region.json)
       # Protomaps deletes its daily builds after a while: then the newest
       build="$(BASEMAP_BUILD="$(field basemap_build)" bash "$SCRIPTS/download.sh" basemap-build || bash "$SCRIPTS/download.sh" basemap-build)"
-      mkdir -p "$DATA/transit"
+      mkdir -p "$STAGE" "$DATA/transit"
+      drop_previous_graph "$build"
       BASEMAP_BUILD="$build" SHIELDS_BUNDLE="$RUN/tools/build-shield-tiles.bundle.mjs" \
         SHIELDS_LOCK="$DATA/transit/.lock" "${low[@]}" bash "$SCRIPTS/download.sh" tiles
     else
@@ -326,13 +339,18 @@ PACKED_GRAPH=('lower-bounds/*.bounds' valhalla_tiles.tar)
 # Packing it on arrival failed once: this generation's arrives plain ($RUN/routing.plain)
 plain_next() { echo "Run this again: the graph then arrives plain (to try packing again: rm $RUN/routing.plain)"; }
 can_pack() { [[ ! -e $RUN/routing.plain ]] && "$SCRIPTS/packed-files.sh" can "$DATA/valhalla-next"; }
-map() {
-  local routing=() packing=()
-  if [[ ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] && ! command -v node >/dev/null; then
-    fail "the road shields need the builder from the part \"layers\": run the step layers first"
-  fi
+PREVIOUS="$DATA/valhalla-previous"
+BACK="$STATE/graph-back"      # (going back is under way)
+FORGET="A new update instead: rm $STATE/current, then a run without a step"
+WENT_BACK="$STATE/went-back"  # (from which generation: a run without a step must not put it in again)
+# (between a swap's two renames Docker can make an empty one at a reboot, for the traffic container)
+no_empty_graph() { rmdir "$DATA/valhalla" 2>/dev/null || true; }
+graph() {
+  local packing=()
+  [[ ! -e $BACK ]] || fail "going back to the previous graph was cut: run the step graph-back again first"
   # (a swap cut while it deleted the previous graph, a run cut while it deleted a wrong one)
   drop "$DATA/valhalla-old.deleted" "$DATA/valhalla-next.deleted"
+  no_empty_graph
   # A swap cut before the new graph's health check passed: swap-staged.sh deletes the previous
   # one only after it. Back to that (Valhalla may be stopped, or without our limits), then the
   # whole swap again.
@@ -340,29 +358,86 @@ map() {
     log "the graph's swap was cut before its health check: back to the previous one, then again"
     bash "$SCRIPTS/build-routing.sh" rollback
   fi
-  tiles_stage basemap
-  if has_part routing && ! live_already valhalla-next valhalla; then
-    # (packed while it downloads, where the host can: then it never lies there plain)
-    if can_pack; then packing=("${PACKED_GRAPH[@]}"); fi
-    stage routing valhalla-next valhalla-next "${packing[@]}"
-    if ! "$SCRIPTS/packed-files.sh" adopt "$DATA/valhalla-next" || [[ ! -s $DATA/valhalla-next/valhalla_tiles.tar ]]; then
-      touch "$RUN/routing.plain"
-      # (renamed first: after a cut the next run must not take what is left of it for a graph)
-      mv -T "$DATA/valhalla-next" "$DATA/valhalla-next.deleted"
-      drop "$DATA/valhalla-next.deleted"
-      fail "the packed graph can't be mounted or isn't the release's: deleted. $(plain_next)"
-    fi
-    routing=(routing)
+  has_part routing || { log "routing: not part of $generation"; return 0; }
+  # (the marker too: a run can be cut between the swap and deleting it)
+  if live_already valhalla-next valhalla; then rm -f "$WENT_BACK"; return 0; fi
+  [[ ! -e $PREVIOUS ]] ||
+    fail "data/valhalla-previous is still there from an update before. Back to it: the step graph-back. Not needed any more: $SCRIPTS/packed-files.sh drop $PREVIOUS"
+  # (packed while it downloads, where the host can: then it never lies there plain)
+  if can_pack; then packing=("${PACKED_GRAPH[@]}"); fi
+  stage routing valhalla-next valhalla-next "${packing[@]}"
+  if ! "$SCRIPTS/packed-files.sh" adopt "$DATA/valhalla-next" || [[ ! -s $DATA/valhalla-next/valhalla_tiles.tar ]]; then
+    touch "$RUN/routing.plain"
+    # (renamed first: after a cut the next run must not take what is left of it for a graph)
+    mv -T "$DATA/valhalla-next" "$DATA/valhalla-next.deleted"
+    drop "$DATA/valhalla-next.deleted"
+    fail "the packed graph can't be mounted or isn't the release's: deleted. $(plain_next)"
   fi
-  swap STAGED_TILES_REQUEST="$(stage_request basemap)" STAGED_ROUTING_INPUTS="$(field routing_inputs)" \
-    bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles "${routing[@]}"
+  swap STAGED_ROUTING_INPUTS="$(field routing_inputs)" KEEP_PREVIOUS_GRAPH=1 bash "$SCRIPTS/swap-staged.sh" "$ROOT" routing
+  rm -f "$WENT_BACK"
+}
+
+# Back to data/valhalla-previous. A cut one goes on: $BACK is there until the old graph answers.
+graph_back() {
+  if [[ ! -e $BACK ]]; then
+    [[ -d $PREVIOUS ]] ||
+      fail "no data/valhalla-previous (the step basemap deletes it). From its release: GENERATION=<the one before> $0 wait graph"
+    clear_stage valhalla-next
+    echo "$generation" >"$WENT_BACK"
+    touch "$BACK"
+  fi
+  no_empty_graph
+  [[ ! -d $PREVIOUS ]] || mv -T "$PREVIOUS" "$DATA/valhalla-old"
+  if [[ -d $DATA/valhalla-old ]]; then
+    bash "$SCRIPTS/build-routing.sh" rollback
+  else
+    # (cut after its renames: the containers may be stopped, or on the other graph)
+    compose restart valhalla
+    [[ -z $(compose ps -q traffic) ]] || compose restart traffic
+  fi
+  rm -f "$RUN/graph.done"
+  bash "$SCRIPTS/swap-staged.sh" "$ROOT" check-routing || fail "the previous graph is back in data/valhalla, but Valhalla doesn't answer"
+  rm -f "$BACK"
+  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): the step graph puts it in again. $FORGET"
+}
+
+# The room that deleting it gives back: not that of files with another link (a copy in data/keep)
+# (-xdev: not the files of a packed graph's mounted image, only the image)
+freed_by() { find "$1" -xdev -type f -links 1 -printf '%b\n' | awk '{ n += $1 } END { printf "%.0f", n * 512 }'; }
+
+# drop_previous_graph [<the Protomaps build that comes next>]
+drop_previous_graph() {
+  local freed
+  [[ -d $PREVIOUS ]] || return 0
+  bash "$SCRIPTS/swap-staged.sh" "$ROOT" check-routing ||
+    fail "the new graph doesn't answer: the previous one stays (back to it: $0 graph-back)"
+  freed="$(freed_by "$PREVIOUS")"
+  # (its settings are tiles_stage's)
+  [[ $# == 0 ]] || EXTRACT_FREED="$freed" BASEMAP_BUILD="$1" SHIELDS_BUNDLE="$RUN/tools/build-shield-tiles.bundle.mjs" "${low[@]}" bash "$SCRIPTS/download.sh" tiles-check ||
+    fail "the basemap can't be downloaded (see above), or doesn't fit even without the previous graph ($(gb "$freed")): nothing deleted"
+  log "the new graph answers. Deleting the previous one, data/valhalla-previous: $(gb "$freed"). From now on the way back is its release"
+  mv -T "$PREVIOUS" "$PREVIOUS.deleted"
+  drop "$PREVIOUS.deleted"
+}
+
+basemap() {
+  if [[ ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] && ! command -v node >/dev/null; then
+    fail "the road shields need the builder from the part \"layers\": run the step layers first"
+  fi
+  drop "$PREVIOUS.deleted" # (a run cut while it deleted that)
+  if has_part routing && ! { live_already valhalla-next valhalla && [[ ! -d $DATA/valhalla-old && ! -e $BACK ]]; }; then
+    fail "the routing graph of $generation isn't live: the step graph comes first"
+  fi
+  tiles_stage basemap
+  swap STAGED_TILES_REQUEST="$(stage_request basemap)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
+  drop_previous_graph # (still there if the basemap was staged before)
 }
 
 offline() {
   local site
   site="$(setting OWM_SITE)"
   WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
-    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" \
+    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }
 
@@ -375,19 +450,28 @@ disk() {
     if [[ $part == routing ]] && can_pack; then
       packing=(valhalla-next "${PACKED_GRAPH[@]}")
     fi
-    echo "  $part: $(gb "$(release size "$RUN/generation.json" "$part" "${packing[@]}")") until the swap"
+    echo "  $part: $(gb "$(release size "$RUN/generation.json" "$part" "${packing[@]}")") until its swap"
   done
   old="$(size "$DATA/tiles/basemap.pmtiles")"
-  echo "  basemap: about the served one's $(gb "$old") (measured before its download)"
+  echo "  basemap, without the previous graph: about the served one's $(gb "$old") (measured before its download)"
 }
 
 if [[ ${1:-} == disk ]]; then disk; exit; fi
 
 steps=("$@")
 ((${#steps[@]})) || steps=("${STEPS[@]}")
+if [[ $# == 0 && -n $generation && -s $WENT_BACK && $(<"$WENT_BACK") == "$generation" ]]; then
+  fail "you went back to the graph before $generation. The newer one again: the step graph. $FORGET"
+fi
 log "${generation:-a new generation}: ${steps[*]}"
 for step in "${steps[@]}"; do
   if [[ -n $generation && -f $RUN/$step.done && $# == 0 ]]; then continue; fi
+  if [[ $step == basemap && $# == 0 && -d $PREVIOUS && ${DROP_PREVIOUS_GRAPH:-0} != 1 ]]; then
+    log "The new routing graph is live. Look at it for some hours, then:"
+    log "  $0 basemap offline   (deletes the previous graph, $(gb "$(freed_by "$PREVIOUS")"), for the new basemap)"
+    log "  $0 graph-back        (back to the previous graph)"
+    exit 10
+  fi
   if [[ $step != start ]]; then
     [[ -n $generation ]] || fail "no update under way: run it without a step, or with GENERATION=data-…"
     if [[ $step != wait ]]; then
@@ -401,7 +485,7 @@ for step in "${steps[@]}"; do
       REGION_BBOX="$(field bbox)"
       export REGION_BBOX
       # A map that needs a newer web app than the one that runs: said before any part goes live
-      if [[ $step != offline ]]; then
+      if [[ $step != offline && $step != graph-back ]]; then
         (source "$SCRIPTS/regions.sh" && coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}") ||
           fail "nothing of the step $step was changed"
       fi
@@ -410,6 +494,7 @@ for step in "${steps[@]}"; do
   log "$step"
   case $step in
     wait) wait_for_it ;;
+    graph-back) graph_back; continue ;;
     *) "$step" ;;
   esac
   touch "$RUN/$step.done"
