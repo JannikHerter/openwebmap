@@ -643,8 +643,7 @@ Read, counted and tried on 2026-12-24 and 25 (Tuesday, 12 January 2027):
   about 17,100 trips: Sweden's file has all of them, as long or longer, except in the nights of 7 to 11 February and on 7 March. In those five nights 43 of its late trains are shorter:
   31 turn round in Malmö or at the airport (from København H 22:42, 23:44 and 00:26 run, 23:14 and 00:08 don't), 12 at København H instead of Østerport. It looks like
   work on the track that Denmark's file doesn't know: the operator's own word counts, better than a train that may not run. On 7 March six trains lack a stop or the end.
-- **DSB's trains to Hamburg and Prague** are in Germany's file only in parts: for Hamburg as two trains that meet in Padborg, and Prague's lack
-  the way beyond Padborg or Děčín. So Denmark's whole trains stay. The boards at 32 places on both sides of the borders
+- **DSB's trains to Hamburg and Prague** are in Germany's file only in parts, split at Padborg, and Prague's at Děčín too. So Denmark's whole trains stay. The boards at 32 places on both sides of the borders
   (on 5 and 9 January) list each train once, and none of today's 96,546 departures is missing.
 - **Size:** the four make the timetable 0.3 GB bigger (5.4 → 5.7 GB, `tt.bin` 3.1 → 3.2 GB). All of the 434 feeds together import in 13 min.
 - **Classes:** `RJ` is high-speed, `ECE`, `IC` and `ICL` (InterCityLyn) are long-distance, the others regional: `rail_lines`.

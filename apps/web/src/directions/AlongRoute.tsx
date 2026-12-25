@@ -3,15 +3,13 @@ import { useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
-import type { Place } from "../search/photon.ts";
 import { type CategoryId, useAppState, useDispatch } from "../state.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { type AlongPlace, insertIndex, searchAlongRoute } from "./alongRoute.ts";
+import { type AlongPlace, MAX_WAYPOINTS, searchAlongRoute, withStop } from "./alongRoute.ts";
 import type { Route, StreetMode } from "./valhalla.ts";
 
 const SOURCE = "owm-along";
-const MAX_WAYPOINTS = 6;
 
 const BY_MODE: Record<StreetMode, CategoryId[]> = {
   auto: ["fuel", "charging", "restaurant", "cafe", "parking"],
@@ -74,7 +72,7 @@ function useAlongLayer(places: AlongPlace[] | undefined) {
     });
     const onClick = (e: MapLayerMouseEvent) => {
       const place = places.find((p) => p.id === e.features?.[0]?.properties?.id);
-      if (place) dispatch({ type: "showPlace", place, fromAlongRoute: true });
+      if (place) dispatch({ type: "showPlace", place });
     };
     map.on("click", "owm-along-dots", onClick);
     return () => {
@@ -119,12 +117,11 @@ export function AlongRoute({ route }: { route: Route }) {
 
   const full = waypoints.length >= MAX_WAYPOINTS;
   const addStop = (p: AlongPlace) => {
-    const points = waypoints.map((w) => w?.lngLat ?? p.lngLat);
-    const at = insertIndex(route.shape, points, p.alongM);
-    const next: Array<Place | null> = [...waypoints];
-    const { alongM: _a, offRouteM: _o, ...place } = p;
-    next.splice(at, 0, place);
-    dispatch({ type: "setWaypoints", waypoints: next });
+    const { alongM, offRouteM: _o, ...place } = p;
+    dispatch({
+      type: "setWaypoints",
+      waypoints: withStop(waypoints, place, route.shape, alongM),
+    });
   };
 
   return (
@@ -159,7 +156,7 @@ export function AlongRoute({ route }: { route: Route }) {
               <button
                 type="button"
                 className="list-item"
-                onClick={() => dispatch({ type: "showPlace", place: p, fromAlongRoute: true })}
+                onClick={() => dispatch({ type: "showPlace", place: p })}
               >
                 <span>
                   <span className="result-name">{p.name}</span>

@@ -118,8 +118,9 @@ class RoutingHttp(
 
     private suspend fun engine(tiles: List<File>, path: String, body: String, host: String): HttpResponse = withContext(engineThread) {
         var first: HttpResponse? = null
+        val asked = if (path == "/api/route/route") withoutSpeedPenalty(body) else body
         for (file in tiles) {
-            val answer = engine.answer(file, path, body)
+            val answer = engine.answer(file, path, asked)
             if (answer.ok && path == "/api/route/route") {
                 return@withContext PhoneRouteResponse(answer, trace = { traceOn(file, host, it) }) { lookup -> roads(file, host, lookup) }
             }
@@ -222,6 +223,21 @@ class RoutingHttp(
             }
         }.ifEmpty { return null }
         return JsonObject(request + ("exclude_locations" to JsonArray(own + added))).toString()
+    }
+
+    /**
+     * Valhalla makes every road faster than `top_speed` dearer: an eco car (100 km/h) would leave
+     * the motorway for hours of country roads. The server's router has that off by default
+     * (infra/valhalla/speed-penalty.patch), the phone's is Valhalla's own build and has to be told.
+     * On both, mopeds keep the penalty: at 45 km/h they are better off on slower roads.
+     */
+    private fun withoutSpeedPenalty(body: String): String {
+        val request = top(body) ?: return body
+        val costing = (request["costing"] as? JsonPrimitive)?.contentOrNull ?: return body
+        if (costing == "motor_scooter" || costing !in MOTOR_COSTINGS) return body
+        val all = (request["costing_options"] as? JsonObject).orEmpty()
+        val own = (all[costing] as? JsonObject).orEmpty() + ("speed_penalty_factor" to JsonPrimitive(0))
+        return JsonObject(request + ("costing_options" to JsonObject(all + (costing to JsonObject(own))))).toString()
     }
 
     /** The answer as a JSON object, or null for anything else. */

@@ -2,6 +2,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import { usePanelView } from "../ui/tripCard.ts";
 import { gl } from "./gl.ts";
 import { trafficReportAt, transitLineYields } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
@@ -37,7 +38,8 @@ const NETWORK: Record<string, MessageKey> = {
  */
 export function RoutePopups() {
   const map = useMap();
-  const { view, measure } = useAppState();
+  const { measure } = useAppState();
+  const view = usePanelView();
   const dispatch = useDispatch();
   const stateRef = useRef({ view, measure, dispatch });
   stateRef.current = { view, measure, dispatch };

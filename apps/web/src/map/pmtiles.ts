@@ -48,6 +48,13 @@ export function rangeUrl(url: string, offset: number, length: number): string {
   return `${url}${separator}r=${offset}-${offset + length - 1}`;
 }
 
+/** Whether an answer has fewer bytes than its Content-Range names. */
+function isCutShort(response: Response, data: ArrayBuffer): boolean {
+  const [, first, last] =
+    /^bytes (\d+)-(\d+)\//.exec(response.headers.get("content-range") ?? "") ?? [];
+  return last !== undefined && data.byteLength < Number(last) - Number(first) + 1;
+}
+
 /** One archive's first view. Either side can arrive first, including a tile request
  * while the worker is still decoding the directory that gives it the byte range. */
 export class InitialRanges {
@@ -91,6 +98,12 @@ export function canPrepare() {
   return navigator.onLine !== false && !savesData();
 }
 
+/** A weak ETag says nothing about the bytes. */
+function strongTag(response: Response): string | null {
+  const tag = response.headers.get("etag");
+  return tag?.startsWith("W/") ? null : tag;
+}
+
 /** Reads byte ranges of an archive over HTTP, one URL per range. */
 export class RangeSource implements Source {
   private readonly url: string;
@@ -130,15 +143,44 @@ export class RangeSource implements Source {
         return result;
       }
     }
+    let [response, data] = await this.read(key, offset, length, this.mustReload, signal, etag);
+    // Chromium's cache keeps the start of a download that was cancelled, and gets only the rest. If
+    // the archive has changed since, it ends the answer after the old start, without an error.
+    if (isCutShort(response, data)) {
+      [response, data] = await this.read(key, offset, length, true, signal, etag);
+      if (isCutShort(response, data)) throw new Error("tile range: the answer was cut short");
+    }
+    const tag = strongTag(response);
+    const result = {
+      data,
+      ...(tag ? { etag: tag } : {}),
+      ...(response.headers.get("cache-control")
+        ? { cacheControl: response.headers.get("cache-control") as string }
+        : {}),
+      ...(response.headers.get("expires")
+        ? { expires: response.headers.get("expires") as string }
+        : {}),
+    };
+    if (offset === 0) this.prefix = result;
+    return result;
+  }
+
+  private async read(
+    url: string,
+    offset: number,
+    length: number,
+    reload: boolean,
+    signal?: AbortSignal,
+    etag?: string,
+  ): Promise<[Response, ArrayBuffer]> {
     const range = `bytes=${offset}-${offset + length - 1}`;
-    const response = await fetch(key, {
+    const response = await fetch(url, {
       // the service worker: no saved copy of the old version, however slow the server is
       headers: { range, ...(this.mustReload ? { "x-owm-newer": "1" } : {}) },
-      cache: this.mustReload ? "reload" : noStore ? "no-store" : "default",
+      cache: reload ? "reload" : noStore ? "no-store" : "default",
       ...(signal ? { signal } : {}),
     });
-    let tag = response.headers.get("etag");
-    if (tag?.startsWith("W/")) tag = null;
+    const tag = strongTag(response);
     if (response.status === 416 || (etag && tag && tag !== etag)) {
       this.mustReload = true;
       this.prefix = undefined;
@@ -151,18 +193,7 @@ export class RangeSource implements Source {
     if (response.status === 200 && !(size <= length)) {
       throw new Error("the tile server doesn't answer range requests");
     }
-    const result = {
-      data: await response.arrayBuffer(),
-      ...(tag ? { etag: tag } : {}),
-      ...(response.headers.get("cache-control")
-        ? { cacheControl: response.headers.get("cache-control") as string }
-        : {}),
-      ...(response.headers.get("expires")
-        ? { expires: response.headers.get("expires") as string }
-        : {}),
-    };
-    if (offset === 0) this.prefix = result;
-    return result;
+    return [response, await response.arrayBuffer()];
   }
 }
 
