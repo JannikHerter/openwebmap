@@ -23,6 +23,9 @@ pub fn tag_word(kv: &str) -> String {
 
 /// Steps of a sheet's box and of the lines between areas, in 1e-7° (the ranking's unit).
 const STEP: i64 = 1000;
+/// What the list of areas has of each: its places, country and `border`, the bytes of its header, of
+/// its best known places and of its other blocks, `reach`.
+const COLUMNS: usize = 9;
 /// Steps of `Area::reach`: 0.001°, some 100 m.
 pub const REACH: i32 = 10_000;
 
@@ -64,15 +67,15 @@ impl Area {
     }
 }
 
-/// The areas in the order of their ids. They stand as the tree of lines that cut the map into
-/// them: 0 for an area, else the line's axis and its distance to the middle of what it cuts.
+/// The areas in the order of their ids. First stands the tree of lines that cut the map into
+/// them: 0 for an area, else the line's axis and its distance to the middle of what it cuts. Then
+/// each of [`COLUMNS`] for all areas: numbers of one kind next to each other pack better.
 pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
     let mut all = [0; 4];
     for v in &mut all {
         *v = i32::try_from(r.signed()?.checked_mul(STEP)?).ok()?;
     }
-    let (mut id, mut at) = (0u32, 0u64);
-    let mut out = Vec::new();
+    let mut boxes = Vec::new();
     let mut open = if r.count()? == 0 { Vec::new() } else { vec![all] };
     while let Some(bounds) = open.pop() {
         let cut = r.varint()?;
@@ -89,21 +92,24 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
             }
             open.push(b);
             open.push(a);
-            continue;
+        } else {
+            boxes.push(bounds);
         }
-        let places = r.varint()?.try_into().ok()?;
-        let country = r.varint()?;
-        let mut reach = [0; 4];
-        for v in &mut reach {
-            *v = r.varint()?.try_into().ok()?;
-        }
-        let header = Link { at, len: r.varint()?.try_into().ok()? };
-        let top_at = at.checked_add(header.len as u64)?;
-        let top = Link { at: top_at, len: r.varint()?.try_into().ok()? };
+    }
+    let n = boxes.len();
+    let columns: Vec<u32> = (0..n * COLUMNS).map(|_| r.varint()?.try_into().ok()).collect::<Option<_>>()?;
+    let (mut id, mut at) = (0u32, 0u64);
+    let mut out = Vec::new();
+    for (i, bounds) in boxes.into_iter().enumerate() {
+        let column = |c: usize| columns[c * n + i];
+        let [places, country, header, top, more] = [0, 1, 2, 3, 4].map(column);
+        let header = Link { at, len: header };
+        let top = Link { at: at.checked_add(header.len as u64)?, len: top };
         let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
+        let reach = [5, 6, 7, 8].map(column);
         out.push(Area { bounds, first_id: id, places, country, border, reach, header, top });
         id = id.checked_add(places)?;
-        at = at.checked_add(r.varint()?)?;
+        at = top.at.checked_add(top.len as u64)?.checked_add(more as u64)?;
     }
     Some(out)
 }
@@ -331,12 +337,30 @@ pub mod write {
     use super::super::place::write::{Table, put_after, put_string};
     use super::*;
 
-    /// The box of all areas, and whether there are any.
-    pub fn put_all(out: &mut Vec<u8>, bounds: [i32; 4], any: bool) {
-        for v in bounds {
-            put_varint(out, zigzag(v as i64 / STEP));
+    /// The box of all areas, then of each the lines before it ([`put_line`]), itself, and the bytes of
+    /// all its blocks. Also returns where the columns begin.
+    pub fn areas(all: [i32; 4], list: &[(&[u8], Area, u64)]) -> (Vec<u8>, Vec<usize>) {
+        let mut out = Vec::new();
+        for v in all {
+            put_varint(&mut out, zigzag(v as i64 / STEP));
         }
-        put_varint(out, any as u64);
+        put_varint(&mut out, !list.is_empty() as u64);
+        for (lines, ..) in list {
+            out.extend_from_slice(lines);
+            out.push(0);
+        }
+        let columns = |(_, a, bytes): &(&[u8], Area, u64)| -> [u64; COLUMNS] {
+            let [w, s, e, n] = a.reach.map(u64::from);
+            let (header, top) = (a.header.len as u64, a.top.len as u64);
+            let country = (a.country as u64) << 1 | a.border as u64;
+            [a.places as u64, country, header, top, bytes - header - top, w, s, e, n]
+        };
+        let mut borders = Vec::new();
+        for c in 0..COLUMNS {
+            borders.push(out.len());
+            list.iter().for_each(|a| put_varint(&mut out, columns(a)[c]));
+        }
+        (out, borders)
     }
 
     /// The nearest line there can be to a point's coordinate, at it or after it.
@@ -348,16 +372,6 @@ pub mod write {
     pub fn put_line(out: &mut Vec<u8>, bounds: [i32; 4], axis: usize, line: i32) {
         let middle = (bounds[axis] as i64 + bounds[axis + 2] as i64) / 2 / STEP;
         put_varint(out, (zigzag(line as i64 / STEP - middle) << 1 | axis as u64) + 1);
-    }
-
-    pub fn put_area(out: &mut Vec<u8>, a: &Area, bytes: u64) {
-        out.push(0);
-        let [w, s, e, n] = a.reach;
-        for v in [a.places, (a.country as u32) << 1 | a.border as u32, w, s, e, n, a.header.len] {
-            put_varint(out, v as u64);
-        }
-        put_varint(out, a.top.len as u64);
-        put_varint(out, bytes);
     }
 
     /// A header's content; the links' places follow from their lengths.

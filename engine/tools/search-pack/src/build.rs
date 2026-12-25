@@ -19,7 +19,7 @@ use owm_search::pack::place::{KEY, RARE, Shared, postcode_words};
 use owm_search::pack::slips::Meant;
 use owm_search::pack::slips::write::{Slips, about};
 use owm_search::pack::tree;
-use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
+use owm_search::pack::tree::write::{Builder, Pair, Shape, after, below, ends, link, pages, top};
 use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
 use owm_search::pack::{FEW, ROOT, SHEETS, TEXT, VERSION};
@@ -597,8 +597,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     // the areas' blocks
     w.section("areas", VERSION, Kind::Linked, Codec::Deflate);
     let packer = Packer;
-    let mut area_list = Vec::new();
-    area_write::put_all(&mut area_list, all, !plans.is_empty());
+    let mut area_list: Vec<(&[u8], Area, u64)> = Vec::new();
     let mut address_words: BTreeMap<String, (u32, Vec<(u32, u32)>)> = BTreeMap::new();
     let (mut raw, mut stored, mut head) = (0u64, 0u64, 0u64);
     let (mut parts_of, mut details) = ([0u64; 4], 0u64);
@@ -614,8 +613,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             }
             reaches.extend(a.area.reach);
             let bytes = link.len as u64 + a.blocks.iter().map(|b| b.len() as u64).sum::<u64>();
-            area_list.extend(&plans[i].cell.lines);
-            area_write::put_area(&mut area_list, &Area { header: link, ..a.area }, bytes);
+            area_list.push((&plans[i].cell.lines, Area { header: link, ..a.area }, bytes));
             raw += a.raw;
             stored += bytes;
             head += link.len as u64;
@@ -761,6 +759,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     }
     sections.push(("pages of the tree", raw, stored));
     let mut word_pages = Pages::default();
+    let mut last = String::new();
     let (mut stored, mut raw) = (0, 0);
     let mut page: Vec<Word> = Vec::new();
     let mut size = 0;
@@ -770,7 +769,8 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             raw += bytes.len() as u64;
             let l = w.linked(&bytes)?;
             stored += l.len as u64;
-            word_pages.0.push((first.word.clone(), l));
+            word_pages.0.push((after(&last, &first.word), l));
+            last = page.pop().expect("a word").word;
             page.clear();
         }
         Ok(())
@@ -850,19 +850,26 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let before = letters.first().map_or(0, |e| e.link.at + e.link.len as u64);
     put_varint(&mut nodes, before);
     write_entries(&mut nodes, &letters, before);
-    let at = [json.len(), area_list.len()];
-    head.extend(&area_list);
+    // (each part and column on its own, they have little in common)
+    let (areas, columns) = area_write::areas(all, &area_list);
+    let at = [json.len(), areas.len()];
+    let mut borders = vec![head.len()];
+    borders.extend(columns.iter().map(|b| head.len() + b));
+    head.extend(&areas);
+    borders.push(head.len());
     head.extend(&nodes);
-    tree_pages.write(&mut head);
-    for (what, bytes) in [("countries, kinds", &json), ("areas", &area_list), ("one-letter nodes", &nodes)] {
-        let alone = packer.pack_root(bytes).len();
+    borders.push(head.len());
+    borders.push(tree_pages.write(&mut head));
+    borders.push(head.len());
+    borders.push(word_pages.write(&mut head));
+    for (what, bytes) in [("countries, kinds", &json), ("areas", &areas), ("one-letter nodes", &nodes)] {
+        let alone = packer.pack_root(bytes, &[]).len();
         notes.push(format!("root, {what}: {} bytes, {alone} on their own", bytes.len()));
     }
-    word_pages.write(&mut head);
     if head.len() > ROOT {
         return Err(io::Error::other(format!("a root of {} bytes, more than a reader takes", head.len())));
     }
-    let packed = packer.pack_root(&head);
+    let packed = packer.pack_root(&head, &borders);
     sections.push(("with the root", head.len() as u64, packed.len() as u64));
     eprintln!("root: json {} areas {} of {} bytes", at[0], at[1], head.len());
     w.meta(packed);
@@ -957,25 +964,25 @@ struct Packer;
 
 impl Packer {
     fn pack(&self, data: &[u8]) -> Vec<u8> {
-        self.pack_as(Kind::Linked, data)
+        let mut w = PackWriter::new(io::sink());
+        w.section("x", 0, Kind::Linked, Codec::Deflate);
+        w.packed(data).expect("a block that isn't too large").into_owned()
     }
 
     /// A block of places, whose columns begin at these borders.
     fn pack_places(&self, data: &[u8], borders: &[usize]) -> Vec<u8> {
-        let mut w = PackWriter::new(io::sink());
-        w.section("x", 0, Kind::Linked, Codec::Deflate);
-        w.packed_columns(data, borders).expect("a block that isn't too large").into_owned()
+        self.pack_columns(Kind::Linked, data, borders)
     }
 
     /// (a root may be larger than a block)
-    fn pack_root(&self, data: &[u8]) -> Vec<u8> {
-        self.pack_as(Kind::Dense, data)
+    fn pack_root(&self, data: &[u8], borders: &[usize]) -> Vec<u8> {
+        self.pack_columns(Kind::Dense, data, borders)
     }
 
-    fn pack_as(&self, kind: Kind, data: &[u8]) -> Vec<u8> {
+    fn pack_columns(&self, kind: Kind, data: &[u8], borders: &[usize]) -> Vec<u8> {
         let mut w = PackWriter::new(io::sink());
         w.section("x", 0, kind, Codec::Deflate);
-        w.packed(data).expect("a block that isn't too large").into_owned()
+        w.packed_columns(data, borders).expect("a block that isn't too large").into_owned()
     }
 }
 

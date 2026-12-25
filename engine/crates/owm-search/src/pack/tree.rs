@@ -257,33 +257,39 @@ impl Page {
     }
 }
 
-/// The first key of every page, and where it is.
+/// The key every page begins with, cut to what tells it from the page before, and where it is: first
+/// all keys, then the lengths.
 #[derive(Clone, Debug, Default)]
 pub struct Pages(pub Vec<(String, Link)>);
 
 impl Pages {
     pub fn parse(r: &mut Reader) -> Option<Pages> {
         let mut out: Vec<(String, Link)> = Vec::new();
-        let mut at = 0u64;
         let mut room = room(r.0.len());
         for _ in 0..r.count()? {
             let key = string_after(r, out.last().map_or("", |p| &p.0), &mut room)?;
-            let len = r.varint()?.try_into().ok()?;
-            out.push((key, Link { at, len }));
-            at = at.checked_add(len as u64)?;
+            out.push((key, Link::default()));
+        }
+        let mut at = 0u64;
+        for (_, link) in &mut out {
+            *link = Link { at, len: r.varint()?.try_into().ok()? };
+            at = at.checked_add(link.len as u64)?;
         }
         Some(Pages(out))
     }
 
+    /// Returns where the lengths begin.
     #[cfg(feature = "write")]
-    pub fn write(&self, out: &mut Vec<u8>) {
+    pub fn write(&self, out: &mut Vec<u8>) -> usize {
         owm_store::put_varint(out, self.0.len() as u64);
         let mut last = "";
         for (key, link) in &self.0 {
             super::place::write::put_after(out, last, key);
-            owm_store::put_varint(out, link.len as u64);
             last = key;
         }
+        let lengths = out.len();
+        self.0.iter().for_each(|(_, link)| owm_store::put_varint(out, link.len as u64));
+        lengths
     }
 
     /// The page a key is on, if there is one that may have it.
@@ -665,6 +671,14 @@ pub mod write {
         }
     }
 
+    /// The shortest beginning of `first` that comes after `last`: enough to find the page that begins
+    /// with it.
+    pub fn after(last: &str, first: &str) -> String {
+        let mut cuts = first.char_indices().skip(1).map(|(i, _)| &first[..i]);
+        // (nothing before the first page is on it)
+        cuts.find(|k| !last.is_empty() && *k > last).unwrap_or(first).to_string()
+    }
+
     /// Cuts the entries into pages of about `size` bytes.
     pub fn pages(entries: &[Entry], size: usize) -> Vec<(String, Page)> {
         let mut out: Vec<(String, Page)> = Vec::new();
@@ -678,7 +692,12 @@ pub mod write {
             let last = out.last().and_then(|p| p.1.entries.last());
             let same = !matches!(e.kind, Kind::Node { .. }) && last.is_some_and(|l| l.word() == e.word());
             if bytes >= size && !same || out.is_empty() {
-                out.push((e.key.clone(), Page { above: above.clone(), entries: Vec::new() }));
+                // (whoever looks for a word looks for its first leaf or part)
+                let last = last.map_or(String::new(), |l| match &l.kind {
+                    Kind::Leaf { to, .. } => format!("{to}{END}\u{1}"),
+                    _ => l.key.clone(),
+                });
+                out.push((after(&last, &e.key), Page { above: above.clone(), entries: Vec::new() }));
                 bytes = above.len() * 14;
             }
             bytes += 14;
