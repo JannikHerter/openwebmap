@@ -14,7 +14,7 @@ const towns = readFileSync(join(import.meta.dirname, "fixtures/closed-areas.tsv"
   });
 
 it("knows the towns in closed areas from those beside them", () => {
-  expect(towns.filter((t) => inClosedArea(t.at, ["ge"]) !== t.closed)).toEqual([]);
+  expect(towns.filter((t) => inClosedArea(t.at, ["ge", "am"]) !== t.closed)).toEqual([]);
   // a country we don't serve has its own message
   expect(towns.filter((t) => inClosedArea(t.at, ["de", "tr"]))).toEqual([]);
 });

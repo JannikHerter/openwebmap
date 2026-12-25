@@ -1861,8 +1861,9 @@ ferries over them out of the routing graph (`closed-lines.ts`). Map and search k
   Then look at what changed in OSM, decide, and correct the number.
 - **Only the ways over the line go.** The roads inside a closed area stay in the graph, so a stop there is put on one of them and the router finds no way,
   which every app version says. Without them the router would put it on the nearest road outside and lead people there.
-- **The apps** know the outlines too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
-  `CLOSED_AREAS`, or when an outline changed: `node scripts/data/closed-areas.ts`.
+- **The apps** know the outlines of the areas and enclaves too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
+  `CLOSED_AREAS` or `CLOSED_BORDERS`, or when an outline changed: `node scripts/data/closed-areas.ts`. With `:trunk` they don't know the enclaves: who drives through needs a route from there. A stop in an
+  enclave then gets a route to the closest road outside.
 - **To open one:** take it out of the list, then a new graph.
 
 **Before every data update, look at each entry again** and write the date here. The build can't notice that a border opened or closed:
