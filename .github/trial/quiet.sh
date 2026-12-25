@@ -20,10 +20,10 @@ answers() {
 want() { [[ $2 == "$3" ]] && echo "  ok: $1 $2" || { echo "::error::$1 is $2, not $3"; exit 1; }; }
 
 say "a service of the user with a memory limit works here"
-export XDG_RUNTIME_DIR=/run/user/$(id -u); sudo loginctl enable-linger "$USER"; sudo systemctl start "user@$(id -u)"
+export XDG_RUNTIME_DIR=/run/user/$UID; sudo loginctl enable-linger "$USER"; sudo systemctl start "user@$UID"
 ok=; for _ in {1..30}; do timeout 20 systemd-run --user --wait --collect -q -p MemoryMax=100M true 2>last.txt && { ok=1; break; }; sleep 1; done
-echo "user's systemd: $(systemctl --user is-system-running 2>&1 || true), controllers: $(cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" 2>&1 || true)"
-[[ -n $ok ]] || { cat last.txt; systemctl --user list-jobs 2>&1 || true; systemctl status "user@$(id -u)" --no-pager 2>&1 | head -30 || true; echo "::error::no service of the user"; exit 1; }
+echo "user's systemd: $(systemctl --user is-system-running 2>&1 || true), controllers: $(cat "/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers" 2>&1 || true)"
+[[ -n $ok ]] || { cat last.txt; systemctl --user list-jobs 2>&1 || true; systemctl status "user@$UID" --no-pager 2>&1 | head -30 || true; echo "::error::no service of the user"; exit 1; }
 
 say "two releases"
 box="$(REGION_COUNTRIES=lu; export REGION_COUNTRIES; . scripts/data/regions.sh; echo "$TILES_BBOX")"
@@ -74,7 +74,7 @@ finished() {
     awk '/^(anon|file) /{printf "%s %.0f MB  ", $1, $2/1e6}' "$g/memory.stat" 2>/dev/null >>"stat-$1" && echo >>"stat-$1" || true
     sleep 2
   done
-  journalctl --user -u "$1" --no-pager -o cat | tr '\r' '\n' | grep -v '^fetching' | tail -${2:-60}
+  { sudo journalctl "_SYSTEMD_USER_UNIT=$1.service" --no-pager -o cat || true; } | tr '\r' '\n' | grep -v '^fetching' | tail -${2:-60}
   echo "== $1: $(systemctl --user show "$1" -p Result -p ExecMainStatus -p MemoryPeak | tr '\n' ' ')"
   echo "   last look: peak $(cat "peak-$1" 2>/dev/null), $(tr '\n' ' ' <"events-$1" 2>/dev/null)"
   echo "   most memory of the programs themselves: $(sort -t' ' -k2 -n "stat-$1" | tail -1)"
