@@ -2690,6 +2690,1267 @@
     "seps": "  ,, "
   },
   {
+    "countries": "tr sk",
+    "in": "1974 Sokak 22, 07160 Antalya",
+    "postcodes": [
+      "07160"
+    ],
+    "readings": [
+      [
+        2,
+        "22",
+        [
+          "1974",
+          "sokak",
+          "07160",
+          "antalya"
+        ]
+      ],
+      [
+        2,
+        "22",
+        [
+          "1974",
+          "sokak",
+          "antalya"
+        ]
+      ],
+      [
+        3,
+        "07160",
+        [
+          "1974",
+          "sokak",
+          "22",
+          "antalya"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "1974",
+          "sokak",
+          "22",
+          "07160",
+          "antalya"
+        ]
+      }
+    ],
+    "seps": "   , "
+  },
+  {
+    "countries": "tr sk",
+    "in": "Fener Mah. 1974. Sk. No:22/3 07160 Muratpaşa/Antalya",
+    "postcodes": [
+      "07160"
+    ],
+    "readings": [
+      [
+        5,
+        "22/3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22/3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22-3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22-3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "3",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "3",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        6,
+        "3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "22",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        6,
+        "3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "22",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        7,
+        "07160",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "22",
+          "3",
+          "muratpasa",
+          "antalya"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ],
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "     /  /",
+        "whole": [
+          [
+            4,
+            "22/3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            4,
+            "22/3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            4,
+            "22-3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            4,
+            "22-3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ]
+        ],
+        "words": [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "22",
+          "3",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "    /  /",
+        "whole": [
+          [
+            3,
+            "22/3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            3,
+            "22/3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            3,
+            "22-3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            3,
+            "22-3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ]
+        ],
+        "words": [
+          "fener",
+          "1974",
+          "sk",
+          "22",
+          "3",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "quarter": [
+          "fener"
+        ],
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   /  /",
+        "whole": [
+          [
+            2,
+            "22/3",
+            [
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            2,
+            "22/3",
+            [
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            2,
+            "22-3",
+            [
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            2,
+            "22-3",
+            [
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ]
+        ],
+        "words": [
+          "1974",
+          "sk",
+          "22",
+          "3",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ],
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "       /",
+        "whole": null,
+        "words": [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "22",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "      /",
+        "whole": null,
+        "words": [
+          "fener",
+          "1974",
+          "sk",
+          "22",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "quarter": [
+          "fener"
+        ],
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "     /",
+        "whole": null,
+        "words": [
+          "1974",
+          "sk",
+          "22",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      }
+    ],
+    "seps": "      /  /"
+  },
+  {
+    "countries": "tr sk",
+    "in": "641/1. Sk. No:8 Diyarbakır",
+    "postcodes": [],
+    "readings": [
+      [
+        4,
+        "8",
+        [
+          "641",
+          "1",
+          "sk",
+          "no",
+          "diyarbakir"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " /   ",
+        "whole": [],
+        "words": [
+          "641",
+          "1",
+          "sk",
+          "8",
+          "diyarbakir"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " /   ",
+        "whole": null,
+        "words": [
+          "641",
+          "1",
+          "sk",
+          "8",
+          "diyarbakir"
+        ]
+      }
+    ],
+    "seps": " /    "
+  },
+  {
+    "countries": "tr sk",
+    "in": "68-37. Sokak 2, Sivas",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "2",
+        [
+          "68",
+          "37",
+          "sokak",
+          "sivas"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " -  ,",
+        "whole": [],
+        "words": [
+          "68",
+          "37",
+          "sokak",
+          "2",
+          "sivas"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " -  ,",
+        "whole": null,
+        "words": [
+          "68",
+          "37",
+          "sokak",
+          "2",
+          "sivas"
+        ]
+      }
+    ],
+    "seps": " -  ,"
+  },
+  {
+    "countries": "tr sk",
+    "in": "4800/A sokak 5",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "5",
+        [
+          "4800",
+          "a",
+          "sokak"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " /  ",
+        "whole": null,
+        "words": [
+          "4800",
+          "a",
+          "sokak",
+          "5"
+        ]
+      }
+    ],
+    "seps": " /  "
+  },
+  {
+    "countries": "tr sk",
+    "in": "13051 sokak 2",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "2",
+        [
+          "13051",
+          "sokak"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "13051",
+          "sokak",
+          "2"
+        ]
+      }
+    ],
+    "seps": "   "
+  },
+  {
+    "countries": "tr sk",
+    "in": "13051 Sk.",
+    "postcodes": [
+      "13051"
+    ],
+    "readings": [
+      [
+        0,
+        "13051",
+        [
+          "sk"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "  ",
+        "whole": null,
+        "words": [
+          "13051",
+          "sk"
+        ]
+      }
+    ],
+    "seps": "  "
+  },
+  {
+    "countries": "tr sk",
+    "in": "3 Nolu Cadde 2 Milas",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "2",
+        [
+          "3",
+          "nolu",
+          "cadde",
+          "milas"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cadde": [
+            "caddesi",
+            "cd",
+            "cad"
+          ]
+        },
+        "seps": "     ",
+        "whole": null,
+        "words": [
+          "3",
+          "nolu",
+          "cadde",
+          "2",
+          "milas"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "cadde": [
+            "caddesi",
+            "cd",
+            "cad"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "3",
+          "cadde",
+          "2",
+          "milas"
+        ]
+      }
+    ],
+    "seps": "     "
+  },
+  {
+    "countries": "tr sk",
+    "in": "Atatürk Cad. No:12/D Kat:2 Daire:5 Kadıköy/İstanbul",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "12d",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "kat",
+          "2",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        3,
+        "12/d",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "kat",
+          "2",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        3,
+        "12-d",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "kat",
+          "2",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        3,
+        "12",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "d",
+          "kat",
+          "2",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        6,
+        "2",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "12",
+          "d",
+          "kat",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        8,
+        "5",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "12",
+          "d",
+          "kat",
+          "2",
+          "daire",
+          "kadikoy",
+          "istanbul"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cad": [
+            "caddesi",
+            "cd",
+            "cadde"
+          ]
+        },
+        "seps": "   / /",
+        "whole": null,
+        "words": [
+          "ataturk",
+          "cad",
+          "12",
+          "d",
+          "kadikoy",
+          "istanbul"
+        ]
+      }
+    ],
+    "seps": "    /     /"
+  },
+  {
+    "countries": "tr sk",
+    "in": "Lara Cad. No:5, Eski Fener Mah. Antalya",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "5",
+        [
+          "lara",
+          "cad",
+          "no",
+          "eski",
+          "fener",
+          "mah",
+          "antalya"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cad": [
+            "caddesi",
+            "cd",
+            "cadde"
+          ],
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ]
+        },
+        "seps": "   ,   ",
+        "whole": null,
+        "words": [
+          "lara",
+          "cad",
+          "5",
+          "eski",
+          "fener",
+          "mah",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "cad": [
+            "caddesi",
+            "cd",
+            "cadde"
+          ]
+        },
+        "seps": "   ,  ",
+        "whole": null,
+        "words": [
+          "lara",
+          "cad",
+          "5",
+          "eski",
+          "fener",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "quarter": [
+          "eski",
+          "fener"
+        ],
+        "same": {
+          "cad": [
+            "caddesi",
+            "cd",
+            "cadde"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "lara",
+          "cad",
+          "5",
+          "antalya"
+        ]
+      }
+    ],
+    "seps": "    ,   "
+  },
+  {
+    "countries": "tr sk",
+    "in": "ATATÜRK CD. 12/A IĞDIR",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "12a",
+        [
+          "ataturk",
+          "cd",
+          "igdir"
+        ]
+      ],
+      [
+        2,
+        "12/a",
+        [
+          "ataturk",
+          "cd",
+          "igdir"
+        ]
+      ],
+      [
+        2,
+        "12-a",
+        [
+          "ataturk",
+          "cd",
+          "igdir"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "ataturk",
+          "cd",
+          "a",
+          "igdir"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cd": [
+            "caddesi",
+            "cad",
+            "cadde"
+          ]
+        },
+        "seps": "   / ",
+        "whole": null,
+        "words": [
+          "ataturk",
+          "cd",
+          "12",
+          "a",
+          "igdir"
+        ]
+      }
+    ],
+    "seps": "   / "
+  },
+  {
+    "countries": "tr sk",
+    "in": "19 Mayıs Mah. 6. Cd. No:6 Çerkezköy",
+    "postcodes": [],
+    "readings": [
+      [
+        0,
+        "19",
+        [
+          "mayis",
+          "mah",
+          "6",
+          "cd",
+          "no",
+          "6",
+          "cerkezkoy"
+        ]
+      ],
+      [
+        6,
+        "6",
+        [
+          "19",
+          "mayis",
+          "mah",
+          "6",
+          "cd",
+          "no",
+          "cerkezkoy"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cd": [
+            "caddesi",
+            "cad",
+            "cadde"
+          ],
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ]
+        },
+        "seps": "       ",
+        "whole": null,
+        "words": [
+          "19",
+          "mayis",
+          "mah",
+          "6",
+          "cd",
+          "6",
+          "cerkezkoy"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "cd": [
+            "caddesi",
+            "cad",
+            "cadde"
+          ]
+        },
+        "seps": "      ",
+        "whole": null,
+        "words": [
+          "19",
+          "mayis",
+          "6",
+          "cd",
+          "6",
+          "cerkezkoy"
+        ]
+      },
+      {
+        "country": null,
+        "quarter": [
+          "19",
+          "mayis"
+        ],
+        "same": {
+          "cd": [
+            "caddesi",
+            "cad",
+            "cadde"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "6",
+          "cd",
+          "6",
+          "cerkezkoy"
+        ]
+      }
+    ],
+    "seps": "        "
+  },
+  {
+    "countries": "tr sk",
+    "in": "Hlavná 12, 811 01 SK",
+    "postcodes": [
+      "811 01"
+    ],
+    "readings": [
+      [
+        1,
+        "12",
+        [
+          "hlavna",
+          "811",
+          "01",
+          "sk"
+        ]
+      ],
+      [
+        1,
+        "12",
+        [
+          "hlavna",
+          "sk"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "  ,  ",
+        "whole": null,
+        "words": [
+          "hlavna",
+          "12",
+          "811",
+          "01",
+          "sk"
+        ]
+      }
+    ],
+    "seps": "  ,  "
+  },
+  {
+    "countries": "tr sk",
+    "in": "Hlavná 12 SK",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "12",
+        [
+          "hlavna",
+          "sk"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "hlavna",
+          "12",
+          "sk"
+        ]
+      }
+    ],
+    "seps": "   "
+  },
+  {
     "countries": "es pt it fr ad mt ee lv lt ua",
     "in": "C/ Mayor 1, 3º B, 28013 Madrid",
     "postcodes": [

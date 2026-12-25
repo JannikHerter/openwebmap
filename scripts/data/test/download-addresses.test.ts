@@ -125,7 +125,7 @@ function download(
   return new Promise((done) => {
     execFile(
       "bash",
-      [SCRIPT, ...sources.split(" ")],
+      [SCRIPT, ...sources.split(" ").filter(Boolean)],
       {
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
@@ -238,6 +238,12 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
     const r = await download({}, "de-berlin");
     expect(r.code, r.out).toBe(1);
     expect(r.out).toContain("ERROR: no such source: de-berlin");
+  });
+
+  it("has nothing to do for countries without a register", async () => {
+    const r = await download({ REGION_COUNTRIES: "tr" }, "");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("no address register for: tr");
   });
 
   it("keeps the previous conversion of a register that fails", async () => {

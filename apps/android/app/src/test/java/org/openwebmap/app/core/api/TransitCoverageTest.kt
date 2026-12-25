@@ -50,6 +50,7 @@ class TransitCoverageTest {
         assertEquals(null, outsideTransitCoverage(listOf(reykjavik)))
         assertEquals("is", partialTransitCoverage(listOf(reykjavik))?.first) // Strætó's buses only
         assertEquals("cy", outsideTransitCoverage(listOf(LngLat(33.3823, 35.1856)))) // Nicosia: waits for an answer
+        assertEquals("tr", outsideTransitCoverage(listOf(LngLat(32.8597, 39.9334)))) // Ankara: no feed with a usable licence
         assertEquals("lt", outsideTransitCoverage(listOf(LngLat(25.2797, 54.6872)))) // Vilnius
         // Helsinki, Oslo, Stockholm, Dublin: the whole country
         val whole = listOf(LngLat(24.9414, 60.1713), LngLat(10.7523, 59.9109), LngLat(18.0581, 59.3301), LngLat(-6.2471, 53.3532))

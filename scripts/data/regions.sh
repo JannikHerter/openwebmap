@@ -177,6 +177,27 @@ if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
   unset code
 fi
 
+# Pairs of countries ("cy-tr") whose ferries no route takes: the routing graph is built without the
+# ferry lines from one to the other (closed-ferries.ts). It does nothing until both are served.
+# cy-tr: all ferries from Türkiye to Cyprus go to ports in its north. Cyprus' government counts
+# entering there as illegal, and without this Athens – Limassol went that way too
+# (docs/rollout-europe.md#türkiye-prepared). To open them: CLOSED_FERRIES="", then a new graph.
+CLOSED_FERRIES="${CLOSED_FERRIES-cy-tr}"
+CLOSED_FERRY_PAIRS=() CLOSED_FERRY_EXTRACTS=()
+for pair in $CLOSED_FERRIES; do
+  if [[ ! $pair =~ ^[a-z]{2}-[a-z]{2}$ || $(awk -v a="${pair%-*}" -v b="${pair#*-}" \
+    'NF == 5 && ($1 == a || $1 == b)' <<<"$EUROPE_TABLE" | wc -l) != 2 ]]; then
+    echo "regions.sh: CLOSED_FERRIES has no pair of countries in \"$pair\" (as in \"cy-tr\")" >&2
+    false
+  fi
+  [[ " ${COUNTRY_CODES[*]} " == *" ${pair%-*} "* && " ${COUNTRY_CODES[*]} " == *" ${pair#*-} "* ]] || continue
+  CLOSED_FERRY_PAIRS+=("$pair")
+  # shellcheck disable=SC2034 # download.sh
+  mapfile -t -O "${#CLOSED_FERRY_EXTRACTS[@]}" CLOSED_FERRY_EXTRACTS < <(
+    awk -v a="${pair%-*}" -v b="${pair#*-}" 'NF == 5 && ($1 == a || $1 == b) { print "europe/" $3 }' <<<"$EUROPE_TABLE")
+done
+unset pair
+
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file
 OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")

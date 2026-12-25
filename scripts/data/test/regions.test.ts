@@ -45,6 +45,22 @@ describe("regions.sh", () => {
     });
   });
 
+  it("closes ferries between served countries only, and refuses a pair it doesn't know", () => {
+    const closed = (countries: string, pairs?: string) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, OWM_COUNTRIES: countries };
+      if (pairs === undefined) delete env.CLOSED_FERRIES;
+      else env.CLOSED_FERRIES = pairs;
+      const print = `source "$1"; echo "\${CLOSED_FERRY_PAIRS[*]}|\${CLOSED_FERRY_EXTRACTS[*]}"`;
+      const r = spawnSync("bash", ["-euc", print, "bash", REGIONS], { encoding: "utf8", env });
+      return r.status === 0 ? r.stdout.trim() : r.stderr.trim();
+    };
+    expect(closed("gr cy")).toBe("|");
+    expect(closed("gr cy tr")).toBe("cy-tr|europe/cyprus europe/turkey");
+    expect(closed("gr cy tr", "")).toBe("|");
+    for (const wrong of ["cytr", "CY-TR", "cy,tr", "cy-xx", "cy-cy"])
+      expect(closed("gr cy tr", wrong)).toContain(`no pair of countries in "${wrong}"`);
+  });
+
   it("takes a country more from its line alone: inputs and box follow", () => {
     const more = region("de nl be lu at ch li fr mc cz");
     expect(more.box).toBe("-5.2,41.3,18.9,55.1");
