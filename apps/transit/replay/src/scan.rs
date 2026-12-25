@@ -107,6 +107,8 @@ pub struct Scan<'a> {
     net: Vec<u32>,
     /// the news of this time, for a search that starts later
     known: Option<i32>,
+    /// so many seconds may be missing at a change (or have to be left)
+    short: i32,
     pub best: i32,
     best_way: (u32, u32),
     pub scans: u64,
@@ -158,6 +160,7 @@ impl<'a> Scan<'a> {
             only: vec![false; trips],
             net: Vec::new(),
             known: None,
+            short: 0,
             best: NEVER,
             best_way: (NO, NO),
             scans: 0,
@@ -304,7 +307,7 @@ impl<'a> Scan<'a> {
             // most connections leave from where one can't be yet
             while let Some(h) = main.get(at) {
                 let (t, s) = (h.trip as usize, h.stop as usize);
-                if self.boarded[1][t] == NO && self.ready[1][s] > h.dep + maybe && h.dep <= until(self.best) && side.get(side_at).is_none_or(|x| x.0 > h.dep) {
+                if self.boarded[1][t] == NO && self.ready[1][s] > h.dep + maybe.max(self.short) && h.dep <= until(self.best) && side.get(side_at).is_none_or(|x| x.0 > h.dep) {
                     at += 1;
                 } else {
                     break;
@@ -358,7 +361,7 @@ impl<'a> Scan<'a> {
         let (call, to) = (&w.calls[c as usize], &w.calls[c as usize + 1]);
         let arr = (to.arr + self.info[t as usize].late).max(now);
         let mut on = false;
-        for (k, slack) in [(0, 0), (1, maybe)] {
+        for (k, slack) in [(0, self.short), (1, maybe.max(self.short))] {
             let b = &mut self.boarded[k][t as usize];
             if *b == NO {
                 if self.ready[k][call.stop as usize] > dep + slack || (known && call.real_dep == NEVER) {
@@ -647,9 +650,9 @@ impl<'a> Scan<'a> {
         })
     }
 
-    /// From now on only the trips that `most` ordinary searches find: the first arrival, the ones that leave after it, and from each change
-    /// the way on if it is missed, and so on. What was found before on this trip stays: a train that is a little late now looks as if its
-    /// change were lost, and mostly it isn't. 0: all trips again.
+    /// From now on only the trips that `most` ordinary searches find: the first arrival, the ones that leave after it, from each change the
+    /// way on if it is missed, and so on. Each also as if every change could be a quarter of an hour too short (a train that has left by the
+    /// timetable may be late), the first also with 5 minutes more for every change. What was found before on this trip stays. 0: all trips again.
     pub fn narrow(&mut self, here: Here, dest: u32, most: usize) {
         self.narrowed = false;
         if most == 0 {
@@ -659,24 +662,29 @@ impl<'a> Scan<'a> {
         let plain = Model::Point { buffer: 0, tight: 0.0, usual: Vec::new(), wary: None };
         let mut found = Vec::new();
         let mut asked = std::collections::HashSet::new();
-        let mut todo = std::collections::VecDeque::from([(here, 0)]);
+        let mut todo = std::collections::VecDeque::from([(here, 0, 0), (here, 0, MAYBE), (here, 0, -300)]);
         self.known = Some(here.now);
         for _ in 0..most {
-            let Some((at, later)) = todo.pop_front() else { break };
+            let Some((at, later, short)) = todo.pop_front() else { break };
+            self.short = short;
             self.plan(at, dest, &plain, false, true);
             let way = self.way(at.stop);
             for (i, (on, off)) in way.iter().enumerate() {
                 found.extend([on, off].map(|c| self.w.trip_of[*c as usize]));
-                let call = &self.w.calls[*on as usize];
-                let leaves = call.dep + self.info[self.w.trip_of[*on as usize] as usize].late.max(0);
+                let leaves = self.w.calls[*on as usize].dep + self.info[self.w.trip_of[*on as usize] as usize].late.max(0);
                 // missed: one is where the ride before ended, or still at the start
                 let from = if i == 0 { at.stop } else { self.w.calls[way[i - 1].1 as usize].stop };
                 let now = leaves + 1;
-                if (i > 0 || later < 4) && asked.insert((from, now)) {
-                    todo.push_back((Here { now, stop: from, ready: now, aboard: None }, if i == 0 { later + 1 } else { 0 }));
+                if i > 0 || later < 4 {
+                    for short in [0, MAYBE] {
+                        if asked.insert((from, now, short)) {
+                            todo.push_back((Here { now, stop: from, ready: now, aboard: None }, if i == 0 { later + 1 } else { 0 }, short));
+                        }
+                    }
                 }
             }
         }
+        self.short = 0;
         self.known = None;
         found.extend(here.aboard.map(|c| self.w.trip_of[c as usize]));
         found.iter().for_each(|t| self.only[*t as usize] = true);

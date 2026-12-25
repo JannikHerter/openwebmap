@@ -184,7 +184,18 @@ earlier on the same trip. On the try-out days, new questions (seed 7):
 - One of them keeps **nine tenths or more** of what `strategy` wins against `today`: the service can build the strategy from MOTIS' answers.
 - Neither does: the service needs a search of its own.
 
-`NET=1` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules.
+`NET=10,30` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules.
+
+**Result (239 Swiss and 498 German trips on the try-out days):** `net10` keeps 78 % of what `strategy` wins in Switzerland and 95 % in Germany, `net30` 78 and 93 %. So
+**not good enough in Switzerland**. What is missing are trains that have left by the timetable but are late: a change onto them is impossible on paper, and no ordinary search
+names it. Searches in which each change may be a quarter of an hour too short, or has to have five minutes more, found four of the seven worst trips; for the other
+three 300 searches weren't enough. To follow a trip the service needs a search of its own.
+
+## And the answer at the start? (rules of 25 December 2026, 7:10, before the run)
+
+At the start hardly any of those trains is late yet. `paper10` and `paper30` are `paper` among the trips that 10 or 30 ordinary searches find, the two kinds above included. New
+questions on the try-out days (seed 8). One of them keeps **nine tenths or more** of what `paper` wins against `today`, in each country: the service can build the
+answer at the start from MOTIS' answers. If not, that needs the search of its own too.
 
 ## Data
 
