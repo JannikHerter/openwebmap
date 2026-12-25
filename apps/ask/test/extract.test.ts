@@ -575,6 +575,10 @@ Gutschein 50,00 €`,
       ...["Curry (ne convient pas aux végétariens)", "Reis, kein Gericht für Veganer"],
       ...["Bohnen nicht vollständig vegan", "Kürbis nicht 100% vegan", "Bowl vegan leider nicht"],
       ...["Nudeln vegan auf Wunsch nicht möglich", "Maultaschen vegan nicht lieferbar"],
+      ...["Burger (cannot be made vegan)", "Lentil pie isn't vegan", "Dal can’t be made vegan"],
+      ...["Kürbissuppe, nichts für Vegetarier", "Reispfanne vegan? Leider nein"],
+      ...["Gemüsepfanne vegan (nicht möglich)", "Ofenkartoffel vegan gibt es leider nicht"],
+      ...["Bratlinge ohne vegane Option", "Wok fast vegan", "Quiche sans option végétarienne"],
       ...["Ravioli weder glutenfrei noch vegan", "Tofu für Vegetarier nicht geeignet"],
     ];
     expect(menu(...no)).toEqual(no.map(() => [false, false]));
@@ -583,8 +587,10 @@ Gutschein 50,00 €`,
         ...["Linsen vegetarisch, nicht vegan", "Lasagne vegetarian non-vegan"],
         ...["Veganes Curry", "Bowl vegan, nicht scharf", "Reis vegan", "Suppe auch noch vegan"],
         ...["Dal nicht nur vegan, auch gut", "Wok vegan nicht scharf", "Pilze nicht scharf vegan"],
+        ...["Brownie no added sugar vegan", "Kuchen nicht glutenfrei, vegan"],
+        ...["Bowl weder scharf noch fettig, aber vegan"],
       ),
-    ).toEqual([[false, true], [false, true], ...Array(7).fill([true, true])]);
+    ).toEqual([[false, true], [false, true], ...Array(10).fill([true, true])]);
   });
 
   it("doesn't take a closed noon for a lunch menu", () => {
@@ -624,6 +630,10 @@ Gutschein 50,00 €`,
       ...["Mittagstisch (Küche ab 14 Uhr geschlossen)", "Lunchkaart (gesloten op feestdagen)"],
       ...["Mittagskarte an Feiertagen geschlossen", "Mittagstisch, montags geschlossen"],
       ...["Mittagskarte – abends geschlossen", "Menu du midi, fermé le soir"],
+      ...[
+        "Mittagstisch ab 11.30, samstags geschlossen",
+        "Mittagstisch bei Veranstaltungen geschlossen",
+      ],
       ...["Mittagstisch - an den Wochenenden geschlossen", "Lunch menu, evenings closed"],
       ...["Mittagstisch, 24.12. bis 6.1. geschlossen", "Lunchkaart, 's avonds gesloten"],
     ];

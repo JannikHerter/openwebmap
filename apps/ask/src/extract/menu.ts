@@ -1,5 +1,6 @@
 import type { Doc } from "../crawl/site.ts";
 import { type Course, type Dish, quote } from "../facts.ts";
+import { denying } from "./denied.ts";
 
 /**
  * Dishes with their prices from a menu's text. Menus come as "name, description, price" or
@@ -135,21 +136,14 @@ const EITHER = /vegetari\w*\W{1,4}(oder|und|or|and|of|en|ou|et)?\W{0,3}vegan/i;
  */
 function called(menuName: string, menuText: string, word: RegExp, never: RegExp): boolean {
   const [name = "", own = ""] = [menuName, menuText].map((text) =>
-    text.replace(BESIDES, "").replace(NO_DIET, " ").replace(DIET_NO, " "),
+    withoutNoDiet(text.replace(BESIDES, "")),
   );
   if (word.test(name)) return !never.test(name.replace(INSTEAD, ""));
   return word.test(own) && !EITHER.test(own) && !never.test(own.replace(INSTEAD, ""));
 }
 
-/**
- * "(nicht vegan)", "not suitable for vegetarians", "weder vegan noch …": up to four words in
- * between, so that no wording proves the opposite. But not "nicht nur vegan", "nicht scharf vegan".
- */
-const NO_DIET =
-  /(?<!\p{L})(?:(?:weder|neither|ni)(?!\p{L})[^.;()\n]{0,60}|(?:nicht|not|niet|non|no|kein\p{L}*|geen|pas|nie|never|leider|nor|un(?:geeignet|suitable)|ongeschikt)(?:\s+|-)(?:(?!nur|only|just|alleen|seulement|scharf|spicy|pikant|pittig|epic|piquant|fleisch|meat|viande|vlees|chicken|zu(?!\p{L})|too)(?:\p{L}[\p{L}'’-]*|\d+\s?%)\s+){0,4})(?:vegan|vegetar|veggie|v[ée]g[ée]t)\p{L}*/giu;
-/** "vegan: nein", "vegan leider nicht", "vegan auf Wunsch nicht möglich". But "vegan nicht scharf" */
-const DIET_NO =
-  /(?<!\p{L})(?:vegan|vegetar|veggie|v[ée]g[ée]t)\p{L}*[\s:=?–-]*(?:(?:nein|no|nee|non)(?![\s-]*\p{L})|(?:(?:leider|unfortunately|helaas|momentan|derzeit|zurzeit|auch|(?:auf|on|op|sur)\s+(?:wunsch|anfrage|request|demande|aanvraag|verzoek))\s+){0,2}(?:nicht|not|niet|pas)(?!\s*\p{L}|\s+\d)|(?:\p{L}+\s+){0,3}(?:nicht|not|niet|pas|non)\s+(?:m[öo]glich|verf[üu]gbar|erh[äa]ltlich|lieferbar|bestellbar|machbar|vorhanden|geeignet|possible|available|suitable|mogelijk|verkrijgbaar|leverbaar|geschikt|disponible|adapt[ée])|\s+(?:leider\s+)?un(?:geeignet|suitable|available))/giu;
+/** "(nicht vegan)", "not suitable for vegetarians", "vegan leider nicht möglich" */
+const withoutNoDiet = denying("vegan|vegetar|veggie|v[ée]g[ée]t");
 /** A few words on both sides of `at`. */
 const around = (text: string, at: number) => {
   const from = at < 25 ? 0 : text.indexOf(" ", at - 25) + 1;
@@ -316,7 +310,7 @@ function isShut(line: string): boolean {
 }
 /** "bis 6.1.", "ab 24.12.", "vom 1.1. bis 31.1." */
 const OPEN_END =
-  /(?:(\d{1,2})\.\s?(\d{1,2})\.?(?:\d{2,4})?\s*)?(?:bis|ab|seit|until|till|from|since|tot|vanaf|jusqu'au|[-–])\s*(?:zum\s+)?(\d{1,2})\.\s?(\d{1,2})(?!\d|\s*(?:uhr|h|pm|am)(?!\p{L}))/iu;
+  /(?:(\d{1,2})\.\s?(\d{1,2})\.?(?:\d{2,4})?\s*)?(?:bis|ab|seit|until|till|from|since|tot|vanaf|jusqu'au|[-–])\s*(?:zum\s+)?(\d{1,2})\.\s?(0?[1-9]|1[0-2])(?!\d|\s*(?:uhr|h|pm|am)(?!\p{L}))/iu;
 /** "24.12. bis 6.1.": holidays. Longer than three weeks, or with one end, there may be no lunch. */
 function isShortBreak([, day, month, toDay, toMonth]: RegExpExecArray): boolean {
   if (!day || !month) return false;
@@ -326,7 +320,7 @@ function isShortBreak([, day, month, toDay, toMonth]: RegExpExecArray): boolean 
 const SHUT_NOW =
   /(?<!\p{L})(ist|is|est|bleibt|zur ?zeit|derzeit|momentan|aktuell|leider|heute|vor[üu]bergehend|noch|bis auf weiteres|currently|temporarily|today|now|until further notice|nog|momenteel|tijdelijk|vandaag|actuellement|temporairement|geschlossen|closed|gesloten|ferm[ée]e?s?)(?!\p{L})/giu;
 const ON_HOLIDAYS =
-  /feiertag|holiday|feestdag|f[ée]ri[ée]|abend|evening|avond|soir|night|wochenend|week-?end|gesellschaft|\d{1,2}\.\s?\d{1,2}|\d\s*(uhr|h|pm|am)(?!\p{L})/iu;
+  /feiertag|bei veranstaltungen|holiday|feestdag|f[ée]ri[ée]|abend|evening|avond|soir|night|wochenend|week-?end|gesellschaft|\d{1,2}\.\s?\d{1,2}|\d\s*(uhr|h|pm|am)(?!\p{L})/iu;
 const NOON_FIRST =
   /^\W*((am|zu|le|the) )?(mittags?|middag|noon|lunch(time)?|midi|d[ée]jeuner)(?!\p{L}|[- ]*(men[uü]|speci|deal|kaart|karte|tisch))/iu;
 const JUST_NOON =

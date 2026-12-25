@@ -18,6 +18,7 @@ import { CURRENCIES, currencyOf } from "@openwebmap/shared/ask";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { currencyAt, moneysOn } from "./area.ts";
+import { denying } from "./extract/denied.ts";
 import { fold } from "./extract/match.ts";
 import { isMeal, isSnack, mains } from "./extract/menu.ts";
 import { NEGATED } from "./extract/traits.ts";
@@ -424,11 +425,13 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
 const BETWEEN = /^(gibt|es|auch|gerne|ist|sind|is|are|also|available|as|ook|aussi)$/i;
 /** "Pizza glutenfrei", "mit glutenfreiem Boden", but "nicht glutenfrei", "mit glutenfreiem Bier" */
 const isGlutenFree = (quote: string) => {
-  const line = quote.replace(GLUTEN_FREE, "glutenfree");
-  return line.includes("glutenfree") && !NO_GLUTEN_FREE.test(line) && !FREE_BESIDES.test(line);
+  const line = withoutNoGlutenFree(quote.replace(GLUTEN_FREE, "glutenfree"));
+  return line.includes("glutenfree") && !FREE_DRINK.test(line) && !FREE_BESIDES.test(line);
 };
-const NO_GLUTEN_FREE =
-  /(?<!\p{L})(nicht|not|niet|non|no|kein\p{L}*|geen|pas|nie|never|leider|weder|noch|neither|nor|ni|ohne|without|zonder)[\s-]+(\p{L}+\s+){0,4}glutenfree|glutenfree\p{L}*[\s:=?–-]*((nein|no|nee|non)(?![\s-]*\p{L})|(\p{L}+\s+){0,3}(nicht|not|niet|pas)(?!\p{L}))|(?<!\p{L})(mit|with|met|avec|und|and|en|et)\s+\p{L}*(bier|beer|bi[èe]re|dessert|nachtisch|eis|kuchen|cake|so(ß|ss)e|sauce)\s+glutenfree/iu;
+const withoutNoGlutenFree = denying("glutenfree");
+/** "mit Bier glutenfrei" */
+const FREE_DRINK =
+  /(?<!\p{L})(mit|with|met|avec|und|and|en|et)\s+(\p{L}*bier|beer|bi[èe]re|dessert|nachtisch|eis|kuchen|cake)\s+glutenfree/iu;
 const DOUGH =
   "\\p{L}*(teig|b[öo]den|brot|br[öo]tchen|buns?|nudeln|pasta|base|crust|dough|bread|noodles|bodem|deeg|brood|p[âa]te|pain)(?!\\p{L})";
 const TO_HAVE =
