@@ -114,6 +114,7 @@ village is always a part.
 | a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the municipality or the part of it with a border that shows it, else to a settlement that has it, here or elsewhere, else to a state or county of this name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut". "Salzburg" written in the next village is the city, not the state around both |
 | where the municipality is the town, a settlement in it whose name is the municipality's with or without an addition, or with a word shortened ("St. Jakob" for Sankt Jakob, not the other way round), or such a name that no settlement within 15 km and no border around has, means the municipality: "Rennweg" in Rennweg am Katschberg, "Grünbach bei Freistadt" in Grünbach. The settlement stays as a part; what a longer name adds is lost if it isn't on the map. Not "Davos Wiesen" in Davos, where another settlement within 15 km has the municipality's name | register | houses, town shown, in the part of the map that was looked at: Waldviertel 93.7 → 99.9 %, Mühlviertel 96.8 → 99.1 %. Tried and left out: names with other words missing ("Spittal/Drau") or only spelled alike, which won nothing and cost 2.4 points in the part of the Waldviertel nobody looks at |
 | there, the municipality's name with a number after it ("Praha 4", "Praha 412") means the municipality too | register | Prague, houses, town shown: 99.86 → 99.99 % |
+| `name:suffix` belongs to the name: "Blankenburg" + "(Harz)" (`Tags::full_name`). `name:prefix` doesn't: it says what a place is ("Stadt", "Ortsteil") | wiki, [Key:name:prefix](https://wiki.openstreetmap.org/wiki/Key:name:prefix) ("renderers should include" it), and the register | Harz, municipality right: houses 94.1 → 99.99 %, roads 82.1 → 99.95 %. 8 of Sachsen-Anhalt's municipalities have one |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
 ### Parts of a town
@@ -121,6 +122,7 @@ village is always a part.
 | Rule | Source | Evidence |
 |---|---|---|
 | the village that a section has its name from ("Sart-lez-Spa" of "Sart") | register | Liège, streets: place right 94.0 → 96.0 % |
+| … but a section can have several villages, and then its name, or a house that repeats it, doesn't say which: the nearest village and settlement in it are parts too, where the town is only as exact as the municipality | register | Anhalt: place right for roads 93.0 → 96.1 %, POIs 95.2 → 97.0 %, houses 95.0 → 95.3 %; in the third nobody looks at 98.7 → 99.7, 99.1 → 100 and 99.8 → 99.9 %. Nothing changes in Namur, Vysočina, Tirol and the Waldviertel |
 | all settlements whose outline the object is in | wiki, [Key:place](https://wiki.openstreetmap.org/wiki/Key:place) | |
 | what its own tags or most neighbours name (`addr:suburb`, `addr:quarter`, `addr:neighbourhood`, `addr:hamlet`, `addr:place`, and `addr:village` beside an `addr:city`), if that is in the same municipality and isn't only the section's name ("Praha 12") | wiki, [Key:addr](https://wiki.openstreetmap.org/wiki/Key:addr:*) | Prague, POIs: place right 90.9 → 95.2 % |
 | … asked are houses within 200 m, and one that has `addr:place` instead of a street only by objects on that same place | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | Waldviertel, houses, no false place: 91.9 → 98.2 %. Few houses in a town name a part of it, all in the hamlet beside it do |
@@ -241,7 +243,7 @@ the same day.
 - **Town shown**: is the town on the card the register's place or its municipality?
 - **No false place**: is one of the smaller places named *another* locality of the register? Ours are judged one by one, the dump's field by
   field.
-- Only `name` and `name:<language>` of an object count as named, because the dump shows no others.
+- Only `name` (with its `name:suffix`) and `name:<language>` of an object count as named, because the dump shows no others.
 - The Belgian register's marks that tell two post offices apart ("Liège_", "Cuesmes (7033)") are taken off first.
 - **Held back**: a third of the map (cells of about 10 km, chosen by a hash) is only counted, never looked at while
   looking for rules. Whole countries are held back too: Flanders, the Netherlands, Denmark, Switzerland, Liechtenstein, Slovenia, Berlin,
