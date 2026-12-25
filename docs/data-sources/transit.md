@@ -677,13 +677,13 @@ City transport is there for Bratislava only, and no regional buses: `noCities`.
   | | Of ŽSR's 2,304 trips | What happens |
   |---|---|---|
   | ÖBB | 108, most only up to the border | the same numbers: boards list them once |
-  | Brno | 36, without numbers | 53 trips that ŽSR has whole are left out of Brno's file (`not_in` with `not_in_m`, stations at most 300 m apart) while ŽSR's is good. Checked with other code for 75 days: 1,368 rides left out, each is at ŽSR on that day at the same minutes |
+  | Brno | 36, without numbers | 54 trips that ŽSR has whole are left out of Brno's file (`not_in` with `not_in_m`, stations at most 300 m apart) while ŽSR's is good. Checked with other code for 75 days: 1,378 rides left out, each is at ŽSR on that day at the same minutes |
   | DELFI | 15, Štúrovo to Děčín | the same numbers |
   | Prague | EC 120 and rj 270 | they were regional trains on "R18" and "R19" there. With `"rail_class": "numbers"` they are "EC 120" and "rj 270", long-distance, and the boards list them once |
   | Switzerland | 5, Zürich to Feldkirch | the same numbers |
 
   Poland's files have no trains.
-- **Twice on a board:** the part between Veselí nad Moravou and Myjava of trains that go on in Brno's file (to Hodonín, Břeclav or Zaječí): one on a weekday, nine on a Saturday or Sunday.
+- **Twice on a board:** the part between Veselí nad Moravou and Myjava of trains that go on in Brno's file (to Hodonín, Břeclav or Zaječí): one on a weekday, eight on a Saturday, nine on a Sunday.
   ŽSR has only that part, and without Brno's the ride on would need a change.
 - **Not `required`,** but watched (`max_age_days`).
 

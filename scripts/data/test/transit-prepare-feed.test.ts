@@ -900,16 +900,17 @@ describe("transit-prepare-feed.py", () => {
   });
 
   it("leaves out a trip that people stay on from or to only if one trip there has those rides too", () => {
-    // from a at :00 over b at :10 to c at :20
+    // from a at :00 over b at :10 and c at :20 to d at :30
     const at = (trip: string, hour: number, stops: string, noBoarding = "", noLeaving = "") =>
       [...stops].map((s) => {
-        const time = `${hour}:${"abc".indexOf(s)}0:00`;
-        return `${trip},${time},${time},${s},${"abc".indexOf(s)},${+noBoarding.includes(s)},${+noLeaving.includes(s)}`;
+        const time = `${hour}:${"abcd".indexOf(s)}0:00`;
+        return `${trip},${time},${time},${s},${"abcd".indexOf(s)},${+noBoarding.includes(s)},${+noLeaving.includes(s)}`;
       });
     const file = (trips: string[], times: string[]) => ({
       "calendar.txt": FILES["calendar.txt"],
       "routes.txt": "route_id,agency_id,route_short_name,route_type\nr,A,S9,2\n",
-      "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\na,A,48,17\nb,B,49,17\nc,C,50,17\n",
+      "stops.txt":
+        "stop_id,stop_name,stop_lat,stop_lon\na,A,48,17\nb,B,49,17\nc,C,50,17\nd,D,51,17\n",
       "trips.txt": ["route_id,service_id,trip_id,block_id", ...trips, ""].join("\n"),
       "stop_times.txt": [
         "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type",
@@ -919,7 +920,7 @@ describe("transit-prepare-feed.py", () => {
     });
     const other = feed(
       file(
-        [1, 2, 3, 4, 5, 6].map((t) => `r,now,${t},`),
+        [1, 2, 3, 4, 5, 6, 7, 8, 9].map((t) => `r,now,${t},`),
         [
           ...at("1", 8, "bc"), // the second part only
           ...at("2", 9, "abc"),
@@ -927,15 +928,25 @@ describe("transit-prepare-feed.py", () => {
           ...at("4", 10, "bc"),
           ...at("5", 11, "abc", "", "b"), // not from a to b
           ...at("6", 12, "abc", "a"), // not from a
+          ...at("7", 13, "acd"), // passes b, where people get on
+          ...at("8", 14, "abd"), // passes c, where people get off
+          ...at("9", 15, "abc", "a"),
         ],
       ),
       "other",
     );
-    const hours = [8, 9, 10, 11, 12];
+    const hours = [8, 9, 10, 11, 12, 13, 14, 15];
+    const parts: Record<number, [string, string]> = { 13: ["abc", "cd"], 14: ["ab", "bcd"] };
     const zip = feed(
       file(
         hours.flatMap((h) => [`r,now,${h}x,${h}`, `r,now,${h}y,${h}`]),
-        hours.flatMap((h) => [...at(`${h}x`, h, "ab"), ...at(`${h}y`, h, "bc")]),
+        hours
+          .flatMap((h) => {
+            const [x, y] = parts[h] ?? ["ab", "bc"];
+            return [...at(`${h}x`, h, x), ...at(`${h}y`, h, y)];
+          })
+          // (the second part is there before the first one leaves: it still comes after it)
+          .map((row) => row.replace("15y,15:10:00", "15y,14:55:00")),
       ),
     );
     run(zip, "--first-day", "2026-12-10", "--days", "10", "--not-in", other);
@@ -947,6 +958,12 @@ describe("transit-prepare-feed.py", () => {
       "11x",
       "12x",
       "12y",
+      "13x",
+      "13y",
+      "14x",
+      "14y",
+      "15x",
+      "15y",
     ]);
   });
 

@@ -504,9 +504,11 @@ def trips_in(z, other, keep, lo, hi, metres=None):
                 for i, (_, stop, minutes, ours) in enumerate(calls[trip])]
         for other in filter(None, map(calls.get, rest[trip])):
             # from the stops before this trip people come, to those after it they go on
-            if min(other[0][2], default="") < min(calls[trip][0][2], default=""):
+            # (which one is first tells the departure at its first stop; both when that is the same minute)
+            its, this = (max(c[0][2], default="") for c in (other, calls[trip]))
+            if its <= this:
                 need += [(stop, minutes, (can[0], False)) for _, stop, minutes, can in other[:-1]]
-            else:
+            if its >= this:
                 need += [(stop, minutes, (False, can[1])) for _, stop, minutes, can in other[1:]]
         for stop, minutes, (board, leave) in need:
             if board or leave:
