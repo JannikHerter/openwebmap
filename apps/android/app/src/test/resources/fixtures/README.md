@@ -66,3 +66,7 @@ texts added by `scripts/data/offline-wiki-texts.py`, then stored with 4 KB pages
 district Rollingen and a shop and a house on one of them whose address city is Rollingen),
 built with `geocoder build --out <dir> < hn-city.jsonl`, cut with `geocoder offline --index
 <dir> --bbox 6.09,49.72,6.19,49.75 --region hn-city` and stored with 4 KB pages (57 KB).
+
+`offline/other-town.search.sqlite` is made the same way from `offline/other-town.jsonl` (the dump of
+the geocoder's test `a_street_without_the_number_in_the_town_typed`: Tübingen and a village of its
+district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7).
