@@ -44,7 +44,7 @@ pub fn explain(file: &Arc<File>) -> io::Result<()> {
     let (pack, _) = owm_store::drive(&store, &mut owm_store::retry(|s: &Store| Pack::open(s, id)), 0, read).expect("a pack");
     for q in std::io::stdin().lock().lines() {
         let line = q?;
-        let mut parts = line.split('\t');
+        let mut parts = line.split('\\t');
         let q = parts.next().unwrap_or_default();
         println!("{line}");
         let at: Vec<f64> = parts.filter_map(|p| p.parse().ok()).collect();
