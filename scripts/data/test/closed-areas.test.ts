@@ -62,6 +62,8 @@ describe("closed-areas.ts", () => {
     expect(more).toEqual([]);
     expect(only).toMatchObject({ country: "am" });
     expect(only?.outline[0]).toEqual([44.5, 40]);
+    // a road through it stays open: still no stop in there
+    expect(closedAreas(map, ["am-az:1:trunk:1"])).toEqual([only]);
     expect(() => closedAreas(map, ["am-az:2"])).toThrow("am-az:2: OSM has 1 such areas");
     expect(() => closedAreas(map, ["am-tr:1"])).toThrow("no country relation");
   });

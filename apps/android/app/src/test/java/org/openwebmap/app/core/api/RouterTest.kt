@@ -30,11 +30,13 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.setServedRegion
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
@@ -204,6 +206,31 @@ class RouterTest {
             router.liveRoute(points, TravelMode.CAR, options, "live-1", reroute = reroute)
             assertEquals(atOnce, most)
             assertEquals((0..5).toList(), asked)
+        }
+    }
+
+    @Test
+    fun `a stop in an enclave is refused, but not a driver on the road through it`() = runTest {
+        val (karki, yeghegnadzor) = LngLat(44.955, 39.79) to LngLat(45.33, 39.76)
+        http.on("/api/route/route") {
+            val line = encodePolyline(listOf(karki, yeghegnadzor), 6)
+            ok("""{"trip":{"summary":{"length":40,"time":3000},"legs":[{"shape":"$line","maneuvers":[{"type":1,"begin_shape_index":0,"length":40,"time":3000}]}]}}""")
+        }
+        suspend fun refused(from: LngLat, to: LngLat, headingDeg: Double? = null, reroute: Boolean = false) = try {
+            router.liveRoute(listOf(from, to), TravelMode.CAR, RouteOptions(), "live-1", headingDeg, reroute = reroute)
+            false
+        } catch (e: RoutingException) {
+            e.noRoute
+        }
+        setServedRegion(BUILT_IN_REGION.copy(countries = setOf("am")))
+        try {
+            assertTrue(refused(karki, yeghegnadzor))
+            assertTrue(refused(yeghegnadzor, karki, headingDeg = 90.0, reroute = true))
+            assertEquals(0, http.to("/api/route/route").size)
+            assertFalse(refused(karki, yeghegnadzor, reroute = true))
+            assertFalse(refused(karki, yeghegnadzor, headingDeg = 90.0))
+        } finally {
+            setServedRegion(BUILT_IN_REGION)
         }
     }
 

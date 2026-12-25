@@ -29,7 +29,7 @@ export interface ClosedArea {
   outline: Position[];
 }
 
-/** `entries`: as in CLOSED_AREAS, "ge:2", or CLOSED_BORDERS, "am-az:3" (its enclaves). */
+/** `entries`: as in CLOSED_AREAS, "ge:2", or CLOSED_BORDERS, "am-az:3" or "am-az:3:trunk:1" (its enclaves). */
 export function closedAreas(elements: (Way | Relation)[], entries: string[]): ClosedArea[] {
   const ways = new Map(elements.flatMap((e) => (e.type === "way" ? [[e.id, e] as const] : [])));
   const relations = elements.filter((e) => e.type === "relation");
@@ -87,7 +87,7 @@ export function closedAreas(elements: (Way | Relation)[], entries: string[]): Cl
   };
   return entries.flatMap((entry) => {
     const [, country = "", neighbour, wanted] =
-      /^([a-z]{2})(?:-([a-z]{2}))?:(\d+)$/.exec(entry) ?? [];
+      /^([a-z]{2})(?:-([a-z]{2}))?:(\d+)(?::[a-z]+:\d+)?$/.exec(entry) ?? [];
     const own = neighbour
       ? enclaves(country, neighbour)
       : areas.filter((a) => a.country === country);
@@ -158,8 +158,8 @@ ${countries.map((c) => `rel[boundary=administrative][admin_level=2]["ISO3166-1"=
 
 /**
  * CLOSED_AREAS and the CLOSED_BORDERS with enclaves, also of countries we don't serve yet: the apps
- * ask whether we do. Not where larger roads stay open through the enclaves ("am-az:3:trunk"): who
- * drives there needs a route from there.
+ * ask whether we do. Also where a larger road stays open through an enclave ("am-az:3:trunk:1"):
+ * routes lead through on it, but no stop is in there.
  */
 export const closedAreaEntries = (): string[] =>
   execFileSync(
@@ -173,7 +173,7 @@ export const closedAreaEntries = (): string[] =>
     { encoding: "utf8" },
   )
     .split(/\s+/)
-    .filter((entry) => /:[1-9]\d*$/.test(entry));
+    .filter((entry) => /^[a-z-]+:[1-9]/.test(entry));
 
 if (import.meta.main) {
   const file = process.argv[2];

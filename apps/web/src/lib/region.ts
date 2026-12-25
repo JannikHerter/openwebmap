@@ -59,7 +59,7 @@ export function unservedCountry(points: LngLat[], countryAt?: CountryAt): string
 /**
  * Whether one of these points is in an area that no route may enter. Its outlines (5 kB) are only
  * loaded for a point in the box around one. False when they can't be loaded: the router finds no way
- * into the big areas either, only for a stop in a small enclave it would lead to a road outside.
+ * into the big areas either. A stop in a small enclave would get a route to a road outside.
  */
 export function inClosedArea(points: LngLat[]): false | Promise<boolean> {
   const { countries } = servedRegion();

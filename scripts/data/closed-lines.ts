@@ -9,10 +9,10 @@
  *   (`status=partially_recognized_state` on the boundary relation). Nothing crosses their outlines.
  * - `am-az:3`: nothing crosses the border from Armenia to Azerbaijan, which has three enclaves in
  *   Armenia, nor the lines around those.
- * - `am-az:3:trunk`: the same, but roads of this class and above still run through the enclaves (not
- *   over the border around the country).
+ * - `am-az:3:trunk:1`: the same, but roads of this class and above still run through the enclaves
+ *   (not over the border around the country). One of the three has such a road.
  *
- * The number is what OSM had when somebody last looked. Any other, or an outline with a gap, is an
+ * The numbers are what OSM had when somebody last looked. Any other, or an outline with a gap, is an
  * error: an edit in OSM must not open a line, or close another one, without anybody noticing.
  *
  * Only the ways go that have nodes on both sides, or cut a corner of the line. After that no node
@@ -234,7 +234,7 @@ export function closedLines(entries: string[], osm: Osm): Closed {
   /**
    * The ways with nodes on both sides of the outline, and those that only cut a corner of it, where
    * `closed` says so of the boundary way. Roads of the classes in `open` stay. Every line has some
-   * over it: none means that the reading went wrong.
+   * over it: none means that the reading went wrong. Returns how many went, and how many stayed.
    */
   const cut = (
     line: string,
@@ -242,7 +242,7 @@ export function closedLines(entries: string[], osm: Osm): Closed {
     closed?: (way: number) => boolean,
     open: string[] = [],
   ) => {
-    let [found, count] = [0, 0];
+    let [count, stayed] = [0, 0];
     for (const { id, points: at } of roads) {
       const sides = at.map((p) => outline.has(p));
       const crosses = at.some((q, i) => {
@@ -251,8 +251,10 @@ export function closedLines(entries: string[], osm: Osm): Closed {
         return p && outline.over(p, q, sides[i] !== sides[i - 1]).some((w) => closed?.(w) ?? true);
       });
       if (!crosses) continue;
-      found++;
-      if (open.includes(osm.roads.get(id)?.replace(/_link$/, "") ?? "")) continue;
+      if (open.includes(osm.roads.get(id)?.replace(/_link$/, "") ?? "")) {
+        stayed++;
+        continue;
+      }
       count++;
       ways.add(id);
       // a ferry is also in the extract of the country at its other end
@@ -261,15 +263,15 @@ export function closedLines(entries: string[], osm: Osm): Closed {
         if (there) countries.add(there);
       }
     }
-    if (!found) throw new Error(`${line}: no roads or ferries over the line`);
-    return count;
+    if (!count && !stayed) throw new Error(`${line}: no roads or ferries over the line`);
+    return { count, stayed };
   };
 
   for (const entry of entries) {
-    const [, code = "", other, wanted, from] =
-      /^([a-z]{2})(?:-([a-z]{2}))?:(\d+)(?::([a-z]+))?$/.exec(entry) ?? [];
+    const [, code = "", other, wanted, from, through] =
+      /^([a-z]{2})(?:-([a-z]{2}))?:(\d+)(?::([a-z]+):(\d+))?$/.exec(entry) ?? [];
     if (!code || (from && (!other || !CLASSES.includes(from))))
-      throw new Error(`"${entry}" is neither like "ge:2" nor like "am-az:3" or "am-az:3:trunk"`);
+      throw new Error(`"${entry}" is neither like "ge:2" nor like "am-az:3" or "am-az:3:trunk:1"`);
     const home = country(code);
     const around = rings(code, home.ways, osm);
     // the neighbours' extracts have the roads across the border too
@@ -301,7 +303,14 @@ export function closedLines(entries: string[], osm: Osm): Closed {
       const into = enclaves.map((r, i) =>
         cut(`${entry}, enclave ${i + 1}`, new Outline([r], osm, code), undefined, open),
       );
-      report.push(`${entry}: ${over} ways, and at the enclaves ${into.join(", ") || "none"}`);
+      const passed = into.filter((i) => i.stayed).length;
+      if (from && passed !== Number(through))
+        throw new Error(
+          `${entry}: in OSM a road of class ${from} or above runs over the line of ${passed} enclaves, not ` +
+            `${through}. Look at what changed, then at CLOSED_BORDERS in regions.sh`,
+        );
+      const at = into.map((i) => `${i.count}${i.stayed ? ` (${i.stayed} stay open)` : ""}`);
+      report.push(`${entry}: ${over.count} ways, and at the enclaves ${at.join(", ") || "none"}`);
       continue;
     }
     const land = new Outline(around, osm, code);
@@ -318,7 +327,10 @@ export function closedLines(entries: string[], osm: Osm): Closed {
       );
     for (const area of areas) {
       const name = area.tags.get("name:en") ?? area.tags.get("name") ?? `relation ${area.id}`;
-      const count = cut(`${entry}, ${name}`, new Outline(rings(name, area.ways, osm), osm, name));
+      const { count } = cut(
+        `${entry}, ${name}`,
+        new Outline(rings(name, area.ways, osm), osm, name),
+      );
       report.push(`${entry}: ${name}, ${count} ways`);
     }
   }
