@@ -117,7 +117,7 @@ fn count(number: &str) -> Option<u32> {
     number[..digits].parse().ok()
 }
 
-fn split_numbers(written: &str) -> Vec<String> {
+pub(crate) fn split_numbers(written: &str) -> Vec<String> {
     let mut numbers: Vec<String> = Vec::new();
     for n in written.split([';', ',']).map(str::trim).filter(|n| !n.is_empty()) {
         if !numbers.iter().any(|m| m == n) {

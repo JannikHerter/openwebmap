@@ -119,6 +119,25 @@ that name none, on the map or not ("Aarhus C"). `addr:village` is never the town
 | there, the municipality's name with a title before it ("Hansestadt Kyritz") means the municipality, if no place has the whole name | data | 3,409 houses in Kyritz, 256 in Havelberg |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
+### Houses along a line
+
+Some houses are on the map only as a line from one number to another, with
+[`addr:interpolation`](https://wiki.openstreetmap.org/wiki/Addresses#Interpolation). `Evidence::houses_along` gives the houses between as
+objects that can be asked about like any other. There are few: about 470 lines in all the open regions together, 79 of them in Sachsen-Anhalt.
+
+| Rule | Source | Evidence |
+|---|---|---|
+| the numbers of the row (`odd`, `even`, `all`, `alphabetic`, or a step) lie evenly between two corners that are houses | wiki | see below |
+| nothing if the ends name two streets, or if `addr:inclusion=potential` says the houses may not exist | wiki | |
+| not a number that is on the map itself on that street within the witnesses' reach | meaning of the words | |
+| nothing if the houses would be less than 3 m apart: one number is wrong | register | of the neighbours in Belgium's register 1 in 100 are closer |
+
+Do these houses exist? Asked of the registers where they know the street: 324 of 369 in Sachsen-Anhalt, 44 of 57 in Vienna, 30 of 30 in Tirol, 4
+of 12 around Namur, in sum **402 of 468**. Of Sachsen-Anhalt's lines `odd`, `even` and `alphabetic` all 143 do; the missing ones are on lines
+with `all`. Half are within 3 to 5 m of the register's point, nine of ten within 5 to 37 m. That is worse than what we accept for a shop's
+number ([below](#results)), and still in: a shop shows its number to everybody, but a house between two others is only found by who
+searches for it, and that number exists. The dump has such rows too, 396 of our 416.
+
 ### Parts of a town
 
 | Rule | Source | Evidence |
@@ -401,8 +420,6 @@ Bold: the dump is better. What those are:
 - **Namur**: `addr:city` of the houses names another village than the register does (Arsimont for Falisolle). We repeat it, and
   the dump leaves it out more often.
 - **Tirol, place**: small places inside a village (a hamlet of Maurach): we name the hamlet and leave the village out.
-
-What isn't there yet: numbers along a line of `addr:interpolation`. There are 55 such lines in all eleven regions together.
 
 What we leave out on purpose: the house number of a shop that only has an address point beside it, as nearly everywhere in Czechia (there we
 know 4 % of the shops' numbers, the dump 2 %). Shops that do state their number show what the nearest address would be worth: within

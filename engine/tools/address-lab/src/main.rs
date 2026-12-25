@@ -34,6 +34,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   slim <dump.jsonl>                            a dump with only what is read here, each name once: a tenth of the size
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   tag <store> <key>                            every object with this tag, and its value
+  lines <store> <country>                      the houses along lines of `addr:interpolation`, with their answers
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   moves <store> <country> <rounds>             moves pieces of borders: does only change what `felt` says?
   twins <store> <country>                      borders and settlements that are the same place
@@ -57,6 +58,7 @@ fn main() -> ExitCode {
         ["spelled", store] => spelled(store),
         ["postcodes", store, country] => list_postcodes(store, country),
         ["tag", store, key] => tag(store, key),
+        ["lines", store, country] => lines(store, country),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["moves", store, country, rounds] => moves(store, country, rounds),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
@@ -286,6 +288,27 @@ fn tag(store: &str, key: &str) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     for t in osm::read(Path::new(store), |_, t| t.get(key).is_some())?.0 {
         writeln!(out, "{}\t{}", t.id, t.tags.get(key).unwrap_or(""))?;
+    }
+    out.flush()
+}
+
+fn lines(store: &str, country: &str) -> io::Result<()> {
+    let key = "addr:interpolation";
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any() || t.get(key).is_some())?;
+    let evidence = Evidence::new(&things, &groups);
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in things.iter().filter(|t| t.tags.get(key).is_some()) {
+        let houses = evidence.houses_along(line);
+        writeln!(out, "{}\t{}\t{} houses", line.id, line.tags.get(key).unwrap_or(""), houses.len())?;
+        for house in houses {
+            let (Some(at), Some(answer)) = (middle(&house.shape), evidence.ask(&Rules::default(), &house, country))
+            else {
+                continue;
+            };
+            let street = answer.street.map_or(String::new(), |s| s.0.name);
+            let postcode = answer.postcode.map_or(String::new(), |p| p.0);
+            writeln!(out, "\t{}\t{}\t{}\t{street}\t{postcode}", at.x, at.y, answer.numbers.join(";"))?;
+        }
     }
     out.flush()
 }

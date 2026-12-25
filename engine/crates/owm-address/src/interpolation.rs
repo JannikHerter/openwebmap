@@ -1,0 +1,152 @@
+//! House numbers that are on the map only as a line from one house to another: `addr:interpolation`
+//! (https://wiki.openstreetmap.org/wiki/Addresses#Interpolation).
+
+use crate::answer::split_numbers;
+use crate::evidence::{Evidence, Witness};
+use crate::geo::{Spot, distance2, metres_per_unit};
+use crate::reach::NEAR;
+use crate::thing::{Id, Shape, Tags, Thing};
+
+/// Metres. Of the neighbours in Belgium's register 1 in 100 are closer. A line whose houses would be has a wrong number.
+const APART: f64 = 3.0;
+
+impl Evidence {
+    /// The houses between those at the corners of a line, each as an object that can be asked about; they all have the line's
+    /// id. A number that is on the map itself isn't among them.
+    ///
+    /// All of this lies within [`Thing::reach`] of the line: when something there changes, the line is asked again.
+    pub fn houses_along(&self, line: &Thing) -> Vec<Thing> {
+        let mut houses = Vec::new();
+        // ("potential": all numbers there could be, whether there are houses or not)
+        let Some(row) = line.tags.get("addr:interpolation").map(str::trim) else { return houses };
+        let (Shape::Lines(lines) | Shape::Area(lines)) = &line.shape else { return houses };
+        if line.tags.get("addr:inclusion") == Some("potential") {
+            return houses;
+        }
+        for corners in lines {
+            // those with a number that doesn't fit into the row, 12b between 12 and 14, are left out
+            let ends: Vec<_> =
+                corners.iter().enumerate().filter_map(|(n, p)| Some((n, self.end(*p, row)?))).collect();
+            for pair in ends.windows(2) {
+                let ((from, a), (to, b)) = (&pair[0], &pair[1]);
+                self.between(a, b, step(row), &corners[*from..=*to], line.id, &mut houses);
+            }
+        }
+        houses
+    }
+
+    /// The house at a corner of the line.
+    fn end(&self, at: Spot, row: &str) -> Option<End<'_>> {
+        let here = self.witnesses_near(at, 1.0, None).into_iter().map(|w| w.1);
+        let here = here.filter(|w| w.at == at && matches!(w.id, Id::Node(_)));
+        let ends = here.filter_map(|house| {
+            let written = self.words.text(house.number?);
+            let (number, rank) = rank(row, written)?;
+            Some(End { house, number, rank, small: written.ends_with(|c: char| c.is_ascii_lowercase()) })
+        });
+        ends.min_by_key(|e| e.house.id)
+    }
+
+    fn between(&self, a: &End, b: &End, step: u32, line: &[Spot], id: Id, houses: &mut Vec<Thing>) {
+        let (many, rest) = (a.rank.abs_diff(b.rank) / step, a.rank.abs_diff(b.rank) % step);
+        let length: f64 = line.windows(2).map(|w| distance2(w[0], w[1]).sqrt()).sum();
+        let apart = length / f64::from(many.max(1));
+        if a.number != b.number || rest != 0 || apart * metres_per_unit(line[0]) < APART {
+            return;
+        }
+        // what both say, or one of them if the other says nothing
+        let said = [
+            ("addr:street", a.house.street, b.house.street),
+            ("addr:place", a.house.place, b.house.place),
+            ("addr:city", a.house.town, b.house.town),
+            ("addr:postcode", a.house.postcode, b.house.postcode),
+        ];
+        let mut tags: Vec<(&str, &str)> = Vec::new();
+        for (key, one, other) in said {
+            match (one, other) {
+                // two streets: nobody knows where one ends
+                (Some(x), Some(y)) if x != y && key == "addr:street" => return,
+                (Some(x), Some(y)) if x != y => {}
+                (Some(x), _) | (None, Some(x)) => tags.push((key, self.words.text(x))),
+                (None, None) => {}
+            }
+        }
+        let (street, place) =
+            (a.house.street_key.or(b.house.street_key), a.house.place_key.or(b.house.place_key));
+        if street.is_none() && place.is_none() {
+            return;
+        }
+        let same = |w: &Witness| if street.is_some() { w.street_key == street } else { w.place_key == place };
+        for n in 1..many {
+            let rank = if a.rank < b.rank { a.rank + n * step } else { a.rank - n * step };
+            let number = if a.number.is_empty() {
+                rank.to_string()
+            } else {
+                let letter = char::from(b'A' + rank as u8 - 1);
+                format!(
+                    "{}{}",
+                    a.number,
+                    if a.small || b.small { letter.to_ascii_lowercase() } else { letter }
+                )
+            };
+            let at = along(line, apart * f64::from(n));
+            let mapped =
+                |w: &Witness| w.number.is_some_and(|m| split_numbers(self.words.text(m)).contains(&number));
+            if self.witnesses_near(at, NEAR, None).iter().any(|(_, w)| same(w) && mapped(w)) {
+                continue;
+            }
+            let tags = Tags::new(tags.iter().copied().chain([("addr:housenumber", &*number)]));
+            houses.push(Thing { id, tags, shape: Shape::Point(at) });
+        }
+    }
+}
+
+struct End<'a> {
+    house: &'a Witness,
+    /// What the numbers of a row have in common: 7 of "7b" if the letters count, else nothing.
+    number: &'a str,
+    rank: u32,
+    small: bool,
+}
+
+/// From one number to the next.
+fn step(row: &str) -> u32 {
+    match row {
+        "odd" | "even" => 2,
+        _ => row.parse().ok().filter(|n| *n > 0).unwrap_or(1),
+    }
+}
+
+/// Where a number is in a row, if it can be in one of this kind: 14, or 2 of "7b" (and 0 of "7").
+fn rank<'a>(row: &str, number: &'a str) -> Option<(&'a str, u32)> {
+    let whole = || number.parse::<u32>().ok().map(|n| ("", n));
+    match row {
+        "odd" => whole().filter(|n| n.1 % 2 == 1),
+        "even" => whole().filter(|n| n.1 % 2 == 0),
+        "alphabetic" => {
+            let digits = number.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+            let rank = match number.as_bytes()[digits.len()..] {
+                [] => 0,
+                [letter] => u32::from(letter.to_ascii_uppercase() - b'A') + 1,
+                _ => return None,
+            };
+            digits.parse::<u32>().is_ok().then_some((digits, rank))
+        }
+        "all" => whole(),
+        _ => whole().filter(|_| row.parse::<u32>().is_ok_and(|n| n > 0)),
+    }
+}
+
+/// The point this many units from the start of a line.
+fn along(line: &[Spot], mut units: f64) -> Spot {
+    for w in line.windows(2) {
+        let length = distance2(w[0], w[1]).sqrt();
+        if units <= length && length > 0.0 {
+            let part = units / length;
+            let to = |a: u32, b: u32| (f64::from(a) + part * (f64::from(b) - f64::from(a))) as u32;
+            return Spot { x: to(w[0].x, w[1].x), y: to(w[0].y, w[1].y) };
+        }
+        units -= length;
+    }
+    line[line.len() - 1]
+}
