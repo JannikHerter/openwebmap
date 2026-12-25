@@ -100,8 +100,9 @@ function shapesOf(geometry: unknown): Position[][] {
   return [];
 }
 
-/** "Im Anschluss folgen weitere Arbeiten": the closure ends with its date. */
-const NEXT_PHASE = /,? ?\bim Anschluss folgen weitere Arbeiten[^.]*\.?/i;
+/** "Im Anschluss folgen weitere Arbeiten (bis Anfang 2027)": the closure ends with its date. */
+const NEXT_PHASE =
+  /,? ?\bim Anschluss folgen weitere (Arbeiten|Bauphasen)( \(?bis \p{L}+ \d{4}\)?)?\.?/iu;
 
 /**
  * That one direction is left open speaks against a closure (`closingOf`), but not where the record

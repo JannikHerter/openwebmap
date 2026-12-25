@@ -879,8 +879,8 @@ must say the same part of the road. The office's own text must still say "gesper
 speaks against it (lorries only, narrowed, at night, "wieder frei"): its `tstore` is when a report began
 (it equals `validity.from` in 87 of 102 reports), so a change since the editors described the closure
 shows only there. What either text says about time is read as in the
-[German states](#closures-of-three-german-states-de--saxony-brandenburg-schleswig-holstein): anything but
-the known forms leaves a penalty (no closure on 25 December 2026). The editors' "Vollsperrung" on a street that their own text calls
+[German states](#closures-of-three-german-states-de--saxony-brandenburg-schleswig-holstein): a number
+or a listed word outside the known forms leaves a penalty (no closure on 25 December 2026). The editors' "Vollsperrung" on a street that their own text calls
 narrowed, a closed ramp or turn, and closures on some nights don't count. For one direction the
 two files must also draw the line the same way. (Of the editors' 30 such lines, 26 run towards the place
 named after "Richtung", a 27th as the other file's "stadtauswärts" says. The other three close
