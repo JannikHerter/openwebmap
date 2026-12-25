@@ -569,7 +569,7 @@ export class FakeMap extends Evented {
   _resizeInternal() {}
   resize() {
     const still = !this.isMoving();
-    if (still) this.fire("movestart");
+    if (still) this.fire("movestart").fire("move");
     this.fire("resize");
     if (still) this.fire("moveend");
     return this;

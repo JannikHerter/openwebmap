@@ -1,4 +1,5 @@
 import type { FuelKind, FuelPrices, FuelSource } from "@openwebmap/shared";
+import type { PlacesFeedId } from "../feeds.ts";
 import { unzipFirst } from "../weather/mosmix.ts";
 
 /**
@@ -22,10 +23,13 @@ export interface FeedStation {
   served?: FuelKind[];
 }
 
+/** The ids that have a line in ../feeds.ts, as `fuel-<id>`. */
+type WithStatus<Id> = Id extends `fuel-${infer Fuel}` ? Fuel : never;
+
 /** One feed: where it is, how it is read, and what the apps need to credit and name it. */
 export interface FuelFeed {
   /** `fuel-<id>` is its line in `/v1/sources` (../feeds.ts). */
-  id: string;
+  id: WithStatus<PlacesFeedId>;
   /** ISO code in lower case. */
   country: string;
   timeZone: string;

@@ -309,6 +309,29 @@ class GeocoderTest {
     }
 
     @Test
+    fun `a place searched by its abbreviation comes before what is called after it`() {
+        val berlin = SearchView(LngLat(13.4, 52.52), 10.0)
+        val taxi = at("N1", "KaDeWe", 13.342, 52.502, "amenity=taxi")
+        val store = at("N2", "Kaufhaus des Westens", 13.341, 52.5016, "shop=department_store", "Q1")
+            .copy(otherNames = listOf("KaDeWe"))
+        // (the geocoder's best guess worldwide is something else here)
+        for (q in listOf("KaDeWe", "kadewe ")) {
+            assertEquals(q, listOf("N2", "N1"), ids(mergeResults(listOf(taxi, store), emptyList(), q, 8, berlin)))
+        }
+        // a few small letters are as likely the start of a name: the geocoder's order stays
+        val munich = SearchView(LngLat(11.57, 48.14), 10.0)
+        val street = at("N3", "Tumblingerstraße", 11.556, 48.126, "highway=residential")
+        val uni = at("N4", "Technische Universität", 11.567, 48.149, "amenity=university").copy(otherNames = listOf("TUM"))
+        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(street, uni), emptyList(), "TUM", 8, munich)))
+        assertEquals(listOf("N3", "N4"), ids(mergeResults(listOf(street, uni), emptyList(), "tum", 8, munich)))
+        // read from the answer
+        val properties = PhotonProperties(name = "Kaufhaus des Westens", other_names = listOf("KaDeWe"), countrycode = "DE")
+        val place = placeFromPhoton(PhotonFeature(PhotonGeometry(listOf(13.341, 52.5016)), properties), "de")!!
+        assertEquals(listOf("KaDeWe"), place.otherNames)
+        assertEquals("Kaufhaus des Westens", place.name)
+    }
+
+    @Test
     fun `a French house number means that address in either order`() {
         val lyon = SearchView(LngLat(4.83, 45.76), 10.0)
         val station = at("N1", "Place Bellecour", 4.832, 45.757, "railway=station", "Q1", address = "69002 Lyon")

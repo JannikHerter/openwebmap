@@ -538,9 +538,21 @@ export interface ChargeLocation {
    * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
    * bnetza: the German register (locations, no live state); bfe: Switzerland's charging
    * points with their live state (Swiss Federal Office of Energy); ecomovement: Belgium's
-   * charge points from Eco-Movement's AFIR API (no live state).
+   * charge points from Eco-Movement's AFIR API (no live state); irve, fintraffic, vialietuva,
+   * tii, yme: the access points of France, Finland, Lithuania, Ireland and Greece (live state).
    */
-  source: "ndw" | "chargy" | "ocpdb" | "bnetza" | "bfe" | "ecomovement";
+  source:
+    | "ndw"
+    | "chargy"
+    | "ocpdb"
+    | "bnetza"
+    | "bfe"
+    | "ecomovement"
+    | "irve"
+    | "fintraffic"
+    | "vialietuva"
+    | "tii"
+    | "yme";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
@@ -898,8 +910,8 @@ export type ForecastSky =
 
 export interface ForecastHour {
   /**
-   * ISO time of the values: the temperature at that time; precipitation and the sky are of
-   * the hour before it (as MOSMIX's `RR1c`, `ww`).
+   * ISO time of the values: the temperature and the wind at that time; precipitation and the
+   * sky are of the hour before it (as MOSMIX's `RR1c`, `ww`).
    */
   time: string;
   tempC: number;
