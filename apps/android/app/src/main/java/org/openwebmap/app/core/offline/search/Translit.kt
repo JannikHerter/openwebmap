@@ -78,7 +78,8 @@ private fun greek(s: String, i: Int): Pair<String, Int>? {
 private fun armenian(s: String, i: Int): Pair<String, Int>? {
     val one = ARMENIAN.getOrNull(s[i] - '\u0561') ?: return null
     val next = s.getOrNull(i + 1)
-    val starts = i == 0 || !s[i - 1].isLetter()
+    // the letter of a house number starts no word: "3Ե" is "3e", as people type it
+    val starts = i == 0 || !s[i - 1].isLetterOrDigit()
     return when {
         s[i] == 'ո' && next == 'ւ' -> "u" to 2
         s[i] == 'ե' && starts -> "ye" to 1

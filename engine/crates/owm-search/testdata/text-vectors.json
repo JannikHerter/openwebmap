@@ -1365,6 +1365,37 @@
     ]
   },
   {
+    "fold": "3ե",
+    "housenumber": "3e",
+    "in": "3Ե",
+    "latin": "3e",
+    "phrase": "3ե",
+    "postcode": "3ե",
+    "query_words": [
+      "3ե"
+    ],
+    "words": [
+      "3ե"
+    ]
+  },
+  {
+    "fold": "10-2ո",
+    "housenumber": "10-2o",
+    "in": "10-2Ո",
+    "latin": "10-2o",
+    "phrase": "10 2ո",
+    "postcode": "102ո",
+    "query_words": [
+      "10",
+      "2ո"
+    ],
+    "words": [
+      "10",
+      "2ո",
+      "102ո"
+    ]
+  },
+  {
     "fold": "օվկիանոս եւ ով",
     "housenumber": "ovkianosevov",
     "in": "Օվկիանոս և ով",
