@@ -44,3 +44,11 @@
   grid-row: span 2;
   justify-self: end;
 }
+/* "No connection from … to …" in the opened trip, as in the list */
+.leg-alert:has(> svg + span) {
+  display: flex;
+  gap: 5px;
+}
+.leg-alert > svg {
+  flex: none;
+}
