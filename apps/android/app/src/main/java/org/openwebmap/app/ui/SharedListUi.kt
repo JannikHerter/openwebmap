@@ -63,7 +63,10 @@ fun SharedListPanel(vm: AppViewModel, saved: Places) {
         val keys = saved.saved.map { placeKey(it.place) }.toSet()
         val isSaved = { p: SavedPlace -> placeKey(p.place) in keys }
         val name = stringResource(R.string.sharedList)
-        val news = remember(saved.saved, list, name) { withSavedCopy(saved.saved, list, name).saved !== saved.saved }
+        val news = remember(saved.saved, list, name) {
+            // (with places that don't fit, the button says so)
+            withSavedCopy(saved.saved, list, name).let { it.saved !== saved.saved || it.skipped > 0 }
+        }
         val n = list.places.size
         Column(Modifier.padding(horizontal = 16.dp)) {
             if (list.name.isNotEmpty()) Text(list.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

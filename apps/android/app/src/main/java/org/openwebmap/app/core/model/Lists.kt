@@ -127,7 +127,8 @@ fun withoutList(saved: List<SavedPlace>, list: String, andPlaces: Boolean): List
 /**
  * Takes back what a change made of the places (`before` → `after`), and only that: what was saved
  * or changed since (`now`) stays. A removed place goes back where it was, a changed one gets its
- * lists back. A Home or Work given to another place meanwhile stays there.
+ * lists back. One that was saved again meanwhile gets back what it has none of now. A Home or
+ * Work given to another place meanwhile stays there.
  */
 fun withUndone(now: List<SavedPlace>, before: List<SavedPlace>, after: List<SavedPlace>): List<SavedPlace> {
     val kept = after.associateBy { it.place.id }
@@ -137,7 +138,18 @@ fun withUndone(now: List<SavedPlace>, before: List<SavedPlace>, after: List<Save
     val places = now.mapTo(ArrayList(now.size)) { p ->
         val old = was[p.place.id]
         val changed = kept[p.place.id]
-        if (old != null && changed != null && changed != old) p.withLists(old.lists) else p
+        when {
+            old == null || changed == old -> p
+            changed != null -> p.withLists(old.lists)
+            else -> {
+                val labelled = p.label != null || p.ownLabel != null
+                p.copy(
+                    label = if (labelled) p.label else old.label?.takeIf { it !in labels },
+                    ownLabel = if (labelled) p.ownLabel else old.ownLabel,
+                    note = p.note ?: old.note,
+                ).withLists(p.lists.ifEmpty { old.lists })
+            }
+        }
     }
     before.forEachIndexed { at, p ->
         if (p.place.id in here || p.place.id in kept) return@forEachIndexed

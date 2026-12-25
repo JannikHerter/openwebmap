@@ -266,7 +266,8 @@ private fun NameDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = field,
-                    onValueChange = { if (it.text.length <= max) field = it },
+                    // (an icon can make a long name too long: then it can only get shorter)
+                    onValueChange = { if (it.text.length <= max || it.text.length < field.text.length) field = it },
                     placeholder = placeholder?.let { { Text(it) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),

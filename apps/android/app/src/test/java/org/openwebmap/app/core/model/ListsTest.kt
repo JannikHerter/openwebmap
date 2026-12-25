@@ -110,8 +110,11 @@ class ListsTest {
         val d = place("d").copy(label = PlaceLabel.HOME)
         val noted = a.copy(note = "since")
         assertEquals(listOf(d, b, noted, c), withUndone(listOf(d, noted, c), listOf(a, home, c), listOf(a, c)))
-        // the place itself was saved again meanwhile: as it is now
-        assertEquals(listOf(b, a, c), withUndone(listOf(b, a, c), listOf(a, b.copy(note = "old"), c), listOf(a, c)))
+        // the place itself was saved again meanwhile: what it has now stays, the rest comes back
+        val old = b.copy(moreLists = listOf("Köln"), note = "old", ownLabel = "Mum")
+        assertEquals(listOf(old, a, c), withUndone(listOf(place("b"), a, c), listOf(a, old, c), listOf(a, c)))
+        val again = place("b", "New").copy(label = PlaceLabel.WORK, note = "new")
+        assertEquals(listOf(again, a, c), withUndone(listOf(again, a, c), listOf(a, old, c), listOf(a, c)))
     }
 
     @Test

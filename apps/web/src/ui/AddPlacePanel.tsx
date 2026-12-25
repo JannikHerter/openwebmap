@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
-import { type SavedPlace, withNote, withSaved } from "../place/saved.ts";
+import { withNote, withSaved } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
+import type { Place } from "../search/photon.ts";
 import { type AddPlace, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import {
@@ -128,18 +129,16 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             onClick={() => {
               // a reminder on this device of what was reported, with the note's link (a pin
               // saved there before gets the link after its own note)
-              const reported: SavedPlace = {
+              const reported: Place = {
                 id,
                 name: sent.name,
                 lngLat: addPlace.lngLat,
                 ...(sent.category ? { category: sent.category } : {}),
-                note: savedNote,
               };
               setSaved((prev) => {
-                const before = prev.find((p) => p.id === id);
-                if (!before) return withSaved(prev, reported);
-                const note = before.note ? `${before.note}\n${savedNote}` : savedNote;
-                return withNote(prev, id, note);
+                const before = prev.find((p) => p.id === id)?.note;
+                const next = withSaved(prev, reported);
+                return next && withNote(next, id, before ? `${before}\n${savedNote}` : savedNote);
               });
             }}
           >

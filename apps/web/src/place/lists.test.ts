@@ -110,8 +110,12 @@ describe("renaming and deleting a list", () => {
     const d = place("d", { label: "home" });
     const noted = { ...a, note: "since" };
     expect(withUndone([d, noted, c], withHome, after)).toEqual([d, b, noted, c]);
-    // the place itself was saved again meanwhile: as it is now
-    expect(withUndone([b, a, c], [a, { ...b, note: "old" }, c], [a, c])).toEqual([b, a, c]);
+    // the place itself was saved again meanwhile: what it has now stays, the rest comes back
+    const old = { ...b, moreLists: ["Köln"], note: "old", ownLabel: "Mum" };
+    const plain = place("b");
+    expect(withUndone([plain, a, c], [a, old, c], [a, c])).toEqual([old, a, c]);
+    const again = { ...plain, list: "New", label: "work" as const, note: "new" };
+    expect(withUndone([again, a, c], [a, old, c], [a, c])).toEqual([again, a, c]);
   });
 });
 

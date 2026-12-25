@@ -153,7 +153,8 @@ export function withoutList(saved: SavedPlace[], list: string, andPlaces: boolea
 /**
  * Takes back what a change made of the places (`before` → `after`), and only that: what was saved
  * or changed since (`now`) stays. A removed place goes back where it was, a changed one gets its
- * lists back. A Home or Work given to another place meanwhile stays there.
+ * lists back. One that was saved again meanwhile gets back what it has none of now. A Home or
+ * Work given to another place meanwhile stays there.
  */
 export function withUndone(
   now: SavedPlace[],
@@ -167,11 +168,18 @@ export function withUndone(
   for (const [at, p] of before.entries()) {
     const current = next.get(p.id);
     const changed = kept.get(p.id);
-    if (current) {
-      if (changed && changed !== p) next.set(p.id, withLists(current, listsOf(p)));
-    } else if (!changed) {
-      const { label, ...rest } = p;
-      removed.push({ at, place: label && labels.has(label) ? rest : p });
+    if (changed) {
+      if (current && changed !== p) next.set(p.id, withLists(current, listsOf(p)));
+      continue;
+    }
+    const { label, ...rest } = p;
+    const old = label && labels.has(label) ? rest : p;
+    if (!current) removed.push({ at, place: old });
+    else {
+      const { label: _label, ownLabel: _own, ...unlabelled }: SavedPlace = old;
+      const lists = listsOf(current);
+      const both = { ...(current.label || current.ownLabel ? unlabelled : old), ...current };
+      next.set(p.id, withLists(both, lists.length ? lists : listsOf(p)));
     }
   }
   const places = [...next.values()];

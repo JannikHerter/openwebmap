@@ -75,6 +75,29 @@ test("the own label is a shortcut on the home screen and finds the place", async
   expect((await option(/Kölner Dom/)).textContent).toContain("👵 Granny");
 });
 
+test("the search offers a place on several lists once, and leaves room for others", async () => {
+  const [first, ...others] = places(3, "Food");
+  const mine = [{ ...first, moreLists: ["Köln", "Berlin"] }, ...others];
+  const { $$ } = await openApp("/", { stored: { saved: mine } });
+  await fill(box("Search places and addresses"), "food");
+  await option(/P2/);
+  const offered = $$('[role="option"]').map((o: Element) => o.textContent?.match(/P\d/)?.[0]);
+  expect(offered.filter(Boolean)).toEqual(["P0", "P1", "P2"]);
+});
+
+test("a place saved again is without its old lists until Undo brings them back", async () => {
+  const mine = [{ ...dom, list: "Köln", moreLists: ["Food"], ownLabel: "Tower", note: "Early" }];
+  await openApp("/", { stored: { saved: mine } });
+  await fill(box("Search places and addresses"), "tower");
+  await click(await option(/Kölner Dom/));
+  await click(await screen.findByRole("button", { name: "Saved" }));
+  expect(saved()).toEqual([]);
+  await click(await screen.findByRole("button", { name: "Save" }));
+  expect(saved()).toEqual([dom]);
+  await click(button("Undo"));
+  expect(saved()).toEqual(mine);
+});
+
 test("on a phone: all lists, one of them, a place of it, and back", async () => {
   const mine = [
     ...places(2, "🍽️ Food"),

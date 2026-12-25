@@ -56,7 +56,8 @@ export function changeSaved(change: (saved: SavedPlace[]) => SavedPlace[] | unde
     setNotice(next ? "failed" : "full");
     return false;
   }
-  if (notice !== "expires") closeSavedNotice();
+  // (an "Undo" stays: it takes back only its own change, whatever came after)
+  if (notice === "full" || notice === "failed") closeSavedNotice();
   if (next.length > before.length) protect(next.length);
   return true;
 }
@@ -67,7 +68,11 @@ export function changeWithUndo(text: string, change: (saved: SavedPlace[]) => Sa
   if (!changeSaved(change)) return;
   const after = readSaved();
   if (after === before) return;
-  setNotice({ text, undo: () => changeSaved((now) => withUndone(now, before, after)) });
+  const undo = () => {
+    closeSavedNotice();
+    changeSaved((now) => withUndone(now, before, after));
+  };
+  setNotice({ text, undo });
 }
 
 export function useSaved(): [SavedPlace[], typeof changeSaved] {

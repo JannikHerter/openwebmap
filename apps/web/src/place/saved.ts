@@ -27,12 +27,21 @@ export const MAX_NOTE = 1000;
 export const MAX_OWN_LABEL = 40;
 
 /**
+ * The place without what the user added to it: an open card or a recent search can still hold
+ * that of a place that was removed since.
+ */
+export function placeOnly(p: SavedPlace): Place {
+  const { note: _n, list: _l, moreLists: _m, label: _h, ownLabel: _o, ...place } = p;
+  return place;
+}
+
+/**
  * Saves a place (first in the list) unless it is saved already. Undefined when the list is
  * full: no place is ever dropped to make room for another.
  */
 export function withSaved(saved: SavedPlace[], place: Place): SavedPlace[] | undefined {
   if (saved.some((p) => p.id === place.id)) return saved;
-  return saved.length < MAX_SAVED ? [place, ...saved] : undefined;
+  return saved.length < MAX_SAVED ? [placeOnly(place), ...saved] : undefined;
 }
 
 /** Changes the note of a saved place; empty text removes it. */

@@ -29,6 +29,7 @@ import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
+import { placeOnly } from "./place/saved.ts";
 import { useSaved } from "./place/savedStore.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
@@ -202,7 +203,8 @@ function SearchBar({ opening }: { opening: boolean }) {
   // all saved places, by list: on phones this is the way to reach them
   const suggestions = useMemo(
     () => [
-      ...groupByList(saved).flatMap((g) => g.places),
+      // (each once: a place can be on several lists)
+      ...new Set(groupByList(saved).flatMap((g) => g.places)),
       ...recent.filter((r) => !saved.some((s) => s.id === r.id)).slice(0, 4),
     ],
     [saved, recent],
@@ -343,7 +345,7 @@ function SearchBar({ opening }: { opening: boolean }) {
         onChange={(p) => {
           if (!p) return;
           if (readStored("remember-recent", true)) {
-            setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+            setRecent((prev) => [placeOnly(p), ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
           }
           dispatch({ type: "showPlace", place: p, searched: true });
         }}
