@@ -26,6 +26,7 @@ jobs:
           (cd engine/tools/search-pack && cargo clippy --no-deps --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy-tool
           (cd engine && cargo test -p owm-search -p owm-store --all-features 2>&1 | tail -90) || touch failed-test
           (cd engine/tools/search-pack && cargo test --locked 2>&1 | tail -90) || touch failed-test-tool
+          if [ -e trial/debug.mjs ]; then node trial/edit.mjs ./debug.mjs; (cd engine/tools/search-pack && cargo test --locked big_town 2>&1 | grep -v Compiling | tail -4000 > ../../../debug.txt); grep -B40 "found false" debug.txt | head -150; exit 1; fi
           for v in new old; do
             [ $v = new ] || use "$(cat trial/old)"
             (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
