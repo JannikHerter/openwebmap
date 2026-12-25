@@ -17,6 +17,9 @@ internal enum class FooterKind {
     /** A closure among the reports near the route. */
     CLOSURE,
 
+    /** A wheelchair walk: its kerbs, width and slope aren't checked (docs/accessibility.md). */
+    WHEELCHAIR_UNCHECKED,
+
     /** An electric car's range: no fast charger near part of the route. */
     EV_NO_CHARGER,
 
@@ -55,12 +58,14 @@ internal fun pickFooterWarning(
     reports: Int,
     zone: Boolean,
     crossesBorder: Boolean,
+    wheelchairWalk: Boolean,
 ): FooterKind? = when {
     timeRestricted -> FooterKind.TIME_RESTRICTED
     passesClosure -> FooterKind.PASSES_CLOSURE
     stepsOnStepFree -> FooterKind.STEPS
     plannedImpossible -> FooterKind.PLANNED_IMPOSSIBLE
     closure -> FooterKind.CLOSURE
+    wheelchairWalk -> FooterKind.WHEELCHAIR_UNCHECKED
     evLoad == Load.DONE && evStops == null -> FooterKind.EV_NO_CHARGER
     evLoad == Load.DONE && evStops != null && evStops > 0 -> FooterKind.EV_SUGGESTED
     crossesBorder -> FooterKind.BORDER

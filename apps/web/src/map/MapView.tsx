@@ -180,7 +180,10 @@ function MapStyle({
     const key = JSON.stringify([options, region.bounds]);
     if (key === applied.current) return;
     applied.current = key;
-    // diffed by MapLibre: toggling a layer doesn't reload the whole map
+    // diffed by MapLibre: toggling a layer doesn't reload the whole map. Another region changes
+    // some filters of the backdrop, and in the satellite view the box of the photos' source: those
+    // are asked for again, from the browser's cache. MapLibre can't change a source's box, and
+    // without one phones and the globe would load photos beyond the region too.
     map.setStyle(buildStyle(options), {
       transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
         carryOverOverlays(previous, next, driving3d),

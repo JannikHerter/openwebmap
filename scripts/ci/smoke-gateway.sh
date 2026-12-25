@@ -200,6 +200,11 @@ redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: loc
 # the SPA fallback must not swallow API misses
 code="$(curl -s -o /dev/null -w '%{http_code}' http://$HTTP/api/nope)"
 [[ "$code" == "404" ]] && echo "ok   /api/nope -> 404" || { echo "FAIL /api/nope -> $code"; fail=1; }
+# the monitor reads every service's feeds through the gateway (no service here: 502 or 503)
+for s in traffic places transit; do
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/api/$s/v1/sources")"
+  [[ "$code" == 50[23] ]] && echo "ok   /api/$s/v1/sources is passed on" || { echo "FAIL /api/$s/v1/sources -> $code"; fail=1; }
+done
 # the queue for long searches nobody is waiting for (once: the image has the same Caddyfile)
 [[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-route-queue.ts" "$IMAGE" || fail=1
 exit $fail

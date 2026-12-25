@@ -253,8 +253,8 @@ export class FakeMap extends Evented {
     this.sources = new Map(
       Object.entries<Any>(next.sources ?? {}).map(([id, source]) => {
         const now = this.sources.get(id);
-        // other tiles under the same name: MapLibre takes the old source away
-        const same = now && String(now.tiles) === String(source.tiles);
+        // other tiles or another box under the same name: MapLibre takes the old source away
+        const same = now && `${now.tiles} ${now.bounds}` === `${source.tiles} ${source.bounds}`;
         return [id, same ? now : this.source(id, source)];
       }),
     );
