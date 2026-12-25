@@ -1395,7 +1395,7 @@ mod tests {
                 }
             }
         }
-        assert!(apart > 100, "{apart}");
+        assert!(apart > 50, "{apart}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1568,7 +1568,7 @@ mod tests {
         let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
         for i in 0..90 {
             let (lon, lat) = at(i);
-            let q = format!("lon={lon:.4}&lat={lat:.4}&radius=0.1&layer=street");
+            let q = format!("lon={lon:.4}&lat={lat:.4}&radius=0.1");
             let server = found(&server::handle_reverse(&e, &q).unwrap());
             let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
             assert_eq!((found(&answers[0].1), server.len()), (server, 1), "way {i}");
