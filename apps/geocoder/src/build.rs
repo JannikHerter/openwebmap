@@ -514,6 +514,7 @@ struct Parse<'a> {
     extra_names: &'a names::Names,
     parts: &'a Ids,
     countries: &'a Ids,
+    areas: &'a Ids,
     addresses: &'a Ids,
     ways_and_houses: &'a Runs,
     docs: &'a Runs,
@@ -529,6 +530,7 @@ struct Parser<'a> {
     s: &'a Parse<'a>,
     parts: LocalIds<'a>,
     countries: LocalIds<'a>,
+    areas: LocalIds<'a>,
     addresses: LocalIds<'a>,
     a: Writer<'a>,
     b: Writer<'a>,
@@ -546,6 +548,7 @@ impl<'a> Parser<'a> {
             s,
             parts: s.parts.local(),
             countries: s.countries.local(),
+            areas: s.areas.local(),
             addresses: s.addresses.local(),
             a: s.ways_and_houses.writer(s.buffer),
             b: s.docs.writer(s.buffer),
@@ -619,7 +622,7 @@ impl<'a> Parser<'a> {
 
     /// The provisional id of a place's address: its parts but the street, and the country.
     fn address(&mut self, p: &Place) -> io::Result<u32> {
-        let mut key = [0u8; 24];
+        let mut key = [0u8; 28];
         for (slot, names) in key.chunks_mut(4).zip(&p.parts[1..]) {
             if let Some(names) = names {
                 self.buf.clear();
@@ -627,7 +630,12 @@ impl<'a> Parser<'a> {
                 slot.copy_from_slice(&(self.parts.get(&self.buf) + 1).to_le_bytes());
             }
         }
-        key[20..].copy_from_slice(&self.countries.get(p.country.as_bytes()).to_le_bytes());
+        key[20..24].copy_from_slice(&self.countries.get(p.country.as_bytes()).to_le_bytes());
+        if !p.areas.is_empty() {
+            self.buf.clear();
+            serde_json::to_writer(&mut self.buf, &p.areas)?;
+            key[24..].copy_from_slice(&(self.areas.get(&self.buf) + 1).to_le_bytes());
+        }
         Ok(self.addresses.get(&key))
     }
 
@@ -791,7 +799,8 @@ fn parse(
     })
 }
 
-/// An address: the parts of a place but its street, and its country. Many places share one.
+/// An address: the parts of a place but its street, its country, and the areas that aren't among
+/// the parts (`Place::areas`). Many places share one.
 struct Address {
     /// ids + 1 in parts.bin of locality, district, city, county, state (0 = none)
     parts: [u32; 5],
@@ -799,6 +808,8 @@ struct Address {
     terms: u32,
     /// index into `Addresses.countries`
     country: u32,
+    /// id + 1 of the other areas' names (0 = none): only their terms are kept
+    areas: u32,
 }
 
 /// The distinct addresses of the dump, in memory: ~60 bytes each, and ~300 for each of their
@@ -843,6 +854,7 @@ impl Words {
 fn number_addresses(
     parts: Ids,
     codes: Ids,
+    areas: Ids,
     addresses: Ids,
     countries: &BTreeMap<String, Names>,
     opts: &Options,
@@ -855,7 +867,7 @@ fn number_addresses(
         .into_iter()
         .map(|k| {
             let u = |i: usize| u32::from_le_bytes(k[i * 4..i * 4 + 4].try_into().unwrap());
-            Address { parts: [u(0), u(1), u(2), u(3), u(4)], terms: 0, country: u(5) }
+            Address { parts: [u(0), u(1), u(2), u(3), u(4)], terms: 0, country: u(5), areas: u(6) }
         })
         .collect();
     let mut used = vec![0u32; parts.len()];
@@ -903,10 +915,13 @@ fn number_addresses(
         })
         .collect();
 
+    let areas: Vec<Vec<String>> =
+        areas.into_list().iter().map(|json| Ok(serde_json::from_slice(json)?)).collect::<io::Result<_>>()?;
+    let areas_of = |a: &Address| a.areas.checked_sub(1).map(|i| &areas[i as usize]);
     let mut order: Vec<u32> = (0..list.len() as u32).collect();
     order.sort_unstable_by_key(|i| {
         let a = &list[*i as usize];
-        (&codes[a.country as usize], a.parts)
+        (&codes[a.country as usize], a.parts, areas_of(a))
     });
     let terms = par_map(opts.threads, order.len().div_ceil(chunk), |i| {
         order[i * chunk..order.len().min((i + 1) * chunk)]
@@ -914,7 +929,9 @@ fn number_addresses(
             .map(|a| {
                 let a = &list[*a as usize];
                 let parts = a.parts.iter().filter(|id| **id != 0).map(|id| &phrases[*id as usize - 1]);
-                Ok(serde_json::to_string(&address_terms(parts.chain([&of_country[a.country as usize]])))?)
+                Ok(serde_json::to_string(&address_terms(
+                    parts.chain([&of_country[a.country as usize]]).chain(areas_of(a))
+                ))?)
             })
             .collect::<io::Result<Vec<_>>>()
     })?;
@@ -951,8 +968,8 @@ fn number_addresses(
 }
 
 /// What the rescoring compares query words with, besides names and the postcode (added when
-/// read: Info.t): address parts in all languages, the country. Sorted, without duplicates.
-/// (`parts`: the folded names of each part and of the country, with its code.)
+/// read: Info.t): address parts in all languages, the country, other areas. Sorted, without
+/// duplicates. (`parts`: the folded names of each part, of the country with its code, of the areas.)
 fn address_terms<'a>(parts: impl Iterator<Item = &'a Vec<String>>) -> Vec<&'a str> {
     let mut out: Vec<&str> = parts.flatten().map(String::as_str).filter(|s| !s.is_empty()).collect();
     out.sort_unstable();
@@ -2012,13 +2029,15 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
     };
 
     // ---- 1. parse ----
-    let (parts, codes, addresses) = (Ids::default(), Ids::default(), Ids::default());
+    let (parts, codes) = (Ids::default(), Ids::default());
+    let (areas, addresses) = (Ids::default(), Ids::default());
     let (sa, sb) = (Runs::new(&opts.tmp, "a"), Runs::new(&opts.tmp, "b"));
     let shared = Parse {
         cfg: &cfg,
         extra_names: &extra_names,
         parts: &parts,
         countries: &codes,
+        areas: &areas,
         addresses: &addresses,
         ways_and_houses: &sa,
         docs: &sb,
@@ -2088,7 +2107,7 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
     // of the index, `Rules::rewrites` understands the others)
     let countries: BTreeMap<String, Names> =
         meta.countries.iter().map(|(cc, n)| (cc.clone(), indexed_names(&meta, cc, n))).collect();
-    let (addresses, n_parts, n_terms) = number_addresses(parts, codes, addresses, &countries, opts)?;
+    let (addresses, n_parts, n_terms) = number_addresses(parts, codes, areas, addresses, &countries, opts)?;
     log(&start, &format!("{} addresses of {n_parts} names, {n_terms} address terms", addresses.list.len()));
 
     // ---- 2. group streets, write house numbers ----

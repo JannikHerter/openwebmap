@@ -313,6 +313,8 @@ pub struct Place {
     pub parts: [Option<Names>; 6],
     /// further address names ("other", municipality, village …): searchable, not shown
     pub context: Vec<String>,
+    /// those of them that name an area, folded: a typed one counts in the ranking too
+    pub areas: Vec<String>,
     pub postcode: Option<String>,
     /// lower case
     pub country: String,
@@ -581,6 +583,29 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
     })
 }
 
+/// The areas an address names besides its parts, folded: the municipality "Seraing" of a house whose
+/// city is its village Ougrée. Not the region's code ("BE-WAL"), nor a street's name (see
+/// `translations_of_another_street`), nor what a part of the address says already.
+fn areas(others: &[String], parts: &[Names; 6], street_names: &[String]) -> Vec<String> {
+    let streets: HashSet<String> =
+        street_names.iter().chain(parts[0].values()).flat_map(|n| street_name_parts(n)).collect();
+    let said: HashSet<String> = parts[1..].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
+    let code = |n: &str| {
+        n.split_once('-').is_some_and(|(cc, region)| {
+            cc.len() == 2 && [cc, region].iter().all(|s| s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+        })
+    };
+    let mut out: Vec<String> = others
+        .iter()
+        .filter(|n| !code(n) && !street_name_parts(n).any(|p| streets.contains(&p)))
+        .map(|n| text::norm_phrase(n))
+        .filter(|n| !n.is_empty() && !said.contains(n))
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// What a building is when it is more than a building: its `historic` or `healthcare` tag, or
 /// `tourism=attraction`. Nominatim counts these and `building` as equal "fallback" main tags
 /// (presets.lua), and the dump keeps one class per object, which is often the building's: of
@@ -704,6 +729,9 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 // ContextMap.addNameFromPrefix: default and configured languages only
                 if lang.is_none_or(|l| cfg.languages.iter().chain(own).any(|x| x == l)) {
                     p.context.push(value.to_string());
+                    if base == "other" {
+                        p.areas.push(value.to_string());
+                    }
                 }
             }
         }
@@ -721,6 +749,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 }
             }
         }
+        p.areas = areas(&p.areas, &parts, &street_names);
         let latin: Vec<String> = p.context.iter().filter_map(|n| translit::latin(n, &p.country)).collect();
         p.context.extend(latin);
         for (i, mut names) in parts.into_iter().enumerate() {
@@ -836,6 +865,23 @@ mod tests {
         assert_eq!(p.extra.len(), 2);
         assert!(p.extent.is_none());
         assert_eq!(p.country, "de");
+    }
+
+    #[test]
+    fn the_municipality_of_a_village_counts_as_an_area() {
+        let areas = |address: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"object_type":"N","object_id":1,"osm_key":"building","osm_value":"yes","categories":[],"address_type":"house","housenumber":"84","address":{{{address}}},"country_code":"be","centroid":[5.6,50.4]}}]}}"#
+            );
+            let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!("no place") };
+            p.areas
+        };
+        // not the region's code, nor what the city says already
+        let ougree = r#""street":"Rue de Boncelles","city":"Ougrée","other":["BE-WAL","Seraing","Ougrée"]"#;
+        assert_eq!(areas(ougree), ["seraing"]);
+        // a street's other name is no area
+        let street = r#""street":"Kerkstraat","street:fr":"Rue de l'Église","other":["Kerkstraat - Rue de l'Église"]"#;
+        assert!(areas(street).is_empty());
     }
 
     /// The street names of an address line of the dump, and whether its context has `name`.
