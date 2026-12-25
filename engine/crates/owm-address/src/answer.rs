@@ -557,13 +557,19 @@ impl<'a> Case<'a> {
         if self.custom == Town::Post {
             // ("Aarhus C" is on no map)
             let says = |w: &Witness| country::postcode(&self.country, self.e.words.text(w.postcode?));
-            let same =
-                |w: &Witness| !w.village_only && postcode.is_none_or(|p| says(w).is_some_and(|s| s == p));
-            let on = on(street);
-            if let Some(town) = self.poll(Fact::Town, |w| same(w) && on(w), |_| true) {
-                return Some((text(town), "same street"));
+            let same = |w: &Witness| postcode.is_none_or(|p| says(w).is_some_and(|s| s == p));
+            // (a house that names none may be on either side)
+            let silent = |w: &Witness| w.postcode.is_none();
+            let (on, names) = (on(street), |w: &Witness| !w.village_only);
+            for fits in [&same as &dyn Fn(&Witness) -> bool, &silent] {
+                if let Some(town) = self.poll(Fact::Town, |w| names(w) && fits(w) && on(w), |_| true) {
+                    return Some((text(town), "same street"));
+                }
+                if let Some(town) = self.poll(Fact::Town, |w| names(w) && fits(w), |_| true) {
+                    return Some((text(town), "neighbours"));
+                }
             }
-            return self.poll(Fact::Town, same, |_| true).map(|t| (text(t), "neighbours"));
+            return None;
         }
         // (somebody else's town only if there is a place with this name: "Praha 5 - Radotín" isn't one)
         let is_place = |town: Word| self.is_place(town, borders);

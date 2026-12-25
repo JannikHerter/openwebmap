@@ -119,7 +119,8 @@ pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &T
     let names = |id: &Id| -> Vec<String> {
         let Some(Thing { tags, .. }) = by_id.get(id) else { return Vec::new() };
         let shown = tags.iter().filter(|(k, _)| is_shown(k)).map(|(_, v)| v.to_string());
-        shown.chain(tags.full_name()).collect()
+        // (of a road the suffix is no part of its name)
+        shown.chain(tags.full_name().filter(|_| tags.get("highway").is_none())).collect()
     };
     let named = |n: &Named| match n {
         Named::Object(id) => names(id),

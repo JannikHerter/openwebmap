@@ -103,8 +103,8 @@ municipality, often in another one, and the village isn't it. Sources: [Da:Adres
 ("postal area name", the village beside it as `addr:village` or `addr:place`), and swisstopo's
 [recommendation](https://www.cadastre-manual.admin.ch/dam/de/sd-web/0GCx0raEJjas/Empfehlung-Gebaeudeadressierung-de.pdf) ("ist die Ortschaft
 nicht mit der politischen Gemeinde gleichzusetzen"; also Liechtenstein's, in the same register). There: what most of the 5 nearest
-witnesses with the same postcode ("DK-8000" is "8000") on the same street say, then those with the same postcode, on the map or not
-("Aarhus C"). `addr:village` is never the town there, but a part. The nearest village is always one too.
+witnesses with the same postcode ("DK-8000" is "8000") on the same street say, then those with the same postcode, then those
+that name none, on the map or not ("Aarhus C"). `addr:village` is never the town there, but a part. The nearest village is always one too.
 
 | Rule | Source | Evidence |
 |---|---|---|

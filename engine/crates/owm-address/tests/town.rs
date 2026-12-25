@@ -316,6 +316,10 @@ fn the_posts_town_is_that_of_the_same_postcode_however_it_is_written() {
     let far = point(3, (400_000.0, 0.0), "addr:housenumber=1, addr:postcode=8000, addr:city=Aarhus");
     assert_eq!(town("dk", "8000", "9000", &[]), Named::Object(village.id));
     assert_eq!(town("dk", "8000", "9000", &[far]), Named::Object(village.id));
+    // one that names no postcode does, after those with the same one, however near it is
+    assert_eq!(town("dk", "8000", "", &[]), post);
+    let same = point(3, (60.0, 0.0), "addr:housenumber=5, addr:postcode=8000, addr:city=Aarhus C");
+    assert_eq!(town("dk", "8000", "", &[same]), Named::Text("Aarhus C".into()));
 }
 
 #[test]
