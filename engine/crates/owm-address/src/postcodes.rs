@@ -114,7 +114,7 @@ impl Sum {
     }
 }
 
-/// What comes most often. Of as many the first in order, so an object before a text.
+/// What comes most often. Of as many the first in order: of the forms of one town an object before a text.
 fn first<T: Ord>(all: impl Iterator<Item = (T, u64)>) -> Option<T> {
     let mut counts = BTreeMap::new();
     for (what, n) in all {
