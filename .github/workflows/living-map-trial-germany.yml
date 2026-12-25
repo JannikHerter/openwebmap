@@ -16,25 +16,27 @@ jobs:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
-      - name: All countries in one file, their outlines and the day's minutes
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The day's minutes and the countries' outlines
+        timeout-minutes: 20
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
-          df -h . | tail -1; mkdir -p data/minutes in; cd data
-          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
-          G=https://download.geofabrik.de/europe
-          curl -fsSL -o /dev/null $G/monaco.poly # refused? then stop at once
-          (for c in germany netherlands belgium luxembourg austria switzerland liechtenstein france monaco denmark czech-republic slovenia; do get $G/$c-261222.osm.pbf ../in/$c.osm.pbf; get $G/$c.poly ../in/$c.poly; done) & a=$!
+          df -h . | tail -1; mkdir -p inputs/minutes; cd inputs
+          for c in germany netherlands belgium luxembourg austria switzerland liechtenstein france monaco denmark czech-republic slovenia; do curl -fsSL --max-time 60 --retry 3 https://download.geofabrik.de/europe/$c.poly; done > region.poly
+          [ $(grep -c '^none$' region.poly) = 12 ]
           for ((s=7426613;s<=7428029;s++)); do f=$(printf %09d $s); printf 'url=https://planet.openstreetmap.org/replication/minute/%s/%s/%s.osc.gz\noutput=minutes/%s.osc.gz\n' ${f:0:3} ${f:3:3} ${f:6:3} $f; done > ../list
-          curl -fsSL --rate 5/s --retry 5 --retry-all-errors -K ../list & c=$!
-          (sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null) & e=$!
-          for p in $a $c $e; do wait $p; done
-          ls -la ../in; [ $(ls ../in/*.osm.pbf | wc -l) = 12 ]; [ $(ls minutes | wc -l) = 1417 ]; cat ../in/*.poly > region.poly
-          /usr/bin/time -f "%e s, %M KB" osmium merge --no-progress ../in/*.osm.pbf -o old.osm.pbf
-          ls -la; df -h . | tail -1
+          curl -fsSL --rate 5/s --max-time 60 --retry 5 --retry-all-errors -K ../list
+          [ $(ls minutes | wc -l) = 1417 ]; gunzip -t minutes/*.gz
+      - name: All countries in one file (downloads that stall are resumed, and checked)
+        run: |
+          OSM_KEEP_EXTRACTS=0 OSM_DATE=261222 scripts/data/download.sh osm || [ -s data/valhalla/region.osm.pbf ] # (the borders after it aren't needed)
+          cat data/valhalla/region.inputs; mv data/valhalla/region.osm.pbf inputs/old.osm.pbf; ls -la inputs; df -h . | tail -1
       - uses: actions/upload-artifact@v7
-        with: { name: inputs, path: data, compression-level: 0, if-no-files-found: error, retention-days: 3 }
+        with: { name: inputs, path: inputs, compression-level: 0, if-no-files-found: error, retention-days: 3 }
   # A job for the build and one for the day, because GitHub stops one after 6 hours and its logs are lost with it (run 51633156439).
   build:
     needs: [slots, inputs]
