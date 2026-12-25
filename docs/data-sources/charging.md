@@ -16,7 +16,7 @@ Both charging endpoints take `&sources=ndw,chargy,…`: the publishers the clien
 Without it they answer with those known before BFE (`ndw,chargy,ocpdb,bnetza`), so an
 Android build from before Switzerland never shows a Swiss site as "Source: bfe" instead of
 the author, title and link BFE's terms ask for. A new publisher is added to the clients'
-lists (web: `charging.ts` `CREDITED`, Android: `Charging.kt` `CHARGING_SOURCE_IDS`) with its
+lists (web: `charging/sources.ts` `CREDITED`, Android: `Charging.kt` `CHARGING_SOURCE_IDS`) with its
 credit line.
 
 | Country | Source | Licence | Live? | Notes |
@@ -413,9 +413,20 @@ Switzerland is asked first and France, with its 133 MB, after it.
 With "Electric car" and a range in the route options (URL `ev=<km>`), the directions panel
 plans charging stops (`apps/web/src/directions/ev.ts`):
 
-- Usable range is 80 % of the given range (start full, arrive with reserve); a stop is
-  looked for when the battery would fall below that, between 60 % and 100 % of the usable
-  range driven since the last charge.
+- The driver says how full the battery is at the start ("Charge at departure", 100 % unless
+  changed) and how much must be left at every charger and at the destination ("Keep at least",
+  20 %). The reserve is remembered on the device, the charge is not: it is today's. A link has
+  both when they differ from these (`evs=`, `evr=`), as its stops were planned with them.
+- A stop is looked for in the last 40 % of the way the car gets without touching the reserve. It
+  counts on charging to 80 %, because every car gets slow above that. Where there is no charger
+  on that stretch, it looks as far as a full battery goes, and then for an earlier one. The last
+  stop charges above 80 % too when that saves another stop.
+- With less than twice the reserve at the start, up to half of the charge may be used to get to
+  the first charger, if there is none before. The plan says when the charge drops below the
+  reserve.
+- Each stop shows the charge on arrival and when driving on, in steps of 5 %: the plan knows the
+  range the driver typed, not the car. Charging takes what the next leg needs, at the charger's
+  power up to 150 kW, above 80 % at 50 kW at most.
 - Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)
@@ -425,7 +436,7 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   shared with the place cards' lookups: browsing places doesn't stop a trip from being planned.
 - The suggested stops are drawn on the map, numbered as in the list.
 - "Add them to the route" inserts the stops as via points in order, so Valhalla routes
-  through them and the times include the detour (charging time itself isn't modelled).
+  through them and the times include the detour.
 
 Under **Car → Options → Engine**, web and Android show litres and tailpipe CO₂ for
 petrol, diesel or a non-plug-in petrol hybrid. Electric uses the range in kilometres

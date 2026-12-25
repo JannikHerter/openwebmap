@@ -238,6 +238,78 @@ describe("RangeSource", () => {
     await expect(source.getBytes(8, 4, undefined, '"old"')).rejects.toBeInstanceOf(EtagMismatch);
   });
 
+  describe("with a gateway that has slices", () => {
+    const HEADER = '"build-1"';
+    /** The header says so; then `answer` gets each request. */
+    async function open(answer: (url: string, init: RequestInit) => Response) {
+      const asked: Array<{ url: string; range: string | null; cache: unknown }> = [];
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        if (/[?&]r=0-/.test(url))
+          return new Response(new Uint8Array(4), {
+            status: 206,
+            headers: { etag: HEADER, "x-owm-slices": "1" },
+          });
+        asked.push({ url, range: new Headers(init.headers).get("range"), cache: init.cache });
+        return answer(url, init);
+      });
+      const source = new RangeSource("https://x.org/a.pmtiles");
+      const { etag } = await source.getBytes(0, 4);
+      return { asked, read: () => source.getBytes(100, 4, undefined, etag) };
+    }
+    const bytes = (etag: string, status: number, size = 4, slice = "100-103") =>
+      new Response(new Uint8Array(4), {
+        status,
+        headers: {
+          etag,
+          "content-length": `${size}`,
+          ...(status === 200 ? { "x-owm-slice": slice } : {}),
+        },
+      });
+
+    it("asks for a file of its own that names the build, without a range", async () => {
+      const { asked, read } = await open(() => bytes(HEADER, 200));
+      expect((await read()).data.byteLength).toBe(4);
+      expect(asked).toEqual([
+        { url: "https://x.org/a.pmtiles?s=100-103&b=build-1", range: null, cache: "default" },
+      ]);
+    });
+
+    it("never takes another build's bytes, whatever the URL said", async () => {
+      const { read } = await open(() => bytes('"build-2"', 200));
+      await expect(read()).rejects.toBeInstanceOf(EtagMismatch);
+    });
+
+    it.each([
+      ["the whole archive", 24e9, ""],
+      ["another slice", 4, "0-3"],
+    ])("goes back to ranges when the server sends %s", async (_, size, slice) => {
+      const { asked, read } = await open((url) =>
+        url.includes("s=") ? bytes(HEADER, 200, size, slice) : bytes(HEADER, 206),
+      );
+      await read();
+      await read();
+      expect(asked.map(({ url, range }) => [url.split("?")[1], range])).toEqual([
+        ["s=100-103&b=build-1", null],
+        ["r=100-103", "bytes=100-103"],
+        ["r=100-103", "bytes=100-103"],
+      ]);
+    });
+
+    it("learns it from the startup worker's header too", async () => {
+      const { asked } = await open(() => bytes(HEADER, 200));
+      const url = "https://x.org/a.pmtiles";
+      const early = new InitialRanges();
+      initialRanges.set(url, early);
+      const source = new RangeSource(url);
+      const header = { data: new ArrayBuffer(4), etag: HEADER, slices: true };
+      early.put(rangeUrl(url, 0, 4), header);
+      early.finish();
+      await source.getBytes(0, 4);
+      await source.getBytes(100, 4, undefined, HEADER);
+      expect(asked.at(-1)?.url).toContain("s=100-103");
+    });
+  });
+
   it("never hands out half a tile", async () => {
     serve({ bytes: 2, etag: '"build"' }, { bytes: 2, etag: '"build"' });
     const source = new RangeSource("https://x.org/a.pmtiles");

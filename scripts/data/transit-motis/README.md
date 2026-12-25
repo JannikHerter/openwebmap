@@ -359,7 +359,23 @@ of them in blocks). The place of a column follows from counting the bits before 
 `event_times_at_stop()` and `event_mam()`, and the search's inner loop does the same count (`route_times` in `raptor.h`). Delays
 aren't affected: a changed trip has its own arrivals and departures in the real-time timetable.
 
-@@NUMBERS@@
+Measured on 2026-12-25 with 424 feeds (6.8 M trips, 33.8 M arrival columns), the same timetable in both formats:
+
+| | before | now |
+|---|---|---|
+| stop times and their index | 558.7 MB | 315.0 MB |
+| `tt.bin` | 3,094 MB | 2,850 MB |
+| `tt.bin` with Great Britain | 4,510 MB | 4,118 MB |
+| stop times in memory after 180 searches | 488.5 MB | 272.7 MB |
+| page cache of the server, 2.5 GB limit, after 475 plans, some asked twice, and 1,110 boards | 1,885 MiB | 1,578 MiB |
+| import: heap / time of the MOTIS step | 4,462 MiB / 2 min | 4,229 MiB / 2 min |
+
+**Same answers:** 475 plans, 1,110 boards and 17,096 trips from two servers side by side, 24,057 random searches on small random
+timetables (two thirds of them with live delays), and the real timetable after 240 recorded live messages (19,556 changed trips).
+
+**Speed:** a search needs 1 to 4 % more instructions, because it counts bits to find a column, and reads less memory for it. On GitHub's
+runner that came out at 0.96 to 1.01 times the processor time per group of plans, so no slower. A round of live updates needs 1.7 % more
+instructions.
 
 **This changes the file format.** The image from before can't read a new `tt.bin`, and the new image can't read an old one. Both say
 so and stop, they never read it wrongly: MOTIS compares `nigiri_bin_ver` (`motis.times.patch` gives ours a number of its own, which also
@@ -386,23 +402,25 @@ of the new image's import stays in `data/transit/live.upload`, the server goes o
    ```
 
 2. Let the import with the new image upload its timetable: it is refused, and waits in `data/transit/live.upload`.
-3. Switch, in the checkout on the server, with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
+3. Switch, in the checkout on the server (in `tmux`, so that a lost connection doesn't cut it off), with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
    file MOTIS would lose its memory limit):
 
    ```bash
    export COMPOSE="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
-   TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit
+   TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit &&
+     docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap
    ```
 
    It gives MOTIS a new container and asks for a plan. If that fails, the old image and the old timetable are back. If it is cut off, run
-   it again. The previous timetable stays in `data/transit/live.before`.
-4. Only then give the new image the name in `infra/.env`: `docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap`.
+   it again, or the next daily run goes back (`data/transit/live.image` notes the image that ran). The previous timetable stays in
+   `data/transit/live.before`. The last line gives the new image the name in `infra/.env`. Don't deploy anything in between: an `up -d`
+   before it would start the old image on the new timetable.
 
 **The way back** is the old image together with the old timetable, the same way round:
 
 ```bash
-TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit
-docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap
+TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit &&
+  docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap
 ```
 
 The old timetable has the days from its import on, 60 of them. The daily uploads stay refused until the import builds without the patches

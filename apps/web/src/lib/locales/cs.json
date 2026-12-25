@@ -832,7 +832,6 @@
   "evStopsN": "Nabíjecí zastávky: {n}",
   "evAfter": "po {distance}",
   "evAddStops": "Přidat je do trasy",
-  "evNote": "Odhady nabíjení počítají s plnou baterií při odjezdu a na každé zastávce s nabitím dostatečným pro další úsek. Před cestou ověřte dostupnost.",
   "evRange": "Elektromobil: dojezd ({unit})",
   "motorwaySpeed": "Rychlost na dálnicích bez omezení (km/h)",
   "cyclingSpeed": "Rychlost na kole (km/h)",

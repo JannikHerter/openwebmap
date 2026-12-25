@@ -619,6 +619,7 @@ before this was added. Speed-ups built in:
 - `timezones.sqlite` is always reused, `admins.sqlite` when the extracts and country relations
   match and all country codes are present (local outlines force a rebuild),
   elevation tiles (`data/valhalla-elevation`) are downloaded once and kept across graph swaps,
+  `default_speeds.json` is downloaded for each build (fallback: the copy in `scripts/data/default-speeds`),
 - no copy-on-write (`chattr +C`) by default for the build directories on Btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
@@ -1188,7 +1189,15 @@ pnpm --filter @openwebmap/web build && pnpm budgets
 
 When a metric is over its budget, first look for what grew (`vite build` prints every
 chunk): a library imported eagerly that a view could load on first use, a layer that could
-share another's. If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
+share another's.
+
+For `web.initial.js`, look for whole files before you make a view lazy. The build moves files
+between chunks, not functions: a file that `App.tsx` reaches through its static imports is in the
+first download completely, also the parts only a lazy view calls. One small helper imported from a
+view's file brings the view along. Give the helper a file of its own (`directions/trace.ts`,
+`charging/sources.ts`): that costs no request, and nothing loads later than before.
+
+If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
 of its own and give the reason in the PR, so the review sees the trade. A budget far above its
 value guards little: the job says when a value is 10 % or more below, lower the budget then.
 A new metric needs a budget too, or the job fails.
@@ -1209,6 +1218,7 @@ Every action in `.github/workflows` is named by commit, with its version behind 
 `uses: actions/checkout@3d3c42e… # v7.0.1`. A tag like `v7` can be moved: whoever takes over an action's
 repository could run their code in ours, and some of our workflows may push to main or publish images. For a
 new action: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. Dependabot moves commit and comment together.
+`scripts/ci/pinned-actions.test.ts` fails (CI's `check` job) when one isn't.
 
 ### Dependency updates
 

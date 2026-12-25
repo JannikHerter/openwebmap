@@ -19,6 +19,17 @@ describe("licenseParts", () => {
     expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
   });
 
+  it("knows Romania's open licence, and doesn't take it for the UK's", () => {
+    const url = "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf";
+    expect(licenseUrl("OGL-ROU-1.0")).toBe(url);
+    expect(licenseParts("Informatică Feroviară (OGL-ROU-1.0)")).toEqual([
+      "Informatică Feroviară (",
+      { text: "OGL-ROU-1.0", url },
+      ")",
+    ]);
+    expect(licenseUrl("OGL-ROU-1.0.1")).toBeUndefined();
+  });
+
   it("knows the Catalan government's licence", () => {
     const url = "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies";
     expect(licenseUrl("Llicència oberta d'ús d'informació - Catalunya")).toBe(url);

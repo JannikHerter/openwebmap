@@ -1,7 +1,10 @@
-import { isChargingSource } from "../charging/charging.ts";
+import { isChargingSource } from "../charging/sources.ts";
 import { DEFAULT_HIKE_DIFFICULTY, SAC_LEVELS } from "../directions/hiking.ts";
 import {
   type BikeType,
+  DEFAULT_ROUTE_OPTIONS,
+  EV_RESERVE_PCT,
+  EV_START_PCT,
   type RouteOptions,
   type StreetMode,
   TRUCK_HEIGHT,
@@ -197,6 +200,8 @@ const OPTION_KEYS = [
   "rent",
   "reg",
   "ev",
+  "evs",
+  "evr",
   "eco",
 ];
 
@@ -232,8 +237,13 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   if (mode === "transit" && options.regionalOnly) p.set("reg", "1");
   if (mode === "transit" && options.bikeOnBoard) p.set("bikes", "1");
   if (mode === "transit" && options.parkRide) p.set("pr", "1");
-  if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
+  if (mode === "auto" && options.vehicle === "car" && options.evRangeKm) {
     p.set("ev", String(options.evRangeKm));
+    // the stops in the link were planned with these
+    const { evStartPct, evReservePct } = DEFAULT_ROUTE_OPTIONS;
+    if (options.evStartPct !== evStartPct) p.set("evs", String(options.evStartPct));
+    if (options.evReservePct !== evReservePct) p.set("evr", String(options.evReservePct));
+  }
   if (mode === "auto" && options.vehicle !== "scooter" && options.eco) p.set("eco", "1");
   if (avoid.length) p.set("avoid", avoid.join(","));
   return p;
@@ -260,6 +270,12 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     }
     const ev = Number(params.get("ev"));
     out.evRangeKm = Number.isFinite(ev) && ev >= 50 && ev <= 1000 ? ev : 0;
+    if (out.evRangeKm) {
+      const pct = (key: string, steps: number[], usual: number) =>
+        steps.find((n) => n === Number(params.get(key))) ?? usual;
+      out.evStartPct = pct("evs", EV_START_PCT, DEFAULT_ROUTE_OPTIONS.evStartPct);
+      out.evReservePct = pct("evr", EV_RESERVE_PCT, DEFAULT_ROUTE_OPTIONS.evReservePct);
+    }
     out.eco = out.vehicle !== "scooter" && params.get("eco") === "1";
   }
   if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
