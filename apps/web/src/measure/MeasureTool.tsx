@@ -98,9 +98,9 @@ function Handle(props: HandleProps) {
       el.setPointerCapture(e.pointerId);
     };
     // the system took the finger. The marker only knows the map's "touchend"
-    el.ontouchcancel = () => {
+    el.ontouchcancel = (originalEvent) => {
       moved = false;
-      map.fire("touchend");
+      map.fire("touchend", { originalEvent });
       now.current.onCancel();
     };
     // a second finger zooms the map: the first one doesn't take the point along
