@@ -12,8 +12,7 @@ import type { CarFuel } from "./fuel.ts";
 
 /** What is paid for: a petrol hybrid fills up with petrol. */
 export type Energy = "petrol" | "diesel" | "electric";
-export const energyOf = (fuel: CarFuel | "electric"): Energy =>
-  fuel === "hybrid" ? "petrol" : fuel;
+export const energyOf = (fuel: CarFuel): Energy => (fuel === "hybrid" ? "petrol" : fuel);
 
 export interface OwnPrice {
   /** Per litre or kWh, in `currency` (ISO 4217). */
@@ -34,12 +33,14 @@ const OLD_MS = 180 * 86_400_000;
 
 /** The user's price, unless what is stored can't be one. */
 export function ownPrice(prices: TripPrices, energy: Energy): OwnPrice | undefined {
-  const own = prices?.[energy];
+  const own = prices[energy];
   return own &&
     own.price > 0 &&
     own.price <= MAX_PRICE &&
     /^[A-Z]{3}$/.test(own.currency) &&
-    Number.isFinite(own.at)
+    // (a time that a date can have)
+    typeof own.at === "number" &&
+    Math.abs(own.at) <= 8.64e15
     ? own
     : undefined;
 }

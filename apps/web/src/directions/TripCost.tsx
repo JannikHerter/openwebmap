@@ -72,7 +72,8 @@ function usePriceAround(route: Route, energy: Energy, needed: boolean): Around |
  */
 export function TripCost(trip: Trip) {
   const { route, used, energy } = trip;
-  const [prices, setPrices] = useStored<TripPrices>("trip-prices", {});
+  const [stored, setPrices] = useStored<TripPrices | null>("trip-prices", null);
+  const prices = stored ?? {};
   const [open, setOpen] = useState(false);
   const own = ownPrice(prices, energy);
   const around = usePriceAround(route, energy, !own || open);

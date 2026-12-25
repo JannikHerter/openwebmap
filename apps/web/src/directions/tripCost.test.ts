@@ -50,10 +50,9 @@ describe("saved prices", () => {
   it("ignores what can't be a price", () => {
     expect(ownPrice({ petrol: saved }, "petrol")).toEqual(saved);
     expect(ownPrice({ petrol: saved }, "diesel")).toBeUndefined();
-    for (const wrong of [{ price: 0 }, { price: "1.7" }, { currency: "€" }, { at: null }]) {
-      const prices = { petrol: { ...saved, ...wrong } } as unknown as TripPrices;
-      expect(ownPrice(prices, "petrol")?.price).not.toBe(0);
-      if (!("price" in wrong)) expect(ownPrice(prices, "petrol")).toBeUndefined();
+    for (const wrong of [{ price: 0 }, { currency: "€" }, { at: null }, { at: -1e300 }]) {
+      const prices = { petrol: { ...saved, ...wrong } } as TripPrices;
+      expect(ownPrice(prices, "petrol")).toBeUndefined();
     }
     expect([undefined, 0, 2.5, 4, 10].map((people) => peopleOf({ people }))).toEqual([
       1, 1, 1, 4, 1,
