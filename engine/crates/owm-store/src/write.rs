@@ -3,6 +3,10 @@
 use std::borrow::Cow;
 use std::io::{self, Write};
 
+use miniz_oxide::deflate::core::{CompressorOxide, create_comp_flags_from_zip_params};
+use miniz_oxide::deflate::stream::deflate;
+use miniz_oxide::{MZFlush, MZStatus};
+
 use crate::bytes::put_varint;
 use crate::crc::crc32;
 use crate::pack::{Codec, Kind, Link, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
@@ -47,6 +51,32 @@ impl Open {
         self.crcs.drain(..).for_each(|c| self.dir.extend_from_slice(&c.to_le_bytes()));
         self.pages.push(self.dir.len() - start);
     }
+}
+
+/// Deflate with new tables of codes at each border: letters and numbers need different ones. What was
+/// before a border can still be repeated after it.
+fn deflate_columns(data: &[u8], borders: &[usize], level: u8) -> Vec<u8> {
+    let mut packer = CompressorOxide::new(create_comp_flags_from_zip_params(level.into(), 0, 0));
+    // (what can't be packed grows by 5 bytes in 32 kB, a border takes up to 10)
+    let mut out = vec![0; data.len() + data.len() / 1000 + 10 * borders.len() + 100];
+    let (mut from, mut len) = (0, 0);
+    for to in borders.iter().copied().chain([data.len()]) {
+        let end = to == data.len();
+        if to == from && !end {
+            continue;
+        }
+        let flush = if end { MZFlush::Finish } else { MZFlush::Sync };
+        let part = deflate(&mut packer, &data[from..to], &mut out[len..], flush);
+        let done = if end { MZStatus::StreamEnd } else { MZStatus::Ok };
+        assert_eq!((part.status, part.bytes_consumed), (Ok(done), to - from), "a column");
+        len += part.bytes_written;
+        if end {
+            break;
+        }
+        from = to;
+    }
+    out.truncate(len);
+    out
 }
 
 /// Writes a pack front to back.
@@ -120,6 +150,16 @@ impl<W: Write> PackWriter<W> {
             Codec::Raw => data.into(),
             Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
         })
+    }
+
+    /// The same, smaller for a block of several columns: `borders` are where they begin, ascending.
+    pub fn packed_columns<'a>(&self, data: &'a [u8], borders: &[usize]) -> io::Result<Cow<'a, [u8]>> {
+        let whole = self.packed(data)?;
+        if self.sections.last().expect("a section").codec == Codec::Raw {
+            return Ok(whole);
+        }
+        let columns = deflate_columns(data, borders, self.level);
+        Ok(if columns.len() < whole.len() { columns.into() } else { whole })
     }
 
     /// Adds a block to a `Kind::Linked` section; the link is all there is to find it again.

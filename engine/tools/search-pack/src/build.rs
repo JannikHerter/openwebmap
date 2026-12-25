@@ -676,17 +676,19 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             (to.saturating_sub(16)..to)
                 .rev()
                 .map(|i| {
-                    let mut places = tree_block(&input, &blocks[i], &shared);
+                    let (mut places, mut borders) = tree_block(&input, &blocks[i], &shared);
                     if !is_node[i] {
                         places.insert(0, 0);
+                        borders.iter_mut().for_each(|b| *b += 1);
                     }
                     let len = places.len() as u64;
-                    (len, if is_node[i] { places } else { packer.pack(&places) })
+                    let block = if is_node[i] { places } else { packer.pack_places(&places, &borders) };
+                    (len, block, borders)
                 })
                 .collect::<Vec<_>>()
         },
         |_, list| {
-            for (len, mut block) in list {
+            for (len, mut block, mut borders) in list {
                 left -= 1;
                 raw += len;
                 if is_node[left] {
@@ -695,8 +697,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
                     put_varint(&mut all, below.len() as u64);
                     all.extend(below);
                     all.extend(block);
-                    raw += all.len() as u64 - len;
-                    block = packer.pack(&all);
+                    let before = all.len() as u64 - len;
+                    raw += before;
+                    borders.iter_mut().for_each(|b| *b += before as usize);
+                    block = packer.pack_places(&all, &borders);
                 }
                 let l = w.linked_packed(&block)?;
                 assert_eq!(l.at, stored);
@@ -944,6 +948,13 @@ impl Packer {
         self.pack_as(Kind::Linked, data)
     }
 
+    /// A block of places, whose columns begin at these borders.
+    fn pack_places(&self, data: &[u8], borders: &[usize]) -> Vec<u8> {
+        let mut w = PackWriter::new(io::sink());
+        w.section("x", 0, Kind::Linked, Codec::Deflate);
+        w.packed_columns(data, borders).expect("a block that isn't too large").into_owned()
+    }
+
     /// (a root may be larger than a block)
     fn pack_root(&self, data: &[u8]) -> Vec<u8> {
         self.pack_as(Kind::Dense, data)
@@ -1147,9 +1158,9 @@ fn write_area(
         // alike ones next to each other
         places.sort_by(|a, b| a.2.info.n.cmp(&b.2.info.n).then(a.0.cmp(&b.0)));
         let mut out = Vec::new();
-        put_places(&mut out, shared, &places, |a| table.id(a));
+        let borders = put_places(&mut out, shared, &places, |a| table.id(a));
         raw += out.len() as u64;
-        let packed = packer.pack(&out);
+        let packed = packer.pack_places(&out, &borders);
         let link = Link { at: 0, len: packed.len() as u32, crc: owm_store::crc32(&packed) };
         (packed, link)
     };
@@ -1268,8 +1279,8 @@ fn write_area(
     }
 }
 
-/// A block's places, without what is below it.
-fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
+/// A block's places, without what is below it, and where their columns begin.
+fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> (Vec<u8>, Vec<usize>) {
     let sources: Vec<(u32, Source)> =
         places.iter().map(|i| (input.ids[*i as usize], input.source(*i))).collect();
     let mut table = Table::default();
@@ -1280,8 +1291,8 @@ fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
     }
     let mut out = Vec::new();
     table.write(&mut out, shared);
-    put_places(&mut out, shared, &list, |a| table.id(a));
-    out
+    let borders = put_places(&mut out, shared, &list, |a| table.id(a));
+    (out, borders)
 }
 
 #[cfg(test)]

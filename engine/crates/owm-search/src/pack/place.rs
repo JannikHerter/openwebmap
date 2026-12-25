@@ -653,13 +653,15 @@ pub mod write {
     }
 
     /// Writes places: (id after `first_id`, primary, the place). `address` gives the number of
-    /// an address in the table the reader will have.
+    /// an address in the table the reader will have. Says where columns of another kind begin, for
+    /// `PackWriter::packed_columns`.
     pub fn put_places(
         out: &mut Vec<u8>,
         shared: &Shared,
         places: &[(u32, bool, &Source)],
         mut address: impl FnMut(&FullAddress) -> usize,
-    ) {
+    ) -> Vec<usize> {
+        let mut borders = Vec::new();
         let all = || places.iter().map(|p| p.2);
         put_varint(out, places.len() as u64);
         for (_, primary, p) in places {
@@ -680,6 +682,7 @@ pub mod write {
             out.push(has);
         }
         out.extend(all().map(|p| p.doc.kind | p.doc.flags << 4));
+        borders.push(out.len());
         for (id, ..) in places {
             put_varint(out, *id as u64);
         }
@@ -695,6 +698,7 @@ pub mod write {
         let step = |v: i32| (v as f64 / STEP as f64).round() as i64;
         let lon0 = all().map(|p| step(p.doc.lon)).min().unwrap_or(0);
         let lat0 = all().map(|p| step(p.doc.lat)).min().unwrap_or(0);
+        borders.push(out.len());
         put_varint(out, zigzag(lon0));
         put_varint(out, zigzag(lat0));
         for p in all() {
@@ -703,6 +707,7 @@ pub mod write {
         for p in all() {
             put_varint(out, (step(p.doc.lat) - lat0) as u64);
         }
+        borders.push(out.len());
         for p in all().filter(|p| p.doc.kv as usize == shared.kv.len()) {
             put_string(out, &format!("{}={}", p.info.k, p.info.v));
         }
@@ -715,15 +720,18 @@ pub mod write {
         for n in all().filter_map(|p| p.info.hn.as_ref()) {
             put_string(out, n);
         }
+        borders.push(out.len());
         for p in all() {
             let o = &p.info.o;
             let kind = o.get(..1).and_then(|t| ["N", "W", "R"].iter().position(|x| *x == t));
             let id = o.get(1..).and_then(|n| n.parse::<u64>().ok());
             put_varint(out, kind.zip(id).map_or(0, |(k, n)| n << 2 | k as u64));
         }
+        borders.push(out.len());
         for p in all().filter(|p| has_tags(p, shared, true)) {
             put_tags(out, &p.info.x, shared, true);
         }
+        borders.push(out.len());
         // from the place's own point as the reader has it
         let own = |p: &Source, i: usize| step(if i.is_multiple_of(2) { p.doc.lon } else { p.doc.lat });
         for (p, e) in all().filter_map(|p| Some((p, p.info.e?))) {
@@ -741,6 +749,7 @@ pub mod write {
             put_varint(out, first);
             put_varint(out, count as u64);
         }
+        borders
     }
 }
 
