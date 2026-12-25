@@ -85,7 +85,8 @@ data class ParsedQuery(
 )
 
 private sealed interface Meaning {
-    data class Cat(val id: ListedKind) : Meaning
+    /** [table]: by a word of the table ([KindWords]), which a name has more often than ours. */
+    data class Cat(val id: ListedKind, val table: Boolean = false) : Meaning
     data class Cuis(val id: Cuisine) : Meaning
     data class Filt(val id: Filter, val note: Note? = null) : Meaning
     data class Near(val nearest: Boolean = false) : Meaning
@@ -171,7 +172,7 @@ private fun tokenize(query: String): List<Token> =
 
 /** Our own words first, then the table's. */
 private fun meaningOf(phrase: String, kinds: KindWords?): Meaning? =
-    PHRASES[phrase] ?: kinds?.phrases?.get(phrase)?.let { Meaning.Cat(it) }
+    PHRASES[phrase] ?: kinds?.phrases?.get(phrase)?.let { Meaning.Cat(it, table = true) }
 
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
 private fun scan(tokens: List<Token>, kinds: KindWords?): List<Item> {
@@ -224,7 +225,7 @@ private fun complete(tokens: List<Token>, items: List<Item>, kinds: KindWords?):
         if (kinds == null || tail.length < KIND_LETTERS_TYPED || tail in kinds.alsoNames) continue
         for ((key, kind) in kinds.completions[tail.take(KIND_LETTERS_TYPED)].orEmpty()) {
             if (key.length > tail.length + KIND_LETTERS_LEFT || !key.startsWith(tail)) continue
-            return items.subList(0, firstItem) + Item(from, tokens.size, Meaning.Cat(kind))
+            return items.subList(0, firstItem) + Item(from, tokens.size, Meaning.Cat(kind, table = true))
         }
     }
     return items
@@ -256,6 +257,7 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
     var nearest = false
     var location: String? = null
     var unknown = false
+    var fromTable = false
     val naming = mutableListOf<String>()
 
     // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
@@ -269,6 +271,7 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
         when (val m = it.meaning) {
             is Meaning.Cat -> {
                 if (m.id !in categories) categories += m.id
+                if (m.table) fromTable = true
                 naming += text(it.from, it.to)
             }
             is Meaning.Cuis -> {
@@ -306,10 +309,10 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
         var first = 0
         while (first < after.size && after[first].meaning is Meaning.Stop && !capitalized(after[first])) first++
         // a word we know, written as a name right after the preposition, is one ("in Essen", "in
-        // Best"), and so is a kind of place without a category ("laadpaal bij het station")
+        // Best"), and so is a word of the table ("laadpaal bij het station")
         fun named(i: Int): Boolean {
             val a = after.getOrNull(i) ?: return false
-            if ((a.meaning as? Meaning.Cat)?.id is PlaceKind) return true
+            if ((a.meaning as? Meaning.Cat)?.table == true) return true
             return a.meaning == null || (i == first && capitalized(a) && a.meaning !is Meaning.Near)
         }
         val thing = categories.isNotEmpty() || implied() != null
@@ -332,7 +335,7 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
     implied()?.let { if (categories.isEmpty()) categories += it }
     // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
     if (cuisine != null && categories == listOf(Category.BAR)) categories[0] = Category.RESTAURANT
-    if (isName(items, tokens, categories, cuisine)) unknown = true
+    if (fromTable && isName(items, tokens, categories, cuisine)) unknown = true
 
     if (!unknown && categories.isNotEmpty()) {
         val intent = QueryIntent(categories, cuisine, filters, nearMe, nearest, location, notes)
@@ -349,12 +352,11 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
 }
 
 /**
- * Kinds of place side by side are a name or something at another: "Hotel Bahnhof", "Restaurant
- * Strandbad". With "oder" between them they ask for both. The categories' own words may stand
+ * With a word of the table, kinds of place side by side are a name or something at another: "Hotel
+ * Bahnhof", "Restaurant Strandbad", "Super-Pharm". With "oder" between them they ask for both. The categories' own words may stand
  * side by side ("bakery café"). (web: `named`)
  */
 private fun isName(items: List<Item>, tokens: List<Token>, categories: List<ListedKind>, cuisine: Cuisine?): Boolean {
-    if (categories.none { it is PlaceKind }) return false
     if (cuisine != null) return true
     // "Le Parc", "The Beach": with an article and nothing else a name, too
     if (items.size == 2 && items[0].meaning is Meaning.Stop) return true

@@ -31,14 +31,17 @@ const MIN_LETTERS = 4;
 export function placeKinds(table: KindTable, lang: string): PlaceKinds {
   const alsoNames = new Set(table.alsoNames.map(normalize));
   const phrases = new Map<string, ListedId>();
+  let own = phrases;
   const languages = [lang, ...Object.keys(table.kinds[0]?.names ?? {}).filter((l) => l !== lang)];
-  for (const l of languages)
+  for (const l of languages) {
     for (const { id, category, names } of table.kinds)
       for (const word of names[l]?.split("|") ?? []) {
         const phrase = normalize(word);
         const foreign = l !== lang && (phrase.length < MIN_LETTERS || alsoNames.has(phrase));
         if (!foreign && !phrases.has(phrase)) phrases.set(phrase, (category ?? id) as ListedId);
       }
+    if (l === lang) own = new Map(phrases);
+  }
   const kinds = new Map(
     table.kinds
       .filter((k) => !k.category)
@@ -56,7 +59,7 @@ export function placeKinds(table: KindTable, lang: string): PlaceKinds {
   const onePerTown = new Set(
     table.kinds.filter((k) => k.onePerTown).map((k) => (k.category ?? k.id) as ListedId),
   );
-  return { words: { phrases, alsoNames, onePerTown, maxWords }, kinds };
+  return { words: { phrases, own, alsoNames, onePerTown, maxWords }, kinds };
 }
 
 /** Undefined until asked for; null when it could not be loaded (offline, a new release). */

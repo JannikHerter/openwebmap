@@ -143,7 +143,7 @@ craft: brewery winery`
  */
 export const ALSO_NAMES: string[] = [
   "casa de campo",
-  ...`alcazar banca belvedere berca bron burg campamento carregado castel cave chios dieren
+  ...`alcazar banca belvedere berca bron burg campamento carregado castel castello cave chios dieren
 faro feira flores fontaine fontana grotte grotten holic isola kastel kavarna kuchen
 lido lomme loppi lotte mack march marche marin marina marke massa matera mercato olari
 panorama pinto police pont rocca schilde strand street terme tierp trani turis vinga

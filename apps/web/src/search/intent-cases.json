@@ -324,7 +324,9 @@
   { "q": "صيدلية", "intent": { "categories": ["pharmacy"] } },
   { "q": "dentist", "intent": { "categories": ["amenity=dentist"] } },
   { "q": "diş hekimi", "intent": { "categories": ["amenity=dentist"] } },
-  { "q": "Zahnar", "intent": { "categories": ["amenity=dentist"] } },
+  { "q": "playgrou", "intent": { "categories": ["leisure=playground"] } },
+  { "q": "Reserved", "intent": null },
+  { "q": "Super-Pharm", "intent": null },
   {
     "q": "nearest swimming pool",
     "intent": { "categories": ["leisure=swimming_pool"], "nearMe": true, "nearest": true }

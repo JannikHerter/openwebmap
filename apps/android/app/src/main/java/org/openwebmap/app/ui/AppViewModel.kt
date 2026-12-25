@@ -1655,7 +1655,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     c.ensureServer(request.server)
                     coroutineScope {
                         // "Köln Apotheke": Köln is the town and no place has that name (web: PlaceInput)
-                        val place = parsed.guess?.location?.takeIf { town == null }?.let { location ->
+                        val place = parsed.guess?.location?.takeIf { town == null && _ui.value.searchTarget == SearchTarget.EXPLORE }?.let { location ->
                             async {
                                 runCatching { geocoder.find(location, request.center, request.zoom, limit = 1).places.firstOrNull() }
                                     .getOrElse { if (it is CancellationException) throw it else null }

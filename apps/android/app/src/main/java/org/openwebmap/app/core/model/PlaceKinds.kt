@@ -41,12 +41,14 @@ class KindWords internal constructor(
     internal val alsoNames: Set<String>,
     /** Kinds a town has one of, or few: an airport, a zoo. */
     internal val onePerTown: Set<ListedKind>,
+    /** The words of the app's language: only these are completed ("Reserved" to no "reservedele"). */
+    own: Map<String, ListedKind>,
 ) {
     /** First word → words of the longest phrase. */
     internal val lengths: Map<String, Int> = phraseLengths(phrases.keys)
 
-    /** The words by their first letters: a completion needs five. */
-    internal val completions = phrases.entries.groupBy { it.key.take(KIND_LETTERS_TYPED) }
+    /** By their first letters: a completion needs five. */
+    internal val completions = own.entries.groupBy { it.key.take(KIND_LETTERS_TYPED) }
 }
 
 /** Letters of a word of the table before it is completed. */
@@ -74,12 +76,14 @@ private fun buildKindWords(language: String): KindWords {
     }
     val alsoNames = KIND_ALSO_NAMES.map(::normalizeQuery).toSet()
     val phrases = LinkedHashMap<String, ListedKind>(rows.size * 50)
+    var own: Map<String, ListedKind> = phrases
     for (lang in listOf(language) + (KIND_LANGUAGES - language)) {
         for (row in rows) for (word in row.words[lang].orEmpty()) {
             val phrase = normalizeQuery(word)
             val foreign = lang != language && (phrase.length < MIN_LETTERS || phrase in alsoNames)
             if (!foreign) phrases.putIfAbsent(phrase, row.kind)
         }
+        if (lang == language) own = phrases.toMap()
     }
-    return KindWords(phrases, alsoNames, rows.filter { it.onePerTown }.map { it.kind }.toSet())
+    return KindWords(phrases, alsoNames, rows.filter { it.onePerTown }.map { it.kind }.toSet(), own)
 }

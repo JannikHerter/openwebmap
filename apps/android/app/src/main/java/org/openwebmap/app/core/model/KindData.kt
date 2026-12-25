@@ -15,6 +15,7 @@ internal val KIND_ALSO_NAMES = listOf(
     "campamento",
     "carregado",
     "castel",
+    "castello",
     "cave",
     "chios",
     "dieren",

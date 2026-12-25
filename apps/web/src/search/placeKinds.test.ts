@@ -25,6 +25,9 @@ describe("the kinds of place in the app's language", () => {
     expect(asks("Strand", "en")).toBeUndefined();
     expect(asks("tøj", "da")).toBe("shop=clothes");
     expect(asks("tøj", "en")).toBeUndefined();
+    // begun: "Zahnarzt", but no "reservedele" for the chain
+    expect(asks("Zahnar", "de")).toBe("amenity=dentist");
+    expect(asks("Reserved", "de")).toBeUndefined();
   });
 
   it("puts the app's language first where a word means two things", () => {

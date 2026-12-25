@@ -428,9 +428,10 @@ export function PlaceInput({
   /**
    * A chain's "All locations" row: all its stores, nearest first. Only where the list can open
    * (`onBrand`), and not when the query asks for a nearby list ("Apotheke", "pizza near me").
+   * The table's words don't count: "Casino" is a chain too, and both rows are offered.
    */
   function brandRow(b: BrandMatch, typed: string): Place | undefined {
-    if (!onBrand || (onCategory && parseQuery(typed, kinds).intent)) return undefined;
+    if (!onBrand || (onCategory && parseQuery(typed).intent)) return undefined;
     return {
       id: `${BRAND_PREFIX}${b.query}`,
       name: b.name,

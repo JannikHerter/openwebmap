@@ -1,5 +1,5 @@
 import type { CategoryId, ListedId } from "../state.tsx";
-import { CATEGORY_TERMS, isKind } from "../ui/categories.ts";
+import { CATEGORY_TERMS } from "../ui/categories.ts";
 
 /**
  * Query understanding: "pizza near me", "Apotheke mit Notdienst", "vegan restaurant open now",
@@ -122,6 +122,8 @@ export const CUISINES: Record<CuisineId, { values: string[]; names: string[] }> 
 export interface KindWords {
   /** Normalized phrase → what it asks for; the app's own language first. */
   phrases: ReadonlyMap<string, ListedId>;
+  /** The app's language's alone: only these are completed ("Reserved" to no "reservedele"). */
+  own: ReadonlyMap<string, ListedId>;
   /** Names of towns too: they never complete to a longer word ("Massa" to "massage"). */
   alsoNames: ReadonlySet<string>;
   /** Kinds a town has one of, or few: an airport, a zoo. */
@@ -131,7 +133,8 @@ export interface KindWords {
 }
 
 type Meaning =
-  | { kind: "category"; id: ListedId }
+  /** `table`: by a word of the table (`KindWords`), which a name has more often than ours. */
+  | { kind: "category"; id: ListedId; table?: true }
   | { kind: "cuisine"; id: CuisineId }
   | { kind: "filter"; id: FilterId; note?: NoteId }
   | { kind: "near"; nearest?: true }
@@ -671,7 +674,7 @@ function meaningOf(phrase: string, kinds: KindWords | undefined): Meaning | unde
   const own = PHRASES.get(phrase);
   if (own) return own;
   const id = kinds?.phrases.get(phrase);
-  return id && { kind: "category", id };
+  return id && { kind: "category", id, table: true };
 }
 
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
@@ -730,9 +733,9 @@ function complete(tokens: Token[], items: Item[], kinds?: KindWords): Item[] {
       return [...items.slice(0, firstItem), { from, to: tokens.length, meaning }];
     }
     if (!kinds || tail.length < 5 || kinds.alsoNames.has(tail)) continue;
-    for (const [key, id] of kinds.phrases) {
+    for (const [key, id] of kinds.own) {
       if (key.length > tail.length + KIND_LETTERS_LEFT || !key.startsWith(tail)) continue;
-      const meaning: Meaning = { kind: "category", id };
+      const meaning: Meaning = { kind: "category", id, table: true };
       return [...items.slice(0, firstItem), { from, to: tokens.length, meaning }];
     }
   }
@@ -767,6 +770,7 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
   let nearest = false;
   let location: string | undefined;
   let unknown = false;
+  let fromTable = false;
   const naming: string[] = [];
 
   // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
@@ -782,6 +786,7 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
     if (!m) return;
     if (m.kind === "category") {
       if (!categories.includes(m.id)) categories.push(m.id);
+      if (m.table) fromTable = true;
       naming.push(text(it.from, it.to));
     } else if (m.kind === "cuisine") {
       // "pizza or kebab": two cuisines can't be asked for at once, a name search instead (but
@@ -816,10 +821,10 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
     let first = 0;
     while (after[first]?.meaning?.kind === "stop" && !capitalized(after[first] as Item)) first++;
     // a word we know, written as a name right after the preposition, is one ("in Essen", "in
-    // Best"), and so is a kind of place without a category ("laadpaal bij het station")
+    // Best"), and so is a word of the table ("laadpaal bij het station")
     const named = (i: number) => {
       const m = after[i]?.meaning;
-      if (m?.kind === "category" && isKind(m.id)) return true;
+      if (m?.kind === "category" && m.table) return true;
       return !m || (i === first && capitalized(after[i] as Item) && m.kind !== "near");
     };
     const thing = categories.length > 0 || implied() !== undefined;
@@ -847,7 +852,7 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
   // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
   if (cuisine && categories.length === 1 && categories[0] === "bar") categories[0] = "restaurant";
 
-  if (named(items, tokens, categories, cuisine)) unknown = true;
+  if (fromTable && named(items, tokens, categories, cuisine)) unknown = true;
 
   if (!unknown && categories.length) {
     const intent: QueryIntent = { categories, filters, nearMe, notes };
@@ -869,8 +874,8 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
 }
 
 /**
- * Kinds of place side by side are a name or something at another: "Hotel Bahnhof", "Restaurant
- * Strandbad". With "oder" between them they ask for both. The categories' own words may stand
+ * With a word of the table, kinds of place side by side are a name or something at another: "Hotel
+ * Bahnhof", "Restaurant Strandbad", "Super-Pharm". With "oder" between them they ask for both. The categories' own words may stand
  * side by side ("bakery café").
  */
 function named(
@@ -879,7 +884,6 @@ function named(
   categories: ListedId[],
   cuisine: CuisineId | undefined,
 ): boolean {
-  if (!categories.some(isKind)) return false;
   if (cuisine) return true;
   // "Le Parc", "The Beach": with an article and nothing else a name, too
   if (items.length === 2 && items[0]?.meaning?.kind === "stop") return true;

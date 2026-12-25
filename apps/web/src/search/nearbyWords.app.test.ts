@@ -122,6 +122,23 @@ test("typing a chain's name offers all its stores, nearest first", async () => {
   expect(screen.queryByRole("option", { name: /All locations/ })).toBeNull();
 });
 
+test("a chain named like a kind of place is offered after that kind", async () => {
+  const store = place(1, "Casino", "shop=supermarket", [2.36, 48.86], {
+    type: "house",
+    extra: { brand: "Casino" },
+  });
+  await openApp("/#map=12/48.86/2.35", {
+    position: null,
+    routes: { "/api/search/brand": () => found([store]) },
+  });
+  await search("Casino");
+  await option(/^Casino.*All locations/);
+  expect(options().slice(0, 2)).toEqual([
+    expect.stringMatching(/^Casino.*Nearby/),
+    expect.stringMatching(/^Casino.*All locations/),
+  ]);
+});
+
 test("'pizza near me' looks around the user, not the map", async () => {
   // the user is in Berlin, the map in Cologne
   const app = await openApp("/#map=14/50.9413/6.9583", {

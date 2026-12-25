@@ -27,6 +27,9 @@ class PlaceKindsTest {
         assertNull(asks("Strand", "en"))
         assertEquals("shop=clothes", asks("tøj", "da"))
         assertNull(asks("tøj", "en"))
+        // begun: "Zahnarzt", but no "reservedele" for the chain
+        assertEquals("amenity=dentist", asks("Zahnar", "de"))
+        assertNull(asks("Reserved", "de"))
     }
 
     @Test
