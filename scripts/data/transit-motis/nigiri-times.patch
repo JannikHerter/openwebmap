@@ -388,16 +388,18 @@ index 88a3f74..7a9cf0a 100644
  
 diff --git a/test/route_stop_times_test.cc b/test/route_stop_times_test.cc
 new file mode 100644
-index 0000000..dff8f4f
+index 0000000..f9b0699
 --- /dev/null
 +++ b/test/route_stop_times_test.cc
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,448 @@
 +#include "gtest/gtest.h"
 +
 +#include <random>
 +
 +#include "nigiri/loader/gtfs/load_timetable.h"
 +#include "nigiri/loader/init_finish.h"
++#include "nigiri/routing/raptor/pong.h"
++#include "nigiri/routing/raptor_search.h"
 +#include "nigiri/rt/create_rt_timetable.h"
 +#include "nigiri/rt/gtfsrt_resolve_run.h"
 +#include "nigiri/rt/gtfsrt_update.h"
@@ -604,39 +606,52 @@ index 0000000..dff8f4f
 +                                   interval<unixtime_t> const time) const {
 +    auto n = std::size_t{0U};
 +    for (auto const live : {false, true}) {
-+      auto const* const rt_one = live ? &one_rt_ : nullptr;
-+      auto const* const rt_all = live ? &all_rt_ : nullptr;
 +      for (auto const dir : {direction::kForward, direction::kBackward}) {
-+        auto const fwd = dir == direction::kForward;
-+        auto const a = fmt::format("S{}", fwd ? from : to);
-+        auto const b = fmt::format("S{}", fwd ? to : from);
-+        auto const x = test::raptor_search(one_, rt_one, a, b, time, dir);
-+        EXPECT_EQ(
-+            test::print_results(
-+                all_, rt_all,
-+                test::raptor_search(all_, rt_all, a, b, time, dir)),
-+            test::print_results(one_, rt_one, x))
-+            << a << " " << b << " live=" << live;
-+        n += x.size();
-+
-+        auto const q = [&](timetable const& tt) {
-+          auto const at = [&](std::string const& s) {
-+            return tt.locations_.location_id_to_idx_.at({s, source_idx_t{0}});
-+          };
-+          return routing::query{.start_time_ = time,
-+                                .start_ = {{at(a), 0_minutes, 0U}},
-+                                .destination_ = {{at(b), 0_minutes, 0U}}};
-+        };
-+        EXPECT_EQ(test::print_results(
-+                      all_, rt_all,
-+                      test::search_pong(all_, rt_all, q(all_), dir)),
-+                  test::print_results(
-+                      one_, rt_one,
-+                      test::search_pong(one_, rt_one, q(one_), dir)))
-+            << "pong " << a << " " << b << " live=" << live;
++        for (auto const pong : {false, true}) {
++          auto const fwd = dir == direction::kForward;
++          auto const a = find(one_, live ? &one_rt_ : nullptr, fwd ? from : to,
++                              fwd ? to : from, time, dir, pong);
++          auto const b = find(all_, live ? &all_rt_ : nullptr, fwd ? from : to,
++                              fwd ? to : from, time, dir, pong);
++          EXPECT_EQ(b.second, a.second)
++              << from << "-" << to << " live=" << live << " pong=" << pong;
++          n += a.first;
++        }
 +      }
 +    }
 +    return n;
++  }
++
++  // The number of journeys, and all of them as text, or why there are none: on
++  // some timetables PONG gives up, and MOTIS asks the range search then.
++  static std::pair<std::size_t, std::string> find(
++      timetable const& tt,
++      rt_timetable const* rtt,
++      int const from,
++      int const to,
++      interval<unixtime_t> const time,
++      direction const dir,
++      bool const pong) {
++    auto const at = [&](int const s) {
++      return tt.locations_.location_id_to_idx_.at(
++          {fmt::format("S{}", s), source_idx_t{0}});
++    };
++    auto q = routing::query{.start_time_ = time,
++                            .start_ = {{at(from), 0_minutes, 0U}},
++                            .destination_ = {{at(to), 0_minutes, 0U}}};
++    auto search_state = routing::search_state{};
++    auto algo_state = routing::raptor_state{};
++    try {
++      auto const& journeys =
++          *(pong ? routing::pong_search(tt, rtt, search_state, algo_state,
++                                        std::move(q), dir)
++                 : routing::raptor_search(tt, rtt, search_state, algo_state,
++                                          std::move(q), dir))
++               .journeys_;
++      return {journeys.size(), test::print_results(tt, rtt, journeys)};
++    } catch (std::exception const& e) {
++      return {0U, e.what()};
++    }
 +  }
 +
 +  timetable one_, all_;
