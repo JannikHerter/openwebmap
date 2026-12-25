@@ -105,6 +105,19 @@ describe("Saxony", () => {
     );
     const more = "vom 11.12.2026 bis 31.01.2027 Restarbeiten";
     expect(saying(`Vollsperrung vom 01.12.2026 bis 10.12.2026, ${more}`)).toBe("shown");
+    // other works' dates, a part of the road's, another street's
+    const [now, next] = ["01.12.2026 bis 31.12.2026", "05.01.2027 bis 09.01.2027"];
+    for (const text of [
+      `Vorarbeiten\n${now}\nVollsperrung\n${next}`,
+      `Sperrung der Bushaltestelle ${now}, Vollsperrung ${next}`,
+      `Vollsperrung der Talstraße ${now}. Vollsperrung der Bauernhofstraße ${next}`,
+      `Talstraße\nVollsperrung ${now}\nBauernhofstraße\nVollsperrung ${next}`,
+      `Vollsperrung\n${next}\n${now}\nNebenarbeiten`,
+      "Fahrbahn nicht gesperrt",
+      "Vollsperrung nur Di und Do",
+      "VOLLSPERRUNG AB ENDE 2026",
+    ])
+      expect([text, saying(text)]).not.toEqual([text, "hard"]);
     // the record's own end comes first
     expect(saying("vstl. bis: 30.06.2027")).toBe("hard");
   });
@@ -174,7 +187,8 @@ describe("Brandenburg", () => {
       "LS/221-F/25/157_7": "hard",
       "LS/221-F/26/011_5": "hard",
       // from 13 January
-      "LS/223-P/26/091_2": "later",
+      // (closed from 13 January, but the text has the dates of works further along, too)
+      "LS/223-P/26/091_2": "shown",
       // the L70: one record says closed, the other open to cars since November
       "LS/222-W/26/094_1": "shown",
       "LS/222-W/26/095_1": "shown",
@@ -298,6 +312,23 @@ describe("Brandenburg", () => {
       expect(above("")).toBe("soft");
       // … and doubts them when there are more further down
       expect(changed((t) => t.replace(range, `${range}\n\nab dem 04.01.2027`))).toBe("soft");
+    });
+
+    it("doubts the dates when something else in the text is about time", () => {
+      const text = (before: string, after: string) =>
+        changed(
+          (t) => `${before}VOLLSPERRUNG auf der L30${after}${t.slice(t.indexOf("\n\nUmleitung"))}`,
+        );
+      expect(text("Gesamtzeitraum der Maßnahme: 25.03.2025 bis 31.07.2027.\n", "")).toBe("hard");
+      expect(text("", "")).toBe("hard");
+      for (const [before, after] of [
+        ["> ", "\n> 05.01.2027 bis 09.01.2027"],
+        ["> ", "\n> Baupause vom 21.12.2026 bis 03.01.2027"],
+        ["Halbseitige Sperrung bis Jahresende, ab Januar\n", ""],
+        ["Gesamtdauer der Vollsperrung: 05.01.2027 bis 09.01.2027\n", ""],
+        ["", "\n\nUmleitung ab 05.01.2027: L31"],
+      ] as const)
+        expect([before, after, text(before, after)]).toEqual([before, after, "soft"]);
     });
   });
 
