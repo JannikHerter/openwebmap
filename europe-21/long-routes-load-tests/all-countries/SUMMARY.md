@@ -21,8 +21,9 @@ The limits for long car trips (p95 < 2.5 s, p99 < 4 s) are met in every phase. T
 What it doesn't show:
 - 2.5 GB is no longer roomy: under many searches MOTIS sits at its limit and re-reads. That was only 4 minutes on a disk about twice as fast as the server's. If the server gets many connection searches for hours, look at MOTIS' re-reads there first.
 - No live data (realtime feeds) in MOTIS here. They need some extra memory that isn't in these numbers.
-- One connection search of 300-900 km takes about 15 s under this load, with both splits. The apps give up after 15 s, and the server is slower. That is computing time, not memory.
-- 158 of the 398 connection searches in the busy phase found nothing. Most likely their cities have no timetable yet (the set has 48 countries, the timetable 27), but I haven't checked that.
+- One connection search of 300-900 km takes about 15 s under this load, with both splits. The apps give up after 15 s, and the server is slower. More memory for MOTIS didn't change it (15.5 and 15.3 s).
+- An answer can also lack its extra search: the transit service gave up on one (longer walks, or no walks between stops) 3 times at 9 / 2.5 and 2 times at 8.5 / 3 in the busy phase, and once per split right after the start. The search itself was still answered.
+- 158 of the 398 connection searches in the busy phase found no public transport, the same number with both splits, so the memory isn't the cause. I can't explain all of them. By rough boxes on the map, 41 touch a country without a timetable and 56 touch Paris, Lyon or Toulouse, where local timetables are missing. 117 are shorter than 3 km, where walking may simply be better (not checked). These groups can overlap. The earlier runs had many too (26 of 78 at usual load, 22 of 78 now). So this test says how fast the answers are, not how good they are.
 - Only about 9 % of the searches start in the nine new countries.
 - Disk on the server: the timetable folder grows from about 4.4 to 10.4 GB, and a swap needs both for a while.
 
