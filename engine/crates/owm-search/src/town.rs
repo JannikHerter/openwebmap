@@ -202,7 +202,7 @@ impl Found {
     }
 
     /// A house on a street: its document and details, the words of its name and whether the whole name
-    /// was typed. `parts`: the names of the house's own quarter.
+    /// was typed. `parts`: the names of the house's own quarter, and of its village's municipality.
     pub fn house(
         &mut self,
         e: &dyn Index,

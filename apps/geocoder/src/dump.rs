@@ -313,8 +313,10 @@ pub struct Place {
     pub parts: [Option<Names>; 6],
     /// further address names ("other", municipality, village …): searchable, not shown
     pub context: Vec<String>,
-    /// those of them that may name an area: a town typed counts in the ranking too ([`areas`])
+    /// those of them that may name an area: a municipality typed counts in the ranking too ([`areas`])
     pub areas: Vec<String>,
+    /// a boundary's `admin_level`
+    pub level: Option<u8>,
     pub postcode: Option<String>,
     /// lower case
     pub country: String,
@@ -586,7 +588,7 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
 /// The names of an address's context that may be areas its parts don't say: the municipality
 /// "Seraing" of a house whose city is its village Ougrée. Also in Latin letters. There are regions'
 /// codes ("BE-WAL") and other streets' names among them too (`translations_of_another_street`): the
-/// build keeps those that are a town's name in the dump.
+/// build keeps a municipality's.
 fn areas(others: &[String], parts: &[Names; 6], country: &str) -> Vec<String> {
     let said: HashSet<String> =
         parts[1..].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
@@ -759,6 +761,9 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         p.context.dedup();
     }
     if let Some(extra) = d.extra {
+        if p.osm.starts_with('R') && matches!(p.key.as_str(), "boundary" | "place") {
+            p.level = extra.text("admin_level").and_then(|l| l.trim().parse().ok());
+        }
         // (an unnamed one stays a house number of its address; a station building stays what
         // the apps group a station's stops and venues by)
         if p.key == "building"

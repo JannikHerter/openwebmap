@@ -1753,21 +1753,21 @@ fn score(
                         let street_name = vw.street.clone().unwrap_or_default();
                         let hkey = format!("{street_name} {}", vw.housenumber.as_deref().unwrap_or(""));
                         let hparts = <[_; 2]>::from(missing.now(e.house_parts(i))?.unwrap_or_default());
-                        let own = hparts
-                            .iter()
-                            .flatten()
-                            .any(|n| names_in_query(n.values(), q, &street_name));
-                        let hcity = match own {
-                            true => Some(Named::Town),
-                            false => city_named(e, &missing, &info, q, &street_name, &mut part_cache)?,
+                        let around = towns_around(e, &missing, &info, q, &street_name, &mut part_cache)?;
+                        let hcity = if city_named(e, &missing, &info, q, &street_name, &mut part_cache)?
+                            || hparts
+                                .iter()
+                                .flatten()
+                                .any(|n| names_in_query(n.values(), q, &street_name))
+                        {
+                            Some(Named::Town)
+                        } else {
+                            (!around.is_empty()).then_some(Named::Around)
                         };
                         if let Some(town) = &mut in_town {
-                            let mut parts = hparts.to_vec();
-                            if hcity == Some(Named::Around) {
-                                // (the municipality is as much the house's town as its village is)
-                                let around = towns_around(e, &missing, &info, q, &street_name, &mut part_cache)?;
-                                parts.extend(around.into_iter().map(|n| Some(Names::from([("default".into(), n)]))));
-                            }
+                            // (the municipality is as much the house's town as its village is)
+                            let around = around.into_iter().map(|n| Some(Names::from([("default".into(), n)])));
+                            let parts: Vec<_> = hparts.into_iter().chain(around).collect();
                             let house = (Target::Hn(i), hlon, hlat, h.postcode.clone());
                             let street = (id, &info, &name_words, whole_street);
                             town.house(e, &missing, house, reading, street, &parts)?;
@@ -1852,8 +1852,15 @@ fn score(
                 .any(|n| n.starts_with(&q.norm));
         let away = place(&d, lon, lat);
         // also when it has the city in its own name ("IHK Ulm")
-        let there = city_named(e, &missing, &info, q, "", &mut part_cache)?;
-        let far = far_typed(away.0, geographic(k), there.is_some(), rr, imp);
+        let there = city_named(e, &missing, &info, q, "", &mut part_cache)?
+            || !towns_around(e, &missing, &info, q, "", &mut part_cache)?.is_empty();
+        let far = far_typed(away.0, geographic(k), there, rr, imp);
+        let city = if city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)? {
+            Some(Named::Town)
+        } else {
+            let around = towns_around(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
+            (!around.is_empty()).then_some(Named::Around)
+        };
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1871,7 +1878,7 @@ fn score(
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
-            city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
+            city,
             key: name_n,
             place: away,
         });
@@ -1880,9 +1887,11 @@ fn score(
     // the query names the result's city: Photon's collector weighs city terms three times
     // county or state terms
     for c in &mut cands {
-        if c.city.is_some() {
-            c.sel += w.sel_city;
-        }
+        c.sel += match c.city {
+            Some(Named::Town) => w.sel_city,
+            Some(Named::Around) => w.sel_city_around,
+            None => 0.0,
+        };
     }
     // houses of other towns, whose district has the name of the town typed, after the street there
     let best_house = cands
@@ -2246,11 +2255,11 @@ pub(crate) fn whole_name(names: &Names, query: &str) -> bool {
 enum Named {
     /// its locality, district or city
     Town,
-    /// another town the address names, such as the municipality its village belongs to
+    /// the municipality its village belongs to
     Around,
 }
 
-/// Which town of the result's address the query names (county, state and country don't count).
+/// The query names the result's locality, district or city (county and state don't count).
 fn city_named(
     e: &dyn Index,
     missing: &Missing,
@@ -2258,22 +2267,21 @@ fn city_named(
     q: &rerank::Query,
     own: &str,
     cache: &mut HashMap<u32, Vec<String>>,
-) -> Answer<Option<Named>> {
+) -> Answer<bool> {
     if !q.norm.contains(' ') {
-        return Ok(None);
+        return Ok(false);
     }
     for id in info.a[..3].iter().filter(|id| **id != 0) {
         if names_in_query(part_names(e, missing, cache, *id)?.iter(), q, own) {
-            return Ok(Some(Named::Town));
+            return Ok(true);
         }
     }
-    let around = towns_around(e, missing, info, q, own, cache)?;
-    Ok((!around.is_empty()).then_some(Named::Around))
+    Ok(false)
 }
 
-/// The towns typed that an address names besides its parts (folded): only among its terms, they are
-/// those that are no name of something larger, or the postcode, nor all that is typed (then the town
-/// itself is meant).
+/// The names typed that an address has only among its terms (folded), such as the municipality of
+/// its village: no name of its county, state or country, nor its postcode. None when all that is
+/// typed is a name of the address: then the town itself is meant.
 fn towns_around(
     e: &dyn Index,
     missing: &Missing,
@@ -2282,6 +2290,9 @@ fn towns_around(
     own: &str,
     cache: &mut HashMap<u32, Vec<String>>,
 ) -> Answer<Vec<String>> {
+    if !q.norm.contains(' ') || info.r.contains(&q.norm) {
+        return Ok(Vec::new());
+    }
     let (qq, own) = (format!(" {} ", q.norm), format!(" {own} "));
     let cc = info.cc.to_lowercase();
     let pc = info.pc.as_ref().map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]);
@@ -2292,7 +2303,7 @@ fn towns_around(
             let pat = format!(" {t} ");
             !t.is_empty() && qq.contains(&pat) && !own.contains(&pat)
         })
-        .filter(|t| **t != cc && **t != q.norm && !pc.iter().flatten().any(|pc| pc == *t))
+        .filter(|t| **t != cc && !pc.iter().flatten().any(|pc| pc == *t))
         .cloned()
         .collect();
     if !named.is_empty()
@@ -2300,7 +2311,7 @@ fn towns_around(
     {
         named.retain(|t| !names.values().any(|n| text::norm_phrase(n) == *t));
     }
-    for id in info.a[3..].iter().filter(|id| **id != 0) {
+    for id in info.a.iter().filter(|id| **id != 0) {
         if named.is_empty() {
             break;
         }

@@ -19,7 +19,8 @@
 //! index: whatever is numbered or chosen goes by the order of the dump or of the texts, never
 //! by which thread came first.
 
-use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
+use std::cmp::Ordering as CmpOrdering;
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, hash_map};
 use std::fs::{self, File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -37,7 +38,7 @@ use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
 use tantivy::{Index, IndexSettings, TantivyDocument};
 
 use crate::brand::{self, BrandClasses, BrandStats};
-use crate::countries::indexed_names;
+use crate::countries::{self, indexed_names};
 use crate::dump::{self, Config, Item, Names, Place};
 use crate::extsort::{Runs, Writer};
 use crate::names;
@@ -507,17 +508,20 @@ struct Parsed {
     timestamp: String,
     brands: BrandStats,
     samples: Samples,
-    towns: Towns,
+    municipalities: Municipalities,
 }
 
-/// The names of the dump's towns, villages and districts ([`Towns::hash`] of each): what tells a
+/// The names of the dump's municipalities (`countries::municipality`), as hashes: what tells a
 /// village's municipality from the other names in an address's context, such as another street's.
-/// (Not the counties': a municipality of that kind, as in Lithuania, isn't known as one.)
 #[derive(Default)]
-struct Towns(HashSet<u64>);
-
-impl Towns {
+struct Municipalities {
     /// (8 bytes instead of a text: a planet has millions)
+    names: HashSet<u64>,
+    /// names of larger areas: France's arrondissements are called like their main town
+    larger: HashSet<u64>,
+}
+
+impl Municipalities {
     fn hash(country: &str, folded: &str) -> u64 {
         let mut h = DefaultHasher::new();
         (country, folded).hash(&mut h);
@@ -525,23 +529,41 @@ impl Towns {
     }
 
     fn add(&mut self, p: &Place) {
-        if matches!(p.kind.as_str(), "city" | "district") {
-            self.0.extend(p.names.values().map(|n| Towns::hash(&p.country, &text::norm_phrase(n))));
+        let (Some(level), Some(own)) = (p.level, countries::municipality(&p.country)) else { return };
+        let names = p.names.values().map(|n| Self::hash(&p.country, &text::norm_phrase(n)));
+        match level.cmp(&own) {
+            CmpOrdering::Less => self.larger.extend(names),
+            CmpOrdering::Equal => self.names.extend(names),
+            CmpOrdering::Greater => {}
         }
     }
 
-    /// The towns among `names`, folded, the longer ones first, as the rescoring takes them out of the
-    /// query one after another. Of a town with two names ("Spiere-Helkijn - Espierres-Helchin") also
-    /// each of them, but not of a road "Smiltene - Gulbene".
-    fn among(&self, country: &str, names: &[String]) -> Vec<String> {
-        let mut out = Vec::new();
-        for name in names {
-            let whole = text::norm_phrase(name);
-            if self.0.contains(&Towns::hash(country, &whole)) {
-                out.extend(name.split(" - ").flat_map(|s| s.split(" / ")).map(text::norm_phrase));
-                out.push(whole);
-            }
+    fn merge(&mut self, other: Municipalities) {
+        self.names.extend(other.names);
+        self.larger.extend(other.larger);
+    }
+
+    /// The municipality among `names`, the further ones of an address in `city`: folded, the longer
+    /// names first, as the rescoring takes them out of the query one after another. Of one with two names
+    /// ("Spiere-Helkijn - Espierres-Helchin") also each of them, but not of a road "Smiltene - Gulbene".
+    ///
+    /// None if `city` is a municipality itself: then "Versailles" in an address of Vélizy is the
+    /// arrondissement. In a village (Ougrée in Seraing) that may be there besides the municipality; the
+    /// one without a larger namesake is meant.
+    fn among(&self, country: &str, city: &str, names: &[String]) -> Vec<String> {
+        let hash = |n: &str| Self::hash(country, &text::norm_phrase(n));
+        if self.names.contains(&hash(city)) {
+            return Vec::new();
         }
+        let mut found: Vec<&String> = names.iter().filter(|n| self.names.contains(&hash(n))).collect();
+        if found.iter().any(|n| !self.larger.contains(&hash(n))) {
+            found.retain(|n| !self.larger.contains(&hash(n)));
+        }
+        let halves = |n: &String| {
+            let halves = n.split(" - ").flat_map(|s| s.split(" / ")).map(text::norm_phrase);
+            halves.chain([text::norm_phrase(n)]).collect::<Vec<_>>()
+        };
+        let mut out: Vec<String> = found.into_iter().flat_map(halves).collect();
         out.retain(|n| n.chars().any(char::is_alphabetic));
         out.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         out.dedup();
@@ -691,7 +713,7 @@ impl<'a> Parser<'a> {
         if !is_doc && p.housenumber.is_none() {
             return Ok(());
         }
-        self.out.towns.add(&p);
+        self.out.municipalities.add(&p);
         let addr = self.address(&p)?;
         // a street's way is merged with its others (sorter A), anything else is a document
         let way = is_doc && is_street(&p) && p.names.contains_key("default");
@@ -841,6 +863,9 @@ fn parse(
     })
 }
 
+/// The city among an address's parts (`Address.parts`).
+const CITY: usize = 2;
+
 /// An address: the parts of a place but its street, its country, and the names that may be areas
 /// besides them (`Place::areas`). Many places share one.
 struct Address {
@@ -850,7 +875,7 @@ struct Address {
     terms: u32,
     /// index into `Addresses.countries`
     country: u32,
-    /// id + 1 of the other names (0 = none): only the towns among them are kept, in the terms
+    /// id + 1 of the other names (0 = none): only the municipality among them is kept, in the terms
     areas: u32,
 }
 
@@ -897,7 +922,7 @@ fn number_addresses(
     parts: Ids,
     codes: Ids,
     areas: Ids,
-    towns: Towns,
+    municipalities: Municipalities,
     addresses: Ids,
     countries: &BTreeMap<String, Names>,
     opts: &Options,
@@ -961,14 +986,21 @@ fn number_addresses(
     let areas: Vec<Vec<String>> =
         areas.into_list().iter().map(|json| Ok(serde_json::from_slice(json)?)).collect::<io::Result<_>>()?;
     let areas_of = |a: &Address| a.areas.checked_sub(1).map(|i| &areas[i as usize]);
-    // of the names besides an address's parts, the towns'
-    let mut besides: HashMap<(u32, u32), Vec<String>> = HashMap::new();
+    // of the names besides an address's parts, the municipality's
+    let mut besides: HashMap<(u32, u32, u32), Vec<String>> = HashMap::new();
+    let key = |a: &Address| (a.country, a.parts[CITY], a.areas);
     for a in list.iter().filter(|a| a.areas != 0) {
-        besides.entry((a.country, a.areas)).or_insert_with(|| {
-            areas_of(a).map(|names| towns.among(&codes[a.country as usize], names)).unwrap_or_default()
-        });
+        if let hash_map::Entry::Vacant(new) = besides.entry(key(a)) {
+            let city: Names = match a.parts[CITY] {
+                0 => Names::new(),
+                id => serde_json::from_slice(&parts[id as usize - 1])?,
+            };
+            let city = city.get("default").map_or("", String::as_str);
+            let names = areas_of(a).map_or(&[][..], Vec::as_slice);
+            new.insert(municipalities.among(&codes[a.country as usize], city, names));
+        }
     }
-    drop(towns);
+    drop(municipalities);
     let mut order: Vec<u32> = (0..list.len() as u32).collect();
     order.sort_unstable_by_key(|i| {
         let a = &list[*i as usize];
@@ -982,7 +1014,7 @@ fn number_addresses(
                 let parts = a.parts.iter().filter(|id| **id != 0).map(|id| &phrases[*id as usize - 1]);
                 Ok(serde_json::to_string(&address_terms(
                     parts.chain([&of_country[a.country as usize]]),
-                    besides.get(&(a.country, a.areas)).map_or(&[], Vec::as_slice),
+                    besides.get(&key(a)).map_or(&[], Vec::as_slice),
                 ))?)
             })
             .collect::<io::Result<Vec<_>>>()
@@ -1020,15 +1052,15 @@ fn number_addresses(
 }
 
 /// What the rescoring compares query words with, besides names and the postcode (added when
-/// read: Info.t): address parts in all languages and the country, sorted, then the towns the address
-/// names besides them, so that a part's whole name counts before a municipality that is its first word
+/// read: Info.t): address parts in all languages and the country, sorted, then the municipality the
+/// address names besides them, so that a part's whole name counts before a municipality that is its first word
 /// ("Morlanwelz-Mariemont" in Morlanwelz). Without duplicates. (`parts`: the folded names of each
 /// part, and of the country with its code.)
-fn address_terms<'a>(parts: impl Iterator<Item = &'a Vec<String>>, towns: &'a [String]) -> Vec<&'a str> {
+fn address_terms<'a>(parts: impl Iterator<Item = &'a Vec<String>>, municipality: &'a [String]) -> Vec<&'a str> {
     let mut out: Vec<&str> = parts.flatten().map(String::as_str).filter(|s| !s.is_empty()).collect();
     out.sort_unstable();
     out.dedup();
-    for t in towns {
+    for t in municipality {
         if !out.contains(&t.as_str()) {
             out.push(t);
         }
@@ -2136,7 +2168,7 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
         );
     }
     let mut data_timestamp = String::new();
-    let (mut brands, mut towns) = (BrandStats::default(), Towns::default());
+    let (mut brands, mut municipalities) = (BrandStats::default(), Municipalities::default());
     let mut samples = Vec::new();
     let mut country_lines = Vec::new();
     for p in parsed {
@@ -2144,7 +2176,7 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
             data_timestamp = p.timestamp;
         }
         brands.merge(p.brands);
-        towns.0.extend(p.towns.0);
+        municipalities.merge(p.municipalities);
         samples.push(p.samples);
         country_lines.extend(p.countries);
     }
@@ -2168,7 +2200,7 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
     let countries: BTreeMap<String, Names> =
         meta.countries.iter().map(|(cc, n)| (cc.clone(), indexed_names(&meta, cc, n))).collect();
     let (addresses, n_parts, n_terms) =
-        number_addresses(parts, codes, areas, towns, addresses, &countries, opts)?;
+        number_addresses(parts, codes, areas, municipalities, addresses, &countries, opts)?;
     log(&start, &format!("{} addresses of {n_parts} names, {n_terms} address terms", addresses.list.len()));
 
     // ---- 2. group streets, write house numbers ----

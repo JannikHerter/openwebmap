@@ -552,8 +552,9 @@ are Nominatim's:
   `rev.bin` (8-byte points sorted by z16 cell, coordinates relative to their cell's, for
   reverse geocoding; the cells in `revcells.bin`), interned address parts and the
   rescoring terms of an address (`terms.*`, shared by every place with that address): its parts, and
-  the towns a dump names only in `other`, such as the municipality of a village (`other` has regions'
-  codes and other streets' names too: only names that a town, village or district of the dump has).
+  the municipality of a village, which a dump names only in `other` (`other` has regions' codes, other
+  streets' names and larger areas too: only the name of a boundary with the `admin_level` of the country's
+  municipalities, `countries.json`, and only if the address's city isn't a municipality itself).
   Format version 3 (2026-12): 43 % of version 2's size with the same answers
   ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
   geocoder still reads version 2 indexes.

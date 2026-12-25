@@ -58,10 +58,11 @@ pub struct Weights {
     pub group_imp: f64,
     /// the query names the result's city: final and selection bonus
     pub city: f64,
+    pub sel_city: f64,
     /// … only the municipality around its village: of two houses alike, the one in the town of that
     /// name comes first
     pub city_around: f64,
-    pub sel_city: f64,
+    pub sel_city_around: f64,
     /// 1: results of the same name in the named city share their highest importance
     pub city_group: f64,
     /// streets whose name is exactly the query share their highest importance where the
@@ -151,8 +152,9 @@ impl Default for Weights {
             short_final: 0.0,
             group_imp: 0.0,
             city: 0.15,
-            city_around: 0.05,
             sel_city: 4.0,
+            city_around: 0.05,
+            sel_city_around: 3.0,
             city_group: 1.0,
             street_group: 0.4,
             imp_prefix: 0.25,
@@ -214,6 +216,7 @@ impl Weights {
                     "city" => w.city = v,
                     "city_around" => w.city_around = v,
                     "sel_city" => w.sel_city = v,
+                    "sel_city_around" => w.sel_city_around = v,
                     "city_group" => w.city_group = v,
                     "street_group" => w.street_group = v,
                     "imp_prefix" => w.imp_prefix = v,

@@ -713,10 +713,12 @@ node apps/geocoder/eval/gen-far.ts --url http://localhost:2322 --countries pt,es
 
 Many districts are called like their biggest town. When the town's street lacks the house number
 typed, a village's house with it mustn't come first ("Gartenstraße 17 Tübingen" is no house in
-Ammerbuch, Landkreis Tübingen; `town.rs`). `gen-other-town.ts` finds such addresses with a running
-geocoder (category `missing_number`), and those where the village's house is meant, by its postcode, the
-district's whole name or because the town has no such street (`district_house`). `--bbox` keeps
-to a region, for comparing the phone's search with the server's (docs/android.md#offline):
+Ammerbuch, Landkreis Tübingen; `town.rs`). The municipality of a village is no such district: its
+name counts there like the village's ("Rue de Boncelles 84 Seraing", in Ougrée). `gen-other-town.ts`
+finds such addresses with a running geocoder (category `missing_number`), and those where the
+village's house is meant, by its postcode, the district's whole name or because the town has no such
+street (`district_house`). `--bbox` keeps to a region, for comparing the phone's search with the
+server's (docs/android.md#offline):
 
 ```bash
 node apps/geocoder/eval/gen-other-town.ts --url http://localhost:2322 --countries de,it,pl,se \
