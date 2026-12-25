@@ -172,6 +172,8 @@ export const photonLang: string = language;
 const MAJOR_KINDS = new Set(["city", "state", "country"]);
 const SETTLEMENT_KINDS = new Set([...MAJOR_KINDS, "county", "district", "locality"]);
 
+export const isSettlement = (place: Place) => SETTLEMENT_KINDS.has(place.kind ?? "");
+
 /** The first city, town or district among search results, else the first result: the town a short plus code names. */
 export const firstSettlement = (places: Place[]): Place | undefined =>
   places.find((p) => SETTLEMENT_KINDS.has(p.kind ?? "")) ?? places[0];
