@@ -47,8 +47,9 @@ impl Sum {
     /// An area counts like one house, with the squares it would have if one stood everywhere in it.
     pub fn add(&mut self, Place { at, size }: Place) {
         let (x, y) = (at.x as u64, at.y as u64);
-        let [xx, yy] = [(x, size[0]), (y, size[1])].map(|(v, size)| v * v + (size as u64).pow(2) / 12);
-        self.join(&Sum { count: 1, x, y, xx: xx as u128, yy: yy as u128 });
+        let [xx, yy] =
+            [(x, size[0]), (y, size[1])].map(|(v, size)| (v as u128).pow(2) + (size as u128).pow(2) / 12);
+        self.join(&Sum { count: 1, x, y, xx, yy });
     }
 
     /// Takes one out. If it was added to another sum, that is right once the two are joined.
