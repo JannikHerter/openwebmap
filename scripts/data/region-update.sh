@@ -14,8 +14,8 @@
 #
 # Steps, in this order. Each fetches right before its swap and frees the disk after it, so only
 # one part is there twice at any time:
-#   start    start the workflow on GitHub. Refused while an update is under way: another build
-#            costs hours, and in the end one of the kept releases
+#   start    start the workflow on GitHub. Refused with GENERATION=data-… (that one is built) and
+#            while the build of the update under way isn't published yet
 #   wait     until its release is published; failed jobs are started again there, twice
 #   search   the search index (first: its health check must pass before the map changes)
 #   layers   our own map layers and the car park, route and zone lists
@@ -189,7 +189,9 @@ swap() { env "$@"; }
 
 start() {
   local image inputs=() new
-  [[ -z $generation ]] || fail "$generation is under way: go on with it (without a step, or wait), or forget it first: rm $STATE/current"
+  if [[ -n $generation && -s $RUN/state.json && ! -s $RUN/generation.json ]]; then
+    fail "GitHub still builds $generation: wait for it (the step wait), or cancel it there and forget it: rm $STATE/current"
+  fi
   [[ -n ${REGION_UPDATE_TOKEN:-} ]] || fail "no REGION_UPDATE_TOKEN in $CONF (docs/hosting.md#region-data-from-github-actions)"
   new="data-$(date -u +%Y%m%d-%H%M)"
   image="$(serving_image)"

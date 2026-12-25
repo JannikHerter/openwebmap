@@ -976,7 +976,7 @@ graph's swap can leave Valhalla stopped until then. When the run on GitHub faile
 
 **Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
 itself. The graph: `region-update.sh graph-back`, until the step `basemap`. Later, fetch the release before (they are at
-`/releases` on GitHub, the newest two), all of it or named steps:
+`/releases` on GitHub, the newest three), all of it or named steps:
 
 ```bash
 GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh

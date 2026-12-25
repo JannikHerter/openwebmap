@@ -557,7 +557,7 @@ it("leaves another job's stage alone", async () => {
   expect(read("geocoder/index.next/data")).toBe("built here");
 });
 
-it("never starts another build next to a release or an update under way", async () => {
+it("starts no second build of a release, or next to one that still runs", async () => {
   publish();
   const named = await run(["start", "wait"], { GENERATION });
   expect(named.code).toBe(1);
@@ -567,11 +567,15 @@ it("never starts another build next to a release or an update under way", async 
   const taken = await run(["wait", "search"], { GENERATION });
   expect(taken.code, taken.out).toBe(0);
   expect(read("geocoder/index/data")).toBe("new index");
+  expect(log()).not.toContain("dispatch");
+  // after it a new update may begin, but only one
+  const next = await run(["start"]);
+  expect(next.code, next.out).toBe(0);
+  const building = read("jobs/region-update/current").trim();
   const again = await run(["start"]);
   expect(again.code).toBe(1);
-  expect(again.out).toContain(`${GENERATION} is under way`);
-  expect(read("jobs/region-update/current").trim()).toBe(GENERATION);
-  expect(log()).not.toContain("dispatch");
+  expect(again.out).toContain(`GitHub still builds ${building}`);
+  expect(log().match(/dispatch/g)).toHaveLength(1);
 });
 
 it("needs a token to start a run, and one update at a time", async () => {

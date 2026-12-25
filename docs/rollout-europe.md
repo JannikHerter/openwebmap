@@ -356,30 +356,32 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 1. Deploy first: the update asks the web app whether it [knows left-out tiles](map-style.md#tiles-left-out), and it needs this version's `tiles` image.
    Until the data is in, the apps offer today's 48 countries. Only the page's text for search engines names Türkiye already.
 2. Stop the job that loads Wikipedia's texts (`data/jobs/offline-texts*.sh`), and see that no timetable import runs.
-3. Delete the old `data/keep`, then make the way back. Hard links take no room until the swap:
+3. Delete the old `data/keep`, then keep the map's files. Links take no room, and the offline regions hold the basemap anyway until step 7. **Not the graph:**
+   the update keeps that itself, and a copy here would hold its 60 GB when the basemap needs them.
 
    ```bash
    mkdir -p data/keep/tiles
-   cp -alx data/valhalla data/keep/
    cp -al data/tiles/{basemap,shields,world-low}.pmtiles data/tiles/region.json data/keep/tiles/
    ```
 
-4. Name the steps, else it goes on to `offline`. Never name `start`: that is another build on GitHub (the script refuses it now).
+4. Name the steps, and never `start`: that is another build on GitHub.
 
    ```bash
    GENERATION=data-europe49-… scripts/data/region-update.sh wait
    scripts/data/region-update.sh disk
    scripts/data/region-update.sh search layers terrain
-   scripts/data/region-update.sh disk    # look here before the last step
-   scripts/data/region-update.sh map
+   scripts/data/region-update.sh graph      # needs ~75 GB free e: the server keeps the graph unpacked (PACK_GRAPH=0)
    ```
 
-   **Don't start `map` with less free than the lines `routing` + `basemap` + 3 GB + 10 GB**, about 115 GB e: the server keeps the graph unpacked
-   (`PACK_GRAPH=0`), and the new map and graph lie next to the old ones. With too little the script stops by itself before the graph's download, and the
-   old map stays in service.
+   Now look at routes and load for some hours: the new graph is live, with the old map. Then:
+
+   ```bash
+   scripts/data/region-update.sh basemap    # deletes the previous graph first, once the new one answers
+   ```
+
+   Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on.
 5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job can go on now, with Türkiye's region.
-6. **Delete `data/keep`** (~57 GB by then) before the next morning's timetable import, which needs room too. Until then only ~25 GB e are free, and
-   the monitor reports the disk (over 85 %): expected.
+6. Once all is well, delete `data/keep`.
 7. Later: stop the texts job, `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`. It needs ~25 GB e and took 3 h 40 min for 48 countries.
    Until it is through, the app offers the old regions. They stay complete: their recipes read the previous basemap through hard links in `data/tiles/offline/.sources`.
 
@@ -393,17 +395,17 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
 - **Terrain:** not needed, the new one has the old area as it was. But a web app from before 2026-12-25 shows its left-out tiles as errors, so while it is
   there, don't deploy an older one.
-- **Map and graph while `data/keep` is there** (minutes e). The graph that was live is then in `data/valhalla-next`:
+- **The graph before the step `basemap`** (a minute, no download): `scripts/data/region-update.sh graph-back`.
+- **The graph after it**, from the release (a download of 26 GB, the free disk of the step `graph`):
 
   ```bash
-  cp -al data/keep/valhalla data/valhalla-old
-  scripts/data/build-routing.sh rollback
-  cp -alf data/keep/tiles/. data/tiles/
-  scripts/data/packed-files.sh drop data/valhalla-next    # ~60 GB, once the old graph answers
+  GENERATION=data-europe48-20261224 scripts/data/region-update.sh wait graph
   ```
 
-- **Map and graph later** (a few hours e): the first command with `wait layers map`. The graph comes from the release, the basemap is cut out of
-  Protomaps' file again. If Türkiye's offline region is there already, run `offline` after it: the app offers it until then.
+- **The map while `data/keep` is there** (seconds): `cp -alf data/keep/tiles/. data/tiles/`. If Türkiye's offline region is there already, run `offline` after it:
+  the app offers it until then.
+
+After any of these the next update is a new one, with the step `start`: a run without a step would go on with the release of the 48.
 
 **What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_, before the tiles left out below:
 
