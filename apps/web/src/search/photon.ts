@@ -599,14 +599,13 @@ export function mergeResults(
   const nearWord = biased.some((p) => hasWord(p) && !isStreet(p) && near(p));
   // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
   // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
-  // "kino" is the next one too, not "Kino International" in Berlin, unless the geocoder put that first.
-  const beforeThem = (p: Place) =>
-    GEOGRAPHIC.test(p.category ?? "") || biased.slice(0, firstAround).some((b) => b.id === p.id);
+  // "kino" is the next one too, not "Kino International" in Berlin: if one around would lead instead.
+  const next = brand[0] ?? ranked[0];
+  const nextAround = !!next && !isStreet(next) && around(next);
+  const givesWay = (p: Place) =>
+    nextAround && p.id !== next.id && p.id !== nativeHit?.id && !GEOGRAPHIC.test(p.category ?? "");
   const localWord = (p: Place) =>
-    nearWord ||
-    (firstAround >= 0 &&
-      normalize(p.name).includes(q) &&
-      (!hasWord(p) || (normalize(p.name) !== q && p.id !== nativeHit?.id && !beforeThem(p))));
+    nearWord || (firstAround >= 0 && normalize(p.name).includes(q) && (!hasWord(p) || givesWay(p)));
   // the well-known place named exactly so in its own language, as the UI names it if we can
   const nativeHit = native.find((p) => normalize(p.name) === q && wellKnown(p));
   const shown = nativeHit && [...global, ...biased].find((p) => p.id === nativeHit.id);

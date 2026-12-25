@@ -331,8 +331,8 @@ describe("mergeResults (search bias)", () => {
 
   it("in the country, a word every town has is the next one, a word of a sight's name the sight", () => {
     const view = { center: [9.47, 48.15] as LngLat, radiusKm: 10 };
-    const first = (q: string, biased: Place[], global: Place[]) =>
-      mergeResults(biased, global, q, 8, view).map((p) => p.id)[0];
+    const first = (q: string, biased: Place[], global: Place[], native: Place[] = []) =>
+      mergeResults(biased, global, q, 8, view, native).map((p) => p.id)[0];
     const near = at("saulgau", "Kino Saulgau", [9.5, 48.01], { category: "amenity=cinema" });
     const berlin = at("berlin", "Kino International", [13.42, 52.52], {
       category: "amenity=cinema",
@@ -340,9 +340,27 @@ describe("mergeResults (search bias)", () => {
     });
     expect(first("kino", [near], [berlin])).toBe("saulgau");
     expect(first("kino", [near, berlin], [berlin])).toBe("saulgau");
-    // … unless the geocoder knows it to be what is meant, or it is called just that
+    // … unless the geocoder knows it to be what is meant, or it is called just that in its language
     expect(first("kino", [berlin, near], [berlin])).toBe("berlin");
-    expect(first("kino international", [near], [berlin])).toBe("berlin");
+    expect(first("kino", [near], [berlin], [{ ...berlin, name: "Kino" }])).toBe("berlin");
+
+    // no reason to put another far one first
+    const company = at("company", "SAP SE", [8.64, 49.29], {
+      category: "office=company",
+      tags: { wikidata: "Q552581" },
+    });
+    const farm = at("farm", "Sap", [12.6, 49.6], { category: "place=farm" });
+    const dealer = at("dealer", "SAP Partner", [9.9, 48.4], { category: "office=it" });
+    expect(first("sap", [farm, dealer], [company])).toBe("company");
+    const centre = at("centre", "Congress Center", [10.0, 48.4], {
+      category: "amenity=conference_centre",
+      tags: { wikidata: "Q1" },
+    });
+    const arts = at("arts", "Congress", [16.3, 48.2], {
+      category: "amenity=arts_centre",
+      tags: { wikidata: "Q2" },
+    });
+    expect(first("congress", [centre], [centre, arts])).toBe("centre");
 
     const optician = at("optician", "Eiffel Optic", [9.9, 48.4], { category: "shop=optician" });
     const tower = at("tower", "Eiffel Tower", [2.294, 48.858], {

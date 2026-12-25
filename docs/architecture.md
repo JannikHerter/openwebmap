@@ -645,7 +645,7 @@ The apps put its best-known answer first only when nothing near the map is calle
 (`mergeResults`). When its name only begins so ("hno" → Hnojné in Slovakia), anything called so within
 100 km comes first ("HNO-Arzt Ehingen"); with none, it is the landmark being typed ("eiffelt"). The same
 when the word is one of several in its name and it is something every town has ("kino" → Kino International
-in Berlin), unless the biased answer puts it first; a sight keeps its place ("eiffel" → the Eiffel Tower).
+in Berlin), if one within 100 km leads the biased answer then; a sight keeps its place ("eiffel" → the Eiffel Tower).
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,

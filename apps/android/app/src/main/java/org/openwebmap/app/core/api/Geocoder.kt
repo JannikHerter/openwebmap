@@ -452,16 +452,14 @@ fun mergeResults(
     val nearWord = biased.any { hasWord(it) && !isStreet(it) && near(it) }
     // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
     // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
-    // "kino" is the next one too, not "Kino International" in Berlin, unless the geocoder put that first.
+    // "kino" is the next one too, not "Kino International" in Berlin: if one around would lead instead.
     // (nativeHit: the well-known place named exactly so in its own language, as the UI names it if we can)
     val nativeHit = native.firstOrNull { name(it) == q && wellKnown(it) }
-    fun beforeThem(p: Place) =
-        p.category?.substringBefore('=') in GEOGRAPHIC || biased.take(firstAround).any { it.id == p.id }
-    fun localWord(p: Place) = nearWord ||
-        (
-            firstAround >= 0 && q in name(p) &&
-                (!hasWord(p) || (name(p) != q && p.id != nativeHit?.id && !beforeThem(p)))
-        )
+    val next = brand.firstOrNull() ?: ranked.firstOrNull()
+    val nextAround = next != null && !isStreet(next) && around(next)
+    fun givesWay(p: Place) = nextAround && p.id != next?.id && p.id != nativeHit?.id &&
+        p.category?.substringBefore('=') !in GEOGRAPHIC
+    fun localWord(p: Place) = nearWord || (firstAround >= 0 && q in name(p) && (!hasWord(p) || givesWay(p)))
     val shown = nativeHit?.let { hit -> (global + biased).firstOrNull { it.id == hit.id } }
     val nativeLandmark = (shown ?: nativeHit)?.takeIf { free(it) }
     val strong = nativeLandmark ?: top
