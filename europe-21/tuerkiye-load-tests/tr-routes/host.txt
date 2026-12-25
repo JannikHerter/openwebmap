@@ -1,0 +1,87 @@
+# What the next run measures. Copied to serve.run, a push starts it (see serve-timetables.yml).
+# Europe 32's timetables: a file of the draft release, or its parts (<name>.0, .1 …)
+TIMETABLE=trial-transit-countries/set-four.tar.zst
+# <run id>/<artifact> with the MOTIS image, 51736250347's is kept until 1 January
+MOTIS=51778831022/motis-image
+# main's images (CI builds them for every commit on main)
+OWM_VERSION=93554f3b887254c505baaf8f0332b8de87fbe107
+# a normal day that all timetables have (Milan has no trips on 5 January)
+DAY=2027-01-04
+# the graph in service (GENERATION in the workflow) with these limits, <folder>:<Valhalla>:<MOTIS>, about 28 minutes each
+SPLITS=g48:9g:2560m
+# <run id>/<artifact> with the next graph, packed by region-release.py (region-data.yml keeps it for 3 days) …
+GRAPH=51753090603/part-routing
+# … and its limits, about 56 minutes each: the same requests, then with routes in Türkiye
+NEXT_SPLITS=g49:9g:2560m
+# connection searches in the phase with many of them: so many times the usual ones, next to the usual rest
+PLAN_FACTOR=30
+# <name>:<commit or run id/artifact>[:<MB it keeps in memory>], see geocoder.sh
+GEOCODER=live:93554f3b887254c505baaf8f0332b8de87fbe107:300
+Model name:                              Intel(R) Xeon(R) 6975P-C
+7.0.0-1021-aws
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/mapper/cow-root  145G   24G  121G  17% /
+ghcr.io/jannikherter/openwebmap/geocoder:93554f3b887254c505baaf8f0332b8de87fbe107
+geocoder live: ghcr.io/jannikherter/openwebmap/geocoder:93554f3b887254c505baaf8f0332b8de87fbe107, keeps 300 MB
+MOTIS sha256:64f6c26be3470625940941c0f1b50730fbde90c052e6953bc744b8b1e77be698 2026-12-25T12:21:51.675864733Z
+{'TR Berlin-Istanbul': 23, 'TR Istanbul-Ankara': 25, 'TR Sofia-Istanbul': 24, 'TR bike': 39, 'TR car 30-600 km': 113, 'TR car 600-1400 km': 49, 'TR car < 30 km': 120, 'TR other border': 47, 'TR walk': 32} of 2360
+a437df17279b803f73d732282d755ee528237330266c7c7f97071cfac6aed22b  ./set-four.tar.zst.0
+  first_day: 2026-12-25
+  num_days: 60
+data/valhalla:
+total 33758804
+-rw-r--r-- 1 runner runner   143998976 Dec 24 00:37 admins.sqlite
+drwxr-xr-x 2 runner runner        4096 Dec 25 17:14 lower-bounds
+-rw-r--r-- 1 runner runner   123133952 Dec 24 00:37 timezones.sqlite
+-rw-r--r-- 1 runner runner  2785679360 Dec 24 02:53 traffic.tar
+-rw-r--r-- 1 runner runner        9885 Dec 25 17:20 valhalla.json
+-rw-r--r-- 1 runner runner 31516160000 Dec 24 02:53 valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 20689824
+-rw-r--r-- 1 runner runner 4358350780 Dec 24 03:51 bicycle-city.bounds
+-rw-r--r-- 1 runner runner 4350334972 Dec 24 04:11 bicycle-electric.bounds
+-rw-r--r-- 1 runner runner 4444061044 Dec 24 04:56 bicycle-mountain.bounds
+-rw-r--r-- 1 runner runner 4329383008 Dec 24 04:30 bicycle-road.bounds
+-rw-r--r-- 1 runner runner 3704218532 Dec 24 03:32 road.bounds
+5.6G	data/transit/live
+16G	data/geocoder/index
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/mapper/cow-root  145G   99G   46G  69% /
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/mapper/cow-root  145G   48G   98G  33% /
+total 26693048
+-rw-r--r-- 1 runner runner       4819 Dec 25 17:48 routing.json
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 17:50 routing.tar.zst.000
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 17:51 routing.tar.zst.001
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 17:53 routing.tar.zst.002
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 17:56 routing.tar.zst.003
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 17:59 routing.tar.zst.004
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:02 routing.tar.zst.005
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:03 routing.tar.zst.006
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:05 routing.tar.zst.007
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:07 routing.tar.zst.008
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:09 routing.tar.zst.009
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:11 routing.tar.zst.010
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:13 routing.tar.zst.011
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:14 routing.tar.zst.012
+-rw-r--r-- 1 runner runner 1898971136 Dec 25 18:17 routing.tar.zst.013
+-rw-r--r-- 1 runner runner  748012919 Dec 25 18:17 routing.tar.zst.014
+data/valhalla:
+total 35039444
+-rw-r--r-- 1 runner runner   150220800 Dec 25 11:53 admins.sqlite
+drwxr-xr-x 2 runner runner        4096 Dec 25 18:19 lower-bounds
+-rw-r--r-- 1 runner runner   123133952 Dec 25 11:53 timezones.sqlite
+-rw-r--r-- 1 runner runner  2886625280 Dec 25 14:31 traffic.tar
+-rw-r--r-- 1 runner runner        9885 Dec 25 18:22 valhalla.json
+-rw-r--r-- 1 runner runner 32720373760 Dec 25 14:31 valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 21565936
+-rw-r--r-- 1 runner runner 4539543340 Dec 25 15:23 bicycle-city.bounds
+-rw-r--r-- 1 runner runner 4531626928 Dec 25 15:44 bicycle-electric.bounds
+-rw-r--r-- 1 runner runner 4626479668 Dec 25 16:30 bicycle-mountain.bounds
+-rw-r--r-- 1 runner runner 4510616512 Dec 25 16:04 bicycle-road.bounds
+-rw-r--r-- 1 runner runner 3875224084 Dec 25 15:03 road.bounds
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/mapper/cow-root  145G  102G   44G  71% /

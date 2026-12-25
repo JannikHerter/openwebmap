@@ -1,0 +1,99 @@
+ Container openwebmap-valhalla-1 Started 
+ Container openwebmap-geocoder-1 Started 
+ Container openwebmap-motis-1 Started 
+    gateway answers after 2 s
+    motis answers after 2 s
+    places answers after 2 s
+    geocoder answers after 2 s
+    transit answers after 2 s
+    valhalla answers after 2 s
+    traffic answers after 20 s
+==> 11:00:15 up in 20 s; Node services hold 148 MB, ballast 1159 MB [disk free: 37G]
+ Container openwebmap-places-1 Started 
+ Container openwebmap-traffic-1 Started 
+ Container openwebmap-gateway-1 Started 
+    motis answers after 2 s
+    valhalla answers after 2 s
+    gateway answers after 2 s
+    geocoder answers after 2 s
+    places answers after 2 s
+    transit answers after 2 s
+    traffic answers after 13 s
+==> 11:00:50 up in 14 s; Node services hold 166 MB, ballast 1141 MB [disk free: 37G]
+kernel 7.0.0-1024-azure, lru_gen was 0x0007
+lru_gen now 0x0007; outside the containers' processes 767 MB, on the serve host 1485, so 718 MB more held
+after wide:
+== 11:11:43 before-deploy
+round 1 of 2: 449 questions
+round 2 of 2: 449 questions
+| kind | n | before-deploy: middle / 95 % (first) | failed |
+| --- | --- | --- | --- |
+| each letter | 102 | 3.4 / 16 (11) | 0 |
+| address | 20 | 3.3 / 11 (24) | 0 |
+| address, mistyped | 15 | 12 / 38 (94) | 0 |
+| place, near | 10 | 2.4 / 13 (17) | 0 |
+| place, far | 10 | 6.9 / 22 (34) | 0 |
+| place, mistyped | 8 | 6.4 / 22 (32) | 0 |
+| other language or script | 8 | 3.9 / 6.6 (21) | 0 |
+| category or chain | 8 | 2.9 / 5.9 (23) | 0 |
+| nothing found | 4 | 2.3 / 3.7 (3.6) | 0 |
+| what is here | 36 | 1.1 / 1.6 (3.4) | 0 |
+| car, in a city | 36 | 16 / 55 (19) | 0 |
+| bike, in a city | 36 | 33 / 77 (40) | 0 |
+| walk | 36 | 10 / 25 (10) | 0 |
+| departures | 36 | 3.7 / 10 (3.6) | 0 |
+| car, 80–150 km | 8 | 42 / 531 (48) | 0 |
+| car, 400–700 km | 8 | 121 / 278 (172) | 0 |
+| car, over 900 km | 7 | 662 / 1697 (885) | 0 |
+| car, with stops | 4 | 131 / 223 (161) | 0 |
+| bike, 60–250 km | 5 | 353 / 468 (396) | 0 |
+| trip, city | 12 | 245 / 572 (264) | 0 |
+| trip, “Later” | 21 | 434 / 1015 (447) | 0 |
+| trip, 80–300 km | 6 | 358 / 504 (432) | 0 |
+| trip, over 400 km | 4 | 742 / 839 (802) | 0 |
+| trip, across a border | 6 | 547 / 1100 (589) | 0 |
+| map tile | 24 | 1.2 / 1.6 (1.4) | 0 |
+
+449 questions, 2 rounds, 79 s
+== 11:13:02 deploy
+ Container openwebmap-traffic-1 Started 
+ Container openwebmap-valhalla-1 Started 
+== 11:13:20 after-deploy
+round 1 of 3: 449 questions
+round 2 of 3: 449 questions
+round 3 of 3: 449 questions
+| kind | n | after-deploy: middle / 95 % (first) | failed |
+| --- | --- | --- | --- |
+| each letter | 102 | 3.5 / 17 (4.0) | 0 |
+| address | 20 | 4.1 / 18 (5.7) | 0 |
+| address, mistyped | 15 | 23 / 68 (34) | 0 |
+| place, near | 10 | 2.6 / 3.8 (4.2) | 0 |
+| place, far | 10 | 9.3 / 22 (7.1) | 0 |
+| place, mistyped | 8 | 7.2 / 20 (7.7) | 0 |
+| other language or script | 8 | 4.1 / 6.6 (4.8) | 0 |
+| category or chain | 8 | 3.4 / 15 (4.3) | 0 |
+| nothing found | 4 | 2.0 / 3.4 (2.7) | 0 |
+| what is here | 36 | 1.1 / 1.9 (1.8) | 0 |
+| car, in a city | 36 | 13 / 35 (13) | 0 |
+| bike, in a city | 36 | 23 / 56 (31) | 0 |
+| walk | 36 | 10 / 24 (9.6) | 0 |
+| departures | 36 | 3.6 / 9.6 (4.2) | 0 |
+| car, 80–150 km | 8 | 32 / 368 (36) | 0 |
+| car, 400–700 km | 8 | 91 / 265 (92) | 0 |
+| car, over 900 km | 7 | 584 / 940 (561) | 0 |
+| car, with stops | 4 | 97 / 203 (105) | 0 |
+| bike, 60–250 km | 5 | 251 / 295 (237) | 0 |
+| trip, city | 12 | 227 / 533 (260) | 0 |
+| trip, “Later” | 21 | 423 / 1016 (426) | 0 |
+| trip, 80–300 km | 6 | 373 / 480 (397) | 0 |
+| trip, over 400 km | 4 | 734 / 891 (745) | 0 |
+| trip, across a border | 6 | 526 / 1089 (617) | 0 |
+| map tile | 24 | 1.0 / 1.5 (1.3) | 0 |
+
+449 questions, 3 rounds, 95 s
+== 11:14:55 the wide load again, with ten times the trips
+| reverse | 0.8 / 2.2 / 2.2 (16) |
+| typing round | 12 / 107 / 266 (589) |
+| failed | 0 |
+| geocoder | 77 / 266; 694, 148 again; 202,312; 8 s; 0; 0 |
+== 11:19:56 done

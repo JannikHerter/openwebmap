@@ -1,0 +1,32 @@
+round 1 of 3: 449 questions
+round 2 of 3: 449 questions
+round 3 of 3: 449 questions
+| kind | n | after-deploy: middle / 95 % (first) | failed |
+| --- | --- | --- | --- |
+| each letter | 102 | 5.0 / 16 (9.8) | 0 |
+| address | 20 | 6.7 / 22 (17) | 0 |
+| address, mistyped | 15 | 21 / 63 (65) | 0 |
+| place, near | 10 | 3.5 / 5.6 (8.9) | 0 |
+| place, far | 10 | 5.6 / 9.7 (19) | 0 |
+| place, mistyped | 8 | 8.3 / 33 (17) | 0 |
+| other language or script | 8 | 4.2 / 7.1 (9.9) | 0 |
+| category or chain | 8 | 3.7 / 5.9 (8.3) | 0 |
+| nothing found | 4 | 4.6 / 6.1 (9.2) | 0 |
+| what is here | 36 | 1.6 / 2.8 (4.7) | 0 |
+| car, in a city | 36 | 15 / 44 (18) | 0 |
+| bike, in a city | 36 | 29 / 72 (43) | 0 |
+| walk | 36 | 12 / 24 (13) | 0 |
+| departures | 36 | 4.1 / 11 (4.5) | 0 |
+| car, 80–150 km | 8 | 35 / 458 (43) | 0 |
+| car, 400–700 km | 8 | 150 / 320 (169) | 0 |
+| car, over 900 km | 7 | 644 / 1249 (689) | 0 |
+| car, with stops | 4 | 174 / 231 (192) | 0 |
+| bike, 60–250 km | 5 | 372 / 448 (443) | 0 |
+| trip, city | 12 | 242 / 386 (271) | 0 |
+| trip, “Later” | 21 | 371 / 1016 (380) | 0 |
+| trip, 80–300 km | 6 | 309 / 394 (341) | 0 |
+| trip, over 400 km | 4 | 647 / 941 (714) | 0 |
+| trip, across a border | 6 | 413 / 1189 (418) | 0 |
+| map tile | 24 | 1.2 / 2.2 (1.7) | 0 |
+
+449 questions, 3 rounds, 106 s

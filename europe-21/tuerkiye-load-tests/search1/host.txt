@@ -1,0 +1,36 @@
+# What the next search test measures. Copied to search.run, a push starts it (see serve-search.yml).
+TIMETABLE=trial-transit-countries/set-four.tar.zst
+MOTIS=51736250347/motis-image
+# main's images: the serve host's version on 25 December, 11:00
+OWM_VERSION=22fffe7d431589bcb3510f304f0d4159c973d392
+DAY=2027-01-04
+# <folder>:<commit of the geocoder's image>, one after another on one machine, about 30 minutes each
+GEOCODERS=today:22fffe7d431589bcb3510f304f0d4159c973d392
+LIMITS=9g:2560m
+Model name:                              AMD EPYC 9V45 96-Core Processor
+7.0.0-1024-azure
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   25G  120G  18% /
+a437df17279b803f73d732282d755ee528237330266c7c7f97071cfac6aed22b  ./set-four.tar.zst.0
+  first_day: 2026-12-25
+  num_days: 60
+data/valhalla:
+total 33758792
+-rw-r--r-- 1 runner runner   143998976 Dec 24 00:37 admins.sqlite
+drwxr-xr-x 2 runner runner        4096 Dec 25 10:55 lower-bounds
+-rw-r--r-- 1 runner runner   123133952 Dec 24 00:37 timezones.sqlite
+-rw-r--r-- 1 runner runner  2785679360 Dec 24 02:53 traffic.tar
+-rw-r--r-- 1 runner runner        9885 Dec 25 10:58 valhalla.json
+-rw-r--r-- 1 runner runner 31516160000 Dec 24 02:53 valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 20689824
+-rw-r--r-- 1 runner runner 4358350780 Dec 24 03:51 bicycle-city.bounds
+-rw-r--r-- 1 runner runner 4350334972 Dec 24 04:11 bicycle-electric.bounds
+-rw-r--r-- 1 runner runner 4444061044 Dec 24 04:56 bicycle-mountain.bounds
+-rw-r--r-- 1 runner runner 4329383008 Dec 24 04:30 bicycle-road.bounds
+-rw-r--r-- 1 runner runner 3704218532 Dec 24 03:32 road.bounds
+5.6G	data/transit/live
+16G	data/geocoder/index
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G  100G   45G  69% /

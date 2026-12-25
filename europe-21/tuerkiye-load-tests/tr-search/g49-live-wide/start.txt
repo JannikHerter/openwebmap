@@ -1,0 +1,102 @@
+ Container openwebmap-gateway-1 Started 
+ Container openwebmap-geocoder-1 Started 
+ Container openwebmap-valhalla-1 Started 
+    motis answers after 4 s
+    gateway answers after 4 s
+    places answers after 5 s
+    geocoder answers after 5 s
+    valhalla answers after 5 s
+    transit answers after 5 s
+    traffic answers after 28 s
+==> 18:05:52 up in 28 s; Node services hold 153 MB, ballast 1154 MB [disk free: 34G]
+ Container openwebmap-geocoder-1 Started 
+ Container openwebmap-limits-1 Started 
+ Container openwebmap-transit-1 Started 
+    geocoder answers after 2 s
+    motis answers after 2 s
+    valhalla answers after 2 s
+    gateway answers after 2 s
+    transit answers after 2 s
+    places answers after 3 s
+    traffic answers after 19 s
+==> 18:06:34 up in 20 s; Node services hold 154 MB, ballast 1153 MB [disk free: 34G]
+limits: running
+geocoder live: sha256:32861d220407258a714a6aa771c0bd70d2cbdba6e84384bec7b86ea2fa3531da ["serve","--index","/data/index","--listen","0.0.0.0:2322","--keep-mb","300"] [{"Name":"memlock","Hard":-1,"Soft":-1}]
+keeping up to 300 MB of the index in memory
+kernel 7.0.0-1024-azure, lru_gen was 0x0007
+lru_gen now 0x0007; outside the containers' processes 818 MB, on the serve host 1485, so 667 MB more held
+after wide:
+== 18:18:06 before-deploy
+round 1 of 2: 449 questions
+round 2 of 2: 449 questions
+| kind | n | before-deploy: middle / 95 % (first) | failed |
+| --- | --- | --- | --- |
+| each letter | 102 | 4.2 / 8.2 (8.4) | 0 |
+| address | 20 | 3.7 / 14 (15) | 0 |
+| address, mistyped | 15 | 16 / 54 (129) | 0 |
+| place, near | 10 | 3.0 / 9.6 (9.5) | 0 |
+| place, far | 10 | 5.2 / 11 (21) | 0 |
+| place, mistyped | 8 | 7.1 / 35 (96) | 0 |
+| other language or script | 8 | 4.1 / 6.5 (9.7) | 0 |
+| category or chain | 8 | 3.5 / 8.2 (8.5) | 0 |
+| nothing found | 4 | 3.2 / 5.5 (8.6) | 0 |
+| what is here | 36 | 1.4 / 2.6 (3.9) | 0 |
+| car, in a city | 36 | 21 / 242 (26) | 0 |
+| bike, in a city | 36 | 54 / 304 (72) | 0 |
+| walk | 36 | 11 / 25 (11) | 0 |
+| departures | 36 | 3.6 / 9.4 (3.7) | 0 |
+| car, 80–150 km | 8 | 61 / 1075 (151) | 0 |
+| car, 400–700 km | 8 | 168 / 375 (669) | 0 |
+| car, over 900 km | 7 | 631 / 1253 (1941) | 0 |
+| car, with stops | 4 | 178 / 230 (230) | 0 |
+| bike, 60–250 km | 5 | 358 / 469 (1163) | 0 |
+| trip, city | 12 | 219 / 418 (243) | 0 |
+| trip, “Later” | 21 | 355 / 960 (344) | 0 |
+| trip, 80–300 km | 6 | 292 / 392 (445) | 0 |
+| trip, over 400 km | 4 | 633 / 956 (793) | 0 |
+| trip, across a border | 6 | 416 / 1203 (426) | 0 |
+| map tile | 24 | 1.2 / 1.8 (1.7) | 0 |
+
+449 questions, 2 rounds, 102 s
+== 18:19:48 deploy
+ Container openwebmap-traffic-1 Started 
+ Container openwebmap-limits-1 Started 
+== 18:20:09 after-deploy
+round 1 of 3: 449 questions
+round 2 of 3: 449 questions
+round 3 of 3: 449 questions
+| kind | n | after-deploy: middle / 95 % (first) | failed |
+| --- | --- | --- | --- |
+| each letter | 102 | 7.7 / 20 (5.1) | 0 |
+| address | 20 | 11 / 28 (4.4) | 0 |
+| address, mistyped | 15 | 36 / 125 (23) | 0 |
+| place, near | 10 | 5.7 / 10 (4.1) | 0 |
+| place, far | 10 | 9.8 / 31 (6.7) | 0 |
+| place, mistyped | 8 | 12 / 45 (13) | 0 |
+| other language or script | 8 | 6.6 / 14 (4.9) | 0 |
+| category or chain | 8 | 4.7 / 7.7 (5.3) | 0 |
+| nothing found | 4 | 4.3 / 6.5 (4.4) | 0 |
+| what is here | 36 | 1.5 / 1.9 (1.7) | 0 |
+| car, in a city | 36 | 16 / 44 (21) | 0 |
+| bike, in a city | 36 | 30 / 75 (51) | 0 |
+| walk | 36 | 12 / 23 (13) | 0 |
+| departures | 36 | 4.0 / 11 (4.5) | 0 |
+| car, 80–150 km | 8 | 37 / 441 (61) | 0 |
+| car, 400–700 km | 8 | 142 / 329 (248) | 0 |
+| car, over 900 km | 7 | 678 / 1212 (776) | 0 |
+| car, with stops | 4 | 167 / 220 (211) | 0 |
+| bike, 60–250 km | 5 | 362 / 446 (524) | 0 |
+| trip, city | 12 | 228 / 420 (268) | 0 |
+| trip, “Later” | 21 | 361 / 944 (357) | 0 |
+| trip, 80–300 km | 6 | 288 / 393 (347) | 0 |
+| trip, over 400 km | 4 | 606 / 933 (677) | 0 |
+| trip, across a border | 6 | 362 / 1153 (411) | 0 |
+| map tile | 24 | 1.2 / 2.4 (1.6) | 0 |
+
+449 questions, 3 rounds, 107 s
+== 18:21:56 the wide load again, with ten times the trips
+| reverse | 1.4 / 58 / 58 (16) |
+| typing round | 16 / 181 / 380 (589) |
+| failed | 0 |
+| geocoder | 148 / 355; 454, 42 again; 20,339; 18 s; 0; 0 |
+== 18:26:56 done
