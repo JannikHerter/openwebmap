@@ -337,6 +337,14 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
         }
         index.countries[info.countryCode.lowercase()]?.let { prop("country", localized(it, lang, false)) }
     }
+    // an address's street in the other languages (format.rs `street_names`)
+    fun streetNames(street: Map<String, String>?) {
+        if (street == null) return
+        val shown = localized(street, lang, false)
+        val others = street.filterKeys { it != "old" }.values.flatMap { it.split(';') }.map(String::trim)
+            .filter { it.isNotEmpty() && it != shown }.toSortedSet()
+        if (others.isNotEmpty()) m["street_names"] = JsonArray(others.map(::JsonPrimitive))
+    }
     if (!h.target.isHn) {
         val id = h.target.doc
         val info = index.info(id) ?: return null
@@ -349,7 +357,11 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
         val name = localized(info.names, lang, true)
         prop("name", name)
         prop("local_name", info.names["default"]?.takeIf { it != name })
+        // abbreviations and official names (format.rs `other_names`)
+        val others = listOf("short", "official").mapNotNull { info.names[it] }.flatMap { it.split(';') }
+        if (others.isNotEmpty()) m["other_names"] = JsonArray(others.map(::JsonPrimitive))
         address(info, info.street, 0 to 0)
+        if (info.housenumber != null) streetNames(info.street)
         prop("postcode", info.postcode)
         m["countrycode"] = JsonPrimitive(info.countryCode)
         if (info.extra.isNotEmpty()) m["extra"] = JsonObject(info.extra.mapValues { JsonPrimitive(it.value) })
@@ -365,6 +377,7 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
         m["type"] = JsonPrimitive("house")
         m["housenumber"] = JsonPrimitive(hn.text)
         address(info, info.names, hn.locality to hn.district)
+        streetNames(info.names)
         prop("postcode", index.postcodeText(hn.postcode) ?: info.postcode)
         m["countrycode"] = JsonPrimitive(info.countryCode)
     }

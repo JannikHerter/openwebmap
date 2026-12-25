@@ -1,6 +1,9 @@
 package org.openwebmap.app.core.model
 
 import org.openwebmap.app.core.api.AirStation
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
 import java.time.Instant
 
 /*
@@ -30,3 +33,20 @@ fun mapAirStations(stations: List<AirStation>): List<AirStation> =
 
 /** The newest reading's time, for the legend's "Latest reading 14:00". */
 fun newestReading(stations: List<AirStation>): String? = stations.maxOfOrNull { it.measuredAt }?.takeIf { it.isNotEmpty() }
+
+/** Farther than this from every station, there is no network of stations we know. */
+private const val NO_STATIONS_M = 100_000.0
+
+/**
+ * The layer's state for a view, from the stations we have (web: air.ts `airState`). Between two
+ * stations of a network there is "nothing here"; where no network is near, no data.
+ */
+fun airState(stations: List<AirStation>?, failed: Boolean, view: BBox?, center: LngLat, nowMs: Long): LayerState? {
+    if (stations == null) return if (failed) LayerState.Failed else LayerState.Loading
+    if (view == null) return null
+    if (stations.none { view.contains(LngLat(it.lon, it.lat)) }) {
+        return if (stations.any { distanceM(center, LngLat(it.lon, it.lat)) < NO_STATIONS_M }) LayerState.Empty else LayerState.NotHere
+    }
+    val newest = newestReading(stations) ?: return null
+    return if (epochMs(newest)?.let { nowMs - it > AIR_OLD_MS } == true) LayerState.Old(newest) else null
+}

@@ -1,4 +1,4 @@
-import type { MotisItinerary, MotisLeg, PlanOffset } from "./motis.ts";
+import type { Departure, MotisItinerary, MotisLeg, PlanOffset } from "./motis.ts";
 
 /**
  * What missing a change costs, and which connection to suggest because of it. MOTIS looks at
@@ -23,16 +23,20 @@ export interface IfMissed {
   itinerary?: MotisItinerary;
 }
 
-/** The search for a way on; its trips start at the stop, not with a walk there. */
-export type SearchOn = (query: URLSearchParams, from: PlanOffset[]) => Promise<MotisItinerary[]>;
+/**
+ * The search for the ways on from several stops at once; their trips start there, not with a walk.
+ * `undefined`: there was no time for this one.
+ */
+export type SearchOn = (
+  query: URLSearchParams,
+  departures: Departure[],
+) => Promise<Array<MotisItinerary[] | undefined>>;
 
 const MIN = 60_000;
 const ms = (iso: string) => Date.parse(iso);
 
-/** Searches per plan: a list of five connections has five to ten changes that can go wrong. */
-const MAX_SEARCHES = 12;
-/** At once per plan. MOTIS answers one in 30–190 ms. */
-const PARALLEL = 4;
+/** Looked at per plan: a list of five connections has five to ten changes that can go wrong. */
+const MAX_CHANGES = 12;
 /** A change that fails less often than this isn't looked at: each search costs the server. */
 const MIN_CHANCE = 0.03;
 /** Minutes after the trip's own arrival in which a way on is looked for first. */
@@ -142,6 +146,41 @@ function compact(it: MotisItinerary): MotisItinerary {
  */
 export type WaysOn = Map<string, MotisItinerary | null>;
 
+/** Ways on looked for before all trips of the plan are known, and what each was looked for with. */
+export interface WaysAhead {
+  /** By `missedKey`, see `askedFor`. */
+  asked: Map<string, string>;
+  ways: Promise<WaysOn>;
+}
+
+/** All that a search for a way on depends on, within a plan. */
+const askedFor = (change: Change) => `${change.end} ${JSON.stringify(stationOffsets(change))}`;
+
+/** Starts looking for the ways on of trips that will probably be in the plan. */
+export function waysAhead(
+  trips: MotisItinerary[],
+  query: URLSearchParams,
+  search: SearchOn,
+  signal: AbortSignal,
+): WaysAhead {
+  const asked = new Map([...changesToLookAt(trips)].map(([key, c]) => [key, askedFor(c)]));
+  return { asked, ways: findWaysOn(trips, query, search, signal) };
+}
+
+/** The changes of a plan's trips that are worth a search, by `missedKey`. */
+function changesToLookAt(trips: MotisItinerary[]): Map<string, Change> {
+  const missed = new Map<string, Change>();
+  // The likeliest to fail first: five connections by regional trains only have up to 20 changes,
+  // more than are looked at
+  const all = trips.flatMap(changesOf).sort((a, b) => chanceOf(b) - chanceOf(a));
+  for (const change of all) {
+    const key = missedKey(change.onward);
+    if (missed.has(key)) continue;
+    if (chanceOf(change) >= MIN_CHANCE && missed.size < MAX_CHANGES) missed.set(key, change);
+  }
+  return missed;
+}
+
 /**
  * Looks for the way on after each change of `trips` that may fail. What fails or isn't done when
  * `signal` ends stays out: the connections themselves are right either way.
@@ -151,66 +190,85 @@ export async function findWaysOn(
   query: URLSearchParams,
   search: SearchOn,
   signal: AbortSignal,
+  /** What it found isn't looked for again. */
+  ahead?: WaysAhead,
 ): Promise<WaysOn> {
   const ways: WaysOn = new Map();
-  const missed = new Map<string, Change>();
-  // The likeliest to fail first: five connections by regional trains only have up to 20 changes,
-  // more than are looked at
-  const all = trips.flatMap(changesOf).sort((a, b) => chanceOf(b) - chanceOf(a));
-  for (const change of all) {
-    const key = missedKey(change.onward);
-    if (missed.has(key)) continue;
-    if (chanceOf(change) >= MIN_CHANCE && missed.size < MAX_SEARCHES) missed.set(key, change);
-  }
-  const next = missed.entries();
-  const worker = async () => {
-    for (const [key, change] of next) {
-      if (signal.aborted) return;
-      const way = await wayOn(change, query, search).catch(() => undefined);
+  const missed = changesToLookAt(trips);
+  /** The changes without a way on (that arrives at most `later` minutes after the trip itself). */
+  const without = async (changes: Array<[string, Change]>, later?: number) => {
+    if (!changes.length || signal.aborted) return [];
+    const departures = changes.map(([, change]) => departureAfter(change, later));
+    const found = await search(queryOn(query, changes[0]?.[1].onward), departures);
+    return changes.filter(([key], i) => {
+      const way = soonest(found[i] ?? []);
+      if (way) ways.set(key, compact(way));
+      return found[i]?.length === 0;
+    });
+  };
+  const look = async (changes: Array<[string, Change]>) => {
+    // there almost always is one that isn't much later: far less work than without a limit
+    const late = await without(changes, FIRST_LOOK_MIN);
+    for (const [key] of await without(late)) ways.set(key, null);
+  };
+  const isAhead = ([key, change]: [string, Change]) => ahead?.asked.get(key) === askedFor(change);
+  const takeOver = async () => {
+    const known = await ahead?.ways;
+    const failed = [...missed].filter(isAhead).filter(([key]) => {
+      const way = known?.get(key);
       if (way !== undefined) ways.set(key, way);
-    }
+      return way === undefined;
+    });
+    await look(failed);
   };
   const ended = new Promise<void>((resolve) => {
     if (signal.aborted) resolve();
     else signal.addEventListener("abort", () => resolve(), { once: true });
   });
-  await Promise.race([Promise.all(Array.from({ length: PARALLEL }, worker)), ended]);
+  const failed = () => undefined; // (what is known by then counts)
+  await Promise.race([
+    Promise.all([
+      look([...missed].filter((m) => !isAhead(m))).catch(failed),
+      takeOver().catch(failed),
+    ]),
+    ended,
+  ]);
   return ways;
 }
 
 const missedKey = (onward: MotisLeg) =>
   `${onward.tripId}\u0000${onward.from.stopId}\u0000${onward.startTime}`;
 
-async function wayOn(
-  change: Change,
-  query: URLSearchParams,
-  search: SearchOn,
-): Promise<MotisItinerary | null> {
-  const { from, startTime } = change.onward;
-  const { end } = change;
+/** The plan's query for the ways on: the same options, but not its page. */
+function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearchParams {
   const q = new URLSearchParams(query);
-  for (const p of ["pageCursor", "searchWindow", "numItineraries"]) q.delete(p);
-  q.set("fromPlace", `${from.lat},${from.lon}`);
+  for (const p of ["pageCursor", "searchWindow", "numItineraries", "numLegAlternatives"])
+    q.delete(p);
+  // (MOTIS wants a place; where each departure starts is up to its stops)
+  if (onward) q.set("fromPlace", `${onward.from.lat},${onward.from.lon}`);
   q.set("arriveBy", "false");
-  q.set("time", new Date(ms(startTime) + MIN).toISOString());
   // one departure time instead of an hour of them: a third of the work
   q.set("timetableView", "false");
-  // there almost always is one that isn't much later: a quarter less work than the whole day
-  const rest = (ms(end) - ms(startTime)) / MIN;
-  q.set("maxTravelTime", String(Math.ceil(rest) + FIRST_LOOK_MIN));
-  let found = await search(q, stationOffsets(change));
-  if (!found.length) {
-    const wholeDay = new URLSearchParams(q);
-    wholeDay.delete("maxTravelTime");
-    found = await search(wholeDay, stationOffsets(change));
-  }
-  // the soonest there; a change more for less than 5 minutes isn't worth it
+  return q;
+}
+
+function departureAfter(change: Change, later: number | undefined): Departure {
+  const left = ms(change.onward.startTime) + MIN;
+  return {
+    time: new Date(left).toISOString(),
+    maxTravelTime:
+      later === undefined ? undefined : Math.ceil((ms(change.end) - left) / MIN) + later,
+    fromOffsets: stationOffsets(change),
+  };
+}
+
+/** The soonest there; a change more for less than 5 minutes isn't worth it. */
+function soonest(found: MotisItinerary[]): MotisItinerary | undefined {
   const cost = (it: MotisItinerary) => ms(it.endTime) + it.transfers * 5 * MIN;
-  const best = found.reduce<MotisItinerary | undefined>(
+  return found.reduce<MotisItinerary | undefined>(
     (a, b) => (a && cost(a) <= cost(b) ? a : b),
     undefined,
   );
-  return best ? compact(best) : null;
 }
 
 /** Minutes later at the destination when this change fails; undefined: not looked at. */
@@ -347,9 +405,10 @@ export async function suggest(
     search: SearchOn;
     /** What isn't known when it ends stays out of the answer. */
     signal: AbortSignal;
+    ahead?: WaysAhead | undefined;
   },
 ): Promise<MotisItinerary[]> {
-  const ways = await findWaysOn(trips, o.query, o.search, o.signal);
+  const ways = await findWaysOn(trips, o.query, o.search, o.signal, o.ahead);
   const kept = withoutPointlessChanges(weigh(trips, ways, o.arriveBy));
   const usable = kept.filter(({ it }) => runs(it));
   const best = Math.min(...usable.map((w) => w.cost));

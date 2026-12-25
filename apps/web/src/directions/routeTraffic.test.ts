@@ -102,6 +102,13 @@ describe("fetchLiveTimeS", () => {
       shape.slice(2),
     ]);
     expect(bodies[1]?.date_time).toEqual({ type: 1, value: "2026-12-03T08:10" });
+    // after an hour at the stop the second piece departs an hour later, the drive takes as long
+    const later = answer([600, 900]);
+    const options = DEFAULT_ROUTE_OPTIONS;
+    expect(await fetchLiveTimeS(shape, "auto", options, stops, undefined, now, true, [3600])).toBe(
+      1500,
+    );
+    expect(later[1]?.date_time).toEqual({ type: 1, value: "2026-12-03T09:10" });
   });
 
   it("discards a trace that still split the trip into alternates", async () => {

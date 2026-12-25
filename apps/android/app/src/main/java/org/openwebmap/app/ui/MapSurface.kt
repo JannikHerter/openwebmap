@@ -12,12 +12,14 @@ import android.os.SystemClock
 import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,10 +63,11 @@ private class WaypointDrag {
 /**
  * The MapLibre map as a composable. The view follows the activity's lifecycle (its renderer
  * stops while the app is in the background) and is destroyed with the composition.
+ * [followingDrive]: the camera follows a trip by itself, a [FrameLimit] can apply.
  */
 @SuppressLint("ClickableViewAccessibility") // moving a pin is a shortcut: the directions panel edits the same stops
 @Composable
-fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
+fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive: Boolean = false) {
     val context = LocalContext.current
     val current = rememberUpdatedState(events)
     val label = stringResource(R.string.map)
@@ -72,6 +75,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     // the controller once the map is there: its POIs name landmarks at turns while it is
     val shown = remember { arrayOfNulls<MapController>(1) }
     val drag = remember { WaypointDrag() }
+    val limit = remember { arrayOfNulls<FrameLimit>(1) }
     val mapView = remember {
         startMapLibre(context, container.mapHttp)
         MapView(context).apply {
@@ -128,6 +132,10 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                     override fun onSingleTapUp(e: MotionEvent) = post { controller.onTapped() }
                 })
                 setOnTouchListener { _, e ->
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> limit[0]?.touched = true
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> limit[0]?.touched = false
+                    }
                     taps.onTouchEvent(e)
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         scale.spanSinceStartThreshold = initialSpan
@@ -165,6 +173,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                     true
                 }
                 map.addOnCameraMoveStartedListener { reason ->
+                    controller.onMoveStarted()
                     if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                         controller.onUserMoved()
                         current.value.onMovedByUser()
@@ -172,12 +181,25 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                 }
                 map.addOnCameraIdleListener { if (controller.rested) current.value.onIdle(controller) }
                 addOnDidBecomeIdleListener { controller.onMapIdle() }
+                addOnTileActionListener { op, x, y, z, _, _, source -> controller.onTileAction(op, x, y, z, source) }
                 addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { fully, _, _ -> controller.onMapFrame(fully) })
                 addOnWillStartRenderingMapListener { controller.onNewRenderer() }
                 current.value.onReady(controller)
             }
         }
     }
+    DisposableEffect(mapView) {
+        val frames = FrameLimit(mapView)
+        limit[0] = frames
+        var stop: () -> Unit = {}
+        // (the map's own view: that is the one MapLibre asks for the screen)
+        mapView.renderView.doOnAttach { stop = frames.listen(context) }
+        onDispose {
+            stop()
+            limit[0] = null
+        }
+    }
+    LaunchedEffect(mapView, followingDrive) { limit[0]?.following = followingDrive }
     MapViewLifecycle(mapView) {
         shown[0]?.let(container.mapPois::remove)
         shown[0]?.destroy()

@@ -5,66 +5,58 @@ import org.openwebmap.app.core.geo.distanceM
 
 /* Saved places and recent searches: pure list operations (the web app's place/saved.ts). */
 
-const val MAX_SAVED = 100
+/** As the web app's, where a browser's storage sets it: a list that is full here fits there too. */
+const val MAX_SAVED = 3000
 const val MAX_RECENT = 20
 const val MAX_NOTE = 1000
-const val MAX_LIST_NAME = 60
+const val MAX_OWN_LABEL = 40
 
-/** A list name as it is kept: one space between words, at most 60 characters; null for none. */
-fun cleanListName(text: String): String? = text.replace(Regex("\\s+"), " ").trim().take(MAX_LIST_NAME).ifEmpty { null }
-
-/** Changes the note or list of a saved place (null leaves it as it is); empty text removes it. */
-fun withDetails(saved: List<SavedPlace>, id: String, note: String? = null, list: String? = null): List<SavedPlace> =
-    saved.map { p ->
-        if (p.place.id != id) return@map p
-        var next = p
-        if (note != null) next = next.copy(note = note.trim().take(MAX_NOTE).ifEmpty { null })
-        if (list != null) next = next.copy(list = cleanListName(list))
-        next
-    }
-
-/** The user's list names, in the order they first appear. */
-fun listNames(saved: List<SavedPlace>): List<String> = saved.mapNotNull { it.list }.distinct()
-
-/** A list of saved places: `list` null for the general one. */
-data class SavedGroup(val list: String?, val places: List<SavedPlace>)
-
-/** Saved places by list: the general list first, then the named ones. */
-fun groupByList(saved: List<SavedPlace>): List<SavedGroup> {
-    val general = saved.filter { it.list == null }
-    return (if (general.isNotEmpty()) listOf(SavedGroup(null, general)) else emptyList()) +
-        listNames(saved).map { name -> SavedGroup(name, saved.filter { it.list == name }) }
+/** Changes the note of a saved place; empty text removes it. */
+fun withNote(saved: List<SavedPlace>, id: String, text: String): List<SavedPlace> {
+    val note = text.trim().take(MAX_NOTE).ifEmpty { null }
+    if (saved.none { it.place.id == id && it.note != note }) return saved
+    return saved.map { if (it.place.id == id) it.copy(note = note) else it }
 }
 
 /**
- * Saves a place (first in the list) unless it is saved already. A full list drops its oldest
- * place, never home or work, and never more than that one: a list over the limit (imported
- * before imports kept to it) stays as long as it is.
+ * The user's own label for a place (saving it if needed), instead of home or work; empty text
+ * removes it. Null when there is no room to save it.
  */
-fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace> {
+fun withOwnLabel(saved: List<SavedPlace>, place: Place, text: String): List<SavedPlace>? {
+    val ownLabel = cleanName(text, MAX_OWN_LABEL).ifEmpty { null }
+    val next = if (ownLabel != null) withSaved(saved, place) else saved
+    return next?.map { p ->
+        when {
+            p.place.id != place.id -> p
+            ownLabel == null -> p.copy(ownLabel = null)
+            else -> p.copy(label = null, ownLabel = ownLabel)
+        }
+    }
+}
+
+/**
+ * Saves a place (first in the list) unless it is saved already. Null when the list is full: no
+ * place is ever dropped to make room for another.
+ */
+fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace>? {
     if (saved.any { it.place.id == place.id }) return saved
-    val next = (listOf(SavedPlace(place)) + saved).toMutableList()
-    if (next.size <= MAX_SAVED) return next
-    val oldest = (next.size - 1 downTo 1).firstOrNull { next[it].label == null }
-    if (oldest != null) next.removeAt(oldest)
-    return next
+    return if (saved.size < MAX_SAVED) listOf(SavedPlace(place)) + saved else null
 }
 
 /**
  * A place saved under a provisional id (a label tapped on the map, before the search index
  * said what it is) becomes the place it turned out to be. Saved under that place already: the
- * one entry stays, with its label, note and list (or the provisional one's, where it has none).
+ * one entry stays, with its label and note (or the provisional one's, where it has none), on the
+ * lists of both.
  */
 fun withResolved(saved: List<SavedPlace>, provisionalId: String, place: Place): List<SavedPlace> {
     val provisional = saved.firstOrNull { it.place.id == provisionalId } ?: return saved
     if (provisionalId == place.id) return saved
     val existing = saved.firstOrNull { it.place.id == place.id }
         ?: return saved.map { if (it.place.id == provisionalId) it.copy(place = place) else it }
-    val merged = existing.copy(
-        label = existing.label ?: provisional.label,
-        note = existing.note ?: provisional.note,
-        list = existing.list ?: provisional.list,
-    )
+    val labelled = if (existing.label != null || existing.ownLabel != null) existing else provisional
+    val merged = existing.copy(label = labelled.label, ownLabel = labelled.ownLabel, note = existing.note ?: provisional.note)
+        .withLists(existing.lists + provisional.lists)
     return saved.filterNot { it.place.id == provisionalId }.map { if (it === existing) merged else it }
 }
 
@@ -208,15 +200,15 @@ fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.
 
 /**
  * Makes the place home or work (saving it if needed), or takes the label away again when it
- * already has it. Only one place has each label.
+ * already has it. Only one place has each label. Null when there is no room to save it.
  */
-fun withLabel(saved: List<SavedPlace>, place: Place, label: PlaceLabel): List<SavedPlace> {
+fun withLabel(saved: List<SavedPlace>, place: Place, label: PlaceLabel): List<SavedPlace>? {
     if (saved.firstOrNull { it.place.id == place.id }?.label == label) {
         return saved.map { if (it.place.id == place.id) it.copy(label = null) else it }
     }
-    return withSaved(saved, place).map {
+    return withSaved(saved, place)?.map {
         when {
-            it.place.id == place.id -> it.copy(label = label)
+            it.place.id == place.id -> it.copy(label = label, ownLabel = null)
             it.label == label -> it.copy(label = null)
             else -> it
         }

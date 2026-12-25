@@ -7,6 +7,7 @@ import {
   type TrafficEvent,
   type TrafficEventKind,
 } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
 import { closedRoadsOf, connectedParts, splitFlow } from "../valhalla.ts";
@@ -216,7 +217,7 @@ export function createAutobahnSource(includeInrix = INRIX_ALLOWED): TrafficSourc
         events.push(...found);
       } catch (err) {
         failed++;
-        ctx.log(`autobahn ${key}: ${(err as Error).message}`);
+        ctx.log(`autobahn ${key}: ${describeError(err)}`);
         const last = lastGood.get(key);
         // still in force by the last answer: keep it a while rather than open the road
         if (last && now - last.at <= KEEP_LAST_MS)
@@ -279,7 +280,7 @@ async function applyToRouting(
       match = await ctx.matcher.match({ coords, expectedLengthM });
     } catch (err) {
       matchErrors++;
-      lastError = (err as Error).message;
+      lastError = describeError(err);
       return;
     }
     const rampOnly = event.title.endsWith("(Anschlussstelle)");
