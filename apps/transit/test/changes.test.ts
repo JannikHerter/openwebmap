@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findWaysOn, type IfMissed, stationOffsets, suggest } from "../src/changes.ts";
+import { findWaysOn, type IfMissed, lateChance, stationOffsets, suggest } from "../src/changes.ts";
 import type { MotisItinerary, MotisLeg } from "../src/motis.ts";
 
 const T0 = Date.parse("2026-12-28T08:00:00Z");
@@ -234,5 +234,46 @@ describe("the suggested connection", () => {
     const faster = trip(["S 1", "A", 44, "X", 60, "SUBURBAN"], ["ICE 7", "X", 90, "B", 340]);
     expect((await run([pointless, direct])).out).toHaveLength(1);
     expect((await run([faster, direct])).out).toHaveLength(2);
+  });
+});
+
+describe("how often a change fails", () => {
+  const fails = (mode: string, slack: number, country?: string, onto = "REGIONAL_RAIL") =>
+    Math.round(lateChance(mode, slack, { country, onto }) * 1000) / 10;
+
+  it("is what was measured where the change is, and the guess elsewhere", () => {
+    expect(fails("REGIONAL_FAST_RAIL", 5, "ch")).toBeCloseTo(3.6, 0);
+    expect(fails("REGIONAL_FAST_RAIL", 5, "de")).toBeCloseTo(18.3, 0);
+    expect(fails("REGIONAL_FAST_RAIL", 5, "at")).toBe(12.9);
+    expect(fails("REGIONAL_FAST_RAIL", 5)).toBe(12.9);
+    // only trains were measured in Germany; onto a bus counts as onto a regional train
+    expect(fails("BUS", 5, "de")).toBe(8.6);
+    expect(fails("HIGHSPEED_RAIL", 5, "de", "BUS")).toBe(fails("HIGHSPEED_RAIL", 5, "de"));
+  });
+
+  it("goes by where the stop is, not by its time zone", async () => {
+    const warned = async (lat: number, lon: number) => {
+      const it0 = trip(
+        ["RE 1", "A", 0, "X", 60, "REGIONAL_FAST_RAIL"],
+        ["RE 5", "X", 68, "B", 120],
+      );
+      for (const l of it0.legs) Object.assign(l.to, { lat, lon, tz: "Europe/Berlin" });
+      const { out } = await run([it0], { 69: [trip(["RE 5 later", "X", 188, "B", 240])] });
+      return missed(out[0], "RE 5")?.risky;
+    };
+    expect(await warned(50.107, 8.663)).toBe(true); // Frankfurt
+    expect(await warned(47.378, 8.54)).toBe(false); // Zurich
+  });
+
+  it("never rises with more minutes to spare", () => {
+    for (const country of ["ch", "de", "at"])
+      for (const mode of ["HIGHSPEED_RAIL", "REGIONAL_RAIL", "BUS"]) {
+        const curve = Array.from({ length: 180 }, (_, i) =>
+          lateChance(mode, i / 2 - 5, { country }),
+        );
+        expect(
+          curve.every((p, i) => p >= 0 && p <= 1 && (i === 0 || p <= (curve[i - 1] ?? 0))),
+        ).toBe(true);
+      }
   });
 });
