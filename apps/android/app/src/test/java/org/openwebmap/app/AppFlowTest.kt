@@ -3950,8 +3950,9 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("imageryCreditInView").assertTextEquals(general)
         compose.onNodeWithText(app.getString(R.string.close)).performClick()
 
-        // the map stays where it is: the next try names them
+        // (that the app also asks again by itself: ImagerySourcesTest)
         fakeHttp().imagery = { listOf("Land NRW") }
+        lookAt(LngLat(6.99, 50.95))
         waitForText("${app.getString(R.string.imageryCredit)}: Land NRW")
         compose.onNodeWithText(general).assertDoesNotExist()
 

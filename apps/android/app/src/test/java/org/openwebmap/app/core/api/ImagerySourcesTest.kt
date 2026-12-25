@@ -86,12 +86,27 @@ class ImagerySourcesTest {
         for (note in listOf(ImageryNote.Credit(listOf("Land NRW", "PDOK")), nl, ImageryNote.NoneHere, ImageryNote.ZoomIn, null)) {
             assertFalse("$note", line.inView(note).shown)
         }
-        // no answer: a general line, once too, and it gives way to a new publisher
+    }
+
+    @Test
+    fun `the general line stands once for every outage`() {
+        val nl = ImageryNote.Credit(listOf("PDOK"))
+        var line = CreditLine().inView(ImageryNote.Unknown)
+        assertTrue(line.shown)
+        line = line.stood(ImageryNote.Unknown)
+        // the retries of the same outage fail too
+        assertFalse(line.inView(ImageryNote.Unknown).shown)
+        // it gives way to the publisher
+        line = line.inView(nl)
+        assertTrue(line.shown)
+        line = line.stood(nl)
+        assertFalse(line.inView(nl).shown)
+        // the next outage
         line = line.inView(ImageryNote.Unknown)
         assertTrue(line.shown)
         line = line.stood(ImageryNote.Unknown)
-        assertFalse(line.inView(ImageryNote.Unknown).shown)
-        assertTrue(line.inView(ImageryNote.Credit(listOf("swisstopo"))).shown)
+        // a publisher named before the outage doesn't come back after it
+        assertFalse(line.inView(nl).shown)
     }
 
     @Test

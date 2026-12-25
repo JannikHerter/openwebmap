@@ -49,7 +49,9 @@ sealed interface ImageryNote {
 data class CreditLine(val named: Set<String> = emptySet(), val shown: Boolean = false) {
     fun inView(note: ImageryNote?): CreditLine {
         val credits = note?.credits.orEmpty()
-        return copy(shown = credits.isNotEmpty() && (shown || !named.containsAll(credits)))
+        // (a request worked: the general line may stand in again when a later one fails)
+        val named = if (note is ImageryNote.Credit) named - ImageryNote.Unknown.credits else named
+        return CreditLine(named, shown = credits.isNotEmpty() && (shown || !named.containsAll(credits)))
     }
 
     /** It stood on the map for its time, last with this note. */
