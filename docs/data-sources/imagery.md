@@ -117,7 +117,15 @@ cache and proxy) with the source named:
   commercial and non-commercial use". They prescribe the source line ("Data from the Faroese
   Environment Agency, Umhvørvisstovan:", the dataset, "webservice"), want a copy of or a link to the
   terms with it, and forbid use that looks like the agency's endorsement. "Føroyakort terms" in the
-  credit is that link.
+  credit is that link. One more condition (read 2026-12-25): "ensure that "The Faroese Environment
+  Agency, Umhvørvisstovan" appears on the front page of the service, if other sources are also
+  mentioned on the front page". Our front page is the map: while it shows the agency's photos, their
+  credit names the agency beside the other publishers in view (the Android app shows credits for 5
+  seconds when the satellite map is switched on, then only behind its ⓘ button). The
+  [legal notice](../../apps/web/public/legal-notice.html), in all six languages, always names it,
+  with the source line and the link to the terms. With the satellite map off, the map's own credits
+  don't name it (they do name OpenStreetMap, among others): we read the condition as being about the
+  data that is shown.
 - **Estonia**: the [open data licence](https://geoportaal.maaruum.ee/opendata-licence): "The
   licensee may produce derivatives of data, adapt and combine data […], use the data for
   commercial or non-commercial purposes and redistribute data", naming licensor, title, date
