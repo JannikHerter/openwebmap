@@ -878,7 +878,7 @@ of the static files is the answer.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
 - Somebody who finds a hole learns from `/.well-known/security.txt` where to report it in private: GitHub's
   "Report a vulnerability" of this repository. The web build writes the file (`apps/web/security-txt.ts`) with an
-  expiry date half a year ahead, which every deploy renews. Whoever runs a changed OpenWebMap puts their own contact there.
+  expiry date half a year ahead, which each new web build renews. Whoever runs a changed OpenWebMap puts their own contact there.
 - The services' own ports are bound to `127.0.0.1` in compose: Valhalla 8002, geocoder 2322,
   Photon (fallback) 2323, traffic 8090, places 8091, MOTIS 8095, transit 8096. Only the
   gateway is meant to be reachable from outside.

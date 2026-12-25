@@ -3,12 +3,12 @@
  * without making it public (SECURITY.md).
  *
  * The file has to say how long it is valid, less than a year. The build writes that date, so each
- * deploy renews it and nobody has to remember: it only runs out when the site hasn't been
- * deployed for half a year, and then it is right that nobody should rely on it.
+ * new web build renews it and nobody has to remember: it only runs out when the web app hasn't
+ * changed for half a year, and then it is right that nobody should rely on it.
  */
 import type { Plugin } from "vite";
 
-export const SECURITY_FILE = ".well-known/security.txt";
+const SECURITY_FILE = ".well-known/security.txt";
 const VALID_DAYS = 180;
 
 export function securityTxt(now: Date): string {
