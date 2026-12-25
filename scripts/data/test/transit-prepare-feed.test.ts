@@ -858,6 +858,14 @@ describe("transit-prepare-feed.py", () => {
     expect(out("stop_times.txt").match(/^t1,/gm)).toHaveLength(2);
   });
 
+  it("trims headsigns, and MOTIS shows the last stop where there are only blanks", () => {
+    const trips = (...signs: string[]) =>
+      `route_id,service_id,trip_id,trip_headsign\n${signs.map((s, i) => `r1,now,t${i},${s}\n`).join("")}`;
+    const zip = feed({ ...FILES, "trips.txt": trips("      ", "Zemun ", '" Lyon, Gare"', "Eu") });
+    run(zip);
+    expect(out("trips.txt")).toBe(trips("", "Zemun", '"Lyon, Gare"', "Eu"));
+  });
+
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
     const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
     const places = [

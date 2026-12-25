@@ -595,7 +595,7 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, without empty lines, except the trips that change their line (`route_of`: trip_id →
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
-    them). `headsigns`: another name for that column. Adds the stops of the trips in
+    them), as blanks around one. `headsigns`: another name for that column. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
     around them, which MOTIS takes for a part of the id: Renfe pads those of trips.txt, but not the
     same ones in stop_times.txt (15 % of its trains had no stops). Line ids lose them always, as in
@@ -640,10 +640,14 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                 line = csv_line(r, line)
             if sign is not None:
                 headsign = cell(line, sign) if r is None else r[sign] if len(r) > sign else None
-                if headsign and is_code(headsign):
-                    codes.append(headsign)
+                # (Renfe's suburban trains have only blanks: without any, MOTIS shows the last stop)
+                shown = headsign.strip() if headsign else headsign
+                if shown and is_code(shown):
+                    codes.append(shown)
+                    shown = ""
+                if shown != headsign:
                     r = r or fields(line)
-                    r[sign] = ""
+                    r[sign] = shown
                     line = csv_line(r, line)
             dst.write(line)
             kept += 1
