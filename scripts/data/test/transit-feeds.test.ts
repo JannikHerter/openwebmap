@@ -120,12 +120,14 @@ describe("transit-feeds.jsonl", () => {
       ..."it-toscana-tft it-trento lv-vivi no pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(
         " ",
       ),
-      ..."pl-szczecin pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(" "),
+      ..."pl-szczecin pt-carris-metropolitana pt-cascais ro-ferotrafic ro-rail rs-beograd rs-beograd-suburban".split(
+        " ",
+      ),
       ..."rs-nis se si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl es-fgc pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 280",
-      "prepare 334",
+      "merged 282",
+      "prepare 336",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
