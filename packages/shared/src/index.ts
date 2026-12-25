@@ -416,6 +416,12 @@ export interface PlaceMediaResponse {
 
 export interface PlaceReview {
   license: string;
+  /** The review's signature, that of its first version: what an edit or a deletion names. */
+  id?: string;
+  /** The key that signed it (PEM on one line): the device that has this key wrote it. */
+  kid?: string;
+  /** Photos the reviewer added, through the image proxy, under the review's licence. */
+  photos?: Array<{ url: string; label?: string }>;
   /** The review on Mangrove. */
   url?: string;
   /** The service shortened or reformatted the review. */
@@ -425,6 +431,20 @@ export interface PlaceReview {
   opinion?: string;
   nickname?: string;
   date?: string;
+}
+
+/**
+ * GET /v1/reviews/original/:id: the latest version of a review as its author signed it. An edit
+ * replaces all of it, so the author's device starts from this and leaves the rest as it is.
+ */
+export interface ReviewOriginal {
+  /** When this version was signed (Unix seconds). */
+  iat: number;
+  /** 0–100 */
+  rating?: number;
+  opinion?: string;
+  images?: Array<{ src: string; label?: string }>;
+  metadata: Record<string, string | number | boolean>;
 }
 
 export interface ReviewsResponse {
@@ -544,9 +564,21 @@ export interface ChargeLocation {
    * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
    * bnetza: the German register (locations, no live state); bfe: Switzerland's charging
    * points with their live state (Swiss Federal Office of Energy); ecomovement: Belgium's
-   * charge points from Eco-Movement's AFIR API (no live state).
+   * charge points from Eco-Movement's AFIR API (no live state); irve, fintraffic, vialietuva,
+   * tii, yme: the access points of France, Finland, Lithuania, Ireland and Greece (live state).
    */
-  source: "ndw" | "chargy" | "ocpdb" | "bnetza" | "bfe" | "ecomovement";
+  source:
+    | "ndw"
+    | "chargy"
+    | "ocpdb"
+    | "bnetza"
+    | "bfe"
+    | "ecomovement"
+    | "irve"
+    | "fintraffic"
+    | "vialietuva"
+    | "tii"
+    | "yme";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
@@ -857,8 +889,8 @@ export type ForecastSky =
 
 export interface ForecastHour {
   /**
-   * ISO time of the values: the temperature at that time; precipitation and the sky are of
-   * the hour before it (as MOSMIX's `RR1c`, `ww`).
+   * ISO time of the values: the temperature and the wind at that time; precipitation and the
+   * sky are of the hour before it (as MOSMIX's `RR1c`, `ww`).
    */
   time: string;
   tempC: number;

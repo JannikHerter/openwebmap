@@ -12,6 +12,8 @@ mod e2e_tests;
 pub mod engine;
 pub mod extsort;
 pub mod index;
+pub mod keep;
+pub mod limits;
 pub mod names;
 pub mod offline;
 pub mod query;

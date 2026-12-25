@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE_OPTIONS } from "../directions/valhalla.ts";
+import { TooManyRequests } from "../lib/http.ts";
 // Real MOTIS 2.11 responses (2026-11-20), trimmed: 3 itineraries / 8 stop times each.
 import amsterdam from "./fixtures/plan-amsterdam-utrecht.json";
 import koeln from "./fixtures/plan-koeln-duesseldorf.json";
@@ -21,7 +22,6 @@ import {
   planTransit,
   planUrl,
   platformOf,
-  TransitError,
   vehicleKind,
 } from "./motis.ts";
 
@@ -535,15 +535,13 @@ describe("planTransit", () => {
       to: [6.7942, 51.2199] as [number, number],
       arriveBy: false,
     };
-    const noRouteOf = async (status: number) => {
+    const failure = (status: number) => {
       vi.stubGlobal("fetch", async () => new Response("{}", { status }));
-      const e = await planTransit(trip).catch((e: unknown) => e);
-      expect(e).toBeInstanceOf(TransitError);
-      return (e as TransitError).noRoute;
+      return planTransit(trip).catch((e: unknown) => e);
     };
-    expect(await noRouteOf(422)).toBe(true);
-    expect(await noRouteOf(429)).toBe(false);
-    expect(await noRouteOf(502)).toBe(false);
+    expect(await failure(422)).toMatchObject({ name: "TransitError", noRoute: true });
+    expect(await failure(429)).toBeInstanceOf(TooManyRequests);
+    expect(await failure(502)).toMatchObject({ name: "TransitError", noRoute: false });
   });
 
   it("leaves the cursors of an ordinary plan as they come", async () => {
