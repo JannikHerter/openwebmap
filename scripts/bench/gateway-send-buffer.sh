@@ -135,7 +135,7 @@ cg="/sys/fs/cgroup/system.slice/docker-$(docker inspect --format '{{.Id}}' "$p-c
 mem_stat() { awk -v k="$1" '$1 == k {print $2}' "$cg/memory.stat"; }
 mb() { awk -v b="$1" 'BEGIN {printf "%.1f", b / 1048576}'; }
 
-for i in $(seq 50); do
+for _ in $(seq 50); do
 	docker exec "$p-client" curl -fsS -o /dev/null -r 0-0 "$(url h1)" 2>/dev/null && break
 	sleep 0.2
 done

@@ -61,7 +61,7 @@ for f in impressum datenschutz legal-notice privacy {nl,fr,tr,ar}/{legal-notice,
   if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
 done
 # the translations too must show a change at once (the `@page` matcher's /*/privacy)
-if curl -sI "http://$HTTP/nl/privacy" | grep -qi "^cache-control: no-cache"; then
+if curl -sI "http://$HTTP/nl/privacy" | grep -i "^cache-control: no-cache" >/dev/null; then
   echo "ok   /nl/privacy is not cached"
 else
   echo "FAIL /nl/privacy may be cached"; fail=1
@@ -109,7 +109,7 @@ for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page
 sprite="$(cd "$DIST" && echo map-sprites/*)"
 for f in light dark light@2x dark@2x; do check "/$sprite/$f.json"; check "/$sprite/$f.png"; done
-if curl -sI "http://$HTTP/$sprite/light.json" | grep -qi "cache-control:.*immutable"; then
+if curl -sI "http://$HTTP/$sprite/light.json" | grep -i "cache-control:.*immutable" >/dev/null; then
   echo "ok   /$sprite/light.json is immutable"
 else
   echo "FAIL /$sprite/light.json is not cached as immutable"; fail=1
