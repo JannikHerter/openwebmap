@@ -593,12 +593,17 @@ def is_code(headsign):
     )
 
 
+# A value of only blanks, not the first one of its line
+BLANK = re.compile(rb',"?[ \t]+"?[,\r\n]')
+
+
 def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None, codes=None,
                 trim_ids=False):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, without empty lines, except the trips that change their line (`route_of`: trip_id →
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
-    them), as blanks around one. `headsigns`: another name for that column. Adds the stops of the trips in
+    them), as blanks around one. A stop's own headsign that is only blanks goes too: MOTIS shows it instead of
+    the trip's (all of Rome's metro). `headsigns`: another name for that column. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
     around them, which MOTIS takes for a part of the id: Renfe pads those of trips.txt, but not the
     same ones in stop_times.txt (15 % of its trains had no stops). Line ids lose them always, as in
@@ -609,6 +614,7 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     head = header(first)
     col = head.index("trip_id")
     sign = head.index("trip_headsign") if codes is not None and "trip_headsign" in head else None
+    at_stop = head.index("stop_headsign") if "stop_headsign" in head else None
     stop_col = head.index("stop_id") if calls_of else -1
     line_col = head.index("route_id") if "route_id" in head else None
     rows = kept = 0
@@ -641,6 +647,14 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                 r = fields(line)
                 r[head.index("route_id")] = route_of[tid]
                 line = csv_line(r, line)
+            if at_stop is not None and BLANK.search(line):
+                try:
+                    if (own := cell(line, at_stop)) and not own.strip():
+                        r = r or fields(line)
+                        r[at_stop] = ""
+                        line = csv_line(r, line)
+                except UnicodeDecodeError:
+                    pass  # (one row in another encoding stays, or the whole feed would fail)
             if sign is not None:
                 headsign = cell(line, sign) if r is None else r[sign] if len(r) > sign else None
                 # (Renfe's suburban trains have only blanks: without any, MOTIS shows the last stop)
