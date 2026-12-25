@@ -12,7 +12,7 @@ pub fn set(at: Option<Instant>) {
     DEADLINE.with(|d| d.set(at));
 }
 
-/// The deadline, for a thread that helps with the request.
+/// The current one, for threads that work for the request.
 pub fn get() -> Option<Instant> {
     DEADLINE.with(|d| d.get())
 }

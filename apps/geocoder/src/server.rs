@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use owm_search::Stop;
 use owm_search::api::{self, Params};
 
+use crate::ahead;
 use crate::along;
 use crate::brand;
 use crate::deadline;
@@ -31,7 +32,7 @@ fn stopped(s: Stop) -> String {
 }
 
 pub fn handle_search(e: &Engine, query: &str) -> Result<String, String> {
-    api::search(e, query).map_err(message)
+    ahead::search(e, query).map_err(message)
 }
 
 pub fn handle_reverse(e: &Engine, query: &str) -> Result<String, String> {

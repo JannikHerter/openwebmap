@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::{build, engine::Engine, server};
+use owm_search::index::{Ask, Filter, Need, Part};
+use crate::{ahead, build, engine::Engine, server};
 
 const FIXTURE: &str = include_str!("../testdata/fixture.jsonl");
 
@@ -42,6 +43,10 @@ fn options(dir: &TempDir) -> build::Options {
 
 fn features(e: &Engine, query: &str, reverse: bool) -> Vec<Value> {
     let out = if reverse { server::handle_reverse(e, query) } else { server::handle_search(e, query) };
+    if !reverse {
+        let cold = ahead::tests::search_cold(e, query).ok();
+        assert_eq!(cold, out.as_ref().ok().cloned(), "{query}: another answer when read from the disk");
+    }
     let v: Value = serde_json::from_str(&out.unwrap_or_else(|err| panic!("{query}: {err}"))).unwrap();
     v["features"].as_array().cloned().unwrap_or_default()
 }
@@ -1594,4 +1599,44 @@ fn places_along_a_line() {
     // round the world
     let round = encoded(&[(-170.0, 0.0), (0.0, 0.0), (170.0, 0.0)]);
     assert!(server::handle_along(&e, &format!("line={round}&osm_tag=amenity:fuel")).is_err());
+}
+
+/// The time is over while a search reads from the disk: it answers with what it has read.
+#[test]
+fn out_of_time_between_two_rounds() {
+    // a house in a street whose name 200 far away ones have, where "5" also starts their postcodes
+    let place = |id: usize, city: &str, postcode: String, at: (f64, f64), number: Option<&str>| {
+        let mut c = serde_json::json!({
+            "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway", "osm_value": "residential",
+            "categories": ["osm.highway.residential"], "address_type": "street", "importance": 0.05,
+            "address": { "city": city }, "postcode": postcode, "country_code": "de", "centroid": [at.0, at.1],
+        });
+        match number {
+            Some(n) => {
+                c["housenumber"] = n.into();
+                c["address_type"] = "house".into();
+                c["address"]["street"] = "Bahnhofstraße".into();
+            }
+            None => c["name"] = serde_json::json!({ "name": "Bahnhofstraße" }),
+        }
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let far = |i: usize| place(100 + i, &format!("Dorf{i}"), format!("5{i:04}"), (6.5 + i as f64 * 0.01, 50.5), None);
+    let mut places: Vec<String> = (0..200).map(far).collect();
+    places.push(place(1, "Nahstadt", "10115".into(), (13.4, 52.5), None));
+    places.push(place(2, "Nahstadt", "10115".into(), (13.4, 52.5), Some("5")));
+    let (_dir, e) = index_of("out-of-time", places);
+    for q in ["q=Bahnhofstra%C3%9Fe+5&lat=52.5&lon=13.4&zoom=14", "q=Bahnhofstra%C3%9Fe+5+Nahstadt"] {
+        assert_eq!(ids(&e, q).first(), Some(&2), "{q}");
+        // (the first round reads the questions, the ones after it what they lead to)
+        for round in 0..12 {
+            let answer = ahead::tests::search_cold_until(&e, q, round).ok().unwrap();
+            let v: Value = serde_json::from_str(&answer).unwrap();
+            assert_eq!(v["features"][0]["properties"]["osm_id"], 2, "{q}, time over after round {round}");
+        }
+    }
+    let words = [Need { word: "bahnhofstrasse", part: Part::Anywhere, same: &[] }];
+    let filter = Filter::default();
+    let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, filter: &filter };
+    ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
 }
