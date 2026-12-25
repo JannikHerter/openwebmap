@@ -403,9 +403,10 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess.
   A vehicle has the delays of the place where it was an hour before, if they were measured there. In November 2026 32 % of the ICEs from Germany came to Basel 15 minutes late or
   more, and 1 % of the Swiss trains; one to two hours further it was 10 %, and after that they ran like Swiss trains.
-- **Answer:** `strategy: {trips, best}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`),
-  `caught` (the chance of each change) and `guessed` (no delays measured where one gets on or off). No `arrivals`: the trip isn't there any more, or arrives after `until`.
-  `best` is the same for who does what is best at every moment.
+- **Answer:** `strategy: {trips}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`)
+  and `guessed` (no delays measured where one gets on or off). No `arrivals`: the trip isn't there any more, or arrives after `until`, or MOTIS gave up.
+- **Limits:** it gives up after `timeout` seconds (the service asks for 8) and when there are more than 3 million rides from stop to stop to look at, which takes some 350 MB. Paris to Berlin
+  has 6.6 million (1 GB and 7 to 9 s on a busy laptop), and 2 of the 81 plans measured below have too many. The service asks for one plan's chances at a time.
 - **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
 - With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
 
@@ -416,7 +417,8 @@ How it works (`src/routing/strategy.cc`):
 2. All vehicles between the two are collected, also those that should have left up to a quarter of an hour before one gets there: they may be late, and an ordinary
    search never names them.
 3. Back from the destination: the expected arrival with each of them (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with
-   Minimum Expected Arrival Time). A missed change counts with its chance and with what is left then.
+   Minimum Expected Arrival Time). A missed change counts with its chance and with what is left then. A train that is in the timetable twice (split on the way, or in the files of both countries)
+   counts once: who has missed it has no second chance with its copy.
 4. Forward again with each trip: who catches the next vehicle stays with the trip, who misses it does what is best at that stop. What is
    less likely than one in a thousand isn't followed any further but arrives when it can be expected to.
 
@@ -428,11 +430,11 @@ big stops, without live delays, one core of a busy laptop, so read it as a compa
 
 | | Plan, median / 90 % / most | Chances, median / 90 % / most | Rides from stop to stop looked at, median / most |
 | --- | --- | --- | --- |
-| Across town (2 to 15 km) | 0.04 / 0.09 / 0.16 s | 0.09 / 0.2 / 0.6 s | 48,000 / 420,000 |
-| 30 to 300 km | 0.3 / 0.4 / 0.6 s | 0.7 / 2.0 / 3.0 s | 500,000 / 1.8 million |
-| 300 to 900 km | 0.4 / 1.3 / 1.5 s | 0.9 / 3.9 / 5.5 s | 630,000 / 5.8 million |
+| Across town (2 to 15 km) | 0.04 / 0.09 / 0.16 s | 0.08 / 0.2 / 0.6 s | 48,000 / 420,000 |
+| 30 to 300 km | 0.3 / 0.4 / 0.6 s | 0.6 / 1.4 / 2.3 s | 500,000 / 1.8 million |
+| 300 to 900 km | 0.4 / 1.3 / 1.5 s | 0.8 / 1.8 / 2.8 s | 630,000 / 3 million (the limit) |
 
-So the chances cost two to three times a plan. Not measured: the timetables of all our countries, which have more walks between stops.
+So the chances cost about twice a plan. Not measured: the timetables of all our countries, which have more walks between stops.
 nigiri's tests (`strategy.*`) compare it with the search in `apps/transit/replay`, which was itself compared with trying out everything, and cover late and cancelled trains, bikes and borders. MOTIS'
 test (`motis.strategy`) covers the request: trains that go on under another number, or are split.
 

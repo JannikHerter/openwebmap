@@ -60,7 +60,7 @@ describe("server", () => {
       valhalla: new FakeValhalla([a, b]),
       maxPrePostS: 1800,
       maxDirectS: 7200,
-      limits: { plans: new RateLimiter(4, 0.001), sharing: new RateLimiter(1, 0.001) },
+      limits: { plans: new RateLimiter(5, 0.001), sharing: new RateLimiter(1, 0.001) },
     });
     const headers = { "x-client-ip": "1.1.1.1" };
     const url = "/api/v6/plan?fromPlace=48.1,11.1&toPlace=48.2,11.2";
@@ -73,10 +73,11 @@ describe("server", () => {
     const found = await find("&chances=true");
     expect(asked).toEqual([]);
     const chances = (id = "") => server.request(`/api/v6/chances?id=${id}`, { headers });
-    const answer = await chances(found.chancesId);
-    expect(await answer.json()).toEqual({
-      trips: [{ chances: { likely: endTime, sure: endTime, guessed: true } }],
-    });
+    // (asked twice, searched once)
+    for (const answer of await Promise.all([chances(found.chancesId), chances(found.chancesId)]))
+      expect(await answer.json()).toEqual({
+        trips: [{ chances: { likely: endTime, sure: endTime, guessed: true } }],
+      });
     const trip = { tripId: "t", fromStopId: "a", departure: startTime };
     expect(asked).toEqual([
       [{ rides: [{ ...trip, toStopId: "b", arrival: endTime }], egress: 0 }],

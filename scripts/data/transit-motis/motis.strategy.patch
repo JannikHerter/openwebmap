@@ -1,5 +1,5 @@
 diff --git a/openapi.yaml b/openapi.yaml
-index 1136df2..37a4ef9 100644
+index 1136df2..f6fa183 100644
 --- a/openapi.yaml
 +++ b/openapi.yaml
 @@ -1075,6 +1075,9 @@ paths:
@@ -12,7 +12,7 @@ index 1136df2..37a4ef9 100644
      post:
        tags:
          - routing
-@@ -5695,6 +5698,230 @@ components:
+@@ -5695,6 +5698,219 @@ components:
          id:
            $ref: '#/components/schemas/ItineraryId'
  
@@ -198,27 +198,20 @@ index 1136df2..37a4ef9 100644
 +      required:
 +        - arrivals
 +        - never
-+        - caught
 +        - guessed
 +      properties:
 +        arrivals:
 +          description: |
 +            The minutes by which one is there and how likely each of them is,
 +            ascending. None: nothing can be said (a vehicle of the trip isn't
-+            there any more, or it arrives after `until`).
++            there any more, or it arrives after `until`, or for all trips: there
++            is too much to look at, or it takes longer than `timeout`).
 +          type: array
 +          items:
 +            $ref: '#/components/schemas/ArrivalChance'
 +        never:
 +          description: the chance of not being there by `until`
 +          type: number
-+        caught:
-+          description: |
-+            For each vehicle of the trip after the first one: the chance to
-+            catch it, for who was in the one before.
-+          type: array
-+          items:
-+            type: number
 +        guessed:
 +          description: for a vehicle of the trip no delays were measured
 +          type: boolean
@@ -235,15 +228,11 @@ index 1136df2..37a4ef9 100644
 +          type: array
 +          items:
 +            $ref: '#/components/schemas/ArrivalChances'
-+        best:
-+          description: |
-+            The same with what is best at every moment from `time` on.
-+          $ref: '#/components/schemas/ArrivalChances'
 +
      PlanOffset:
        description: |
          A client-computed first/last mile option: the given transit stop can
-@@ -5749,6 +5976,14 @@ components:
+@@ -5749,6 +5965,14 @@ components:
          body `{}` is equivalent to the GET endpoint.
        type: object
        properties:
@@ -259,7 +248,7 @@ index 1136df2..37a4ef9 100644
            description: |
              Offsets for the `fromPlace` side: transit stops reachable from
 diff --git a/src/endpoints/routing.cc b/src/endpoints/routing.cc
-index 122bed8..213bf72 100644
+index 122bed8..0f43c81 100644
 --- a/src/endpoints/routing.cc
 +++ b/src/endpoints/routing.cc
 @@ -44,6 +44,8 @@
@@ -271,7 +260,7 @@ index 122bed8..213bf72 100644
  #if defined(NIGIRI_CUDA)
  #include "nigiri/routing/gpu/raptor.h"
  #endif
-@@ -139,6 +141,201 @@ std::vector<n::routing::offset> client_offsets(
+@@ -139,6 +141,196 @@ std::vector<n::routing::offset> client_offsets(
    return ret;
  }
  
@@ -402,7 +391,7 @@ index 122bed8..213bf72 100644
 +api::ArrivalChances to_arrival_chances(
 +    std::optional<n::routing::strategy::outcome> const& o) {
 +  if (!o.has_value()) {
-+    return {.arrivals_ = {}, .never_ = 1., .caught_ = {}, .guessed_ = false};
++    return {.arrivals_ = {}, .never_ = 1., .guessed_ = false};
 +  }
 +  return {.arrivals_ = utl::to_vec(o->arrivals_,
 +                                   [](auto const& x) {
@@ -411,8 +400,6 @@ index 122bed8..213bf72 100644
 +                                         .chance_ = x.second};
 +                                   }),
 +          .never_ = o->lost_,
-+          .caught_ = utl::to_vec(
-+              o->caught_, [](float const x) { return static_cast<double>(x); }),
 +          .guessed_ = o->guessed_};
 +}
 +
@@ -423,6 +410,7 @@ index 122bed8..213bf72 100644
 +    api::plan_params const& query,
 +    n::routing::query const& q,
 +    api::PlanPostBody const& body,
++    std::chrono::seconds const timeout,
 +    stats_map_t& stats) {
 +  utl::verify<net::bad_request_exception>(
 +      body.fromOffsets_.has_value() && body.toOffsets_.has_value() &&
@@ -460,27 +448,26 @@ index 122bed8..213bf72 100644
 +                             }),
 +       .prf_idx_ = q.prf_idx_,
 +       .allowed_claszes_ = q.allowed_claszes_,
-+       .require_bike_transport_ = q.require_bike_transport_});
++       .require_bike_transport_ = q.require_bike_transport_,
++       .timeout_ = timeout});
 +  stats = std::move(found.stats_);
-+  auto ret = api::PlanStrategyResult{
-+      .trips_ = utl::to_vec(found.trips_, to_arrival_chances)};
-+  if (found.best_.has_value()) {
-+    ret.best_ = to_arrival_chances(found.best_);
-+  }
-+  return ret;
++  return {.trips_ = utl::to_vec(found.trips_, to_arrival_chances)};
 +}
 +
  osr::location stop_to_osr_location(routing const& r,
                                     n::location_idx_t const l) {
    return osr::location{.pos_ = r.tt_->locations_.coordinates_[l],
-@@ -1153,6 +1350,18 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1153,6 +1345,21 @@ api::plan_response routing::route(api::plan_params const& query,
        q.prf_idx_ = 0U;
      }
  
 +    if (post_body != nullptr && post_body->strategy_.has_value()) {
 +      auto stats = stats_map_t{};
-+      auto chances = to_strategy_result(*tt_, *tags_, rtt, query, q, *post_body,
-+                                        stats);
++      auto chances = to_strategy_result(
++          *tt_, *tags_, rtt, query, q, *post_body,
++          query.timeout_.has_value() ? std::chrono::seconds{*query.timeout_}
++                                     : max_timeout,
++          stats);
 +      return {.debugOutput_ = std::move(stats),
 +              .from_ = std::move(from_p),
 +              .to_ = std::move(to_p),
@@ -494,10 +481,10 @@ index 122bed8..213bf72 100644
                      {"prepare", UTL_TIMING_MS(query_preparation)},
 diff --git a/test/strategy_test.cc b/test/strategy_test.cc
 new file mode 100644
-index 0000000..4e956bd
+index 0000000..b00af55
 --- /dev/null
 +++ b/test/strategy_test.cc
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,159 @@
 +#include "gtest/gtest.h"
 +
 +#include <chrono>
@@ -640,17 +627,9 @@ index 0000000..4e956bd
 +    sum += x.chance_;
 +  }
 +  EXPECT_NEAR(1., sum, 1e-3);
-+  ASSERT_EQ(1U, s.caught_.size());
-+  EXPECT_GT(s.caught_[0], .5);
-+  EXPECT_LT(s.caught_[0], 1.);
++  EXPECT_GT(s.arrivals_.front().chance_, .5);
 +  EXPECT_TRUE(s.guessed_);
 +  EXPECT_TRUE(both.strategy_->trips_[1].arrivals_.empty());
-+  auto const& best = both.strategy_->best_->arrivals_;
-+  ASSERT_EQ(s.arrivals_.size(), best.size());
-+  for (auto i = 0U; i != best.size(); ++i) {
-+    EXPECT_EQ(*best[i].time_, *s.arrivals_[i].time_);
-+    EXPECT_NEAR(best[i].chance_, s.arrivals_[i].chance_, 1e-5);
-+  }
 +
 +  // The same train's other end.
 +  auto const other =

@@ -19,10 +19,10 @@ index 3357720c..ef2b4ff2 100644
                                                raptor_state const& state,
 diff --git a/include/nigiri/routing/strategy.h b/include/nigiri/routing/strategy.h
 new file mode 100644
-index 00000000..18c6a538
+index 00000000..5c553f3a
 --- /dev/null
 +++ b/include/nigiri/routing/strategy.h
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,138 @@
 +#pragma once
 +
 +#include <array>
@@ -116,6 +116,11 @@ index 00000000..18c6a538
 +  profile_idx_t prf_idx_{0U};
 +  clasz_mask_t allowed_claszes_{all_clasz_allowed()};
 +  bool require_bike_transport_{false};
++  // It gives up when it takes longer, or when there is more to look at: a hop
++  // is a vehicle from one stop to the next one, and all that is kept because of
++  // it takes about 120 bytes (Paris to Berlin in 12 hours: 6.6 million hops).
++  std::optional<std::chrono::milliseconds> timeout_{};
++  std::size_t max_hops_{3'000'000U};
 +};
 +
 +struct strategy {
@@ -126,17 +131,15 @@ index 00000000..18c6a538
 +    // Ascending, "by then", with the chance of each.
 +    std::vector<std::pair<unixtime_t, float>> arrivals_;
 +    float lost_{0.F};  // the chance of not being there by until_
-+    // For each vehicle of the trip after the first one: the chance to catch it,
-+    // for who was in the one before.
-+    std::vector<float> caught_;
 +    bool guessed_{false};  // no measured delays for one of the trip's vehicles
 +  };
 +
 +  // For each trip: with it as long as its changes work out, and with what is
 +  // best from there when one doesn't, or when its first vehicle doesn't run.
-+  // None: something of it isn't there any more, or arrives after until_.
++  // None: something of it isn't there any more, or arrives after until_, or it
++  // gave up (stats_["gave_up"]).
 +  std::vector<std::optional<outcome>> trips_;
-+  // With what is best from the start on.
++  // With what is best from the start on, when no trip was asked for.
 +  std::optional<outcome> best_;
 +  // What the search made of best_, in minutes from time_ on: getting on counts
 +  // as one.
@@ -224,10 +227,10 @@ index 7696cb09..67d73bcc 100644
  }  // namespace nigiri::routing
 diff --git a/src/routing/strategy.cc b/src/routing/strategy.cc
 new file mode 100644
-index 00000000..19ce406b
+index 00000000..8265f7f0
 --- /dev/null
 +++ b/src/routing/strategy.cc
-@@ -0,0 +1,1026 @@
+@@ -0,0 +1,1085 @@
 +#include "nigiri/routing/strategy.h"
 +
 +#include <algorithm>
@@ -267,7 +270,6 @@ index 00000000..19ce406b
 +constexpr auto const kUnknownRegion = std::uint8_t{kNoRegion - 1U};
 +// Behind a border a vehicle is as late as where it comes from for that long.
 +constexpr auto const kBehindBorder = minutes_t{60};
-+constexpr auto const kNoTrip = std::numeric_limits<std::uint32_t>::max();
 +// What is less likely than this isn't followed any further: it arrives when it
 +// can be expected to.
 +constexpr auto const kUnlikely = 0.001F;
@@ -372,6 +374,8 @@ index 00000000..19ce406b
 +}
 +
 +namespace {
++
++struct too_much {};
 +
 +struct event {
 +  // The chance that it happens at t or later; it hasn't by now.
@@ -538,6 +542,39 @@ index 00000000..19ce406b
 +    return r;
 +  }
 +
++  // Called for everything there may be a lot of.
++  void go_on_if_in_time() const {
++    if ((++steps_ & 0xFFFU) == 0U &&
++        std::chrono::steady_clock::now() > give_up_at_) {
++      throw too_much{};
++    }
++  }
++
++  // Whether both are the same train: one that is split on the way is in the
++  // timetable once for each of its ends, and some are in the files of both
++  // countries they go through, with stops and names of their own.
++  bool is_same(hop const& a, hop const& b) const {
++    if (a.trip_ == b.trip_) {
++      return true;
++    }
++    auto const& x = trips_[a.trip_];
++    auto const& y = trips_[b.trip_];
++    constexpr auto const kLastTrain = 3U;  // (of the kinds)
++    if (a.dep_ != b.dep_ || a.arr_ != b.arr_ || x.kind_ != y.kind_ ||
++        x.kind_ > kLastTrain) {
++      return false;
++    }
++    auto const is_near = [&](unsigned const next) {
++      constexpr auto const kSameStation = 500.;  // metres
++      auto const pos = [&](trip const& t, hop const& h) {
++        return tt_.locations_
++            .coordinates_[stop{t.seq_[h.from_ + next]}.location_idx()];
++      };
++      return geo::distance(pos(x, a), pos(y, b)) < kSameStation;
++    };
++    return is_near(0U) && is_near(1U);
++  }
++
 +  bool is_measured(std::uint8_t const region, std::uint8_t const kind) const {
 +    return region != kNoRegion &&
 +           !curves_.regions_[region].kinds_[kind].curves_.empty();
@@ -565,7 +602,11 @@ index 00000000..19ce406b
 +      first = useful;
 +      aboard = false;
 +    };
++    if (hops_.size() > q_.max_hops_) {
++      throw too_much{};
++    }
 +    for (auto i = stop_idx_t{0U}; i + 1U < t.seq_.size(); ++i) {
++      go_on_if_in_time();
 +      if (!may_stay(i)) {
 +        finish();
 +        continue;
@@ -766,11 +807,11 @@ index 00000000..19ce406b
 +  // Expected arrival of who is at a stop at that time.
 +  float go_on(std::vector<take> const& takes,
 +              float const at,
-+              std::uint32_t const gone = kNoTrip) const {
++              hop const* gone = nullptr) const {
 +    auto left = 1.F;
 +    auto sum = 0.F;
 +    for (auto t = takes.rbegin(); t != takes.rend(); ++t) {
-+      if (gone != kNoTrip && hops_[t->hop_].trip_ == gone) {
++      if (gone != nullptr && is_same(hops_[t->hop_], *gone)) {
 +        continue;
 +      }
 +      auto p = catches(*t, at);
@@ -820,27 +861,42 @@ index 00000000..19ce406b
 +
 +  // Kept if it is better than to wait for what leaves later. What leaves later
 +  // may not run: a train that arrives earlier but mostly doesn't come is no
-+  // reason to let the bus go.
++  // reason to let the bus go. Of a train that is there twice only the better one:
++  // who has missed it has missed both.
 +  void offer(spot& s, take t) {
 +    if (s.slot_ == kNoSlot) {
 +      s.slot_ = static_cast<std::uint32_t>(takes_.size());
 +      takes_.emplace_back();
 +    }
 +    auto& list = takes_[s.slot_];  // (the last one leaves first)
++    auto from = list.size();
++    for (auto k = list.size();
++         k != 0U && list[k - 1U].leave_ <= t.departs_.at_; --k) {
++      auto const& o = list[k - 1U];
++      if (o.departs_.at_ == t.departs_.at_ &&
++          is_same(hops_[o.hop_], hops_[t.hop_])) {
++        if (o.value_ <= t.value_) {
++          return;
++        }
++        from = k - 1U;
++        list.erase(begin(list) + static_cast<std::ptrdiff_t>(from));
++        break;
++      }
++    }
 +    auto i = list.size();
 +    while (i != 0U && !(list[i - 1U].leave_ > t.leave_ ||
 +                        (list[i - 1U].leave_ == t.leave_ &&
 +                         list[i - 1U].value_ >= t.value_))) {
 +      --i;
 +    }
-+    auto rest = i == 0U ? lost_ : list[i - 1U].rest_;
-+    if (rest < t.value_) {
++    if (from >= i && (i == 0U ? lost_ : list[i - 1U].rest_) < t.value_) {
 +      return;
 +    }
-+    rest = t.rest_ = t.runs_ * t.value_ + (1.F - t.runs_) * rest;
 +    list.insert(begin(list) + static_cast<std::ptrdiff_t>(i), t);
-+    auto kept = i + 1U;
-+    for (auto k = i + 1U; k != list.size(); ++k) {
++    from = std::min(from, i);
++    auto rest = from == 0U ? lost_ : list[from - 1U].rest_;
++    auto kept = from;
++    for (auto k = from; k != list.size(); ++k) {
 +      auto o = list[k];
 +      if (o.value_ <= rest) {
 +        rest = o.rest_ = o.runs_ * o.value_ + (1.F - o.runs_) * rest;
@@ -901,6 +957,7 @@ index 00000000..19ce406b
 +    auto in = std::vector<aboard>(trips_.size());
 +    auto const& walks = tt_.locations_.footpaths_in_[q_.prf_idx_];
 +    for (auto k = order.size(); k != 0U; --k) {
++      go_on_if_in_time();
 +      // (they are all over the memory)
 +      if (k > 16U) {
 +        __builtin_prefetch(&hops_[order[k - 16U]]);
@@ -968,7 +1025,7 @@ index 00000000..19ce406b
 +    void go_on(std::uint32_t const l,
 +               float const at,
 +               float const mass,
-+               std::uint32_t const gone = kNoTrip) {
++               hop const* gone = nullptr) {
 +      auto const* takes = s_.takes_at(l);
 +      auto const foot = s_.on_foot(l, at);
 +      auto const rest = takes == nullptr ? s_.lost_ : s_.go_on(*takes, at, gone);
@@ -987,7 +1044,7 @@ index 00000000..19ce406b
 +      auto left = mass;
 +      for (auto t = takes->rbegin(); t != takes->rend() && left > 0.F; ++t) {
 +        auto const& h = s_.hops_[t->hop_];
-+        if (h.trip_ == gone) {
++        if (gone != nullptr && s_.is_same(h, *gone)) {
 +          continue;
 +        }
 +        auto p = s_.catches(*t, at);
@@ -1019,7 +1076,7 @@ index 00000000..19ce406b
 +        go_on(key.second, static_cast<float>(key.first) / 2.F, mass);
 +      }
 +      auto ret = strategy::outcome{
-+          .arrivals_ = {}, .lost_ = lost_, .caught_ = {}, .guessed_ = guessed};
++          .arrivals_ = {}, .lost_ = lost_, .guessed_ = guessed};
 +      for (auto const& [at, mass] : arrivals_) {
 +        if (mass > 0.F) {
 +          ret.arrivals_.emplace_back(s_.to_unix(at), mass);
@@ -1091,13 +1148,10 @@ index 00000000..19ce406b
 +              static_cast<float>(rides.front().on_->dep_ -
 +                                 tt_.locations_.transfer_time_[location_idx_t{l}]
 +                                     .count()),
-+              1.F - p, rides.front().on_->trip_);
++              1.F - p, rides.front().on_);
 +    }
-+    auto caught = std::vector<float>{};
 +    for (auto k = 0U; k != rides.size(); ++k) {
 +      auto const arrives = foresee(*rides[k].off_, true);
-+      auto there = 0.F;
-+      auto onward = 0.F;
 +      auto off = std::map<float, float>{};
 +      for (auto const& [late, p] : aboard) {
 +        for (auto i = 0U; i != delay_curves::kAtoms; ++i) {
@@ -1121,23 +1175,16 @@ index 00000000..19ce406b
 +                 .rest_ = 0.F,
 +                 .hop_ = 0U},
 +            at);
-+        there += mass;
-+        onward += mass * p;
 +        aboard[static_cast<minutes_t>(std::ceil(
 +            2.F * std::max(0.F, at + static_cast<float>(walks[k] -
 +                                                        next.dep_))))] +=
 +            mass * p;
 +        if (p < 1.F) {
-+          c.go_on(rides[k].off_->off_, at, mass * (1.F - p), next.trip_);
++          c.go_on(rides[k].off_->off_, at, mass * (1.F - p), &next);
 +        }
 +      }
-+      if (k + 1U != rides.size()) {
-+        caught.push_back(there == 0.F ? 0.F : onward / there);
-+      }
 +    }
-+    auto ret = c.finish(guessed);
-+    ret.caught_ = std::move(caught);
-+    return ret;
++    return c.finish(guessed);
 +  }
 +
 +  // When it arrives if it left that much later than foreseen: who caught it
@@ -1199,6 +1246,9 @@ index 00000000..19ce406b
 +  std::vector<std::uint8_t> regions_;  // by location, as far as known
 +  std::vector<spot> spots_;  // by location, and home
 +  std::vector<std::vector<take>> takes_;
++  std::chrono::steady_clock::time_point give_up_at_{
++      std::chrono::steady_clock::time_point::max()};
++  mutable std::size_t steps_{0U};
 +};
 +
 +}  // namespace
@@ -1231,20 +1281,32 @@ index 00000000..19ce406b
 +  };
 +
 +  auto s = search{tt, rtt, curves, q};
-+  s.bounds();
-+  lap("bounds_ms");
-+  s.collect();
-+  lap("collect_ms");
-+  s.weigh();
-+  lap("weigh_ms");
-+  for (auto const& t : q.trips_) {
-+    result.trips_.emplace_back(s.outcome_of(t));
++  if (q.timeout_.has_value()) {
++    s.give_up_at_ = began + *q.timeout_;
++  }
++  try {
++    s.bounds();
++    lap("bounds_ms");
++    s.collect();
++    lap("collect_ms");
++    s.weigh();
++    lap("weigh_ms");
++    for (auto const& t : q.trips_) {
++      result.trips_.emplace_back(s.outcome_of(t));
++    }
++  } catch (too_much const&) {
++    result.trips_.assign(q.trips_.size(), std::nullopt);
++    result.stats_["gave_up"] = 1U;
++    result.stats_["n_hops"] = s.hops_.size();
++    return result;
 +  }
 +  if (auto const* home = s.takes_at(tt.n_locations()); home != nullptr) {
 +    auto const at = s.go_on(*home, static_cast<float>(s.start_));
 +    if (at < s.lost_) {
 +      result.value_ = at - static_cast<float>(s.start_);
-+      result.best_ = s.best();
++      if (q.trips_.empty()) {
++        result.best_ = s.best();
++      }
 +    }
 +  }
 +  lap("follow_ms");
@@ -1256,10 +1318,10 @@ index 00000000..19ce406b
 +}  // namespace nigiri::routing
 diff --git a/test/routing/strategy_test.cc b/test/routing/strategy_test.cc
 new file mode 100644
-index 00000000..590a2f6d
+index 00000000..0108d2c7
 --- /dev/null
 +++ b/test/routing/strategy_test.cc
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,394 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -1461,7 +1523,7 @@ index 00000000..590a2f6d
 +  // (a few seconds late: the minute after)
 +  EXPECT_EQ("581:1.00", arrivals(punctual.trips_.at(0)));
 +  EXPECT_EQ("606:1.00", arrivals(punctual.trips_.at(1)));
-+  EXPECT_EQ("581:1.00", arrivals(punctual.best_));
++  EXPECT_FALSE(punctual.best_.has_value());  // (only when no trip is asked for)
 +
 +  // 48 % of them 10 minutes late
 +  auto late = on_time;
@@ -1472,11 +1534,19 @@ index 00000000..590a2f6d
 +  auto const s = find_strategy(tt, nullptr, late, q);
 +  EXPECT_EQ("581:0.30 590:0.25 601:0.25 610:0.20", arrivals(s.trips_.at(0)));
 +  EXPECT_EQ("606:0.55 615:0.45", arrivals(s.trips_.at(1)));
-+  ASSERT_EQ(1U, s.trips_.at(0)->caught_.size());
-+  EXPECT_NEAR(.55F, s.trips_.at(0)->caught_[0], .005F);
-+  EXPECT_NEAR(1.F, s.trips_.at(1)->caught_.at(0), .005F);
-+  EXPECT_EQ(arrivals(s.trips_.at(0)), arrivals(s.best_));
 +  EXPECT_TRUE(s.trips_.at(0)->guessed_);
++  auto nothing = q;
++  nothing.trips_ = {};
++  EXPECT_EQ(arrivals(s.trips_.at(0)),
++            arrivals(find_strategy(tt, nullptr, late, nothing).best_));
++
++  // Too much to look at.
++  auto huge = q;
++  huge.max_hops_ = 1U;
++  auto const none = find_strategy(tt, nullptr, late, huge);
++  ASSERT_EQ(2U, none.trips_.size());
++  EXPECT_EQ("-", arrivals(none.trips_.at(0)));
++  EXPECT_EQ(1U, none.stats_.at("gave_up"));
 +
 +  // One in five doesn't run: also the first one.
 +  auto fewer = on_time;
@@ -1485,6 +1555,20 @@ index 00000000..590a2f6d
 +  }
 +  auto const f = find_strategy(tt, nullptr, fewer, q);
 +  EXPECT_EQ("581:0.64 601:0.13 621:0.03 lost:0.21", arrivals(f.trips_.at(0)));
++
++  // The first two trains are there twice (from both countries' files, say):
++  // who has missed one of them has missed both.
++  auto const twice =
++      load({"0 0:480-480 1:510-510", "0 1:515-515 2:580-580",
++            "0 1:535-535 2:600-600", "0 1:555-555 2:620-620",
++            "0 0:480-480 1:510-510", "0 1:515-515 2:580-580"},
++           3);
++  auto same = ask(twice, 0, 2, 470, 700);
++  same.trips_ = {{{ride(twice, "ICE0", 0, 1), ride(twice, "ICE1", 0, 1)}, 0min},
++                 {{ride(twice, "ICE4", 0, 1), ride(twice, "ICE5", 0, 1)}, 0min}};
++  for (auto const& t : find_strategy(twice, nullptr, fewer, same).trips_) {
++    EXPECT_EQ(arrivals(f.trips_.at(0)), arrivals(t));
++  }
 +}
 +
 +// Behind a border a train is as late as where it was an hour before.

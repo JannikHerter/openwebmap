@@ -53,6 +53,8 @@ async function run(
   const asked: Array<StrategyQuestion & { time: string | null }> = [];
   const of = chancesOf(trips, {
     query: new URLSearchParams(),
+    fromOffsets: [],
+    toOffsets: [],
     deadline: o.deadline === undefined ? undefined : T0 + o.deadline * 60_000,
   });
   const out =
@@ -145,6 +147,22 @@ describe("chances", () => {
     expect(asked[0]?.trips[0]?.rides).toEqual([
       { tripId: "1", fromStopId: "A", departure: at(0), toStopId: "B", arrival: at(120) },
     ]);
+  });
+
+  it("know the trips' own walks where the plan's don't go that far", () => {
+    const far = structuredClone(direct);
+    const walk = { ...far.legs[0], mode: "WALK", tripId: undefined } as MotisLeg;
+    far.legs = [{ ...walk, duration: 2400 }, ...far.legs, { ...walk, duration: 100 }];
+    const offset = (stopId: string, duration: number) => {
+      return { stopId, duration, mode: "WALK" as const };
+    };
+    const of = chancesOf([far], {
+      query: new URLSearchParams(),
+      fromOffsets: [offset("near", 300)],
+      toOffsets: [offset("B", 90)],
+    });
+    expect(of?.fromOffsets).toEqual([offset("near", 300), offset("A", 2400)]);
+    expect(of?.toOffsets).toEqual([offset("B", 90)]);
   });
 
   it("look until the first trains of the morning when the last ones may be missed", async () => {
