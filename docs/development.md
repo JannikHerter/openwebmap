@@ -908,7 +908,9 @@ Decided as the tool does, none of 16,000 comparisons drawn from these sessions c
 faster or unclear. (They share the 30 sessions, and the limits were set with such series in view.)
 The rows of the search box are from a second series on 2026-12-25, after the start page came. In 8,000
 comparisons drawn from that one nothing came out as slower or faster, and 33 as unclear: the workers'
-work on a phone's first load now differs by up to 3.5 %, more than its limit.
+work on a phone's first load now differs by up to 3.5 %, more than its limit. Within their limits,
+but closer to them than in the table: that load's map drawn (3.2 %) and main thread (4.4 %), and a
+desktop's map drawn (7.7 %).
 
 Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 (phone, load and reload):
