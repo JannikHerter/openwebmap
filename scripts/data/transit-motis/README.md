@@ -244,7 +244,7 @@ Look at this again after changing `raptor.h`: asking for the lower bound at ever
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
 
-Nigiri's own tests pass with all patches (311, on the CPU; the CUDA code only follows the
+Nigiri's own tests pass with all patches (312, on the CPU; the CUDA code only follows the
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
 against the full search on 200 random graphs, the prefilled memory, the changed operating
 days, that a search leaves out the stops that became too late (it counts the lines), and
@@ -261,6 +261,41 @@ timetable with 350,000 walks, 254 questions with them (depart at, arrive by, nig
 and realtime data, the old search stopped riding a live trip at the
 first stop that it thought had no way to the destination. It judged that by the default walks, so
 it could miss a connection. The new one finds it.
+
+### One look-up per line
+
+At each stop that one reaches in time, the search asked for the line's next vehicle again: 5 times per line in Germany,
+28 times in Britain, where the buses run often. Now it remembers what the last look-up found, and which vehicle was just missed.
+Vehicles of a line never overtake each other (the loader puts one that does on a line of its own). So the next one stays the
+same until the missed one can be caught again (`is_same_search()`).
+
+And it skips lines without service on the days from the start to the latest arrival that is still of use: about a third of
+all lines it looked at.
+
+Measured on one GitHub runner against the image before it (2026-12-25), three CPUs per server, p50 / p95:
+
+| | without France, before | now | with France, before | now |
+|---|---|---|---|---|
+| in a city (60) | 27 / 243 ms | 25 / 208 ms | 29 / 271 ms | 28 / 241 ms |
+| 30–300 km (60) | 221 / 731 ms | **188 / 568 ms** | 247 / 792 ms | **216 / 618 ms** |
+| 300–900 km (60) | 522 / 1,499 ms | **419 / 1,156 ms** | 587 / 1,626 ms | **483 / 1,230 ms** |
+| slow, depart at (10): p50 / highest | 1.3 / 2.4 s | **1.0 / 1.8 s** | 1.5 / 3.1 s | **1.1 / 2.1 s** |
+| all 200 from four clients | 36.4 s | **28.3 s** | 43.1 s | **33.5 s** |
+
+The timetables of 23 countries (441 feeds, 3 GB per server) cost less this way, too. 420 trips in the countries served today,
+CPU time of the server:
+
+| | today's timetable | 441 feeds, before | 441 feeds, now |
+|---|---|---|---|
+| p50 / p95 | 197 / 945 ms | 268 / 1,369 ms | **238 / 1,013 ms** |
+| highest | 2.8 s | 4.1 s | **2.8 s** |
+| all 420 | 125 s | 171 s | **138 s** |
+
+- **Same answers:** all 2,140 are identical: these, the hard cases from above, 140 with (saved) live data and 560 earlier
+  or later pages. So are 159,000 random questions on small timetables. Of 809 million times that it used the last look-up's
+  result, none was another vehicle than a new look-up would have found.
+- **Dearer:** one of the 2,140 cost over 10 % and 50 ms more (+85 ms). Hard cases need 11 to 22 % less CPU, `via` too, and
+  earlier or later pages 21 to 28 % less.
 
 ### Earlier and later pages
 
