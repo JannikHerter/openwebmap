@@ -864,6 +864,15 @@ details[open] > summary:not(.plain)::after {
   margin: 0;
 }
 
+.list-eye {
+  align-self: center;
+  color: var(--accent);
+}
+
+.list-eye[aria-pressed="false"] {
+  color: var(--fg-muted);
+}
+
 .saved-actions,
 .saved-icons {
   display: flex;

@@ -809,6 +809,9 @@
     <string name="deleteListKeep">Delete the list, keep its places</string>
     <string name="deleteListAll">Delete the list and its places</string>
     <string name="deleteListHint">Places that are on another list or have a label stay saved in any case.</string>
+    <string name="listOnMap">On the map</string>
+    <string name="listOnMapNamed">“%1$s” on the map</string>
+    <string name="listZoom">Zoom to the places</string>
     <string name="listDeleted">List “%1$s” deleted</string>
     <string name="listsMerged">“%1$s” is now part of “%2$s”</string>
     <string name="placeOffList">%1$s is no longer on “%2$s”</string>

@@ -99,6 +99,9 @@ const ICONS: Record<string, string> = {
   volume: "volume-2",
   bell: "bell",
   volume_off: "volume-x",
+  eye: "eye",
+  eye_off: "eye-off",
+  map: "map",
   traffic: "custom:traffic",
   // maneuvers (directions/maneuvers.ts)
   arrow_straight: "arrow-up",

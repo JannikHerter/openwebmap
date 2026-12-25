@@ -16,6 +16,7 @@ import androidx.core.graphics.toColorInt
 import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import com.google.gson.JsonObject
@@ -72,6 +73,8 @@ import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.model.AIR_COLORS
 import org.openwebmap.app.core.model.isOldReading
 import org.openwebmap.app.core.model.mapAirStations
+import org.openwebmap.app.core.model.SAVED_MIN_ZOOM
+import org.openwebmap.app.core.model.ShownPlace
 import org.openwebmap.app.core.model.IndoorFeature
 import org.openwebmap.app.core.model.farFrom
 import org.openwebmap.app.core.model.levelsOf
@@ -230,6 +233,7 @@ private const val SRC_ROUTE_TRAVELED = "owm-route-traveled"
 private const val SRC_ROUTE_PREFIX = "owm-route-prefix"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
+private const val SRC_SAVED = "owm-saved"
 private const val SRC_SKETCH = "owm-sketch"
 private const val SRC_ME = "owm-me"
 private const val LAYER_ME_DOT = "owm-me-dot"
@@ -279,6 +283,8 @@ const val LAYER_EVENT_POINTS_MINOR = "owm-event-points-minor"
 const val LAYER_EVENT_LINES = "owm-event-lines"
 const val LAYER_ROUTE_ALT = "owm-route-alt"
 const val LAYER_MARKERS = "owm-markers"
+const val LAYER_SAVED = "owm-saved"
+const val LAYER_SAVED_NAMES = "owm-saved-names"
 
 /** The labels of towns, parts of them, regions and countries (as the web app's PLACE_LABELS). */
 private val PLACE_LABELS = arrayOf("places_locality", "places_subplace", "places_region", "places_country")
@@ -310,6 +316,8 @@ sealed interface MapTap {
     /** `overture`: a place from Overture Maps, its source (core/place/Overture.kt). */
     data class Poi(val name: String, val at: LngLat, val kind: String? = null, val overture: String? = null) : MapTap
     data class Marker(val placeId: String) : MapTap
+    /** One of the user's saved places. */
+    data class Saved(val placeId: String) : MapTap
     /** The name of a town (or region, country) on the map. */
     data class Label(val name: String, val at: LngLat) : MapTap
     /** A sequence line searches nearby. A dot already has the exact picture and its gateway. */
@@ -408,6 +416,10 @@ class MapController(
     private var me: MePuck? = null
     private var beam: LocationIndicatorLayer? = null
     private val navigationIcons = HashSet<NavigationIcon>()
+    private var saved: List<ShownPlace> = emptyList()
+    private var savedAnyZoom = false
+    /** The emojis this style has an image of. */
+    private val savedIcons = HashSet<String>()
     private var trafficVisible = true
     private var backdropShown = false
     private var buildingsShown = false
@@ -1094,6 +1106,8 @@ class MapController(
         // only for points: a circle layer draws one at every vertex of a line, and a line has its
         // own dot where it starts (eventFeatures)
         val isPoint = eq(Expression.geometryType(), literal("Point"))
+        savedIcons.clear()
+        addSaved(style, overlay(SRC_SAVED, savedFeatures(style)))
         val eventDotOpacity = Expression.switchCase(eq(get("active"), literal(true)), literal(1f), literal(0.55f))
         reports.above(
             CircleLayer(LAYER_EVENT_POINTS, SRC_EVENTS).withProperties(
@@ -1299,6 +1313,33 @@ class MapController(
         return bitmap
     }
 
+    /**
+     * An emoji on a disc, 28 dp with its shadow (web: SavedLayer.tsx `addIcon`): a colour inside a
+     * white edge, as plates, cups and beds are white themselves.
+     */
+    private fun emojiBitmap(emoji: String): Bitmap {
+        val metrics = context.resources.displayMetrics
+        val d = metrics.density
+        val bitmap = createBitmap((28 * d).roundToInt(), (28 * d).roundToInt())
+        val canvas = Canvas(bitmap)
+        val c = bitmap.width / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = "#ffffff".toColorInt()
+        paint.setShadowLayer(2 * d, 0f, 0.5f * d, "#73000000".toColorInt())
+        canvas.drawCircle(c, c, 11 * d, paint)
+        paint.clearShadowLayer()
+        paint.color = "#bfdbfe".toColorInt()
+        canvas.drawCircle(c, c, 9.5f * d, paint)
+        paint.color = "#111827".toColorInt()
+        paint.textSize = 13 * d
+        val box = Rect()
+        paint.getTextBounds(emoji, 0, emoji.length, box)
+        canvas.drawText(emoji, c - box.exactCenterX(), c - box.exactCenterY(), paint)
+        // MapLibre takes the image's pixel ratio from its density
+        bitmap.density = metrics.densityDpi
+        return bitmap
+    }
+
     /** A beam fading outwards from the middle, pointing up: the middle is the position. */
     private fun coneBitmap(): Bitmap {
         val size = (96 * context.resources.displayMetrics.density).toInt()
@@ -1468,6 +1509,72 @@ class MapController(
         }
         return FeatureCollection.fromFeatures(listOf(Feature.fromGeometry(Point.fromLngLat(puck.at.lon, puck.at.lat), props)))
     }
+
+    /** Their names, then the icons over them: no name takes the room of another place's icon. */
+    private fun addSaved(style: Style, mine: MapOverlay) {
+        val dark = styleKind == MapStyleKind.DARK || styleKind == MapStyleKind.SATELLITE_DARK
+        val names = SymbolLayer(LAYER_SAVED_NAMES, SRC_SAVED).withProperties(
+            PropertyFactory.symbolSortKey(get("order")),
+            PropertyFactory.textField(get("name")),
+            PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+            PropertyFactory.textSize(12f),
+            // (just below the icon's box: a name that touches it would not be drawn)
+            PropertyFactory.textOffset(arrayOf(0f, 1.3f)),
+            PropertyFactory.textPadding(1f),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+            PropertyFactory.textMaxWidth(9f),
+            PropertyFactory.textColor(if (dark) "#fde68a" else "#854d0e"),
+            PropertyFactory.textHaloColor(if (dark) "#111827" else "#ffffff"),
+            PropertyFactory.textHaloWidth(1.5f),
+        ).apply { minZoom = 13f }
+        val icons = SymbolLayer(LAYER_SAVED, SRC_SAVED).withProperties(
+            iconImage(get("icon")),
+            // Labels of the map make room for them, and of two on one spot the first is drawn: a
+            // place with the user's own label, then the newest
+            PropertyFactory.symbolSortKey(get("order")),
+            PropertyFactory.iconPadding(0f),
+        )
+        for (layer in listOf(names, icons)) {
+            mine.attach(layer)
+            style.addLayer(layer)
+        }
+        savedZooms(style)
+    }
+
+    /** An open list is seen whole: from any zoom, also where its places are close together. */
+    private fun savedZooms(style: Style) {
+        val icons = style.getLayer(LAYER_SAVED) ?: return
+        icons.minZoom = if (savedAnyZoom) 0f else SAVED_MIN_ZOOM
+        icons.setProperties(iconAllowOverlap(savedAnyZoom))
+    }
+
+    /** The user's saved places (web: place/SavedLayer.tsx), each with its emoji; `anyZoom`: their list is open. */
+    fun setSaved(places: List<ShownPlace>, anyZoom: Boolean) {
+        if (anyZoom != savedAnyZoom) {
+            savedAnyZoom = anyZoom
+            style?.let(::savedZooms)
+        }
+        if (places == saved) return
+        saved = places
+        style?.let { overlays[SRC_SAVED]?.setGeoJson(savedFeatures(it)) }
+    }
+
+    private fun savedFeatures(style: Style) = FeatureCollection.fromFeatures(
+        saved.mapIndexed { order, p ->
+            val image = "owm-saved-${p.icon}"
+            // the image must be in this style before a feature asks for it
+            if (savedIcons.add(p.icon)) style.addImage(image, emojiBitmap(p.icon))
+            Feature.fromGeometry(
+                Point.fromLngLat(p.place.lngLat.lon, p.place.lngLat.lat),
+                JsonObject().apply {
+                    addProperty("id", p.place.id)
+                    addProperty("icon", image)
+                    addProperty("name", p.name)
+                    addProperty("order", order)
+                },
+            )
+        },
+    )
 
     fun setFlow(segments: List<FlowSegment>) {
         if (segments === flow) return
@@ -1990,6 +2097,14 @@ class MapController(
         if (trafficVisible && events.isNotEmpty()) {
             map.queryRenderedFeatures(box, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR, LAYER_EVENT_LINES).firstOrNull()
                 ?.getStringProperty("id")?.let { return MapTap.Event(it) }
+        }
+        if (saved.isNotEmpty()) {
+            // (their icons are close together in a town: the one nearest to the finger)
+            map.queryRenderedFeatures(box, LAYER_SAVED, LAYER_SAVED_NAMES).minByOrNull { f ->
+                val at = f.geometry() as? Point ?: return@minByOrNull Double.MAX_VALUE
+                val p = map.projection.toScreenLocation(LatLng(at.latitude(), at.longitude()))
+                hypot(p.x - point.x, p.y - point.y).toDouble()
+            }?.getStringProperty("id")?.let { return MapTap.Saved(it) }
         }
         if (routes.size > 1) {
             map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()

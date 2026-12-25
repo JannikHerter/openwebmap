@@ -794,6 +794,9 @@
     <string name="deleteListKeep">Liste löschen, Orte behalten</string>
     <string name="deleteListAll">Liste und ihre Orte löschen</string>
     <string name="deleteListHint">Orte, die auf einer anderen Liste stehen oder eine Bezeichnung haben, bleiben auf jeden Fall gespeichert.</string>
+    <string name="listOnMap">Auf der Karte</string>
+    <string name="listOnMapNamed">„%1$s“ auf der Karte</string>
+    <string name="listZoom">Auf die Orte zoomen</string>
     <string name="listDeleted">Liste „%1$s“ gelöscht</string>
     <string name="listsMerged">„%1$s“ gehört jetzt zu „%2$s“</string>
     <string name="placeOffList">%1$s ist nicht mehr auf „%2$s“</string>

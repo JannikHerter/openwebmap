@@ -794,6 +794,9 @@
     <string name="deleteListKeep">Lijst verwijderen, plaatsen bewaren</string>
     <string name="deleteListAll">Lijst en plaatsen verwijderen</string>
     <string name="deleteListHint">Plaatsen die op een andere lijst staan of een label hebben, blijven in elk geval bewaard.</string>
+    <string name="listOnMap">Op de kaart</string>
+    <string name="listOnMapNamed">“%1$s” op de kaart</string>
+    <string name="listZoom">Zoom naar de plaatsen</string>
     <string name="listDeleted">Lijst “%1$s” verwijderd</string>
     <string name="listsMerged">“%1$s” hoort nu bij “%2$s”</string>
     <string name="placeOffList">%1$s staat niet meer op “%2$s”</string>

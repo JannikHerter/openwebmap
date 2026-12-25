@@ -2289,11 +2289,18 @@ open class AppFlowTest : AppTest() {
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.savedPlaces)).performClick()
         waitForTag("savedList")
+        // off the map with its eye, which a new name doesn't change; "Zoom" puts it back
+        fun hidden() = app.container.places.places.value.hiddenLists
+        compose.onNodeWithContentDescription(app.getString(R.string.listOnMapNamed, "Food")).performClick()
+        assertEquals(setOf("Food"), hidden())
         compose.onNodeWithText("Food").performClick()
         waitForTag("listPlaces")
         rename("🍽️ Eat out")
         waitForText("🍽️ Eat out")
         saveScreen("saved-list")
+        assertTrue("🍽️ Eat out" in hidden())
+        compose.onNodeWithTag("listZoom").performClick()
+        compose.waitUntil(5_000) { "🍽️ Eat out" !in hidden() }
         assertEquals(listOf(listOf("Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")), lists())
         // the name of the other list: one list of two, until "Undo"
         rename("sights")

@@ -254,6 +254,7 @@ import org.openwebmap.app.core.text.readSharedList
 import org.openwebmap.app.core.text.withSavedCopy
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.model.hiddenAfterRename
 import org.openwebmap.app.core.model.listNamed
 import org.openwebmap.app.core.model.listNames
 import org.openwebmap.app.core.model.withNote
@@ -2171,6 +2172,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A saved place on the map: that one, with what the user wrote on it. */
+    fun onSavedTapped(id: String) {
+        if (nav.value != null) return
+        val mine = places.value.saved.firstOrNull { it.place.id == id } ?: return
+        placeJob?.cancel()
+        showPlace(mine.place, moveMap = false)
+    }
+
     /** A named place of the basemap was tapped: its entry in the search index, if it has one. */
     fun onPoiTapped(name: String, at: LngLat, kind: String? = null, overture: String? = null) {
         if (nav.value != null) return
@@ -2742,15 +2751,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         push(Panel.SAVED_LIST)
     }
 
+    /** Shows a list's places on the map, or not (`list` "": those on no list). */
+    fun setListShown(list: String, shown: Boolean) = c.places.update {
+        it.copy(hiddenLists = if (shown) it.hiddenLists - list else it.hiddenLists + list)
+    }
+
+    /** The whole list on the map (switching it on there). */
+    fun zoomToList(list: String) {
+        setListShown(list, true)
+        val at = places.value.saved.filter { list in it.lists }.map { it.place.lngLat }
+        if (at.isEmpty()) return
+        // the list, not where the phone is: no longer following it
+        _ui.update { it.copy(following = false) }
+        _camera.trySend(CameraCommand.Fit(bboxOf(at)))
+    }
+
     /** Renames a list. The name of another one: the two become one, which only "Undo" can part again. */
     fun renameList(from: String, to: String) {
         val saved = places.value.saved
         val name = withRenamedList(saved, from, to).name
-        if (name in listNames(saved) - from) {
+        val merged = name in listNames(saved) - from
+        if (merged) {
             changeWithUndo(R.string.listsMerged, listTitle(from), listTitle(name)) { withRenamedList(it, from, to).saved }
         } else {
             changeSaved { withRenamedList(it, from, to).saved }
         }
+        c.places.update { it.copy(hiddenLists = hiddenAfterRename(it.hiddenLists, from, name, merged)) }
         _ui.update { if (it.savedList == from) it.copy(savedList = name) else it }
     }
 

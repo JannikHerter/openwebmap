@@ -19,6 +19,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.location.LocationIndicatorLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyValue
@@ -31,12 +32,15 @@ import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.ShownPlace
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.map.LAYER_EVENT_LINES
 import org.openwebmap.app.map.LAYER_EVENT_POINTS
 import org.openwebmap.app.map.LAYER_MARKERS
+import org.openwebmap.app.map.LAYER_SAVED
+import org.openwebmap.app.map.LAYER_SAVED_NAMES
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
@@ -366,5 +370,28 @@ class MapOverlaysTest {
             }
         }
         waitFor { drawn(LAYER_EVENT_LINES) && !drawn(LAYER_MARKERS) && !drawn("owm-route") }
+        // the user's saved places: an emoji each, also in the next style, and a tap finds them
+        val dom = LngLat(COLOGNE.lon, COLOGNE.lat + 0.004)
+        compose.runOnUiThread {
+            with(checkNotNull(controller)) {
+                expect(Property.NONE, LAYER_SAVED, LAYER_SAVED_NAMES)
+                setSaved(listOf(ShownPlace(Place("node/1", "Kölner Dom", dom), "🏛️", "Dom")), anyZoom = false)
+            }
+        }
+        waitFor { drawn(LAYER_SAVED) && drawn(LAYER_SAVED_NAMES) }
+        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.LIGHT, "", "en") }
+        waitFor { map.style?.isFullyLoaded == true && drawn(LAYER_SAVED) && drawn(LAYER_SAVED_NAMES) }
+        compose.runOnUiThread {
+            with(checkNotNull(controller)) {
+                assertEquals(MapTap.Saved("node/1"), hitTest(map.projection.toScreenLocation(LatLng(dom.lat, dom.lon))))
+                // farther out only while its list is open
+                jumpTo(COLOGNE, 7.0)
+            }
+        }
+        waitFor { zoom < 8 && !drawn(LAYER_SAVED) }
+        compose.runOnUiThread {
+            checkNotNull(controller).setSaved(listOf(ShownPlace(Place("node/1", "Kölner Dom", dom), "🏛️", "Dom")), anyZoom = true)
+        }
+        waitFor { drawn(LAYER_SAVED) && !drawn(LAYER_SAVED_NAMES) }
     }
 }

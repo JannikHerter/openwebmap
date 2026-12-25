@@ -6,6 +6,7 @@ import { language, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import { OVERTURE_SOURCE } from "../place/overture.ts";
 import { resolveTapped, savedTapped, withResolved } from "../place/saved.ts";
+import { SAVED_LAYER, SAVED_NAMES_LAYER, savedAt } from "../place/savedOnMap.ts";
 import { changeSaved, readSaved } from "../place/savedStore.ts";
 import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
@@ -56,10 +57,12 @@ const POINTER_LAYERS = [
   ...OVERLAY_LAYERS,
   ...TRANSIT_CLICK_LAYERS,
   "owm-nearby-dots",
+  SAVED_LAYER,
+  SAVED_NAMES_LAYER,
 ];
 
 /**
- * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
+ * Public transport lines (their popup: RoutePopups) give way to a place under the click, the
  * stops on the track, and in directions to the click that fills a field: most main roads
  * carry a bus line.
  */
@@ -68,7 +71,7 @@ export function transitLineYields(
   point: { x: number; y: number },
   view: string,
 ): boolean {
-  return view === "directions" || poiAt(map, point) !== undefined;
+  return view === "directions" || !!savedAt(map, point) || poiAt(map, point) !== undefined;
 }
 
 /** A pin at a spot of the map, named by its coordinates until its address is known. */
@@ -335,7 +338,9 @@ export function MapInteractions() {
       if (overlays.length) return;
       const { view: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
-      const poi = poiAt(map, e.point);
+      // one of the user's own places: that one, not the map's label near it
+      const mine = savedAt(map, e.point);
+      const poi = mine ? undefined : poiAt(map, e.point);
       // a public transport line under the click: its popup, unless the line gives way
       const lines = TRANSIT_CLICK_LAYERS.filter((l) => map.getLayer(l));
       const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
@@ -346,13 +351,20 @@ export function MapInteractions() {
       if (currentView === "directions") {
         if (!wps.includes(null)) return;
         const set = (place: Place): Action => ({ type: "fillNextWaypoint", basedOn: wps, place });
-        if (poi) {
+        if (mine) {
+          dispatch(set(mine));
+        } else if (poi) {
           dispatch(
             set({ id: `poi:${poi.name}:${lngLat.join(",")}`, name: poi.name, lngLat: poi.lngLat }),
           );
         } else {
           routePin(lngLat, dispatch, set);
         }
+        return;
+      }
+
+      if (mine) {
+        dispatch({ type: "showPlace", place: mine });
         return;
       }
 

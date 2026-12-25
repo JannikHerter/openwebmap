@@ -110,6 +110,24 @@ export function fitPadding(map: MapLibreMap, extra?: number) {
   };
 }
 
+/** All of these places in view, clear of the panel. */
+export function fitPlaces(
+  map: MapLibreMap,
+  places: ReadonlyArray<{ lngLat: [number, number] }>,
+  duration = 800,
+) {
+  const lons = places.map((p) => p.lngLat[0]);
+  const lats = places.map((p) => p.lngLat[1]);
+  map.fitBounds(
+    [
+      [Math.min(...lons), Math.min(...lats)],
+      [Math.max(...lons), Math.max(...lats)],
+    ],
+    // (also a single place: clear of the panel, like a wider list)
+    { ...fitPadding(map, 60), maxZoom: Math.max(map.getZoom(), 15), duration },
+  );
+}
+
 /** Show a street or transit trip clear of the directions panel. A place's flyTo
  * leaves its own padding behind, which fitBounds would add to the new panel's.
  * Clear it only when fitting so the place can finish zooming while the start is empty. */

@@ -271,6 +271,15 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   A shared list carries only its own name: never the places' other lists or labels.
   Importing (`mergePlaces`) finds a list by its words, whatever the case or a missing emoji
   (`listNamed`), and puts places that are saved already on the imported lists too.
+- **Saved places on the map** (`src/place/SavedLayer.tsx`, `savedOnMap.ts`; `MapController`,
+  `core/model/SavedOnMap.kt`): from zoom 10 on, each as a disc with the emoji of the user's
+  label or of its first list that is switched on, with its name from zoom 13. They are a
+  symbol layer of our own over the basemap: its labels make room, and where two of the user's
+  places overlap the first is drawn. An open list is seen from any zoom, with all of its
+  places. No sprite has every emoji, so the app draws the ones it needs into images. The
+  lists that are switched off are remembered by name on the device (`hidden-lists`,
+  `Places.hiddenLists`), apart from the places: no file or link carries that. While navigating
+  no saved place is shown.
 - **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
   3,000, and a full list or a full storage refuses the new one and says so. On the web they are
   one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both

@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -94,12 +95,14 @@ fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
         PanelHeader(stringResource(R.string.savedPlaces), onBack = { vm.back() }, actions = { if (lists.isEmpty()) share() })
         LazyColumn(Modifier.testTag("savedList")) {
             if (groups.isEmpty()) item { StatusRow(stringResource(R.string.noSavedPlaces)) }
-            items(lists, key = { "list-${it.list}" }) { group -> ListRow(vm, group) }
+            items(lists, key = { "list-${it.list}" }) { group -> ListRow(vm, group, shown = group.list !in saved.hiddenLists) }
             if (general != null) {
                 if (lists.isNotEmpty()) item(key = "notOnList") {
+                    val title = stringResource(R.string.notOnList)
                     Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { SectionTitle(stringResource(R.string.notOnList)) }
+                        Box(Modifier.weight(1f)) { SectionTitle(title) }
                         share()
+                        ShownSwitch(title, "" !in saved.hiddenLists) { vm.setListShown("", it) }
                     }
                 }
                 items(byLabel(general.places), key = { "saved-${it.place.id}" }) { s ->
@@ -132,11 +135,22 @@ fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
     if (sharing && general != null) ShareListDialog(null, general.places, saved.saved, serverUrl, onDismiss = { sharing = false })
 }
 
+/** The eye that puts a list's places on the map, or takes them off it. */
 @Composable
-private fun ListRow(vm: AppViewModel, group: SavedGroup) {
+private fun ShownSwitch(title: String, shown: Boolean, onChange: (Boolean) -> Unit) = IconToggleButton(shown, onChange) {
+    OwmIcon(
+        if (shown) R.drawable.ic_eye else R.drawable.ic_eye_off,
+        stringResource(R.string.listOnMapNamed, title),
+        size = 20.dp,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun ListRow(vm: AppViewModel, group: SavedGroup, shown: Boolean) {
     val list = group.list ?: return
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.openList(list) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.openList(list) }.heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PlaceIcon(R.drawable.ic_star, splitEmoji(list).emoji)
@@ -144,7 +158,7 @@ private fun ListRow(vm: AppViewModel, group: SavedGroup) {
             Text(listTitle(list), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(placeCount(group.places.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        OwmIcon(R.drawable.ic_chevron_right, null, size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        ShownSwitch(listTitle(list), shown) { vm.setListShown(list, it) }
     }
 }
 
@@ -195,6 +209,26 @@ fun SavedListPanel(vm: AppViewModel, saved: Places, list: String, serverUrl: Str
         })
         LazyColumn(Modifier.testTag("listPlaces")) {
             item { StatusRow(if (places.isEmpty()) stringResource(R.string.listEmpty) else placeCount(places.size)) }
+            if (places.isNotEmpty()) item(key = "onMap") {
+                val shown = list !in saved.hiddenLists
+                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = shown,
+                        onClick = { vm.setListShown(list, !shown) },
+                        label = { Text(stringResource(R.string.listOnMap)) },
+                        leadingIcon = { OwmIcon(if (shown) R.drawable.ic_eye else R.drawable.ic_eye_off, null, size = 18.dp) },
+                        shape = CircleShape,
+                        modifier = Modifier.testTag("listOnMap"),
+                    )
+                    AssistChip(
+                        onClick = { vm.zoomToList(list) },
+                        label = { Text(stringResource(R.string.listZoom)) },
+                        leadingIcon = { OwmIcon(R.drawable.ic_map, null, size = 18.dp) },
+                        shape = CircleShape,
+                        modifier = Modifier.testTag("listZoom"),
+                    )
+                }
+            }
             items(byLabel(places), key = { "saved-${it.place.id}" }) { s -> Box(Modifier.animateItem()) { SavedRow(vm, s, list) } }
         }
     }
