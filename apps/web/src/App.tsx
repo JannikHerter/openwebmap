@@ -23,7 +23,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
-import { OfflineNotice } from "./offline/OfflineMaps.tsx";
+import { OfflineNotice } from "./offline/OfflineNotice.tsx";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";

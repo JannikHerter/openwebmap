@@ -1,4 +1,4 @@
-import { isChargingSource } from "../charging/charging.ts";
+import { isChargingSource } from "../charging/sources.ts";
 import { DEFAULT_HIKE_DIFFICULTY, SAC_LEVELS } from "../directions/hiking.ts";
 import {
   type BikeType,
