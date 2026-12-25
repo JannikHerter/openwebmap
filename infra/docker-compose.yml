@@ -201,6 +201,13 @@ services:
       PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-1}"
       # Swiss live charging (docs/data-sources/charging.md#switzerland); 0 turns it off
       PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"
+      # live charging in France, Finland, Lithuania, Ireland and Greece
+      # (docs/data-sources/charging.md#national-access-points); 0 turns one off
+      PLACES_CHARGING_IRVE: "${PLACES_CHARGING_IRVE:-1}"
+      PLACES_CHARGING_FINTRAFFIC: "${PLACES_CHARGING_FINTRAFFIC:-1}"
+      PLACES_CHARGING_VIALIETUVA: "${PLACES_CHARGING_VIALIETUVA:-1}"
+      PLACES_CHARGING_TII: "${PLACES_CHARGING_TII:-1}"
+      PLACES_CHARGING_YME: "${PLACES_CHARGING_YME:-1}"
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,
       # a secret in .env; empty leaves them out
       PLACES_ECOMOVEMENT_TOKEN: "${PLACES_ECOMOVEMENT_TOKEN:-}"

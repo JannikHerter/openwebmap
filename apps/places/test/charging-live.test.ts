@@ -1,0 +1,608 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { namesOf } from "../src/charging/irve.ts";
+import { LIVE_FEEDS, LiveFeed } from "../src/charging/live-feed.ts";
+import { applyStates, type PointState, quietMs, timeOf } from "../src/charging/live-states.ts";
+import { type OcpiTariff, ocpiPrice, ocpiStation } from "../src/charging/ocpi.ts";
+import { isIn, type Point, SiteCollector } from "../src/charging/site-collector.ts";
+import { ChargingStore } from "../src/charging/store.ts";
+
+// trimmed entries of the real files of 2026-12-25 (contact details taken out)
+const read = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name));
+
+/** A ZIP archive with one file, as Greece's. */
+function zip(data: Buffer): Buffer {
+  const packed = deflateRawSync(data);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(8, 10);
+  central.writeUInt32LE(packed.length, 20);
+  central.writeUInt32LE(data.length, 24);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt32LE(local.length + packed.length, 16);
+  return Buffer.concat([local, packed, central, end]);
+}
+
+const FILES: Array<[string, string]> = [
+  ["irve-statique", "irve-static.csv"],
+  ["irve-dynamique", "irve-dynamic.csv"],
+  ["v1/tariffs/all", "afir-fi-tariffs.json"],
+  ["v1/locations/statuses/all", "afir-fi-statuses.json"],
+  ["v1/locations/all", "afir-fi-locations.json"],
+  ["2.3.0/tariffs", "ocpi-lt-tariffs.json"],
+  ["2.3.0/locations", "ocpi-lt-locations.json"],
+  ["tii.ie/ocpi/tariffs", "ocpi-ie-tariffs.json"],
+  ["tii.ie/ocpi/static", "ocpi-ie-static.json"],
+  ["tii.ie/ocpi/dynamic", "ocpi-ie-dynamic.json"],
+  ["GR.IDRO.static", "ocpi-gr-static.json"],
+  ["GR.IDRO.dynamic", "ocpi-gr-dynamic.json"],
+];
+
+const NOW = Date.parse("2026-12-25T08:15:00Z");
+const dir = mkdtempSync(join(tmpdir(), "owm-charging-live-"));
+
+function setUp(source: string, answer?: (url: string) => Response | undefined) {
+  const spec = LIVE_FEEDS.find((f) => f.source === source);
+  if (!spec) throw new Error(source);
+  const asked: string[] = [];
+  const fetchImpl = (async (input: string | URL) => {
+    const url = String(input);
+    asked.push(url);
+    const own = answer?.(url);
+    if (own) return own;
+    const file = FILES.find(([part]) => url.includes(part))?.[1] ?? "";
+    const body = read(file);
+    return new Response(new Uint8Array(url.endsWith(".zip") ? zip(body) : body), {
+      headers: { "x-total-count": "4" },
+    });
+  }) as typeof fetch;
+  const store = new ChargingStore("test");
+  let served = [spec.country];
+  const feed = new LiveFeed(spec, store, () => served, "test", fetchImpl, dir);
+  return {
+    asked,
+    feed,
+    serve: (countries: string[]) => {
+      served = countries;
+    },
+    sites: () => store.inBbox(-30, 30, 40, 75).locations,
+    fetched: () => store.inBbox(0, 0, 0, 0).fetched,
+    restarted: () => new LiveFeed(spec, store, () => served, "test", fetchImpl, dir),
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("France (IRVE)", () => {
+  it("reads sites and states, without private chargers, bikes' sockets and other continents", async () => {
+    const { feed, sites } = setUp("irve");
+    await feed.poll();
+    const byOwner = new Map(sites().map((s) => [s.id.slice(5, 10), s]));
+    expect([...byOwner.keys()].sort()).toEqual(["FRBMP", "FRCG0", "FRFR1", "FRPVD"]);
+    // three charge points, one with Type 2 only; the file's power is the DC plug's
+    expect(byOwner.get("FRFR1")).toEqual({
+      id: "irve:FRFR1@2.93490,45.23057",
+      lngLat: [2.9349, 45.23057],
+      operator: "Freshmile",
+      address: "Place du Cézallier, Allanche 15160 France",
+      source: "irve",
+      // no report for 21 hours, but it has only three charge points here: still believed
+      connectors: [
+        { plug: "ccs", powerKw: 100, dc: true, total: 2, available: 2 },
+        { plug: "type2", powerKw: 0, dc: false, total: 2, available: 2 },
+        { plug: "type2", powerKw: 22, dc: false, total: 1, available: 0 },
+      ],
+      updated: "2026-12-24T10:45:34Z",
+    });
+    // a name over two lines, a fast charger that is flagged as one for two-wheelers, and of
+    // its two reports the newer one (the older says "occupe", in local time)
+    expect(byOwner.get("FRBMP")?.name).toBe("Bump - HLU PORT DE LYON - Lyon - Places Partagées");
+    expect(byOwner.get("FRPVD")).toMatchObject({
+      connectors: [{ plug: "ccs", powerKw: 180, total: 1, available: 1 }],
+      updated: "2026-12-25T07:45:34Z",
+    });
+  });
+
+  it("names the brand, or the company where the brand is the station's name", () => {
+    expect(namesOf("EASYCHARGE", "eborn", "MINZIER - Bar A Thym")).toEqual({
+      operator: "eborn",
+      name: "MINZIER - Bar A Thym",
+    });
+    expect(namesOf("Electra", "Electra Mions", "Electra Mions").operator).toBe("Electra");
+    expect(namesOf("Freshmile | FR*FR1", "x", "x/LLJ6X0IPNKG1Y8")).toEqual({
+      operator: "Freshmile",
+    });
+  });
+});
+
+describe("OCPI access points", () => {
+  it("reads Lithuania page by page up to the total, with times in local time", async () => {
+    const { feed, sites, asked } = setUp("vialietuva", (url) =>
+      url.includes("offset=1000")
+        ? Response.json({ data: [] }, { headers: { "x-total-count": "1500" } })
+        : url.includes("offset=0")
+          ? new Response(new Uint8Array(read("ocpi-lt-locations.json")), {
+              headers: { "x-total-count": "1500" },
+            })
+          : undefined,
+    );
+    await feed.poll();
+    expect(asked.map((u) => u.split("/").at(-1))).toEqual([
+      "tariffs?limit=1000",
+      "locations?limit=1000&offset=0",
+      "locations?limit=1000&offset=1000",
+      "locations?limit=1000&offset=0",
+      "locations?limit=1000&offset=1000",
+    ]);
+    const all = sites();
+    expect(all).toHaveLength(4);
+    expect(all.find((s) => s.operator === "In Balance grid, UAB")).toMatchObject({
+      name: "L3",
+      address: "Laisvės pr. 3, Vilnius",
+      connectors: [{ plug: "type2", powerKw: 22, total: 2, available: 2 }],
+      updated: "2026-12-24T21:28:23Z",
+    });
+    // one of its two charge points is removed; both have the same EVSE id
+    expect(all.find((s) => s.name === "„Lūna“ pramogų centras")?.connectors).toEqual([
+      { plug: "type2", powerKw: 22, dc: false, total: 1, available: 0 },
+    ]);
+    expect(all.find((s) => s.operator === "Stuart Energy, UAB")?.connectors[0]?.price).toEqual({
+      currency: "EUR",
+      kWh: 0.39,
+      session: 0.3,
+    });
+  });
+
+  it("fails without a believable total instead of showing the first page as all", async () => {
+    const { feed, sites } = setUp("vialietuva", (url) =>
+      url.includes("locations") ? Response.json({ data: [] }) : undefined,
+    );
+    await feed.poll();
+    expect(sites()).toEqual([]);
+  });
+
+  it("reads Ireland's operators", async () => {
+    const { feed, sites } = setUp("tii");
+    await feed.poll();
+    expect(sites()).toHaveLength(2);
+    // no report from either of Weev's two for more than a day: no count
+    expect(sites().find((s) => s.operator === "Weev")).toMatchObject({
+      name: "O'Callaghan Strand",
+      connectors: [
+        { plug: "ccs", powerKw: 100, dc: true, total: 2, price: { currency: "EUR", kWh: 0.71 } },
+      ],
+    });
+    // ESB's prices are net and don't say so
+    expect(sites().find((s) => s.operator === "ESB ecars")?.connectors).toEqual([
+      { plug: "ccs", powerKw: 360, dc: true, total: 8, available: 8 },
+    ]);
+  });
+
+  it("reads Finland's GeoJSON, without staff chargers", async () => {
+    const { feed, sites } = setUp("fintraffic");
+    await feed.poll();
+    expect(sites()).toEqual([
+      {
+        id: "fintraffic:FI*PLG/Plugit Finland Oy@22.20804,60.49017",
+        lngLat: [22.208037, 60.490166],
+        operator: "Plugit Finland Oy",
+        name: "Verkkokauppa.com Raisio",
+        address: "Kuloistentie 5, 21280 Raisio",
+        source: "fintraffic",
+        connectors: [
+          {
+            plug: "ccs",
+            powerKw: 180,
+            dc: true,
+            price: { currency: "EUR", kWh: 0.32, kWhMax: 0.38 },
+            total: 2,
+            available: 2,
+          },
+        ],
+        updated: "2026-12-25T04:30:01Z",
+      },
+    ]);
+  });
+
+  it("reads Greece's ZIP files, without locations that aren't to be published", async () => {
+    const { feed, sites } = setUp("yme");
+    await feed.poll();
+    expect(sites()).toHaveLength(1);
+    expect(sites()[0]).toMatchObject({
+      operator: "DEI Blue",
+      connectors: [
+        // 0.4245 + 6 % VAT
+        { plug: "type2", total: 2, available: 2, price: { currency: "EUR", kWh: 0.45 } },
+      ],
+      updated: "2026-12-25T07:59:49Z",
+    });
+  });
+
+  it("works out a missing power and leaves out what says nothing", () => {
+    const station = ocpiStation(
+      {
+        party_id: "A",
+        name: "N/A",
+        address: "Unknown",
+        coordinates: { latitude: "1", longitude: "2" },
+        evses: [
+          {
+            uid: 1,
+            connectors: [
+              {
+                standard: "IEC_62196_T2",
+                power_type: "AC_3_PHASE",
+                max_voltage: 230,
+                max_amperage: 32,
+              },
+              {
+                standard: "IEC_62196_T2",
+                power_type: "AC_3_PHASE",
+                max_voltage: 400,
+                max_amperage: 32,
+              },
+              {
+                standard: "IEC_62196_T2_COMBO",
+                power_type: "DC",
+                max_voltage: 500,
+                max_amperage: 100,
+              },
+            ],
+          },
+          { uid: 2, status: "PLANNED", connectors: [{ standard: "CHADEMO" }] },
+        ],
+      },
+      (e) => String(e.uid),
+      new Map(),
+    );
+    expect(station).toEqual({
+      owner: "A/",
+      lngLat: [2, 1],
+      points: [
+        {
+          id: "1",
+          plugs: [
+            { plug: "type2", powerKw: 22, dc: false },
+            { plug: "type2", powerKw: 22, dc: false },
+            { plug: "ccs", powerKw: 50, dc: true },
+          ],
+        },
+      ],
+    });
+  });
+});
+
+describe("ad-hoc prices from OCPI tariffs", () => {
+  const tariff = (
+    components: Array<[type: string, price: number, vat?: number, restrictions?: object]>,
+    more: Partial<OcpiTariff> = {},
+  ) =>
+    ocpiPrice({
+      currency: "EUR",
+      elements: components.map(([type, price, vat, restrictions]) => ({
+        price_components: [{ type, price, vat: vat ?? null }],
+        restrictions: (restrictions ?? null) as Record<string, unknown> | null,
+      })),
+      ...more,
+    });
+
+  it("only names prices that are sure to include VAT", () => {
+    expect(tariff([["ENERGY", 0.39]], { tax_included: "YES" })).toEqual({
+      currency: "EUR",
+      kWh: 0.39,
+    });
+    expect(tariff([["ENERGY", 0.1992, 25.5]])).toEqual({ currency: "EUR", kWh: 0.25 });
+    // 0.42 with a rate of 6 % would be 0.4452: probably gross already
+    expect(tariff([["ENERGY", 0.42, 6]])).toBeNull();
+    expect(tariff([["ENERGY", 0.52]])).toBeNull();
+    expect(tariff([["ENERGY", 0.52]], { tax_included: "NO" })).toBeNull();
+  });
+
+  it("only names prices that hold for every charge", () => {
+    const gross = { tax_included: "YES" };
+    const night = { start_time: "22:00", end_time: "07:00" };
+    expect(
+      tariff(
+        [
+          ["ENERGY", 0.3, 0, night],
+          ["ENERGY", 0.4],
+          ["TIME", 6, 0, { min_duration: 7200 }],
+        ],
+        gross,
+      ),
+    ).toEqual({ currency: "EUR", kWh: 0.3, kWhMax: 0.4 });
+    expect(
+      tariff(
+        [
+          ["ENERGY", 0.3],
+          ["TIME", 3],
+          ["FLAT", 0.5],
+        ],
+        gross,
+      ),
+    ).toEqual({
+      currency: "EUR",
+      kWh: 0.3,
+      minute: 0.05,
+      session: 0.5,
+    });
+    const always = {
+      start_time: "00:00",
+      end_time: "23:59",
+      min_duration: 0,
+      max_duration: 86_400,
+    };
+    expect(tariff([["FLAT", 1, 0, always]], gross)).toEqual({ currency: "EUR", session: 1 });
+    // a fee under a condition: any price without it would be too low
+    expect(
+      tariff(
+        [
+          ["ENERGY", 0.3],
+          ["FLAT", 0.3, 0, { min_kwh: 1 }],
+        ],
+        gross,
+      ),
+    ).toBeNull();
+    expect(
+      tariff(
+        [
+          ["ENERGY", 0.3],
+          ["TIME", 6, 0, night],
+        ],
+        gross,
+      ),
+    ).toBeNull();
+    expect(tariff([["TIME", 300]], gross)).toBeNull();
+    // a contract's, and one without elements (Lithuania has some)
+    expect(tariff([["ENERGY", 0.2]], { ...gross, type: "REGULAR" })).toBeUndefined();
+    expect(tariff([], gross)).toBeNull();
+  });
+
+  it("shows none on a plug whose ad-hoc tariffs disagree or can't be read", () => {
+    const price = { currency: "EUR", kWh: 0.3 };
+    const on = (tariff_ids: string[]) =>
+      ocpiStation(
+        { evses: [{ uid: 1, connectors: [{ standard: "CHADEMO", tariff_ids }] }] },
+        () => "1",
+        new Map([
+          ["a", price],
+          ["same", { ...price }],
+          ["other", { currency: "EUR", kWh: 0.5 }],
+          ["unclear", null],
+        ]),
+      )?.points[0]?.plugs[0]?.price;
+    expect(on(["a", "same", "contract"])).toEqual(price);
+    expect(on(["a", "other"])).toBeUndefined();
+    expect(on(["a", "unclear"])).toBeUndefined();
+  });
+});
+
+describe("sites from stations", () => {
+  const type2: Point["plugs"] = [{ plug: "type2", powerKw: 22, dc: false }];
+  const collect = (...stations: Array<Partial<Parameters<SiteCollector["add"]>[0]>>) => {
+    const collector = new SiteCollector("irve", "fr");
+    stations.forEach((s, i) => {
+      collector.add({
+        owner: "A",
+        lngLat: [2.35, 48.85],
+        points: [{ id: `p${i}`, plugs: type2 }],
+        ...s,
+      });
+    });
+    const sites = collector.finish();
+    return { collector, sites: [...sites.order].map((row) => JSON.parse(sites.json(row))) };
+  };
+
+  it("joins one owner's stations within 25 m, not another's", () => {
+    const { sites } = collect(
+      {},
+      { lngLat: [2.3502, 48.8501] },
+      { lngLat: [2.351, 48.85] },
+      { owner: "B" },
+    );
+    expect(sites.map((s) => s.connectors[0].total)).toEqual([2, 1, 1]);
+  });
+
+  it("swaps coordinates back and leaves out what lies elsewhere", () => {
+    const { sites, collector } = collect(
+      { lngLat: [48.85, 2.35] },
+      { lngLat: [-52.6, 5.15] },
+      { lngLat: [Number.NaN, 48] },
+    );
+    expect(sites.map((s) => s.lngLat)).toEqual([[2.35, 48.85]]);
+    expect(collector.misplaced).toBe(2);
+    // a harbour's pier, just outside the simplified coastline
+    expect(isIn("fr", [-1.62, 49.655])).toBe(true);
+  });
+
+  it("counts a charge point once per kind of plug, and no household socket next to another", () => {
+    const { sites } = collect({
+      points: [
+        {
+          id: "a",
+          plugs: [
+            ...type2,
+            ...type2,
+            { plug: "ccs", powerKw: 50, dc: true },
+            { plug: "other", powerKw: 3.7, dc: false },
+          ],
+        },
+        { id: "b", plugs: [{ plug: "other", powerKw: 3.7, dc: false }] },
+      ],
+    });
+    expect(sites[0].connectors).toEqual([
+      { plug: "type2", powerKw: 22, dc: false, total: 1 },
+      { plug: "ccs", powerKw: 50, dc: true, total: 1 },
+      { plug: "other", powerKw: 3.7, dc: false, total: 1 },
+    ]);
+  });
+
+  it("doesn't name a person who runs one charger", () => {
+    const far = (i: number): [number, number] => [2 + i / 10, 48.5];
+    const { sites } = collect(
+      { operator: "Jeanne Exemple", lngLat: far(0) },
+      ...[1, 2, 3].map((i) => ({ operator: "Electrip Hellas", lngLat: far(i) })),
+    );
+    expect(sites.map((s) => s.operator)).toEqual([
+      undefined,
+      "Electrip Hellas",
+      "Electrip Hellas",
+      "Electrip Hellas",
+    ]);
+  });
+});
+
+describe("which states are believed", () => {
+  const HOUR = 3_600_000;
+  const free = (states: Array<Partial<PointState>>) => {
+    const collector = new SiteCollector("irve", "fr");
+    collector.add({
+      owner: "A",
+      lngLat: [2.35, 48.85],
+      points: [{ id: "a", plugs: [{ plug: "type2", powerKw: 22, dc: false }] }],
+    });
+    const sites = collector.finish();
+    applyStates(
+      sites,
+      states.map((s) => ({ id: "a", status: "AVAILABLE", at: NOW - HOUR, owner: "A", ...s })),
+      NOW,
+    );
+    return JSON.parse(sites.json(0)).connectors[0].available;
+  };
+
+  it("takes a fresh one", () => {
+    expect(free([{}])).toBe(1);
+    expect(free([{ status: "CHARGING" }])).toBe(0);
+    expect(free([{ status: "UNKNOWN" }])).toBeUndefined();
+    expect(free([{ id: "b" }])).toBeUndefined();
+  });
+
+  it("takes none that hangs, from the future, or without a time", () => {
+    const others = { id: "b", at: NOW };
+    expect(free([{ at: NOW - 13 * 24 * HOUR }, others])).toBe(1);
+    expect(free([{ at: NOW - 15 * 24 * HOUR }, others])).toBeUndefined();
+    expect(free([{ at: NOW + HOUR }, others])).toBeUndefined();
+    expect(free([{ at: Number.NaN }, others])).toBeUndefined();
+    // out of order may last
+    expect(free([{ at: NOW - 60 * 24 * HOUR, status: "OUTOFORDER" }, others])).toBe(0);
+  });
+
+  it("takes none from an operator that stopped reporting, sooner for one with many", () => {
+    expect(free([{ at: NOW - 25 * HOUR }])).toBeUndefined();
+    const many = Array.from({ length: 5000 }, (_, i) => ({ id: `x${i}`, at: NOW - 2 * HOUR }));
+    expect(free([{ at: NOW - 2 * HOUR }])).toBe(1);
+    expect(free([{ at: NOW - 2 * HOUR }, ...many])).toBeUndefined();
+    expect([1, 240, 2400, 9000].map((n) => quietMs(n) / HOUR)).toEqual([24, 10, 1, 1]);
+  });
+
+  it("takes the newer of two, of the same second the one that isn't free", () => {
+    const old = { at: NOW - 2 * HOUR };
+    expect(free([{ status: "CHARGING", ...old }, {}])).toBe(1);
+    expect(free([{}, { status: "CHARGING", ...old }])).toBe(1);
+    expect(free([{}, { status: "CHARGING" }])).toBe(0);
+    expect(free([{ status: "CHARGING" }, {}])).toBe(0);
+  });
+
+  it("reads a time without a zone as local time, summer and winter", () => {
+    const iso = (text: string, zone: string) => new Date(timeOf(text, zone)).toISOString();
+    expect(iso("2026-12-25 08:00:00", "Europe/Paris")).toBe("2026-12-25T07:00:00.000Z");
+    expect(iso("2026-07-01T08:00:00", "Europe/Paris")).toBe("2026-07-01T06:00:00.000Z");
+    expect(iso("2026-07-01T08:00:00", "Europe/Vilnius")).toBe("2026-07-01T05:00:00.000Z");
+    expect(iso("2026-07-01 08:00:00.5+00:00", "Europe/Paris")).toBe("2026-07-01T08:00:00.500Z");
+    expect(timeOf("", "UTC")).toBeNaN();
+  });
+});
+
+describe("polling", () => {
+  const counted = (sites: Array<{ connectors: Array<{ available?: number }> }>) =>
+    sites.flatMap((s) => s.connectors).filter((c) => c.available !== undefined).length;
+
+  it("asks nothing while the country isn't served, and forgets it when it no longer is", async () => {
+    const { feed, asked, serve, sites, fetched } = setUp("tii");
+    serve(["de"]);
+    await feed.poll();
+    expect(asked).toEqual([]);
+    serve(["ie", "gb"]);
+    await feed.poll();
+    expect(sites()).toHaveLength(2);
+    serve(["gb"]);
+    await feed.poll();
+    expect(sites()).toEqual([]);
+    expect(fetched()).toEqual({});
+  });
+
+  it("drops the counts, not the sites, when the states stop coming", async () => {
+    let down = false;
+    const { feed, sites, asked } = setUp("tii", (url) =>
+      down && url.endsWith("dynamic") ? new Response("", { status: 503 }) : undefined,
+    );
+    await feed.poll();
+    const live = counted(sites());
+    expect(live).toBeGreaterThan(0);
+    down = true;
+    vi.setSystemTime(NOW + 10 * 60_000);
+    await feed.poll();
+    expect(counted(sites())).toBe(live);
+    vi.setSystemTime(NOW + 20 * 60_000);
+    await feed.poll();
+    expect(counted(sites())).toBe(0);
+    expect(sites()).toHaveLength(2);
+    // the sites were asked for once
+    expect(asked.filter((u) => u.endsWith("static"))).toHaveLength(1);
+  });
+
+  it("doesn't take a file of states that nobody writes any more", async () => {
+    const { feed, sites } = setUp("tii", (url) =>
+      url.endsWith("dynamic")
+        ? new Response(new Uint8Array(read("ocpi-ie-dynamic.json")), {
+            headers: { "last-modified": new Date(NOW - 3_600_000).toUTCString() },
+          })
+        : undefined,
+    );
+    await feed.poll();
+    expect(sites()).toHaveLength(2);
+    expect(counted(sites())).toBe(0);
+  });
+
+  it("keeps the sites when the next file is cut short, and has them after a restart", async () => {
+    let cut = false;
+    const { feed, sites, restarted, asked } = setUp("irve", (url) =>
+      cut && url.includes("statique")
+        ? new Response(new Uint8Array(read("irve-static.csv").subarray(0, 2500)))
+        : undefined,
+    );
+    // the service makes its cache folder when it starts
+    mkdirSync(dir, { recursive: true });
+    await feed.poll();
+    const before = sites();
+    expect(before.length).toBeGreaterThan(3);
+    expect(existsSync(join(dir, "charging-irve.json"))).toBe(true);
+    cut = true;
+    vi.setSystemTime(NOW + 86_400_000);
+    await feed.poll();
+    expect(sites().map((s) => s.id)).toEqual(before.map((s) => s.id));
+
+    vi.setSystemTime(NOW + 60_000);
+    asked.length = 0;
+    await restarted().poll();
+    expect(sites()).toEqual(before);
+    expect(asked.map((u) => u.split("/").at(-1))).toEqual([
+      "consolidation-nationale-irve-dynamique",
+    ]);
+  });
+});

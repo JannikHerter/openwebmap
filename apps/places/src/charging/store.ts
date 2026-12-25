@@ -225,6 +225,15 @@ export class ChargingStore {
     }
   }
 
+  /** Forgets a source: its country is no longer on our map. */
+  drop(source: ChargeLocation["source"]): void {
+    this.bySource.delete(source);
+    delete this.fetched[source];
+  }
+
+  /** Settled when the downloads queued so far are done. */
+  downloads: Promise<void> = Promise.resolve();
+
   /** A source's data changed in place (live states): now is its fetch time. */
   touch(source: ChargeLocation["source"], at = new Date()): void {
     this.fetched[source] = at.toISOString();
@@ -430,7 +439,6 @@ export class ChargingStore {
    * two big files parsed at once add up at the start of the service, when all are due.
    */
   start(feeds = FEEDS): void {
-    let last = Promise.resolve();
     for (const feed of feeds) {
       const log = (msg: string) =>
         console.log(`${new Date().toISOString()} charging ${feed.source}: ${msg}`);
@@ -441,7 +449,7 @@ export class ChargingStore {
         // a slow server holds up the others: no second turn in the queue meanwhile
         if (waiting) return;
         waiting = true;
-        last = last
+        this.downloads = this.downloads
           .then(() => this.refresh(feed))
           .then(() => log(`${count()} locations`))
           .catch((err: unknown) =>

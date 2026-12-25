@@ -654,7 +654,7 @@ export function mergeSameSite<T extends FeedLocation>(list: T[]): T[] {
 
 /** Words that mark a business, an authority or an association rather than a person. */
 const ORGANISATION =
-  /\b(gmbh|mbh|ag|kg|ohg|se|ug|gbr|e\.?\s?v|eg|ltd|b\.?v|inc|co|stadt|gemeinde|kreis|amt|verband|werke?|energie|strom|netz|service|tankstelle|hotel|pension|gasthof|autohaus|gruppe|group|holding|genossenschaft|stiftung|kirche|klinik|schule|bank|sparkasse|markt|zentrum|center)\b|&|\d/i;
+  /\b(gmbh|mbh|oyj?|uab|sas|sarl|ag|kg|ohg|se|ug|gbr|e\.?\s?v|eg|ltd|b\.?v|inc|co|stadt|gemeinde|kreis|amt|verband|werke?|energie|strom|netz|service|tankstelle|hotel|pension|gasthof|autohaus|gruppe|group|holding|genossenschaft|stiftung|kirche|klinik|schule|bank|sparkasse|markt|zentrum|center)\b|&|\d/i;
 
 /** "Thomas Decker", "Anna-Lena von Berg": two to four name words and nothing else. */
 /**
