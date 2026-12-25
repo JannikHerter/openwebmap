@@ -564,6 +564,16 @@
     <string name="alongSome">%1$d van %2$d, verspreid over de hele route.</string>
     <string name="alongPartial">Niet de hele route kon worden doorzocht.</string>
     <string name="addAsStop">Als stop toevoegen</string>
+    <string name="ownVehicle">Je voertuig</string>
+    <string name="addVehicle">Je voertuig toevoegen</string>
+    <string name="changeVehicle">%1$s wijzigen</string>
+    <string name="deleteVehicle">Voertuig verwijderen</string>
+    <string name="vehicleName">Naam</string>
+    <string name="vehicleOnDevice">Blijft op deze telefoon. Je links bevatten alleen het bereik of de afmetingen.</string>
+    <string name="evBattery">Bruikbare accu (kWh)</string>
+    <string name="evMaxKw">Hoogste laadvermogen (kW)</string>
+    <string name="evPlugs">Stekkers</string>
+    <string name="chargerFits">Past bij %1$s</string>
     <string name="vehicleCar">Auto</string>
     <string name="vehicleMotorcycle">Motor</string>
     <string name="vehicleScooter">Bromfiets / scooter (45 km/u)</string>

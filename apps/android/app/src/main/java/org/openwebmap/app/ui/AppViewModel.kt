@@ -180,7 +180,9 @@ import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.withLabel
 import org.openwebmap.app.core.model.withSaved
@@ -2567,6 +2569,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(chargerFilters = if (filter in it.chargerFilters) it.chargerFilters - filter else it.chargerFilters + filter)
     }
 
+    fun setChargerFilters(filters: Set<ChargerFilter>) = _ui.update { it.copy(chargerFilters = filters) }
+
     /** Ask again: the radius may change when the user changes or clears the time. */
     fun setNearbyHours(hours: NearbyHours?) {
         _ui.update { it.copy(nearbyHours = hours) }
@@ -3245,6 +3249,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(carFuel = fuel) }
         val options = _ui.value.linkOptions ?: prefs.value.routeOptions
         if (options.electric) setOptions(options.copy(evRangeKm = 0))
+    }
+
+    /** One of the user's own vehicles drives the trip that `options` belong to. */
+    fun chooseVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        val fuel = vehicle.fuel?.takeIf { vehicle.kind == Vehicle.CAR }
+        if (fuel != null) c.settings.update { it.copy(carFuel = fuel) }
+        setOptions(vehicle.applyTo(options))
+    }
+
+    /** Keeps a new or changed vehicle on this phone and chooses it. */
+    fun saveVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        c.settings.update { p ->
+            val known = p.vehicles.any { it.id == vehicle.id }
+            p.copy(vehicles = if (known) p.vehicles.map { if (it.id == vehicle.id) vehicle else it } else p.vehicles + vehicle)
+        }
+        changeAfterThisTrip(vehicle) { vehicle.applyTo(it) }
+        chooseVehicle(vehicle, options)
+    }
+
+    fun deleteVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        c.settings.update { p -> p.copy(vehicles = p.vehicles.filter { it.id != vehicle.id }) }
+        changeAfterThisTrip(vehicle) { it.anyVehicle(vehicle.kind) }
+        setOptions(options.anyVehicle(vehicle.kind))
+    }
+
+    /**
+     * A trip with options of its own (a Tour) leaves the phone's alone. But when those have the
+     * vehicle just changed or deleted, it is so after the trip too (web: state.tsx `edited`).
+     */
+    private fun changeAfterThisTrip(vehicle: OwnVehicle, change: (RouteOptions) -> RouteOptions) {
+        if (!_ui.value.tripOnly) return
+        c.settings.update { if (it.routeOptions.ownVehicle == vehicle.id) it.copy(routeOptions = change(it.routeOptions)) else it }
     }
 
     fun setWheelchair(on: Boolean) {
