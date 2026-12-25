@@ -437,7 +437,7 @@ offline() {
   local site
   site="$(setting OWM_SITE)"
   WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
-    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" \
+    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }
 
