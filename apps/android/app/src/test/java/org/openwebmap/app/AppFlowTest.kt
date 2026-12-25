@@ -3653,6 +3653,11 @@ open class AppFlowTest : AppTest() {
         waitForText("Turn right.")
         assertEquals(1, http.traces.size)
 
+        // a step on the map, without the sheet over it
+        tap(hasText("Turn right."))
+        assertTrue(vm().ui.value.collapsed)
+        assertEquals("Turn right.", 1, compose.onAllNodesWithText("Turn right.").fetchSemanticsNodes().size)
+
         // the last walk starts at the station, not where the phone is
         tap("walkSteps-4")
         waitForTag("startsFromHereWalk")

@@ -4480,7 +4480,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showItinerary(itinerary: TransitItinerary) {
         _ui.update { it.copy(itinerary = itinerary) }
         push(Panel.TRANSIT_TRIP)
-        val shape = itinerary.legs.flatMap { it.shape }
+        fitItinerary()
+    }
+
+    private fun fitItinerary() {
+        val shape = _ui.value.itinerary?.legs.orEmpty().flatMap { it.shape }
         if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
     }
 
@@ -4503,9 +4507,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A turn of a walk's steps on the map. */
+    /** A turn of a walk's steps on the map, which a phone's sheet full of them covers. */
     fun showWalkStep(at: LngLat) {
         onMapMovedByUser()
+        setCollapsed(true)
         _camera.trySend(CameraCommand.FlyTo(at, max(viewZoom, 17.0)))
     }
 
@@ -4533,10 +4538,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (another server knows nothing of that connection)
         if (walk.before.routeServer != c.settings.serverUrl) return home()
         _ui.update { walk.before.onMapOf(it).copy(collapsed = false, showLeg = walk.leg) }
-        _camera.trySend(CameraCommand.Fit(bboxOf(walk.trip.legs.flatMap { it.shape })))
     }
 
-    fun legShown() = _ui.update { it.copy(showLeg = null) }
+    /** The panel shows [UiState.showLeg]: the map the whole connection (leaving navigation turned it north before). */
+    fun legShown() {
+        _ui.update { it.copy(showLeg = null) }
+        fitItinerary()
+    }
 
     private fun fitTransit() {
         // what the map shows: the first connection, or the walk when there is none
