@@ -1,5 +1,5 @@
 new
-only-joined --towns 1 --wide-areas 0 --anywhere 98304
+anywhere-96 --anywhere 98304
 one-town --towns 1 --wide-areas 0
 two-towns --wide-areas 0
 wide-32 --wide-areas 32
