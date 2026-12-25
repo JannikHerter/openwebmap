@@ -23,7 +23,8 @@ def grid(text, x, y):
     p = np.array(text.split()[3:], np.float64).reshape(-1, 3)
     c, r = np.floor(p[:, 0] % 1e6 - x * 1000).astype(int), 999 - np.floor(p[:, 1] - y * 1000).astype(int)
     ok = (c >= 0) & (c < 1000) & (r >= 0) & (r < 1000)
-    if ok.mean() < .99: raise ValueError(f'{x}_{y}: {(~ok).sum()} points lie outside')
+    # (Bremerhaven's surface has the points on the far edges too, metre 1000, which are the next kilometre's)
+    if min(c.min(), r.min()) < -1 or max(c.max(), r.max()) > 1000: raise ValueError(f'{x}_{y}: points lie outside')
     a = np.full((1000, 1000), -9999, np.float32)
     a[r[ok], c[ok]] = p[ok, 2]
     return a
