@@ -24,7 +24,7 @@ import { clearCollar, crop, decodePng, encodePng, enlarge, type Rgba, stack } fr
  *   for up to 8 tiles, and never a tile nobody waits for.
  * - Further in than a publisher's last zoom (`maxZoom`), a tile is the part of that zoom's tile,
  *   cut out and not enlarged: the maps draw a tile of any size over its whole square.
- * - After 5 failures in a row a publisher is paused for a minute.
+ * - After 5 failures in a row a source is paused for a minute; the others of its server go on.
  * - At a border, the publishers' transparent tiles are stacked into one PNG, which is kept
  *   like theirs (`getStacked`).
  * Nothing from the browser's request (IP, cookies, headers) is forwarded.
@@ -305,12 +305,13 @@ export class TileCache {
 
   private async waitAndFetch(tile: WantedTile): Promise<void> {
     const queue = this.queue(tile.source);
-    const turn = queue.wait(tile);
+    const { id } = tile.source;
+    const turn = queue.wait(tile, id);
     tile.leave = turn.leave;
-    // paused after failures: the publisher is down, not busy (a border tile shows the
+    // paused after failures: the source is down, not busy (a border tile shows the
     // neighbours' photos then)
     if (await turn.granted) await this.fetchAndStore(queue, tile);
-    else tile.answer({ status: queue.paused ? "error" : "busy" });
+    else tile.answer({ status: queue.paused(id) ? "error" : "busy" });
   }
 
   /** Asks the publisher for a tile, and for those waiting next to it in the same request. */
@@ -330,14 +331,16 @@ export class TileCache {
           // a block that failed or can't be cut: each tile on its own
           if (!part && tiles.length > 1) return void this.waitAndFetch(t);
           if (!part) return t.answer({ status: "error" });
-          await this.store(t.key, EXT[part.contentType] ?? "", part.body);
+          // one that further zooms couldn't be cut from isn't kept: the next may be right again
+          if (z !== source.maxZoom || canBeCut(source, part))
+            await this.store(t.key, EXT[part.contentType] ?? "", part.body);
           t.answer({ status: "ok", tile: part, cached: false });
         }),
       );
     } catch {
       for (const t of tiles) t.answer({ status: "error" });
     } finally {
-      queue.done(ok);
+      queue.done(ok, source.id);
     }
   }
 
@@ -484,6 +487,15 @@ function partOf(tile: ImageryTile, parts: number, x: number, y: number): Imagery
   }
   const image = crop(decodePng(tile.body, TILE_SIZE), x * side, y * side, side);
   return { body: encodePng(image), contentType: "image/png" };
+}
+
+function canBeCut(source: ImagerySource, tile: ImageryTile): boolean {
+  try {
+    return Boolean(partOf(tile, 2, 0, 0));
+  } catch (err) {
+    console.warn(`imagery ${source.id}: a tile isn't kept (${(err as Error).message})`);
+    return false;
+  }
 }
 
 /** The width of a source's tiles (`partOf`). */

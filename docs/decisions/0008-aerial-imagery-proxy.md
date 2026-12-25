@@ -15,7 +15,7 @@ national/state mapping agency publishes 8–40 cm orthophotos as open data throu
   tile from a **fixed whitelist** of WMTS/WMS endpoints and caches it on disk (30 days,
   size-limited). Only `z/x/y` comes from the client, so it is not an open proxy.
 - Per publisher we limit parallel requests and the request rate, and pause a failing
-  publisher; nothing of the user's request is forwarded. Tiles that wait next to each other
+  source; nothing of the user's request is forwarded. Tiles that wait next to each other
   are asked for in one image where the WMS draws it just the same (amended 2026-12-20).
 - The UI shows the source note of every publisher in view (`/v1/imagery/sources`).
 - Where no open source exists (Saarland for now) the satellite style falls back to the dark

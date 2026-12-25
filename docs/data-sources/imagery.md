@@ -176,7 +176,8 @@ grows. Estonia's service is slow at times (a border tile took up to 11 s).
   the places service cuts the quarter out of the zoom-18 tile (`maxZoom`), without loss and without
   enlarging it: a JPEG or PNG of 128 px. The maps stretch a tile of any size over its square. In MapLibre
   GL JS that looked the same as a tile enlarged on the server (mean difference 0.1 %), for 1 ms of CPU
-  instead of ~26. Not kept on the disk: the zoom-18 tile is.
+  instead of ~26. Not kept on the disk: the zoom-18 tile is, unless it
+  can't be cut (a progressive JPEG): then it is served, but asked for again next time.
 - They also answer 400 outside a box around each year's photos. All regions listed here lie inside it.
 - **Borders**: the photos of two years overlap, without a gap in the tiles looked at. Towards Switzerland and Austria they end a little beyond the border, by Menton
   they go on for a few kilometres into France, over the French ones in the tiles at the border.
@@ -330,8 +331,8 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket);
   a small one less (`limits` in `IMAGERY_SOURCES`: the Faroe Islands 4 parallel, 5 requests/s).
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
-  scraping through us can't flood a state WMS. After 5 failures in a row a publisher is paused
-  for a minute. Concurrent requests for the same tile share one upstream fetch. Turns go in
+  scraping through us can't flood a state WMS. After 5 failures in a row a source is paused
+  for a minute, the others of its host go on. Concurrent requests for the same tile share one upstream fetch. Turns go in
   the order the tiles were asked for; a tile may take waiting neighbours along (next section).
 - **Dropped tiles**: zooming or panning on, the map aborts the tiles it no longer needs, and
   Caddy passes that on by closing its connection to the service. A tile whose last client has

@@ -607,6 +607,42 @@ describe("tile cache", () => {
     expect((await all).every((r) => r.status === "ok")).toBe(true);
   });
 
+  it("a source that fails doesn't pause the others of its server", async () => {
+    const asked: string[] = [];
+    const c = cache(
+      (async (url: string) => {
+        const year = /AgEA_(\d+)/.exec(url)?.[1] ?? "";
+        asked.push(year);
+        return year === "2022" ? new Response("", { status: 400 }) : image(photo);
+      }) as unknown as typeof fetch,
+      { dir: mkdtempSync(join(dir, "fails-")) },
+    );
+    for (let x = 0; x < 7; x++) expect((await c.get(italy(2022), 14, x, 0)).status).toBe("error");
+    expect(asked).toHaveLength(5); // then paused
+    expect((await c.get(italy(2024), 14, 0, 0)).status).toBe("ok");
+    expect(asked).toHaveLength(6);
+  });
+
+  it("doesn't keep a tile that can't be cut for further in", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const answers = [
+      readFileSync(join(import.meta.dirname, "fixtures/jpeg/progressive.jpg")),
+      photo,
+    ];
+    let asked = 0;
+    const c = cache((async () => image(answers[asked++] ?? photo)) as unknown as typeof fetch, {
+      dir: mkdtempSync(join(dir, "progressive-")),
+    });
+    // it shows as it is where it needn't be cut
+    const first = await c.get(italy(2024), 18, 500, 1000);
+    expect(first.status === "ok" && first.tile.body).toEqual(answers[0]);
+    expect((await c.get(italy(2024), 19, 1000, 2000)).status).toBe("ok");
+    expect(asked).toBe(2);
+    const kept = await c.get(italy(2024), 18, 500, 1000);
+    expect(kept.status === "ok" && kept.cached && kept.tile.body).toEqual(photo);
+    vi.restoreAllMocks();
+  });
+
   it("asks a small publisher for fewer tiles at a time", async () => {
     let running = 0;
     let most = 0;

@@ -60,7 +60,7 @@ describe("publisher queue", () => {
     expect(left[0]?.leave()).toBe(false);
     q.done(true);
     expect(await answered()).toBe("b"); // the second token
-    expect(q.paused).toBe(false);
+    expect(q.paused()).toBe(false);
     q.done(true);
     expect(await answered()).toBe("");
     await vi.advanceTimersByTimeAsync(99);
@@ -84,11 +84,44 @@ describe("publisher queue", () => {
     for (const name of ["1", "2", "3", "4", "5", "6", "7"]) wait(name);
     for (let i = 0; i < 5; i++) q.done(false);
     expect(await answered()).toBe("1 2 3 4 5 -6 -7");
-    expect(q.paused).toBe(true);
+    expect(q.paused()).toBe(true);
     wait("8");
     await vi.advanceTimersByTimeAsync(60_000);
     wait("9");
     expect(await answered()).toBe("-8 9");
+  });
+
+  it("pauses only the service that fails; the others keep their turns", async () => {
+    const { q, answered } = queue({ concurrency: 1 });
+    const order: string[] = [];
+    const wait = (name: string, service: string) =>
+      void q.wait(name, service).granted.then((ok) => order.push(ok ? name : `-${name}`));
+    for (let i = 0; i < 5; i++) wait(`bad${i}`, "bad");
+    wait("good1", "good");
+    wait("bad5", "bad");
+    wait("good2", "good");
+    for (let i = 0; i < 5; i++) q.done(false, "bad");
+    await answered();
+    expect(order.splice(0).sort()).toEqual([
+      "-bad5",
+      "bad0",
+      "bad1",
+      "bad2",
+      "bad3",
+      "bad4",
+      "good1",
+    ]);
+    expect([q.paused("bad"), q.paused("good")]).toEqual([true, false]);
+    wait("bad6", "bad");
+    q.done(true, "good");
+    await answered();
+    expect(order.splice(0).sort()).toEqual(["-bad6", "good2"]);
+    // the good ones' answers in between don't end the pause, only the minute does
+    await vi.advanceTimersByTimeAsync(60_000);
+    q.done(true, "good");
+    wait("bad7", "bad");
+    await answered();
+    expect(order).toEqual(["bad7"]);
   });
 
   it("who has a turn takes along others that wait, when there are more than requests", async () => {
