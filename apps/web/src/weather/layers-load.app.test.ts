@@ -31,6 +31,7 @@ test("a layer whose code can't be loaded says so until it is switched off, then 
     const real = await original<typeof import("./mapLayers.ts")>();
     return {
       AirQualityLayer: real.AirQualityLayer,
+      WarningsLayer: real.WarningsLayer,
       get RadarLayer() {
         if (offline) throw new Error("Failed to fetch dynamically imported module");
         return real.RadarLayer;

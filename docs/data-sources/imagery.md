@@ -41,7 +41,8 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   out. Flat views name only what their tile zoom shows (and nothing over Saarland, so the
   app can say there are no photos). The map's attribution carries the source note with the year at all
   times (`attrImagery`; on Android in the map credits), for moments the credit line misses: tiles still loading from a zoom
-  before, a followed live location (no credit lookup then), older app builds.
+  before, older app builds. The credit is looked up while a live location is followed as well: the
+  photos' tiles tell the places service the area anyway.
 - Why not the orthophotos further out: a zoom-8 tile spans several states, so every border
   would show white where one state's photos end, and some services draw nothing that far
   out (Mecklenburg-Vorpommern below zoom 11, Thüringen below 9, Bayern below 7).
@@ -61,14 +62,14 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 
 | id | Area | Publisher | Service | Licence | Attribution | Resolution |
 |---|---|---|---|---|---|---|
-| `nl` | Netherlands | Beeldmateriaal Nederland / PDOK (Kadaster) | WMTS `service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0`, layer `Actueel_orthoHR`, EPSG:3857 | CC BY 4.0 ([PDOK](https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-rgb-open-)) | Luchtfoto: Beeldmateriaal Nederland / PDOK | 8 cm |
+| `nl` | Netherlands | Beeldmateriaal Nederland / PDOK (Kadaster) | WMTS `service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0`, layer `Actueel_orthoHR`, EPSG:3857 | CC BY 4.0 ([PDOK](https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-rgb-open-)) | Luchtfoto: Beeldmateriaal Nederland / PDOK (CC BY 4.0) | 8 cm |
 | `be-vlg` | Flanders + Brussels | Digitaal Vlaanderen | WMTS `geo.api.vlaanderen.be/OMWRGBMRVL/wmts`, `omwrgbmrvl`, `GoogleMapsVL` (PNG only) | [Modellicentie gratis hergebruik v1.0](https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0) (dataset metadata) | Bron: Luchtopnamen Digitaal Vlaanderen | 25 cm, winter flights |
-| `be-wal` | Wallonia | Service public de Wallonie (SPW) | WMS `geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer`, layer `0` | CC BY 4.0 (Metawal record dfc9f3a2-…); service terms: no disproportionate use | Orthophotos: Service public de Wallonie (SPW) | ~25 cm |
-| `at` | Austria | basemap.at (Austrian federal states and Vienna) | WMTS `mapsneu.wien.gv.at/basemap/bmaporthofoto30cm`, `google3857` (REST path row before column) | CC BY 4.0 ([basemap.at terms](https://basemap.at/en/), checked 2026-12-10) | Datenquelle: basemap.at | 29 cm, 15 cm in parts |
-| `ch` | Switzerland + Liechtenstein | swisstopo | WMTS `wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage`, `3857` | Free OGD ([FSDI terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi): no registration, fair use, e.g. web apps with ~20,000 users a day; checked 2026-12-10) | © Data: swisstopo; "Includes material © (2016-2018) Planet. All rights reserved" (the centres of the 20 largest lakes) | 10 cm (lowlands), 25 cm (Alps) |
-| `lu` | Luxembourg | Administration du cadastre et de la topographie (ACT) | WMTS `wmts1.geoportail.lu/opendata/wmts/ortho_latest/GLOBAL_WEBMERCATOR_4_V3` | CC0 ([data.public.lu, édition été 2025](https://data.public.lu/fr/datasets/orthophoto-officielle-du-grand-duche-de-luxembourg-edition-ete-2025/)) | Orthophoto: ACT Luxembourg | 20 cm |
-| `de-be` | Berlin | Geoportal Berlin | WMS `gdi.berlin.de/services/wms/truedop_2024`, `truedop_2024` | dl-de/zero-2-0 | Geoportal Berlin / TrueDOP 2024 | 20 cm |
-| `de-hb` | Bremen | Landesamt GeoInformation Bremen | WMS `geodienste.bremen.de/wms_dop20_2023`, `DOP20_2023_HB,DOP20_2023_BHV` | CC BY (Fees: "Creative Commons Namensnennung (CC-BY)") | Landesamt GeoInformation Bremen | 20 cm |
+| `be-wal` | Wallonia | Service public de Wallonie (SPW) | WMS `geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer`, layer `0` | CC BY 4.0 (Metawal record dfc9f3a2-…); service terms: no disproportionate use | Orthophotos: Service public de Wallonie (SPW) (CC BY 4.0) | ~25 cm |
+| `at` | Austria | basemap.at (Austrian federal states and Vienna) | WMTS `mapsneu.wien.gv.at/basemap/bmaporthofoto30cm`, `google3857` (REST path row before column) | CC BY 4.0 ([basemap.at terms](https://basemap.at/en/), checked 2026-12-10) | Datenquelle: basemap.at (CC BY 4.0) | 29 cm, 15 cm in parts |
+| `ch` | Switzerland + Liechtenstein | swisstopo | WMTS `wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage`, `3857` | Free OGD ([FSDI terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi): no registration, fair use, e.g. web apps with ~20,000 users a day; checked 2026-12-10) | © Data: swisstopo (SWISSIMAGE), includes material © (2016-2018) Planet (asked for: "Includes material © (2016-2018) Planet. All rights reserved"; the centres of the 20 largest lakes) | 10 cm (lowlands), 25 cm (Alps) |
+| `lu` | Luxembourg | Administration du cadastre et de la topographie (ACT) | WMTS `wmts1.geoportail.lu/opendata/wmts/ortho_latest/GLOBAL_WEBMERCATOR_4_V3` | CC0 ([data.public.lu, édition été 2025](https://data.public.lu/fr/datasets/orthophoto-officielle-du-grand-duche-de-luxembourg-edition-ete-2025/)) | Orthophoto: ACT Luxembourg (CC0) | 20 cm |
+| `de-be` | Berlin | Geoportal Berlin | WMS `gdi.berlin.de/services/wms/truedop_2024`, `truedop_2024` | dl-de/zero-2-0 | Geoportal Berlin / TrueDOP 2024 (dl-de/zero-2-0) | 20 cm |
+| `de-hb` | Bremen | Landesamt GeoInformation Bremen | WMS `geodienste.bremen.de/wms_dop20_2023`, `DOP20_2023_HB,DOP20_2023_BHV` | CC BY (Fees: "Creative Commons Namensnennung (CC-BY)") | Landesamt GeoInformation Bremen (CC BY 4.0) | 20 cm |
 | `de-hh` | Hamburg | LGV Hamburg | WMS `geodienste.hamburg.de/wms_dop_zeitreihe_unbelaubt`, `dop_zeitreihe_unbelaubt`, default year (see below) | dl-de/by-2-0 (confirmed by LGV, 2026-12-08) | Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV); dl-de/by-2-0 | 20–30 cm, leaf-off flights |
 | `de-nw` | Nordrhein-Westfalen | Geobasis NRW | WMS `www.wms.nrw.de/geobasis/wms_nw_dop`, `nw_dop_rgb` | dl-de/zero-2-0 | Land NRW ({year}), dl-de/zero-2-0 | 10–20 cm |
 | `de-ni` | Niedersachsen | LGLN | WMS `opendata.lgln.niedersachsen.de/doorman/noauth/dop_wms`, `ni_dop20` | CC BY 4.0 | LGLN ({year}), CC BY 4.0 | 20 cm |
@@ -77,11 +78,11 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `de-bb` | Brandenburg | LGB | WMS `isk.geobasis-bb.de/mapproxy/dop20c/service/wms`, `bebb_dop20c` | dl-de/by-2-0 | © GeoBasis-DE/LGB, dl-de/by-2-0 | 20 cm |
 | `de-st` | Sachsen-Anhalt | LVermGeo ST | WMS `www.geodatenportal.sachsen-anhalt.de/wss/service/ST_LVermGeo_DOP_WMS_OpenData/guest`, `lsa_lvermgeo_dop20_2` | dl-de/by-2-0 ([open data page](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html)) | © GeoBasis-DE / LVermGeo ST, dl-de/by-2-0 | 20 cm |
 | `de-sn` | Sachsen | GeoSN | WMS `geodienste.sachsen.de/wms_geosn_dop-rgb/guest`, `sn_dop_020` | dl-de/by-2-0 ([GeoSN terms](https://geoportal.sachsen.de/nutzungsbedingungen.html)) | Quelle: GeoSN, dl-de/by-2-0 | 20 cm |
-| `de-th` | Thüringen | GDI-Th / TLBG | WMS `www.geoproxy.geoportal-th.de/geoproxy/services/DOP`, `th_dop` | CC BY 4.0 | © GDI-Th | 20 cm |
+| `de-th` | Thüringen | GDI-Th / TLBG | WMS `www.geoproxy.geoportal-th.de/geoproxy/services/DOP`, `th_dop` | CC BY 4.0 | © GDI-Th (CC BY 4.0) | 20 cm |
 | `de-he` | Hessen | HVBG | WMS `www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows`, `he_dop_rgb` | free use without conditions (§ 24 HVGG); a source note must mention changes (§ 18) | HVBG Hessen (Daten bearbeitet) | 20 cm |
 | `de-rp` | Rheinland-Pfalz | LVermGeo RP | WMS `geo4.service24.rlp.de/wms/rp_dop20.fcgi`, `rp_dop20` | dl-de/by-2-0 | ©GeoBasis-DE / LVermGeoRP ({year}), dl-de/by-2-0, www.lvermgeo.rlp.de | 20 cm |
 | `de-bw` | Baden-Württemberg | LGL-BW | WMS `owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_HIST_DOP_2020-2029`, `2023,2024,2025` (see below) | dl-de/by-2-0 | LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de | 20 cm |
-| `de-by` | Bayern | Bayerische Vermessungsverwaltung | WMS `geoservices.bayern.de/od/wms/dop/v1/dop40`, `by_dop40c` | CC BY 4.0 ([terms](https://www.geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html)) | Bayerische Vermessungsverwaltung – www.geodaten.bayern.de | 40 cm (open DOP40; DOP20 is not open) |
+| `de-by` | Bayern | Bayerische Vermessungsverwaltung | WMS `geoservices.bayern.de/od/wms/dop/v1/dop40`, `by_dop40c` | CC BY 4.0 ([terms](https://www.geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html)) | Bayerische Vermessungsverwaltung – www.geodaten.bayern.de (CC BY 4.0) | 40 cm (open DOP40; DOP20 is not open) |
 | `cz` | Czechia | ČÚZK | WMS `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, `0` | CC BY 4.0 (see below) | Ortofoto: © ČÚZK, 2026 (CC BY 4.0) | 12.5–20 cm |
 | `si` (off) | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0) | 25 cm |
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
@@ -348,7 +349,9 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   cookies, referrer or other headers.
 - **Attribution**: `GET /v1/imagery/sources?bbox=w,s,e,n&zoom=z[&tilted=1]` lists the publishers in a
   view (sampled grid + coverage borders in view); the web app shows them in a credit line
-  while the satellite layer is on. Without `bbox` it lists all sources.
+  while the satellite layer is on. Without `bbox` it lists all sources. When the request fails,
+  the apps show a general line that links to this page, and ask again (2 to 32 s later). The
+  legal notice names no imagery publishers, so **keep the table under [Sources](#sources) complete**.
   A printed route asks again for the area of its picture and prints them under it, with the licences'
   addresses (`apps/web/src/directions/printCredits.ts`); if it gets no answer it prints without the picture.
 - Responses carry `x-imagery-source: <id>` (debugging, e2e tests).

@@ -598,10 +598,7 @@
     <string name="airMeasuredAt">Změřeno %1$s</string>
     <string name="airLatest">Poslední měření %1$s</string>
     <string name="airOld">Vybledlé body: měření starší než 2 hodiny</string>
-    <string name="airUnavailable">Kvalita ovzduší teď není k dispozici.</string>
     <string name="layerRadar">Srážkový radar</string>
-    <string name="radarUnavailable">Srážkový radar teď nelze načíst.</string>
-    <string name="radarFramesLoading">Načítání srážkového radaru…</string>
     <string name="radarNow">Teď</string>
     <string name="radarForecast">předpověď</string>
     <string name="radarForecastArea">jen střední Evropa</string>
@@ -957,8 +954,6 @@
     <string name="previousPhoto">Předchozí fotka</string>
     <string name="nextPhoto">Další fotka</string>
     <string name="layerStreetPhotos">Fotky z ulic</string>
-    <string name="streetPhotosZoomIn">Přibližte mapu a uvidíte, kde jsou fotky z ulic.</string>
-    <string name="streetPhotosHint">Klepnutím na modrou čáru zobrazíte fotky z ulic. Přibližte mapu a klepněte na bod pro fotku nebo na kroužek pro panorama.</string>
     <string name="layerContours">Vrstevnice</string>
     <string name="noTrafficDelay">Podle aktuálních dopravních dat bez známých zdržení</string>
     <string name="avoidsAClosure">Objíždí uzavírku</string>

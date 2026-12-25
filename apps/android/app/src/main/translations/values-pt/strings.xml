@@ -598,10 +598,7 @@
     <string name="airMeasuredAt">Medição: %1$s</string>
     <string name="airLatest">Última medição: %1$s</string>
     <string name="airOld">Pontos esbatidos: medição com mais de 2 horas</string>
-    <string name="airUnavailable">A qualidade do ar não está disponível neste momento.</string>
     <string name="layerRadar">Radar de chuva</string>
-    <string name="radarUnavailable">Não é possível carregar o radar de chuva neste momento.</string>
-    <string name="radarFramesLoading">A carregar o radar de chuva…</string>
     <string name="radarNow">Agora</string>
     <string name="radarForecast">previsão</string>
     <string name="radarForecastArea">apenas Europa Central</string>
@@ -956,8 +953,6 @@
     <string name="previousPhoto">Foto anterior</string>
     <string name="nextPhoto">Foto seguinte</string>
     <string name="layerStreetPhotos">Fotos de rua</string>
-    <string name="streetPhotosZoomIn">Amplie para ver onde há fotos de rua.</string>
-    <string name="streetPhotosHint">Toque numa linha azul para ver fotos de rua. Amplie e toque num ponto para ver uma foto ou num anel para ver um panorama.</string>
     <string name="layerContours">Curvas de nível</string>
     <string name="noTrafficDelay">Sem atrasos conhecidos segundo os dados de trânsito em tempo real</string>
     <string name="avoidsAClosure">Evita um corte de estrada</string>

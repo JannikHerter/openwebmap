@@ -374,7 +374,8 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
    ```
 
 4. Name the steps, and never `start`: that is another build on GitHub. After 07:00, with somebody watching the site check, and as a service of `owm` with a memory limit.
-   What the script reads and writes then stays within 2 GB, page cache included. Without it 27 GB of raw terrain and 55 GB of graph push out what search and routes need.
+   What the script reads and writes then stays within 2 GB, page cache included (0.31 GB at most m, on a GitHub runner with the 48's search, layers and graph). Without it 27 GB of raw terrain and 55 GB of graph push out what search and routes need.
+   `quiet` is a function of this shell: in a new one, hours or days later, define it again before the next step.
 
    ```bash
    quiet() {   # a service doesn't get the shell's variables: name the release here
@@ -500,6 +501,8 @@ GitHub keeps the newest three releases, one with only the search included. If a 
 - **Smaller with [tiles left out](map-style.md#tiles-left-out):** beyond Türkiye and a margin only the zooms up to 10, and the apps enlarge the
   coarser tile there. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
   ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5.
+- **As built** on 2026-12-25 with the tiles left out, beside what was live (all m): basemap 38.95 GB (+0.93), terrain 17.19 (+1.30), shields 1.07 (+0.02),
+  routing graph 32.72 (+1.20, before its lower bounds), search index 16.97 (+0.38). The graph took 157 minutes on a GitHub runner, and 17 GB of its disk were left.
 - **Borders**, with a graph of Bulgaria, Greece, Cyprus and Türkiye: Thessaloniki–Istanbul 594 km, 7.0 h; Plovdiv–Istanbul 418 km, 4.9 h; Burgas–Kırklareli 121 km, 2.0 h.
   Car ferries Çeşme–Chios, Marmaris–Rhodes and Ayvalık–Lesbos; on foot also Kuşadası–Samos and Kaş–Kastellorizo. Bodrum–Kos isn't found: in OSM the
   line (way 344083305) meets no road in Bodrum's harbour, only other ferries, and the road on Kos' pier is closed to cars.
