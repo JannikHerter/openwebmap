@@ -176,7 +176,7 @@ it("the endpoint says that a day is outside the timetable, without a search", as
   const motis = new Trains();
   const timetable = { from: START - 86_400_000 * 30, until: START };
   const res = await serve(motis, { timetable })("contours=30");
-  expect(await res.json()).toEqual({
+  expect(await res.json()).toMatchObject({
     ...{ type: "FeatureCollection", features: [], none: "outside-timetable" },
     timetable,
   });

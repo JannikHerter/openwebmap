@@ -3,18 +3,23 @@ import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
+import { useDark } from "../lib/theme.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { REACH_MINUTES, useAppState, useDispatch } from "../state.tsx";
+import { reachChoice, useAppState, useDispatch } from "../state.tsx";
+import { TransitError } from "../transit/motis.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { fitPadding } from "../ui/layout.ts";
 import { fetchIsochrone } from "./isochrone.ts";
+import { TransitReach } from "./TransitReach.tsx";
+import { fetchTransitArea, leavingFrom, type TransitArea } from "./transitArea.ts";
 
 const SOURCE = "owm-reach";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 const MODES = [
   { mode: "auto", icon: "car", label: "car" },
+  { mode: "transit", icon: "transit", label: "transit" },
   { mode: "bicycle", icon: "bike", label: "bike" },
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ] as const;
@@ -22,6 +27,7 @@ const MODES = [
 /** Draws the reachable area; removed again when the view is left. */
 function useReachLayer(data: FeatureCollection | undefined) {
   const map = useMap();
+  const dark = useDark();
   useEffect(() => {
     if (!map) return;
     if (!map.getSource(SOURCE)) {
@@ -34,7 +40,10 @@ function useReachLayer(data: FeatureCollection | undefined) {
           type: "fill",
           source: SOURCE,
           metadata,
-          paint: { "fill-color": "#16a34a", "fill-opacity": 0.18 },
+          paint: {
+            "fill-color": "#16a34a",
+            "fill-opacity": 0.18,
+          },
         },
         before,
       );
@@ -44,17 +53,44 @@ function useReachLayer(data: FeatureCollection | undefined) {
           type: "line",
           source: SOURCE,
           metadata,
-          paint: { "line-color": "#15803d", "line-width": 2, "line-opacity": 0.8 },
+          paint: {
+            "line-color": "#15803d",
+            // by public transport one area lies in the other: the closer, the darker
+            "line-width": ["match", ["get", "step"], "inner", 1, 2],
+            "line-opacity": ["match", ["get", "step"], "inner", 0.6, 0.8],
+          },
         },
         before,
       );
+      map.addLayer({
+        id: "owm-reach-label",
+        type: "symbol",
+        source: SOURCE,
+        filter: ["has", "label"],
+        layout: {
+          "text-field": ["get", "label"],
+          "text-font": ["Noto Sans Medium"],
+          "text-size": 14,
+          "text-anchor": "bottom",
+          "text-padding": 4,
+        },
+        paint: { "text-halo-width": 2 },
+      });
     }
     return () => {
-      for (const id of ["owm-reach-line", "owm-reach-fill"])
+      for (const id of ["owm-reach-label", "owm-reach-line", "owm-reach-fill"])
         if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(SOURCE)) map.removeSource(SOURCE);
     };
   }, [map]);
+
+  useEffect(() => {
+    if (!map) return;
+    map.setPaintProperty("owm-reach-line", "line-color", dark ? "#4ade80" : "#15803d");
+    map.setPaintProperty("owm-reach-fill", "fill-opacity", dark ? 0.25 : 0.18);
+    map.setPaintProperty("owm-reach-label", "text-color", dark ? "#bbf7d0" : "#14532d");
+    map.setPaintProperty("owm-reach-label", "text-halo-color", dark ? "#111418" : "#ffffff");
+  }, [map, dark]);
 
   useEffect(() => {
     if (!map) return;
@@ -91,21 +127,28 @@ function bboxOfCollection(fc: FeatureCollection): [number, number, number, numbe
 
 /** "Reachable within 15 min by bike" around a place. */
 export function ReachPanel() {
-  const { place, mode: travelMode, options, reachMinutes } = useAppState();
-  // isochrones are street-network only; coming from transit directions, show walking
-  const mode = travelMode === "transit" ? "pedestrian" : travelMode;
+  const { place, mode, options, reachMinutes, transitTime } = useAppState();
+  const [offered, minutes] = reachChoice(mode, reachMinutes);
   const dispatch = useDispatch();
-  const [data, setData] = useState<FeatureCollection | undefined>();
-  const [status, setStatus] = useState<"loading" | "ready" | Failure>("loading");
+  const [data, setData] = useState<FeatureCollection | TransitArea | undefined>();
+  const [status, setStatus] = useState<"loading" | "ready" | "busy" | "missing" | Failure>(
+    "loading",
+  );
   useReachLayer(data);
+  const [opened] = useState(Date.now);
+  const time = leavingFrom(transitTime, opened);
 
-  const key = JSON.stringify([place?.lngLat, mode, options, reachMinutes]);
+  const key = JSON.stringify([place?.lngLat, mode, options, minutes, mode === "transit" && time]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the inputs
   useEffect(() => {
     if (!place) return;
     const controller = new AbortController();
     setStatus("loading");
-    fetchIsochrone(place.lngLat, reachMinutes, mode, options, controller.signal)
+    const { signal } = controller;
+    (mode === "transit"
+      ? fetchTransitArea(place.lngLat, minutes, time, options, signal)
+      : fetchIsochrone(place.lngLat, minutes, mode, options, signal)
+    )
       .then((fc) => {
         setData(fc);
         setStatus("ready");
@@ -113,7 +156,9 @@ export function ReachPanel() {
       .catch((err: unknown) => {
         if ((err as Error).name === "AbortError") return;
         setData(undefined);
-        setStatus(failureOf(err));
+        const transit = err instanceof TransitError ? err : undefined;
+        // (a server from before there was this)
+        setStatus(transit?.busy ? "busy" : transit?.noRoute ? "missing" : failureOf(err));
       });
     return () => controller.abort();
   }, [key]);
@@ -121,7 +166,7 @@ export function ReachPanel() {
   if (!place) return null;
   return (
     <section className="reach" aria-label={t("reachable")}>
-      <h2>{t("reachTitle", { min: reachMinutes })}</h2>
+      <h2>{t("reachTitle", { min: minutes })}</h2>
       <p className="muted">{place.isPin ? t("droppedPin") : place.name}</p>
       <div className="modes" role="tablist">
         {MODES.map((m) => (
@@ -139,12 +184,12 @@ export function ReachPanel() {
         ))}
       </div>
       <div className="chips reach-minutes">
-        {REACH_MINUTES.map((min) => (
+        {offered.map((min) => (
           <button
             key={min}
             type="button"
-            aria-pressed={reachMinutes === min}
-            className={`chip-button${reachMinutes === min ? " active" : ""}`}
+            aria-pressed={minutes === min}
+            className={`chip-button${minutes === min ? " active" : ""}`}
             onClick={() => dispatch({ type: "setReachMinutes", minutes: min })}
           >
             {t("minutesShort", { n: min })}
@@ -154,14 +199,21 @@ export function ReachPanel() {
       {status === "loading" ? <p className="status">{t("reachLoading")}</p> : null}
       {status === "error" ? <p className="status error">{t("reachError")}</p> : null}
       {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
-      <p className="hint">{mode === "auto" ? t("reachHintCar") : t("reachHint")}</p>
+      {status === "busy" ? <p className="status error">{t("transitBusy")}</p> : null}
+      {status === "missing" ? <p className="status error">{t("reachNoTransit")}</p> : null}
+      {mode === "transit" ? (
+        <TransitReach
+          at={place.lngLat}
+          time={time}
+          area={status === "ready" && data && "none" in data ? data : undefined}
+        />
+      ) : (
+        <p className="hint">{mode === "auto" ? t("reachHintCar") : t("reachHint")}</p>
+      )}
       <button
         type="button"
         className="action primary"
-        onClick={() => {
-          if (mode !== travelMode) dispatch({ type: "setMode", mode });
-          dispatch({ type: "openDirections", from: place });
-        }}
+        onClick={() => dispatch({ type: "openDirections", from: place })}
       >
         <Icon name="directions" />
         <span>{t("directionsFromHere")}</span>

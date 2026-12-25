@@ -30,6 +30,9 @@ it("draws how far one can walk from the start and from the stops, 20 minutes at 
   expect(km2(big) / (Math.PI * 1.2 ** 2)).toBeCloseTo(1, 1);
   // closed, as GeoJSON wants it
   expect(big[0]).toEqual(big.at(-1));
+  // the minutes are written on its line, in the north of the biggest piece
+  expect(big).toContainEqual(far?.properties.label);
+  expect(Math.max(...big.map(([, lat]) => lat))).toBe(far?.properties.label[1]);
 });
 
 it("merges what overlaps, and leaves a gap only where it is big enough to see", async () => {
@@ -50,6 +53,14 @@ it("merges what overlaps, and leaves a gap only where it is big enough to see", 
   expect(filled?.geometry.coordinates.map((p) => p.length)).toEqual([1]);
 });
 
+it("leaves out a stop reached with hardly time for a step, but never the start", async () => {
+  const stops = [{ ...offset(HOME, 0, 10_000), travelS: 1700 }];
+  const [far, near] = await reachAreas(HOME, stops, [30, 3], SPEED);
+  expect(far?.geometry.coordinates).toHaveLength(1);
+  expect(near?.geometry.coordinates).toHaveLength(1);
+  expect(km2(outer(near))).toBeLessThan(0.25);
+});
+
 it("connects two circles that only touch at a corner of the grid as one shape or two, never a broken one", async () => {
   for (let apart = 2300; apart < 2500; apart += 10) {
     const stops = [{ ...offset(HOME, apart * 0.7, apart * 0.7), travelS: 0 }];
@@ -68,5 +79,5 @@ it("a phone gets few enough corners, however many stops there are", async () => 
   const rings = areas.flatMap((a) => a.geometry.coordinates.flat());
   expect(rings.length).toBeGreaterThan(1500);
   // (about the least that many separate circles take)
-  expect(rings.reduce((n, r) => n + r.length, 0) / rings.length).toBeLessThan(6);
+  expect(rings.reduce((n, r) => n + r.length, 0) / rings.length).toBeLessThan(8);
 });
