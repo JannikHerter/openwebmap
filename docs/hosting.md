@@ -278,6 +278,19 @@ address the gateway was asked for (`X-Forwarded-Host`, `-Proto`). If the gateway
 that the site is on HTTPS (plain HTTP from a proxy it doesn't trust), set
 `PLACES_PUBLIC_ORIGIN=https://maps.example.org` for the places service.
 
+#### HSTS
+
+Over TLS the gateway sends `Strict-Transport-Security: max-age=604800`: for a week after a visit the browser asks
+this host over HTTPS only, also when somebody types or follows an `http://` address. Without it, whoever controls
+the network (a hostile Wi-Fi) can answer that first plain request instead of our redirect. Never on `:8080`; a
+proxy that terminates TLS in front has to send the header itself.
+
+**The price**: with a broken certificate nobody who was here in that time can click the warning away, and removing the
+header doesn't help them, as they can't load a page that says so. The [monitor](#monitoring) warns 14 days before the
+certificate runs out. Hence a week at first. After a few weeks without certificate trouble, and at least one renewal,
+set `max-age=31536000` (a year) in `infra/caddy/Caddyfile`. Not `includeSubDomains` (it would bind every later
+subdomain) and not `preload` (a list built into the browsers, which takes months to leave).
+
 ### The Android app's links
 
 For the Android app to open this server's links (places, live locations) without asking, set
@@ -881,6 +894,9 @@ visitors one by one: if one embed draws a lot of traffic, a CDN in front of the 
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
+- Somebody who finds a hole learns from `/.well-known/security.txt` where to report it in private: GitHub's
+  "Report a vulnerability" of this repository. The web build writes the file (`apps/web/security-txt.ts`) with an
+  expiry date half a year ahead, which each new web build renews. Whoever runs a changed OpenWebMap puts their own contact there.
 - The services' own ports are bound to `127.0.0.1` in compose: Valhalla 8002, geocoder 2322,
   Photon (fallback) 2323, traffic 8090, places 8091, MOTIS 8095, transit 8096. Only the
   gateway is meant to be reachable from outside.
