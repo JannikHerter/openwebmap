@@ -33,6 +33,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~",
   },
   {
+    name: "Sofia Municipality",
+    licence: "CC BY 4.0",
+    url: "https://www.sofia.bg/bg/transport-data",
+  },
+  {
+    name: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+    url: "https://www.traffic4cyprus.org.cy/dataset/publictransportstatic",
+  },
+  {
     name: "KORDIS JMK, Data Brno",
     licence: "CC BY 4.0",
     url: "https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about",
@@ -46,6 +56,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Plzeňské městské dopravní podniky (PMDP)",
     licence: "CC BY 4.0",
     url: "https://opendata.plzen.eu/public/opendata/detail/187",
+  },
+  {
+    name: "Rejseplanen",
+    licence: "CC BY 4.0",
+    url: "https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs",
   },
   {
     name: "Ferrocarrils de la Generalitat de Catalunya",
@@ -1158,9 +1173,9 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79",
   },
   {
-    name: "Roma Capitale",
-    licence: "CC BY 4.0",
-    url: "https://www.dati.gov.it/view-dataset/dataset?id=5bb208ed-e7ce-48c7-afc4-bf8dd15ea6fc",
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
   },
   {
     name: "Regione Toscana",
@@ -1171,6 +1186,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Provincia Autonoma di Trento",
     licence: "CC BY 4.0",
     url: "https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572",
+  },
+  {
+    name: "Lithuanian Transport Safety Administration",
+    licence: "CC BY 4.0",
+    url: "https://data.gov.lt/datasets/1929/",
   },
   {
     name: "Autotransporta direkcija",
@@ -1245,6 +1265,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "OpenOV",
     licence: "CC0",
     url: "https://gtfs.openov.nl/LICENSE.TXT",
+  },
+  {
+    name: "Sofia Municipality",
+    licence: "CC BY 4.0",
+    url: "https://www.sofia.bg/bg/transport-data",
   },
   {
     name: "Ferrocarrils de la Generalitat de Catalunya",

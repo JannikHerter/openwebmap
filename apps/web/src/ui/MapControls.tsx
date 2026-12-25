@@ -27,8 +27,11 @@ const FIX_MAX_AGE_MS = 60_000;
 
 export function MapControls({
   navigation,
+  onReachLayers,
 }: {
   navigation?: { following: boolean; follow3d: boolean; setFollow3d: (on: boolean) => void };
+  /** A finger, pointer or the keyboard is on the layers button: fetch what the picker may need. */
+  onReachLayers?: () => void;
 }) {
   const { formatDistance } = useDistances();
   const map = useMap();
@@ -168,6 +171,8 @@ export function MapControls({
         title={t("layers")}
         aria-label={t("layers")}
         aria-expanded={layersOpen}
+        onPointerEnter={onReachLayers}
+        onFocus={onReachLayers}
         onClick={() => setLayersOpen((open) => !open)}
       >
         <Icon name="layers" />

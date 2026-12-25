@@ -112,6 +112,23 @@ const TEXTS = {
   },
 } as const;
 
+/**
+ * Publishers whose terms ask for their logo, not only their name, "in a clearly visible position in any
+ * application" (https://www.traffic4cyprus.org.cy/pages/terms-and-conditions, read 2026-12-24): above
+ * the lists, while one of their files is loaded. The picture is the web app's (apps/web/public), so
+ * nothing is asked of the publisher's server.
+ */
+const LOGOS = [
+  {
+    publisher: /^CYNAP\b/,
+    name: "CYNAP",
+    url: "https://www.traffic4cyprus.org.cy/",
+    image: "/cynap-logo.png",
+    width: 218,
+    height: 48,
+  },
+];
+
 /** How the merged timetable is made: the ODbL asks for "the method of making the alterations" (4.6 b). */
 const METHOD =
   "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/transit-timetable.md";
@@ -185,6 +202,10 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
       );
       return `${country ? `<h2>${html(country)}</h2>\n` : ""}<table><thead><tr><th>${t.publisher}</th><th>${t.licence}</th><th>${t.updated}</th></tr></thead><tbody>\n${[...rows].join("\n")}\n</tbody></table>`;
     });
+  const logos = LOGOS.filter((l) => feeds.some((f) => l.publisher.test(f.credit))).map(
+    (l) =>
+      `<a class="logo" href="${l.url}" rel="noopener noreferrer"><img src="${l.image}" alt="${l.name}" width="${l.width}" height="${l.height}" /></a>`,
+  );
   return `<!doctype html>
 <html lang="${locale}"${locale === "ar" ? ' dir="rtl"' : ""}>
 <head>
@@ -194,7 +215,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
 <meta name="robots" content="noindex" />
 <link rel="icon" href="/icon.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="/legal.css" />
-<style>table { width: 100%; border-collapse: collapse } th, td { padding: 0.3rem 0; padding-inline-end: 1rem; text-align: start; vertical-align: top } td:first-child { overflow-wrap: anywhere } th:first-child { width: 55% } th:last-child, td:last-child { white-space: nowrap; padding-inline-end: 0 }</style>
+<style>table { width: 100%; border-collapse: collapse } th, td { padding: 0.3rem 0; padding-inline-end: 1rem; text-align: start; vertical-align: top } td:first-child { overflow-wrap: anywhere } th:first-child { width: 55% } th:last-child, td:last-child { white-space: nowrap; padding-inline-end: 0 } .logo { display: inline-block; padding: 12px 16px; border-radius: 8px; background: #fff } .logo img { display: block; max-width: 100%; height: auto }</style>
 <title>${t.title} · OpenWebMap</title>
 </head>
 <body>
@@ -202,7 +223,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
 <nav><a href="${t.legalPath}">${t.legal}</a></nav></header>
 <main>
 <h1>${t.title}</h1>
-<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>
+<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}
 ${sections.join("\n")}
 </main>
 </body>
