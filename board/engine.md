@@ -1,6 +1,6 @@
 # Engine · OpenWebMap without a server (Moonshot 1, lead)
 
-Updated 2026-12-25, last change 01:10 on the laptop. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
+Updated 2026-12-25, last change 04:32 on the laptop. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
 
 ## What works
 
@@ -49,6 +49,9 @@ The lead goes on from the laptop. Notes and scripts are on the branch `t3/engine
 - **Where the time goes (22:57): on a fast network computing, on a slow one bytes and then computing; round trips hardly matter** (engine-search.md, "Taken apart"). So first less computing, then fewer bytes at the second letter; format 5 only for Europe's size.
 - **#905, #906, #915 are compared on a large pack** (run 51684952638): 0 of 4,396 searches changed, #915 0 of 7,196, `/reverse` as the server's but for rounding and very long streets. All three only wait for #884, #901 and the owner.
 - **Fewer bytes:** the extra tags are 37 % of the areas' lists and 24 % of the tree, five times for each place. `t3/trial-pack-details` measures what typing gains without them (format 5).
+- **Format 5 is #934**, on #915: these tags once and apart, own tables of codes for each kind of column, long streets found at all their ways. File 2,011 -> 1,674 MB, a whole search 774 -> 638 kB, slow network last letter
+  814 -> 683 ms, each letter 1,346 -> 1,168 (engine-search.md, "Format 5"). Asked again for the owner's yes to #884 in every reply; no answer yet.
+- **Europe:** one pack of the 48 countries is being built on a runner (run 51708025098, `t3/trial-pack-europe`, since 03:33 Berlin), then typing and quality by country.
 - To do when the PC is on again: tell Moonshot 11 about `/reverse` (their thread is there), copy these notes back.
 
 **State at the shutdown:** everything pushed, no process and no GitHub run of this thread going.

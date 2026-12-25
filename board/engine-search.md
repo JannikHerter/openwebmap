@@ -379,7 +379,9 @@ JSON's keys, a fault of the script; the ranking reads the tags only for `osm_ext
 second a block (100 hours of computing for the 7 countries), but its gain is mostly that it begins new tables of codes where the text begins and ends: zlib can do that at our columns' borders:
 **3.6 to 5.5 % smaller at every border, 4.2 to 5.8 % at the best ones** (run 51704349646, `size/packers-2.txt`), at hardly any or at 60 ms a block. Needs nothing new in the reader. About 25 kB of a search's 640: worth it, but last.
 
-## Format 5 (begun 25 December, branch `t3/search-details` on #915)
+## Format 5 (25 December, branch `t3/search-details`, **pull request #934** on #915)
+
+All tests, fmt and clippy of the three packages pass (run 51716489628, 66e7c036c). Module 199,565 B of 200,000.
 
 1. **Tags that stand apart** (`pack/details.rs`): websites, phone numbers, descriptions, images, Overture's id once, in the area's own blocks (32 ids each, found through the area's header). The answer has them as before;
    `details=0` leaves them out and saves the round trip: for typing. The app has to ask again without it for the list that stays. Tests and measurement: run 51708020833 (`t3/trial-pack-details`, artifact `format5`). Module 199,812 B with Brotli (limit 200,000: nothing left for more).
@@ -387,7 +389,7 @@ second a block (100 hours of computing for the 7 countries), but its gain is mos
 3. **Europe** (`t3/trial-pack-europe`, run 51708025098, artifact `europe`, begun 25 December 03:16): one pack of the 48 countries on a runner, its size, memory and time, typing, and per country whether a real place is among the first five, server against pack.
 4. **New tables of codes where a column of another kind begins** (43bfc0d46, `PackWriter::packed_columns`, writer only; each block as it is smaller, with or without). In both runs.
 
-   **Run 51708020833** (fmt, clippy pass, **one test failed**: `columns_get_their_own_tables_of_codes`, its limit was too strict, fixed in 66e7c036c and tested in 51715215552; box 2.5,49.4,9.5,53.6): the pack 2,011 -> **1,674 MB (-16.8 %)**; areas 799 -> 636, tree 845 -> 672, the tags that stand apart 75. Answers: 31 of 7,196 differ from format 4.
+   **Run 51708020833** (fmt, clippy pass, **one test failed**: `columns_get_their_own_tables_of_codes`, its limit was too strict, fixed in 66e7c036c; box 2.5,49.4,9.5,53.6): the pack 2,011 -> **1,674 MB (-16.8 %)**; areas 799 -> 636, tree 845 -> 672, the tags that stand apart 75. Answers: 31 of 7,196 differ from format 4.
    5 of them are `/reverse` at long streets, now as the server; the 26 searches come from the budgets in bytes (`Limits`: `alone`, `together`, `anywhere`, `meant_bytes`): smaller blocks, more places looked at. A name with its street: 255
    instead of 251 of 265 have the server's first one in the first five, no kind of question got worse. `/reverse` against the server: 7 of 2,800 answers with another place, all because of rounding (under a metre).
    **Typing** (run 51711739051, the same model as before, format 4 -> 5, middle / 95 %, ms):
