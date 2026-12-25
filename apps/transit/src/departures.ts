@@ -165,7 +165,7 @@ function furthest(group: Listing[], size: Map<string, number>): Listing {
 
 /**
  * Whose time counts: the file's with most of the board's trains, if it has twice as many as the one with the
- * earliest time. Else the earliest (at Ljubljana, from Germany's and Austria's files): nobody should miss the train.
+ * earliest time: that's nearly always the country's own. Else the earliest, so that nobody misses the train.
  */
 function mainFile(group: Listing[], size: Map<string, number>): Listing {
   const trains = (l: Listing) => size.get(l.feed) ?? 0;
