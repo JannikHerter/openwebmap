@@ -865,7 +865,7 @@ describe("transit-prepare-feed.py", () => {
       ...FILES,
       "trips.txt":
         "route_id,service_id,trip_id,shape_id\nr1,now,t1,a\nr1,now,t2,copy\n" +
-        "r1,now,t3,other\nr1,past,t9,old\nr1,now,t5,missing\nr1,now,t6,\n",
+        "r1,now,t3,other\nr1,later,t9,old\nr1,now,t5,missing\nr1,now,t6,\n",
       "shapes.txt":
         head + shape("a") + shape("old", "50.2") + shape("copy") + shape("other", "50.3"),
     });
