@@ -98,6 +98,8 @@ struct House {
     reading: usize,
     /// the whole name of its street was typed
     whole: bool,
+    /// `Found::beyond` of its street
+    beyond: usize,
     /// per word of the reading
     levels: Vec<Level>,
 }
@@ -184,6 +186,17 @@ impl Found {
         level(word, own()).max(same.unwrap_or(Level::None))
     }
 
+    /// How many words a street's name has beyond those of a reading: none of "Schulstraße" for "Schulstr.", one of
+    /// "Alte Schulstraße".
+    fn beyond(&self, names: &Names, reading: usize) -> usize {
+        let typed = |x: String| {
+            let x = HashSet::from([x]);
+            self.words[reading].iter().any(|w| self.level(w, || [&x].into_iter()) != Level::None)
+        };
+        let names = names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(text::words);
+        names.map(|n| n.into_iter().filter(|x| !typed(x.clone())).count()).min().unwrap_or(0)
+    }
+
     /// A house on a street: its document and details, the words of its name and whether the whole name
     /// was typed. `parts`: the names of the house's own quarter.
     pub fn house(
@@ -204,7 +217,8 @@ impl Found {
         let levels: Vec<Level> = self.words[reading].iter().map(|w| self.level(w, own)).collect();
         self.there = whole && levels.iter().all(|l| *l == Level::Word);
         let postcode = postcode.or_else(|| info.pc.clone());
-        self.houses.push(House { target, street, lon, lat, postcode, reading, whole, levels });
+        let beyond = self.beyond(&today(&info.n), reading);
+        self.houses.push(House { target, street, lon, lat, postcode, reading, whole, beyond, levels });
         Ok(())
     }
 
@@ -240,7 +254,8 @@ impl Found {
         // "3 Maja 3" for "3 Maja 8", in any town: after the street if that comes before others
         let mut misread = Vec::new();
         for (street, doc, info) in streets {
-            let name = word_set(today(&info.n).values());
+            let names = today(&info.n);
+            let name = word_set(names.values());
             let wide: HashSet<String> = info.r.iter().flat_map(|t| t.split(' ')).map(str::to_string).collect();
             // by the town's name, not by that of a quarter: a hamlet called like a district isn't what
             // the district is named after
@@ -260,6 +275,7 @@ impl Found {
             if lacking.is_empty() {
                 continue;
             }
+            let beyond: Vec<usize> = (0..levels.len()).map(|r| self.beyond(&names, r)).collect();
             let may_have = lacking.iter().any(|n| may_have(street.highest, n));
             let (lon, lat) = (model::dec_coord(doc.lon), model::dec_coord(doc.lat));
             for h in &self.houses {
@@ -269,7 +285,8 @@ impl Found {
                     continue;
                 }
                 // ("Rue de l'Église" in the next town, not "Rue du Champ de l'Église" in this one)
-                if h.whole && !street.whole || levels.iter().zip(&h.levels).any(|(s, h)| s < h) {
+                let other = !street.whole && (h.whole || beyond[h.reading] > h.beyond);
+                if other || levels.iter().zip(&h.levels).any(|(s, h)| s < h) {
                     continue;
                 }
                 if left {

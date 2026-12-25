@@ -93,6 +93,8 @@ internal class TypedTown(
         val reading: Int,
         /** the whole name of its street was typed */
         val whole: Boolean,
+        /** `beyond` of its street */
+        val beyond: Int,
         /** per word of the reading */
         val levels: List<Level>,
     )
@@ -125,6 +127,14 @@ internal class TypedTown(
     private fun levelOf(word: String, own: List<Set<String>>): Level =
         (same[word].orEmpty() + word).maxOf { level(it, own) }
 
+    /**
+     * How many words a street's name has beyond those of a reading: none of "Schulstraße" for
+     * "Schulstr.", one of "Alte Schulstraße".
+     */
+    private fun beyond(names: Map<String, String>, reading: Int): Int =
+        names.values.flatMap { it.split(';') }.flatMap { it.split(" - ") }
+            .minOfOrNull { n -> words(n).count { x -> readings[reading].all { levelOf(it, listOf(setOf(x))) == Level.NONE } } } ?: 0
+
     /** A house on a street. `quarter`: the names of its own quarter. */
     fun house(target: Target, hn: Hn, reading: Int, info: DocInfo, whole: Boolean, quarter: List<Map<String, String>>) {
         if (there) return
@@ -132,7 +142,7 @@ internal class TypedTown(
         val levels = readings[reading].map { levelOf(it, own) }
         there = whole && levels.all { it == Level.WORD }
         val postcode = index.postcodeText(hn.postcode) ?: info.postcode
-        houses += House(target, hn.lon, hn.lat, postcode, reading, whole, levels)
+        houses += House(target, hn.lon, hn.lat, postcode, reading, whole, beyond(today(info.names), reading), levels)
     }
 
     private fun typedPostcode(postcode: String?) = postcode != null && normPostcode(postcode) in postcodes
@@ -169,6 +179,7 @@ internal class TypedTown(
             // (of "3 Maja 8" the 8 is left when 3 is read as the number)
             val lacking = readings.indices.filter { it !in street.has && Level.NONE !in explained[it] }
             if (lacking.isEmpty()) continue
+            val beyond = readings.indices.map { beyond(today(info.names), it) }
             val mayHave = lacking.any { mayHave(street.highest, numbers[it]) }
             val lon = index.lon(id)
             val lat = index.lat(id)
@@ -178,7 +189,8 @@ internal class TypedTown(
                 val left = Level.NONE in levels
                 if (h.reading in street.has && !left) continue
                 // ("Rue de l'Église" in the next town, not "Rue du Champ de l'Église" in this one)
-                if (h.whole && !street.whole || levels.indices.any { levels[it] < h.levels[it] }) continue
+                val other = !street.whole && (h.whole || beyond[h.reading] > h.beyond)
+                if (other || levels.indices.any { levels[it] < h.levels[it] }) continue
                 if (left) {
                     misread += id to h.target
                     continue

@@ -161,6 +161,7 @@ class OfflineSearchTest {
             // the town has no such street, or it ends long before that number
             "Mühlgasse 4 Tübingen" to "51",
             "Gartenstraße 300 Tübingen" to "23",
+            "Kirchstr. 5 Tübingen" to "102",
         )) {
             assertEquals(q, id, ids(q).first())
         }
