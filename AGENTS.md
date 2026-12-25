@@ -117,7 +117,8 @@ scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's lo
 scripts/dev/wait-http.sh <url>           # wait until a dev server answers
 ```
 
-First-time data setup is described in `docs/development.md`.
+First-time data setup is described in `docs/development.md`. `scripts/quickstart.sh <country>` does it for one
+country; never run it on this machine, it is for a computer without a stack (`quickstart.yml` runs it on GitHub).
 
 In a fresh git worktree run `scripts/dev/setup-worktree.sh` first: it installs the
 dependencies and links the big `data/` folders to the main checkout's, so the data stays
@@ -144,6 +145,8 @@ build, update-region) only there: through the links they change what the Docker 
   warnings as errors. Strings live in `res/values*/strings.xml`: a new one needs English, German,
   Dutch and French.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.
+- Name an action in a workflow by commit, with the version as a comment
+  (docs/development.md#pinned-actions). Dependencies are updated by one Dependabot pull request a week.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).
 - Feed parsers are **pure functions** with unit tests against fixtures in

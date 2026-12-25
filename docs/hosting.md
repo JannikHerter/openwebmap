@@ -78,8 +78,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   - The live heap of traffic is in `/v1/sources` (`memory.heap.used_heap_size`, after a poll;
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
     segments: raise the cap when adding countries or another NDW-sized source. Places
-    keeps the charging feeds outside the heap: ~55 MB for all of them, the live states of
-    Germany's 147,000 charge points included.
+    keeps the charging feeds outside the heap: ~80 MB for all of them, with the state
+    tables of ~380,000 charge points.
   - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~770 MB.
     Before the flow sources openwebmap.org's traffic container already reached its old 832 MB
     limit (3,491 reclaims at the limit in four days, no OOM; research/2026-12-server-limits.md).
@@ -546,9 +546,9 @@ outside the heap (`apps/places/src/charging/packed.ts`):
 - the German charge points' states are a table (`ocpdb-sites.ts`): a poll changes a number,
   and a site's free counts are written into its text when somebody asks for it;
 - the files are parsed as they arrive, straight into that form. The German register's rows
-  wait as text until its end. The Dutch, Luxembourg and German register files are downloaded
-  one after the other; the German live states, Switzerland and Eco-Movement keep timers of
-  their own;
+  wait as text until its end. The feeds that come as whole files are downloaded
+  one after the other (`in-turn.ts`); the German live states and Eco-Movement, read page by
+  page, keep timers of their own;
 - `--max-semi-space-size=16`: V8 let new objects take ~130 MB before it looked for garbage.
 
 Measured in a container with 768 MB, 2 CPUs and the feeds of 2026-12-23. "Three times" is every
@@ -567,9 +567,27 @@ snapshot in between), and cost a quarter less CPU (0.58 instead of 0.80 ms a map
 whole service, started with production's caches, held 42 MB of heap and 45 MB of buffers
 after 75 s instead of 228 MB of heap.
 
+Since 2026-12-25 France, Finland, Lithuania, Ireland and Greece are in it too (53,300 sites, 236,000
+charge points, [charging.md](data-sources/charging.md#national-access-points)). The whole service,
+started with the caches of the others and downloading these five, on a desktop with the settings above:
+
+| Whole service | Without the five | With them |
+|---|---|---|
+| Kept after a garbage collection (heap + buffers) | 111 MB | 133 MB |
+| Peak RSS in the first minute | 292 MB | 486 MB |
+
+Switzerland's new API (2026-12-25, 6,060 sites) replaced files that had been empty for a week. The whole
+service with everything on, measured twice like the table: **149 MB** kept (heap + buffers), 256 and
+276 MB of RSS when idle, a peak of **435 MB** in the first minute with six feeds downloaded, of the
+container's 768 MB.
+
+The peak is France's file, once a day: 133 MB, parsed as it arrives, but its rows aren't sorted by
+station, so the sites (~100 MB of heap) wait for its end. _Not measured_: the German snapshot at the
+same time. `PLACES_CHARGING_IRVE=0` takes France out of a small box.
+
 In the service come on top: ~45 MB of other live heap, more than half of it the copy of the
 region's reviews (24 MB), and the radar images while someone watches them (up to ~110 MB). So
-the limit of 768 MB has room for about three times today's charging data.
+the limit of 768 MB had room for about three times the charging data of 2026-12-23.
 
 To see it on the box: `docker stats`, and `docker inspect -f '{{.RestartCount}}'` of the
 places container. A kill is in the host's `journalctl -k | grep -i oom`.
@@ -764,13 +782,17 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
   build's file times). While the oldest is under 35 days (`MONITOR_DATA_MAX_DAYS`), each
   run also pings `DATA_PING_URL`; once the pings stop, that check's email is the reminder
   that the [monthly update](#the-monthly-update) is due.
+- **Data feeds that are too old** (warnings, charging, fuel prices, parking, air, radar,
+  forecasts, traffic, transit delays, shared vehicles) are in the report and go to a check of
+  their own, `FEEDS_PING_URL`: the site works without them, so they mustn't hide an outage. See
+  [below](#feeds-that-are-too-old).
 
 Setup, as `owm` on the box: put the ping URLs into `~/.config/openwebmap/monitor.env`
-(`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`, `DATA_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
+(`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`, `DATA_PING_URL=…`, `FEEDS_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
 timer `owm-monitor`; log: `journalctl --user -t owm-monitor`; `remove` takes it out). The
 checks on healthchecks.io: the site with period 5 min and grace 5 min, the refresh with the
 cron schedule `0 5 * * *` UTC and grace 2 h (a run starts up to 20 min late, DELFI's
-download can take ~25 min), the data with period 1 day and grace 1 day.
+download can take ~25 min), the data and the feeds with period 1 day and grace 1 day each.
 
 What it doesn't see: problems only outside the box (its checks reach the site through
 the public name, but over the box's own network stack, so a firewall rule or a routing
@@ -778,6 +800,37 @@ problem that only hits visitors stays hidden), and slow answers. An external HTT
 monitor (UptimeRobot or similar) would close that gap.
 
 On openwebmap.org since 2026-12-05 (healthchecks.io, the account's email).
+
+### Feeds that are too old
+
+Traffic, places and transit each answer `/v1/sources` (`/api/traffic/v1/sources` and so on):
+one line per feed with its publisher, licence, last success, last error and its own limit
+(`FeedStatus` in `packages/shared`). `scripts/monitor/feeds.py` compares them, every 5 minutes:
+
+- **Age** counts from the last success or, if that is older, from the newest time in the data
+  itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
+  Traffic's speeds go by their measurements. Traffic's events (roadworks, closures) and a few
+  others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
+- **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
+  key everyone shares is often refused), the DWD radar 6 h, transit delays 12 h, most others a
+  day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
+  Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
+  `apps/transit/src/sources.ts`. A traffic feed has a day.
+- **When it mails**: once when a feed dies, once more for each further one, and once when all are
+  back. (healthchecks.io mails when a check changes between up and down. For a further feed the
+  script reports "up" and at once "down" again, so there is an "up" mail with it.)
+- **What it leaves alone**: a feed has to be too old for half an hour in a row, so an outage of
+  ours doesn't count against the feeds. A service that doesn't answer leaves its feeds as they
+  were; the site's own check reports that. The services forget their last successes when they
+  restart, so the script remembers them in `~/.local/state/openwebmap/feeds.json`.
+- **France's realtime feeds** (about 250 operators, some 20 of them always down) are one line that
+  ages once more than half have stopped. So are the sharing operators.
+- Radar and forecasts are fetched only when someone looks. When nobody has for an hour, places
+  asks each once, so that a quiet night doesn't look like a dead feed.
+
+`scripts/monitor/check.sh dry` prints the report without pinging or remembering. A feed that is
+gone for good keeps the check down until it is switched off (e.g. `PLACES_CHARGING_BFE=0`,
+`TRAFFIC_SOURCES`) or taken out of the code.
 
 ## Embeds
 

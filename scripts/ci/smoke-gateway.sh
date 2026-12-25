@@ -61,7 +61,7 @@ for f in impressum datenschutz legal-notice privacy {nl,fr,tr,ar}/{legal-notice,
   if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
 done
 # the translations too must show a change at once (the `@page` matcher's /*/privacy)
-if curl -sI "http://$HTTP/nl/privacy" | grep -qi "^cache-control: no-cache"; then
+if curl -sI "http://$HTTP/nl/privacy" | grep -i "^cache-control: no-cache" >/dev/null; then
   echo "ok   /nl/privacy is not cached"
 else
   echo "FAIL /nl/privacy may be cached"; fail=1
@@ -103,7 +103,7 @@ for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page
 sprite="$(cd "$DIST" && echo map-sprites/*)"
 for f in light dark light@2x dark@2x; do check "/$sprite/$f.json"; check "/$sprite/$f.png"; done
-if curl -sI "http://$HTTP/$sprite/light.json" | grep -qi "cache-control:.*immutable"; then
+if curl -sI "http://$HTTP/$sprite/light.json" | grep -i "cache-control:.*immutable" >/dev/null; then
   echo "ok   /$sprite/light.json is immutable"
 else
   echo "FAIL /$sprite/light.json is not cached as immutable"; fail=1
@@ -186,6 +186,11 @@ redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: loc
 # the SPA fallback must not swallow API misses
 code="$(curl -s -o /dev/null -w '%{http_code}' http://$HTTP/api/nope)"
 [[ "$code" == "404" ]] && echo "ok   /api/nope -> 404" || { echo "FAIL /api/nope -> $code"; fail=1; }
+# the monitor reads every service's feeds through the gateway (no service here: 502 or 503)
+for s in traffic places transit; do
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/api/$s/v1/sources")"
+  [[ "$code" == 50[23] ]] && echo "ok   /api/$s/v1/sources is passed on" || { echo "FAIL /api/$s/v1/sources -> $code"; fail=1; }
+done
 # the queue for long searches nobody is waiting for (once: the image has the same Caddyfile)
 [[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-route-queue.ts" "$IMAGE" || fail=1
 exit $fail

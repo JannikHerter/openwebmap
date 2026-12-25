@@ -270,7 +270,7 @@ layers() {
     check_layers "$RUN/layers/tiles"
     if [[ -d $up ]]; then
       # remote-build.sh's, or one of a cut run: files another update would need
-      if [[ -f $up/.done && $(cat "$up/.request" 2>/dev/null) != data-* ]] && find "$up" -name '*.*' -type f ! -name '.*' | grep -q .; then
+      if [[ -f $up/.done && $(cat "$up/.request" 2>/dev/null) != data-* ]] && find "$up" -name '*.*' -type f ! -name '.*' | grep . >/dev/null; then
         fail "data/tiles/.upload has a stage that isn't from this script: swap it in or delete it first"
       fi
       rm -rf "$up"
