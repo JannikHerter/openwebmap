@@ -728,7 +728,7 @@
     <string name="firesBurntUnknown">The burnt areas can\'t be loaded right now.</string>
     <string name="firesSeen">A satellite saw heat here</string>
     <string name="firesSeenNote">Probably a fire, maybe a burning field. The place is exact to about 1 km. The fire may have moved since.</string>
-    <string name="firesUsualHere">It is hot here all year, so this is probably a factory, a gas flare or a volcano. A fire is still possible.</string>
+    <string name="firesUsualHere">Satellites see heat here all year, so this is probably a factory, a gas flare or a volcano. A fire is still possible.</string>
     <string name="firesBurntArea">Burnt area, about %1$s hectares</string>
     <string name="firesBurntDays">Seen burning: %1$s. Mapped: %2$s. Simplified.</string>
     <string name="wxMapToday">Today</string>

@@ -17,13 +17,16 @@ People may look at this in danger, so the legend says the gist of this in every 
 sentence "In danger, call 112 and do what the authorities say":
 
 - **No dot isn't safety.** A satellite looks for a moment, every few hours. It misses small fires
-  and those under clouds, smoke or thick trees. With no fire in view the layer says "No satellite
+  and those under clouds, smoke or thick trees. With no heat in view the layer says "No satellite
   saw a fire here in the last 24 hours. There can still be one.", never "nothing here".
 - **A dot isn't always a wildfire.** It can be a burning field, a factory or a volcano.
 - **A dot isn't a point.** The satellite saw heat somewhere in a square: 375 m wide under a VIIRS
   satellite and more to the sides, 1 km for Sentinel-3 and MODIS. From zoom 10 the dots are drawn
   1 km wide, so that they never point at a house.
 - **It is always late.** The fire may have moved since.
+
+The legend can be folded to a button, but not while the data is old or unknown. In the Android app's
+offline mode the layer isn't there at all, like the other live layers.
 
 ## Source and licence
 
@@ -37,11 +40,13 @@ Checked at the publishers on 2026-12-25.
 
 No account, no key. The answers may be kept for an hour (`max-age=3600`). We ask for the hotspots
 every 30 minutes (one request), and for the burnt areas every 3 hours: only what changed, and once
-a day all of the last 30 days in eleven requests, so that those EFFIS took back go away.
+a day all of the last 30 days in eleven requests, so that those EFFIS took back go away. Until EFFIS
+has answered once, `/v1/fires` says 503 and not "nothing": the apps then keep what they have.
 
 **Quirks.** The satellite is the last letter of `CLASS` (`6HOURS_2`): 1 is NOAA-20, 2 NOAA-21,
 N Suomi NPP, S and B Sentinel-3, A Aqua, T Terra. Times are UTC and don't say so. Bounding boxes in
-the filter are latitude first. A single burnt area in Algeria is 7 MB of points.
+the filter are latitude first. About 6 % of the burnt areas kept
+burning after they were mapped: the outline is then smaller than the fire (the tap shows both days). A single burnt area in Algeria is 7 MB of points.
 
 **Why not NASA FIRMS directly?** It is the origin of the VIIRS and MODIS detections, and its files
 need no key (its API does). EFFIS had 324 of 335 VIIRS detections of the same day (2026-12-25), the

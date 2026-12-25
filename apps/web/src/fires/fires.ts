@@ -81,7 +81,7 @@ export const burntAt = (data: FiresData, now: number): Burnt[] =>
   burntKnown(data, now) ? data.burnt : [];
 
 /**
- * What to say about a view. `none`: no satellite saw a fire in it, which is not the same as no
+ * What to say about a view. `none`: no satellite saw heat in it (a factory can burn too), which is not the same as no
  * fire. `unknown`: no image is new enough to say anything.
  */
 export function lookAt(
@@ -94,7 +94,7 @@ export function lookAt(
   if (!inside(data.bounds, center)) return "notHere";
   if (unknown(data, now)) return "unknown";
   if (now - data.checked > OLD_MS) return "old";
-  return spotsAt(data, now).some((s) => !s.usual && inside(bounds, s.lngLat)) ? undefined : "none";
+  return spotsAt(data, now).some((s) => inside(bounds, s.lngLat)) ? undefined : "none";
 }
 
 /** Further in, a tap is about a street or a house, no longer about the square a satellite saw. */

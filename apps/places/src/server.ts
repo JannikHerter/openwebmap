@@ -676,9 +676,12 @@ export function createApp(
   /** Heat seen by satellites and burnt areas, all of the region's (fires/store.ts). */
   let fires: { at: number; body: string } | undefined;
   app.get("/v1/fires", (c) => {
-    if (!deps.fires) return c.json({ error: "fires disabled" }, 503);
-    if (!fires || Date.now() - fires.at > 60_000)
-      fires = { at: Date.now(), body: JSON.stringify(deps.fires.answer()) };
+    if (!fires || Date.now() - fires.at > 60_000) {
+      const answer = deps.fires?.answer();
+      // (the apps keep what they have, and offer to try again)
+      if (!answer) return c.json({ error: "no answer of EFFIS yet" }, 503);
+      fires = { at: Date.now(), body: JSON.stringify(answer) };
+    }
     return c.body(fires.body, 200, { ...JSON_TYPE, "cache-control": "public, max-age=60" });
   });
 

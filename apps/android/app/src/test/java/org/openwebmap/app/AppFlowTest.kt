@@ -3756,6 +3756,14 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { shown("firesAt") == 0 }
         assertNull(vm.ui.value.place)
 
+        // folded, it comes back when the map can't be trusted: EFFIS hasn't answered for hours
+        tap("fold-fires")
+        compose.waitUntil(5_000) { shown("fold-fires") == 0 }
+        fakeHttp().fires = answer.replace("2026-11-20T17:30:00Z", "2026-11-20T12:30:00Z")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.fires.retry() }
+        waitForText(app.getString(R.string.stateOld, app.getString(R.string.hoursAgo, "5")))
+        compose.onNodeWithTag("fold-fires").assertDoesNotExist()
+
         toggle()
         compose.waitUntil(5_000) { shapes("owm-fires-spots") == null && shown("legend-fires") == 0 }
     }

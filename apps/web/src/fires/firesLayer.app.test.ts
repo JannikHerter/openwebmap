@@ -80,6 +80,9 @@ test("old data says so, then nothing is shown and the layer doesn't know", async
     [FIRES]: () => (up ? answer : new Response("", { status: 502 })),
   });
   await waitFor(() => expect(map.data("owm-fires-spots")).toHaveLength(6));
+  // folded, it comes back when the map can't be trusted
+  await click(button("Hide the legend: Wildfires"));
+  expect(screen.queryByRole("region", { name: "Wildfires" })).toBeNull();
   up = false;
   const before = asked(FIRES).length;
   await tick(4 * 3_600_000);

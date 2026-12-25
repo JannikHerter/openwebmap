@@ -1067,7 +1067,7 @@
   "firesBurntUnknown": "Die verbrannten Flächen können gerade nicht geladen werden.",
   "firesSeen": "Ein Satellit hat hier Hitze gesehen",
   "firesSeenNote": "Wahrscheinlich ein Feuer, vielleicht ein brennendes Feld. Der Ort stimmt auf etwa 1 km. Das Feuer kann inzwischen weitergezogen sein.",
-  "firesUsualHere": "Hier ist es das ganze Jahr heiß, also ist das wahrscheinlich eine Fabrik, eine Gasfackel oder ein Vulkan. Ein Feuer ist trotzdem möglich.",
+  "firesUsualHere": "Satelliten sehen hier das ganze Jahr Hitze, also ist das wahrscheinlich eine Fabrik, eine Gasfackel oder ein Vulkan. Ein Feuer ist trotzdem möglich.",
   "firesBurntArea": "Verbrannte Fläche, etwa {ha} Hektar",
   "firesBurntDays": "Brennend gesehen: {days}. Kartiert: {mapped}. Vereinfacht.",
   "transit": "ÖPNV",

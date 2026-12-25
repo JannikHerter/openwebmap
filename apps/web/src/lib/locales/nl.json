@@ -1067,7 +1067,7 @@
   "firesBurntUnknown": "De verbrande gebieden kunnen nu niet worden geladen.",
   "firesSeen": "Een satelliet zag hier hitte",
   "firesSeenNote": "Waarschijnlijk een brand, misschien een brandend veld. De plek klopt op ongeveer 1 km. De brand kan intussen verplaatst zijn.",
-  "firesUsualHere": "Het is hier het hele jaar heet, dus dit is waarschijnlijk een fabriek, een gasfakkel of een vulkaan. Een brand is toch mogelijk.",
+  "firesUsualHere": "Satellieten zien hier het hele jaar hitte, dus dit is waarschijnlijk een fabriek, een gasfakkel of een vulkaan. Een brand is toch mogelijk.",
   "firesBurntArea": "Verbrand gebied, ongeveer {ha} hectare",
   "firesBurntDays": "Brandend gezien: {days}. In kaart gebracht: {mapped}. Vereenvoudigd.",
   "transit": "OV",

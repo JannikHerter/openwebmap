@@ -1067,7 +1067,7 @@
   "firesBurntUnknown": "Yanan alanlar şu anda yüklenemiyor.",
   "firesSeen": "Bir uydu burada ısı gördü",
   "firesSeenNote": "Muhtemelen bir yangın, belki de yanan bir tarla. Yeri yaklaşık 1 km doğrulukla bellidir. Yangın o zamandan beri yer değiştirmiş olabilir.",
-  "firesUsualHere": "Burası yıl boyu sıcak, yani bu muhtemelen bir fabrika, bir gaz bacası ya da bir yanardağ. Yine de yangın olabilir.",
+  "firesUsualHere": "Uydular burada yıl boyu ısı görüyor, yani bu muhtemelen bir fabrika, bir gaz meşalesi ya da bir yanardağ. Yine de yangın olabilir.",
   "firesBurntArea": "Yanan alan, yaklaşık {ha} hektar",
   "firesBurntDays": "Yanarken görüldü: {days}. Haritalandı: {mapped}. Sadeleştirildi.",
   "transit": "Toplu taşıma",

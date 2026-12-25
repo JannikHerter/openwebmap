@@ -1067,7 +1067,7 @@
   "firesBurntUnknown": "Les zones brûlées ne peuvent pas être chargées pour le moment.",
   "firesSeen": "Un satellite a vu de la chaleur ici",
   "firesSeenNote": "Probablement un feu, peut-être un champ qui brûle. La position est exacte à environ 1 km. Le feu a pu se déplacer depuis.",
-  "firesUsualHere": "Il fait chaud ici toute l'année : c'est probablement une usine, une torchère ou un volcan. Un feu reste possible.",
+  "firesUsualHere": "Des satellites voient de la chaleur ici toute l'année : c'est probablement une usine, une torchère ou un volcan. Un feu reste possible.",
   "firesBurntArea": "Zone brûlée, environ {ha} hectares",
   "firesBurntDays": "Vu en feu : {days}. Cartographié : {mapped}. Simplifié.",
   "transit": "Transports",

@@ -189,7 +189,7 @@ internal fun firesCard(ui: FiresUi, view: BBox?, center: LngLat, dark: Boolean, 
     }
     val key = state != LayerState.Failed && state != LayerState.NotHere
     // (the notes in every state: without a dot most of all)
-    return LegendCard("fires", R.drawable.ic_fire, R.string.fires, state, onRetry, always = true, say = say) { FiresLegend(ui, key, dark) }
+    return LegendCard("fires", R.drawable.ic_fire, R.string.fires, state, onRetry, always = true, say = say, pinned = look == FiresLook.UNKNOWN || look == FiresLook.OLD) { FiresLegend(ui, key, dark) }
 }
 
 @Composable

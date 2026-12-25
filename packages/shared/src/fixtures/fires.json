@@ -47,7 +47,7 @@
       "name": "only a factory in it",
       "bounds": [19, 44, 21, 46],
       "hours": 0,
-      "look": "none"
+      "look": null
     },
     {
       "name": "nothing in it",

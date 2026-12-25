@@ -1067,7 +1067,7 @@
   "firesBurntUnknown": "The burnt areas can't be loaded right now.",
   "firesSeen": "A satellite saw heat here",
   "firesSeenNote": "Probably a fire, maybe a burning field. The place is exact to about 1 km. The fire may have moved since.",
-  "firesUsualHere": "It is hot here all year, so this is probably a factory, a gas flare or a volcano. A fire is still possible.",
+  "firesUsualHere": "Satellites see heat here all year, so this is probably a factory, a gas flare or a volcano. A fire is still possible.",
   "firesBurntArea": "Burnt area, about {ha} hectares",
   "firesBurntDays": "Seen burning: {days}. Mapped: {mapped}. Simplified.",
   "transit": "Transit",

@@ -713,7 +713,7 @@
     <string name="firesBurntUnknown">Die verbrannten Flächen können gerade nicht geladen werden.</string>
     <string name="firesSeen">Ein Satellit hat hier Hitze gesehen</string>
     <string name="firesSeenNote">Wahrscheinlich ein Feuer, vielleicht ein brennendes Feld. Der Ort stimmt auf etwa 1 km. Das Feuer kann inzwischen weitergezogen sein.</string>
-    <string name="firesUsualHere">Hier ist es das ganze Jahr heiß, also ist das wahrscheinlich eine Fabrik, eine Gasfackel oder ein Vulkan. Ein Feuer ist trotzdem möglich.</string>
+    <string name="firesUsualHere">Satelliten sehen hier das ganze Jahr Hitze, also ist das wahrscheinlich eine Fabrik, eine Gasfackel oder ein Vulkan. Ein Feuer ist trotzdem möglich.</string>
     <string name="firesBurntArea">Verbrannte Fläche, etwa %1$s Hektar</string>
     <string name="firesBurntDays">Brennend gesehen: %1$s. Kartiert: %2$s. Vereinfacht.</string>
     <string name="wxMapToday">Heute</string>

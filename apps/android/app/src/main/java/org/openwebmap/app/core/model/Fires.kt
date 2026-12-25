@@ -64,15 +64,15 @@ fun FiresData.burntKnown(nowMs: Long): Boolean = nowMs - burntChecked <= BURNT_O
 
 fun FiresData.burntAt(nowMs: Long): List<Burnt> = if (burntKnown(nowMs)) burnt else emptyList()
 
-/** `NONE`: no satellite saw a fire in the view, which is not the same as no fire. `UNKNOWN`: no image is new enough. */
+/** `NONE`: no satellite saw heat in the view (a factory can burn too), which is not the same as no fire. `UNKNOWN`: no image is new enough. */
 enum class FiresLook { UNKNOWN, NOT_HERE, OLD, NONE }
 
-/** What to say about a view; null: there are fires in it. */
+/** What to say about a view; null: there is heat in it. */
 fun FiresData.lookAt(view: BBox, center: LngLat, nowMs: Long): FiresLook? = when {
     !bounds.contains(center) -> FiresLook.NOT_HERE
     unknown(nowMs) -> FiresLook.UNKNOWN
     nowMs - checked > OLD_MS -> FiresLook.OLD
-    spotsAt(nowMs).any { !it.usual && view.contains(it.lngLat) } -> null
+    spotsAt(nowMs).any { view.contains(it.lngLat) } -> null
     else -> FiresLook.NONE
 }
 

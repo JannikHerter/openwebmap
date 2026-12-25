@@ -116,21 +116,20 @@ describe("the wildfire map", () => {
   it("answers with what is young enough, and when EFFIS was asked", async () => {
     const { fetcher } = effis();
     const store = new FireStore("test", () => BOX, fetcher);
-    expect(store.answer(NOW)).toEqual({
-      bounds: [-24.6, 34.5, 34.7, 71.2],
-      passes: [],
-      burnt: [],
-    });
+    // (not an empty map before EFFIS answered)
+    expect(store.answer(NOW)).toBeUndefined();
     await store.readHotspots(NOW);
     await store.readBurnt(NOW);
-    const answer = store.answer(NOW);
+    const answerAt = (now: number) => store.answer(now) as FiresResponse;
+    const answer = answerAt(NOW);
+    expect(answer.bounds).toEqual([-24.6, 34.5, 34.7, 71.2]);
     expect(answer.checked).toBe("2026-12-25T15:10:00.000Z");
     expect(answer.passes.map((p) => p.satellite)).toContain("Sentinel-3");
     // (the third burnt in August)
     expect(answer.burnt.map((b) => b.id)).toEqual(["871813", "871738"]);
-    expect(store.answer(NOW + 9 * HOUR).passes.length).toBeLessThan(answer.passes.length);
-    expect(store.answer(NOW + 24 * HOUR).passes).toEqual([]);
-    expect(store.answer(NOW + 25 * 24 * HOUR).burnt).toEqual([]);
+    expect(answerAt(NOW + 9 * HOUR).passes.length).toBeLessThan(answer.passes.length);
+    expect(answerAt(NOW + 24 * HOUR).passes).toEqual([]);
+    expect(answerAt(NOW + 25 * 24 * HOUR).burnt).toEqual([]);
 
     const [spots, areas] = store.feeds().map((f) => f.status);
     expect(spots).toMatchObject({ id: "fires-hotspots", dataAt: answer.passes[0]?.at });
@@ -143,6 +142,8 @@ describe("the wildfire map", () => {
       burnt: () => (gone ? { features: burnt.features?.slice(1) ?? [] } : burnt),
     });
     const store = new FireStore("test", () => BOX, fetcher);
+    await store.readHotspots(NOW);
+    asked.length = 0;
     await store.readBurnt(NOW);
     const pieces = asked.length;
     expect(pieces).toBeGreaterThan(5);
@@ -150,11 +151,11 @@ describe("the wildfire map", () => {
     await store.readBurnt(NOW + 3 * HOUR);
     expect(asked).toHaveLength(pieces + 1);
     expect(asked.at(-1)?.searchParams.get("filter")).toContain("LASTUPDATE");
-    expect(store.answer(NOW).burnt).toHaveLength(2);
+    expect(store.answer(NOW)?.burnt).toHaveLength(2);
     // EFFIS took one back
     await store.readBurnt(NOW + 25 * HOUR);
     expect(asked).toHaveLength(2 * pieces + 1);
-    expect(store.answer(NOW).burnt.map((b) => b.id)).toEqual(["871738"]);
+    expect(store.answer(NOW)?.burnt.map((b) => b.id)).toEqual(["871738"]);
   });
 
   it("keeps what it had when EFFIS fails, with its age", async () => {
@@ -166,8 +167,8 @@ describe("the wildfire map", () => {
     up = false;
     await expect(store.readHotspots(NOW + HOUR)).rejects.toThrow();
     const answer = store.answer(NOW + HOUR);
-    expect(answer.checked).toBe("2026-12-25T15:10:00.000Z");
-    expect(answer.passes).not.toEqual([]);
+    expect(answer?.checked).toBe("2026-12-25T15:10:00.000Z");
+    expect(answer?.passes).not.toEqual([]);
     expect(store.feeds()[0]?.status.lastError).toBeTruthy();
   });
 
@@ -189,8 +190,10 @@ describe("the wildfire map", () => {
     };
     const { fetcher } = effis();
     const fires = new FireStore("test", () => BOX, fetcher);
+    const app = createApp({ ...deps, fires });
+    expect((await app.request("/v1/fires")).status).toBe(503);
     await fires.readHotspots();
-    const res = await createApp({ ...deps, fires }).request("/v1/fires");
+    const res = await app.request("/v1/fires");
     expect(((await res.json()) as FiresResponse).checked).toBeTruthy();
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     expect((await createApp(deps).request("/v1/fires")).status).toBe(503);

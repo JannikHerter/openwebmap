@@ -713,7 +713,7 @@
     <string name="firesBurntUnknown">De verbrande gebieden kunnen nu niet worden geladen.</string>
     <string name="firesSeen">Een satelliet zag hier hitte</string>
     <string name="firesSeenNote">Waarschijnlijk een brand, misschien een brandend veld. De plek klopt op ongeveer 1 km. De brand kan intussen verplaatst zijn.</string>
-    <string name="firesUsualHere">Het is hier het hele jaar heet, dus dit is waarschijnlijk een fabriek, een gasfakkel of een vulkaan. Een brand is toch mogelijk.</string>
+    <string name="firesUsualHere">Satellieten zien hier het hele jaar hitte, dus dit is waarschijnlijk een fabriek, een gasfakkel of een vulkaan. Een brand is toch mogelijk.</string>
     <string name="firesBurntArea">Verbrand gebied, ongeveer %1$s hectare</string>
     <string name="firesBurntDays">Brandend gezien: %1$s. In kaart gebracht: %2$s. Vereenvoudigd.</string>
     <string name="wxMapToday">Vandaag</string>

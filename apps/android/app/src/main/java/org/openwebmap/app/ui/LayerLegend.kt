@@ -80,6 +80,8 @@ internal class LegendCard(
     val always: Boolean = false,
     /** What the layer has to say itself while its [state] is null, instead of "nothing here". */
     @param:StringRes val say: Int? = null,
+    /** Never folded away: the map can't be trusted now. */
+    val pinned: Boolean = false,
     val body: (@Composable () -> Unit)? = null,
 )
 
@@ -89,7 +91,7 @@ private fun cardText(card: LegendCard): String? = card.state?.let { stateText(it
 /** The cards above each other, the folded ones as buttons in a row on top. */
 @Composable
 internal fun LayerLegends(cards: List<LegendCard>, folded: Set<String>, onFold: (id: String, folded: Boolean) -> Unit) {
-    val (buttons, open) = cards.partition { it.id in folded }
+    val (buttons, open) = cards.partition { it.id in folded && !it.pinned }
     if (cards.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         if (buttons.isNotEmpty()) {
@@ -106,7 +108,7 @@ internal fun LayerLegends(cards: List<LegendCard>, folded: Set<String>, onFold: 
                 }
             }
         }
-        for (card in open) LegendSurface(Modifier.testTag(card.tag)) { LegendContent(card) { onFold(card.id, true) } }
+        for (card in open) LegendSurface(Modifier.testTag(card.tag)) { LegendContent(card, if (card.pinned) null else ({ onFold(card.id, true) })) }
     }
 }
 

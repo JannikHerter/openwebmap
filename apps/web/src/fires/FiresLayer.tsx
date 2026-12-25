@@ -280,7 +280,8 @@ export function FiresLayer() {
       {/* (a tap's popup says it all itself, and needs the room) */}
       {tapped ? null : (
         <LayerLegend
-          id="fires"
+          // (never folded away while the map can't be trusted)
+          id={look === "unknown" || look === "old" ? undefined : "fires"}
           icon="fire"
           title={t("fires")}
           state={state}

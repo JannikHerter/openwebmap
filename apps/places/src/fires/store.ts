@@ -31,6 +31,8 @@ const BURNT_POLL_MS = 3 * 60 * MINUTE;
 /** All of them again: those EFFIS took back are gone then. */
 const BURNT_ALL_MS = DAY;
 const RETRY_MS = 5 * MINUTE;
+/** A round of burnt areas is up to eleven requests and 50 MB: not again at once. */
+const BURNT_RETRY_MS = 60 * MINUTE;
 /** What the map shows (docs/data-sources/fires.md#how-old). */
 export const HOTSPOT_AGE_MS = DAY;
 export const BURNT_DAYS = 30;
@@ -103,8 +105,8 @@ export function burntArea(b: Burnt): BurntArea {
 export class FireStore {
   private readonly hotspotFeed = feedOf("fires-hotspots");
   private readonly burntFeed = feedOf("fires-burnt");
-  private passes: FirePass[] = [];
-  private checked: number | undefined;
+  /** The hotspots, from when and for which box; undefined until they were read once. */
+  private hotspots: { passes: FirePass[]; checked: number; box: Bounds } | undefined;
   private burnt = new Map<string, { area: BurntArea; mapped: number }>();
   private burntChecked: number | undefined;
   /** When all of them were read, and in which box. */
@@ -124,18 +126,18 @@ export class FireStore {
   }
 
   start(log: (msg: string) => void): void {
-    const poll = async (what: string, every: number, read: () => Promise<void>) => {
+    const poll = async (what: string, every: number, retry: number, read: () => Promise<void>) => {
       let next = every;
       try {
         await read();
       } catch (err) {
-        next = RETRY_MS;
+        next = retry;
         log(`fires, ${what}: ${String(err)}`);
       }
-      setTimeout(() => void poll(what, every, read), next).unref();
+      setTimeout(() => void poll(what, every, retry, read), next).unref();
     };
-    void poll("hotspots", HOTSPOTS_POLL_MS, () => this.readHotspots());
-    void poll("burnt areas", BURNT_POLL_MS, () => this.readBurnt());
+    void poll("hotspots", HOTSPOTS_POLL_MS, RETRY_MS, () => this.readHotspots());
+    void poll("burnt areas", BURNT_POLL_MS, BURNT_RETRY_MS, () => this.readBurnt());
   }
 
   private async json(url: string): Promise<Features> {
@@ -149,10 +151,11 @@ export class FireStore {
 
   async readHotspots(now = Date.now()): Promise<void> {
     await this.hotspotFeed.watch(async () => {
-      const hotspots = parseHotspots(await this.json(hotspotsUrl(this.box())));
-      this.passes = passesOf(hotspots);
-      this.checked = now;
-      const newest = this.passes[0];
+      const box = this.box();
+      const hotspots = parseHotspots(await this.json(hotspotsUrl(box)));
+      const passes = passesOf(hotspots);
+      this.hotspots = { passes, checked: now, box };
+      const newest = passes[0];
       this.hotspotFeed.ok(hotspots.length, {
         at: now,
         dataAt: newest ? Date.parse(newest.at) : undefined,
@@ -186,15 +189,17 @@ export class FireStore {
     });
   }
 
-  answer(now = Date.now()): FiresResponse {
-    const { west, south, east, north } = this.box();
+  /** Undefined until the hotspots were read once: "we don't know yet" is not "nothing burns". */
+  answer(now = Date.now()): FiresResponse | undefined {
+    if (!this.hotspots) return undefined;
+    const { passes, checked, box } = this.hotspots;
     const oldest = day(now - BURNT_DAYS * DAY);
     const iso = (ms: number) => new Date(ms).toISOString();
     return {
-      bounds: [west, south, east, north],
-      passes: this.passes.filter((p) => now - Date.parse(p.at) <= HOTSPOT_AGE_MS),
+      bounds: [box.west, box.south, box.east, box.north],
+      passes: passes.filter((p) => now - Date.parse(p.at) <= HOTSPOT_AGE_MS),
       burnt: [...this.burnt.values()].map((b) => b.area).filter((b) => b.to >= oldest),
-      ...(this.checked ? { checked: iso(this.checked) } : {}),
+      checked: iso(checked),
       ...(this.burntChecked ? { burntChecked: iso(this.burntChecked) } : {}),
     };
   }
