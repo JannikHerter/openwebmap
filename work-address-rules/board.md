@@ -41,8 +41,8 @@ Importance in the search (run 51683788053): landmarks 86.3 → 88.4 %; other que
 
 ## Pull requests, in merge order (none merged)
 #877 rules (base main since 25 Dec: #814 is in main with #876), #900 town names and one row per place, #909 moved borders, #924 postcode areas,
-#926 long rivers, #1002 first blind test and its fixes (`t3/address-rules-german-villages`), then `t3/address-rules-interpolation` (houses along
-`addr:interpolation`). All reviewed. They are no GitHub stack on purpose: GitHub refuses to change a base in one, and the merge train needs main as base.
+#926 long rivers, #1002 first blind test and its fixes, #1013 houses along `addr:interpolation`, #1029 a postcode's town. All reviewed and green.
+They are no GitHub stack on purpose: GitHub refuses to change a base in one, and the merge train needs main as base.
 
 ## Sealed countries, first and blind (run 51702600135, night to 25 Dec, rules of 874f6d6be)
 The dump is better in 33 of 183 numbers. Table: docs/address-rules.md, sums: `scores/`. Causes and fixes, found in open regions only:
@@ -51,11 +51,13 @@ The dump is better in 33 of 183 numbers. Table: docs/address-rules.md, sums: `sc
 - `name:suffix` ("(Harz)"), titles ("Hansestadt Kyritz"). Fixed.
 
 ## Running
-- 51774207990 on t3/address-rules-trial: all of Brandenburg with the rules of 053720d4e. Its numbers go into the docs.
+- (Brandenburg is done, 51774207990: the dump better in 3 of 18 numbers of the held-back third, by 0.02 at most. In the docs; its map is of 21 Dec, add that.)
 - 25 Dec 23:05: the sealed countries again (no longer blind; the docs have to say so). Workflow: `~/.cache/owm-address-rules/sealed-2.yml`. Sums only.
+  Tree: the tip of `t3/address-rules-postcode-towns` (23ff7d60d), which has all fixes.
 
 ## Next
 1. Read tonight's sums. Rules aren't changed because of single misses there.
-2. Tell Moonshot 22 that the town rule, `full_name` and `houses_along` are final.
-3. Geocoder eval with our addresses; Moonshot 11's register questions; similarity check by somebody who may read both sides.
+2. Search eval: Moonshot 22 runs it with our addresses (scores and rows only). Belgium with 2a592be1b: 95.6 % first against the dump's 97.1; its run with
+   #1029 waits for a runner. Next it asks questions made from registers. Three Brussels addresses "lost" were right by the register.
+3. Moonshot 11's register questions; similarity check by somebody who may read both sides.
 4. Delete throwaway branches: t3/address-rules-trial, -trial-ready, -search-trial, -search-ready, -moves-trial, -hide (scores first into a durable place).
