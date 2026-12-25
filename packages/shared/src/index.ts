@@ -635,7 +635,7 @@ export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
 /**
- * One station's own prices (FR, IT, PT: the state's open data; DE: MTS-K, once we are an
+ * One station's own prices (ES, FR, IT, PT: the state's open data; DE: MTS-K, once we are an
  * approved consumer information service).
  */
 export interface FuelStation {
@@ -652,7 +652,7 @@ export interface FuelStation {
   country?: string;
   /**
    * When the station last changed a price (ISO). The open feeds' times are the station's own
-   * clock with its offset: "2026-12-18T10:08+01:00".
+   * clock with its offset: "2026-12-18T10:08+01:00". Spain's is the file's, in Madrid's time.
    */
   updated?: string;
   /** The prices reported earlier than `updated`, each with its time. */
