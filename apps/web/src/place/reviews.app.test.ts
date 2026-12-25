@@ -137,6 +137,8 @@ test("a review written here can be edited and deleted, also with the key's backu
   await click(button("Publish review"));
   await screen.findByText(/review is published/);
 
+  // the list loads again a moment after the message: until then it is the old one, here and below
+  await screen.findByText("Wort the climb.");
   // someone else's has its photo, but nothing to change; mine is first, though it is older
   let items = (await region()).getAllByRole("listitem");
   expect(items.map((li) => li.textContent?.match(/Wort the climb|Not mine/)?.[0])).toEqual([
@@ -165,6 +167,7 @@ test("a review written here can be edited and deleted, also with the key's backu
     rating: 75,
     opinion: "Worth\nthe climb.",
   });
+  await screen.findByText("Worth the climb.");
   items = (await region()).getAllByRole("listitem");
   expect(items[0]?.textContent).toContain("Worth the climb.");
 
@@ -211,6 +214,7 @@ test("a review written here can be edited and deleted, also with the key's backu
   );
   await screen.findByText("Your review is deleted.");
   expect(submitted.at(-1)).toMatchObject({ sub: `urn:maresi:${id}`, action: "delete" });
+  await waitFor(() => expect(screen.queryByText("Worth the climb.")).toBeNull());
   expect((await region()).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     expect.stringContaining("Not mine."),
   ]);
