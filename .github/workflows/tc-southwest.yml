@@ -58,6 +58,7 @@ jobs:
           python3 -I scripts/data/transit-feeds.py report >out/report.md || true; head -40 out/report.md
           cp $D/config.yml out/config.yml; cp $D/merge_stats.json out/ 2>/dev/null || true
           grep -cE '^    [a-z0-9-]+:$' $D/config.yml | tee -a out/summary.txt; ls -l $D | awk '$5 > 50000000 {print $9, int($5 / 1e6), "MB"}' | tee -a out/summary.txt
+          (timeout 1200 python3 -I trial/idcheck.py data/transit/build/feeds >out/idcheck.txt 2>&1 || true); head -40 out/idcheck.txt
           sudo mv $D "kept/$SET"; sudo chown -R "$(id -u)" "kept/$SET"; sudo umount data/transit/build/feeds 2>/dev/null || true; sudo rm -rf /owm-feeds.img data/transit/build/feeds; df -h . | tail -1
       - name: Look
         run: |
