@@ -1,7 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import {
-  memo,
   type ReactNode,
   useEffect,
   useId,
@@ -10,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
@@ -22,12 +20,10 @@ import {
   sameDay,
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
-import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
+import { locale, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { inCountries, unservedCountry, useCountryAt, useInClosedArea } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
-import { useMap } from "../map/MapView.tsx";
-import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import { countryName, type Place } from "../search/photon.ts";
 import { SunNote, sunText, useRouteSun } from "../sky/RouteSun.tsx";
@@ -67,7 +63,7 @@ import { ElevationChart } from "./ElevationChart.tsx";
 import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
 import { batteryOf, rangeCovers } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
-import { isArrival, maneuverIcon } from "./maneuvers.ts";
+import { ManeuverList } from "./ManeuverList.tsx";
 import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
@@ -76,7 +72,6 @@ import { RouteActions } from "./RouteActions.tsx";
 import { missedStop } from "./routeDetails.ts";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
-import { TurnPreview } from "./TurnPreview.tsx";
 import {
   type BikeType,
   costingOptions,
@@ -1530,113 +1525,10 @@ export function DirectionsPanel() {
               }
             />
             <AlongRoute route={route} />
-            <Maneuvers maneuvers={route.maneuvers} shape={route.shape} legs={legs} />
+            <ManeuverList maneuvers={route.maneuvers} shape={route.shape} legs={legs} />
           </div>
         </>
       ) : null}
     </section>
   );
 }
-
-/** How far below the top of the panel's scrolled part an element is. */
-function topInList(el: Element): number {
-  const list = el.closest(".panel-body");
-  return el.getBoundingClientRect().top - (list?.getBoundingClientRect().top ?? 0);
-}
-
-function Arrival({ leg }: { leg: LegLabel | undefined }) {
-  if (!leg) return null;
-  return (
-    <span className="arrival">
-      <strong>
-        <bdi>{leg.destination}</bdi>
-      </strong>
-      {leg.durationFrom ? <span className="leg-duration">{leg.durationFrom}</span> : null}
-    </span>
-  );
-}
-
-// Road labels, traffic and mode times update separately. The instructions stay the same.
-const Maneuvers = memo(function Maneuvers({
-  maneuvers,
-  shape,
-  legs,
-}: Pick<Route, "maneuvers" | "shape"> & { legs: LegLabel[] }) {
-  const { formatManeuverDistance } = useDistances();
-  const map = useMap();
-  const [preview, setPreview] = useState<{
-    index: number;
-    button: HTMLButtonElement;
-    top: number;
-    panel: Element;
-    maneuvers: Route["maneuvers"];
-  }>();
-  if (preview && preview.maneuvers !== maneuvers) setPreview(undefined);
-  return (
-    <>
-      <ol className="maneuvers">
-        {maneuvers.map((m, index) => (
-          <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-            <button
-              type="button"
-              disabled={!map || !shape[m.beginShapeIndex]}
-              onClick={(event) => {
-                const button = event.currentTarget;
-                const panel = button.closest(".directions-panel");
-                const top = topInList(button);
-                if (panel) setPreview({ index, button, top, panel, maneuvers });
-              }}
-            >
-              <Icon name={maneuverIcon(m)} />
-              <span>
-                {/* Valhalla's language, English in an Arabic UI: its own direction */}
-                <bdi lang={speechLanguage}>
-                  {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
-                </bdi>
-                {isArrival(m.type) ? <Arrival leg={legs[(m.stop ?? legs.length) - 1]} /> : null}
-                {m.sign?.exitNumber || m.sign?.branch.length ? (
-                  <span className="maneuver-sign">
-                    {m.sign.exitNumber ? (
-                      <span className="exit-number">
-                        {t("exitNumber", { n: m.sign.exitNumber })}
-                      </span>
-                    ) : null}
-                    {m.sign.branch.map((b) => (
-                      <span key={b} className="road-shield">
-                        {b}
-                      </span>
-                    ))}
-                  </span>
-                ) : null}
-                {m.lengthM > 0 ? (
-                  <span className="muted">{formatManeuverDistance(m.lengthM)}</span>
-                ) : null}
-              </span>
-              <Icon name="chevron-right" size={16} />
-            </button>
-          </li>
-        ))}
-      </ol>
-      {preview &&
-        map &&
-        createPortal(
-          <TurnPreview
-            map={map}
-            shape={shape}
-            maneuvers={maneuvers}
-            initial={preview.index}
-            onClose={() => {
-              setPreview(undefined);
-              requestAnimationFrame(() => {
-                // Alternatives found meanwhile push the hidden list down: put the row back.
-                const { button, top } = preview;
-                button.closest(".panel-body")?.scrollBy(0, topInList(button) - top);
-                button.focus({ preventScroll: true });
-              });
-            }}
-          />,
-          preview.panel,
-        )}
-    </>
-  );
-});

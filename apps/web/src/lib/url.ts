@@ -364,6 +364,8 @@ export function urlFromState(state: AppState): string {
 
 /** A pinned trip starts with empty parameters so it never copies a live share or map position. */
 export function queryFromState(state: AppState, params = new URLSearchParams()): string {
+  // a walk of a connection: the link is the connection's
+  if (state.walk) return queryFromState(state.walk.before, params);
   if ((state.view === "place" || state.view === "reach") && state.place) {
     const key = state.view === "reach" ? "reach" : "place";
     params.set(key, `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
@@ -454,6 +456,7 @@ export interface HistorySnapshot {
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
+  if (state.walk) return snapshotOf(state.walk.before);
   const snap: HistorySnapshot = {
     // a reload/back should not drop the user straight into turn-by-turn
     view: state.view === "navigating" ? "directions" : state.view,

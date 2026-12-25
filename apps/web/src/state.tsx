@@ -17,7 +17,7 @@ import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
-import type { TransitItinerary, VehicleKind } from "./transit/motis.ts";
+import type { TransitItinerary, TransitStop, VehicleKind } from "./transit/motis.ts";
 import { storedModes, usesPreferredMode } from "./transit/preferences.ts";
 import type { FilterKey } from "./ui/nearbyRank.ts";
 
@@ -201,6 +201,13 @@ export interface AppState {
   plannedWaypoints?: Array<Place | null>;
   /** A trip planned for later that is being driven now: its time, to return to afterwards. */
   plannedTransitTime?: TransitTime;
+  /**
+   * The walk of a connection that is being walked with navigation: which of its legs, and all of
+   * the state from before, which it is again afterwards. The connection is `walkedTrip`.
+   */
+  walk?: { leg: number; before: AppState };
+  /** The leg of the open connection to show again, back from walking it (`legShown` ends it). */
+  showLeg?: number;
   trafficVisible: boolean;
   /** View "saved": the open list, "" for the places on none. Unset: all the lists. */
   savedList?: string;
@@ -231,6 +238,10 @@ export interface AppState {
    */
   hikes?: { route?: { id: string; name: string }; at?: LngLat };
 }
+
+/** The connection as it was found, during one of its walks. */
+export const walkedTrip = ({ walk }: AppState): TransitItinerary | undefined =>
+  walk?.before.itineraries[walk.before.selectedRoute];
 
 export interface TransitTime {
   arriveBy: boolean;
@@ -382,6 +393,9 @@ export type Action =
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
   | { type: "startNavigation" }
+  /** `leg`: a walk of the open connection, `route`: the way as planned, `options`: for a new one. */
+  | { type: "startWalk"; leg: number; route: Route; options: RouteOptions }
+  | { type: "legShown" }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
   | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
@@ -489,7 +503,15 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
+  const {
+    transitCursors: _cursors,
+    destinationQuery: _query,
+    rentals: _rentals,
+    // (routes that are gone have to be asked for)
+    takenRoute: _taken,
+    showLeg: _leg,
+    ...rest
+  } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -617,6 +639,14 @@ function home(state: AppState): AppState {
 function afterTour(state: AppState): AppState {
   const { beforeTour, ...rest } = state;
   return beforeTour ? { ...rest, ...beforeTour } : state;
+}
+
+/** The connection again as it was before one of its walks: nothing is searched for once more. */
+function afterWalk(state: AppState): AppState {
+  if (!state.walk) return state;
+  const { leg, before } = state.walk;
+  const { trafficVisible } = state;
+  return { ...before, trafficVisible, takenRoute: routeRequestKey(before), showLeg: leg };
 }
 
 /** The form of "Add a missing place" (ui/AddPlacePanel.tsx). */
@@ -1215,7 +1245,43 @@ export function reducer(state: AppState, action: Action): AppState {
         transitTime: { arriveBy: false },
       };
     }
+    case "startWalk": {
+      const { leg, route, options } = action;
+      const { picking: _picking, rentals, ...before } = state;
+      const legs = state.itineraries[state.selectedRoute]?.legs ?? [];
+      const walk = legs[leg];
+      if (!walk || rentals) return state;
+      // the trip's own ends keep their names ("Your location"); of a stop only its name is known
+      const stop = (at: TransitStop): Place => ({
+        id: `stop:${at.stopId ?? at.lngLat}`,
+        name: at.name,
+        lngLat: at.lngLat,
+      });
+      const from = (leg === 0 && state.waypoints[0]) || stop(walk.from);
+      const to = (leg === legs.length - 1 && state.waypoints.at(-1)) || stop(walk.to);
+      const { outing: _outing, track: _track, place: _place, overTrip: _over, ...rest } = before;
+      const next: AppState = {
+        ...rest,
+        view: "navigating",
+        walk: { leg, before: { ...before, view: "directions" } },
+        waypoints: [from, to],
+        mode: "pedestrian",
+        options,
+        // (these options are this walk's, not the device's)
+        beforeTour: state.beforeTour ?? { options: state.options, transitTime: state.transitTime },
+        transitTime: { arriveBy: false },
+        routes: [route],
+        selectedRoute: 0,
+        routeStatus: "ready",
+      };
+      return { ...next, plannedWaypoints: next.waypoints, takenRoute: routeRequestKey(next) };
+    }
+    case "legShown": {
+      const { showLeg: _leg, ...rest } = state;
+      return rest;
+    }
     case "stopNavigation": {
+      if (state.walk) return afterWalk(state);
       const { plannedWaypoints, plannedTransitTime, ...rest } = state;
       // back to the trip as planned (a reroute replaced the start with the live position)
       const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
@@ -1234,6 +1300,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return reducer(rest, { type: "restore", snapshot: { ...action.snapshot, beforeTour } });
     }
     case "restore": {
+      if (state.walk) return reducer(afterWalk(state), action);
       const {
         destinationQuery: _query,
         // Back can leave navigation without Stop. The snapshot already has the planned trip.

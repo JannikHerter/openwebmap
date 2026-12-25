@@ -122,7 +122,7 @@ function ChangeText({ change }: { change: Change }) {
     : t("tripDepartureChanged", { line, stop: leg.from.name, ...times });
 }
 
-function WayOnText({ trip }: { trip: TransitItinerary }) {
+export function WayOnText({ trip }: { trip: TransitItinerary }) {
   const zoneAt = useZoneAt();
   const first = trip.legs.find((l) => l.kind === "transit");
   const last = trip.legs.at(-1);
