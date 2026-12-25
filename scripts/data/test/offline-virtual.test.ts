@@ -256,6 +256,44 @@ import os; os.replace(sys.argv[2] + ".part", sys.argv[2])
     }
   });
 
+  it("packs a tile piece by piece into the same bytes, and lets only a few tiles wait", () => {
+    py(
+      `${LOAD}
+import io, tarfile, zlib
+from multiprocessing.pool import ThreadPool
+M = ov.MEMBER
+sizes = [0, 1, 511, 512, M - 513, M - 512, M - 511, M, M + 1, 2 * M - 512, 2 * M - 1, 2 * M + 9]
+path = sys.argv[1]
+with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as t:
+    for i, n in enumerate(sizes):
+        info = tarfile.TarInfo(f"{i}.gph")
+        info.size = n
+        t.addfile(info, io.BytesIO(bytes(j % 251 for j in range(1000)) * (n // 1000) + b"x" * (n % 1000)))
+raw = open(path, "rb").read()
+for m in ov.tar_members(path).values():
+    start = m.offset_data - 512
+    whole = raw[start : m.offset_data + (m.size + 511) // 512 * 512]
+    want = b""
+    for i in range(0, len(whole), M):
+        c = zlib.compressobj(ov.LEVEL, zlib.DEFLATED, 31)
+        want += c.compress(whole[i : i + M]) + c.flush()
+    assert ov._pack((path, m)) == (m.name, len(whole), want), m.size
+
+started = []
+def work(i):
+    started.append(i)
+    return i
+with ThreadPool(2) as pool:
+    results = ov.in_order(pool, work, range(50), 4)
+    first = [next(results) for _ in range(3)]
+    pool.apply(work, (99,))
+    assert max(i for i in started if i != 99) <= 3 + 4, started
+    assert first + list(results) == list(range(50))
+`,
+      join(dir, "sizes.tar"),
+    );
+  });
+
   it("packs the graph once, and each region's packed file unpacks into its tar", () => {
     const src = packedStore();
     tool("routing", src, BBOX, join(dir, "lu.routing.tar.virtual"));

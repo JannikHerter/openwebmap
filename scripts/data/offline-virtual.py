@@ -55,6 +55,7 @@ import struct
 import sys
 import tarfile
 import zlib
+from collections import deque
 from contextlib import closing
 from multiprocessing import Pool
 from pathlib import Path
@@ -363,20 +364,50 @@ def routing_of_store(tar, bbox, out):
     print(f"    {len(tiles)} routing tiles, {r.size} bytes")
 
 
+DROP = 64 << 20  # how much of the written file may be in memory
+
+
+def drop(f, start=0, length=0):
+    """What was read or written of a file, out of the page cache: a graph that is read once pushed out
+    what the live search needs. What another process has mapped stays."""
+    os.posix_fadvise(f.fileno(), start, length, os.POSIX_FADV_DONTNEED)
+
+
 def _pack(job):
     tar, member = job
+    out, length, left = [], 0, member.size
+    piece, padding = bytearray(tar_header(member)), bytes(-member.size % tarfile.BLOCKSIZE)
     with open(tar, "rb") as f:
         f.seek(member.offset_data)
-        data = f.read(member.size)
-    if len(data) != member.size:
-        raise OSError(f"{tar} changed while it was packed")
-    piece = tar_header(member) + data + bytes(-member.size % tarfile.BLOCKSIZE)
-    out = []
-    for i in range(0, len(piece), MEMBER):
-        # wbits 31: a gzip member (no name, no time: the same bytes for the same tile)
-        c = zlib.compressobj(LEVEL, zlib.DEFLATED, 31)
-        out.append(c.compress(piece[i : i + MEMBER]) + c.flush())
-    return member.name, len(piece), b"".join(out)
+        # (never the whole tile: several are packed at once)
+        while left or piece:
+            while left and len(piece) < MEMBER:
+                data = f.read(min(left, MEMBER - len(piece)))
+                if not data:
+                    raise OSError(f"{tar} changed while it was packed")
+                piece += data
+                left -= len(data)
+            if not left:
+                piece += padding
+                padding = b""
+            # wbits 31: a gzip member (no name, no time: the same bytes for the same tile)
+            c = zlib.compressobj(LEVEL, zlib.DEFLATED, 31)
+            out.append(c.compress(piece[:MEMBER]) + c.flush())
+            length += len(piece[:MEMBER])
+            del piece[:MEMBER]
+        drop(f, member.offset_data, member.size)
+    return member.name, length, b"".join(out)
+
+
+def in_order(pool, function, jobs, ahead):
+    """pool.imap, but at most `ahead` results wait for a slow disk."""
+    waiting = deque()
+    for job in jobs:
+        waiting.append(pool.apply_async(function, (job,)))
+        if len(waiting) >= ahead:
+            yield waiting.popleft().get()
+    while waiting:
+        yield waiting.popleft().get()
 
 
 def store(tar, out):
@@ -389,8 +420,12 @@ def store(tar, out):
     workers = int(os.environ.get("PACK_JOBS") or max(1, (os.cpu_count() or 2) // 2))
     idx, at, raw = {}, 0, 0
     with open(out + ".packed.part", "wb") as f, Pool(workers) as pool:
-        for name, n, packed in pool.imap(_pack, jobs, chunksize=1):
+        for name, n, packed in in_order(pool, _pack, jobs, 2 * workers):
             f.write(packed)
+            if at // DROP != (at + len(packed)) // DROP:
+                f.flush()
+                os.fdatasync(f.fileno())  # (only what is on the disk can leave the memory)
+                drop(f)
             idx[name] = [at, len(packed), n]
             at += len(packed)
             raw += n
