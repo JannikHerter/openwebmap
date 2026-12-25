@@ -286,6 +286,7 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
   return { verdict: "unknown" };
 }
 
+const BETWEEN = /^(gibt|es|auch|gerne|ist|sind|is|are|also|available|as|ook|aussi)$/i;
 const DIET = { vegan: /^vegan/i, vegetarian: /^(vegan|vegetar|veggie)/i };
 /**
  * "Veganer Döner", "vegan cake": a vegan bowl next to a döner with meat is none. One line has to
@@ -309,11 +310,15 @@ function inOne(check: AskCheck, place: Known, { dish, traits }: AskStop, now: Da
   );
   const line = dish?.length ? withDish(called, dish)[0] : called[0];
   if (line) return { wish, verdict: "yes", evidence: fromSite(line), detail: priced(line) };
-  // "Wir haben auch veganen Kuchen": the two words side by side
-  const said = (check.detail?.dish ? "" : (check.evidence?.quote ?? "")).split(/[^\p{L}-]+/u);
-  const one = said.some(
-    (w, i) => DIET[diet].test(w) && [said[i - 1], said[i + 1]].some((x) => !!x && isIt(x)),
-  );
+  // "Wir haben auch veganen Kuchen", "Burger auch vegetarisch": the two words side by side, and
+  // not in a list
+  const text = check.detail?.dish ? "" : (check.evidence?.quote ?? "");
+  const one = text.split(/[^\p{L}\s–-]+/u).some((part) => {
+    const said = part.split(/[^\p{L}]+/u).filter((w) => w && !BETWEEN.test(w));
+    return said.some(
+      (w, i) => DIET[diet].test(w) && [said[i - 1], said[i + 1]].some((x) => !!x && isIt(x)),
+    );
+  });
   return one ? { ...check } : { wish, verdict: "unknown" };
 }
 

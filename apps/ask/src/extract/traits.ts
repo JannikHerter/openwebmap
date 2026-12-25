@@ -26,7 +26,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   cozy: {
     yes: /(ur)?gem[üu]tliche[rnms]? (\S+ )?(atmosph|ambiente|gastst|gastr[äa]ume|stube|caf[eé]|kneipe|restaurant|lokal|biergarten|sitz|ecke)|\bcosy|\bcozy|gezellige? (\S+ )?(sfeer|restaurant|caf)|ambiance chaleureuse/i,
     // ("Cosy Einzelzimmer", "Cosy One": a room is called that)
-    not: /boutiquen|(cosy|cozy) (\S+ )?(one|single|double|twin|einzel|doppel|zimmer|rooms?\b|suite|apartment)/i,
+    not: /boutiquen|(cosy|cozy) (one\b|einzel|doppel|zimmer|suite|apartment|(single|double|twin) (room|bed))/i,
   },
   vegan: {
     yes: /\bvegan(e[rnms]?|istisch|ist[ie]sche)?\b|\bv[ée]g[ée]talien/i,
@@ -82,7 +82,8 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   kidsMenu: {
     yes: /kinder(karte|men[üu]|teller|gericht|portion)|kids'? menu|children'?s menu|kindermenu|menu enfant/i,
     // ("zu Kinderportionen lohnt sich eine Rückfrage")
-    not: /kinder\S+[^.!]{0,60}(r[üu]ckfrage|nachfrage|anfrage)|(frag|r[üu]ckfrage)[^.!]{0,60}kinder/i,
+    // (but "Kinderteller auf Anfrage" is one)
+    not: /(zu|wegen|bez[üu]glich) kinder[^.!]{0,60}(r[üu]ckfrage|nachfrage|anfrage)/i,
   },
   highchair: {
     yes: /hochst(uhl|[üu]hle)\b|kinder(hoch)?st(uhl|[üu]hle)\b|high ?chairs?\b|kinderstoel|chaise haute/i,

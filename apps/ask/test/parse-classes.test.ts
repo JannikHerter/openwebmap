@@ -1626,3 +1626,45 @@ it("looks for the café nearby at the museum, and not at the user", () => {
     "nearest",
   ]);
 });
+
+it("keeps the meal and the hour for the same kind of place", () => {
+  for (const [before, question, traits] of [
+    ["Hotel mit Frühstück", "und ein ruhiges Hotel?", ["breakfast", "quiet"]],
+    ["hotel with breakfast", "and a hotel with parking?", ["breakfast", "parking"]],
+    ["Café mit Kuchen", "und ein Café mit WLAN?", ["cake", "wifi"]],
+    [
+      "Restaurant mit Mittagstisch",
+      "und ein Restaurant mit Terrasse?",
+      ["lunchMenu", "outdoorSeating"],
+    ],
+  ] as const)
+    expect(
+      sure(question, before)?.traits.map((t) => t.id),
+      question,
+    ).toEqual(traits);
+  expect(sure("und ein Café mit Terrasse?", "Café morgen um 9 Uhr")?.time?.at).toBe("09:00");
+  expect(sure("and a vegan restaurant?", "restaurant tomorrow at 1pm")?.time?.at).toBe("13:00");
+});
+
+it("looks for food nearby where the place before is, too", () => {
+  const ulm = { kind: "place", text: "Ulm" };
+  for (const question of [
+    ...["und danach Pizza in der Nähe", "und danach Kaffee und Kuchen in der Nähe"],
+    ...["und danach zum Italiener in der Nähe", "gibt es einen Spielplatz in der Nähe?"],
+    ...[
+      "and then a pizza nearby",
+      "is there a playground nearby?",
+      "where can I get pizza nearby?",
+    ],
+  ]) {
+    const { query, left } = parseRules(question, ask("Zoo in Ulm"), lexicon);
+    expect([left, query?.where, query?.stops.at(-1)?.where], question).toEqual([
+      [],
+      ulm,
+      undefined,
+    ]);
+  }
+  // (a new question, or about where they are)
+  for (const question of ["Café in der Nähe", "gibt es ein Café in meiner Nähe?"])
+    expect(parseRules(question, ask("Zoo in Ulm"), lexicon).query?.where).toEqual({ kind: "me" });
+});

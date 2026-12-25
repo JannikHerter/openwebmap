@@ -63,7 +63,7 @@ const SURCHARGE =
 const CALLED_PLUS =
   /(frühstück|brunch|breakfast|ontbijt|menüs?|menu|paket|buffet) plus[\s:]*(€|eur)?\s*$/iu;
 const isPlus = (text: string, price: number) =>
-  CALLED_PLUS.test(text) || (price >= 7.5 && /\p{L} Plus[\s:]*(€|EUR)?\s*$/u.test(text));
+  CALLED_PLUS.test(text) || (price >= 7.5 && /\p{L}{3} Plus[\s:]*(€|EUR)?\s*$/u.test(text));
 /** "1,50 € mehr", but "12,90 € Mehr erfahren", "8,50 € extra Käse 1,50 €". */
 const MORE_FOR =
   /^\s*(€|euro?)?\s*(mehr|extra|more)\s*([.,;:!)*|]|(für|for|voor|pour|bij)(?!\p{L})|$)/iu;
@@ -261,7 +261,8 @@ export function extractMenu(doc: Doc): Dish[] {
       // (the next line belongs to this dish only if it says what is in it)
       const itself = DESCRIPTION.test(after) ? `${words} ${after}` : words;
       gap = [];
-      if (surcharge) continue;
+      // ("9,50 € Zuschlag glutenfrei 2,00 €")
+      if (surcharge || ON_TOP.test(before)) continue;
       if (TIME_OR_DATE.test(name)) continue;
       // (a line with a price of its own: this one is something else's)
       // ("Matcha latte 5.90 · 1.00", but "Aperol Spritz 2,10" has allergens)

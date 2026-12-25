@@ -394,7 +394,11 @@ Gutschein 50,00 €`,
     expect(
       traits("Bei Fragen, etwa zu Kinderportionen, lohnt sich eine kurze Rückfrage."),
     ).not.toContain("kidsMenu");
-    expect(traits("Wir haben Kinderportionen.")).toContain("kidsMenu");
+    for (const text of ["Wir haben Kinderportionen.", "Kinderteller auf Anfrage"])
+      expect(traits(text), text).toContain("kidsMenu");
+    expect(traits("Fragen Sie nach unserer Kinderkarte!")).toContain("kidsMenu");
+    for (const text of ["A cosy double-fronted pub", "Our cosy rooms and restaurant"])
+      expect(traits(text), text).toContain("cozy");
   });
 
   it("takes what is on top for no dish, whatever stands behind it", () => {
@@ -418,6 +422,7 @@ Gutschein 50,00 €`,
       ...[9.5, 12, 8, 5],
       ...[12.5, 11.5],
     ]);
+    expect(read(["Pizza Tonno 9,60 € Zuschlag glutenfrei 2,00 €"])).toEqual([9.5, 12, 8, 5, 9.6]);
     // (that is the cheese's)
     expect(read(["Döner 6,50 € Aufpreis Käse 1,00 €"])).toContain(6.5);
   });

@@ -2380,13 +2380,15 @@ function readSpoken(
   // ("Museum in Ulm", "und ein Café in der Nähe?")
   if (
     where.is?.kind === "me" &&
-    (goesOn || next) &&
-    previous?.where.kind === "place" &&
-    kind &&
+    (previous?.where.kind === "place" || previous?.where.kind === "route") &&
+    (kind || all.some((p) => isFare(p, words))) &&
     all.some((p) => has(p, "nearMe")) &&
     !all.some((p) => aboutMe(p) || has(p, "nearest"))
-  )
-    delete where.is;
+  ) {
+    if (goesOn || next) delete where.is;
+    // ("gibt es einen Spielplatz in der Nähe?". A bare "Café in der Nähe" may be a new question)
+    else if (IS_THERE.test(talk)) where.is = previous.stops.at(-1)?.where ?? previous.where;
+  }
   // ("where can I park there?" after "a restaurant in Ulm")
   const aim =
     where.is ?? (goesOn || next || RIGHT_THERE.test(question) ? previous?.where : undefined);
@@ -2505,6 +2507,9 @@ const RIGHT_THERE =
 /** "und wo gibt es Pizza?" */
 const SOMEWHERE =
   /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|bekomm|krieg|find|ist)|where (can|could|do|is|to)|waar (kan|kunnen|is|vind)|ou (trouver|manger|prendre|acheter|peut|puis))/;
+/** "is there a playground nearby?" */
+const IS_THERE =
+  /^((und|and|en|et) )?(gibt|gibts|wo|is there|are there|where|is er|zijn er|waar|y a|il y a|est ce qu il y a|ou) /;
 /** "eine Pizzeria", "a steakhouse": a place by its name. */
 const EATERY =
   /(pizzeria|trattoria|osteria|taverne?|creperie|brasserie|bistro|steak ?(haus|house)|imbiss|bude|grill|laden|sushi ?bar|restaurant)$/;
@@ -2700,7 +2705,9 @@ function merge(
   const stays = more.find.length > 0 && more.find.every((f) => STAYS.test(f));
   // "breakfast at nine", "and a bar?", "and where can I get sushi?": somewhere else, and then
   // neither the meal nor the hour is about it. (But "lieber ein Café" is still for breakfast.)
-  const kindNew = !same && more.find.join() !== W.EATING.join();
+  // ("ein Café mit WLAN?" after a café is the same wish with one more)
+  const again = old.find.join() !== W.EATING.join() && more.find.every((f) => old.find.includes(f));
+  const kindNew = !same && !again && more.find.join() !== W.EATING.join();
   const moved = !too && !rather && !early && (kindNew ? !WITH_IT.test(said) : named && eating);
   // ("dinner tonight", "and a bar?" or "and a cinema?" are the same evening's)
   const evening = (hour ?? old.time?.until ?? "") >= "17:00";
