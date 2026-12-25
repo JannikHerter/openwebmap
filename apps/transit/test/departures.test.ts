@@ -170,8 +170,8 @@ describe("station departures", () => {
     const german = { ...delfi, tripShortName: "000391" };
     const rows = await board(line, german);
     expect(rows).toHaveLength(1);
-    // two digits are a line's name
-    expect(await board(swedish, delfi)).toHaveLength(2);
+    // however short the number is
+    expect(await board(swedish, delfi)).toHaveLength(1);
   });
 
   it("takes the board's main file when both go to the same place", async () => {

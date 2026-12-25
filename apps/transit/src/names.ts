@@ -27,9 +27,10 @@ export interface Named {
 
 /**
  * A train's number as its line's name, from a file that has it nowhere else (Sweden's, for the
- * long-distance trains of every operator).
+ * long-distance trains of every operator). DELFI's lines are numbers too ("43"), but there the trains
+ * have their own beside it.
  */
-const NUMBER_AS_LINE = /^[1-9]\d{2,}$/;
+const NUMBER_AS_LINE = /^[1-9]\d*$/;
 
 /**
  * "TGV 6607" instead of "601A": what stands on the ticket and on the station's boards. The train is
