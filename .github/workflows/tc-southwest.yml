@@ -71,6 +71,7 @@ jobs:
           timeout 600 python3 -I trial/look.py 8095 out/look.json g23 >out/look.txt 2>&1 || tail -5 out/look.txt
           gh release download trial-transit-countries -p 'set-now.tar.zst.*' -D n; cat n/* | tar -C kept --zstd -x; rm -r n
           docker run -d --name now -u "$(id -u):$(id -g)" -p 127.0.0.1:8096:8080 -v "$PWD/kept/now:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:8096/api/v1/health --timeout 200
+          mkdir -p node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared
           timeout 900 node trial/boards.ts 8096 8095 trial/zone-southwest.json out/boards.json 2027-01-05 2027-01-12 >out/boards.txt 2>&1 || tail -5 out/boards.txt; cut -c1-300 out/boards.txt | head -30
           docker rm -f look now >/dev/null
       - name: Keep the timetable for the measurements (a draft release, never published)

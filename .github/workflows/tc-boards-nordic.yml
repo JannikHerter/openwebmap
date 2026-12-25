@@ -1,0 +1,48 @@
+name: Trial - timetables of groups 2 and 3, boards of the first pull request
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/boards-nordic.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+  NOW: de nl be lu at ch li cz fr eu sk si hr rs al lv is
+  NEW: fi no se ie gb pt es it pl
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  boards:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # drafts (the kept feeds, the trial's timetables) can't be read or written with less
+    permissions: { contents: write }
+    strategy: { fail-fast: false, matrix: { set: [nordic] } }
+    env: { TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}", SET: "${{ matrix.set }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - run: |
+          mkdir -p out kept node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared
+          # (fails here rather than after the downloads)
+          node -e 'import("./apps/transit/src/departures.ts")'
+          docker load -qi motis.tar; rm motis.tar
+          p=8096; for s in now nordic; do
+            gh release download trial-transit-countries -p "set-$s.tar.zst.*" -D n; cat n/* | tar -C kept --zstd -x; rm -r n
+            python3 -I - "kept/$s/config.yml" <<'P'
+          import re, sys
+          f = sys.argv[1]; t = open(f).read(); open(f, "w").write(re.sub(r"^      rt:\n(?:        .*\n?)+", "", t, flags=re.M))
+          P
+            docker run -d --name $s -u "$(id -u):$(id -g)" -p 127.0.0.1:$p:8080 -v "$PWD/kept/$s:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
+            scripts/dev/wait-http.sh http://127.0.0.1:$p/api/v1/health --timeout 200; p=8095
+          done
+          timeout 1200 node trial/boards.ts 8096 8095 trial/zone-nordic.json out/boards.json 2027-01-05 2027-01-12 >out/boards.txt 2>&1 || { tail -5 out/boards.txt; exit 1; }
+          cut -c1-300 out/boards.txt | head -30
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: boards-nordic, path: out, retention-days: 1 }
