@@ -764,11 +764,15 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   number, direction, way on the map, wheelchair, bikes, booking and tickets, and all columns of
   their stop times (platform, pick-up, notes of the stop). A trip that another row names
   (`transfers.txt`, `frequencies.txt`, `translations.txt` …) stays.
+- The number of a bus, tram or metro trip may differ, if its line has a name: the apps show a trip's number
+  only for trains or where there is no line. DELFI's file gives nearly every bus trip a number, another
+  one for each set of days. Departure boards also use it, as one of two ways to know a ride that two
+  countries' files have (`departures.ts`). The other way, its first and last stop, stays.
 - Trips that one vehicle runs one after the other (`block_id`: passengers may stay seated) are
   merged as a whole chain, or not at all.
 - Realtime data names a trip by its id. So a feed with an `rt` entry in `transit-feeds.jsonl` isn't
   merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
-- Germany's is, although it has notices: they name lines and stops, never a trip (none of 31,060 references
+- Germany's is, although it has notices: they name lines and stops, never a trip (none of about 31,000 references
   on 2026-12-25). Its entry says so (`rt_trips: false`). **With delays for Germany that has to go**, or
   most of them find no trip. Nobody has to remember that either: every download reads the feed's live messages.
   Once one names a trip, the feed is imported unmerged from then on, as before, and the report calls for a look
