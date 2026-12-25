@@ -161,7 +161,14 @@ describe("report", () => {
         host: { availableMinMB: 500, memoryStallMs: 600, ioStallMs: 0, busyS: 120 },
       },
     });
-    expect(phase.latency.walk).toEqual({ n: 100, failed: 2, p50: 20, p95: 20, p99: 45_000 });
+    expect(phase.latency.walk).toEqual({
+      max: 45_000,
+      n: 100,
+      failed: 2,
+      p50: 20,
+      p95: 20,
+      p99: 45_000,
+    });
     const text = report([phase]);
     expect(text).toContain("| walk | 20 / 20 / 45,000 (100, **2 failed**) |");
     expect(text).toContain("walk: timeout ×2");

@@ -1,0 +1,112 @@
+name: Trial - search during a wide load, before and after a deploy
+# Not for main. Does search wait for the disk when routes, trips and tiles from all of Europe take the memory?
+# To start it:   cp .github/trial/search.env.example .github/trial/search.run   (edit it), commit, push
+on: { push: { branches: [t3/europe-serve-timetables], paths: [.github/trial/search.run] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  GENERATION: data-europe48-20261224
+  OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+  TWELVE: "de nl be lu at ch li fr mc dk cz si"
+  EUROPE: "de nl be lu at ch li fr mc gb ie es pt ad it mt dk se no fi is ee lv lt pl cz sk hu si hr ba rs me mk al gr bg ro md cy"
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  load:
+    needs: slots
+    # (a draft release can't be read with less)
+    permissions: { contents: write, actions: read }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Is everything there?
+        run: |
+          grep -E '^(TIMETABLE|MOTIS|OWM_VERSION|DAY|GEOCODERS|LIMITS)=[A-Za-z0-9 ./:_-]+$' .github/trial/search.run | tee -a "$GITHUB_ENV"
+          set -a; . <(sed 's/=\(.*\)/="\1"/' "$GITHUB_ENV"); set +a
+          for v in TIMETABLE MOTIS OWM_VERSION DAY GEOCODERS LIMITS; do [[ -n ${!v:-} ]] || { echo "::error::no $v in search.run"; exit 1; }; done
+          for a in "$MOTIS" 51558580708/twelve 51575832412/lasts; do
+            n="$(gh api "repos/$GH_REPO/actions/runs/${a%%/*}/artifacts?name=${a#*/}" --jq '[.artifacts[]|select(.expired|not)]|length')"
+            ((n > 0)) || { echo "::error::no artifact $a"; exit 1; }
+          done
+          gh release view "${TIMETABLE%%/*}" --json assets -q '.assets[]|select(.state=="uploaded")|"\(.name) \(.size)"' >"$RUNNER_TEMP/assets"
+          python3 -I .github/trial/whole.py "${TIMETABLE#*/}" "$RUNNER_TEMP/assets"
+          for g in $GEOCODERS; do docker manifest inspect "$OWM_IMAGES/geocoder:${g#*:}" >/dev/null; done
+      - name: A serving host
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          docker image prune -af >/dev/null
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends libarchive-tools fio >/dev/null
+          mkdir -p out
+          { cat .github/trial/search.run; lscpu | grep "Model name"; uname -r; df -h /; } | tee out/host.txt
+          for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
+          for g in $GEOCODERS; do docker pull -q "$OWM_IMAGES/geocoder:${g#*:}"; docker tag "$OWM_IMAGES/geocoder:${g#*:}" "trial-geocoder:${g%%:*}"; done
+      - name: Requests and timetable
+        run: |
+          get() { # <run id>/<artifact> <folder>
+            local id
+            id="$(gh api "repos/$GH_REPO/actions/runs/${1%%/*}/artifacts?name=${1#*/}" --jq '[.artifacts[]|select(.expired|not)][0].id // empty')"
+            [[ -n $id ]] || { echo "::error::no artifact $1"; exit 1; }
+            mkdir -p "$2"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
+          }
+          in="$RUNNER_TEMP/in"; mkdir -p "$in" requests
+          get "$MOTIS" "$in/motis"
+          image="$(find "$in/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
+          [[ -n $image ]] || { echo "::error::no MOTIS image"; exit 1; }
+          echo "MOTIS_IMAGE=$image" >>"$GITHUB_ENV"; rm -r "$in/motis"
+          get 51558580708/twelve "$in/twelve"; get 51575832412/lasts "$in/europe"
+          cp "$(find "$in/twelve" -name "${TWELVE// /-}.json" | head -1)" "$(find "$in/europe" -name "${EUROPE// /-}.json" | head -1)" requests/
+          python3 -I .github/trial/mix.py "requests/${TWELVE// /-}.json" "requests/${EUROPE// /-}.json" requests/mix.json "$DAY"
+          # requests spread evenly over 42 countries
+          sed "s/2027-01-20T/${DAY}T/g" "requests/${EUROPE// /-}.json" >requests/wide.json
+          mkdir "$in/parts" "$in/timetable"
+          gh release download "${TIMETABLE%%/*}" -p "${TIMETABLE#*/}*" -D "$in/parts"
+          (cd "$in/parts" && sha256sum ./*) | tee -a out/host.txt
+          find "$in/parts" -type f | sort -V | xargs cat | tar -C "$in/timetable" --zstd -xf -; rm -r "$in/parts"
+          scripts/bench/stack/run.sh data "$in/timetable"
+          grep -E "first_day|num_days" data/transit/live/config.yml | tee -a out/host.txt
+      - name: The generation's graph and search index
+        run: |
+          in="$RUNNER_TEMP/in"
+          scripts/data/region-release.py wait "$GH_REPO" "$GENERATION" none.json "$in/generation.json"
+          for part in search routing; do
+            scripts/data/region-release.py fetch "$in/generation.json" "$part" "$in/$part"
+            scripts/bench/stack/run.sh data "$in/$part"
+          done
+          { ls -l data/valhalla data/valhalla/lower-bounds; du -sh data/transit/live data/geocoder/index; df -h /; } | tee -a out/host.txt
+          [[ -s data/valhalla/lower-bounds/road.bounds ]]
+      - name: Search during the wide load, one geocoder after another
+        run: |
+          mkdir -p data/tiles
+          for f in terrain shields overlays; do head -c 100M /dev/urandom >"data/tiles/$f.pmtiles"; done
+          IFS=: read -r valhalla motis <<<"$LIMITS"
+          failed=0
+          for g in $GEOCODERS; do
+            name="${g%%:*}" out="out/${g%%:*}"
+            echo "::group::$name"
+            mkdir -p "$out"
+            sudo rm -f data/tiles/basemap.pmtiles
+            docker tag "trial-geocoder:$name" "$OWM_IMAGES/geocoder:$OWM_VERSION"
+            docker image inspect -f '{{.Id}}' "$OWM_IMAGES/geocoder:$OWM_VERSION" | tee "$out/image.txt"
+            VALHALLA_MEMORY=$valhalla MOTIS_MEMORY=$motis VALHALLA_WARM_UP=1 SETS_DIR="$PWD/requests" TITLE="$name" \
+              COUNTRIES=wide RATES=1 SECONDS_PER_RATE=600 \
+              AFTER_START=".github/trial/like-server.sh; .github/trial/geo.sh $out >/dev/null 2>&1 &" \
+              AFTER_SET=".github/trial/deploy.sh $out" \
+              scripts/bench/stack/run.sh test "$out" || failed=1
+            docker rm -f owm-ballast-host >/dev/null 2>&1 || true
+            echo "::endgroup::"
+          done
+          exit $failed
+      # reports and requests, no timetable
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: serve-search, path: out, retention-days: 30 }

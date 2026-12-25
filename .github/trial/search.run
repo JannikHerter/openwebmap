@@ -1,0 +1,9 @@
+# What the next search test measures. Copied to search.run, a push starts it (see serve-search.yml).
+TIMETABLE=trial-transit-countries/set-four.tar.zst
+MOTIS=51736250347/motis-image
+# main's images: the serve host's version on 25 December, 11:00
+OWM_VERSION=22fffe7d431589bcb3510f304f0d4159c973d392
+DAY=2027-01-04
+# <folder>:<commit of the geocoder's image>, one after another on one machine, about 30 minutes each
+GEOCODERS=today:22fffe7d431589bcb3510f304f0d4159c973d392
+LIMITS=9g:2560m

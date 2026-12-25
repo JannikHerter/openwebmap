@@ -21,6 +21,8 @@ interface Latency {
   p50: number;
   p95: number;
   p99: number;
+  /** (trial) the slowest one */
+  max?: number;
 }
 
 export type Summary = Omit<PhaseResult, "answers"> & { latency: Record<string, Latency> };
@@ -37,6 +39,7 @@ export function summarize({ answers, ...rest }: PhaseResult): Summary {
       p50: percentile(ms, 50),
       p95: percentile(ms, 95),
       p99: percentile(ms, 99),
+      max: Math.max(...ms),
     };
   }
   return { ...rest, latency };
