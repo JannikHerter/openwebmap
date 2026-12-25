@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::{build, engine::Engine, server};
+use owm_search::index::{Ask, Filter, Need, Part};
+use crate::{ahead, build, engine::Engine, server};
 
 const FIXTURE: &str = include_str!("../testdata/fixture.jsonl");
 
@@ -42,6 +43,10 @@ fn options(dir: &TempDir) -> build::Options {
 
 fn features(e: &Engine, query: &str, reverse: bool) -> Vec<Value> {
     let out = if reverse { server::handle_reverse(e, query) } else { server::handle_search(e, query) };
+    if !reverse {
+        let cold = ahead::tests::search_cold(e, query).ok();
+        assert_eq!(cold, out.as_ref().ok().cloned(), "{query}: another answer when read from the disk");
+    }
     let v: Value = serde_json::from_str(&out.unwrap_or_else(|err| panic!("{query}: {err}"))).unwrap();
     v["features"].as_array().cloned().unwrap_or_default()
 }
@@ -775,6 +780,66 @@ fn addresses_written_other_ways() {
     assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
 }
 
+/// Türkiye: streets with numbers for names, and the address as people write it, with the quarter
+/// (that of the house: a street runs through several), floor and flat.
+#[test]
+fn numbered_streets() {
+    let place = |id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"tr","centroid":[30.76,36.86]}}]}}"#)
+    };
+    let street = |id: u64, name: &str, quarter: &str| {
+        place(id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"Antalya","suburb":"{quarter}"}},"postcode":"07160""#))
+    };
+    let house = |id: u64, name: &str, hn: &str, quarter: &str| {
+        place(id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{name}","city":"Antalya","suburb":"{quarter}"}},"postcode":"07160""#))
+    };
+    let mut lines = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"tr","name":{"name":"Türkiye"}}]}"#.to_string(),
+        place(1, r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.3,"name":{"name":"07160"},"address":{"city":"Antalya"}"#.to_string()),
+        street(10, "1974. Sokak", "Fener"),
+        house(11, "1974. Sokak", "22", "Fener"),
+        street(20, "641/1. Sokak", "Fener"),
+        house(21, "641/1. Sokak", "8", "Fener"),
+        street(30, "Lara Caddesi", "Fener"),
+        house(31, "Lara Caddesi", "5", "Fener"),
+        house(32, "Lara Caddesi", "7/D", "Çağlayan Mahallesi"),
+        street(40, "20. Sokak", "Fener"),
+        house(41, "20. Sokak", "3", "Fener"),
+        street(50, "50 Sk.", "Fener").replace("30.76,36.86", "36.9,37.5"),
+        street(60, "50. Sokak", "Fener"),
+    ];
+    // the neighbours, with the same house numbers and one called like the street
+    for n in 0..200 {
+        lines.push(street(1000 + 10 * n, &format!("{}. Sokak", 2200 + n), "Fener"));
+        for (i, hn) in ["22", "8", "20"].iter().enumerate() {
+            lines.push(house(1001 + 10 * n + i as u64, &format!("{}. Sokak", 2200 + n), hn, "Fener"));
+        }
+    }
+    let dir = TempDir::new("tr");
+    let opts = options(&dir);
+    build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("1974+Sokak+22,+07160+Antalya", 11),
+        ("1974+sokak+22&lat=36.86&lon=30.76&zoom=14", 11),
+        ("Fener+Mah.+1974.+Sk.+No:22/3+07160+Antalya", 11),
+        ("1974+nolu+sokak+no+22+antalya", 11),
+        ("641/1.+Sk.+No:8+Antalya", 21),
+        ("Lara+Cad.+No:5+Kat:2+Daire:3+07160+Antalya", 31),
+        ("Çağlayan+Mah.+Lara+Cad.+No:7/D+Kat:2+Daire:3+07160+Antalya", 32),
+        // the one here, whichever way OSM writes it
+        ("50+sokak&lat=37.5&lon=36.9&zoom=14", 50),
+        // the street, not a number 20 in another one
+        ("20.+Sokak,+Antalya", 40),
+    ] {
+        let p = first(&e, &format!("q={q}"), false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+    // the house isn't in the quarter typed: no other quarter's instead
+    assert!(!features(&e, "q=Kemer+Mah.+Lara+Cad.+No:5+Antalya", false).iter().any(|f| f["properties"]["osm_id"] == 31));
+}
+
 /// House numbers that are a range of numbers ("8A-8C", "12-16"): found as typed, and by a
 /// number they cover that the street doesn't have on its own.
 #[test]
@@ -1197,6 +1262,48 @@ fn ids(e: &Engine, query: &str) -> Vec<u64> {
     features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
 }
 
+/// A place is found by its abbreviation and its official name, and shown with its name.
+#[test]
+fn short_and_official_names_find_a_place() {
+    let berlin = (13.341, 52.5016);
+    let with = |line: String, extra: &str| line.replace(r#""importance""#, &format!(r#""extra":{extra},"importance""#));
+    let places = vec![
+        with(dumped("de", 1, "shop=department_store", 0.41, "Kaufhaus des Westens", berlin), r#"{"short_name":"KaDeWe"}"#),
+        // its taxi rank, the only one called so on the map
+        dumped("de", 2, "amenity=taxi", 0.0001, "KaDeWe", (13.342, 52.502)),
+        // one abbreviation, three places: the best known, and another one for who is next to it
+        with(dumped("de", 3, "amenity=university", 0.5, "Technische Universität", (11.567, 48.149)), r#"{"short_name":"TUM"}"#),
+        with(dumped("de", 4, "office=company", 0.0001, "Tief- und Montagebau", (11.6, 48.2)), r#"{"short_name":"TUM"}"#),
+        dumped("de", 5, "highway=residential", 0.05, "Tumblingerstraße", (11.556, 48.126)),
+        with(dumped("de", 6, "boundary=administrative", 0.7, "Bayern", (11.4, 48.9)), r#"{"official_name":"Freistaat Bayern"}"#),
+        with(dumped("de", 7, "boundary=administrative", 0.45, "Verden (Aller)", (9.23, 52.92)), r#"{"short_name":"Verden"}"#),
+        dumped("de", 8, "tourism=artwork", 0.0001, "Verdun, Mahnmal", (11.58, 48.14)),
+        // an official name with a typo of its own
+        with(dumped("lu", 9, "place=locality", 0.05, "Rue Saint-Antoine", (6.159, 49.869)), r#"{"official_name":"rue St. Antoinne"}"#),
+        dumped("lu", 10, "place=locality", 0.05, "Rue Saint-Antoine", (5.98, 49.5)),
+    ];
+    let (_dir, e) = index_of("short-names", places);
+    let at = |(lon, lat): (f64, f64)| format!("&lon={lon}&lat={lat}&zoom=12&location_bias_scale=0.3&lang=de");
+    let munich = (11.575, 48.137);
+
+    for q in ["KaDeWe", "kadewe", "KaDeWe+"] {
+        let found = ids(&e, &format!("q={q}{}", at(berlin)));
+        assert!(found.starts_with(&[1, 2]), "{q}: {found:?}");
+    }
+    let store = first(&e, &format!("q=KaDeWe&osm_tag=shop{}", at(berlin)), false);
+    assert_eq!((&store["name"], &store["other_names"]), (&"Kaufhaus des Westens".into(), &serde_json::json!(["KaDeWe"])));
+    assert_eq!(ids(&e, &format!("q=TUM{}", at(munich)))[..2], [3, 4]);
+    assert_eq!(ids(&e, &format!("q=Freistaat+Bayern{}", at(munich)))[0], 6);
+    // in small letters all three are possible: the university and the street that starts so
+    let small = ids(&e, &format!("q=tum{}", at(munich)));
+    assert!(small[..3].contains(&3) && small[..3].contains(&5), "{small:?}");
+    // a typo in another word finds the abbreviation, but no word is corrected to a hidden name
+    assert_eq!(ids(&e, &format!("q=TUM+universitaett{}", at(munich)))[0], 3);
+    assert_eq!(ids(&e, &format!("q=Verdun{}", at(munich)))[0], 8);
+    // "St." is in one name and "Antoine" in the other: the street here still comes first
+    assert_eq!(ids(&e, &format!("q=Rue+St.+Antoine{}", at((6.16, 49.87))))[..2], [9, 10]);
+}
+
 /// More countries in the index don't take a country's own places away from who looks at it.
 #[test]
 fn places_of_other_countries() {
@@ -1406,4 +1513,44 @@ fn typo_next_to_a_short_word() {
         assert_eq!(ids(&e, &format!("q={q}")).first(), Some(&1), "{q}");
     }
     assert_eq!(ids(&e, "q=Glocknturm+Tor").first(), Some(&2));
+}
+
+/// The time is over while a search reads from the disk: it answers with what it has read.
+#[test]
+fn out_of_time_between_two_rounds() {
+    // a house in a street whose name 200 far away ones have, where "5" also starts their postcodes
+    let place = |id: usize, city: &str, postcode: String, at: (f64, f64), number: Option<&str>| {
+        let mut c = serde_json::json!({
+            "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway", "osm_value": "residential",
+            "categories": ["osm.highway.residential"], "address_type": "street", "importance": 0.05,
+            "address": { "city": city }, "postcode": postcode, "country_code": "de", "centroid": [at.0, at.1],
+        });
+        match number {
+            Some(n) => {
+                c["housenumber"] = n.into();
+                c["address_type"] = "house".into();
+                c["address"]["street"] = "Bahnhofstraße".into();
+            }
+            None => c["name"] = serde_json::json!({ "name": "Bahnhofstraße" }),
+        }
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let far = |i: usize| place(100 + i, &format!("Dorf{i}"), format!("5{i:04}"), (6.5 + i as f64 * 0.01, 50.5), None);
+    let mut places: Vec<String> = (0..200).map(far).collect();
+    places.push(place(1, "Nahstadt", "10115".into(), (13.4, 52.5), None));
+    places.push(place(2, "Nahstadt", "10115".into(), (13.4, 52.5), Some("5")));
+    let (_dir, e) = index_of("out-of-time", places);
+    for q in ["q=Bahnhofstra%C3%9Fe+5&lat=52.5&lon=13.4&zoom=14", "q=Bahnhofstra%C3%9Fe+5+Nahstadt"] {
+        assert_eq!(ids(&e, q).first(), Some(&2), "{q}");
+        // (the first round reads the questions, the ones after it what they lead to)
+        for round in 0..12 {
+            let answer = ahead::tests::search_cold_until(&e, q, round).ok().unwrap();
+            let v: Value = serde_json::from_str(&answer).unwrap();
+            assert_eq!(v["features"][0]["properties"]["osm_id"], 2, "{q}, time over after round {round}");
+        }
+    }
+    let words = [Need { word: "bahnhofstrasse", part: Part::Anywhere, same: &[] }];
+    let filter = Filter::default();
+    let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, filter: &filter };
+    ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
 }

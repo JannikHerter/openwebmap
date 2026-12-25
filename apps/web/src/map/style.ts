@@ -306,9 +306,13 @@ export const terrainAttribution = (): string =>
   `${t("attrRelief")} <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a>, ` +
   `Copernicus © DLR, Airbus (<a href="${legalPage("legal-notice")}#terrain" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
+/** Names every publisher of the aerial photos with the licence (the legal notice doesn't). */
+export const IMAGERY_SOURCES =
+  "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md";
+
 // the Copernicus source note ends attrImagery and wants the year
 const imageryAttribution = (): string =>
-  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
 function buildings3d(dark: boolean, satellite: boolean, driving: boolean): LayerSpecification {
   return {
@@ -587,11 +591,12 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       type: "raster",
       // ?v: browsers keep tiles for days; bump it when what a tile URL returns changes
       // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before;
-      // v3: at state borders the neighbours' photos stacked in, where the tiles were white)
+      // v3: at state borders the neighbours' photos stacked in, where the tiles were white;
+      // v4: Portugal's photos of 2025 instead of 2018, the Faroes; v5: Italy)
       tiles: [
         options.imageryYear
           ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=2`
-          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=3`,
+          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=5`,
       ],
       tileSize: 256,
       // the tiles' zoom: 256 px tiles are drawn one zoom further in than the map's

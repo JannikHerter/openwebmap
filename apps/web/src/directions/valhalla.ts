@@ -8,7 +8,13 @@ import {
   lineLength,
   pointAlong,
 } from "../lib/geo.ts";
-import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
+import {
+  checkShare,
+  REQUEST_TIMEOUT_MS,
+  savesData,
+  slowConnection,
+  withTimeout,
+} from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { type CountryAt, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
@@ -29,9 +35,9 @@ import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
-import { CUT_OFF_M, MISSED_STOP_M, post } from "./routeDetails.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
+import { CUT_OFF_M, MISSED_STOP_M, post } from "./trace.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -83,6 +89,10 @@ export interface RouteOptions {
   parkRide: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
   evRangeKm: number;
+  /** Percent in its battery at the start: today's, so not remembered (`storeRouteOptions`). */
+  evStartPct: number;
+  /** Percent that must be left at every charger and at the destination. */
+  evReservePct: number;
   /** For local estimates only. An electric range takes precedence. */
   carFuel: CarFuel;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
@@ -114,6 +124,12 @@ export function routeSpeed(mode: StreetMode, o: RouteOptions): number | undefine
 export const TRUCK_HEIGHT = { min: 1.5, max: 5 };
 export const TRUCK_WEIGHT = { min: 2, max: 60 };
 
+/** Steps of five: nobody knows their battery better. The links take the same ones. */
+const fives = (from: number, to: number) =>
+  Array.from({ length: (to - from) / 5 + 1 }, (_, i) => from + i * 5);
+export const EV_START_PCT = fives(10, 100);
+export const EV_RESERVE_PCT = fives(5, 50);
+
 export function truckDimension(value: number | null, { min, max }: { min: number; max: number }) {
   return typeof value === "number" && value >= min && value <= max ? value : null;
 }
@@ -144,6 +160,8 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   bikeOnBoard: false,
   parkRide: false,
   evRangeKm: 0,
+  evStartPct: 100,
+  evReservePct: 20,
   carFuel: "petrol",
   eco: false,
   speeds: {},
@@ -834,6 +852,7 @@ async function request(
       background ? SLOW_SEARCH_TIMEOUT_MS : routeTimeoutMs(mode, waypoints),
     ),
   });
+  checkShare(res);
   let data: ValhallaResponse;
   try {
     data = (await res.json()) as ValhallaResponse;
@@ -1137,6 +1156,7 @@ export async function fetchTrackRoute(
     }),
     signal: withTimeout(signal),
   });
+  checkShare(res);
   const data = (await res.json().catch(() => ({}))) as ValhallaResponse;
   if (!res.ok || !data.trip) {
     throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);

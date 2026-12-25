@@ -29,6 +29,7 @@ import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import { countryName, type Place } from "../search/photon.ts";
+import { SunNote, sunText, useRouteSun } from "../sky/RouteSun.tsx";
 import {
   activeTrack,
   routeRequestKey,
@@ -40,7 +41,11 @@ import {
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage, partialTransitCoverage } from "../transit/coverage.ts";
+import {
+  outsideTransitCoverage,
+  partialTransitCoverage,
+  type TransitGap,
+} from "../transit/coverage.ts";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
   RentalResults,
@@ -58,8 +63,8 @@ import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
 import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
-import { EnergyLine, EvStops } from "./EvStops.tsx";
-import { EV_USABLE } from "./ev.ts";
+import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
+import { batteryOf, rangeCovers } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
 import { PinRoute } from "./PinnedRoutes.tsx";
@@ -185,6 +190,7 @@ function CarEngineField({ options }: { options: RouteOptions }) {
           />
         </label>
       ) : null}
+      {options.evRangeKm > 0 ? <ChargeFields options={options} /> : null}
     </>
   );
 }
@@ -713,6 +719,13 @@ const MODES: Array<{
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
 
+/** What to say about a country's missing timetables. */
+const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
+  noTrains: "transitNoTrains",
+  noCities: "transitNoCities",
+  some: "transitIncomplete",
+};
+
 const nameOf = (country: string) => countryName(country) ?? country.toUpperCase();
 
 /** Countries with a working live traffic feed (from the traffic service), loaded once. */
@@ -1012,6 +1025,10 @@ export function DirectionsPanel() {
   const dispatch = useDispatch();
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
+  const sunAlong = useRouteSun(
+    routes,
+    routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") && !state.outing,
+  );
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
   const fastest = choices?.fastest ?? fastestIndex(routes);
   const times = route?.legTimesS;
@@ -1186,9 +1203,11 @@ export function DirectionsPanel() {
         <p className="status error" role="alert">
           {!navigator.onLine
             ? t("routeOffline")
-            : mode === "transit"
-              ? t("transitError")
-              : t("routeError")}{" "}
+            : state.tooManyRequests
+              ? t("tooManyRequests")
+              : mode === "transit"
+                ? t(state.transitBusy ? "transitBusy" : "transitError")
+                : t("routeError")}{" "}
           <button type="button" className="link-button" onClick={refresh}>
             {t("tryAgain")}
           </button>
@@ -1206,7 +1225,7 @@ export function DirectionsPanel() {
       {partly && (routeStatus === "ready" || routeStatus === "no-route") ? (
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t("transitIncomplete", { country: nameOf(partly) })}</span>
+          <span>{t(TRANSIT_GAP_TEXTS[partly.gap], { country: nameOf(partly.country) })}</span>
         </p>
       ) : null}
       {mode === "transit" ? (
@@ -1243,6 +1262,9 @@ export function DirectionsPanel() {
                     {energy?.tenths[i] && r.via.length ? " · " : null}
                     {r.via.length ? t("viaRoads", { roads: r.via.join(", ") }) : null}
                   </span>
+                ) : null}
+                {sunAlong.sun[i] ? (
+                  <span className="route-via">{sunText(sunAlong.sun[i])}</span>
                 ) : null}
                 {saving?.index === i ? (
                   <span className="route-via fact ok">
@@ -1303,13 +1325,16 @@ export function DirectionsPanel() {
                   ) : null}
                 </span>
               ) : null}
-              {electric && route.lengthM > options.evRangeKm * 1000 * EV_USABLE ? (
+              {electric && !rangeCovers(route.lengthM, batteryOf(options)) ? (
                 <span className="muted small">{t("evDrivingOnly")}</span>
               ) : null}
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
                   {t("viaRoads", { roads: route.via.join(", ") })}
                 </span>
+              ) : null}
+              {routes.length === 1 && sunAlong.sun[0] ? (
+                <span className="muted route-summary-via">{sunText(sunAlong.sun[0])}</span>
               ) : null}
               {detour ? (
                 <span className="route-detour">
@@ -1365,6 +1390,7 @@ export function DirectionsPanel() {
               alternative={selectedRoute !== (choices?.fastest ?? 0)}
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
+            {sunAlong.credit ? <SunNote credit={sunAlong.credit} /> : null}
             <div className="route-facts">
               <TrafficSummary route={route} detour={!!detour} />
               {mode === "auto" &&
@@ -1386,7 +1412,7 @@ export function DirectionsPanel() {
                   fuel={options.vehicle === "car" ? options.carFuel : "petrol"}
                 />
               ) : null}
-              {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
+              {electric ? <EvStops route={route} options={options} /> : null}
               {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
               {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
                 <MissedStop

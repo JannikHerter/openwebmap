@@ -28,8 +28,30 @@ export const COUNTRIES: Record<string, { relation: number; only?: Box }> = {
   // without the Canaries, though Spain's photos cover them: the overview further out is a mosaic
   // of the European mainland and would paint them over with sea (OVERVIEW_SOURCE)
   ES: { relation: 1311341, only: [-10, 35, 5, 44] },
+  FO: { relation: 52939 },
   // European France: the relation's overseas parts aren't asked for (BOX)
   FR: { relation: 2202162 },
+  // Italy by region: each year's photos are of other ones (apps/places/src/imagery.ts)
+  "IT-21": { relation: 44874 },
+  "IT-23": { relation: 45155 },
+  "IT-25": { relation: 44879 },
+  "IT-32": { relation: 45757 },
+  "IT-34": { relation: 43648 },
+  "IT-36": { relation: 179296 },
+  "IT-42": { relation: 301482 },
+  "IT-45": { relation: 42611 },
+  "IT-52": { relation: 41977 },
+  "IT-55": { relation: 42004 },
+  "IT-57": { relation: 53060 },
+  "IT-62": { relation: 40784 },
+  "IT-65": { relation: 53937 },
+  "IT-67": { relation: 41256 },
+  "IT-72": { relation: 40218 },
+  "IT-75": { relation: 40095 },
+  "IT-77": { relation: 40137 },
+  "IT-78": { relation: 1783980 },
+  "IT-82": { relation: 39152 },
+  "IT-88": { relation: 7361997 },
   MC: { relation: 1124039 },
   // the photos are of the mainland, not of the Azores and Madeira
   PT: { relation: 295480, only: [-10, 36, -6, 43] },

@@ -53,21 +53,27 @@ export function alongTheLine(shape: LngLat[], places: Place[], maxOffM = MAX_OFF
   return out.sort((a, b) => a.alongM - b.alongM);
 }
 
+/** What the searches found that worked; an error only when all of them failed. */
+async function whatWorked<T>(searches: Array<Promise<T>>, signal?: AbortSignal): Promise<T[]> {
+  const results = await Promise.allSettled(searches);
+  signal?.throwIfAborted();
+  const found = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const failed = results.find((r) => r.status === "rejected");
+  if (failed && !found.length) throw failed.reason;
+  return found;
+}
+
 export async function searchAlongRoute(
   shape: LngLat[],
   osmTags: string[],
   signal?: AbortSignal,
 ): Promise<AlongPlace[]> {
   const { points, radiusKm } = samplePoints(shape);
-  const results = await Promise.all(
+  const results = await whatWorked(
     points.map((p) =>
-      nearbyPlaces(p, osmTags, { radiusKm, limit: 30, ...(signal ? { signal } : {}) }).catch(
-        (err: unknown) => {
-          if ((err as Error).name === "AbortError") throw err;
-          return [] as Place[];
-        },
-      ),
+      nearbyPlaces(p, osmTags, { radiusKm, limit: 30, ...(signal ? { signal } : {}) }),
     ),
+    signal,
   );
   return alongTheLine(shape, results.flat()).slice(0, 40);
 }
@@ -85,15 +91,15 @@ export async function namedStopsAhead(
   const left = metres.at(-1) ?? 0;
   if (!left) return [];
   const count = Math.min(3, Math.ceil(left / 50_000));
-  const sections = await Promise.allSettled(
+  const lists = await whatWorked(
     Array.from({ length: count }, (_, i) => {
       const near = pointAlong(ahead, metres, (left * (i + 0.5)) / count).point;
-      return search(query, { near, zoom: 10, limit: 20, brands: true, signal });
+      return search(query, { near, zoom: 10, limit: 20, brands: true, signal }).then(
+        (found) => found.places,
+      );
     }),
+    signal,
   );
-  signal.throwIfAborted();
-  const lists = sections.flatMap((s) => (s.status === "fulfilled" ? [s.value.places] : []));
-  if (!lists.length) throw new Error("Search along the route failed");
   // Choose by the best rank in any section before sorting in route order. Otherwise nearby
   // matches (the restaurant at a store, for instance) can crowd out the store itself.
   const rank = new Map<string, number>();
@@ -112,6 +118,21 @@ export async function namedStopsAhead(
       .sort((a, b) => a.alongM - b.alongM)
       .map((p) => ({ ...p, alongM: p.alongM + snap.alongM }))
   );
+}
+
+export const MAX_WAYPOINTS = 6;
+
+/** The trip's stops with one more, where it comes along the route (without one: the last stop). */
+export function withStop(
+  waypoints: Array<Place | null>,
+  place: Place,
+  shape: LngLat[] | undefined,
+  alongM = shape && snapToLine(shape, place.lngLat)?.alongM,
+): Array<Place | null> {
+  const points = waypoints.map((w) => w?.lngLat ?? place.lngLat);
+  const at =
+    shape && alongM !== undefined ? insertIndex(shape, points, alongM) : waypoints.length - 1;
+  return waypoints.toSpliced(at, 0, place);
 }
 
 /**

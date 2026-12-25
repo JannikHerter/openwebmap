@@ -1,8 +1,9 @@
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
-import { useAppState, useDispatch } from "../state.tsx";
-import { fitPadding, mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { tripShown, useAppState, useDispatch } from "../state.tsx";
+import { fitPadding, fitWhenTaller, mapPadding, underPanel, useSheetHeight } from "../ui/layout.ts";
+import { usePanelView } from "../ui/tripCard.ts";
 import { gl } from "./gl.ts";
 import { routePin } from "./MapInteractions.tsx";
 import { prepareView, useMap } from "./MapView.tsx";
@@ -16,11 +17,15 @@ function markerElement(className: string, label?: string): HTMLElement {
 
 /** On the events of the camera moves made here, to the pin. Every other move leads elsewhere. */
 const TO_PIN = { toPin: true };
+/** … and of the one that only brings the pin back into view: what was fitted still is to be. */
+const PIN_BACK = { ...TO_PIN, keepsFit: true };
 
 /** Selected place and route waypoints. Waypoints can be dragged. */
 export function Markers() {
   const map = useMap();
-  const { view, place, pendingLabel, waypoints, anchor, addPlace } = useAppState();
+  const state = useAppState();
+  const { view, place, pendingLabel, waypoints, anchor, addPlace, overTrip } = state;
+  const panelView = usePanelView();
   const dispatch = useDispatch();
   const placeMarker = useRef<maplibregl.Marker | null>(null);
   const lastFlown = useRef<string | undefined>(undefined);
@@ -91,21 +96,24 @@ export function Markers() {
     if (view !== "place") return;
     const selected = place ?? pendingLabel;
     if (!selected) return;
-    placeMarker.current = new gl.Marker({ element: markerElement("pin"), anchor: "bottom" })
+    placeMarker.current = new gl.Marker({
+      // (another colour than the destination's pin beside it)
+      element: markerElement(overTrip ? "pin over-trip" : "pin"),
+      anchor: "bottom",
+    })
       .setLngLat(selected.lngLat)
       .addTo(map);
     if (!place) return;
     if (lastFlown.current !== place.id) {
       const duration = lastFlown.current === undefined && linked === place.id ? 0 : 800;
       lastFlown.current = place.id;
-      if (place.bbox && place.bbox[2] - place.bbox[0] > 0.01) {
-        map.fitBounds(
-          [
-            [place.bbox[0], place.bbox[1]],
-            [place.bbox[2], place.bbox[3]],
-          ],
-          { ...fitPadding(map), duration, maxZoom: 15 },
-          TO_PIN,
+      // over a trip, the map stays where the trip and the place are in view
+      const seen = map.getBounds().contains(place.lngLat) && !underPanel(map.project(place.lngLat));
+      if (overTrip && seen) return;
+      const { bbox } = place;
+      if (bbox && bbox[2] - bbox[0] > 0.01) {
+        fitWhenTaller(map, () =>
+          map.fitBounds(bbox, { ...fitPadding(map), duration, maxZoom: 15 }, TO_PIN),
         );
       } else if (!map.getBounds().contains(place.lngLat) || map.getZoom() < 14) {
         const zoom = Math.max(map.getZoom(), 16);
@@ -113,7 +121,7 @@ export function Markers() {
         map.flyTo({ center: place.lngLat, zoom, padding: mapPadding(40), duration }, TO_PIN);
       }
     }
-  }, [map, view, place, pendingLabel, anchor, linked, addPlace, dispatch]);
+  }, [map, view, place, pendingLabel, anchor, linked, addPlace, overTrip, dispatch]);
 
   // On phones the sheet grows to its height after the camera moved: if it now covers the
   // place's pin (or the pin of "Add a missing place"), bring the pin back into the part of
@@ -122,7 +130,8 @@ export function Markers() {
   // plan or for their own position.
   const shownPlace = useRef<{ view: string; lngLat?: LngLat }>({ view });
   const pinned = view === "addPlace" ? addPlace?.lngLat : place?.lngLat;
-  shownPlace.current = { view, ...(pinned ? { lngLat: pinned } : {}) };
+  // (not under a small card: the panel beside it is the directions', which change on their own)
+  shownPlace.current = { view: panelView, ...(pinned ? { lngLat: pinned } : {}) };
   const sentElsewhere = useRef(false);
   useEffect(() => {
     if (!map) return;
@@ -158,7 +167,7 @@ export function Markers() {
         const { clientWidth: w, clientHeight: h } = map.getContainer();
         const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
         const hidden = y > h - bottom || y < top || x < left || x > w - right;
-        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 }, TO_PIN);
+        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 }, PIN_BACK);
       }, 150);
     },
     [map],
@@ -176,7 +185,7 @@ export function Markers() {
     [map, showPin],
   );
 
-  if (view !== "directions" && view !== "navigating") return null;
+  if (!tripShown(state) && view !== "navigating") return null;
   return waypoints.map((wp, index) => {
     if (!wp || (index === 0 && wp.isMyLocation && view === "navigating")) return null;
     return (
@@ -186,7 +195,7 @@ export function Markers() {
         at={wp.lngLat}
         index={index}
         last={index === waypoints.length - 1}
-        draggable={view === "directions"}
+        draggable={panelView === "directions"}
       />
     );
   });

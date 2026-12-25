@@ -1,4 +1,4 @@
-import { EV_USABLE } from "./ev.ts";
+import { batteryOf, rangeCovers } from "./ev.ts";
 import { energyEstimate } from "./fuel.ts";
 import type { Route, RouteOptions } from "./valhalla.ts";
 
@@ -20,7 +20,7 @@ export function routeEnergy(routes: Route[], selected: number, options: RouteOpt
     r.plannedAvoided !== "impossible" &&
     !r.plannedIncomplete &&
     !(options.avoidPlanned && r.departAt !== undefined) &&
-    (!electric || r.lengthM <= options.evRangeKm * 1000 * EV_USABLE);
+    (!electric || rangeCovers(r.lengthM, batteryOf(options)));
 
   const current = routes[selected];
   const amount = tenths[selected];

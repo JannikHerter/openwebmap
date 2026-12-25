@@ -5,11 +5,12 @@ import { terrainHeight } from "@openwebmap/shared/terrain";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
-import { BfeFeed } from "./charging/bfe.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
+import { liveFeeds } from "./charging/live-feed.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
+import { askIdle, type FeedReader, statusOf } from "./feeds.ts";
 import { ComplaintLog } from "./fuel/complaints.ts";
 import { FuelStore } from "./fuel/store.ts";
 import {
@@ -44,28 +45,33 @@ import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
 import { shapeOf } from "./weather/shapes.ts";
 
+// what reads the feeds that are on, for /v1/sources
+const readers: FeedReader[] = [];
+
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
 // live EV charging availability; PLACES_CHARGING=0 disables polling the feeds
 const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir);
 if (process.env.PLACES_CHARGING !== "0") {
   charging.start();
+  readers.push(charging);
+  const startFeed = (feed: FeedReader & { start(): void }) => {
+    feed.start();
+    readers.push(feed);
+  };
   // Germany's live states via MobiData BW (ocpdb.ts); PLACES_CHARGING_OCPDB=0 leaves it out
   if (process.env.PLACES_CHARGING_OCPDB !== "0")
-    new OcpdbFeed(charging, config.userAgent, fetch, config.cacheDir).start();
-  // Switzerland's charge points and live states (BFE); PLACES_CHARGING_BFE=0 leaves it out
-  if (process.env.PLACES_CHARGING_BFE !== "0")
-    new BfeFeed(charging, config.userAgent, fetch, config.cacheDir).start();
+    startFeed(new OcpdbFeed(charging, config.userAgent, fetch, config.cacheDir));
+  // France's, Finland's, Lithuania's, Ireland's, Greece's and Switzerland's, each while we serve
+  // the country
+  for (const feed of liveFeeds(charging, servedCountries, config.userAgent, config.cacheDir))
+    startFeed(feed);
   // Belgium's charge points (Eco-Movement, CC BY 4.0), only with their API token
   const ecoMovementToken = process.env.PLACES_ECOMOVEMENT_TOKEN?.trim();
   if (ecoMovementToken)
-    new EcoMovementFeed(
-      charging,
-      ecoMovementToken,
-      config.userAgent,
-      fetch,
-      config.cacheDir,
-    ).start();
+    startFeed(
+      new EcoMovementFeed(charging, ecoMovementToken, config.userAgent, fetch, config.cacheDir),
+    );
 }
 // live parking occupancy (DE: MobiData BW, NL: RDW, BE: Ghent); PLACES_PARKING=0 disables it.
 // The counts also teach the "usually busy" charts (parking-history.json): all RDW facilities
@@ -77,11 +83,14 @@ if (process.env.PLACES_PARKING !== "0") {
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
   parkingHistory.start(log);
   parking.start(log, { countNl: process.env.PLACES_PARKING_COUNT_NL !== "0" });
+  readers.push(parking);
 }
 // how busy other places are, one adapter per publisher; PLACES_OCCUPANCY=0 disables polling
 const occupancy = new OccupancyStore([zurichPools], join(config.cacheDir, "venue-history.json"));
-if (process.env.PLACES_OCCUPANCY !== "0")
+if (process.env.PLACES_OCCUPANCY !== "0") {
   occupancy.start(config.userAgent, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
+  readers.push(occupancy);
+}
 // `docker stop` sends SIGTERM to node as PID 1, which ignores it without a handler (Docker
 // then kills it after 10 s): save the histories and exit at once instead
 for (const signal of ["SIGTERM", "SIGINT"] as const)
@@ -95,8 +104,10 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
 // German station prices need the MTS-K approval: until then PLACES_FUEL_EXAMPLE=<dir> loads
 // the hand-written example (apps/places/test/fixtures), marked as such in the UI
 const fuel = new FuelStore(config.userAgent, fetch, servedCountries);
-if (process.env.PLACES_FUEL !== "0")
+if (process.env.PLACES_FUEL !== "0") {
   fuel.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+  readers.push(fuel);
+}
 if (process.env.PLACES_FUEL_EXAMPLE)
   console.log(`fuel example: ${fuel.loadExample(process.env.PLACES_FUEL_EXAMPLE)} stations`);
 // air quality (DE: Umweltbundesamt, BE: IRCEL-CELINE), hourly; PLACES_AIR=0 disables polling
@@ -105,6 +116,7 @@ const airBe = new IrcelStore(config.userAgent);
 if (process.env.PLACES_AIR !== "0") {
   air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+  readers.push(air, airBe);
 }
 // the countries and the area of the map; the reviews below load what is in it
 watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
@@ -115,6 +127,7 @@ const terrain = terrainHeight(config.terrainFile);
 const reviewMirror =
   process.env.PLACES_REVIEWS_MIRROR !== "0" ? new ReviewMirror(config.userAgent) : undefined;
 reviewMirror?.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+if (reviewMirror) readers.push(reviewMirror);
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "imagery-coverage.json"), "utf8"),
 ) as Coverage;
@@ -137,10 +150,13 @@ const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? [], {
 });
 if (process.env.PLACES_WARNINGS !== "0") {
   warnings.start();
-  if (process.env.PLACES_METEOALARM !== "0")
+  readers.push(warnings);
+  if (process.env.PLACES_METEOALARM !== "0") {
     meteoalarm.start(process.env.PLACES_METEOALARM_AREAS === "1", (msg) =>
       console.log(`${new Date().toISOString()} ${msg}`),
     );
+    readers.push(meteoalarm);
+  }
 }
 const tiles = new TileCache({
   dir: join(config.cacheDir, "imagery"),
@@ -151,7 +167,34 @@ const tiles = new TileCache({
   ratePerSecond: config.imagery.ratePerSecond,
 });
 void tiles.prune();
+// Switzerland's and Austria's own rain products drawn in; PLACES_RADAR_FOREIGN=0: DWD's alone
+const radar = new RadarService(
+  config.userAgent,
+  undefined,
+  process.env.PLACES_RADAR_FOREIGN !== "0"
+    ? {
+        radar: new ForeignRadar(config.userAgent),
+        outlines: { CH: coverage.CH, LI: coverage.LI, AT: coverage.AT } as RadarOutlines,
+      }
+    : undefined,
+  // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
+  process.env.PLACES_RADAR_OPERA !== "0"
+    ? { radar: new OperaRadar(config.userAgent), around: () => aroundArea(region()) }
+    : undefined,
+);
+const forecast = new ForecastService(
+  config.userAgent,
+  fetch,
+  firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
+  new MetnoForecasts(config.userAgent),
+);
+// asked while someone looks; and by us when nobody has for an hour
+readers.push(radar, forecast);
+const askFeeds = () => void askIdle([...radar.onDemand(), ...forecast.onDemand()]);
+setTimeout(askFeeds, 60_000).unref();
+setInterval(askFeeds, 5 * 60_000).unref();
 const app = createApp({
+  feeds: () => statusOf(readers),
   // shared place links' previews in messengers (src/preview)
   previews: new LinkPreviews(config.preview),
   ...(config.preview.publicOrigin ? { publicOrigin: config.preview.publicOrigin } : {}),
@@ -177,28 +220,9 @@ const app = createApp({
   // a review is public for good: few per person, and a daily cap across everyone
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
   ...(reviewMirror ? { reviewMirror } : {}),
-  // Switzerland's and Austria's own rain products drawn in; PLACES_RADAR_FOREIGN=0: DWD's alone
-  radar: new RadarService(
-    config.userAgent,
-    undefined,
-    process.env.PLACES_RADAR_FOREIGN !== "0"
-      ? {
-          radar: new ForeignRadar(config.userAgent),
-          outlines: { CH: coverage.CH, LI: coverage.LI, AT: coverage.AT } as RadarOutlines,
-        }
-      : undefined,
-    // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
-    process.env.PLACES_RADAR_OPERA !== "0"
-      ? { radar: new OperaRadar(config.userAgent), around: () => aroundArea(region()) }
-      : undefined,
-  ),
+  radar,
   android: new AndroidReleases(config.androidRepo, config.userAgent),
-  forecast: new ForecastService(
-    config.userAgent,
-    fetch,
-    firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
-    new MetnoForecasts(config.userAgent),
-  ),
+  forecast,
   userAgent: config.userAgent,
   secret: config.secret,
   publicPrefix: config.publicPrefix,

@@ -211,6 +211,9 @@ export class PackedLocations {
   private starts: Uint32Array = new Uint32Array(0);
   private rows: Uint32Array = new Uint32Array(0);
 
+  /** The newest time a location has (ms), 0: none has one. */
+  newest = 0;
+
   static of(locations: Iterable<FeedLocation>): PackedLocations {
     const packed = new PackedLocations();
     for (const loc of locations) packed.add(loc);
@@ -224,6 +227,7 @@ export class PackedLocations {
   }
 
   add(loc: FeedLocation): void {
+    if (loc.updated) this.newest = Math.max(this.newest, Date.parse(loc.updated) || 0);
     if (loc.evseIds === undefined) {
       this.evseIds?.push("");
       this.addText(loc, JSON.stringify(loc));

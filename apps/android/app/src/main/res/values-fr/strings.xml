@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Sources des images et licences</string>
     <string name="aboutTraffic">Les gestionnaires routiers publient les informations de trafic en temps réel sous forme de données ouvertes.</string>
     <string-array name="aboutTrafficSources">
-        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg et la ville de Hambourg</item>
+        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg, la ville de Hambourg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg et LBV.SH</item>
         <item>Pays-Bas – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
@@ -140,6 +140,7 @@
     <string name="destinationRight">sur la droite</string>
     <string name="directions">Itinéraire</string>
     <string name="droppedPin">Repère placé</string>
+    <string name="placeDetails">Détails</string>
     <string name="elevationProfile">Dénivelé</string>
     <string name="elevationRange">Point bas %1$s m, point haut %2$s m</string>
     <string name="exitNumber">Sortie %1$s</string>
@@ -150,6 +151,9 @@
     <string name="shortest">Le plus court</string>
     <string name="followingLocation">Suit votre position</string>
     <string name="forecast">Météo</string>
+    <string name="forecastHours">Prochaines heures</string>
+    <string name="forecastRain">Précipitations</string>
+    <string name="forecastWind">Vent</string>
     <string name="forecastSource">Prévisions : Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Prévisions : d\'après les données de MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Point de départ</string>
@@ -295,6 +299,8 @@
     <string name="photoCredit">Photo : %1$s</string>
     <string name="photoOf">Photo de %1$s</string>
     <string name="placeRemoved">%1$s supprimé</string>
+    <string name="savedFull">Non enregistré : vous avez déjà %1$s lieux enregistrés, le maximum possible. Supprimez d\'abord un lieu dont vous n\'avez plus besoin.</string>
+    <string name="savedNotStored">Vos lieux enregistrés n\'ont pas pu être stockés : la mémoire de ce téléphone est pleine. Les dernières modifications seront perdues à la fermeture de l\'application. Libérez de l\'espace, puis enregistrez à nouveau.</string>
     <string name="platform">Voie %1$s</string>
     <string name="platformChanged">Voie %1$s (modifiée)</string>
     <string name="pointMoved">%1$s : maintenant en position %2$s sur %3$s</string>
@@ -332,6 +338,7 @@
     <string name="saved">Enregistré</string>
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
+    <string name="tooManyRequests">Trop de requêtes sont venues de votre connexion. Attendez une minute, puis réessayez.</string>
     <string name="searchOfflineHint">Résultats hors ligne des cartes enregistrées</string>
     <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
@@ -394,6 +401,20 @@
     <string name="stopNavigation">Terminer</string>
     <string name="stopNumber">Étape %1$s</string>
     <string name="legDurationFrom">%1$s depuis %2$s</string>
+    <string name="stopTimesAt">Horaires à l’étape %1$s</string>
+    <string name="addStay">Ajouter une durée sur place</string>
+    <string name="stay">Durée sur place</string>
+    <string name="noStay">Aucune</string>
+    <string name="stayFor">%1$s sur place</string>
+    <string name="beThereBy">Y être au plus tard à</string>
+    <string name="thereByTime">y être au plus tard à %1$s</string>
+    <string name="leaveNotBefore">Ne pas repartir avant</string>
+    <string name="leaveFromTime">repartir après %1$s</string>
+    <string name="removeStopTimes">Supprimer les horaires</string>
+    <string name="atStops">dont %1$s aux étapes</string>
+    <string name="stopTooLate">Vous arrivez à l’étape %1$s avec %2$s de retard.</string>
+    <string name="closedOnArrival">%1$s est fermé à votre arrivée à %2$s</string>
+    <string name="closesDuringStay">%1$s ferme pendant votre visite, à %2$s.</string>
     <string name="stopReached">Étape atteinte : %1$s</string>
     <string name="stopsBetween">%1$s arrêts</string>
     <string name="stopsBetweenOne">1 arrêt</string>
@@ -447,6 +468,7 @@
     <string name="transit">Transports en commun</string>
     <string name="transitEarlier">Plus tôt</string>
     <string name="transitError">Les transports en commun ne sont pas disponibles pour le moment.</string>
+    <string name="transitBusy">De nombreux trajets sont recherchés en ce moment. Réessayez dans un instant.</string>
     <string name="transitLater">Plus tard</string>
     <string name="transitNone">Aucun trajet trouvé.</string>
     <string name="transitSearching">Recherche de trajets…</string>
@@ -604,7 +626,13 @@
     <string name="evChargeMin">≈ %1$s min de recharge</string>
     <string name="evTotal">Environ %1$s de recharge : %2$s avec les arrêts.</string>
     <string name="evAddStops">Les ajouter à l\'itinéraire</string>
-    <string name="evNote">Bornes rapides (50 kW et plus) le long de l\'itinéraire, en repartant chaque fois avec une batterie pleine. Vérifiez la disponibilité avant de partir.</string>
+    <string name="evAssumes">Suppose %1$s de batterie au départ, au moins %2$s restants à chaque borne et à destination, et l’autonomie saisie. La vitesse, le froid et le relief la modifient. Vérifiez la disponibilité avant de partir.</string>
+    <string name="evStart">Batterie au départ</string>
+    <string name="evReserve">Garder au moins</string>
+    <string name="evFromTo">batterie %1$s → %2$s</string>
+    <string name="evArrive">Arrivée avec ≈ %1$s de batterie.</string>
+    <string name="evBelowReserve">La batterie descend sous ce que vous voulez garder.</string>
+    <string name="evTimeUnknown">Temps de recharge et durée totale inconnus. La puissance de recharge manque.</string>
     <string name="evNoStop">L\'autonomie couvre ce trajet sans recharge.</string>
     <string name="evPlanning">Recherche de bornes sur le trajet…</string>
     <string name="evUnavailable">Les bornes ne peuvent pas être recherchées pour le moment. Réessayez plus tard.</string>
@@ -754,9 +782,20 @@
     <string name="rememberRecent">Mémoriser les lieux récents</string>
     <string name="rememberRecentHint">Conserver sur cet appareil les lieux choisis dans les résultats de recherche et les destinations de navigation. Désactiver cette option conserve les entrées précédentes.</string>
     <string name="dataHint">Les lieux enregistrés ne sont stockés que sur ce téléphone. Exportez-les comme sauvegarde ou pour les déplacer vers un autre appareil ou une autre application.</string>
+    <string name="yourReviews">Vos avis</string>
+    <string name="reviewKeyHint">Vos avis sont signés avec une clé que seul ce téléphone possède, et elle seule permet de les modifier ou de les supprimer. Sauvegardez-la, sinon elle est perdue quand vous supprimez l\'application.</string>
+    <string name="reviewKeyBackUp">Sauvegarder la clé des avis</string>
+    <string name="reviewKeyWarning">Toute personne qui a ce fichier peut modifier et supprimer vos avis et en écrire de nouveaux en votre nom. Gardez-le dans un endroit auquel personne d\'autre n\'a accès et ne l\'envoyez à personne.</string>
+    <string name="reviewKeySave">Enregistrer le fichier</string>
+    <string name="reviewKeyRestore">Restaurer la clé des avis</string>
+    <string name="reviewKeyRestored">Clé restaurée : vous pouvez modifier et supprimer les avis signés avec elle.</string>
+    <string name="reviewKeyInvalid">Ce fichier ne contient pas de clé d\'avis.</string>
+    <string name="reviewKeyNotKept">La clé n\'a pas pu être enregistrée sur ce téléphone.</string>
+    <string name="reviewKeyBound">Les avis que vous avez écrits avec une version plus ancienne de l\'application ne peuvent être modifiés et supprimés que sur ce téléphone : Android ne laisse pas sortir leur clé.</string>
     <string name="exportGeoJSON">Exporter les lieux enregistrés (GeoJSON)</string>
     <string name="exportGPX">Exporter les lieux enregistrés (GPX)</string>
     <string name="transferSend">Envoyer vers un autre appareil</string>
+    <string name="transferTooLong">Trop de lieux pour un lien. Utilisez plutôt l\'exportation dans un fichier.</string>
     <string name="importPlaces">Importer des lieux (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s lieux importés.</string>
     <string name="importNone">Aucun nouveau lieu trouvé dans ce fichier.</string>
@@ -772,6 +811,7 @@
     <string name="shareListNoHome">Domicile et travail ne sont pas inclus.</string>
     <string name="shareListNotes">Inclure mes notes</string>
     <string name="shareListLong">Ce lien est long : certaines applications coupent les longs messages (Telegram, SMS). Retirez les notes ou envoyez plutôt la liste sous forme de fichier.</string>
+    <string name="shareListTooMany">Cette liste contient %1$s lieux, un lien en contient %2$s au maximum. Divisez la liste ou exportez vos lieux dans un fichier depuis les paramètres.</string>
     <string name="sharedList">Liste partagée</string>
     <string name="sharedListPlaces">%1$s lieux</string>
     <string name="sharedListOnePlace">1 lieu</string>
@@ -827,6 +867,14 @@
     <string name="searchReviews">Rechercher dans les avis (%1$d)</string>
     <string name="noMatchingReviews">Aucun avis correspondant.</string>
     <string name="writeReview">Écrire un avis</string>
+    <string name="reviewEdit">Modifier votre avis</string>
+    <string name="reviewDelete">Supprimer votre avis</string>
+    <string name="reviewDeleteAsk">Il disparaît ici et sur Mangrove, avec ses photos. Les copies que d\'autres ont déjà faites peuvent subsister.</string>
+    <string name="reviewSave">Enregistrer les modifications</string>
+    <string name="reviewChanged">Vos modifications sont publiées.</string>
+    <string name="reviewDeleted">Votre avis est supprimé.</string>
+    <string name="reviewChangeFailed">L\'avis n\'a pas pu être modifié. Réessayez plus tard.</string>
+    <string name="reviewPhoto">Photo de cet avis</string>
     <string name="reviewThanks">Merci – votre avis est publié.</string>
     <string name="reviewModified">Modifié pour l’affichage</string>
     <string name="reviewAverage">%1$s sur 5 étoiles</string>
@@ -1033,13 +1081,16 @@
     <string name="trafficPartlyUnknown">Pas de données de trafic en direct pour une partie de cet itinéraire.</string>
     <string name="transitNotIn">%1$s : les transports en commun ne sont pas encore disponibles, leurs horaires ne sont pas dans OpenWebMap.</string>
     <string name="transitPartlyIn">%1$s : les bus, trams et trains du pays ne sont pas encore inclus. Ici ne sont affichés que les lignes transfrontalières et quelques cars longue distance.</string>
-    <string name="transitIncomplete">%1$s : seuls les horaires de certaines régions et villes sont inclus pour l\'instant, parfois seulement pour les deux prochaines semaines. Des trajets peuvent manquer.</string>
+    <string name="transitIncomplete">%1$s : seuls certains horaires sont inclus pour l\'instant, souvent ceux de quelques régions et villes ou des trains seulement, parfois seulement pour les deux prochaines semaines. Des trajets peuvent manquer.</string>
+    <string name="transitNoTrains">%1$s : la plupart des trains manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
+    <string name="transitNoCities">%1$s : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes manquent encore. Il peut exister de meilleurs trajets que ceux affichés.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>
     <string name="networkLocal">Itinéraire local</string>
     <string name="routesHere">Itinéraires ici</string>
     <string name="imageryCredit">Imagerie</string>
+    <string name="imageryCreditUnknown">Photos aériennes et images satellite : voir les crédits</string>
     <string name="imageryZoomIn">Zoomez pour voir les images satellite</string>
     <string name="imageryNoneHere">Pas encore de photos aériennes ouvertes pour cette zone.</string>
     <string name="activeNow">En cours</string>
@@ -1059,6 +1110,7 @@
     <string name="causeWeather">Météo</string>
     <string name="arriveAround">arrivée %1$s</string>
     <string name="localTime">%1$s, heure locale</string>
+    <string name="localTimeLabel">heure locale</string>
     <string name="localTimes">Horaires à l’heure locale de chaque arrêt.</string>
     <string name="chooseCategory">Choisissez une ou plusieurs catégories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

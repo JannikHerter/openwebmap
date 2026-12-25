@@ -16,6 +16,8 @@ export interface CreditedFeed {
   updated?: string;
   /** Not the timetable but its delays and alerts. */
   realtime?: boolean;
+  /** Not the timetable but where its stops are. */
+  positions?: boolean;
 }
 
 const TEXTS = {
@@ -31,6 +33,7 @@ const TEXTS = {
     licence: "Licence",
     updated: "File of",
     realtime: "Delays and alerts",
+    positions: "station positions, some corrected by us",
     europe: "Across borders",
     legal: "Legal notice",
     legalPath: "/legal-notice",
@@ -46,6 +49,7 @@ const TEXTS = {
     licence: "Lizenz",
     updated: "Datei vom",
     realtime: "Verspätungen und Meldungen",
+    positions: "Lage der Bahnhöfe, teils von uns korrigiert",
     europe: "Grenzüberschreitend",
     legal: "Impressum",
     legalPath: "/impressum",
@@ -61,6 +65,7 @@ const TEXTS = {
     licence: "Licentie",
     updated: "Bestand van",
     realtime: "Vertragingen en meldingen",
+    positions: "ligging van de stations, deels door ons gecorrigeerd",
     europe: "Grensoverschrijdend",
     legal: "Juridische kennisgeving",
     legalPath: "/nl/legal-notice",
@@ -76,6 +81,7 @@ const TEXTS = {
     licence: "Licence",
     updated: "Fichier du",
     realtime: "Retards et alertes",
+    positions: "position des gares, en partie corrigée par nous",
     europe: "Transfrontalier",
     legal: "Mentions légales",
     legalPath: "/fr/legal-notice",
@@ -91,6 +97,7 @@ const TEXTS = {
     licence: "Lisans",
     updated: "Dosya tarihi",
     realtime: "Gecikmeler ve uyarılar",
+    positions: "istasyonların konumları, bir kısmını düzelttik",
     europe: "Sınır ötesi",
     legal: "Yasal bilgiler",
     legalPath: "/tr/legal-notice",
@@ -106,11 +113,29 @@ const TEXTS = {
     licence: "الترخيص",
     updated: "تاريخ الملف",
     realtime: "التأخيرات والتنبيهات",
+    positions: "مواقع المحطات، صحّحنا بعضها",
     europe: "عبر الحدود",
     legal: "إشعار قانوني",
     legalPath: "/ar/legal-notice",
   },
 } as const;
+
+/**
+ * Publishers whose terms ask for their logo, not only their name, "in a clearly visible position in any
+ * application" (https://www.traffic4cyprus.org.cy/pages/terms-and-conditions, read 2026-12-24): above
+ * the lists, while one of their files is loaded. The picture is the web app's (apps/web/public), so
+ * nothing is asked of the publisher's server.
+ */
+const LOGOS = [
+  {
+    publisher: /^CYNAP\b/,
+    name: "CYNAP",
+    url: "https://www.traffic4cyprus.org.cy/",
+    image: "/cynap-logo.png",
+    width: 218,
+    height: 48,
+  },
+];
 
 /** How the merged timetable is made: the ODbL asks for "the method of making the alterations" (4.6 b). */
 const METHOD =
@@ -164,6 +189,8 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
       code === "EU" ? t.europe : /^[A-Z]{2}$/.test(code) ? (region.of(code) ?? code) : "";
     groups.set(name, [...(groups.get(name) ?? []), f]);
   }
+  const note = (f: CreditedFeed) =>
+    f.realtime ? ` (${t.realtime})` : f.positions ? ` (${t.positions})` : "";
   const odbl = feeds.some((f) => f.licence?.startsWith("ODbL"));
   // CC BY-SA asks it of who shares a database made from theirs, so not for alerts, which aren't in it
   const shareAlike = feeds.some((f) => !f.realtime && f.licence?.startsWith("CC BY-SA"));
@@ -178,13 +205,17 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
           .map((f) => {
             const when = f.updated && !Number.isNaN(Date.parse(f.updated));
             return (
-              `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${f.realtime ? ` (${t.realtime})` : ""}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
+              `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${note(f)}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
               `<td>${when ? `<time datetime="${html(f.updated ?? "")}">${day.format(new Date(f.updated ?? ""))}</time>` : ""}</td></tr>`
             );
           }),
       );
       return `${country ? `<h2>${html(country)}</h2>\n` : ""}<table><thead><tr><th>${t.publisher}</th><th>${t.licence}</th><th>${t.updated}</th></tr></thead><tbody>\n${[...rows].join("\n")}\n</tbody></table>`;
     });
+  const logos = LOGOS.filter((l) => feeds.some((f) => l.publisher.test(f.credit))).map(
+    (l) =>
+      `<a class="logo" href="${l.url}" rel="noopener noreferrer"><img src="${l.image}" alt="${l.name}" width="${l.width}" height="${l.height}" /></a>`,
+  );
   return `<!doctype html>
 <html lang="${locale}"${locale === "ar" ? ' dir="rtl"' : ""}>
 <head>
@@ -194,7 +225,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
 <meta name="robots" content="noindex" />
 <link rel="icon" href="/icon.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="/legal.css" />
-<style>table { width: 100%; border-collapse: collapse } th, td { padding: 0.3rem 0; padding-inline-end: 1rem; text-align: start; vertical-align: top } td:first-child { overflow-wrap: anywhere } th:first-child { width: 55% } th:last-child, td:last-child { white-space: nowrap; padding-inline-end: 0 }</style>
+<style>table { width: 100%; border-collapse: collapse } th, td { padding: 0.3rem 0; padding-inline-end: 1rem; text-align: start; vertical-align: top } td:first-child { overflow-wrap: anywhere } th:first-child { width: 55% } th:last-child, td:last-child { white-space: nowrap; padding-inline-end: 0 } .logo { display: inline-block; padding: 12px 16px; border-radius: 8px; background: #fff } .logo img { display: block; max-width: 100%; height: auto }</style>
 <title>${t.title} · OpenWebMap</title>
 </head>
 <body>
@@ -202,7 +233,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
 <nav><a href="${t.legalPath}">${t.legal}</a></nav></header>
 <main>
 <h1>${t.title}</h1>
-<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>
+<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}
 ${sections.join("\n")}
 </main>
 </body>

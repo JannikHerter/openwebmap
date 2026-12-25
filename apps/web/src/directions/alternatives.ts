@@ -1,5 +1,5 @@
 import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
-import { CUT_OFF_M } from "./routeDetails.ts";
+import { CUT_OFF_M } from "./trace.ts";
 import type { Maneuver, StreetMode } from "./valhalla.ts";
 
 /**
@@ -163,27 +163,70 @@ const kx = (lat: number) => 111_320 * Math.cos((lat * Math.PI) / 180);
 const CELL_M = 250;
 
 /**
+ * Longest straight piece of the route index. A segment runs straight in longitude and latitude
+ * (`samples`, `pointAt`), but the index is flat, each point scaled by its own latitude: there
+ * the same segment is a curve. A ferry's 200 km lie a kilometre beside the straight line
+ * between their ends, 2 km some centimetres.
+ */
+const MAX_PIECE_M = 2_000;
+
+/** The shape with its long segments cut into pieces, and the metres along it at each point. */
+function inPieces(shape: LngLat[], metres: number[]): { points: LngLat[]; along: number[] } {
+  const points = shape.slice(0, 1);
+  const along = metres.slice(0, 1);
+  for (let i = 1; i < shape.length; i++) {
+    const a = shape[i - 1] as LngLat;
+    const b = shape[i] as LngLat;
+    const m0 = metres[i - 1] ?? 0;
+    const m1 = metres[i] ?? m0;
+    const n = Math.ceil((m1 - m0) / MAX_PIECE_M);
+    for (let k = 1; k < n; k++) {
+      const f = k / n;
+      points.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+      along.push(m0 + (m1 - m0) * f);
+    }
+    points.push(b);
+    along.push(m1);
+  }
+  return { points, along };
+}
+
+/** Where the line from `w` east to `e` is at `x`, or its nearer end. */
+function yAt(w: readonly [number, number], e: readonly [number, number], x: number): number {
+  if (x <= w[0]) return w[1];
+  if (x >= e[0]) return e[1];
+  return w[1] + ((e[1] - w[1]) * (x - w[0])) / (e[0] - w[0]);
+}
+
+/**
  * Nearest-point lookups on a long route shape: a grid of its segments, so comparing two
  * 800 km routes doesn't snap every sample against every segment.
  */
 export function routeIndex(shape: LngLat[], metres: number[]) {
   const cells = new Map<number, number[]>();
   const key = (cx: number, cy: number) => cx * 1_000_000 + cy;
-  const xy = shape.map(([lon, lat]) => [lon * kx(lat), lat * KY] as const);
-  for (let i = 0; i < shape.length - 1; i++) {
+  const { points, along } = inPieces(shape, metres);
+  const xy = points.map(([lon, lat]) => [lon * kx(lat), lat * KY] as const);
+  for (let i = 0; i < xy.length - 1; i++) {
     const a = xy[i] as readonly [number, number];
     const b = xy[i + 1] as readonly [number, number];
     const x0 = Math.floor(Math.min(a[0], b[0]) / CELL_M);
     const x1 = Math.floor(Math.max(a[0], b[0]) / CELL_M);
-    const y0 = Math.floor(Math.min(a[1], b[1]) / CELL_M);
-    const y1 = Math.floor(Math.max(a[1], b[1]) / CELL_M);
-    for (let cx = x0; cx <= x1; cx++)
-      for (let cy = y0; cy <= y1; cy++) {
+    const slanted = Math.floor(a[1] / CELL_M) !== Math.floor(b[1] / CELL_M) && x1 > x0;
+    // Of the box around it only the cells the line runs through: around a ferry of 180 km it
+    // has half a million. West to east, so a road driven back gets the same ones.
+    const [w, e] = a[0] <= b[0] ? [a, b] : [b, a];
+    for (let cx = x0; cx <= x1; cx++) {
+      const from = slanted ? yAt(w, e, cx * CELL_M) : a[1];
+      const to = slanted ? yAt(w, e, (cx + 1) * CELL_M) : b[1];
+      const top = Math.floor(Math.max(from, to) / CELL_M);
+      for (let cy = Math.floor(Math.min(from, to) / CELL_M); cy <= top; cy++) {
         const k = key(cx, cy);
         const list = cells.get(k);
         if (list) list.push(i);
         else cells.set(k, [i]);
       }
+    }
   }
   /** The nearest point within `maxM`: its distance and how far along the route it is. */
   return (p: LngLat, maxM = SAME_ROAD_M): { distanceM: number; alongM: number } | undefined => {
@@ -209,8 +252,8 @@ export function routeIndex(shape: LngLat[], metres: number[]) {
           if (Math.abs(x) > maxM || Math.abs(y) > maxM) continue;
           const d = Math.hypot(x, y);
           if (d > maxM || (best && d >= best.distanceM)) continue;
-          const m0 = metres[i] ?? 0;
-          best = { distanceM: d, alongM: m0 + ((metres[i + 1] ?? m0) - m0) * t };
+          const m0 = along[i] ?? 0;
+          best = { distanceM: d, alongM: m0 + ((along[i + 1] ?? m0) - m0) * t };
         }
     return best;
   };
