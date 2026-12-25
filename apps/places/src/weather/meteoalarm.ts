@@ -417,6 +417,8 @@ export class MeteoAlarm {
   /** Loads the area codes again; set while they are in use (`start`). */
   private reloadAreas: (() => void) | undefined;
   private points = 0;
+  /** The areas in memory: warnings for one administrative area share its outline. */
+  private readonly shapes = new Set<Shape>();
   private running = 0;
   private readonly waiting: Array<() => void> = [];
 
@@ -529,7 +531,7 @@ export class MeteoAlarm {
         this.outlines,
       );
       country.alerts.set(url, alert);
-      this.points += pointsOf(alert);
+      this.count(alert);
     };
     const queue = missing.values();
     await Promise.all(
@@ -553,9 +555,18 @@ export class MeteoAlarm {
     }
     country.unplaced = unplaced;
     this.points = 0;
-    for (const c of this.countries) for (const a of c.alerts.values()) this.points += pointsOf(a);
+    this.shapes.clear();
+    for (const c of this.countries) for (const a of c.alerts.values()) this.count(a);
     if (errors.length)
       throw new Error(`${errors.length} of ${listed.length} files not read, e.g. ${errors[0]}`);
+  }
+
+  private count(alert: Alert): void {
+    for (const shape of alert.warnings.flatMap((w) => w.shapes)) {
+      if (this.shapes.has(shape)) continue;
+      this.shapes.add(shape);
+      this.points += shape.points;
+    }
   }
 
   /** Asks the countries that are due, each on its own: a stormy one doesn't hold up the rest. */
@@ -620,6 +631,3 @@ export class MeteoAlarm {
     setInterval(summary, 600_000).unref();
   }
 }
-
-const pointsOf = (alert: Alert) =>
-  alert.warnings.reduce((n, w) => n + w.shapes.reduce((m, s) => m + s.points, 0), 0);

@@ -1,9 +1,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import { WarningStore } from "../src/weather/dwd.ts";
 import { MeteoAlarm, parseCap } from "../src/weather/meteoalarm.ts";
-import { AREA_RULES, foldName, loadOsmAreas } from "../src/weather/osm-areas.ts";
+import {
+  AREA_PRECISION,
+  AREA_RULES,
+  foldName,
+  loadOsmAreas,
+  OsmAreas,
+} from "../src/weather/osm-areas.ts";
 import { inShape, shapeOf } from "../src/weather/shapes.ts";
 
 type At = [lon: number, lat: number];
@@ -24,6 +31,8 @@ const capFor = (...areas: [areaDesc: string, ...ids: string[]][]) =>
       .map(([d, ...ids]) => `<area><areaDesc>${d}</areaDesc>${ids.map(geocode).join("")}</area>`)
       .join(""),
   );
+const entry = (id: string, code: string) =>
+  `<entry>${geocode(code)}<expires>2026-12-22T07:00:00Z</expires><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-poland/${id}"/></entry>`;
 const POZNAN: [string, string] = ["powiat poznański", "EMMA_ID:PL3021"];
 const SWARZEDZ: At = [17.08, 52.41];
 const DURING = Date.parse("2026-12-21T23:00:00Z");
@@ -135,8 +144,6 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
   });
 
   it("draws them on the map; a gap stays only while an area is missing", async () => {
-    const entry = (id: string, code: string) =>
-      `<entry>${geocode(code)}<expires>2026-12-22T07:00:00Z</expires><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-poland/${id}"/></entry>`;
     const poll = async (...areas: [string, string][]) => {
       const files = Object.fromEntries(areas.map((area, i) => [`w${i}`, capFor(area)]));
       const feed = `<feed>${areas.map(([, code], i) => entry(`w${i}`, code)).join("")}</feed>`;
@@ -157,8 +164,26 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
     expect(part.gaps).toMatchObject([{ country: "pl", why: "areas" }]);
   });
 
-  it("shares an outline between warnings", () => {
-    const place = () => osm.place([POZNAN[1]], POZNAN[0]).shapes;
-    expect(place()).toBe(place());
+  it("counts an outline once that many warnings share, so a storm doesn't fill the memory", async () => {
+    // 40 warnings for an area of 100,000 points: more than the 3 million that may be kept
+    const circle = Array.from({ length: 100_000 }, (_, i): At => {
+      const angle = (i / 99_999) * 2 * Math.PI;
+      return [20 + Math.cos(angle), 55 + Math.sin(angle)];
+    });
+    const large = new OsmAreas({
+      licence: "",
+      lines: [encodePolyline(circle, AREA_PRECISION)],
+      areas: { lt: [["a", "0"]] },
+    });
+    const ids = Array.from({ length: 40 }, (_, i) => `w${i}`);
+    const feed = `<feed>${ids.map((id) => entry(id, "EMMA_ID:LT001")).join("")}</feed>`;
+    const cap = capFor(["A", "EMMA_ID:LT001"]);
+    const answer = (async (url: string) =>
+      new Response(url.includes("feeds-poland") ? cap : feed)) as typeof fetch;
+    const store = new MeteoAlarm(["lt"], "test", answer, large);
+    const failed: string[] = [];
+    await store.poll(DURING, (line) => failed.push(line));
+    expect(failed).toEqual([]);
+    expect(store.summary(DURING)).toContain("40 warnings");
   });
 });
