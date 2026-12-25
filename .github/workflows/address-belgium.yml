@@ -1,0 +1,102 @@
+name: Trial - search in Belgium with our own addresses, newest records
+# The same questions to three indexes: the Photon dump, a fresh import, and our own records with page views. The import shows
+# how much of a difference is only another day's or another database's data.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-belgium.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+  OSM_DATE: 261219
+  REFERENCE_RUN: 51631320862
+  REFERENCE: reference-belgium-261219
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  belgium:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Room
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-short-records
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: cargo build --release --locked -p owm-places -p owm-living
+        working-directory: engine
+      - run: cargo build --release --locked
+        working-directory: apps/geocoder
+      # the extract that address-reference.yml kept: runners often can't reach Geofabrik
+      - uses: actions/cache/restore@v6
+        with:
+          path: map.osm.pbf
+          key: extract-europe/belgium-261219
+          fail-on-cache-miss: true
+      - run: |
+          echo "4f715b5867dc5eb2462059ce8c6ec9ac  map.osm.pbf" | md5sum -c
+          mkdir -p data/valhalla; mv map.osm.pbf data/valhalla/region.osm.pbf
+          scripts/data/download.sh photon
+          gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference; ls -l reference data/photon
+      # page views (CC0), one download for all runs
+      - uses: actions/cache/restore@v6
+        with:
+          path: qrank.csv.gz
+          key: qrank-2026-12
+          fail-on-cache-miss: true
+      - name: Our records
+        run: |
+          set -o pipefail; mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          timed "the store" $b/owm-living build data/valhalla/region.osm.pbf store 1024 | tail -1
+          rm data/valhalla/region.osm.pbf; zcat qrank.csv.gz > qrank.csv
+          timed "all records" $b/owm-places records --views qrank.csv store ours.jsonl 2>&1 | tail -4; ls -l ours.jsonl
+          mkfifo import.jsonl; zstd -dc reference/dump.jsonl.zst > import.jsonl &
+          $b/owm-places score ours.jsonl import.jsonl out/differences.tsv | tee out/score.txt; zstd -10 -q --rm out/differences.tsv
+      - name: Three indexes
+        run: |
+          set -o pipefail
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
+          build() {
+            apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+              --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
+          }
+          zstd -dc data/photon/belgium.jsonl.zst | build dump
+          zstd -dc reference/dump.jsonl.zst | build import
+          build ours < ours.jsonl; du -sh index-*
+      - name: The same questions to all
+        run: |
+          engines=(); port=2401
+          for i in dump import ours; do
+            apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+            curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
+            engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
+          done
+          node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files belgium --n 300 --out out/europe.jsonl | tail -3
+          node apps/geocoder/eval/gen.ts --dumps data/photon --countries be --out out/four.jsonl | tail -3
+          node apps/geocoder/eval/landmarks.ts --out all.jsonl | tail -1
+          grep '"country":"be"' all.jsonl > out/landmarks.jsonl
+          for s in europe four landmarks; do
+            node apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"
+            { echo '```'; cat "out/$s.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - if: always()
+        run: |
+          { echo '```'; cat out/times.txt out/score.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-belgium
+          path: out/
+          retention-days: 30
