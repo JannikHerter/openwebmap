@@ -1,12 +1,14 @@
 //! From OSM to a dump in one go, with the address rules of `owm-address`.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, BufRead};
 
 use owm_address::answer::{Kind as What, Rules};
 use owm_address::country::Role;
 use owm_address::geo::Spot;
+use owm_address::names;
 use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_address::{Answer, Evidence, Named};
 use owm_living::model::{Pos, Relation, Tags};
@@ -16,7 +18,7 @@ use crate::dump;
 use crate::extract::Region;
 use crate::importance::{self, Views};
 use crate::objects::{Object, Raw, group};
-use crate::postcodes::{self, Place, Sum, position};
+use crate::postcodes::{self, Stated, Sum, position};
 use crate::records::{self, Head, Parts, country};
 use crate::{middle, tags};
 
@@ -61,12 +63,12 @@ fn collect(region: &Region) -> io::Result<(Vec<Object>, Vec<Group>)> {
     Ok((all, groups))
 }
 
-fn parts(answer: &Answer, own: Id, by_id: &HashMap<Id, &Thing>) -> Parts {
+fn parts<'a>(answer: &Answer, own: Option<Id>, tags: impl Fn(Id) -> Option<&'a thing::Tags>) -> Parts {
     let what = word(answer.kind);
     let mut parts = Parts::default();
     // the tags of an object, or a name that is only written somewhere
     let mut add = |kind: &str, object: Option<Id>, name: Option<&str>| {
-        let tags = object.and_then(|o| by_id.get(&o)).into_iter().flat_map(|t| t.tags.iter());
+        let tags = object.and_then(&tags).into_iter().flat_map(|t| t.iter());
         // (of two that are the same the last counts)
         parts.add(what, kind, &tags.chain(name.map(|n| ("name", n))).collect::<Vec<_>>());
     };
@@ -77,7 +79,7 @@ fn parts(answer: &Answer, own: Id, by_id: &HashMap<Id, &Thing>) -> Parts {
     for (kind, n) in town.clone().chain(answer.parts.iter().map(|(r, n)| (part(r), n))) {
         // (the town can be one of the parts, and an object isn't a part of itself)
         let again = kind == "city" && town.clone().any(|(_, t)| t == n && !std::ptr::eq(t, n));
-        if *n != Named::Object(own) && !again {
+        if own.is_none_or(|own| *n != Named::Object(own)) && !again {
             match n {
                 Named::Object(id) => add(kind, Some(*id), None),
                 Named::Text(text) => add(kind, None, Some(text)),
@@ -146,12 +148,12 @@ pub struct Knowledge<'a> {
 
 impl Knowledge<'_> {
     /// All that is written about an object: its lines, those of the houses along it, and the postcode it counts for.
-    pub fn all(&self, o: &Object) -> io::Result<(Vec<Value>, Option<(postcodes::Key, Place)>)> {
+    pub fn all(&self, o: &Object) -> io::Result<(Vec<Value>, Option<Stated>)> {
         let answer = |o: &Object| self.evidence.ask(&self.rules, &o.thing, self.home);
         let (mut lines, mut stated) = (vec![], None);
         if let Some(answer) = answer(o) {
             lines = self.lines(o, &answer)?;
-            stated = postcodes::stated(&o.thing, &answer.country);
+            stated = postcodes::stated(&o.thing, &answer);
         }
         let mut houses = vec![];
         for house in self.evidence.houses_along(&o.thing) {
@@ -169,7 +171,7 @@ impl Knowledge<'_> {
 
     /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line.
     fn lines(&self, o: &Object, answer: &Answer) -> io::Result<Vec<Value>> {
-        let parts = parts(answer, o.thing.id, &self.by_id);
+        let parts = parts(answer, Some(o.thing.id), |id| Some(&self.by_id.get(&id)?.tags));
         let own = self.views.importance(&o.thing.tags)?;
         let mut rows: Vec<_> = o.rows.iter().map(|r| (Cow::Borrowed(r), o.center, own)).collect();
         if answer.same_as.is_some() {
@@ -203,18 +205,39 @@ impl Knowledge<'_> {
         };
         Ok(rows.into_iter().filter_map(line).collect())
     }
+}
 
-    /// The line of a postcode.
-    pub fn postcode(&self, (country, code): &postcodes::Key, houses: &Sum) -> Option<Value> {
-        let place = owm_address::postcodes::place(code, houses.middle()?);
-        let parts = match self.evidence.ask(&self.rules, &place, country) {
-            Some(answer) => parts(&answer, place.id, &self.by_id),
-            None => Parts::default(),
+/// The line of a postcode. `tags`: of the towns its houses are in, and of the borders around them.
+pub fn postcode<'a>(
+    (country, code): &postcodes::Key,
+    houses: &Sum,
+    tags: impl Fn(Id) -> Option<&'a thing::Tags>,
+) -> Option<Value> {
+    let answer = owm_address::postcodes::answer(country, code, &houses.homes, |id| tags(id)?.get("name"));
+    let mut parts = parts(&answer, None, &tags);
+    // the other towns can be searched for, if one house in 20 is there. (A town can lie in two municipalities, and be its
+    // point for some houses, its border for others and a text for more: each can have names that the others don't.)
+    let mut towns: BTreeMap<Result<String, Id>, (u64, BTreeSet<&Named>)> = BTreeMap::new();
+    for (town, n) in houses.homes.iter().filter_map(|(home, n)| Some((home.town.as_ref()?, n))) {
+        let name = match town {
+            Named::Object(id) => tags(*id).and_then(|t| t.get("name")).ok_or(*id),
+            Named::Text(name) => Ok(&**name),
         };
-        let (center, b) = (position(houses.middle()?), houses.bounds()?);
-        let bounds = (position(b.min), position(b.max));
-        Some(records::postcode(code, country, center, bounds, &parts, importance::POSTCODE))
+        let (count, forms) = towns.entry(name.map(names::key)).or_default();
+        *count += n;
+        forms.insert(town);
     }
+    let mut others: Vec<_> = towns.into_values().filter(|(n, _)| n * 20 >= houses.count).collect();
+    others.sort_by_key(|(n, _)| Reverse(*n));
+    for town in others.into_iter().flat_map(|(_, forms)| forms) {
+        match town {
+            Named::Object(id) => parts.also_in(tags(*id).into_iter().flat_map(|t| t.iter())),
+            Named::Text(name) => parts.also_in([("name", &**name)].into_iter()),
+        }
+    }
+    let (center, b) = (position(houses.middle()?), houses.bounds()?);
+    let bounds = (position(b.min), position(b.max));
+    Some(records::postcode(code, country, center, bounds, &parts, importance::POSTCODE))
 }
 
 /// What a dump starts with. `time`: how old the data is, empty if nobody said it.
@@ -277,13 +300,14 @@ pub fn run(
         for record in records {
             let (lines, stated) = record?;
             lines.into_iter().try_for_each(&mut each)?;
-            if let Some((key, at)) = stated {
-                sums.entry(key).or_default().add(at);
+            if let Some(one) = stated {
+                sums.entry(one.key.clone()).or_default().add(&one);
             }
         }
     }
     took("records");
-    sums.iter().filter_map(|(key, houses)| know.postcode(key, houses)).try_for_each(&mut each)?;
+    let tags = |id| Some(&know.by_id.get(&id)?.tags);
+    sums.iter().filter_map(|(key, houses)| postcode(key, houses, tags)).try_for_each(&mut each)?;
     took("postcodes");
     Ok(())
 }
@@ -291,6 +315,38 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use owm_address::postcodes::Home;
+
+    #[test]
+    fn a_town_is_one_for_a_postcode_whatever_its_form() {
+        let text = |name: &str| Named::Text(name.into());
+        let home = |town: Named, around: &str| Home {
+            town: Some(town),
+            parts: vec![(Role::Municipality, text(around))],
+        };
+        // 4 of 53 are in Dorf, 2 in Hof
+        let homes = [
+            (home(text("Ort"), "Ort"), 47),
+            (home(text("Dorf"), "Ort"), 1),
+            (home(Named::Object(Id::Node(1)), "Ort"), 1),
+            (home(Named::Object(Id::Relation(1)), "Au"), 2),
+            (home(text("Hof"), "Au"), 2),
+        ];
+        let point = thing::Tags::new([("name", "Dorf"), ("name:de", "Dorf")]);
+        let border = thing::Tags::new([("name", "dorf"), ("name:fr", "Village")]);
+        let tags = |id| match id {
+            Id::Node(1) => Some(&point),
+            Id::Relation(1) => Some(&border),
+            _ => None,
+        };
+        let one = Spot { x: 2_200_000_000, y: 1_400_000_000 };
+        let (x, y) = (one.x as u64, one.y as u64);
+        let (xx, yy) = (53 * (x * x) as u128, 53 * (y * y) as u128);
+        let houses = Sum { count: 53, x: 53 * x, y: 53 * y, xx, yy, homes: homes.into() };
+        let line = postcode(&("de".into(), "12345".into()), &houses, tags).unwrap();
+        let expected = json!({"city": "Ort", "other": ["Ort", "Dorf", "dorf"], "other:de": "Dorf", "other:fr": "Village"});
+        assert_eq!(line["content"][0]["address"], expected);
+    }
 
     #[test]
     fn a_town_can_be_found_by_the_names_of_its_border_and_of_its_point() {

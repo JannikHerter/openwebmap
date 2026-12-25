@@ -2,8 +2,11 @@
 //!
 //! Kept as sums in whole numbers, so that a house can be taken out again, and the order never matters.
 
+use std::collections::BTreeMap;
+
+use owm_address::Answer;
 use owm_address::geo::{Bounds, Spot, units};
-use owm_address::postcodes::Postcodes;
+use owm_address::postcodes::Home;
 use owm_address::thing::{Shape, Tags, Thing};
 use owm_living::cell::World;
 use owm_living::model::Pos;
@@ -24,45 +27,53 @@ pub fn is_area(tags: &Tags) -> bool {
     tags.get("boundary") == Some("postal_code")
 }
 
-/// The postcode an object says it has, if it can be one in its country, and where.
-pub fn stated(thing: &Thing, country: &str) -> Option<(Key, Place)> {
-    let mut one = Postcodes::default();
-    one.add(thing, country);
-    let area = thing.bounds().filter(|_| is_area(&thing.tags) && matches!(thing.shape, Shape::Area(_)));
-    let size = area.map_or([0; 2], |b| [b.max.x - b.min.x, b.max.y - b.min.y]);
-    one.iter().next().map(|(country, code, at)| ((country.into(), code.into()), Place { at, size }))
+/// What an object says about a postcode.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Stated {
+    pub key: Key,
+    pub place: Place,
+    pub home: Home,
 }
 
-/// The houses of a postcode: their number, and the sums of their positions and of the squares of those.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+/// The postcode an object says it has, if it can be one in its country, where, and in which town.
+pub fn stated(thing: &Thing, answer: &Answer) -> Option<Stated> {
+    let (code, at) = owm_address::postcodes::stated(thing, &answer.country)?;
+    let area = thing.bounds().filter(|_| is_area(&thing.tags) && matches!(thing.shape, Shape::Area(_)));
+    let size = area.map_or([0; 2], |b| [b.max.x - b.min.x, b.max.y - b.min.y]);
+    Some(Stated { key: (answer.country.clone(), code), place: Place { at, size }, home: Home::of(answer) })
+}
+
+/// The houses of a postcode: their number, the sums of their positions and of the squares of those, and how many are in
+/// which town.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct Sum {
     pub count: u64,
     pub x: u64,
     pub y: u64,
     pub xx: u128,
     pub yy: u128,
+    /// Without those that are zero.
+    pub homes: BTreeMap<Home, u64>,
 }
 
 impl Sum {
     /// An area counts like one house, with the squares it would have if one stood everywhere in it.
-    pub fn add(&mut self, Place { at, size }: Place) {
-        let (x, y) = (at.x as u64, at.y as u64);
-        let [xx, yy] =
-            [(x, size[0]), (y, size[1])].map(|(v, size)| (v as u128).pow(2) + (size as u128).pow(2) / 12);
-        self.join(&Sum { count: 1, x, y, xx, yy });
+    pub fn add(&mut self, one: &Stated) {
+        self.count(one, 1);
     }
 
     /// Takes one out. If it was added to another sum, that is right once the two are joined.
-    pub fn remove(&mut self, place: Place) {
-        let mut one = Sum::default();
-        one.add(place);
-        self.join(&Sum {
-            count: one.count.wrapping_neg(),
-            x: one.x.wrapping_neg(),
-            y: one.y.wrapping_neg(),
-            xx: one.xx.wrapping_neg(),
-            yy: one.yy.wrapping_neg(),
-        });
+    pub fn remove(&mut self, one: &Stated) {
+        self.count(one, -1);
+    }
+
+    fn count(&mut self, Stated { place: Place { at, size }, home, .. }: &Stated, by: i64) {
+        let square = |v: u32, size: u32| {
+            ((v as u128).pow(2) + (size as u128).pow(2) / 12).wrapping_mul(by as i128 as u128)
+        };
+        let [count, x, y] = [1, at.x as u64, at.y as u64].map(|v| v.wrapping_mul(by as u64));
+        let (xx, yy) = (square(at.x, size[0]), square(at.y, size[1]));
+        self.join(&Sum { count, x, y, xx, yy, homes: [(home.clone(), count)].into() });
     }
 
     pub fn join(&mut self, other: &Sum) {
@@ -70,6 +81,13 @@ impl Sum {
             *sum = sum.wrapping_add(more);
         }
         (self.xx, self.yy) = (self.xx.wrapping_add(other.xx), self.yy.wrapping_add(other.yy));
+        for (home, more) in &other.homes {
+            let sum = self.homes.entry(home.clone()).or_default();
+            *sum = sum.wrapping_add(*more);
+            if *sum == 0 {
+                self.homes.remove(home);
+            }
+        }
     }
 
     pub fn middle(&self) -> Option<Spot> {
@@ -99,25 +117,34 @@ pub fn position(at: Spot) -> Pos {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use owm_address::Named;
+
+    fn one(at: Spot, size: [u32; 2], town: &str) -> Stated {
+        let home = Home { town: Some(Named::Text(town.into())), parts: vec![] };
+        Stated { key: Key::default(), place: Place { at, size }, home }
+    }
 
     #[test]
     fn a_house_can_be_taken_out_again() {
         let at = |x: u32, y: u32| Spot { x: 2_200_000_000 + x, y: 1_400_000_000 + y };
-        let house = |x, y| Place { at: at(x, y), size: [0; 2] };
+        let house = |x, y| one(at(x, y), [0; 2], "Ort");
         let mut sum = Sum::default();
         [house(0, 0), house(200_000, 0), house(200_000, 90_000), house(0, 90_000)]
             .into_iter()
-            .for_each(|p| sum.add(p));
+            .for_each(|p| sum.add(&p));
         assert_eq!(sum.middle(), Some(at(100_000, 45_000)));
         let b = sum.bounds().unwrap();
         assert_eq!(
             (b.min, b.max.x - b.min.x),
             (Spot { x: at(0, 0).x - 100_000, y: at(0, 0).y - 45_000 }, 400_000)
         );
-        let before = sum;
-        let area = Place { at: at(7, 9), size: [3000, 70] };
-        sum.add(area);
-        sum.remove(area);
+        let before = sum.clone();
+        let area = one(at(7, 9), [3000, 70], "Dorf");
+        sum.add(&area);
+        // (as an update does it)
+        let mut change = Sum::default();
+        change.remove(&area);
+        sum.join(&change);
         assert_eq!(sum, before);
         assert_eq!(Sum::default().middle(), None);
     }
@@ -126,14 +153,14 @@ mod tests {
     fn one_house_has_a_box_too() {
         let mut sum = Sum::default();
         let at = Spot { x: 2_200_000_000, y: 1_400_000_000 };
-        sum.add(Place { at, size: [0; 2] });
+        sum.add(&one(at, [0; 2], "Ort"));
         let b = sum.bounds().unwrap();
         assert!(b.max.x - b.min.x > 10_000 && b.max.y > b.min.y);
         let (a, c) = (position(b.min), position(b.max));
         assert!(a.lon < c.lon && a.lat > c.lat);
         // and an area of its own about the size it has
         let mut sum = Sum::default();
-        sum.add(Place { at, size: [600_000, 400_000] });
+        sum.add(&one(at, [600_000, 400_000], "Ort"));
         let b = sum.bounds().unwrap();
         assert_eq!([(b.max.x - b.min.x) / 10_000, (b.max.y - b.min.y) / 10_000], [69, 46]);
     }
