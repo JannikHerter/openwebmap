@@ -77,7 +77,7 @@ impl std::fmt::Display for Taken {
 
 /// So many changes are taken at a time. All cells they touch are open meanwhile, and a day of a large country touches
 /// ten thousand. What comes out is the same.
-const PART: usize = 10_000;
+const PART: usize = 2_000;
 
 /// Blocks of about so many bytes wait for the commit in memory, more are written before it.
 const WAITING: usize = 256 << 20;

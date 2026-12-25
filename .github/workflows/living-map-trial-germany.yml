@@ -1,6 +1,6 @@
 name: Living map trial, twelve countries
 # On a throwaway branch only, never merged: a day of changes for all countries we serve, 60 minutes at a time (as `follow`
-# catches up) and one by one, and whether both give the same. The store is the one of run 51701736066, kept until 28 December.
+# catches up), one by one, and all at once with smaller parts (#976), and whether they give the same. The store is the one of run 51701736066, kept until 28 December.
 on:
   push:
     branches: [t3/living-map-trial-germany]
@@ -16,13 +16,18 @@ jobs:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 345
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # the program with smaller parts. The store brings the one of #876
+      - run: cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3; ls -la target/release/owm-living
       - uses: actions/download-artifact@v8
         with: { name: store, path: data, run-id: 51701736066, github-token: "${{ github.token }}" }
       - run: |
           mkdir logs; chmod +x data/owm-living; df -h . | tail -1; ls data/minutes | wc -l
-          for f in hours one; do data/owm-living fork data/old data/$f 7426612 | tail -n 2; done
+          for f in hours one day; do data/owm-living fork data/old data/$f 7426612 | tail -n 2; done
       # `timeout` ends the program, not the job: what it wrote until then is still a result
       - name: The day, 60 minutes at a time
         timeout-minutes: 100
@@ -38,9 +43,21 @@ jobs:
         run: |
           /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 90m data/owm-living minutes data/one data/region.poly 1 data/minutes/*.osc.gz > logs/one.log 2>&1 && touch one.done || true
           wc -l logs/one.log; tail -n 3 logs/one.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: logs-of-the-minutes, path: logs, retention-days: 14 }
+      - name: The day at once, in smaller parts
+        timeout-minutes: 80
+        run: |
+          (ulimit -v 13000000; /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 75m engine/target/release/owm-living minutes data/day data/region.poly 1417 data/minutes/*.osc.gz > logs/day.log 2>&1) && touch day.done || true
+          cat logs/day.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: logs-of-the-day, path: logs, retention-days: 14 }
       - name: Are they the same?
         timeout-minutes: 60
         run: |
+          if [ -e one.done ] && [ -e day.done ]; then data/owm-living compare data/one data/day > logs/compare-day.txt || true; tail -n 15 logs/compare-day.txt; fi
           if [ ! -e one.done ] || [ ! -e hours.done ]; then echo "one of the two didn't finish: nothing to compare" | tee logs/compare.txt; exit; fi
           data/owm-living compare data/one data/hours > logs/compare.txt || true; tail -n 15 logs/compare.txt
       - uses: actions/upload-artifact@v7
