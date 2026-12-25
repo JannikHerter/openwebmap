@@ -57,8 +57,8 @@ check() {
 }
 check /
 check /manifest.webmanifest
-# the imprint, privacy and coverage pages under their short names, never the app in their place
-for f in impressum datenschutz legal-notice privacy {nl,fr,tr,ar}/{legal-notice,privacy} coverage {de,nl,fr,tr,ar}/coverage; do
+# the imprint and privacy pages under their short names, never the app in their place
+for f in impressum datenschutz legal-notice privacy {nl,fr,tr,ar}/{legal-notice,privacy}; do
   if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
 done
 # the translations too must show a change at once (the `@page` matcher's /*/privacy)
@@ -68,8 +68,9 @@ else
   echo "FAIL /nl/privacy may be cached"; fail=1
 fi
 # (written by the build, apps/web/coverage-page.ts)
-for f in coverage.js coverage.css; do
-  if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f"; then echo "ok   /$f"; else echo "FAIL /$f is not the build's"; fail=1; fi
+for f in coverage {de,nl,fr,tr,ar}/coverage coverage.js coverage.css; do
+  file=$f; [[ $f == *.* ]] || file=$f.html
+  if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$file"; then echo "ok   /$f"; else echo "FAIL /$f is not the build's"; fail=1; fi
 done
 check /legal.css
 # on the page with the timetables' publishers (apps/transit/src/credits.ts)

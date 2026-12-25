@@ -16,12 +16,12 @@ COPY apps/traffic/package.json apps/traffic/
 COPY apps/places/package.json apps/places/
 RUN pnpm install --frozen-lockfile --filter @openwebmap/web... --filter @openwebmap/traffic... --filter @openwebmap/places...
 
-COPY packages/shared packages/shared
-COPY apps/web apps/web
 # what the page /coverage is made from (apps/web/coverage-page.ts)
 COPY apps/traffic/src apps/traffic/src
 COPY apps/places/src apps/places/src
 COPY scripts/data/coverage.ts scripts/data/regions.sh scripts/data/transit-feeds.jsonl scripts/data/transit-feeds.py scripts/data/
+COPY packages/shared packages/shared
+COPY apps/web apps/web
 RUN pnpm --filter @openwebmap/web build
 
 # the same Caddy as infra/docker-compose.yml (2.11 or newer: `precompressed` in the Caddyfile)

@@ -103,7 +103,7 @@ test("a full list imports only the places that fit", async () => {
   expect(saved()).toHaveLength(MAX_SAVED);
 });
 
-test("the settings link to the coverage and legal pages in the language of the app", async () => {
+test("the settings link to the legal pages in the language of the app", async () => {
   const links = (name: string) =>
     within(screen.getByRole("navigation", { name }))
       .getAllByRole("link")
