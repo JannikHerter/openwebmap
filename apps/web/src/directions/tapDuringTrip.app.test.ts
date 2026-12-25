@@ -133,9 +133,10 @@ test("on a phone Back returns to the trip from a tapped house, and from places a
       ...{ street: "Weg", housenumber: "7" },
     },
   };
+  const address = later<object>();
   const app = await openApp(trip("auto"), {
     mobile: true,
-    routes: { ...straightRoutes(), "/api/search/reverse": { features: [house] } },
+    routes: { ...straightRoutes(), "/api/search/reverse": () => address.promise },
   });
   await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
   await act(async () => app.map.jumpTo({ center: SPOT, zoom: 17 }));
@@ -145,6 +146,9 @@ test("on a phone Back returns to the trip from a tapped house, and from places a
     geometry: { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
     properties: { kind: "building" },
   });
+  // (the card is there before the answer, however slow the machine)
+  expect(heading()).toBe("Dropped pin");
+  await address.resolve({ features: [house] });
   await waitFor(() => expect(heading()).toBe("Weg 7"));
   await goBack();
   expect(app.$(".route-summary")).not.toBeNull();
