@@ -521,7 +521,9 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     };
     list({ id: "e", url: sparql });
     const question = await asks();
-    expect(decodeURIComponent(question.replaceAll("+", " "))).toContain("<https://data.example/set/1>");
+    expect(decodeURIComponent(question.replaceAll("+", " "))).toContain(
+      "<https://data.example/set/1>",
+    );
     files[question] = zips(`${host}/new.zip`);
     expect((await run(["download"])).out).toContain("1 up to date, 0 failed");
     files[question] = zips(`${host}/new.zip`, `${host}/newer.zip`);
