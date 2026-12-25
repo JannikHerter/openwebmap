@@ -38,6 +38,8 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   "bordeaux-flow": "Bordeaux",
   "rennes-flow": "Rennes",
   "strasbourg-flow": "Strasbourg",
+  "charente-maritime": "Charente-Maritime",
+  zagreb: "Zagreb",
   a22: "Brenner motorway",
   "barcelona-flow": "Barcelona",
   sct: "Catalonia",
