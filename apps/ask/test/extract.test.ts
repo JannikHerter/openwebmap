@@ -471,11 +471,11 @@ Gutschein 50,00 €`,
   it("takes no allergens, sizes or children's portions for prices", () => {
     const menu = extractMenu(
       doc(
-        "Speisekarte\nHauptgerichte\nHamburger 3, 11 14,50 €\nRostbraten 24,90 €\nMaultaschen 12,90 €\nKinder Käsespätzle 7,50 €\nGetränke\nCola 0,33 3,20 €",
+        "Speisekarte\nHauptgerichte\nHamburger 3, 11 14,50 €\nRostbraten 24,90 €\nMaultaschen 12,90 €\nSchinken 3,16 6,50 €\nKinder Käsespätzle 7,50 €\nGetränke\nCola 0,33 3,20 €",
       ),
     );
-    expect(menu.map((d) => d.price)).toEqual([14.5, 24.9, 12.9, 7.5, 3.2]);
-    expect(menu[3]?.course).toBe("kids");
+    expect(menu.map((d) => d.price)).toEqual([14.5, 24.9, 12.9, 6.5, 7.5, 3.2]);
+    expect(menu[4]?.course).toBe("kids");
   });
 
   it("takes nothing that goes into a coffee for a coffee", () => {

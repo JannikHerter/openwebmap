@@ -229,9 +229,14 @@ function remember<T>(known: Map<string, T>, key: string, read: () => T): T {
   return value;
 }
 const hasDish = (d: Dish, dish: string[]) => dish.some((w) => serves(`${d.name} ${d.text}`, w));
-/** What a line is, without what comes with it: "Burger mit Salat, Tomate" is a burger. */
+/**
+ * What a line is, without what comes with it: "Burger mit Salat, Tomate" is a burger. ("25 - Red
+ * Curry" has its number on the menu in front.)
+ */
 const headOf = (name: string) =>
-  name.split(/\s(?:mit|with|met|avec|dazu)\s|\s[-–/]\s|(?<=\p{L}{3}),\s/iu)[0] ?? name;
+  name
+    .replace(/^[\d.]+\p{L}?\s[-–/]\s/u, "")
+    .split(/\s(?:mit|with|met|avec|dazu)\s|\s[-–/]\s|(?<=\p{L}{3}),\s/iu)[0] ?? name;
 
 /** Called that, rather than served with it; not the children's portion if there is another. */
 function withDish(menu: Dish[], dish: string[]): Dish[] {

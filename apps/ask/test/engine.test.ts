@@ -430,6 +430,7 @@ describe("answers come from stored facts only", () => {
       ["n6", "Gemüse-Curry", 12],
       ["n7", "Maultaschen mit Kartoffelsalat", 14],
       ["n8", "Kartoffelsalat", 5],
+      ["n9", "25 - Saigon's Red Curry", 14],
     ] as const) {
       const tags = { amenity: "restaurant", name: id };
       db.add({ id, lon: 10, lat: 48.4, tags }, [], [dish(name, price)]);
@@ -446,7 +447,7 @@ describe("answers come from stored facts only", () => {
     // (a potato salad is a salad)
     expect(fits("Salat", 9)).toEqual(["n1", "n8"]);
     expect(fits("Kartoffelsalat", 15)).toEqual(["n8"]);
-    expect(fits("Curry", 15)).toEqual(["n6"]);
+    expect(fits("Curry", 15)).toEqual(["n6", "n9"]);
     db.close();
   });
 

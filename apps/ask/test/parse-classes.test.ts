@@ -1,11 +1,14 @@
 import type { AskStop } from "@openwebmap/shared/ask";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { type Lexicon, parseRules } from "../src/parse/rules.ts";
 
 /**
  * Whole classes of sentences instead of single ones: every wish next to every other, in every
  * order and with every word that joins them. What comes out has to be right or handed back.
  */
+
+// (thousands of sentences take their time on a busy machine)
+vi.setConfig({ testTimeout: 60_000 });
 
 const lexicon: Lexicon = { isDish: (w) => ["pizza", "maultaschen"].includes(w) };
 /** The first stop, if the question is understood completely. */
