@@ -1261,10 +1261,11 @@ open class AppFlowTest : AppTest() {
             .assertTextContains(app.getString(R.string.switchToRoute, lower))
             .assertTextContains(app.getString(R.string.lessKwh, amount(0.4)), substring = true)
             .assertTextContains(app.getString(R.string.driveSlower, 7), substring = true)
-        compose.onNodeWithTag("route-0").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(6.2)), substring = true)
+        compose.onNodeWithTag("route-0").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(7.1)), substring = true)
         saveScreen("route-energy")
         tap("energySwitch")
-        compose.onNodeWithTag("route-1").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(5.8)), substring = true)
+        waitForText(app.getString(R.string.energyKwh, amount(6.8)))
+        compose.onNodeWithTag("route-1").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(6.8)), substring = true)
         compose.onNodeWithTag("energySwitch").assertDoesNotExist()
         assertTrue(vm.ui.value.ev?.route === vm.ui.value.route)
     }
@@ -1287,7 +1288,7 @@ open class AppFlowTest : AppTest() {
             scenario!!.onActivity { vm.selectRoute(1) }
             val ready = checkNotNull(vm.ui.value.route)
             assertEquals(1, vm.ui.value.selectedRoute)
-            assertTrue(ready === vm.ui.value.ev?.route)
+            compose.waitUntil(10_000) { ready === vm.ui.value.ev?.route }
             labels.complete(Unit)
             compose.waitUntil(10_000) { vm.ui.value.routes.firstOrNull()?.baselineTimeS != null }
             assertEquals(1, vm.ui.value.selectedRoute)
@@ -2948,12 +2949,16 @@ open class AppFlowTest : AppTest() {
         val asked = fakeHttp().routeRequests.size
         tap("evStart")
         tap("evStart-50")
-        waitForText(app.getString(R.string.evArrive, java.text.NumberFormat.getPercentInstance(locale).format(0.3)))
+        val charge = java.text.NumberFormat.getPercentInstance(locale).format(0.3).replace("30", "25–30")
+        waitForText(app.getString(R.string.evArrive, charge))
+        // it says what it doesn't know: the test's router has no heights, its forecast is of another day
+        waitForText(app.getString(R.string.evBasis, app.getString(R.string.evClimbUnknown), app.getString(R.string.evTempAssumed, "10°")))
         assertEquals(asked, fakeHttp().routeRequests.size)
-        val kwh = app.getString(R.string.energyKwh, String.format(locale, "%.1f", 6.2))
+        val kwh = app.getString(R.string.energyKwh, listOf(6.1, 8.2).joinToString("–") { String.format(locale, "%.1f", it) })
         waitForText(kwh)
-        // (the route's card has the same text)
         compose.onNode(hasText(kwh) and hasAnyAncestor(hasTestTag("energyLine"))).assertExists()
+        scrollToInSheet("evBasis")
+        saveScreen("electric-estimate")
 
         tap("carEngine")
         tap("carEngine-HYBRID")

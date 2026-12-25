@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { tripUse } from "./evUse.ts";
 import { routeEnergy } from "./routeEnergy.ts";
-import { DEFAULT_ROUTE_OPTIONS, type Route } from "./valhalla.ts";
+import { DEFAULT_ROUTE_OPTIONS, type Route, type RouteOptions } from "./valhalla.ts";
 
 function drive(km: number, minutes: number): Route {
   const lengthM = km * 1000;
@@ -8,7 +9,10 @@ function drive(km: number, minutes: number): Route {
   return {
     id: "r",
     costing: "auto",
-    shape: [],
+    shape: [
+      [0, 0],
+      [km / 111.195, 0],
+    ],
     via: [],
     lengthM,
     timeS,
@@ -69,12 +73,17 @@ describe("routeEnergy", () => {
   });
 
   it("compares kWh and extra minutes only within usable range", () => {
+    // 100 km at 75 km/h (14.5 kWh of a mid-size car) and 90 at 60, at 10 degrees
     const routes = [drive(100, 80), lower];
-    expect(routeEnergy(routes, 0, { ...options, evRangeKm: 200 })?.saving).toEqual({
-      index: 1,
-      less: 2.3,
-      minutesExtra: 10,
+    const at = (own: Partial<RouteOptions>) =>
+      routeEnergy(routes, 0, { ...options, ...own }, tripUse(routes[0] as Route));
+    expect(at({ evRangeKm: 200 })).toEqual({
+      tenths: [170, 140],
+      saving: { index: 1, less: 3, minutesExtra: 10 },
     });
-    expect(routeEnergy(routes, 0, { ...options, evRangeKm: 100 })?.saving).toBeUndefined();
+    // a car that needs a third less than a mid-size one
+    expect(at({ evRangeKm: 200, evBatteryKwh: 20.7 })?.tenths).toEqual([110, 93]);
+    // with 80 % of 130 km the drive has to charge on the way
+    expect(at({ evRangeKm: 130 })?.saving).toBeUndefined();
   });
 });

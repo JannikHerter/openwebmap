@@ -677,8 +677,10 @@ locally. Changing between fuels, or an electric car's range and charge, updates 
 changing its speed cap or reordering alternatives. With several routes, `routeEnergy`
 (`core/api/RouteEnergy.kt`, web `directions/routeEnergy.ts`) compares them with the
 selected one and points out the one that uses least. Shared links still carry an electric
-range when set, and its charge at the start. Electric takes precedence over the stored fuel and uses the existing kWh
-estimate and charging planner.
+range when set, and its charge at the start. Electric takes precedence over the stored fuel. Its kWh and
+charging stops also count the climbs and the temperature on the selected route, as a range
+([what a trip uses](data-sources/charging.md#what-a-trip-uses), `core/api/EvUse.kt`). The heights are from the same
+answer as the road types (`AppViewModel.roadBreakdown` asks once for both).
 
 Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
 distance and time to look up consumption at its average speed, then sum the amounts.
@@ -1333,6 +1335,8 @@ and offers more stops if a detour to a charger puts the next one out of reach. T
 duration includes charging. A short summary underneath shows the stop count and estimated
 charging time in place of road and station names to leave room for Start on small displays.
 The map still numbers the stops, and the estimate uses their positions along the new route.
+It counts the speed on each road and the forecast (waiting two seconds for it at most), but not the
+climbs: their heights would take a request to the router per route.
 
 To try it without a car, use the Desktop Head Unit (DHU) with a real phone (the emulator
 images only carry a stub of Android Auto):
