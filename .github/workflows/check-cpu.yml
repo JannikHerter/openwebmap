@@ -1,0 +1,53 @@
+# Trial, not for main: what a route costs on the graph of the 48 and of the 49, both on one runner, asked in turns.
+name: Trial - CPU time per route, 48 and 49 on one machine
+on: { push: { branches: [t3/check-49-cpu] } }
+permissions: { contents: read, actions: read, packages: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 120 }
+  ask:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: "${{ github.token }}"
+      GH_REPO: "${{ github.repository }}"
+      IMAGE: ghcr.io/jannikherter/openwebmap/valhalla:f8d07c0bc3cf9e3461d16530160dd58793bf0f84
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Both graphs, each with the server's config
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL; df -B1 .; lscpu | grep -E 'Model name|^CPU\(s\)|L3'; free -m
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin; docker pull -q "$IMAGE"
+          mkdir -p data
+          for g in 48:data-europe48-20261224 49:data-europe49-20261225; do
+            n=${g%%:*} rel=${g#*:}
+            # (only published releases: an artifact needs the room twice)
+            [[ $(gh release view "$rel" --json isDraft --jq .isDraft) == false ]]
+            .github/trial/part.sh "$rel" 0 routing got; mv got/valhalla-next data/valhalla; rm -r got
+            # the routes asked here use the bounds for cars and for the default bicycle: room for the other graph
+            rm data/valhalla/lower-bounds/bicycle-{electric,mountain,road}.bounds
+            scripts/data/valhalla-limits.sh >/dev/null; jq -c .thor.lower_bounds data/valhalla/valhalla.json
+            mv data/valhalla "g$n"; ls -l "g$n" "g$n/lower-bounds"; df -B1 . | tail -1
+          done
+      - name: Ask them in turns
+        run: |
+          for n in 48 49; do
+            docker run -d --name "v$n" --memory 7g --memory-swap 7g --user "$(id -u):$(id -g)" -p "127.0.0.1:80$n:8002" -v "$PWD/g$n:/custom_files" \
+              -e use_tiles_ignore_pbf=True -e build_admins=True -e build_time_zones=True -e build_elevation=False -e traffic_name=traffic -e server_threads=6 -e VALHALLA_WARM_UP=1 "$IMAGE"
+            scripts/dev/wait-http.sh "http://127.0.0.1:80$n/status" --timeout 300 || { docker logs "v$n" | tail -40; exit 1; }
+            for _ in {1..200}; do docker logs "v$n" >"v$n.log" 2>&1; grep -q 'Warm-up:' "v$n.log" && break; sleep 2; done; grep 'Warm-up:' "v$n.log" || true
+          done
+          cg() { echo "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"; }
+          time node .github/trial/cpu.mjs ask cpu.json "48=http://127.0.0.1:8048=$(cg v48)" "49=http://127.0.0.1:8049=$(cg v49)"
+          docker stats --no-stream; for n in 48 49; do docker logs "v$n" 2>&1 | grep 'Lower bounds /' | sort -u -k4; done
+          node .github/trial/cpu.mjs report cpu.json; cat cpu.md >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: cpu, path: "cpu.json\ncpu.md\nv48.log\nv49.log", retention-days: 14, if-no-files-found: ignore }
