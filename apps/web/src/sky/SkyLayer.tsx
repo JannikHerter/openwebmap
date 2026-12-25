@@ -12,10 +12,12 @@ import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
 import { useTraffic } from "../traffic/shown.ts";
-import { LayerLegend, type LayerState, LegendKey } from "../ui/LayerLegend.tsx";
+import { LayerLegend, type LayerState } from "../ui/LayerLegend.tsx";
+import { LegendKey } from "../ui/LegendKey.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { inLeaf, SKY_ZOOM } from "./sky.ts";
 import { type Hidden, hiddenAt } from "./sun.ts";
+import "./skyLayer.css";
 import { askForSky, useSky } from "./table.ts";
 
 const SOURCE = "owm-sky";
