@@ -66,6 +66,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var reviews: String? = null
 
+    /** While set, a place's reviews wait for it; false: the request fails. */
+    @Volatile
+    var reviewsHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
     /** A review as signed, by its id. */
     val reviewOriginals = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -126,6 +130,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
+        if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
         if (path == "/api/transit/v6/stoptimes") {
