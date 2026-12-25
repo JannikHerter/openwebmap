@@ -96,6 +96,7 @@ abstract class AppTest {
     fun setUp() {
         // every test starts as a fresh install
         app.getSharedPreferences("settings", 0).edit().clear().commit()
+        app.getSharedPreferences("review-keys", 0).edit().clear().commit()
         File(app.filesDir, "places.json").delete()
         // … with a connection and no region on the phone, whatever the device has of either
         val regions = File(app.cacheDir, "offline-test").apply { deleteRecursively() }
