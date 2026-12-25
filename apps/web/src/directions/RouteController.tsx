@@ -7,7 +7,6 @@ import {
   rememberTrack,
   routeRequestKey,
   storeRouteOptions,
-  type TransitTime,
   useAppState,
   useDispatch,
 } from "../state.tsx";
@@ -22,6 +21,7 @@ import {
   RoutingError,
   recentRoute,
 } from "./valhalla.ts";
+import type { TripTime } from "./visits.ts";
 
 type Comparisons = Partial<
   Record<"bicycle" | "pedestrian", { key: string; requested: number; routes: Route[] }>
@@ -122,10 +122,10 @@ export function RouteController() {
       typeof mode,
       // for transit only `{ sharing, wheelchair, regionalOnly, bikeOnBoard, parkRide }` (`key`)
       RouteOptions,
-      TransitTime | null,
+      TripTime | null,
     ];
     if (m === "transit") {
-      const { time, arriveBy } = when as TransitTime;
+      const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
       // MOTIS plans start → destination; intermediate stops are ignored for transit
       planTransit(

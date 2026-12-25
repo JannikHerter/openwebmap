@@ -62,7 +62,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
   and Arabic.
 
-Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current coverage: 49 countries of Europe, all but Belarus, Georgia, Russia and Ukraine
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
 Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland and Cyprus, and parts of Austria (ÖBB's trains), France (not the local transport of
@@ -160,7 +160,7 @@ It says first how much it will download, and stops when disk or memory are too s
 [scripts/data/regions.sh](scripts/data/regions.sh) works (`si`, `be`, …); add `--dry-run` to see only the sizes.
 Public transport isn't part of it ([what is, and how to go on](docs/development.md#one-country)).
 
-**All 48 countries** are more than 100 GB of downloads and several times that on the disk while the data
+**All 49 countries** are more than 100 GB of downloads and several times that on the disk while the data
 is built: too much for most PCs. `scripts/data/download.sh` without `OWM_COUNTRIES` starts exactly that
 ([several countries, step by step](docs/development.md#first-time-setup)).
 
