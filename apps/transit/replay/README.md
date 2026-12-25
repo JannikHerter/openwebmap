@@ -292,6 +292,24 @@ differ (two of `today`, one of `plain100`, by 5 to 20 minutes), which moves no s
 Too much to hand from MOTIS to another service for each question. Inside MOTIS, which has the timetable in memory, it looks little enough, but the German table has trains only: Germany with its buses and trams, and all of Europe, were never timed.
 That is the first thing to measure there.
 
+## Does the finished service keep its word? (rules of 25 December 2026, 23:45, before the first run)
+
+Everything above is about the replay's own search. What the apps show comes from somewhere else: MOTIS' plan, the service's question and answer (`src/strategy/chances.ts`) and the search inside MOTIS
+(`GET /v6/chances`). `service/` checks that: `days_to_gtfs.py` makes a timetable of the real days, MOTIS imports it, and `check.ts` asks the service's code for five connections and their chances, then sends
+a traveller along each of them through what really happened.
+
+The traveller does what the apps say: takes the connection as long as its changes work out. When one doesn't (missed, or the vehicle is cancelled, known 10 minutes before), or the next vehicle is more than 20 minutes overdue
+after that, they ask MOTIS again from where they are, see how late the vehicles are at that moment, as on a departure board, and take what then gets there first. That isn't the same as
+what the service's answer assumes (the best by the chances of all vehicles), so they are a little slower. Nobody sees the future. Lines closed all day aren't in the timetable, as in the replay.
+
+Days the delay curves haven't seen: Germany 1 to 29 November (without the 11th), Switzerland 1 to 22 December. Questions as above: random rides' stops, 1 to 6 hours in Germany (trains only), 5 to 150 km in Switzerland,
+between 6:00 and 21:00. Two thirds leave at a time, one third has to be there by a time.
+
+- **"95 % sure by"** may be shown without calling it a trial if, for the recommended connections, it is true for 93 % or more in each country and named for 90 % or more of them (the replay's rule).
+- **"97 % sure to be in time"**: of the connections said to be 95 % sure or more, 93 % or more are in time, in each country. And over all of them, what was said and what happened differ by at most 5 points on average.
+- **"There by … in half of the cases"** is true for 40 to 65 %.
+- If one of these fails, the option stays a trial, and the cause is looked for on half of the days (even ones) and checked on the other half.
+
 ## Data
 
 - Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss
