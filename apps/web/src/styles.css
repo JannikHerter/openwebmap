@@ -4177,19 +4177,6 @@ details[open] > summary:not(.plain)::after {
   bottom: 116px;
 }
 
-.radar-scale {
-  display: flex;
-  flex: 1;
-  min-width: 80px;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.radar-scale input[type="range"] {
-  width: 100%;
-  margin: 0;
-}
-
 .legend-band {
   display: flex;
   align-items: center;
@@ -4204,10 +4191,6 @@ details[open] > summary:not(.plain)::after {
   border-radius: 3px;
 }
 
-.radar-loading {
-  color: var(--fg-muted);
-}
-
 /* when the bar is narrow, the time wraps ("11:00 · prévision · / chargement") instead of
    squeezing the slider away or running into the legend */
 .radar-time {
@@ -4220,13 +4203,6 @@ details[open] > summary:not(.plain)::after {
   /* (not the place card's .forecast margin, which made the bar jump while playing) */
   margin: 0;
   color: var(--fg-muted);
-}
-
-/* where the forecast is: on a line of its own, so that the slider keeps its width */
-.radar-area {
-  display: block;
-  font-size: 0.85em;
-  line-height: 1.2;
 }
 
 /* centred between the side panel and the map buttons; from 1220px, when there is room,
@@ -4697,57 +4673,6 @@ details[open] > summary:not(.plain)::after {
   margin: 0;
   font-size: 0.72em;
   color: var(--fg-muted);
-}
-
-.air-old-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.air-old-note .air-swatch {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-}
-
-/* as the map's dots of an old reading (AirQualityLayer: circle-opacity) */
-.air-swatch.air-old {
-  opacity: 0.4;
-}
-
-.air-popup {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.92em;
-}
-
-.air-popup-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  /* clear of the popup's close button */
-  padding-inline-end: 18px;
-}
-
-.air-popup .source {
-  margin-top: 4px;
-  font-size: 0.85em;
-  color: var(--fg-muted);
-}
-
-/* sun and shade on the streets: the time slider above the colours */
-.sky-time {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sky-time input {
-  flex: 1;
-  min-width: 80px;
-  margin: 0;
 }
 
 @media (width < 768px) {

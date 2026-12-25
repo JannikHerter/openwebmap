@@ -17,6 +17,7 @@ import { LegendKey } from "../ui/LegendKey.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { inLeaf, SKY_ZOOM } from "./sky.ts";
 import { type Hidden, hiddenAt } from "./sun.ts";
+import "./skyLayer.css";
 import { askForSky, useSky } from "./table.ts";
 
 const SOURCE = "owm-sky";
