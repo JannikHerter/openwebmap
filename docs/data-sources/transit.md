@@ -1785,18 +1785,16 @@ one gets there on each connection of a plan, with its chances:
 
 It means: take this connection for as long as its changes work out, and the best way on when one doesn't. How it is made:
 
-1. **The trips** (`search.ts`): what MOTIS finds from each change a minute after the vehicle has left, and from there again, up to four times and from
-   60 places. MOTIS goes by what is foreseen now, so it never names a train that has left before one gets there, although that one may be late too. So
-   each change is also looked at as of a quarter of an hour before one gets there. In the replay of real days in Germany this kept 77 % (64 to 91) of what
-   looking at all trips wins. We had asked for 80, so a search inside MOTIS is to take its place before an app asks for it.
-2. **How late they are** (`delays.ts`, `delay-curves.json`): the chance of each delay by country, kind of vehicle, how late it is now and how far ahead the stop is.
+1. **How late vehicles are** (`delays.ts`, `delay-curves.json`): the chance of each delay by country, kind of vehicle, how late it is now and how far ahead the stop is.
    Measured for the same places and days as [how often a change fails](#missed-changes), but learned from the first of the two months only; elsewhere the guess that is described there. Made by
    `apps/transit/replay/delay_curves.py`. It includes that some vehicles don't run at all.
-3. **What to do at each stop** (`weigh.ts`): back from the destination, the expected arrival with every vehicle one could sit in.
+2. **The question** (`chances.ts`): MOTIS gets the plan's connections and these delays, once the plan is there. It looks at every vehicle one could catch until two hours after the last
+   connection arrives; if that is after 22:30, until 8:00 in the morning. Connections that arrive more than four hours after the first one go without chances.
+3. **The answer** is ours, in MOTIS ([The chances of a trip](../../scripts/data/transit-motis/README.md#the-chances-of-a-trip)): the chance of each minute of arrival, for each connection.
 
-It is a port of the search in [`apps/transit/replay`](../../apps/transit/replay/README.md), which was sent through past days, and gives the same answers on its random
-timetables (`apps/transit/test/strategy.test.ts`). When the searches don't finish within 8 s the plan goes out without chances: with half of the ways on they
-would be wrong.
+It is a port of the search in [`apps/transit/replay`](../../apps/transit/replay/README.md), which was sent through past days, and gives the same expected arrival on its random
+timetables. MOTIS' ordinary searches don't do: made of 60 of them, the chances kept 77 % (64 to 91) of what looking at all vehicles wins in the replay of
+real days in Germany, and we had asked for 80. When MOTIS doesn't answer in time, or is a build without this, the plan goes out without chances.
 
 What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.

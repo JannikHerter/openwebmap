@@ -1,14 +1,10 @@
-import { changeWorth, type SearchOn } from "../changes.ts";
-import type { MotisItinerary } from "../motis.ts";
-import { isMeasured } from "./delays.ts";
-import { ridesOf, vehicleId } from "./network.ts";
-import { networkOf } from "./search.ts";
-import { type Arrival, Weighed } from "./weigh.ts";
+import { changeWorth, queryOn } from "../changes.ts";
+import type { ArrivalChances, MotisItinerary, MotisLeg, StrategyQuestion } from "../motis.ts";
 
 /**
  * When one gets there, with its chances, on every connection of a plan: following it for as long as
- * its changes work out, and with the best way on when one doesn't. docs/data-sources/transit.md,
- * "Chances".
+ * its changes work out, and with the best way on when one doesn't. MOTIS works it out
+ * (scripts/data/transit-motis/README.md). docs/data-sources/transit.md, "Chances".
  */
 export interface Chances {
   /** There by then in half of the cases. */
@@ -21,79 +17,168 @@ export interface Chances {
   guessed?: true;
 }
 
+/** Asks MOTIS for the chances of the question's trips; undefined: it can't do that. */
+export type AskForChances = (
+  query: URLSearchParams,
+  question: StrategyQuestion,
+) => Promise<ArrivalChances[] | undefined>;
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+/** What arrives this long after the last trip is looked at too. */
+const BEYOND = 2 * HOUR;
+/** Trips that arrive this long after the first one go without: each hour more makes it slower. */
+const MUCH_LATER = 4 * HOUR;
+/** Who misses the last train takes the first one in the morning: until then, by the clock there. */
+const EVENING = 22.5 * HOUR;
+const MORNING = 8 * HOUR;
+/** MOTIS doesn't look further ahead. */
+const LONGEST = 36 * HOUR;
 const SURE = 0.95;
-/** Ceiled to the minute: nobody is told a time they are only just not there by. */
-const iso = (s: number) => new Date(Math.ceil(s / 60) * 60_000).toISOString();
+/** What adds up to 0.4999 is half of the cases. */
+const ROUNDED = 5e-4;
+
+const ms = (iso: string) => Date.parse(iso);
+const iso = (at: number) => new Date(at).toISOString();
+const isRide = (l: MotisLeg) => !!l.tripId;
+
+/** Milliseconds since midnight on the clocks of `timeZone`. */
+function clock(at: number, timeZone: string): number {
+  const format = new Intl.DateTimeFormat("sv-SE", { timeZone, timeStyle: "short" });
+  const [h = 0, m = 0] = format.format(at).split(":").map(Number);
+  return h * HOUR + m * MIN;
+}
+
+/** Until when a vehicle can be of use. */
+function untilOf(trips: MotisItinerary[]): number {
+  const last = trips.reduce((a, b) => (ms(b.endTime) > ms(a.endTime) ? b : a));
+  const until = ms(last.endTime) + BEYOND;
+  const tz = last.legs.findLast(isRide)?.to.tz;
+  const time = clock(until, typeof tz === "string" ? tz : "UTC");
+  if (time >= EVENING) return until + DAY - time + MORNING;
+  return time < MORNING ? until - time + MORNING : until;
+}
+
+/** A trip as MOTIS wants to be told about it; undefined: no vehicle, or it doesn't say which. */
+function asked(it: MotisItinerary): StrategyQuestion["trips"][number] | undefined {
+  const rides: StrategyQuestion["trips"][number]["rides"] = [];
+  let egress = 0;
+  for (const leg of it.legs) {
+    if (typeof leg.tripId !== "string") {
+      egress += leg.duration;
+      continue;
+    }
+    egress = 0;
+    const { stopId: fromStopId } = leg.from;
+    const { stopId: toStopId } = leg.to;
+    if (!fromStopId || !toStopId) return undefined;
+    const arrival = leg.scheduledEndTime ?? leg.endTime;
+    const last = rides.at(-1);
+    // (one stays in it: it goes on under another number)
+    if (last && leg.interlineWithPreviousLeg === true) Object.assign(last, { toStopId, arrival });
+    else {
+      const departure = leg.scheduledStartTime ?? leg.startTime;
+      rides.push({ tripId: leg.tripId, fromStopId, departure, toStopId, arrival });
+    }
+  }
+  return rides.length ? { rides, egress: Math.round(egress) } : undefined;
+}
+
+/** The minute by which one is there with this chance. */
+function by({ arrivals }: ArrivalChances, chance: number): string | undefined {
+  let left = chance - ROUNDED;
+  return arrivals.find((a) => {
+    left -= a.chance;
+    return left <= 0;
+  })?.time;
+}
 
 /** "95 %" only where it is: 0.949 isn't. */
-const percent = (p: number) => Math.floor(p * 100) / 100;
+const percent = (p: number) => Math.floor((p + ROUNDED) * 100) / 100;
+
+const inTime = ({ arrivals }: ArrivalChances, deadline: number) =>
+  percent(arrivals.reduce((sum, a) => sum + (ms(a.time) <= deadline ? a.chance : 0), 0));
 
 interface Rated {
   it: MotisItinerary;
-  arrival: Arrival;
+  arrival: ArrivalChances;
 }
 
 /**
  * The one to suggest. To be there by a time: the last one to leave that is there in time in 95 of 100
  * cases, or the surest. Else as `weigh` in changes.ts, with the arrival one can expect.
  */
-function best(rated: Rated[], deadline: number | undefined): MotisItinerary | undefined {
+function best(rated: Rated[], until: number, deadline?: number): MotisItinerary | undefined {
   if (deadline !== undefined) {
-    const chance = ({ arrival }: Rated) => percent(arrival.chance(deadline));
+    const chance = ({ arrival }: Rated) => inTime(arrival, deadline);
     const sure = rated.filter((r) => chance(r) >= SURE);
-    const leaves = ({ it }: Rated) => Date.parse(it.startTime);
+    const leaves = ({ it }: Rated) => ms(it.startTime);
     return sure.length
       ? sure.reduce((a, b) => (leaves(b) > leaves(a) ? b : a)).it
       : rated.toSorted((a, b) => chance(b) - chance(a) || leaves(b) - leaves(a))[0]?.it;
   }
   const worth = changeWorth(rated.map((r) => r.it));
-  const cost = ({ it, arrival }: Rated) =>
-    arrival.mean / 60 + 0.25 * (it.duration / 60) + it.transfers * worth;
+  const cost = ({ it, arrival: { arrivals, never } }: Rated) => {
+    const expected = arrivals.reduce((sum, a) => sum + a.chance * (ms(a.time) - until), 0);
+    // (not to be there counts as an hour later than the last that was looked at)
+    return (expected + never * HOUR) / MIN + 0.25 * (it.duration / 60) + it.transfers * worth;
+  };
   return rated.toSorted((a, b) => cost(a) - cost(b))[0]?.it;
 }
 
 /**
  * `trips` with their chances, and with another one `recommended` if they say so. Unchanged when
- * there was no time to look at what happens after missed changes: then they would be wrong.
+ * MOTIS can't say them.
  */
 export async function withChances(
   trips: MotisItinerary[],
   o: {
     query: URLSearchParams;
-    search: SearchOn;
-    signal: AbortSignal;
+    ask: AskForChances;
     now: number;
     /** With "arrive by": then (ms since 1970). */
     deadline?: number | undefined;
   },
 ): Promise<MotisItinerary[]> {
-  const { net, complete } = await networkOf(trips, o.query, o.search, o.signal, o.now);
-  if (!complete || !net.vehicles.size) return trips;
-  const weighed = new Weighed(net, o.now / 1000);
-  const deadline = o.deadline === undefined ? undefined : o.deadline / 1000;
-  const rated = trips.flatMap((it) => {
-    const arrival = weighed.arrivalOf(it);
-    return arrival ? [{ it, arrival }] : [];
+  const first = Math.min(...trips.map((it) => ms(it.endTime)));
+  const known = trips.flatMap((it) => {
+    const trip = ms(it.endTime) <= first + MUCH_LATER ? asked(it) : undefined;
+    return trip ? [{ it, trip }] : [];
   });
+  if (!known.length) return trips;
+  const time = Math.min(...known.map(({ it }) => ms(it.startTime)));
+  const query = queryOn(o.query, undefined);
+  query.set("time", iso(time));
+  // (the way on the map isn't needed)
+  query.set("detailedLegs", "false");
+  query.set("detailedTransfers", "false");
+  const until = Math.min(untilOf(known.map((k) => k.it)), time + LONGEST);
+  const question = {
+    now: iso(Math.min(o.now, time)),
+    until: iso(until),
+    trips: known.map((k) => k.trip),
+  };
+  const found = await o.ask(query, question).catch(() => undefined);
+  const rated = known.flatMap(({ it }, i) => {
+    const arrival = found?.[i];
+    return arrival?.arrivals.length ? [{ it, arrival }] : [];
+  });
+  if (!rated.length) return trips;
   const suggesting = trips.some((it) => it.recommended === true);
-  const top = suggesting ? best(rated, deadline) : undefined;
+  const top = suggesting ? best(rated, until, o.deadline) : undefined;
   return trips.map((it) => {
-    const arrival = rated.find((r) => r.it === it)?.arrival;
     const { recommended: _, ...rest } = it;
     const kept = top ? { ...rest, ...(it === top ? { recommended: true } : {}) } : it;
-    const likely = arrival?.by(0.5);
-    if (!arrival || likely === undefined) return kept;
-    const sure = arrival.by(SURE);
+    const arrival = rated.find((r) => r.it === it)?.arrival;
+    const likely = arrival && by(arrival, 0.5);
+    if (!likely) return kept;
+    const sure = by(arrival, SURE);
     const chances: Chances = {
-      likely: iso(likely),
-      ...(sure === undefined ? {} : { sure: iso(sure) }),
-      ...(deadline === undefined ? {} : { inTime: percent(arrival.chance(deadline)) }),
-      ...(ridesOf(it).every((ride) => {
-        const v = net.vehicles.get(vehicleId(ride));
-        return v && isMeasured({ ...v, since: 0 });
-      })
-        ? {}
-        : { guessed: true }),
+      likely,
+      ...(sure ? { sure } : {}),
+      ...(o.deadline === undefined ? {} : { inTime: inTime(arrival, o.deadline) }),
+      ...(arrival.guessed ? { guessed: true } : {}),
     };
     return { ...kept, chances };
   });

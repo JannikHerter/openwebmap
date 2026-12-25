@@ -716,9 +716,9 @@ export async function plan(
   const routed = new URLSearchParams(query);
   routed.set("useRoutedTransfers", String(!wheelchair));
   /** The search for the ways on after missed changes, if they are asked for. */
-  const waysOn = (res: MotisPlan, limitMs = MISSED_CHANGES_MS) => {
+  const waysOn = (res: MotisPlan) => {
     if (params.get("missedChanges") !== "true" || !res.itineraries.length) return undefined;
-    const until = Math.min(Date.now() + limitMs, began + MISSED_CHANGES_UNTIL_MS);
+    const until = Math.min(Date.now() + MISSED_CHANGES_MS, began + MISSED_CHANGES_UNTIL_MS);
     const left = () => Math.max(0, until - Date.now());
     const ended = left() > 0 ? AbortSignal.timeout(left()) : AbortSignal.abort();
     const stop = signal ? AbortSignal.any([signal, ended]) : ended;
@@ -744,15 +744,19 @@ export async function plan(
     const { search, stop } = ways;
     const o = { query: routed, arriveBy, firstPage: suggesting, search, signal: stop, ahead };
     let itineraries = await suggest(res.itineraries, o);
-    const more = params.get("chances") === "true" ? waysOn(res, CHANCES_MS) : undefined;
-    if (more)
+    const left = began + CHANCES_UNTIL_MS - Date.now();
+    if (params.get("chances") === "true" && left > 0)
       itineraries = await withChances(itineraries, {
         query: routed,
-        search: more.search,
-        signal: more.stop,
+        ask: (q, question) => {
+          const ended = AbortSignal.timeout(left);
+          const stop = signal ? AbortSignal.any([signal, ended]) : ended;
+          const { motis, turn } = deps;
+          return motis.strategy(q, question, fromOffsets, toOffsets, stop, turn);
+        },
         now: Date.now(),
         deadline: arriveBy ? time.getTime() : undefined,
-      });
+      }).catch(() => itineraries);
     signal?.throwIfAborted();
     return { ...res, itineraries };
   };
@@ -922,13 +926,12 @@ const shareOf = (stretch: Page, page: Page): number =>
 
 /** Longer than this nobody waits for what a missed change costs: the plan goes without. */
 const MISSED_CHANGES_MS = 2500;
-/** For the many searches of the chances, on top of it. */
-const CHANCES_MS = 8000;
 /**
  * Nor later than this after the plan began: the apps give up after 15 s, and the walks at the
  * changes (transfers.ts) come after it. A slow first search leaves less time, or none.
  */
 const MISSED_CHANGES_UNTIL_MS = 12_000;
+const CHANCES_UNTIL_MS = MISSED_CHANGES_UNTIL_MS;
 
 /** Whether walking the whole way takes no longer than any trip: the apps then list the walk too. */
 function quickestOnFoot({ direct = [], itineraries }: MotisPlan): boolean {

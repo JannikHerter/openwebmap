@@ -391,6 +391,38 @@ to 75 % (regional) of the processor time with one thread. nigiri's test asks for
 150 random timetables, half of them with delayed and cancelled trips, and compares each with a search
 of its own.
 
+## The chances of a trip
+
+`nigiri.strategy.patch` and `motis.strategy.patch` are ours: with `strategy` in the body of `POST /api/v6/plan` MOTIS doesn't look for trips but says of
+trips that it is given when one gets there, with the chance of each minute: with the trip for as long as its changes work out, and with
+what is best from there when a vehicle is too late, was missed or doesn't run. The transit service makes the
+[chances](../../../docs/data-sources/transit.md#chances) of a plan's connections from it.
+
+- **Request:** `strategy: {now, until, trips, delays}` next to `fromOffsets` and `toOffsets`, with `timetableView=false`, `directModes=` empty, and no `arriveBy`.
+  A trip names its rides by trip id, stops and planned times. `delays` are the measured delays by place, kind of vehicle, how late it is and how far ahead
+  (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess.
+- **Answer:** `strategy: {trips, best}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`),
+  `caught` (the chance of each change) and `guessed` (no delays measured where one gets on or off). No `arrivals`: the trip isn't there any more, or arrives after `until`.
+  `best` is the same for who does what is best at every moment.
+- **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
+- With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
+
+How it works (`src/routing/strategy.cc`):
+
+1. Two searches bound what is of use: when one can be at each stop at the earliest, and has to be there at the latest. Both leave out what can't
+   get to the other end in time (`one_to_all` with `towards_destination`).
+2. All vehicles between the two are collected, also those that should have left up to a quarter of an hour before one gets there: they may be late, and an ordinary
+   search never names them.
+3. Back from the destination: the expected arrival with each of them (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with
+   Minimum Expected Arrival Time). A missed change counts with its chance and with what is left then.
+4. Forward again with each trip: who catches the next vehicle stays with the trip, who misses it does what is best at that stop. What is
+   less likely than one in a thousand isn't followed any further but arrives when it can be expected to.
+
+The first version answered with the vehicles worth to take, as itineraries, and the service worked out the chances. For that they had to be limited to 120, and that was too few: in 55 of 81
+questions more than 120 were worth to take, and the "95 %" of 46 of 365 connections was off by more than 5 minutes, one by two hours.
+
+COST_TABLE
+
 ## Optional build: compact import
 
 `MOTIS_COMPACT_IMPORT=1` (off by default) allocates GTFS Flex, frequency, stay-seated and

@@ -348,7 +348,7 @@ fn a_cancellation_is_only_where_it_is_said() {
     assert_eq!(w.cancelled, [7, 4]);
 }
 
-/// `CASES=<file> cargo test cases`: small timetables with what this finds, for the test of its port (apps/transit/test/strategy.test.ts).
+/// `CASES=<file> cargo test cases`: small timetables with what this finds, for the tests of its port (scripts/data/transit-motis/nigiri.strategy.patch).
 #[test]
 fn cases_for_the_port() {
     let Ok(path) = std::env::var("CASES") else { return };

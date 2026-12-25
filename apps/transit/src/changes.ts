@@ -113,7 +113,7 @@ interface Change {
 
 /** Regional trains that stop less often are late more often, and MOTIS has one mode for both. */
 const FAST = /^(IRE?|RE|RRX|MEX|FEX|PE)(?![A-Z])/;
-export const modeOf = (l: MotisLeg) =>
+const modeOf = (l: MotisLeg) =>
   l.mode === "REGIONAL_RAIL" && FAST.test(l.displayName ?? "") ? "REGIONAL_FAST_RAIL" : l.mode;
 
 /** By where the stop is: MOTIS' `tz` is the feed's, "Europe/Berlin" also in Switzerland. */
@@ -149,17 +149,14 @@ export function changesOf(it: MotisItinerary): Change[] {
 export function stationOffsets({
   arriving,
   onward,
-}: {
-  arriving?: MotisLeg | undefined;
-  onward: MotisLeg;
-}): PlanOffset[] {
+}: Pick<Change, "arriving" | "onward">): PlanOffset[] {
   const out = new Map<string, PlanOffset>();
   const add = (stopId: unknown, duration: number) => {
     if (typeof stopId === "string" && stopId.trim() && !out.has(stopId))
       out.set(stopId, { stopId, duration, mode: "WALK" });
   };
   add(onward.from.stopId, 0);
-  for (const p of [onward.from, ...(arriving ? [arriving.to] : [])]) {
+  for (const p of [onward.from, arriving.to]) {
     add(p.parentId, OTHER_PLATFORM_S);
     add(p.stopId, OTHER_PLATFORM_S);
   }

@@ -4,6 +4,7 @@ import { get as httpsGet, request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
+import { delaysForMotis } from "./strategy/delays.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
 export interface MotisPlace {
@@ -148,6 +149,36 @@ export interface Departure {
   /** Minutes. Without: MOTIS' longest, five days. */
   maxTravelTime?: number | undefined;
   fromOffsets: PlanOffset[];
+}
+
+/** What is asked of Motis.strategy, besides the plan's query. */
+export interface StrategyQuestion {
+  /** As of when the delays are, not after the query's time. */
+  now: string;
+  /** Nothing that arrives later is looked at. */
+  until: string;
+  trips: Array<{
+    /** By the timetable. */
+    rides: Array<{
+      tripId: string;
+      fromStopId: string;
+      departure: string;
+      toStopId: string;
+      arrival: string;
+    }>;
+    /** Seconds from the last stop to the destination. */
+    egress: number;
+  }>;
+}
+
+/** When one is there, with a trip and with what is best when it doesn't work out. */
+export interface ArrivalChances {
+  /** The chance of each minute, ascending; none: nothing can be said. */
+  arrivals: Array<{ time: string; chance: number }>;
+  /** Of not being there by `until`. */
+  never: number;
+  /** The delays of one of its vehicles aren't measured. */
+  guessed: boolean;
 }
 
 export class MotisError extends Error {
@@ -362,6 +393,26 @@ export class Motis {
    * new timetable, and with that this service restarts too.
    */
   private takesDepartures = true;
+
+  /**
+   * The chances of `question.trips`, in the same order, with every vehicle there is for when one of
+   * theirs is late, missed or doesn't run (our build's `strategy`, scripts/data/transit-motis).
+   * `undefined`: a build that doesn't know it, which answers with ordinary trips.
+   */
+  async strategy(
+    query: URLSearchParams,
+    question: StrategyQuestion,
+    fromOffsets: PlanOffset[],
+    toOffsets: PlanOffset[],
+    signal?: AbortSignal,
+    turn?: Turn,
+  ): Promise<ArrivalChances[] | undefined> {
+    const body = () => {
+      return { fromOffsets, toOffsets, strategy: { ...question, delays: delaysForMotis() } };
+    };
+    const answer = await this.postPlan(query, body, signal, turn);
+    return (answer.strategy as { trips: ArrivalChances[] } | undefined)?.trips;
+  }
 
   /**
    * The trips of each departure, in the same order. `undefined`: not searched within `limitMs`.

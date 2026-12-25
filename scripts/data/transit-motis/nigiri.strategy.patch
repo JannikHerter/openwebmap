@@ -1,0 +1,1599 @@
+diff --git a/include/nigiri/routing/one_to_all.h b/include/nigiri/routing/one_to_all.h
+index 3357720c..ef2b4ff2 100644
+--- a/include/nigiri/routing/one_to_all.h
++++ b/include/nigiri/routing/one_to_all.h
+@@ -19,10 +19,13 @@ struct fastest_offset {
+   std::uint8_t k_{std::numeric_limits<std::uint8_t>::max()};
+ };
+ 
++// With `towards_destination`, locations from where the destination can't be
++// reached in time are left out.
+ template <direction SearchDir>
+ raptor_state one_to_all(timetable const& tt,
+                         rt_timetable const* rtt,
+-                        query const& q);
++                        query const& q,
++                        bool towards_destination = false);
+ 
+ fastest_offset get_fastest_one_to_all_offsets(timetable const& tt,
+                                               raptor_state const& state,
+diff --git a/include/nigiri/routing/strategy.h b/include/nigiri/routing/strategy.h
+new file mode 100644
+index 00000000..18c6a538
+--- /dev/null
++++ b/include/nigiri/routing/strategy.h
+@@ -0,0 +1,135 @@
++#pragma once
++
++#include <array>
++#include <cstdint>
++#include <map>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "nigiri/routing/clasz_mask.h"
++#include "nigiri/routing/query.h"
++#include "nigiri/rt/run.h"
++#include "nigiri/types.h"
++
++namespace nigiri {
++struct timetable;
++struct rt_timetable;
++}  // namespace nigiri
++
++namespace nigiri::routing {
++
++// How late vehicles are: the chance of each delay by kind of vehicle, how late
++// it is now, how far ahead the stop is, and whether it arrives or leaves.
++struct delay_curves {
++  // Minutes later than now, from kFrom on, in steps of half a minute.
++  static constexpr auto const kFrom = -10;
++  static constexpr auto const kWidth = 201U;
++  static constexpr auto const kAtoms = 8U;
++  static constexpr auto const kWeights =
++      std::array{.15F, .20F, .20F, .17F, .13F, .08F, .045F, .025F};
++  // long distance, regional express, suburban, regional, tram, bus, subway
++  static constexpr auto const kKinds = 7U;
++
++  struct curve {
++    // From points {minutes, chance to be at least that much later}, ascending.
++    static curve from(std::vector<std::pair<float, float>> const&);
++
++    float later(float minutes) const;
++
++    std::array<float, kWidth> tail_;
++    std::array<float, kAtoms> atoms_;  // likely values, ascending
++  };
++
++  struct kind {
++    // [how late it is now][minutes ahead][leaves, arrives]
++    curve const& get(delay_curves const&,
++                     std::optional<std::int32_t> late,
++                     std::int32_t ahead,
++                     bool arrival) const;
++
++    float runs_{1.F};  // the chance that it runs at all
++    std::vector<curve> curves_;
++  };
++
++  // A country as a grid of cells.
++  struct region {
++    bool contains(geo::latlng const&) const;
++
++    geo::latlng min_;
++    double step_{0.1};
++    unsigned width_{0U};
++    std::vector<bool> cells_;
++    std::array<kind, kKinds> kinds_;
++  };
++
++  // 65 % of long-distance vehicles are late, 35 % of other trains, 30 % of the
++  // rest, all leave on time. For where nothing was measured.
++  static std::array<kind, kKinds> guess();
++
++  std::vector<std::int32_t> late_, ahead_;  // limits, seconds
++  std::vector<region> regions_;
++  std::array<kind, kKinds> elsewhere_{guess()};
++};
++
++struct strategy_query {
++  // From one stop of a vehicle to another one (index of all its stops).
++  struct ride {
++    rt::run r_;
++    stop_idx_t from_, to_;
++  };
++  struct trip {
++    std::vector<ride> rides_;
++    duration_t egress_;
++  };
++
++  unixtime_t now_;  // as of when the delays are
++  unixtime_t time_;  // when one leaves, not before now_
++  unixtime_t until_;  // nothing that arrives later is looked at
++  std::vector<offset> start_, destination_;
++  std::vector<trip> trips_;  // that somebody may go for
++  profile_idx_t prf_idx_{0U};
++  clasz_mask_t allowed_claszes_{all_clasz_allowed()};
++  bool require_bike_transport_{false};
++};
++
++struct strategy {
++  // When one is at the destination.
++  struct outcome {
++    float expected() const;
++
++    // Ascending, "by then", with the chance of each.
++    std::vector<std::pair<unixtime_t, float>> arrivals_;
++    float lost_{0.F};  // the chance of not being there by until_
++    // For each vehicle of the trip after the first one: the chance to catch it,
++    // for who was in the one before.
++    std::vector<float> caught_;
++    bool guessed_{false};  // no measured delays for one of the trip's vehicles
++  };
++
++  // For each trip: with it as long as its changes work out, and with what is
++  // best from there when one doesn't, or when its first vehicle doesn't run.
++  // None: something of it isn't there any more, or arrives after until_.
++  std::vector<std::optional<outcome>> trips_;
++  // With what is best from the start on.
++  std::optional<outcome> best_;
++  // What the search made of best_, in minutes from time_ on: getting on counts
++  // as one.
++  std::optional<float> value_;
++  std::map<std::string, std::uint64_t> stats_;
++};
++
++// What to do at every stop when any vehicle may be late or not run. Back from
++// the destination: the expected arrival with every vehicle one could sit in,
++// where a missed change counts with its chance and with what is left then
++// (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with
++// Minimum Expected Arrival Time). Then forward from the start, doing that.
++//
++// Looks at all vehicles that can be caught, up to a quarter of an hour after
++// they should have left, and that still get there by until_.
++strategy find_strategy(timetable const&,
++                       rt_timetable const*,
++                       delay_curves const&,
++                       strategy_query const&);
++
++}  // namespace nigiri::routing
+diff --git a/src/routing/one_to_all.cc b/src/routing/one_to_all.cc
+index 7696cb09..67d73bcc 100644
+--- a/src/routing/one_to_all.cc
++++ b/src/routing/one_to_all.cc
+@@ -52,7 +52,8 @@ void run_raptor(raptor<SearchDir, Rt, kVias, search_mode::kOneToAll>&& algo,
+ template <direction SearchDir, bool Rt>
+ raptor_state one_to_all(timetable const& tt,
+                         rt_timetable const* rtt,
+-                        query const& q) {
++                        query const& q,
++                        bool const towards_destination) {
+   utl::verify(std::holds_alternative<unixtime_t>(q.start_time_),
+               "Start-time must be a time point (unixtime_t)");
+   utl::verify(q.via_stops_.empty(),
+@@ -69,6 +70,19 @@ raptor_state one_to_all(timetable const& tt,
+   auto const base = make_base(tt, start_time);
+   auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
+ 
++  if (towards_destination) {
++    constexpr auto const kFwd = SearchDir == direction::kForward;
++    lb.init(tt, q,
++            (kFwd ? tt.fwd_search_lb_graph_[q.prf_idx_]
++                  : tt.bwd_search_lb_graph_[q.prf_idx_]),
++            rtt == nullptr ? nullptr
++                           : &(kFwd ? rtt->fwd_search_lb_graph_has_edges_
++                                    : rtt->bwd_search_lb_graph_has_edges_),
++            rtt == nullptr ? nullptr
++                           : &(kFwd ? rtt->fwd_search_lb_graph_
++                                    : rtt->bwd_search_lb_graph_));
++  }
++
+   auto r = raptor<SearchDir, Rt, kVias, search_mode::kOneToAll>{
+       tt,
+       rtt,
+@@ -96,11 +110,12 @@ raptor_state one_to_all(timetable const& tt,
+ template <direction SearchDir>
+ raptor_state one_to_all(timetable const& tt,
+                         rt_timetable const* rtt,
+-                        query const& q) {
++                        query const& q,
++                        bool const towards_destination) {
+   if (rtt == nullptr) {
+-    return one_to_all<SearchDir, false>(tt, rtt, q);
++    return one_to_all<SearchDir, false>(tt, rtt, q, towards_destination);
+   } else {
+-    return one_to_all<SearchDir, true>(tt, rtt, q);
++    return one_to_all<SearchDir, true>(tt, rtt, q, towards_destination);
+   }
+ }
+ 
+@@ -156,9 +171,11 @@ void for_each_one_to_all_round_time(
+ 
+ template raptor_state one_to_all<direction::kForward>(timetable const&,
+                                                       rt_timetable const*,
+-                                                      query const&);
++                                                      query const&,
++                                                      bool);
+ template raptor_state one_to_all<direction::kBackward>(timetable const&,
+                                                        rt_timetable const*,
+-                                                       query const&);
++                                                       query const&,
++                                                       bool);
+ 
+ }  // namespace nigiri::routing
+diff --git a/src/routing/strategy.cc b/src/routing/strategy.cc
+new file mode 100644
+index 00000000..5de8f941
+--- /dev/null
++++ b/src/routing/strategy.cc
+@@ -0,0 +1,1005 @@
++#include "nigiri/routing/strategy.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <limits>
++#include <set>
++#include <string_view>
++
++#include "utl/enumerate.h"
++#include "utl/verify.h"
++
++#include "nigiri/routing/one_to_all.h"
++#include "nigiri/rt/rt_timetable.h"
++#include "nigiri/timetable.h"
++
++namespace nigiri::routing {
++
++namespace {
++
++using minutes_t = std::int32_t;  // since the timetable's first day
++
++// A vehicle that leaves this long before one gets there may be late, too.
++constexpr auto const kMaybe = minutes_t{15};
++// Getting on once more has to win a minute.
++constexpr auto const kBoard = 1.F;
++// Not to get there counts as so much later than until_.
++constexpr auto const kLost = 60.F;
++// Later than this nobody waits for a vehicle.
++constexpr auto const kNeverLater = minutes_t{45};
++// The bounds count the time to change at a stop, an arrival doesn't.
++constexpr auto const kSlack = minutes_t{5};
++constexpr auto const kNever = std::numeric_limits<minutes_t>::max() / 4;
++constexpr auto const kNoSlot = std::numeric_limits<std::uint32_t>::max();
++constexpr auto const kNoLocation = std::numeric_limits<std::uint32_t>::max();
++constexpr auto const kNoRegion = std::numeric_limits<std::uint8_t>::max();
++constexpr auto const kNoTrip = std::numeric_limits<std::uint32_t>::max();
++// What is less likely than this isn't followed any further: it arrives when it
++// can be expected to.
++constexpr auto const kUnlikely = 0.001F;
++constexpr auto const kMaxSteps = 100'000U;  // (a few hundred are normal)
++
++unsigned bucket(std::vector<std::int32_t> const& limits, std::int32_t const v) {
++  return static_cast<unsigned>(
++      std::distance(begin(limits), std::ranges::lower_bound(limits, v)));
++}
++
++}  // namespace
++
++delay_curves::curve delay_curves::curve::from(
++    std::vector<std::pair<float, float>> const& points) {
++  auto c = curve{};
++  auto it = begin(points);
++  auto const at = [&](float const x) {
++    while (it != end(points) && it->first < x) {
++      ++it;
++    }
++    if (it == begin(points)) {
++      return 1.F;
++    } else if (it == end(points)) {
++      return points.back().second / 2.F;
++    }
++    auto const [x0, y0] = *std::prev(it);
++    return y0 + (it->second - y0) * (x - x0) / (it->first - x0);
++  };
++  for (auto i = 0U; i != kWidth; ++i) {
++    c.tail_[i] = at(static_cast<float>(kFrom) + static_cast<float>(i) / 2.F);
++  }
++  auto before = 0.F;
++  for (auto const [i, w] : utl::enumerate(kWeights)) {
++    auto const want = 1.F - (before + w / 2.F);
++    before += w;
++    auto const it = std::ranges::find_if(
++        points, [&](auto const& p) { return p.second < want; });
++    auto x = points.back().first;
++    if (it == begin(points)) {
++      x = points.front().first;
++    } else if (it != end(points)) {
++      auto const [x0, y0] = *std::prev(it);
++      x = x0 + (y0 - want) / (y0 - it->second) * (it->first - x0);
++    }
++    c.atoms_[i] = x;
++  }
++  return c;
++}
++
++float delay_curves::curve::later(float const minutes) const {
++  auto const x = (minutes - static_cast<float>(kFrom)) * 2.F;
++  if (x <= 0.F) {
++    return 1.F;
++  }
++  auto const i = static_cast<unsigned>(x);
++  return i + 1U >= kWidth
++             ? tail_.back()
++             : tail_[i] + (tail_[i + 1U] - tail_[i]) * (x - static_cast<float>(i));
++}
++
++delay_curves::curve const& delay_curves::kind::get(
++    delay_curves const& all,
++    std::optional<std::int32_t> const late,
++    std::int32_t const ahead,
++    bool const arrival) const {
++  if (curves_.size() == 2U) {
++    return curves_[arrival ? 1U : 0U];
++  }
++  auto const row = late.has_value() ? 1U + bucket(all.late_, *late * 60) : 0U;
++  return curves_[(row * (all.ahead_.size() + 1U) +
++                  bucket(all.ahead_, ahead * 60)) *
++                     2U +
++                 (arrival ? 1U : 0U)];
++}
++
++bool delay_curves::region::contains(geo::latlng const& x) const {
++  auto const row = std::floor((x.lat_ - min_.lat_) / step_);
++  auto const col = std::floor((x.lng_ - min_.lng_) / step_);
++  if (row < 0 || col < 0 || col >= width_) {
++    return false;
++  }
++  auto const i = static_cast<std::size_t>(row) * width_ +
++                 static_cast<std::size_t>(col);
++  return i < cells_.size() && cells_[i];
++}
++
++std::array<delay_curves::kind, delay_curves::kKinds> delay_curves::guess() {
++  auto kinds = std::array<kind, kKinds>{};
++  for (auto const [i, k] : utl::enumerate(kinds)) {
++    auto const [some, fade] = i == 0U  ? std::pair{.65F, 12.F}
++                              : i <= 3 ? std::pair{.35F, 5.F}
++                                       : std::pair{.3F, 4.F};
++    auto leaves = std::vector<std::pair<float, float>>{};
++    auto arrives = leaves;
++    for (auto m = 0.F; m <= 90.F; m += .5F) {
++      leaves.emplace_back(m, m == 0.F ? 1.F : 0.F);
++      arrives.emplace_back(m, m == 0.F ? 1.F : some * std::exp(-m / fade));
++    }
++    k.curves_ = {curve::from(leaves), curve::from(arrives)};
++  }
++  return kinds;
++}
++
++namespace {
++
++struct event {
++  // The chance that it happens at t or later; it hasn't by now.
++  float later(float const t, minutes_t const now) const {
++    if (t <= static_cast<float>(now)) {
++      return 1.F;
++    }
++    auto const p = curve_->later(t - static_cast<float>(at_));
++    if (at_ + delay_curves::kFrom > now) {
++      return p;
++    }
++    auto const all = curve_->later(static_cast<float>(now - at_));
++    return all < .01F ? std::exp(-(t - static_cast<float>(now)) / 15.F)
++                      : std::min(1.F, p / all);
++  }
++
++  // One of the likely times.
++  float likely(unsigned const i, minutes_t const now) const {
++    return std::max(static_cast<float>(now),
++                    static_cast<float>(at_) + curve_->atoms_[i]);
++  }
++
++  minutes_t at_;  // as late as now
++  delay_curves::curve const* curve_;
++};
++
++struct trip {
++  transport t_{transport::invalid()};
++  rt_transport_idx_t rt_{rt_transport_idx_t::invalid()};
++  std::span<stop::value_type const> seq_;
++  std::uint8_t kind_;  // one of delay_curves::kKinds
++  minutes_t starts_;  // by the timetable
++  std::uint32_t first_hop_{0U};
++};
++
++// From one stop of a trip to the next.
++struct hop {
++  minutes_t dep_, arr_;  // as foreseen
++  std::uint32_t trip_;
++  // Locations, or kNoLocation where one can't get on or off.
++  std::uint32_t on_, off_;
++  stop_idx_t from_;
++  stop_idx_t exit_;  // where one gets off, if one sits in it here
++};
++
++// What most hops need to know of a stop, and most of them no more: whether
++// it's worth to get off or on there.
++struct spot {
++  minutes_t earliest_;  // when one can be there
++  minutes_t leave_{kNever};  // of the take that leaves first, and its rest_
++  float rest_{std::numeric_limits<float>::max()};
++  float least_{std::numeric_limits<float>::max()};  // no take has less value_
++  std::uint32_t slot_{kNoSlot};  // its takes
++  std::uint8_t region_{kNoRegion};  // whose delays it has
++};
++
++// One vehicle to take at a stop, or after a walk from it.
++struct take {
++  minutes_t leave_;  // who gets there by then can catch it, as foreseen
++  minutes_t walk_;
++  event departs_;
++  float runs_;
++  float value_;  // expected arrival
++  float rest_;  // the same with what is left if it doesn't run
++  std::uint32_t hop_;
++};
++
++struct search {
++  search(timetable const& tt,
++         rt_timetable const* rtt,
++         delay_curves const& curves,
++         strategy_query const& q)
++      : tt_{tt},
++        rtt_{rtt},
++        curves_{curves},
++        q_{q},
++        now_{to_minutes(q.now_)},
++        start_{to_minutes(q.time_)},
++        until_{to_minutes(q.until_)},
++        lost_{static_cast<float>(until_) + kLost} {}
++
++  minutes_t to_minutes(unixtime_t const t) const {
++    return static_cast<minutes_t>((t - tt_.internal_interval().from_).count());
++  }
++
++  unixtime_t to_unix(minutes_t const t) const {
++    return tt_.internal_interval().from_ + i32_minutes{t};
++  }
++
++  // When one can be at each stop at the earliest, and has to be at the latest.
++  void bounds() {
++    auto q = query{.start_time_ = q_.time_,
++                   .start_ = q_.start_,
++                   .destination_ = q_.destination_,
++                   .max_travel_time_ = std::chrono::duration_cast<duration_t>(
++                       q_.until_ - q_.time_ +
++                       i32_minutes{kMaybe + kSlack}),  // (see is_between)
++                   .prf_idx_ = q_.prf_idx_,
++                   .allowed_claszes_ = q_.allowed_claszes_,
++                   .require_bike_transport_ = q_.require_bike_transport_};
++    auto const read = [&]<direction Dir>(std::vector<minutes_t>& out,
++                                         minutes_t const never) {
++      auto const state = one_to_all<Dir>(tt_, rtt_, q, true);
++      auto const base = static_cast<minutes_t>(
++          std::chrono::round<date::days>(std::get<unixtime_t>(q.start_time_))
++              .time_since_epoch() /
++              std::chrono::minutes{1} -
++          tt_.internal_interval().from_.time_since_epoch().count());
++      auto const best = state.template get_best<0U>();
++      out.resize(tt_.n_locations(), never);
++      for (auto l = 0U; l != tt_.n_locations(); ++l) {
++        if (best[l][0] != kInvalidDelta<Dir>) {
++          out[l] = base + best[l][0];
++        }
++      }
++    };
++    read.template operator()<direction::kForward>(earliest_, kNever);
++    q.start_time_ = q_.until_;
++    std::swap(q.start_, q.destination_);
++    read.template operator()<direction::kBackward>(latest_, -kNever);
++  }
++
++  bool is_between(location_idx_t const l) const {
++    return earliest_[to_idx(l)] - kMaybe <= latest_[to_idx(l)] + kSlack;
++  }
++
++  // One of delay_curves::kKinds.
++  static std::uint8_t kind_of(clasz const c, std::string_view const name) {
++    auto const is_express = [&]() {
++      for (auto const x : {"IRE", "IR", "RE", "RRX", "MEX", "FEX", "PE"}) {
++        if (name.starts_with(x)) {
++          auto const rest = name.substr(std::string_view{x}.size());
++          return rest.empty() || rest[0] < 'A' || rest[0] > 'Z';
++        }
++      }
++      return false;
++    };
++    switch (c) {
++      case clasz::kAir:
++      case clasz::kHighSpeed:
++      case clasz::kLongDistance:
++      case clasz::kCoach:
++      case clasz::kNight: return 0U;
++      case clasz::kRegional: return is_express() ? 1U : 3U;
++      case clasz::kSuburban: return 2U;
++      case clasz::kTram: return 4U;
++      case clasz::kSubway: return 6U;
++      default: return 5U;
++    }
++  }
++
++  // Delays are those of the place, wherever the vehicle comes from: they were
++  // measured at stops.
++  bool is_measured(std::uint32_t const l, std::uint8_t const kind) const {
++    auto const r = spots_[l].region_;
++    return r != kNoRegion && !curves_.regions_[r].kinds_[kind].curves_.empty();
++  }
++
++  delay_curves::kind const& delays(std::uint32_t const l,
++                                   std::uint8_t const kind) const {
++    return is_measured(l, kind) ? curves_.regions_[spots_[l].region_].kinds_[kind]
++                                : curves_.elsewhere_[kind];
++  }
++
++  // The part of a trip in which one can sit and still get there; several if
++  // one can't stay in it on the whole way (`may_stay` for each section).
++  void add_trip(trip const& t, auto&& dep, auto&& arr, auto&& may_stay) {
++    auto first = hops_.size();
++    auto useful = first;
++    auto aboard = false;
++    auto const finish = [&]() {
++      hops_.resize(useful);
++      if (useful != first) {
++        trips_.push_back(t);
++        trips_.back().first_hop_ = static_cast<std::uint32_t>(first);
++      }
++      first = useful;
++      aboard = false;
++    };
++    for (auto i = stop_idx_t{0U}; i + 1U < t.seq_.size(); ++i) {
++      if (!may_stay(i)) {
++        finish();
++        continue;
++      }
++      auto const from = stop{t.seq_[i]};
++      auto const l = from.location_idx();
++      auto const d = dep(i);
++      aboard = aboard || (from.in_allowed(q_.prf_idx_) && d >= now_ &&
++                          d >= earliest_[to_idx(l)] - kMaybe);
++      if (!aboard) {
++        continue;
++      }
++      auto const to = stop{t.seq_[i + 1U]};
++      auto const a = std::max(d, arr(static_cast<stop_idx_t>(i + 1U)));
++      auto const can_leave =
++          to.out_allowed(q_.prf_idx_) &&
++          a <= latest_[to_idx(to.location_idx())] + kSlack;
++      hops_.push_back({.dep_ = d,
++                       .arr_ = a,
++                       .trip_ = static_cast<std::uint32_t>(trips_.size()),
++                       .on_ = from.in_allowed(q_.prf_idx_) ? to_idx(l)
++                                                           : kNoLocation,
++                       .off_ = can_leave ? to_idx(to.location_idx())
++                                         : kNoLocation,
++                       .from_ = i,
++                       .exit_ = 0U});
++      if (can_leave) {
++        useful = hops_.size();
++      }
++    }
++    finish();
++  }
++
++  void collect() {
++    constexpr auto const kBikes = route_flag::kBikesAllowed;
++    auto routes = bitvec{tt_.n_routes()};
++    for (auto l = location_idx_t{0U}; l != tt_.n_locations(); ++l) {
++      if (is_between(l)) {
++        for (auto const r : tt_.location_routes_[l]) {
++          routes.set(to_idx(r), true);
++        }
++      }
++    }
++
++    // (over before one starts: of no use)
++    auto const from = std::max(now_, start_ - kMaybe);
++    auto const first_day = std::max(from / 1440 - 2, 0);
++    auto const last_day = until_ / 1440;
++    routes.for_each_set_bit([&](auto const i) {
++      auto const r = route_idx_t{i};
++      auto const some_sections =
++          q_.require_bike_transport_ && !tt_.route_flags_[kBikes].test(i * 2U);
++      if (!is_allowed(q_.allowed_claszes_, tt_.route_clasz_[r]) ||
++          (some_sections && !tt_.route_flags_[kBikes].test(i * 2U + 1U))) {
++        return;
++      }
++      auto const seq = tt_.route_location_seq_[r];
++      auto const range = tt_.route_transport_ranges_[r];
++      auto const last = static_cast<stop_idx_t>(seq.size() - 1U);
++      auto const arrivals = tt_.event_times_at_stop(r, last, event_type::kArr);
++      auto const departures =
++          tt_.event_times_at_stop(r, stop_idx_t{0U}, event_type::kDep);
++      auto kind = std::optional<std::uint8_t>{};
++      for (auto day = first_day; day <= last_day; ++day) {
++        auto const midnight = day * 1440;
++        auto const begin = std::distance(
++            arrivals.begin(),
++            std::ranges::partition_point(arrivals, [&](delta const x) {
++              return midnight + x.count() < from;
++            }));
++        for (auto k = static_cast<unsigned>(begin); k < range.size(); ++k) {
++          auto const starts = midnight + departures[k].count();
++          if (starts > until_) {
++            break;
++          }
++          auto const t = transport{
++              range.from_ + k, day_idx_t{static_cast<std::uint16_t>(day)}};
++          if (rtt_ != nullptr ? !rtt_->is_transport_active(t.t_idx_, t.day_)
++                              : !tt_.is_transport_active(t.t_idx_, t.day_)) {
++            continue;
++          }
++          if (!kind.has_value()) {
++            kind = kind_of(tt_.route_clasz_[r], tt_.transport_name(t.t_idx_));
++          }
++          auto const at = [&](stop_idx_t const s, event_type const ev) {
++            return midnight + tt_.event_mam(r, t.t_idx_, s, ev).count();
++          };
++          add_trip(
++              trip{.t_ = t,
++                   .seq_ = {seq.begin(), seq.end()},
++                   .kind_ = *kind,
++                   .starts_ = starts},
++              [&](stop_idx_t const s) { return at(s, event_type::kDep); },
++              [&](stop_idx_t const s) { return at(s, event_type::kArr); },
++              [&](stop_idx_t const s) {
++                return !some_sections ||
++                       tt_.route_flags_per_section_[kBikes][r][s];
++              });
++        }
++      }
++    });
++
++    if (rtt_ == nullptr) {
++      return;
++    }
++    for (auto rt = rt_transport_idx_t{0U}; rt != rtt_->n_rt_transports();
++         ++rt) {
++      auto const seq = rtt_->rt_transport_location_seq_[rt];
++      if (rtt_->rt_transport_is_cancelled_[to_idx(rt)] || seq.size() < 2U) {
++        continue;
++      }
++      auto const c = rtt_->rt_transport_section_clasz_[rt][0];
++      auto const last = static_cast<stop_idx_t>(seq.size() - 1U);
++      auto const at = [&](stop_idx_t const s, event_type const ev) {
++        return to_minutes(rtt_->unix_event_time(rt, s, ev));
++      };
++      auto const& flags = rtt_->rt_transport_flags_[kBikes];
++      auto const some_sections =
++          q_.require_bike_transport_ && !flags.test(to_idx(rt) * 2U);
++      if (!is_allowed(q_.allowed_claszes_, c) ||
++          (some_sections && !flags.test(to_idx(rt) * 2U + 1U)) ||
++          at(last, event_type::kArr) < from ||
++          at(0U, event_type::kDep) > until_) {
++        continue;
++      }
++      auto const t = rtt_->resolve_static(rt);
++      add_trip(
++          trip{.t_ = t,
++               .rt_ = rt,
++               .seq_ = {seq.begin(), seq.end()},
++               .kind_ = kind_of(c, rtt_->transport_name(tt_, rt)),
++               .starts_ = t.is_valid()
++                              ? to_minutes(tt_.event_time(t, 0U,
++                                                          event_type::kDep))
++                              : at(0U, event_type::kDep)},
++          [&](stop_idx_t const s) { return at(s, event_type::kDep); },
++          [&](stop_idx_t const s) { return at(s, event_type::kArr); },
++          [&](stop_idx_t const s) {
++            return !some_sections || rtt_->rt_flags_per_section_[kBikes][rt][s];
++          });
++    }
++  }
++
++  event foresee(hop const& h, bool const arrival) const {
++    auto const& t = trips_[h.trip_];
++    auto const ev = arrival ? event_type::kArr : event_type::kDep;
++    auto const s = static_cast<stop_idx_t>(h.from_ + (arrival ? 1U : 0U));
++    auto const at = arrival ? h.arr_ : h.dep_;
++    auto const& kind = delays(arrival ? h.off_ : h.on_, t.kind_);
++    if (t.rt_ == rt_transport_idx_t::invalid() || !t.t_.is_valid()) {
++      return {at, &kind.get(curves_, std::nullopt, at - t.starts_, arrival)};
++    }
++    auto const n = tt_.route_location_seq_[tt_.transport_route_[t.t_.t_idx_]];
++    if (s >= n.size()) {
++      return {at, &kind.get(curves_, std::nullopt, at - t.starts_, arrival)};
++    }
++    auto const planned = to_minutes(tt_.event_time(t.t_, s, ev));
++    auto const late = at - planned;
++    // ("on time" before it has started says nothing yet)
++    if (t.starts_ > now_ && late <= 0) {
++      return {at, &kind.get(curves_, std::nullopt, planned - t.starts_,
++                                arrival)};
++    }
++    return {at, &kind.get(curves_, late,
++                              planned - std::max(t.starts_, now_), arrival)};
++  }
++
++  float catches(take const& t, float const at) const {
++    auto const need = at + static_cast<float>(t.walk_);
++    return need > static_cast<float>(t.departs_.at_ + kNeverLater)
++               ? 0.F
++               : t.departs_.later(need, now_) * t.runs_;
++  }
++
++  std::vector<take> const* takes_at(std::uint32_t const l) const {
++    return spots_[l].slot_ == kNoSlot ? nullptr : &takes_[spots_[l].slot_];
++  }
++
++  // At the destination on foot, from l at that time.
++  float on_foot(std::uint32_t const l, float const at) const {
++    auto const it = egress_.find(l);
++    return it == end(egress_)
++               ? std::numeric_limits<float>::max()
++               : at + static_cast<float>(it->second.duration().count());
++  }
++
++  // Expected arrival of who is at a stop at that time.
++  float go_on(std::vector<take> const& takes,
++              float const at,
++              std::uint32_t const gone = kNoTrip) const {
++    auto left = 1.F;
++    auto sum = 0.F;
++    for (auto t = takes.rbegin(); t != takes.rend(); ++t) {
++      if (gone != kNoTrip && hops_[t->hop_].trip_ == gone) {
++        continue;
++      }
++      auto p = catches(*t, at);
++      if (left * (1.F - p) < .005F) {
++        p = 1.F;
++      }
++      sum += left * p * t->value_;
++      left *= 1.F - p;
++      if (left <= 0.F) {
++        return sum;
++      }
++    }
++    return sum + left * lost_;
++  }
++
++  float get_off(std::uint32_t const l, event const& arrives) {
++    auto foot = std::numeric_limits<float>::max();
++    if (egress_.contains(l)) {
++      foot = 0.F;
++      for (auto i = 0U; i != delay_curves::kAtoms; ++i) {
++        foot +=
++            delay_curves::kWeights[i] * on_foot(l, arrives.likely(i, now_));
++      }
++    }
++    auto const* takes = takes_at(l);
++    if (takes == nullptr || takes->empty()) {
++      return foot;
++    }
++    // Mostly there is no doubt.
++    if (catches(takes->back(),
++                arrives.likely(delay_curves::kAtoms - 1U, now_)) > .995F) {
++      return std::min(foot, takes->back().value_);
++    }
++    auto sum = 0.F;
++    auto before = -1.F;
++    auto value = 0.F;
++    for (auto i = 0U; i != delay_curves::kAtoms; ++i) {
++      auto const at = arrives.likely(i, now_);
++      if (at != before) {
++        value = go_on(*takes, at);
++        before = at;
++      }
++      sum += delay_curves::kWeights[i] * value;
++    }
++    return std::min(foot, sum);
++  }
++
++  // Kept if it is better than to wait for what leaves later. What leaves later
++  // may not run: a train that arrives earlier but mostly doesn't come is no
++  // reason to let the bus go.
++  void offer(spot& s, take t) {
++    if (s.slot_ == kNoSlot) {
++      s.slot_ = static_cast<std::uint32_t>(takes_.size());
++      takes_.emplace_back();
++    }
++    auto& list = takes_[s.slot_];  // (the last one leaves first)
++    auto i = list.size();
++    while (i != 0U && !(list[i - 1U].leave_ > t.leave_ ||
++                        (list[i - 1U].leave_ == t.leave_ &&
++                         list[i - 1U].value_ >= t.value_))) {
++      --i;
++    }
++    auto rest = i == 0U ? lost_ : list[i - 1U].rest_;
++    if (rest < t.value_) {
++      return;
++    }
++    rest = t.rest_ = t.runs_ * t.value_ + (1.F - t.runs_) * rest;
++    list.insert(begin(list) + static_cast<std::ptrdiff_t>(i), t);
++    auto kept = i + 1U;
++    for (auto k = i + 1U; k != list.size(); ++k) {
++      auto o = list[k];
++      if (o.value_ <= rest) {
++        rest = o.rest_ = o.runs_ * o.value_ + (1.F - o.runs_) * rest;
++        list[kept++] = o;
++      }
++    }
++    list.resize(kept);
++    s.leave_ = list.back().leave_;
++    s.rest_ = list.back().rest_;
++    s.least_ = std::min(s.least_, t.value_);
++  }
++
++  void weigh() {
++    // Hops by departure, without a comparison: there are only so many minutes.
++    auto const first = std::max(now_, start_ - kMaybe);
++    auto const n_minutes = static_cast<std::size_t>(until_ - first + 2);
++    auto starts = std::vector<std::uint32_t>(n_minutes + 1U);
++    auto const minute = [&](hop const& h) {
++      return static_cast<std::size_t>(std::min(h.dep_, until_ + 1) - first);
++    };
++    for (auto const& h : hops_) {
++      ++starts[minute(h) + 1U];
++    }
++    for (auto i = 1U; i != starts.size(); ++i) {
++      starts[i] += starts[i - 1U];
++    }
++    auto order = std::vector<std::uint32_t>(hops_.size());
++    for (auto i = 0U; i != hops_.size(); ++i) {
++      order[starts[minute(hops_[i])]++] = i;
++    }
++
++    auto const n = tt_.n_locations();
++    spots_.resize(n + 1U);  // (the last one: at home)
++    for (auto l = location_idx_t{0U}; l != n; ++l) {
++      auto& s = spots_[to_idx(l)];
++      s.earliest_ = earliest_[to_idx(l)];
++      if (is_between(l)) {
++        auto const r = std::ranges::find_if(curves_.regions_, [&](auto&& x) {
++          return x.contains(tt_.locations_.coordinates_[l]);
++        });
++        if (r != end(curves_.regions_)) {
++          s.region_ =
++              static_cast<std::uint8_t>(std::distance(begin(curves_.regions_), r));
++        }
++      }
++    }
++    spots_[n].earliest_ = 0;
++    for (auto const& x : q_.destination_) {
++      auto const [it, is_new] = egress_.emplace(to_idx(x.target()), x);
++      if (!is_new && x.duration() < it->second.duration()) {
++        it->second = x;
++      }
++      spots_[to_idx(x.target())].least_ = 0.F;  // on foot, too: never skipped
++    }
++    auto from_home = hash_map<std::uint32_t, minutes_t>{};
++    for (auto const& x : q_.start_) {
++      auto const [it, is_new] =
++          from_home.emplace(to_idx(x.target()), x.duration().count());
++      if (!is_new) {
++        it->second = std::min(it->second, minutes_t{x.duration().count()});
++      }
++    }
++
++    struct aboard {
++      float value_{std::numeric_limits<float>::max()};
++      stop_idx_t exit_{0U};
++    };
++    auto in = std::vector<aboard>(trips_.size());
++    auto const& walks = tt_.locations_.footpaths_in_[q_.prf_idx_];
++    for (auto k = order.size(); k != 0U; --k) {
++      // (they are all over the memory)
++      if (k > 16U) {
++        __builtin_prefetch(&hops_[order[k - 16U]]);
++        auto const& soon = hops_[order[k - 8U]];
++        __builtin_prefetch(&in[soon.trip_]);
++        if (soon.off_ != kNoLocation) {
++          __builtin_prefetch(&spots_[soon.off_]);
++        }
++      }
++      auto& h = hops_[order[k - 1U]];
++      auto& a = in[h.trip_];
++      if (h.off_ != kNoLocation && spots_[h.off_].least_ < a.value_) {
++        auto const off = get_off(h.off_, foresee(h, true));
++        if (off < a.value_) {
++          a = {off, static_cast<stop_idx_t>(h.from_ + 1U)};
++        }
++      }
++      h.exit_ = a.exit_;
++      if (a.value_ >= lost_ || h.on_ == kNoLocation) {
++        continue;
++      }
++      auto const l = location_idx_t{h.on_};
++      auto x = take{.leave_ = 0,
++                    .walk_ = 0,
++                    .departs_ = {.at_ = h.dep_, .curve_ = nullptr},
++                    .runs_ = 1.F,
++                    .value_ = a.value_ + kBoard,
++                    .rest_ = 0.F,
++                    .hop_ = order[k - 1U]};
++      auto const offer_from = [&](std::uint32_t const at, minutes_t const walk) {
++        auto& s = spots_[at];
++        x.walk_ = walk;
++        x.leave_ = h.dep_ - walk;
++        if (s.earliest_ > h.dep_ + kMaybe ||
++            (s.leave_ > x.leave_ && s.rest_ < x.value_)) {
++          return;
++        }
++        if (x.departs_.curve_ == nullptr) {
++          x.departs_ = foresee(h, false);
++          x.runs_ = runs(h);
++        }
++        offer(s, x);
++      };
++      offer_from(to_idx(l), tt_.locations_.transfer_time_[l].count());
++      for (auto const& fp : walks[l]) {
++        if (fp.target() != l) {
++          offer_from(to_idx(fp.target()), fp.duration().count());
++        }
++      }
++      if (auto const it = from_home.find(to_idx(l)); it != end(from_home)) {
++        offer_from(n, it->second);
++      }
++    }
++  }
++
++  // When everybody arrives who goes somewhere, doing what is best there.
++  struct crowd {
++    explicit crowd(search const& s) : s_{s} {}
++
++    void arrive(float const at, float const mass) {
++      arrivals_[static_cast<minutes_t>(std::ceil(at))] += mass;
++    }
++
++    // `mass` is at l at that time. Not with `gone`: they have just missed it.
++    void go_on(std::uint32_t const l,
++               float const at,
++               float const mass,
++               std::uint32_t const gone = kNoTrip) {
++      auto const* takes = s_.takes_at(l);
++      auto const foot = s_.on_foot(l, at);
++      auto const rest = takes == nullptr ? s_.lost_ : s_.go_on(*takes, at, gone);
++      if (foot <= rest) {
++        arrive(foot, mass);
++        return;
++      }
++      if (takes == nullptr || rest >= s_.lost_) {
++        lost_ += mass;
++        return;
++      }
++      if (mass < kUnlikely || ++steps_ > kMaxSteps) {
++        arrive(rest, mass);
++        return;
++      }
++      auto left = mass;
++      for (auto t = takes->rbegin(); t != takes->rend() && left > 0.F; ++t) {
++        auto const& h = s_.hops_[t->hop_];
++        if (h.trip_ == gone) {
++          continue;
++        }
++        auto p = s_.catches(*t, at);
++        if (left * (1.F - p) < .005F * mass) {
++          p = 1.F;
++        }
++        if (p <= 0.F) {
++          continue;
++        }
++        auto const& off = s_.last_hop(h);
++        auto const arrives = s_.foresee(off, true);
++        auto const late = std::max(
++            0.F, at + static_cast<float>(t->walk_ - h.dep_));
++        for (auto i = 0U; i != delay_curves::kAtoms; ++i) {
++          auto const then =
++              std::max(at, s_.later_arrival(arrives, i, late));
++          todo_[{static_cast<minutes_t>(std::ceil(then * 2.F)), off.off_}] +=
++              left * p * delay_curves::kWeights[i];
++        }
++        left *= 1.F - p;
++      }
++      lost_ += left;
++    }
++
++    strategy::outcome finish(bool const guessed) {
++      while (!todo_.empty()) {
++        auto const [key, mass] = *begin(todo_);
++        todo_.erase(begin(todo_));
++        go_on(key.second, static_cast<float>(key.first) / 2.F, mass);
++      }
++      auto ret = strategy::outcome{
++          .arrivals_ = {}, .lost_ = lost_, .caught_ = {}, .guessed_ = guessed};
++      for (auto const& [at, mass] : arrivals_) {
++        ret.arrivals_.emplace_back(s_.to_unix(at), mass);
++      }
++      return ret;
++    }
++
++    search const& s_;
++    // half minutes and location: they get off there
++    std::map<std::pair<minutes_t, std::uint32_t>, float> todo_;
++    std::map<minutes_t, float> arrivals_;
++    float lost_{0.F};
++    unsigned steps_{0U};
++  };
++
++  strategy::outcome best() const {
++    auto c = crowd{*this};
++    c.go_on(tt_.n_locations(), static_cast<float>(start_), 1.F);
++    return c.finish(false);
++  }
++
++  std::optional<strategy::outcome> outcome_of(
++      strategy_query::trip const& t) const {
++    struct ride {
++      hop const *on_, *off_;
++    };
++    auto rides = std::vector<ride>{};
++    auto guessed = false;
++    for (auto const& r : t.rides_) {
++      auto const it = std::ranges::find_if(trips_, [&](trip const& x) {
++        return (r.r_.is_rt() ? x.rt_ == r.r_.rt_
++                             : x.rt_ == rt_transport_idx_t::invalid() &&
++                                   x.t_ == r.r_.t_) &&
++               hop_at(x, r.from_) != nullptr &&
++               hop_at(x, static_cast<stop_idx_t>(r.to_ - 1U)) != nullptr;
++      });
++      if (it == end(trips_)) {
++        return std::nullopt;
++      }
++      rides.push_back({hop_at(*it, r.from_),
++                       hop_at(*it, static_cast<stop_idx_t>(r.to_ - 1U))});
++      if (rides.back().on_->on_ == kNoLocation ||
++          rides.back().off_->off_ == kNoLocation) {
++        return std::nullopt;
++      }
++      guessed |= !is_measured(rides.back().on_->on_, it->kind_) ||
++                 !is_measured(rides.back().off_->off_, it->kind_);
++    }
++    if (rides.empty()) {
++      return std::nullopt;
++    }
++    auto walks = std::vector<minutes_t>{};
++    for (auto k = 1U; k != rides.size(); ++k) {
++      auto const walk = walk_between(location_idx_t{rides[k - 1U].off_->off_},
++                                     location_idx_t{rides[k].on_->on_});
++      if (!walk.has_value()) {
++        return std::nullopt;
++      }
++      walks.push_back(*walk);
++    }
++
++    auto c = crowd{*this};
++    // By how much later than foreseen it left, at least, in half minutes.
++    auto aboard = std::map<minutes_t, float>{{0, runs(*rides.front().on_)}};
++    if (auto const p = aboard[0]; p < 1.F) {
++      auto const l = rides.front().on_->on_;
++      c.go_on(l,
++              static_cast<float>(rides.front().on_->dep_ -
++                                 tt_.locations_.transfer_time_[location_idx_t{l}]
++                                     .count()),
++              1.F - p, rides.front().on_->trip_);
++    }
++    auto caught = std::vector<float>{};
++    for (auto k = 0U; k != rides.size(); ++k) {
++      auto const arrives = foresee(*rides[k].off_, true);
++      auto there = 0.F;
++      auto onward = 0.F;
++      auto off = std::map<float, float>{};
++      for (auto const& [late, p] : aboard) {
++        for (auto i = 0U; i != delay_curves::kAtoms; ++i) {
++          off[later_arrival(arrives, i, static_cast<float>(late) / 2.F)] +=
++              p * delay_curves::kWeights[i];
++        }
++      }
++      aboard.clear();
++      for (auto const& [at, mass] : off) {
++        if (k + 1U == rides.size()) {
++          c.arrive(at + static_cast<float>(t.egress_.count()), mass);
++          continue;
++        }
++        auto const& next = *rides[k + 1U].on_;
++        auto const p = catches(
++            take{.leave_ = 0,
++                 .walk_ = walks[k],
++                 .departs_ = foresee(next, false),
++                 .runs_ = runs(next),
++                 .value_ = 0.F,
++                 .rest_ = 0.F,
++                 .hop_ = 0U},
++            at);
++        there += mass;
++        onward += mass * p;
++        aboard[static_cast<minutes_t>(std::ceil(
++            2.F * std::max(0.F, at + static_cast<float>(walks[k] -
++                                                        next.dep_))))] +=
++            mass * p;
++        if (p < 1.F) {
++          c.go_on(rides[k].off_->off_, at, mass * (1.F - p), next.trip_);
++        }
++      }
++      if (k + 1U != rides.size()) {
++        caught.push_back(there == 0.F ? 0.F : onward / there);
++      }
++    }
++    auto ret = c.finish(guessed);
++    ret.caught_ = std::move(caught);
++    return ret;
++  }
++
++  // When it arrives if it left that much later than foreseen: who caught it
++  // because it was late arrives late.
++  float later_arrival(event const& arrives,
++                      unsigned const i,
++                      float const late) const {
++    return late <= 0.F ? arrives.likely(i, now_)
++                       : std::max(arrives.likely(i, now_),
++                                  static_cast<float>(arrives.at_) + late);
++  }
++
++  // Minutes from one vehicle to the next one.
++  std::optional<minutes_t> walk_between(location_idx_t const from,
++                                        location_idx_t const to) const {
++    if (from == to) {
++      return tt_.locations_.transfer_time_[from].count();
++    }
++    for (auto const& fp :
++         tt_.locations_.footpaths_out_[q_.prf_idx_][from]) {
++      if (fp.target() == to) {
++        return fp.duration().count();
++      }
++    }
++    return std::nullopt;
++  }
++
++  // The hop from that stop of a trip on.
++  hop const* hop_at(trip const& t, stop_idx_t const from) const {
++    auto const first = hops_[t.first_hop_].from_;
++    auto const i = static_cast<std::size_t>(t.first_hop_) + from - first;
++    return from < first || i >= hops_.size() ||
++                   &trips_[hops_[i].trip_] != &t || hops_[i].from_ != from
++               ? nullptr
++               : &hops_[i];
++  }
++
++  // The hop at the end of which one gets off.
++  hop const& last_hop(hop const& h) const {
++    return *(&h + (h.exit_ - 1U - h.from_));
++  }
++
++  // The chance that it runs at all.
++  float runs(hop const& h) const {
++    auto const& t = trips_[h.trip_];
++    return t.rt_ == rt_transport_idx_t::invalid() ? delays(h.on_, t.kind_).runs_ : 1.F;
++  }
++
++  timetable const& tt_;
++  rt_timetable const* rtt_;
++  delay_curves const& curves_;
++  strategy_query const& q_;
++  minutes_t now_, start_, until_;
++  float lost_;
++  std::vector<minutes_t> earliest_, latest_;
++  std::vector<trip> trips_;
++  std::vector<hop> hops_;
++  hash_map<std::uint32_t, offset> egress_;
++  std::vector<spot> spots_;  // by location, and home
++  std::vector<std::vector<take>> takes_;
++};
++
++}  // namespace
++
++float strategy::outcome::expected() const {
++  auto sum = 0.F;
++  auto all = 0.F;
++  for (auto const& [at, p] : arrivals_) {
++    sum += p * static_cast<float>((at - arrivals_.front().first).count());
++    all += p;
++  }
++  return all == 0.F ? 0.F : sum / all;
++}
++
++strategy find_strategy(timetable const& tt,
++                       rt_timetable const* rtt,
++                       delay_curves const& curves,
++                       strategy_query const& q) {
++  utl::verify(q.now_ <= q.time_ && q.time_ < q.until_,
++              "strategy: now {}, time {}, until {}", q.now_, q.time_, q.until_);
++  utl::verify(curves.regions_.size() < kNoRegion, "too many delay regions");
++  auto result = strategy{};
++  auto began = std::chrono::steady_clock::now();
++  auto const lap = [&](char const* name) {
++    auto const t = std::chrono::steady_clock::now();
++    result.stats_[name] = static_cast<std::uint64_t>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(t - began)
++            .count());
++    began = t;
++  };
++
++  auto s = search{tt, rtt, curves, q};
++  s.bounds();
++  lap("bounds_ms");
++  s.collect();
++  lap("collect_ms");
++  s.weigh();
++  lap("weigh_ms");
++  for (auto const& t : q.trips_) {
++    result.trips_.emplace_back(s.outcome_of(t));
++  }
++  if (auto const* home = s.takes_at(tt.n_locations()); home != nullptr) {
++    auto const at = s.go_on(*home, static_cast<float>(s.start_));
++    if (at < s.lost_) {
++      result.value_ = at - static_cast<float>(s.start_);
++      result.best_ = s.best();
++    }
++  }
++  lap("follow_ms");
++  result.stats_["n_hops"] = s.hops_.size();
++  result.stats_["n_trips"] = s.trips_.size();
++  return result;
++}
++
++}  // namespace nigiri::routing
+diff --git a/test/routing/strategy_test.cc b/test/routing/strategy_test.cc
+new file mode 100644
+index 00000000..db938025
+--- /dev/null
++++ b/test/routing/strategy_test.cc
+@@ -0,0 +1,358 @@
++#include "gtest/gtest.h"
++
++#include <algorithm>
++#include <sstream>
++#include <string>
++#include <vector>
++
++#include "fmt/format.h"
++
++#include "nigiri/loader/dir.h"
++#include "nigiri/loader/gtfs/load_timetable.h"
++#include "nigiri/loader/init_finish.h"
++#include "nigiri/routing/strategy.h"
++#include "nigiri/rt/create_rt_timetable.h"
++#include "nigiri/rt/gtfsrt_update.h"
++#include "nigiri/special_stations.h"
++#include "nigiri/timetable.h"
++
++#include "../rt/util.h"
++
++using namespace date;
++using namespace nigiri;
++using namespace nigiri::routing;
++using namespace std::chrono_literals;
++
++namespace {
++
++constexpr auto const kDay = sys_days{2026_y / January / 1};
++
++// A trip: its kind, then "stop:arrival-departure" with minutes of the day.
++timetable load(std::vector<std::string> const& trips_in,
++               int const n_stops,
++               std::string_view const bikes = "") {
++  constexpr auto const kNames = std::array{"ICE", "RE", "S"};
++  constexpr auto const kTypes = std::array{101, 106, 109};
++  auto stops = std::string{}, routes = std::string{}, trips = std::string{},
++       times = std::string{};
++  for (auto i = 0; i != n_stops; ++i) {
++    stops += fmt::format("{0},{0},{0}.0,1.0\n", i);
++  }
++  for (auto t = 0U; t != trips_in.size(); ++t) {
++    auto in = std::stringstream{trips_in[t]};
++    auto kind = 0U;
++    in >> kind;
++    routes += fmt::format("R{0},A,{1}{0},,{2}\n", t, kNames[kind], kTypes[kind]);
++    trips += fmt::format("R{0},S,T{0},{1}\n", t,
++                         t < bikes.size() ? bikes[t] : '0');
++    auto stop = 0, arr = 0, dep = 0;
++    auto c = char{};
++    for (auto i = 0; in >> stop >> c >> arr >> c >> dep; ++i) {
++      times += fmt::format("T{},{:02}:{:02}:00,{:02}:{:02}:00,{},{}\n", t,
++                           arr / 60, arr % 60, dep / 60, dep % 60, stop, i);
++    }
++  }
++  auto tt = timetable{};
++  tt.date_range_ = {kDay, kDay + days{2}};
++  loader::register_special_stations(tt);
++  loader::gtfs::load_timetable(
++      {}, source_idx_t{0},
++      loader::mem_dir::read(fmt::format(
++          "# agency.txt\nagency_id,agency_name,agency_url,agency_timezone\n"
++          "A,A,,Etc/UTC\n\n"
++          "# stops.txt\nstop_id,stop_name,stop_lat,stop_lon\n{}\n"
++          "# calendar_dates.txt\nservice_id,date,exception_type\n"
++          "S,20260101,1\n\n"
++          "# routes.txt\nroute_id,agency_id,route_short_name,"
++          "route_long_name,route_type\n{}\n"
++          "# trips.txt\nroute_id,service_id,trip_id,bikes_allowed\n{}\n"
++          "# stop_times.txt\ntrip_id,arrival_time,departure_time,stop_id,"
++          "stop_sequence\n{}\n",
++          stops, routes, trips, times)),
++      tt);
++  loader::finalize(tt);
++  return tt;
++}
++
++location_idx_t at(timetable const& tt, int const stop) {
++  return tt.find(location_id{std::to_string(stop), source_idx_t{0}}).value();
++}
++
++strategy_query ask(timetable const& tt,
++                   int const from,
++                   int const to,
++                   int const time,
++                   int const until) {
++  auto const t = unixtime_t{kDay} + i32_minutes{time};
++  return {.now_ = t,
++          .time_ = t,
++          .until_ = unixtime_t{kDay} + i32_minutes{until},
++          .start_ = {{at(tt, from), 0min, transport_mode_t{0U}}},
++          .destination_ = {{at(tt, to), 0min, transport_mode_t{0U}}},
++          .trips_ = {}};
++}
++
++// "580:0.75 600:0.25", then what is left if there is any.
++std::string arrivals(std::optional<strategy::outcome> const& o) {
++  if (!o.has_value()) {
++    return "-";
++  }
++  auto ret = std::string{};
++  for (auto const& [t, p] : o->arrivals_) {
++    if (p < .005F) {
++      continue;
++    }
++    ret += fmt::format("{}{}:{:.2f}", ret.empty() ? "" : " ",
++                       (t - unixtime_t{kDay}).count(), p);
++  }
++  return o->lost_ < .005F ? ret : ret + fmt::format(" lost:{:.2f}", o->lost_);
++}
++
++// One ride: the vehicle by its name, its stops by their number in it.
++strategy_query::ride ride(timetable const& tt,
++                          std::string_view const name,
++                          stop_idx_t const from,
++                          stop_idx_t const to) {
++  for (auto t = transport_idx_t{0U}; t != tt.next_transport_idx(); ++t) {
++    if (tt.transport_name(t) == name) {
++      auto const day =
++          tt.day_idx(std::chrono::floor<date::days>(unixtime_t{kDay}));
++      auto const n = tt.route_location_seq_[tt.transport_route_[t]].size();
++      return {rt::run{.t_ = transport{t, day},
++                      .stop_range_ = {stop_idx_t{0U},
++                                      static_cast<stop_idx_t>(n)}},
++              from, to};
++    }
++  }
++  throw utl::fail("no {}", name);
++}
++
++// Everywhere: runs, leaves (first) and arrives with these chances to be late.
++delay_curves everywhere(std::vector<std::pair<float, float>> const& leaves,
++                        std::vector<std::pair<float, float>> const& arrives) {
++  auto ret = delay_curves{};
++  for (auto& k : ret.elsewhere_) {
++    k.curves_ = {delay_curves::curve::from(leaves),
++                 delay_curves::curve::from(arrives)};
++  }
++  return ret;
++}
++
++}  // namespace
++
++// Two of the random timetables of OpenWebMap's replay of real days
++// (apps/transit/replay, `cases_for_the_port`), whose search was checked against
++// trying out everything: from stop 2 to 3, with 2 minutes for each change, and
++// walks from 0 to 1 and 1 to 4.
++TEST(strategy, as_the_replay) {
++  auto const expect = [](std::vector<std::string> const& trips, int const until,
++                         float const arrival) {
++    auto tt = load(trips, 7);
++    auto walks = vecvec<location_idx_t, footpath>{};
++    for (auto l = location_idx_t{0U}; l != tt.n_locations(); ++l) {
++      auto fps = std::vector<footpath>{};
++      for (auto const& [a, b, d] :
++           {std::tuple{0, 1, 3min}, std::tuple{1, 4, 4min}}) {
++        if (l == at(tt, a)) {
++          fps.emplace_back(at(tt, b), d);
++        } else if (l == at(tt, b)) {
++          fps.emplace_back(at(tt, a), d);
++        }
++      }
++      walks.emplace_back(fps);
++    }
++    tt.locations_.footpaths_in_[0] = walks;
++    tt.locations_.footpaths_out_[0] = walks;
++    auto const s = find_strategy(tt, nullptr, delay_curves{},
++                                 ask(tt, 2, 3, 359, until));
++    ASSERT_TRUE(s.value_.has_value());
++    EXPECT_NEAR(arrival, 359.F + *s.value_, .02F);
++  };
++  expect({"1 0:360-365 2:380-380 3:400-405 2:415-420",
++          "0 6:485-490 1:500-505 6:510-510 0:530-535", "2 2:510-515 3:530-530",
++          "2 2:490-495 4:510-515 1:525-530", "2 0:455-460 1:465-465",
++          "0 1:375-375 3:385-390 1:400-400 0:420-420 2:440-440",
++          "2 5:435-440 2:450-455", "0 0:515-515 4:530-530"},
++         520, 402.82517F);
++  expect({"2 6:550-550 4:570-575", "0 5:360-360 2:375-380 6:385-385",
++          "2 2:460-460 1:475-475 0:490-495 3:500-505",
++          "0 3:425-425 4:435-435 3:450-455 0:470-475 4:485-485",
++          "1 2:395-395 4:415-415",
++          "1 6:510-515 3:535-535 1:545-550 0:565-570 3:580-585",
++          "2 6:500-500 2:505-505 5:510-515 4:530-535 6:550-555",
++          "0 3:385-390 6:400-405"},
++         570, 459.67897F);
++}
++
++// There at 580, or with the next one at 600 if the first train is late.
++TEST(strategy, the_next_one_too) {
++  auto const tt = load({"0 0:480-480 1:510-510", "0 1:515-515 2:580-580",
++                        "0 1:535-535 2:600-600", "0 1:555-555 2:620-620"},
++                       3);
++  auto q = ask(tt, 0, 2, 470, 700);
++  q.trips_ = {
++      {{ride(tt, "ICE0", 0, 1), ride(tt, "ICE1", 0, 1)}, 0min},
++      {{ride(tt, "ICE0", 0, 1), ride(tt, "ICE2", 0, 1)}, 5min},
++  };
++  auto const on_time = everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, 0}});
++  auto const punctual = find_strategy(tt, nullptr, on_time, q);
++  // (a few seconds late: the minute after)
++  EXPECT_EQ("581:1.00", arrivals(punctual.trips_.at(0)));
++  EXPECT_EQ("606:1.00", arrivals(punctual.trips_.at(1)));
++  EXPECT_EQ("581:1.00", arrivals(punctual.best_));
++
++  // 48 % of them 10 minutes late
++  auto late = on_time;
++  for (auto& k : late.elsewhere_) {
++    k.curves_[1] = delay_curves::curve::from(
++        {{0, 1}, {.1F, .48F}, {9.9F, .48F}, {10, 0}});
++  }
++  auto const s = find_strategy(tt, nullptr, late, q);
++  EXPECT_EQ("581:0.30 590:0.25 601:0.25 610:0.20", arrivals(s.trips_.at(0)));
++  EXPECT_EQ("606:0.55 615:0.45", arrivals(s.trips_.at(1)));
++  ASSERT_EQ(1U, s.trips_.at(0)->caught_.size());
++  EXPECT_NEAR(.55F, s.trips_.at(0)->caught_[0], .005F);
++  EXPECT_NEAR(1.F, s.trips_.at(1)->caught_.at(0), .005F);
++  EXPECT_EQ(arrivals(s.trips_.at(0)), arrivals(s.best_));
++  EXPECT_TRUE(s.trips_.at(0)->guessed_);
++
++  // One in five doesn't run: also the first one.
++  auto fewer = on_time;
++  for (auto& k : fewer.elsewhere_) {
++    k.runs_ = .8F;
++  }
++  auto const f = find_strategy(tt, nullptr, fewer, q);
++  EXPECT_EQ("581:0.64 601:0.13 621:0.03 lost:0.21", arrivals(f.trips_.at(0)));
++}
++
++// The delays are those of the stop, not of where a train comes from.
++TEST(strategy, delays_by_place) {
++  // (the stops are at latitude 0, 1, 2, longitude 1)
++  auto const tt = load({"0 0:480-480 1:510-510 2:540-540"}, 3);
++  auto curves = everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, 0}});
++  auto& there = curves.regions_.emplace_back();
++  there.min_ = {1.5, .5};
++  there.step_ = 1.;
++  there.width_ = 1U;
++  there.cells_.push_back(true);
++  there.kinds_[0].curves_ = {
++      delay_curves::curve::from({{0, 1}, {1, 0}}),
++      delay_curves::curve::from({{0, 1}, {9.9F, 1}, {10, 0}})};
++  auto const by = [&](int const to) {
++    auto q = ask(tt, 0, to, 470, 700);
++    q.trips_ = {{{ride(tt, "ICE0", 0, static_cast<stop_idx_t>(to))}, 0min}};
++    auto const s = find_strategy(tt, nullptr, curves, q);
++    EXPECT_TRUE(s.trips_.at(0)->guessed_);  // where it leaves
++    return arrivals(s.trips_.at(0));
++  };
++  EXPECT_EQ("511:1.00", by(1));
++  EXPECT_EQ("550:1.00", by(2));
++}
++
++// Trips that aren't there.
++TEST(strategy, no_such_trip) {
++  auto const tt = load({"0 0:480-480 1:510-510", "0 1:515-515 2:580-580",
++                        "0 2:480-480 0:600-600", "0 1:555-555 2:760-760"},
++                       3);
++  auto q = ask(tt, 0, 2, 470, 700);
++  q.trips_ = {
++      {{ride(tt, "ICE2", 0, 1)}, 0min},  // the other way
++      {{ride(tt, "ICE0", 0, 1), ride(tt, "ICE3", 0, 1)}, 0min},  // too late
++      {{}, 0min},
++      {{ride(tt, "ICE0", 0, 1), ride(tt, "ICE1", 0, 1)}, 0min},
++  };
++  auto const s = find_strategy(tt, nullptr, delay_curves{}, q);
++  ASSERT_EQ(4U, s.trips_.size());
++  EXPECT_EQ("-", arrivals(s.trips_[0]));
++  EXPECT_EQ("-", arrivals(s.trips_[1]));
++  EXPECT_EQ("-", arrivals(s.trips_[2]));
++  EXPECT_NE("-", arrivals(s.trips_[3]));
++}
++
++// It leaves 5 minutes before one gets there, but it may well be late.
++TEST(strategy, one_that_has_left_on_paper) {
++  auto const tt = load({"0 0:480-480 1:510-510", "0 3:475-475 1:505-505 2:570-570",
++                        "0 1:535-535 2:600-600"},
++                       4);
++  auto const q = ask(tt, 0, 2, 479, 700);
++  auto const on_time = everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, 0}});
++  EXPECT_EQ("601:1.00",
++            arrivals(find_strategy(tt, nullptr, on_time, q).best_));
++  // Then it is late on the way, too: by 7 minutes.
++  auto const curves = everywhere({{0, 1}, {.1F, .5F}, {8, .5F}, {8.1F, 0}},
++                                 {{0, 1}, {.1F, 0}});
++  EXPECT_EQ("578:0.50 601:0.50",
++            arrivals(find_strategy(tt, nullptr, curves, q).best_));
++}
++
++// Delays that are known, and trains that are cancelled.
++TEST(strategy, real_time) {
++  auto const tt = load({"0 0:480-480 1:510-510", "0 1:515-515 2:580-580",
++                        "0 1:535-535 2:600-600", "0 1:555-555 2:620-620"},
++                       3);
++  auto const curves = everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, 0}});
++  auto rtt = rt::create_rt_timetable(tt, kDay);
++  auto const now = [&]() {
++    return arrivals(
++        find_strategy(tt, &rtt, curves, ask(tt, 0, 2, 470, 700)).best_);
++  };
++  EXPECT_EQ("581:1.00", now());
++
++  auto const update = [&](transit_realtime::FeedMessage const& m) {
++    rt::gtfsrt_update_msg(tt, rtt, source_idx_t{0}, "", m);
++  };
++  update(test::to_feed_msg({{.trip_id_ = "T0",
++                             .delays_ = {{.stop_id_ = "0",
++                                          .ev_type_ = event_type::kDep,
++                                          .delay_minutes_ = 10}}}},
++                           sys_seconds{kDay} + 8h));
++  EXPECT_EQ("601:1.00", now());
++
++  auto cancelled = test::to_feed_msg({{.trip_id_ = "T2", .delays_ = {}}},
++                                     sys_seconds{kDay} + 8h);
++  cancelled.mutable_entity(0)
++      ->mutable_trip_update()
++      ->mutable_trip()
++      ->set_schedule_relationship(
++          transit_realtime::TripDescriptor_ScheduleRelationship_CANCELED);
++  update(cancelled);
++  EXPECT_EQ("621:1.00", now());
++
++  // The delayed one as it is now, and the cancelled one no more.
++  auto q = ask(tt, 0, 2, 470, 700);
++  auto delayed = ride(tt, "ICE0", 0, 1);
++  delayed.r_.rt_ = rtt.resolve_rt(delayed.r_.t_);
++  auto gone = ride(tt, "ICE2", 0, 1);
++  gone.r_.rt_ = rtt.resolve_rt(gone.r_.t_);
++  q.trips_ = {{{delayed, ride(tt, "ICE3", 0, 1)}, 0min},
++              {{delayed, gone}, 0min}};
++  auto const s = find_strategy(tt, &rtt, curves, q);
++  EXPECT_NE("-", arrivals(s.trips_.at(0)));
++  EXPECT_EQ("-", arrivals(s.trips_.at(1)));
++}
++
++// The first train doesn't take bikes, the next one does (1: yes, 2: no).
++TEST(strategy, with_a_bike) {
++  auto const tt =
++      load({"0 0:480-480 1:580-580", "0 0:500-500 1:600-600"}, 2, "21");
++  auto const curves = everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, 0}});
++  auto q = ask(tt, 0, 1, 470, 700);
++  auto const rtt = rt::create_rt_timetable(tt, kDay);
++  EXPECT_EQ("581:1.00", arrivals(find_strategy(tt, &rtt, curves, q).best_));
++  q.require_bike_transport_ = true;
++  EXPECT_EQ("601:1.00", arrivals(find_strategy(tt, &rtt, curves, q).best_));
++}
++
++// Over midnight, and nothing at all.
++TEST(strategy, night) {
++  auto const tt = load({"0 0:1420-1420 1:1450-1450", "0 1:1460-1460 2:1500-1500"}, 3);
++  EXPECT_EQ("1501:1.00",
++            arrivals(find_strategy(tt, nullptr,
++                                   everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, 0}}),
++                                   ask(tt, 0, 2, 1410, 1900))
++                         .best_));
++  auto const none =
++      find_strategy(tt, nullptr, delay_curves{}, ask(tt, 0, 2, 1430, 1900));
++  EXPECT_FALSE(none.best_.has_value());
++  EXPECT_FALSE(none.value_.has_value());
++}
