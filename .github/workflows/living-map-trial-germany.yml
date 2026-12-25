@@ -1,5 +1,6 @@
 name: Living map trial, twelve countries
-# On a throwaway branch only, never merged: what all countries we serve cost together: first build, a day by the minute and at once.
+# On a throwaway branch only, never merged: a day of changes for all countries we serve, 60 minutes at a time (as `follow`
+# catches up) and one by one, and whether both give the same. The store is the one of run 51701736066, kept until 28 December.
 on:
   push:
     branches: [t3/living-map-trial-germany]
@@ -10,103 +11,38 @@ concurrency:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 350 }
-  # arm64, because Geofabrik refuses the x86 runners on AWS (docs/hosting.md, "Geofabrik refuses some runners")
-  inputs:
+    with: { jobs: 1, minutes: 180 }
+  day:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: The day's minutes and the countries' outlines
-        timeout-minutes: 20
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
-          df -h . | tail -1; mkdir -p inputs/minutes; cd inputs
-          for c in germany netherlands belgium luxembourg austria switzerland liechtenstein france monaco denmark czech-republic slovenia; do curl -fsSL --max-time 60 --retry 3 https://download.geofabrik.de/europe/$c.poly; done > region.poly
-          [ $(grep -c '^none$' region.poly) = 12 ]
-          for ((s=7426613;s<=7428029;s++)); do f=$(printf %09d $s); printf 'url=https://planet.openstreetmap.org/replication/minute/%s/%s/%s.osc.gz\noutput=minutes/%s.osc.gz\n' ${f:0:3} ${f:3:3} ${f:6:3} $f; done > ../list
-          curl -fsSL --rate 5/s --max-time 60 --retry 5 --retry-all-errors -K ../list
-          [ $(ls minutes | wc -l) = 1417 ]; gunzip -t minutes/*.gz
-      - name: All countries in one file (downloads that stall are resumed, and checked)
-        run: |
-          OSM_KEEP_EXTRACTS=0 OSM_DATE=261222 scripts/data/download.sh osm || [ -s data/valhalla/region.osm.pbf ] # (the borders after it aren't needed)
-          cat data/valhalla/region.inputs; mv data/valhalla/region.osm.pbf inputs/old.osm.pbf; ls -la inputs; df -h . | tail -1
-      - uses: actions/upload-artifact@v7
-        with: { name: inputs, path: inputs, compression-level: 0, if-no-files-found: error, retention-days: 3 }
-  # A job for the build and one for the day, because GitHub stops one after 6 hours and its logs are lost with it (run 51633156439).
-  build:
-    needs: [slots, inputs]
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with: { name: inputs, path: data }
-      - run: |
-          mkdir logs; cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3
-          ls -la target/release/owm-living ../data; df -h . | tail -1; nproc; free -m | head -2
-      - name: A store with its tiles (without the ocean, which comes from another file)
-        run: |
-          B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
-          t $B build data/old.osm.pbf data/old > logs/build.log 2>&1 || { cat logs/build.log; exit 1; }
-          cat logs/build.log; rm data/old.osm.pbf; df -h . | tail -1
-          t $B tiles data/old > logs/tiles.log 2>&1 || { cat logs/tiles.log; exit 1; }
-          cat logs/tiles.log; du -sh data/old; df -h . | tail -1
-      - uses: actions/upload-artifact@v7
-        with:
-          name: logs-of-the-build
-          path: logs
-          retention-days: 14
-      - run: cp engine/target/release/owm-living data/; du -sh data/*; ls data/old | head
-      - name: The store, for the job after this one and for later trials
-        uses: actions/upload-artifact@v7
-        with:
-          name: store
-          path: data
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 3
-  day:
-    needs: [slots, build]
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 300
     steps:
       - uses: actions/download-artifact@v8
-        with: { name: store, path: data }
+        with: { name: store, path: data, run-id: 51701736066, github-token: "${{ github.token }}" }
       - run: |
           mkdir logs; chmod +x data/owm-living; df -h . | tail -1; ls data/minutes | wc -l
-          for f in one day; do data/owm-living fork data/old data/$f 7426612 | tail -n 2; done
+          for f in hours one; do data/owm-living fork data/old data/$f 7426612 | tail -n 2; done
       # `timeout` ends the program, not the job: what it wrote until then is still a result
-      - name: The day after it, by the minute
-        timeout-minutes: 200
-        run: |
-          /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 190m data/owm-living minutes data/one data/region.poly 1 data/minutes/*.osc.gz > logs/one.log 2>&1 && touch one.done || true
-          wc -l logs/one.log; tail -n 3 logs/one.log
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: logs-of-the-minutes, path: logs, retention-days: 14 }
-      - name: The day at once
-        timeout-minutes: 90
+      - name: The day, 60 minutes at a time
+        timeout-minutes: 100
         run: |
           # with a limit: without memory the runner would be lost, and the logs with it
-          (ulimit -v 13000000; /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 80m data/owm-living minutes data/day data/region.poly 1417 data/minutes/*.osc.gz > logs/day.log 2>&1) && touch day.done || true
-          cat logs/day.log
+          (ulimit -v 13000000; /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 90m data/owm-living minutes data/hours data/region.poly 60 data/minutes/*.osc.gz > logs/hours.log 2>&1) && touch hours.done || true
+          cat logs/hours.log
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: logs-of-the-day, path: logs, retention-days: 14 }
-      - name: By the minute against all at once
-        timeout-minutes: 45
+        with: { name: logs-of-the-hours, path: logs, retention-days: 14 }
+      - name: The day, one minute at a time
+        timeout-minutes: 100
         run: |
-          if [ ! -e one.done ] || [ ! -e day.done ]; then echo "one of the two didn't finish: nothing to compare" | tee logs/compare.txt; exit; fi
-          data/owm-living compare data/one data/day > logs/compare.txt || true; tail -n 15 logs/compare.txt
+          /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 90m data/owm-living minutes data/one data/region.poly 1 data/minutes/*.osc.gz > logs/one.log 2>&1 && touch one.done || true
+          wc -l logs/one.log; tail -n 3 logs/one.log
+      - name: Are they the same?
+        timeout-minutes: 60
+        run: |
+          if [ ! -e one.done ] || [ ! -e hours.done ]; then echo "one of the two didn't finish: nothing to compare" | tee logs/compare.txt; exit; fi
+          data/owm-living compare data/one data/hours > logs/compare.txt || true; tail -n 15 logs/compare.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: logs, path: logs, retention-days: 14 }
