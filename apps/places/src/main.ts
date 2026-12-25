@@ -44,6 +44,7 @@ import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
 import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
 import { shapeOf } from "./weather/shapes.ts";
+import { WeatherMap } from "./weather/weather-map.ts";
 
 // what reads the feeds that are on, for /v1/sources
 const readers: FeedReader[] = [];
@@ -188,9 +189,19 @@ const forecast = new ForecastService(
   firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
   new MetnoForecasts(config.userAgent),
 );
+// wind and temperature on the map (DWD's model ICON-EU); PLACES_WEATHER_MAP=0 leaves them out
+const weatherMap =
+  process.env.PLACES_WEATHER_MAP !== "0"
+    ? new WeatherMap(join(config.cacheDir, "weather-map"), config.userAgent)
+    : undefined;
 // asked while someone looks; and by us when nobody has for an hour
-readers.push(radar, forecast);
-const askFeeds = () => void askIdle([...radar.onDemand(), ...forecast.onDemand()]);
+readers.push(radar, forecast, ...(weatherMap ? [weatherMap] : []));
+const askFeeds = () =>
+  void askIdle([
+    ...radar.onDemand(),
+    ...forecast.onDemand(),
+    ...(weatherMap ? weatherMap.onDemand() : []),
+  ]);
 setTimeout(askFeeds, 60_000).unref();
 setInterval(askFeeds, 5 * 60_000).unref();
 const app = createApp({
@@ -221,6 +232,7 @@ const app = createApp({
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
   ...(reviewMirror ? { reviewMirror } : {}),
   radar,
+  ...(weatherMap ? { weatherMap } : {}),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
   forecast,
   userAgent: config.userAgent,
