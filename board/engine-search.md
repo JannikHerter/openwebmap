@@ -186,7 +186,7 @@ Main's new rules (town typed, postcode without its town, short names) took it fr
 - `collect()` into a `BTreeMap` or `BTreeSet` sorts with the standard library, compiled again for every place: 7 kB. `owm_store::sort::map` inserts one by one.
 - Find such things: `trial/wasm-size.mjs` lists the functions, `europe/root/sizediff.mjs OLD NEW` compares two lists.
 
-When #884 is merged: merge main upwards through #901 … #1092, then this branch's commits after the merge become a pull request of their own. `Ask` has the field `number` from #901 on: main's `along.rs` and `e2e_tests.rs` need it.
+When #884 is merged: merge main upwards through #901 … #1092, then this branch's commits after the merge become a pull request of their own. `Ask` has the field `number` from #905 on: main's `along.rs` and `e2e_tests.rs` need it.
 
 ## All of Europe: the estimate before
 

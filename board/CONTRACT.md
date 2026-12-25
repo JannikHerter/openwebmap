@@ -184,7 +184,7 @@ at lights and crossings). A hierarchy has one weight per edge, not one per hour:
 | | target |
 |---|---|
 | first load of the web app | +0 kB |
-| `search.wasm` / `route.wasm` / `transit.wasm`, Brotli | 200 / 250 / 200 kB |
+| `search.wasm` / `route.wasm` / `transit.wasm`, Brotli | 220 (until 26 December 200: main got new search rules, 216.8 measured) / 250 / 200 kB |
 | first search in a city, cold | first letter ≤ 4 round trips, ≤ 325 KB; each further key ≤ 1 / 50 KB in the middle, ≤ 3 / 200 KB at 95 %; whole query pasted ≤ 4 / 550 KB in the middle, with a typing error ≤ 7 / 800. Measured on seven countries: 3 / 293, 1 / 29, 3 / 235, 4 / 536 (95 %: 7 / 1,311, open), 7 / 778. Fifth search in the same town: 273 KB. CPU 33 ms in the middle, 147 at 95 % on a PC: **over the 100 ms on a phone**, being worked on. Block store of the search ≤ 24 MB |
 | route in a city, cold | ≤ 5 round trips, ≤ 0.5 MB in the middle, ≤ 0.6 MB for 95 %. Measured: 3–4 + directory, 201 KB |
 | route across Europe, cold | ≤ 6 round trips, ≤ 1 MB: **a goal**, not reached. Measured (M5, box Paris to Berlin, 60 routes a distance): 500 km 2.6 MB, 800 km 3.5 MB, 7 round trips; three quarters are road cells and shapes along the way: M5 builds "express blocks" with only the roads of long ways. The search part (~330 KB) grows with the size of the map, also for 5 km (584 KB there). The experiment without turn costs and rules: Measured over 1,000 km in seven countries: 4 + directory, 226 KB (173 with 16 KB blocks); all of Europe 0.3–0.6 MB _(estimate)_ |
