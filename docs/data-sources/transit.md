@@ -768,6 +768,9 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   only for trains or where there is no line. DELFI's file gives nearly every bus trip a number, another
   one for each set of days. Departure boards also use it, as one of two ways to know a ride that two
   countries' files have (`departures.ts`). The other way, its first and last stop, stays.
+  In Germany's file of 2026-12-25 it makes 31 % fewer trips and 33 % fewer stop times (2,308,599 → 1,584,617 and 50.1 → 33.3 million), with
+  the numbers compared less than 1 %. All its 47.3 million rides from 19 December to 2 March are there with the same calls, and no other. Preparing the file takes
+  4 instead of 2½ minutes on a GitHub runner and no more memory (3.4 GB).
 - Trips that one vehicle runs one after the other (`block_id`: passengers may stay seated) are
   merged as a whole chain, or not at all.
 - Realtime data names a trip by its id. So a feed with an `rt` entry in `transit-feeds.jsonl` isn't
