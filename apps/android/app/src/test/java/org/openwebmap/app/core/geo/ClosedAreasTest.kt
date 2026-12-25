@@ -14,7 +14,7 @@ class ClosedAreasTest {
 
     @Test
     fun `knows the towns in closed areas from those beside them`() {
-        assertEquals(emptyList<String>(), towns.filter { inClosedArea(it.at, setOf("ge")) != it.closed }.map { it.name })
+        assertEquals(emptyList<String>(), towns.filter { inClosedArea(it.at, setOf("ge", "am")) != it.closed }.map { it.name })
         assertEquals(emptyList<String>(), towns.filter { inClosedArea(it.at, setOf("de", "tr")) }.map { it.name })
     }
 
