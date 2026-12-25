@@ -25,6 +25,12 @@ if "twelve" in sys.argv:
         ("auto", "hamburg", "ljubljana"), ("auto", "lille", "graz"), ("auto", "toulouse", "berlin"), ("truck", "brno", "nantes"),
         ("truck", "lyon", "hamburg"), ("bicycle", "konstanz", "maastricht"),
     ]  # fmt: skip
+if "tr" in sys.argv:
+    CITY.update(istanbul=(41.0082, 28.9784), ankara=(39.9334, 32.8597), izmir=(38.4237, 27.1428), van=(38.5012, 43.3730), berlin=(52.52, 13.405))
+    ROUTES += [
+        ("auto", "istanbul", "ankara"), ("auto", "sofia", "istanbul"), ("auto", "berlin", "istanbul"), ("auto", "izmir", "van"),
+        ("auto", "lisboa", "van"), ("truck", "stuttgart", "istanbul"), ("bicycle", "istanbul", "ankara"),
+    ]  # fmt: skip
 box = sys.argv[1]
 number = subprocess.run(["docker", "inspect", "-f", "{{.Id}}", box], capture_output=True, text=True, check=True).stdout.strip()
 scope = f"/sys/fs/cgroup/system.slice/docker-{number}.scope"

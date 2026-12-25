@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# go.sh <name> [twelve]: one run of the load test into out/<name>, with the long drives after each set of requests
+# go.sh <name> [twelve|tr]: one run of the load test into out/<name>, with the long drives after each set of requests
 set -euo pipefail
 sudo rm -f data/tiles/basemap.pmtiles
 mkdir -p "out/$1"

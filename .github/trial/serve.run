@@ -1,13 +1,17 @@
 # What the next run measures. Copied to serve.run, a push starts it (see serve-timetables.yml).
 # Europe 32's timetables: a file of the draft release, or its parts (<name>.0, .1 …)
-TIMETABLE=trial-transit-countries/set-all2.tar.zst
-# <run id>/<artifact> with the MOTIS image, 51639207058's is kept until 31 December
-MOTIS=51639207058/motis-image
+TIMETABLE=trial-transit-countries/set-same.tar.zst
+# <run id>/<artifact> with the MOTIS image, 51736250347's is kept until 1 January
+MOTIS=51736250347/motis-image
 # main's images (CI builds them for every commit on main)
-OWM_VERSION=ae561e4722985699f65c7ba0232d4d8bb078234c
+OWM_VERSION=40d53d4335055b0f80ec63c371506f29682d8b8a
 # a normal day that all timetables have (Milan has no trips on 5 January)
 DAY=2027-01-04
-# <folder>:<Valhalla>:<MOTIS>, one after another on one machine, about 28 minutes each
-SPLITS=v90-m25:9g:2560m v85-m30:8.5g:3g
+# the graph in service (GENERATION in the workflow) with these limits, <folder>:<Valhalla>:<MOTIS>, about 28 minutes each
+SPLITS=g48:9g:2560m
+# <run id>/<artifact> with the next graph, packed by region-release.py (region-data.yml keeps it for 3 days) …
+GRAPH=51753821464/part-routing
+# … and its limits, about 56 minutes each: the same requests, then with routes in Türkiye
+NEXT_SPLITS=smoke:9g:2560m
 # connection searches in the phase with many of them: so many times the usual ones, next to the usual rest
 PLAN_FACTOR=30
