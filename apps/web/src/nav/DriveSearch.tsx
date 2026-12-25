@@ -83,7 +83,8 @@ export function DriveSearch({
         const points = plan.waypoints.flatMap((w) => (w ? [w.lngLat] : []));
         // (with the stays, as the route it is compared with)
         const waitsS = staysS(plan.waypoints.map((w) => w?.visit));
-        void fetchLiveRoute(points, "auto", options, signal, { arriveBy: false, waitsS })
+        const when = { arriveBy: false, waitsS };
+        void fetchLiveRoute(points, "auto", options, signal, when, { underway: true })
           .catch(() => null)
           .then((route) => {
             if (!signal.aborted)
