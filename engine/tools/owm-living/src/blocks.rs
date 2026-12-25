@@ -43,7 +43,10 @@ pub(crate) fn broken() -> io::Error {
 }
 
 pub fn pack(data: &[u8]) -> io::Result<Vec<u8>> {
-    zstd::bulk::compress(data, ZSTD_LEVEL)
+    // (it comes with room for as much as was given, often twenty times what it needs, and many blocks wait to be written)
+    let mut packed = zstd::bulk::compress(data, ZSTD_LEVEL)?;
+    packed.shrink_to_fit();
+    Ok(packed)
 }
 
 pub fn unpack(data: &[u8]) -> io::Result<Vec<u8>> {
