@@ -84,8 +84,8 @@ answer or 21 days without a new one.
 `apps/places/src/fires/usual-heat.json` has 1,504 squares of 0.01° (about 1 km) in the map's box where a satellite saw
 heat on five or more days of 2025 and NASA's yearly review says that it was no vegetation: a
 volcano, a fixed source on land, or one at sea. Heat there is a hollow ring with "hot all year".
-It isn't left out, because a factory can burn too. Again once a year, when NASA has the year's files,
-and when the box grows:
+It isn't left out, because a factory can burn too. Make it anew once a year, when NASA has
+the year's files, and when the map's box grows:
 
 ```bash
 node scripts/data/usual-heat.ts 2025 > apps/places/src/fires/usual-heat.json
@@ -105,12 +105,11 @@ and Gibraltar: heat of a factory there looks like a fire.
 | 20 January | 768 | 561 (73 %) |
 
 (VIIRS and Sentinel-3.) So in summer about one dot in ten is industry or a volcano, in January most
-are. Many dots are at the box's southern edge: 9,200 of those on 27 August in the north of Algeria, 700 of those on
-24 December around the borders of Türkiye, Syria and Iraq.
+are. Many dots are at the box's southern edge: 9,200 of those on 27 August are in the north of
+Algeria, 700 of those on 24 December around the borders of Türkiye, Syria and Iraq.
 
-The answer for the worst day tried (24 hours up to the morning of 28 August: 16,284 hotspots of all satellites, 2,937 burnt
-areas): 480 kB, **136 kB
-gzipped**, one per 15 minutes and user with the layer on. The server keeps 7 MB for it. Reading a
+The answer for the worst day tried (24 hours up to the morning of 28 August: 16,284 hotspots of
+all satellites, 2,937 burnt areas): 480 kB, **136 kB gzipped**, one per 15 minutes and user with the layer on. The server keeps 7 MB for it. Reading a
 daily round of burnt areas takes 0.9 s of CPU; in a process with a 256 MB heap the largest piece
 (21 MB) peaked at 368 MB resident, 113 MB of that before it began. The container has 768 MB.
 
