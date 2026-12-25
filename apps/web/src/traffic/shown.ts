@@ -1,7 +1,7 @@
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMapLayers } from "../map/layers.ts";
 import { useSky } from "../sky/table.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { tripShown, useAppState, useDispatch } from "../state.tsx";
 
 /**
  * Whether the live traffic is on the map, and how to switch it. Not together with sun and shade:
@@ -9,7 +9,8 @@ import { useAppState, useDispatch } from "../state.tsx";
  * Switching sun and shade off brings it back, asking for the traffic ends sun and shade.
  */
 export function useTraffic() {
-  const { trafficVisible, view, mode } = useAppState();
+  const state = useAppState();
+  const { trafficVisible, view, mode } = state;
   const dispatch = useDispatch();
   const [layers, setLayers] = useMapLayers();
   const watchingLive = useViewingLive();
@@ -17,7 +18,7 @@ export function useTraffic() {
   // by bike, on foot or by public transport road traffic is beside the point (and its green
   // blended into a bike isochrone)
   const unmotorised =
-    mode !== "auto" && (view === "directions" || view === "navigating" || view === "reach");
+    mode !== "auto" && (tripShown(state) || view === "navigating" || view === "reach");
   const possible = !unmotorised && !watchingLive;
   // (sun and shade draws nothing while navigating, and nothing until its table is here)
   const skyOn = layers.sky && view !== "navigating";
