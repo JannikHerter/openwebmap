@@ -1,0 +1,93 @@
+import vm from "node:vm";
+import type { Doc } from "../crawl/site.ts";
+import type { Dish, Fact, Place } from "../facts.ts";
+import { extractHours } from "./hours.ts";
+import { extractJsonLd } from "./jsonld.ts";
+import { signs, speaksOf, trust } from "./match.ts";
+import { extractMenu } from "./menu.ts";
+import { extractTraits } from "./traits.ts";
+
+/** What a website says about one place, out of all its pages. */
+export interface Read {
+  facts: Fact[];
+  dishes: Dish[];
+  /** The pages it is from. */
+  pages: Doc[];
+}
+
+/** Who reads a page: our rules, or a language model's reading that was checked (model.ts). */
+export type ReadPage = (doc: Doc) => { facts: Fact[]; dishes: Dish[] };
+export const byRules: ReadPage = (doc) => ({
+  facts: [...extractTraits(doc), ...extractHours(doc), ...extractJsonLd(doc)],
+  dishes: extractMenu(doc),
+});
+
+/** People aren't facts about a place: a line that may name one isn't shown. */
+const PERSON =
+  /\b(herrn?|frau|inhaber(in)?|gesch[äa]ftsf[üu]hr\S*|chefin|k[üu]chenchef\S*|familie|owner|manager|mrs?|eigenaar)\b\.?\s+\p{Lu}|@|\b0\d{2,5}[ /-]?\d{3,}/iu;
+export const shown = (doc: Doc, quote: string) =>
+  doc.noSnippet || PERSON.test(quote) ? "" : quote;
+
+/**
+ * `others`: places that link the same website. A page that names their address, or several
+ * towns, says nothing about the hours of this one.
+ */
+export function readSite(
+  place: Place,
+  docs: Doc[],
+  others: Place[] = [],
+  near: { postcode?: string; city?: string } = {},
+  readPage: ReadPage = byRules,
+): Read {
+  const level = trust(place, docs, near);
+  const pages = docs.filter((d) => {
+    if (!speaksOf(place, d, level)) return false;
+    const text = `${d.title}\n${d.text}`;
+    return signs(place, text).street || !others.some((o) => signs(o, text).street);
+  });
+  const facts = new Map<string, Fact>();
+  const dishes = new Map<string, Dish>();
+  const hours: Record<"hours" | "kitchen", Fact[]> = { hours: [], kitchen: [] };
+  for (const doc of pages) {
+    const text = `${doc.title}\n${doc.text}`;
+    const alone = level === "own" && !others.some((o) => signs(o, text).street);
+    const said = readPage(doc);
+    for (const f of said.facts) {
+      if (f.type === "trait") {
+        const old = facts.get(f.trait);
+        if (!old || (old.type === "trait" && old.value && !f.value))
+          facts.set(f.trait, { ...f, quote: shown(doc, f.quote) });
+      } else if (alone && (f.type === "hours" || f.type === "kitchen"))
+        hours[f.type].push({ ...f, quote: shown(doc, f.quote) });
+    }
+    for (const d of said.dishes) {
+      const key = `${d.name.toLowerCase()} ${d.price}`;
+      if (!dishes.has(key)) dishes.set(key, { ...d, quote: shown(doc, d.quote) });
+    }
+  }
+  for (const type of ["hours", "kitchen"] as const) {
+    const [first] = hours[type];
+    // two pages with different hours: one is old, and we can't tell which
+    if (
+      first &&
+      hours[type].every((f) => "value" in f && f.value === (first as { value: unknown }).value)
+    )
+      facts.set(type, first);
+  }
+  return { facts: [...facts.values()], dishes: [...dishes.values()].slice(0, 400), pages };
+}
+
+/**
+ * Runs `work`, but not for longer than this: a page can be written so that a pattern takes
+ * forever on it. (V8 can only be stopped from outside of a script, hence `vm`; it is no sandbox
+ * here and doesn't have to be, `work` is ours.)
+ */
+export function withinMs<T>(ms: number, work: () => T): T | undefined {
+  const context = vm.createContext({ work });
+  try {
+    return vm.runInContext("work()", context, { timeout: ms }) as T;
+  } catch (e) {
+    if ((e as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return undefined;
+    throw e;
+  }
+}

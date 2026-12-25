@@ -779,6 +779,28 @@ monitor (UptimeRobot or similar) would close that gap.
 
 On openwebmap.org since 2026-12-05 (healthchecks.io, the account's email).
 
+## Ask the map
+
+The service `ask` ([ADR 0024](decisions/0024-ask-the-map.md)) is off by default. To switch it on, put the facts into
+`data/ask/ask.sqlite` ([website-facts.md](data-sources/website-facts.md#trying-it-out)), set in `infra/.env`
+
+```bash
+ASK_UPSTREAM=ask:8097
+ASK_HOLIDAYS=de/DE-BW              # whose public holidays count
+```
+
+and add `--profile ask` to the compose commands. It may use 320 MB (`ASK_MEMORY`; with the facts for Ulm
+it took 211 MB under load), and only reads the file: after a
+new one, restart it. To switch it off, stop the container: the app then shows no sign of it.
+
+**The language model is a second switch.** Without `ASK_ANTHROPIC_API_KEY` nothing leaves the server. Before setting it:
+
+1. The privacy pages need the section about Anthropic, in all six languages
+   ([what it must say](research/2026-12-website-facts-law.md#5-anthropic)).
+2. Make a key of its own for the server, in a workspace with a monthly limit. That limit is the safety net; the daily one is
+   ours: `ASK_MODEL_USD_PER_DAY` (0.5). `data/ask/budget.json` has what today has cost.
+3. `ASK_MODEL` picks the model. Only those with a price in `apps/ask/src/model/claude.ts` work, as the limit needs it.
+
 ## Embeds
 
 Other websites can show our map in an `<iframe>` (`/embed`, [ADR 0016](decisions/0016-embeddable-map.md)).

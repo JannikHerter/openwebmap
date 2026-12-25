@@ -384,6 +384,8 @@ export interface HistorySnapshot {
   nearbyList?: AppState["nearbyList"];
   directory?: AppState["directory"];
   fromDirectory?: true;
+  fromAsk?: true;
+  ask?: AppState["ask"];
   searched?: true;
   categories?: AppState["categories"];
   brand?: AppState["brand"];
@@ -416,6 +418,8 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.view === "place" && state.fromAlongRoute) snap.fromAlongRoute = true;
   if (state.view === "place" && state.directory) snap.directory = state.directory;
   if (state.view === "place" && state.fromDirectory) snap.fromDirectory = true;
+  if (state.view === "place" && state.fromAsk) snap.fromAsk = true;
+  if (state.view === "ask" && state.ask) snap.ask = state.ask;
   if (state.searched) snap.searched = true;
   if ((state.view === "place" || state.view === "category") && state.nearbyList)
     snap.nearbyList = state.nearbyList;
@@ -445,6 +449,8 @@ export function pageKey(state: AppState): string {
   // toggling categories replaces the entry; a different anchor is a new page
   if (state.view === "category")
     return `category:${state.anchor?.id ?? (state.areaCenter ? `area:${state.areaCenter.join(",")}` : "map")}${state.brand ? `:brand:${state.brand.query}` : ""}`;
+  // taking a wish away replaces the entry, a follow-up question is a page of its own
+  if (state.view === "ask") return `ask:${state.ask?.id ?? ""}`;
   if (state.view === "navigating") return "navigating";
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";

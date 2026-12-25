@@ -138,6 +138,17 @@ export const KINDS: Record<string, Record<Lang, string>> = {
     ar: "دار ضيافة",
   },
   museum: { en: "Museum", de: "Museum", nl: "Museum", fr: "Musée", tr: "Müze", ar: "متحف" },
+  // (religion=…: what "Ask the map" looks for)
+  christian: { en: "Church", de: "Kirche", nl: "Kerk", fr: "Église", tr: "Kilise", ar: "كنيسة" },
+  muslim: { en: "Mosque", de: "Moschee", nl: "Moskee", fr: "Mosquée", tr: "Cami", ar: "مسجد" },
+  jewish: {
+    en: "Synagogue",
+    de: "Synagoge",
+    nl: "Synagoge",
+    fr: "Synagogue",
+    tr: "Sinagog",
+    ar: "كنيس",
+  },
   place_of_worship: {
     en: "Place of worship",
     de: "Gotteshaus",

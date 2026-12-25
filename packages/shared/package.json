@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./addresses": "./src/addresses.ts",
+    "./ask": "./src/ask.ts",
     "./coarser-tile": "./src/coarser-tile.ts",
     "./countries": "./src/countries.ts",
     "./errors": "./src/errors.ts",

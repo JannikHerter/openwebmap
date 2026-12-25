@@ -161,7 +161,8 @@ function lookup(d: Texts, key: string): string {
 function fill(text: string, params?: Record<string, string | number>): string {
   if (!params) return text;
   let out = text;
-  for (const [k, v] of Object.entries(params)) out = out.replaceAll(`{${k}}`, String(v));
+  // (a function: "$&" in a place's name is no pattern)
+  for (const [k, v] of Object.entries(params)) out = out.replaceAll(`{${k}}`, () => String(v));
   return out;
 }
 

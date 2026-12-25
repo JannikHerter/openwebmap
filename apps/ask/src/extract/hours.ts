@@ -1,0 +1,307 @@
+import type { Doc } from "../crawl/site.ts";
+import { type Fact, quote } from "../facts.ts";
+
+/**
+ * Opening and kitchen hours out of a page's text, as OSM `opening_hours`. Only what reads as a
+ * plain weekly table is taken; a text about Christmas or the summer season is left alone. Pure.
+ */
+
+const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const;
+
+const DAY_WORDS: Array<[string, number]> = [
+  ["montags?|monday|mon|maandag|lundi|mo|ma", 0],
+  ["dienstags?|tuesday|tues?|dinsdag|mardi|di|tu", 1],
+  ["mittwochs?|wednesday|wed|woensdag|mercredi|mi|wo|we", 2],
+  ["donnerstags?|thursday|thu(?:rs)?|donderdag|jeudi|do|th", 3],
+  ["freitags?|friday|fri|vrijdag|vendredi|fr|vr", 4],
+  ["samstags?|sonnabends?|saturday|sat|zaterdag|samedi|sa|za", 5],
+  ["sonn(?:tags?)?|sunday|sun|zondag|dimanche|so|zo|su", 6],
+];
+const DAY = DAY_WORDS.map(([w]) => w).join("|");
+/** A word's end; "Sonntag10:00" is one too, pages lose the space between two columns. */
+const END = "(?!\\p{L})";
+const DAILY = "t[äa]glich|daily|every day|dagelijks|tous les jours|7 tage die woche|jeden tag";
+const HOLIDAY = "feiertags?|feiertagen?|public holidays?|holidays|feestdagen|jours f[ée]ri[ée]s";
+const TO = "\\s*(?:-|–|—|bis|to|until|till|tot|t/m|à|au)\\s*";
+const AND = "\\s*(?:&|\\+|und|and|en|et|,|/|sowie)\\s*";
+const TIME =
+  "(2[0-4]|[01]?\\d)(?!\\d)(?:\\s?[:.]\\s?([0-5]\\d))?(?:\\s*h([0-5]\\d)?)?\\s*(?:uhr|h|am|pm|u)?\\.?";
+
+const TOKENS = new RegExp(
+  [
+    `(?<daily>${DAILY})`,
+    `(?<from>\\b(?:${DAY})${END}\\.?)${TO}(?<to>(?:einschl(?:ie(?:ß|ss)lich|\\.)\\s*)?\\b(?:${DAY})${END}\\.?)`,
+    `(?<day>\\b(?:${DAY})${END}\\.?)`,
+    `(?<holiday>\\b(?:${HOLIDAY})\\b)`,
+    `(?<range>(?:(?:von|from|ab)\\s+)?(?<![\\d.:,])${TIME}${TO}${TIME}(?![\\d%€]))`,
+    `(?<open>\\b(?:ab|from|vanaf|dès)\\s+${TIME}(?![\\d%€]))`,
+    `(?<until>\\b(?:bis|until|tot|jusqu'à)\\s+${TIME}(?![\\d%€]))`,
+    "(?<off>\\b(?:geschlossen|ruhetage?|closed|gesloten|ferm[ée]|dicht)\\b)",
+    "(?<kitchen>k[üu]che(?:n(?:zeit(?:en)?|schluss))?|kitchen|keuken|cuisine)",
+    `(?<and>${AND})`,
+  ].join("|"),
+  "giu",
+);
+
+const HEADING =
+  /[öo]ffnungs?zeiten|ge[öo]ffnet|opening (hours|times)|business hours|openingstijden|horaires|k[üu]chenzeiten|warme k[üu]che|wir sind f[üu]r sie da/i;
+/** Not this week's ordinary table. */
+const SPECIAL =
+  /weihnacht|silvester|neujahr|heilig|advent|oster|pfingst|urlaub|ferien|betriebsruhe|sommer|winter|saison|abweichend|sonder|feiertags-|christmas|new year|\b\d{1,2}\.\s?(\d{1,2}\.|januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)/i;
+/** Hours of something else than the place. */
+const OTHER =
+  /telefon|hotline|b[üu]ro|rezeption|check-?in|sprechzeit|reservierung|liefer|abhol|happy|mittag(stisch|smen|skarte)|lunch|fr[üu]hst[üu]ck|brunch|kasse|einlass|training|kurs|personal|studenten|erreichbar|\btel\b/i;
+
+type Span = [number, number | "+"];
+/** Mo–Su, then public holidays; undefined: nothing said. */
+type Week = Array<Span[] | undefined>;
+
+const dayOf = (word: string): number => {
+  const w = word
+    .toLowerCase()
+    .replace(/\.$/, "")
+    .replace(/^einschl(ie(ß|ss)lich|\.)?\s*/, "");
+  return DAY_WORDS.find(([re]) => new RegExp(`^(?:${re})$`, "iu").test(w))?.[1] ?? -1;
+};
+
+function minutes(h: string | undefined, m: string | undefined, m2: string | undefined) {
+  return Number(h) * 60 + Number(m ?? m2 ?? 0);
+}
+
+function times(text: string): number[] {
+  const out: number[] = [];
+  const re = new RegExp(TIME, "giu");
+  for (const m of text.matchAll(re)) {
+    let t = minutes(m[1], m[2], m[3]);
+    if (/pm/i.test(m[0]) && t < 720) t += 720;
+    if (/am/i.test(m[0]) && t >= 720) t -= 720;
+    out.push(t);
+  }
+  return out;
+}
+
+interface Block {
+  open: Week;
+  kitchen: Week;
+  text: string;
+}
+
+/** Reads one block of lines; undefined if something in it doesn't fit a weekly table. */
+export function readBlock(lines: string[]): Block | undefined {
+  const open: Week = Array(8).fill(undefined);
+  const kitchen: Week = Array(8).fill(undefined);
+  let days: number[] = [];
+  let joined = false;
+  let timed = false;
+  let inKitchen = false;
+  let kitchenAbove = false;
+  let any = false;
+  let rows = 0;
+  const used: string[] = [];
+  let misses = 0;
+  table: for (const line of lines) {
+    const hasTokens = [...line.matchAll(TOKENS)].filter((m) => !m.groups?.and);
+    const rest = line.replace(TOKENS, "").replace(/[^\p{L}\d]+/gu, "");
+    if (!hasTokens.length || rest.length > 45) {
+      // a line in between ("Restaurant", "durchgehend"); two of them end the table
+      if (any && (++misses > 1 || rest.length > 45)) break;
+      continue;
+    }
+    if (OTHER.test(line) && !/k[üu]che/i.test(line)) {
+      if (any) break;
+      continue;
+    }
+    misses = 0;
+    // "Küchenzeiten:" stands above its times
+    inKitchen = kitchenAbove;
+    kitchenAbove = /k[üu]che/i.test(line) && !/\d/.test(line);
+    let afterAnd = false;
+    const hasDay = hasTokens.some((m) => m.groups?.from || m.groups?.day || m.groups?.daily);
+    // the kitchen's times under a whole table are for every day of it
+    if (!hasDay && rows > 1 && /k[üu]che/i.test(`${used.at(-1)} ${line}`) && !kitchen.some(Boolean))
+      days = open.flatMap((spans, d) => (spans?.length ? [d] : []));
+    for (const m of line.matchAll(TOKENS)) {
+      const g = m.groups ?? {};
+      if (g.and) {
+        afterAnd = true;
+        continue;
+      }
+      // days one below the other without times: their times are elsewhere (a picture, a column)
+      if (m.index === 0 && (g.daily || g.from || g.day) && days.length && !timed && !joined)
+        return undefined;
+      const add = (list: number[]) => {
+        // new days after times start a new row; "Mo & Di" and a day alone on its line add up
+        if (timed || (!joined && !afterAnd && days.length && !lineStart)) days = [];
+        days = timed ? list : [...new Set([...days, ...list])];
+        timed = false;
+        joined = false;
+      };
+      const lineStart = m.index === 0;
+      if (g.daily) add([0, 1, 2, 3, 4, 5, 6]);
+      else if (g.from && g.to) {
+        const a = dayOf(g.from);
+        const b = dayOf(g.to);
+        if (a < 0 || b < 0) return undefined;
+        const list: number[] = [];
+        for (let d = a; ; d = (d + 1) % 7) {
+          list.push(d);
+          if (d === b) break;
+        }
+        add(list);
+      } else if (g.day) {
+        const d = dayOf(g.day);
+        if (d < 0) return undefined;
+        add([d]);
+      } else if (g.holiday) add([7]);
+      else if (g.kitchen) inKitchen = true;
+      else {
+        const target = days.length ? days : any ? [] : [0, 1, 2, 3, 4, 5, 6];
+        if (!target.length) return undefined;
+        const week = inKitchen ? kitchen : open;
+        let span: Span[] | undefined;
+        if (g.off) span = [];
+        else {
+          const [a, b] = times(m[0].replace(/^(von|from|ab|vanaf|dès)\s+/i, ""));
+          if (g.range && a !== undefined && b !== undefined) {
+            if (a === b) return undefined;
+            span = [[a, b <= a ? b + 1440 : b]];
+          } else if (g.open && a !== undefined) span = [[a, "+"]];
+          else if (g.until && inKitchen && a !== undefined) {
+            // "Küche bis 21 Uhr": from when the place opens
+            for (const d of target) {
+              const from = open[d]?.[0]?.[0];
+              if (from !== undefined && from < a) kitchen[d] = [[from, a]];
+            }
+            used.push(line);
+            continue;
+          } else if (g.until && a !== undefined) {
+            // "Freitag und Samstag bis 1 Uhr": from the same time as the other days
+            const from = open.findLast((spans) => spans?.length)?.[0]?.[0];
+            if (from === undefined || days.some((d) => open[d])) continue;
+            span = [[from, a <= from ? a + 1440 : a]];
+          } else continue;
+        }
+        // a day with these times already: a second table (another area, another season); lunch
+        // for Tuesday to Friday and dinner for Tuesday to Saturday are one
+        if (!timed && target.some((d) => overlap(week[d], span))) break table;
+        for (const d of target) {
+          const old = week[d];
+          week[d] = span.length && old?.length ? [...old, ...span] : span;
+        }
+        any = true;
+        if (!timed) rows++;
+        timed = true;
+      }
+      afterAnd = false;
+    }
+    // "Montag und", then "Dienstag" on the next line
+    joined = afterAnd;
+    used.push(line);
+  }
+  return any ? { open, kitchen, text: used.join(" · ") } : undefined;
+}
+
+const overlap = (old: Span[] | undefined, more: Span[]) =>
+  old !== undefined &&
+  (!old.length ||
+    !more.length ||
+    old.some(([a, b]) =>
+      more.some(([c, d]) => c < (b === "+" ? 1440 : b) && a < (d === "+" ? 1440 : d)),
+    ));
+
+const clock = (t: number) =>
+  `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+
+/** The week as OSM writes it: "Tu-Fr 11:30-14:00,17:00-22:00; Sa 17:00-22:00; Su off". */
+export function toOsm(week: Week): string | undefined {
+  const text = week.map((spans) =>
+    spans === undefined
+      ? undefined
+      : spans.length
+        ? [...spans]
+            .sort((a, b) => a[0] - b[0])
+            .map(([a, b]) =>
+              b === "+" ? `${clock(a)}+` : `${clock(a)}-${b === 1440 ? "24:00" : clock(b)}`,
+            )
+            .join(",")
+        : "off",
+  );
+  const rules: string[] = [];
+  for (let d = 0; d < 7; d++) {
+    const t = text[d];
+    if (t === undefined) continue;
+    let e = d;
+    while (e < 6 && text[e + 1] === t) e++;
+    rules.push(`${e > d ? `${DAYS[d]}-${DAYS[e]}` : DAYS[d]} ${t}`);
+    d = e;
+  }
+  if (!rules.length) return undefined;
+  if (text[7] !== undefined) rules.push(`PH ${text[7]}`);
+  return rules.join("; ");
+}
+
+/** Plausible for a place people go to: not 1.5 hours a week, no overlapping spans. */
+function sane(week: Week): boolean {
+  let total = 0;
+  for (const spans of week.slice(0, 7)) {
+    const sorted = [...(spans ?? [])].sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < sorted.length; i++) {
+      const [a, b] = sorted[i] as Span;
+      const end = b === "+" ? a + 180 : b;
+      const next = sorted[i + 1];
+      if (next && next[0] < end) return false;
+      total += end - a;
+    }
+  }
+  return total >= 4 * 60;
+}
+
+export function extractHours(doc: Doc): Fact[] {
+  const lines = doc.text.split("\n");
+  const found: Block[] = [];
+  let kitchenOnly: { value: string; text: string } | undefined;
+  lines.forEach((line, i) => {
+    if (!HEADING.test(line) || line.length > 160) return;
+    const around = lines.slice(Math.max(0, i - 1), i + 2).join(" ");
+    if (SPECIAL.test(around) || (OTHER.test(line) && !/k[üu]che/i.test(line))) return;
+    const block = readBlock(lines.slice(i, i + 24));
+    if (!block) return;
+    if (
+      /k[üu]chenzeiten|warme k[üu]che/i.test(line) &&
+      !/\d/.test(line) &&
+      !/[öo]ffnung/i.test(line) &&
+      !block.kitchen.some(Boolean)
+    ) {
+      const value = sane(block.open) ? toOsm(block.open) : undefined;
+      if (value) kitchenOnly ??= { value, text: block.text };
+      return;
+    }
+    if (SPECIAL.test(block.text) || !sane(block.open)) return;
+    found.push(block);
+  });
+  // the fullest table of the page; a second one that says something else makes both doubtful
+  const score = (b: Block) => b.open.filter(Boolean).length;
+  const best = [...found].sort((a, b) => score(b) - score(a))[0];
+  const out: Fact[] = [];
+  const base = { url: doc.url, seen: doc.fetchedAt.slice(0, 10) };
+  if (best) {
+    const value = toOsm(best.open);
+    const other = found.some((b) => score(b) === score(best) && toOsm(b.open) !== value);
+    if (value && !other) {
+      out.push({ type: "hours", value, quote: quote(best.text), ...base });
+      const k = toOsm(best.kitchen);
+      if (k) {
+        const at = best.text.search(/k[üu]che|kitchen/i);
+        out.push({ type: "kitchen", value: k, quote: quote(best.text, at, at + 40), ...base });
+      }
+    }
+  }
+  if (kitchenOnly && !out.some((f) => f.type === "kitchen"))
+    out.push({
+      type: "kitchen",
+      value: kitchenOnly.value,
+      quote: quote(kitchenOnly.text),
+      ...base,
+    });
+  return out;
+}

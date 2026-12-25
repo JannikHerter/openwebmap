@@ -1,0 +1,422 @@
+import type { AskPrice, TraitId } from "@openwebmap/shared/ask";
+
+/**
+ * The words our rules know, in German, English, Dutch and French; `|` between phrases, written
+ * as people type them (umlauts and accents are folded away, and so are most endings: see
+ * rules.ts). What isn't here is for the language model, or not understood.
+ */
+
+/** Where one eats. */
+export const EATING = [
+  "amenity=restaurant",
+  "amenity=fast_food",
+  "amenity=cafe",
+  "amenity=bar",
+  "amenity=pub",
+  "amenity=biergarten",
+  "amenity=food_court",
+];
+
+export const KINDS: Array<[find: string, phrases: string]> = [
+  [
+    "amenity=restaurant",
+    "restaurant|restaurants|gaststätte|gasthaus|gasthof|wirtshaus|wirtschaft|lokal|lokale|resto|eetcafe",
+  ],
+  [
+    EATING.join(),
+    "essen|essen gehen|was essen|was zu essen|etwas zu essen|something to eat|place to eat|places to eat|to eat|eat|food|dinner|abendessen|mittagessen|lunch|zu abend essen|zu mittag essen|eten|uit eten|iets eten|diner|manger|déjeuner|dîner|wo kann ich essen",
+  ],
+  [
+    "amenity=cafe",
+    "café|cafe|cafés|cafes|coffee shop|coffee shops|kaffeehaus|coffeeshop|koffietent|koffiezaak|salon de thé|coffee place",
+  ],
+  ["amenity=cafe,amenity=fast_food,shop=bakery", "kaffee|coffee|koffie|kaffee trinken"],
+  [
+    "amenity=ice_cream",
+    "eisdiele|eisdielen|eiscafé|eis essen|eis|ice cream|ice cream shop|ice cream parlour|ijssalon|ijsje|ijs|glacier|glace",
+  ],
+  [
+    "amenity=bar,amenity=pub",
+    "bar|bars|kneipe|kneipen|pub|pubs|cocktailbar|cocktails|kroeg|kroegen|bier trinken|a drink|drinks|etwas trinken|was trinken|boire un verre",
+  ],
+  ["amenity=biergarten", "biergarten|biergärten|beer garden|beer gardens|biertuin"],
+  [
+    "amenity=fast_food",
+    "imbiss|imbisse|fast food|schnellimbiss|snackbar|cafetaria|döner|kebab|kebap",
+  ],
+  ["amenity=nightclub", "club|clubs|disco|diskothek|nightclub|tanzen|dancing"],
+  [
+    "shop=bakery",
+    "bäcker|bäckerei|bäckereien|brötchen|brot|bakery|bakeries|bread|bakker|bakkerij|brood|broodjes|boulangerie|boulangeries|pain",
+  ],
+  ["shop=butcher", "metzger|metzgerei|fleischer|fleischerei|butcher|slager|slagerij|boucherie"],
+  [
+    "shop=supermarket",
+    "supermarkt|supermärkte|supermarket|supermarkets|einkaufen|lebensmittel|groceries|grocery store|boodschappen|supermarché|supermarchés|courses",
+  ],
+  ["shop=convenience,shop=kiosk", "kiosk|späti|convenience store|corner shop|avondwinkel|épicerie"],
+  ["shop=beverages", "getränkemarkt|drankenhandel|slijterij"],
+  ["shop=chemist", "drogerie|drogeriemarkt|drugstore|drogist|drogisterij"],
+  [
+    "amenity=pharmacy",
+    "apotheke|apotheken|pharmacy|pharmacies|chemist|apotheek|apotheken|pharmacie|pharmacies",
+  ],
+  [
+    "shop=florist",
+    "blumen|blumenladen|blumenstrauß|florist|florists|flowers|flower shop|bloemen|bloemist|bloemenwinkel|fleuriste|fleurs",
+  ],
+  [
+    "shop=books",
+    "buchhandlung|buchladen|bücher|bookshop|bookstore|books|boekhandel|boekwinkel|librairie",
+  ],
+  [
+    "shop=clothes",
+    "kleidung|klamotten|modegeschäft|clothes|clothes shop|clothing|kleding|kledingwinkel|vêtements",
+  ],
+  ["shop=shoes", "schuhe|schuhgeschäft|shoes|shoe shop|schoenen|schoenenwinkel|chaussures"],
+  [
+    "shop=bicycle",
+    "fahrradladen|fahrradgeschäft|fahrradwerkstatt|fahrradreparatur|bike shop|bicycle shop|bike repair|fietsenmaker|fietsenwinkel|magasin de vélos|réparateur de vélos",
+  ],
+  ["shop=hairdresser", "friseur|frisör|haare schneiden|hairdresser|barber|haircut|kapper|coiffeur"],
+  ["shop=doityourself,shop=hardware", "baumarkt|hardware store|diy store|bouwmarkt|quincaillerie"],
+  [
+    "shop=toys",
+    "spielzeug|spielzeugladen|spielwaren|toys|toy shop|speelgoed|speelgoedwinkel|jouets",
+  ],
+  [
+    "leisure=playground",
+    "spielplatz|spielplätze|playground|playgrounds|speeltuin|speeltuinen|aire de jeux|aires de jeux",
+  ],
+  ["leisure=park", "park|parks|stadtpark|parc|parcs"],
+  [
+    "leisure=swimming_pool,leisure=water_park,sport=swimming",
+    "schwimmbad|schwimmbäder|hallenbad|freibad|schwimmen|swimming pool|swimming|pool|zwembad|zwemmen|piscine|nager",
+  ],
+  ["leisure=fitness_centre", "fitnessstudio|gym|gyms|sportschool|salle de sport"],
+  ["leisure=pitch", "sportplatz|bolzplatz|sports field|terrain de sport|sportveld"],
+  [
+    "sport=climbing,leisure=climbing",
+    "kletterhalle|klettern|boulderhalle|bouldern|climbing|climbing gym|bouldering|klimhal|klimmen|boulderen|escalade",
+  ],
+  [
+    "sport=table_tennis",
+    "tischtennisplatte|tischtennisplatten|tischtennis|table tennis|ping pong|pingpong|tafeltennis|tafeltennistafel|tennis de table",
+  ],
+  ["sport=tennis", "tennisplatz|tennis|tennis court|tennisbaan|court de tennis"],
+  [
+    "sport=basketball",
+    "basketballplatz|basketball|basketball court|basketbalveld|terrain de basket",
+  ],
+  ["sport=soccer", "fußballplatz|football pitch|soccer field|voetbalveld|terrain de foot"],
+  ["sport=skateboard,leisure=skatepark", "skatepark|skateplatz|skaten|skatebaan"],
+  ["leisure=miniature_golf", "minigolf|mini golf|minigolfplatz|midgetgolf"],
+  ["leisure=bowling_alley", "bowling|bowlingbahn|kegeln|kegelbahn"],
+  [
+    "leisure=dog_park",
+    "hundewiese|hundeauslauf|dog park|hondenspeelplaats|hondenuitlaatplaats|parc à chiens",
+  ],
+  [
+    "amenity=bbq",
+    "grillplatz|grillplätze|grillstelle|grillstellen|grillen|barbecue|bbq|bbq spot|barbecueplek",
+  ],
+  [
+    "leisure=picnic_table,tourism=picnic_site",
+    "picknicktisch|picknicktische|picknickplatz|picknick|picnic|picnic table|picnic tables|picnic spot|picknicktafel|picknickplek|table de pique nique|pique nique",
+  ],
+  ["amenity=bench", "bank zum sitzen|sitzbank|parkbank|bench|benches|bankje|banc"],
+  ["tourism=museum", "museum|museen|museums|musea|musée|musées"],
+  ["tourism=gallery", "galerie|galerien|kunstgalerie|art gallery|gallery|galleries"],
+  [
+    "tourism=attraction,tourism=museum,tourism=viewpoint,historic=castle,historic=monument",
+    "sehenswürdigkeit|sehenswürdigkeiten|sights|sightseeing|attraction|attractions|things to see|bezienswaardigheden|curiosités|à voir",
+  ],
+  [
+    "tourism=viewpoint",
+    "aussichtspunkt|aussichtspunkte|viewpoint|viewpoints|uitkijkpunt|point de vue|belvédère",
+  ],
+  ["tourism=zoo", "zoo|tierpark|tiergarten|dierentuin"],
+  ["amenity=cinema", "kino|kinos|cinema|movies|movie theater|bioscoop|cinéma"],
+  ["amenity=theatre", "theater|theatre|théâtre"],
+  ["amenity=library", "bücherei|bibliothek|stadtbücherei|library|bibliotheek|bibliothèque"],
+  ["tourism=hotel", "hotel|hotels|hôtel|hôtels"],
+  ["tourism=hostel", "hostel|hostels|jugendherberge|auberge de jeunesse"],
+  ["tourism=camp_site", "campingplatz|campingplätze|campsite|camping"],
+  [
+    "amenity=toilets",
+    "toilette|toiletten|klo|klos|wc|wcs|öffentliche toilette|toilet|toilets|public toilet|public toilets|restroom|restrooms|bathroom|openbaar toilet|openbare toiletten|toilettes|toilettes publiques",
+  ],
+  [
+    "amenity=drinking_water",
+    "trinkwasser|trinkbrunnen|trinkwasserbrunnen|drinking water|water fountain|drinking fountain|drinkwater|drinkwaterpunt|eau potable",
+  ],
+  [
+    "amenity=atm",
+    "geldautomat|geldautomaten|bankomat|geld abheben|atm|atms|cash machine|cashpoint|pinautomaat|geldautomaat|distributeur|distributeur de billets",
+  ],
+  ["amenity=bank", "bankfiliale|sparkasse|banque"],
+  ["amenity=post_office", "post|postfiliale|post office|postkantoor|bureau de poste|la poste"],
+  ["amenity=post_box", "briefkasten|post box|mailbox|brievenbus|boîte aux lettres"],
+  [
+    "amenity=fuel",
+    "tankstelle|tankstellen|tanken|gas station|petrol station|tankstation|station service",
+  ],
+  [
+    "amenity=charging_station",
+    "ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|laadpaal|laadpalen|borne de recharge",
+  ],
+  [
+    "amenity=parking",
+    "parkplatz|parkplätze|parkhaus|tiefgarage|parking|parking lot|car park|parkeerplaats|parkeergarage",
+  ],
+  ["amenity=bicycle_parking", "fahrradständer|fahrradparkplatz|bike parking|fietsenstalling"],
+  [
+    "amenity=bicycle_repair_station",
+    "reparaturstation|fahrradpumpe|luftpumpe|bike pump|bike repair station|fietspomp",
+  ],
+  ["amenity=doctors", "arzt|ärzte|hausarzt|doctor|doctors|huisarts|dokter|médecin"],
+  ["amenity=dentist", "zahnarzt|zahnärzte|dentist|dentists|tandarts|dentiste"],
+  ["amenity=hospital", "krankenhaus|klinik|hospital|ziekenhuis|hôpital"],
+  ["amenity=kindergarten", "kindergarten|kita|kinderdagverblijf|crèche"],
+  ["religion=christian", "kirche|kirchen|church|churches|kerk|kerken|église|églises"],
+  ["religion=muslim", "moschee|moscheen|mosque|mosques|moskee|moskeeën|mosquée"],
+  ["religion=jewish", "synagoge|synagogen|synagogue|synagogues"],
+  ["leisure=indoor_play", "indoorspielplatz|indoor playground|soft play|binnenspeeltuin"],
+  [
+    "shop=second_hand,shop=charity",
+    "second hand|secondhand|second hand laden|secondhandladen|gebrauchtwarenladen|thrift store|charity shop|kringloopwinkel|friperie",
+  ],
+];
+
+/** OSM `cuisine` values; on their own they mean a place to eat. */
+export const CUISINES: Array<[values: string, phrases: string]> = [
+  ["pizza", "pizzeria|pizzerien|pizzerias"],
+  ["italian,pizza", "italiener|italienisch|italian|italiaans|italien|italienne"],
+  ["chinese", "chinese|chinesisch|chinees|chinois"],
+  ["japanese,sushi", "japaner|japanisch|japanese|japans|japonais"],
+  ["indian", "inder|indisch|indian|indiaas|indien"],
+  ["thai", "thailänder|thai|thailändisch|thais|thaïlandais"],
+  ["vietnamese", "vietnamese|vietnamesisch|vietnamees|vietnamien"],
+  ["turkish,kebab", "türke|türkisch|turkish|turks|turc"],
+  ["greek", "grieche|griechisch|greek|grieks|grec"],
+  ["mexican", "mexikaner|mexikanisch|mexican|mexicaans|mexicain"],
+  ["asian,chinese,japanese,thai,vietnamese", "asiate|asiatisch|asian|aziatisch|asiatique"],
+  ["french", "franzose|französisch|french|frans|français"],
+  ["spanish,tapas", "spanier|spanisch|spanish|spaans|espagnol"],
+  [
+    "regional,german,swabian,bavarian",
+    "schwäbisch|schwäbische küche|deutsche küche|gutbürgerlich|bayrisch|bayerisch|swabian|german food|german",
+  ],
+  ["steak_house", "steakhaus|steakhouse"],
+  ["burger", "burgerladen|burger restaurant"],
+  ["lebanese", "libanese|libanesisch|lebanese|libanais"],
+  ["korean", "koreaner|koreanisch|korean|koreaans|coréen"],
+];
+
+export const TRAITS: Array<[TraitId, string]> = [
+  [
+    "quiet",
+    "ruhig|ruhiges plätzchen|leise|ohne lärm|nicht so laut|nicht laut|quiet|calm|peaceful|not too loud|rustig|calme|tranquille",
+  ],
+  ["cozy", "gemütlich|urig|cozy|cosy|gezellig|chaleureux"],
+  ["lively", "lebhaft|lively|levendig|animé"],
+  ["vegan", "vegan|veganes essen|vegan food|vegan options|veganistisch|végétalien|végane"],
+  [
+    "vegetarian",
+    "vegetarisch|vegetarier|vegetarian|veggie|végétarien|ohne fleisch|without meat|zonder vlees",
+  ],
+  ["glutenFree", "glutenfrei|gluten free|glutenvrij|sans gluten|zöliakie|coeliac|celiac"],
+  ["halal", "halal"],
+  ["organic", "bio|organic|biologisch"],
+  ["regional", "regionale küche|regionale produkte|regional"],
+  ["breakfast", "frühstück|frühstücken|breakfast|ontbijt|ontbijten|petit déjeuner|petit dej"],
+  ["brunch", "brunch|brunchen|bruncher"],
+  [
+    "lunchMenu",
+    "mittagstisch|mittagsmenü|mittagskarte|lunch menu|lunch special|lunchkaart|menu du midi|plat du jour",
+  ],
+  ["cake", "kuchen|torte|kaffee und kuchen|cake|cakes|taart|gebak|gâteau|gâteaux"],
+  [
+    "outdoorSeating",
+    "terrasse|mit terrasse|draußen sitzen|draußen|im freien|außenplätze|außenbereich|outdoor seating|outside seating|sit outside|terrace|outside|patio|terras|terrasje|buiten zitten|buiten|en terrasse|dehors",
+  ],
+  ["beerGarden", "mit biergarten"],
+  [
+    "playArea",
+    "spielecke|kinderecke|spielbereich|play area|kids corner|kids area|speelhoek|coin enfants|coin jeux",
+  ],
+  [
+    "kidsMenu",
+    "kinderkarte|kindermenü|kinderteller|kids menu|children s menu|kindermenu|menu enfant",
+  ],
+  ["highchair", "hochstuhl|kinderstuhl|high chair|highchair|kinderstoel|chaise haute"],
+  [
+    "changingTable",
+    "wickeltisch|wickelraum|wickelmöglichkeit|wickeln|changing table|baby changing|changing room|verschoontafel|verschonen|table à langer",
+  ],
+  [
+    "wheelchair",
+    "rollstuhl|rollstuhlgerecht|barrierefrei|mit rollstuhl|mit dem rollstuhl|stufenlos|wheelchair|wheelchair accessible|step free|accessible|rolstoel|rolstoeltoegankelijk|fauteuil roulant|accessible en fauteuil roulant|pmr",
+  ],
+  [
+    "wheelchairToilet",
+    "behindertentoilette|behinderten wc|rollstuhlgerechte toilette|barrierefreie toilette|accessible toilet|disabled toilet|invalidentoilet|mindervalidentoilet",
+  ],
+  [
+    "toilets",
+    "mit toilette|mit wc|mit klo|with toilet|with toilets|with a toilet|met toilet|avec toilettes",
+  ],
+  [
+    "dogs",
+    "hund|hunde|mit hund|mit meinem hund|hunde erlaubt|hundefreundlich|dog|dogs|dog friendly|with my dog|with a dog|dogs allowed|hond|honden|met hond|met mijn hond|chien|chiens|avec chien",
+  ],
+  ["wifi", "wlan|w lan|wifi|wi fi|internet|kostenloses wlan|free wifi"],
+  [
+    "laptop",
+    "laptop|mit laptop|arbeiten|zum arbeiten|to work|work from|working|laptop friendly|werken|om te werken|travailler",
+  ],
+  [
+    "cards",
+    "kartenzahlung|mit karte zahlen|mit karte|ec karte|kreditkarte|karte zahlen|card payment|cards accepted|credit card|pay by card|pinnen|carte bancaire",
+  ],
+  [
+    "reservation",
+    "reservieren|reservierung|mit reservierung|book a table|reservation|reserveren|réserver",
+  ],
+  [
+    "takeaway",
+    "zum mitnehmen|mitnehmen|to go|takeaway|take away|takeout|afhalen|meenemen|à emporter",
+  ],
+  [
+    "delivery",
+    "lieferservice|lieferdienst|liefern|lieferung|delivery|delivers|bezorgen|bezorging|livraison",
+  ],
+  ["groups", "für gruppen|große gruppe|gruppe|for groups|large group|group|groep|groupe"],
+  ["liveMusic", "live musik|livemusik|live music|livemuziek|musique live|concert"],
+  [
+    "sportsTv",
+    "fußball schauen|fußball gucken|bundesliga|champions league|watch football|watch the game|live sport|voetbal kijken|regarder le foot",
+  ],
+  [
+    "view",
+    "aussicht|mit aussicht|blick|ausblick|schöner blick|with a view|view|uitzicht|met uitzicht|vue|avec vue",
+  ],
+  ["parking", "mit parkplatz|mit parkplätzen|with parking|met parkeerplaats|avec parking"],
+  [
+    "free",
+    "kostenlos|kostenlose|gratis|umsonst|freier eintritt|eintritt frei|for free|free|free entry|free admission|gratuit|gratuite|entrée gratuite",
+  ],
+  [
+    "indoor",
+    "drinnen|indoor|bei regen|regen|wenn es regnet|es regnet|it s raining|regenwetter|schlechtes wetter|rainy day|when it rains|rain|binnen|bij regen|quand il pleut|par temps de pluie",
+  ],
+  [
+    "fenced",
+    "eingezäunt|umzäunt|mit zaun|zaun|fenced|with a fence|fence|omheind|met hek|clôturé|clôturée",
+  ],
+  ["shade", "schatten|schattig|im schatten|shade|shady|in the shade|schaduw|ombre|ombragé"],
+  [
+    "lit",
+    "beleuchtet|flutlicht|beleuchtung|with lights|lights|after dark|im dunkeln|lit|floodlit|lighted|verlicht|éclairé",
+  ],
+];
+
+/** "Something warm": the kitchen has to be open, not only the door. */
+export const WARM =
+  "etwas warmes|was warmes|warmes|warm|warm essen|warmes essen|warme küche|warme speisen|etwas warmes zu essen|something warm|something hot|hot food|hot meal|warm food|warm meal|iets warms|warm eten|warme keuken|quelque chose de chaud|manger chaud|repas chaud|plat chaud";
+
+export const NEAR_ME =
+  "in der nähe|in meiner nähe|hier in der nähe|ganz in der nähe|in der umgebung|hier|um mich herum|bei mir|near me|nearby|near here|around here|around me|close by|close to me|here|in the area|in de buurt|bij mij in de buurt|hier in de buurt|dichtbij|près d ici|près de moi|autour de moi|ici|dans le coin|à proximité";
+export const NEAREST =
+  "nächste|nächster|nächstes|nächsten|nächstgelegene|am nächsten|nearest|closest|dichtstbijzijnde|le plus proche|la plus proche|plus proche";
+export const CHEAP_FIRST =
+  "günstigste|billigste|am günstigsten|am billigsten|cheapest|goedkoopste|le moins cher|la moins chère|moins cher";
+
+export const OPEN =
+  "offen|geöffnet|auf|aufhat|auf hat|offen haben|open|opened|geopend|ouvert|ouverte|ouverts|ouvertes|hat offen|haben offen|hat geöffnet|haben geöffnet|noch offen|noch geöffnet|noch auf|still open";
+export const NOW =
+  "jetzt|gerade|jetzt gerade|im moment|aktuell|now|right now|at the moment|currently|nu|op dit moment|maintenant|en ce moment|jetzt offen|jetzt geöffnet|open now|nu open|ouvert maintenant";
+
+export const DAYS: Array<
+  ["today" | "tomorrow" | "weekend" | "mo" | "tu" | "we" | "th" | "fr" | "sa" | "su", string]
+> = [
+  ["today", "heute|heut|today|vandaag|aujourd hui"],
+  ["tomorrow", "morgen|tomorrow|demain"],
+  [
+    "weekend",
+    "wochenende|am wochenende|weekend|at the weekend|on the weekend|in het weekend|le week end|ce week end|week end",
+  ],
+  ["mo", "montag|montags|monday|mondays|maandag|lundi"],
+  ["tu", "dienstag|dienstags|tuesday|tuesdays|dinsdag|mardi"],
+  ["we", "mittwoch|mittwochs|wednesday|wednesdays|woensdag|mercredi"],
+  ["th", "donnerstag|donnerstags|thursday|thursdays|donderdag|jeudi"],
+  ["fr", "freitag|freitags|friday|fridays|vrijdag|vendredi"],
+  ["sa", "samstag|samstags|sonnabend|saturday|saturdays|zaterdag|samedi"],
+  ["su", "sonntag|sonntags|sunday|sundays|zondag|dimanche"],
+];
+/** Parts of a day, as the clock time that stands for them. */
+export const DAY_PARTS: Array<[string, string]> = [
+  [
+    "09:00",
+    "früh|morgens|am morgen|jeden morgen|vormittag|vormittags|morning|in the morning|this morning|ochtend|s ochtends|vanochtend|vanmorgen|matin|le matin|ce matin",
+  ],
+  ["12:30", "mittag|mittags|noon|at noon|middag|tussen de middag|midi|à midi"],
+  [
+    "15:00",
+    "nachmittag|nachmittags|afternoon|in the afternoon|this afternoon|namiddag|vanmiddag|après midi|cet après midi",
+  ],
+  [
+    "19:00",
+    "abend|abends|evening|in the evening|this evening|tonight|avond|s avonds|vanavond|soir|le soir|ce soir",
+  ],
+  [
+    "23:00",
+    "nacht|nachts|spät|spätabends|spät abends|late|late at night|at night|night|laat|s nachts|vannacht|tard|la nuit|cette nuit",
+  ],
+];
+/** These say "today" as well. */
+export const TODAY_PARTS = new Set(
+  "this morning|this afternoon|this evening|tonight|vanochtend|vanmorgen|vanmiddag|vanavond|vannacht|ce matin|cet après midi|ce soir|cette nuit".split(
+    "|",
+  ),
+);
+
+export const PRICED: Array<[AskPrice["of"], string]> = [
+  ["coffee", "kaffee|coffee|koffie|café|cappuccino|espresso"],
+  ["entry", "eintritt|entry|admission|entree|entrée|museum|schwimmbad|zoo"],
+];
+
+/** Before a place's name; the longest first in rules.ts. */
+export const LOC =
+  "in|bei|beim|am|an der|an dem|im|rund um|nahe|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|near|near the|around|around the|close to|close to the|next to|by the|at the|at|bij|bij het|bij de|rond|vlakbij|in de buurt van|in de buurt van het|in de buurt van de|à|au|près de|près du|près de la|autour de|autour du|dans|vers";
+/** Two things close to each other. */
+export const BESIDE =
+  "neben|direkt neben|gleich neben|in der nähe von|in der nähe|nahe|bei|beim|nebenan|daneben|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
+export const ROUTE_TO =
+  "auf dem weg zu|auf dem weg zum|auf dem weg zur|auf dem weg nach|auf dem weg in|unterwegs nach|unterwegs zu|on the way to|on my way to|en route to|along the way to|onderweg naar|op weg naar|sur le chemin de|sur la route de|sur le trajet vers|en allant à|en allant chez";
+export const BETWEEN = "zwischen|between|tussen|entre";
+
+/** One stop after the other. */
+export const THEN =
+  "dann|und dann|danach|und danach|anschließend|und anschließend|then|and then|after that|afterwards|and afterwards|daarna|en daarna|vervolgens|puis|et puis|finir par|et finir par|ensuite|et ensuite|après";
+
+/** They ask, they don't say what for. Words of taste are here too: no fact makes food "good". */
+/** Turns a wish around, which a query can't say: such a question isn't understood. */
+export const NOT =
+  "nicht|kein|ohne|außer|nie|weder|no|not|without|except|never|don t|geen|niet|zonder|behalve|pas|sans|sauf|aucun|aucune";
+export const STOP =
+  "wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
+  "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
+  "|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
+  "|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +
+  "|voudrait|voudrions|voir|par|aller|visiter|quelque part|frais|fraîche|notre|nos|bonjour|merci" +
+  "|where|what|which|who|how|is|are|there|can|could|i|we|me|us|my|a|an|the|to|for|of|and|or|with|some|any|that|has|have|having|please|find|show|looking|look|want|need|would|like|get|good|great|nice|best|decent|place|places|spot|spots|somewhere|somebody|on|do|does|you|it|its|be|go|serves|serve|serving|offers|also|still|just|from|by|at|allowed|friendly|shop|store|option|options|buy" +
+  "|waar|wat|welke|kan|kun|ik|we|wij|er|een|het|de|met|en|of|voor|van|ook|nog|mijn|zoek|zoeken|vind|goede|goed|leuke|leuk|lekker|lekkere|beste|plek|is|zijn|die|dat|te|om|aan|op|wil|graag|heeft|hebben|kopen|winkel" +
+  "|où|ou|quel|quelle|quels|quelles|est|sont|il|y|a|je|on|nous|un|une|le|la|les|l|d|du|de|des|et|avec|pour|peut|peux|puis|trouver|trouve|cherche|bon|bonne|bons|bonnes|beau|belle|meilleur|meilleure|endroit|qui|que|à|au|aux|en|mon|ma|mes|veux|voudrais|encore|aussi|ouvre|magasin|acheter";
+
+/** "and with a terrace?": the start of a question that goes on from the one before. */
+export const GO_ON =
+  "und|aber|nur|lieber|oder|doch lieber|und was|was ist mit|and|but|only|rather|or|what about|how about|en|maar|liever|alleen|et|mais|plutôt|seulement";
+/** "gerne mit Terrasse": a wish that isn't a must. */
+export const IDEALLY =
+  "gerne mit|am liebsten|am besten|wenn möglich|möglichst|idealerweise|ideally|if possible|preferably|liefst|bij voorkeur|zo mogelijk|si possible|de préférence|idéalement";

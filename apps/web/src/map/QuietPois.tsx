@@ -17,20 +17,22 @@ const WELL_KNOWN = [...kindsUpTo(2), ...TRANSIT_POIS];
  * search also the well-known ones and the stops. Undefined: all of them.
  */
 function quietPois(state: AppState, transit: boolean): unknown {
-  const { view, categories, brand, place, nearbyList, searched } = state;
+  const { view, categories, brand, place, searched } = state;
+  const listed = state.nearbyList || state.fromAsk;
   const kinds = transit ? [...LANDMARKS, ...TRANSIT_POIS] : LANDMARKS;
   if (view === "category" && (categories.length || brand)) {
     // the list has its own pins with names: not the same place twice
-    const listed = CATEGORIES.filter((c) => categories.includes(c.id)).flatMap((c) => c.kinds);
-    return ["in", ["get", "kind"], ["literal", kinds.filter((k) => !listed.includes(k))]];
+    const shown = CATEGORIES.filter((c) => categories.includes(c.id)).flatMap((c) => c.kinds);
+    return ["in", ["get", "kind"], ["literal", kinds.filter((k) => !shown.includes(k))]];
   }
+  if (view === "ask") return ["in", ["get", "kind"], ["literal", kinds]];
   // A result of a list, or a single place or address of the search ("house"; Overture's places
   // are "other"). Not a town, a street or a park: people look for those to see what is there.
   const single = place?.kind === "house" || place?.id.startsWith("overture:");
-  if (view === "place" && place && (nearbyList || (searched && single)))
+  if (view === "place" && place && (listed || (searched && single)))
     return [
       "any",
-      ["in", ["get", "kind"], ["literal", nearbyList ? kinds : WELL_KNOWN]],
+      ["in", ["get", "kind"], ["literal", listed ? kinds : WELL_KNOWN]],
       // the pin has no name of its own
       ["==", ["get", "name"], place.localName ?? place.name],
     ];

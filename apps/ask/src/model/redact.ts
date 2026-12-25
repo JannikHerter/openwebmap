@@ -1,0 +1,81 @@
+/**
+ * Takes out of a question what the language model doesn't need and what may say who somebody is:
+ * addresses with a house number, phone numbers, e-mail addresses, links. A word in brackets
+ * stands for each, and `restore` puts them back into the query. Names of people can't be told
+ * from names of places by rules: the consent text says so.
+ */
+
+/** In any case, because the patterns tell names by their capital: they can't ignore it. */
+const cased = (words: string) =>
+  words
+    .split("|")
+    .flatMap((w) => [w, (w[0] as string).toUpperCase() + w.slice(1), w.toUpperCase()])
+    .join("|");
+const STREET = `(?:(?:${cased("straße|strasse|weg|platz|gasse|allee|ring|damm|ufer|steig|straat|laan|plein|kade|gracht|dreef|singel")})|(?:${cased("str")})\\.?)`;
+const NUMBER = "\\d{1,4}\\s?[a-zA-Z]?(?:\\s?[-/]\\s?\\d{1,4}\\s?[a-zA-Z]?)?";
+const PATTERNS: Array<[what: string, re: RegExp]> = [
+  ["link", /\bhttps?:\/\/\S+|\bwww\.\S+/giu],
+  ["mail", /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/giu],
+  // "Hauptstr. 12a", "Lange Straße 3", "Keizersgracht 100"
+  [
+    "address",
+    new RegExp(
+      `(?:[\\p{L}-]+${STREET}|(?:\\p{Lu}[\\p{L}.-]*\\s){1,2}${STREET}|(?<=\\s)${STREET})\\s?${NUMBER}(?![\\p{L}\\d])`,
+      "gu",
+    ),
+  ],
+  // "12 rue de la Paix", "12 High Street"
+  [
+    "address",
+    new RegExp(
+      `(?<!\\d)${NUMBER},?\\s(?:(?:${cased("rue|avenue|boulevard|place|chemin|quai|impasse|allée")})(?:\\s[\\p{L}'’-]+){1,4}|(?:\\p{Lu}[\\p{L}'’-]*\\s){0,2}[\\p{L}'’-]+\\s(?:${cased("street|road|lane|avenue|drive|square")})(?!\\p{L}|\\sfood))`,
+      "gu",
+    ),
+  ],
+  ["number", /(?<![\d.,:€])\+?\d(?:[\s/().-]?\d){6,}(?![\d.,:€])/gu],
+];
+
+const LEAD =
+  /^(?:(?:zur|zum|zu|in|im|an|am|auf|bei|beim|nach|von|vom|der|die|den|dem|das|near|at|to|the|bij|de|het|naar)\s)+/iu;
+
+export interface Redacted {
+  text: string;
+  /** Placeholder → what stood there. */
+  taken: Map<string, string>;
+}
+
+/** `taken`: what was taken out of another text for the same request. */
+export function redact(question: string, taken = new Map<string, string>()): Redacted {
+  let text = question;
+  for (const [what, re] of PATTERNS)
+    text = text.replace(re, (found) => {
+      const mark = `[${what} ${taken.size + 1}]`;
+      // "zur Langen Straße 3": the address begins after the "zur"
+      const lead = what === "address" ? (LEAD.exec(found)?.[0] ?? "") : "";
+      taken.set(mark, found.slice(lead.length));
+      return lead + mark;
+    });
+  return { text, taken };
+}
+
+/** The same for every text in a query. */
+export const redactAll = <T>(value: T, taken: Map<string, string>): T =>
+  everyText(value, (s) => redact(s, taken).text);
+
+/** Puts back what was taken out, wherever a text of `value` has its placeholder. */
+export const restore = <T>(value: T, taken: Map<string, string>): T =>
+  everyText(value, (s) => {
+    let out = s;
+    for (const [mark, was] of taken) out = out.replaceAll(mark, () => was);
+    return out;
+  });
+
+function everyText<T>(value: T, change: (s: string) => string): T {
+  if (typeof value === "string") return change(value) as T;
+  if (Array.isArray(value)) return value.map((v) => everyText(v, change)) as T;
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, everyText(v, change)]),
+    ) as T;
+  return value;
+}

@@ -1,0 +1,590 @@
+import { describe, expect, it } from "vitest";
+import type { Doc } from "../src/crawl/site.ts";
+import { extractHours } from "../src/extract/hours.ts";
+import { extractJsonLd } from "../src/extract/jsonld.ts";
+import { postcodes, signs, speaksOf, trust } from "../src/extract/match.ts";
+import { dishWords, everyday, mentions } from "../src/extract/mentions.ts";
+import { extractMenu, mains, outdated } from "../src/extract/menu.ts";
+import { type PageReading, verified } from "../src/extract/model.ts";
+import { readSite, withinMs } from "../src/extract/site.ts";
+import { extractTraits } from "../src/extract/traits.ts";
+import { type Dish, type Place, QUOTE_MAX, quote } from "../src/facts.ts";
+
+const doc = (text: string, more: Partial<Doc> = {}): Doc => ({
+  url: "https://gasthof.example/",
+  kind: "html",
+  fetchedAt: "2026-12-24T09:00:00Z",
+  sha256: "",
+  title: "Gasthof",
+  text,
+  jsonLd: [],
+  ...more,
+});
+const hours = (text: string) =>
+  Object.fromEntries(
+    extractHours(doc(text)).map((f) => [f.type, f.type === "trait" ? "" : f.value]),
+  );
+
+describe("opening hours", () => {
+  it("reads a table, one day or several per line", () => {
+    expect(
+      hours(
+        "Öffnungszeiten\nMontag Ruhetag\nDi. - Fr.: 11:30 - 14 Uhr & 17 – 22 Uhr\nSa 17:00-0:30\nSonn- und Feiertags geschlossen",
+      ),
+    ).toEqual({ hours: "Mo off; Tu-Fr 11:30-14:00,17:00-22:00; Sa 17:00-00:30; Su off; PH off" });
+    expect(hours("Opening hours\nMonday\n04:00 PM – 11:00 PM\nTuesday\n4 PM – 12 AM")).toEqual({
+      hours: "Mo 16:00-23:00; Tu 16:00-24:00",
+    });
+    expect(hours("Openingstijden: dagelijks van 9 tot 17 uur")).toEqual({
+      hours: "Mo-Su 09:00-17:00",
+    });
+  });
+
+  it("adds lunch and dinner given for different days", () => {
+    expect(
+      hours("Öffnungszeiten\nDienstag — Freitag\n12.00 — 15.00\nDienstag — Samstag\n17.00 — 22.00"),
+    ).toEqual({ hours: "Tu-Fr 12:00-15:00,17:00-22:00; Sa 17:00-22:00" });
+  });
+
+  it("reads the kitchen's hours: on a day's line, under the table, or on their own", () => {
+    expect(hours("Öffnungszeiten\nMo.-Sa.: 11:30-23:00 Uhr (Küche bis 21 Uhr)")).toEqual({
+      hours: "Mo-Sa 11:30-23:00",
+      kitchen: "Mo-Sa 11:30-21:00",
+    });
+    expect(
+      hours("Öffnungszeiten\nMontag bis Samstag 8–18 Uhr\nSonntag 9–18 Uhr\nKüche 9–16 Uhr"),
+    ).toEqual({ hours: "Mo-Sa 08:00-18:00; Su 09:00-18:00", kitchen: "Mo-Su 09:00-16:00" });
+    expect(hours("Küchenzeiten:\nDienstag - Sonntag\n11:30 Uhr - 14:00 Uhr")).toEqual({
+      kitchen: "Tu-Su 11:30-14:00",
+    });
+  });
+
+  it("copes with columns glued together and 'until' without a start", () => {
+    expect(
+      hours("Öffnungszeiten\nDienstag – Sonntag10:00 – 24:00\nWarme Küche11:00 – 21:00"),
+    ).toEqual({ hours: "Tu-Su 10:00-24:00", kitchen: "Tu-Su 11:00-21:00" });
+    expect(
+      hours(
+        "Öffnungszeiten\nSonntag bis Donnerstag\n10.00 bis 24.00 Uhr\nFreitag und Samstag bis 01:00 Uhr",
+      ),
+    ).toEqual({ hours: "Mo-Th 10:00-24:00; Fr-Sa 10:00-01:00; Su 10:00-24:00" });
+  });
+
+  it("leaves holidays, phone hours and tables it doesn't understand alone", () => {
+    expect(hours("Öffnungszeiten an Weihnachten\n24.12. 10-14 Uhr")).toEqual({});
+    expect(hours("Öffnungszeiten\nTelefonisch erreichbar Mo-Fr 8-20 Uhr")).toEqual({});
+    expect(hours("Öffnungszeiten\nMo - Mi\nGeschlossen\nDo - Fr\nSa\nSo\n10:00 - 15:00")).toEqual(
+      {},
+    );
+    expect(hours("Wir waren am Montag von 10 bis 12 Uhr beim Markt.")).toEqual({});
+  });
+
+  it("reads 'including Sunday' written in one word", () => {
+    expect(hours("Öffnungszeiten\nMo bis einschl.Sonntag 10-18 Uhr")).toEqual({
+      hours: "Mo-Su 10:00-18:00",
+    });
+  });
+
+  it("takes schema.org's hours, if there is one set and it can be true", () => {
+    const ld = (spec: object) =>
+      extractJsonLd(doc("", { jsonLd: [JSON.stringify({ "@graph": [spec] })] })).map((f) =>
+        f.type === "trait" ? "" : f.value,
+      );
+    const days = ["Tuesday", "https://schema.org/Wednesday"];
+    expect(
+      ld({ openingHoursSpecification: { dayOfWeek: days, opens: "17:00", closes: "00:00" } }),
+    ).toEqual(["Tu 17:00-24:00; We 17:00-24:00"]);
+    expect(ld({ openingHours: ["Mo-Fr 09:00-18:00", "Sa 09:00-14:00"] })).toEqual([
+      "Mo-Fr 09:00-18:00; Sa 09:00-14:00",
+    ]);
+    expect(
+      ld({ openingHoursSpecification: { dayOfWeek: days, opens: "05:30", closes: "11:00" } }),
+    ).toEqual([]);
+    expect(extractJsonLd(doc("", { jsonLd: ["{broken"] }))).toEqual([]);
+  });
+});
+
+describe("menus", () => {
+  const menu = doc(
+    `Speisekarte
+Vorspeisen
+Flädlesuppe 4,90 €
+Hauptgerichte
+12. Käsespätzle (a,c,g) 12,90 €
+mit Röstzwiebeln
+Zwiebelrostbraten 24,50 €
+Vegane Maultaschen 13,50 €
+Schnitzel mit Pommes 15,90 €
+Getränke
+Apfelschorle 0,5 l 4,20 €
+Cappuccino 3,40 €
+Gutschein 50,00 €`,
+    { url: "https://gasthof.example/speisekarte" },
+  );
+
+  it("finds dishes, prices and courses, not vouchers", () => {
+    const dishes = extractMenu(menu);
+    expect(dishes.map((d) => [d.name, d.price, d.course])).toEqual([
+      ["Flädlesuppe", 4.9, "starter"],
+      ["Käsespätzle", 12.9, "main"],
+      ["Zwiebelrostbraten", 24.5, "main"],
+      ["Vegane Maultaschen", 13.5, "main"],
+      ["Schnitzel mit Pommes", 15.9, "main"],
+      ["Apfelschorle 0,5 l", 4.2, "drink"],
+      ["Cappuccino", 3.4, "coffee"],
+    ]);
+    expect(dishes.filter((d) => d.vegan).map((d) => d.name)).toEqual(["Vegane Maultaschen"]);
+    expect(mains(dishes)).toHaveLength(4);
+  });
+
+  it("calls a dish vegan only for its own words, and shows them", () => {
+    const menu = extractMenu(
+      doc(
+        "Speisekarte\nVegane & vegetarische Küche\nChicken Korma 12,90 €\nPulpo vom Grill 30,90 €\nVegane Currywurst 9,90 €\nBuddha Bowl 12,50 €\nmit Quinoa, Avocado und veganer Mayo\nReisbowl 11,50 €\nmit Tofu, vegan\nVegan\nCaesar Salad 11,50 €\nmit Hähnchen, auch vegan\nKäsespätzle vegetarisch oder vegan 13,90 €\nBurger mit veganem Käse und Rindfleisch 14,90 €",
+      ),
+    );
+    const vegan = menu.filter((d) => d.vegan);
+    expect(vegan.map((d) => d.name)).toEqual(["Vegane Currywurst", "Reisbowl"]);
+    for (const d of vegan) expect(d.quote).toMatch(/vegan/i);
+  });
+
+  it("takes no allergens, sizes or children's portions for prices", () => {
+    const menu = extractMenu(
+      doc(
+        "Speisekarte\nHauptgerichte\nHamburger 3, 11 14,50 €\nRostbraten 24,90 €\nMaultaschen 12,90 €\nKinder Käsespätzle 7,50 €\nGetränke\nCola 0,33 3,20 €",
+      ),
+    );
+    expect(menu.map((d) => d.price)).toEqual([14.5, 24.9, 12.9, 7.5, 3.2]);
+    expect(menu[3]?.course).toBe("kids");
+  });
+
+  it("takes nothing that goes into a coffee for a coffee", () => {
+    const menu = extractMenu(
+      doc(
+        "Speisekarte\nHeißgetränke\nHeiße Schokolade 3,90 €\nChai 3,60 €\nTasse Kaffee 2,90 €\nCappuccino 3,40 €\nMit Cappuccino 1,20 €\nverfeinern Sie Ihren Kaffee mit einem leckeren Flavor 1,20 €",
+      ),
+    );
+    expect(menu.filter((d) => d.course === "coffee").map((d) => d.price)).toEqual([
+      3.9, 3.6, 2.9, 3.4,
+    ]);
+  });
+
+  it("doesn't take an old file's prices for today's", () => {
+    const at = (path: string) => outdated(doc("", { url: `https://gasthof.example${path}` }));
+    expect(at("/wp-content/uploads/2023/05/Speisekarte.pdf")).toBe(true);
+    expect(at("/uploads/getraenkekarte-11-22.pdf")).toBe(true);
+    expect(at("/karte_nov_2026.pdf")).toBe(false);
+    expect(at("/wp-content/uploads/2026/03/karte.pdf")).toBe(false);
+    expect(at("/speisekarte/")).toBe(false);
+    expect(at("/seit-1895/karte.pdf")).toBe(false);
+  });
+
+  it("is no menu with a few prices in a text", () => {
+    expect(extractMenu(doc("Unsere Kurse kosten 12,00 €.\nEintritt 5,00 €"))).toEqual([]);
+  });
+
+  it("reads a page made to be slow in no time to speak of", () => {
+    const nasty = doc(
+      `${"(a,b ".repeat(20_000)}\n${"1,1 ".repeat(20_000)}\n${"Mo ".repeat(20_000)}`,
+    );
+    expect(withinMs(5000, () => extractMenu(nasty))).toBeDefined();
+    expect(
+      withinMs(50, () => {
+        for (;;);
+      }),
+    ).toBeUndefined();
+  }, 60_000);
+});
+
+describe("traits", () => {
+  const traits = (text: string) =>
+    Object.fromEntries(
+      extractTraits(doc(text)).map((f) => [f.type === "trait" ? f.trait : "", f.value]),
+    );
+
+  it("needs the place to say it of itself", () => {
+    expect(traits("Genießen Sie unsere große Sonnenterrasse.")).toEqual({ outdoorSeating: true });
+    expect(traits("Hunde sind bei uns herzlich willkommen!")).toEqual({ dogs: true });
+    expect(traits("Unser Restaurant ist komplett barrierefrei.")).toEqual({ wheelchair: true });
+    expect(
+      traits("Erklärung zur Barrierefreiheit: Diese Website ist komplett barrierefrei."),
+    ).toEqual({});
+  });
+
+  it("hears a no, and lets it win", () => {
+    expect(
+      traits("Hunde sind willkommen.\nIm Restaurant sind Hunde leider nicht erlaubt."),
+    ).toEqual({
+      dogs: false,
+    });
+    expect(traits("Bitte beachten: keine Kartenzahlung möglich.")).toEqual({ cards: false });
+  });
+
+  it("takes no sentence with a no in it for a yes", () => {
+    for (const s of [
+      "Kreditkarten werden nicht akzeptiert.",
+      "EC-Karte ist leider nicht möglich.",
+      "Wir haben leider keinen barrierefreien Zugang.",
+      "Es sind keine eigenen Parkplätze vorhanden.",
+      "Leider haben wir keine Hochstühle.",
+      "Hochstühle, eine Spielecke und Laptops zum Arbeiten gibt es nicht.",
+      "Reservierung ist nicht möglich.",
+      "Wir bieten keine vegetarischen Gerichte an.",
+      "Only guide dogs welcome.",
+      "Nur Blindenhunde sind erlaubt.",
+      "We don't have high chairs.",
+      "Wij hebben helaas geen kinderstoel.",
+      "Nous n'avons pas de chaise haute.",
+      "Rollstuhlgerecht: Nein",
+      "Rollstuhlgerecht\nNein",
+      "Wickeltisch\n✗",
+      "Barrierefreier Zugang – leider nicht",
+      "Wickeltisch: nicht vorhanden",
+      "Hochstühle: keine",
+      "Kartenzahlung möglich: nein",
+      "Dogs allowed: no",
+      "Rollstuhlgerecht: ✗",
+      "Rollstuhlgerecht ✗",
+      "WLAN kostenlos ❌",
+      "Hunde erlaubt ✗ (Hygiene)",
+      "Wickeltisch: -",
+      "Hunde erlaubt ×",
+      "🚫 Hunde erlaubt",
+      "Hunde erlaubt × (Hygiene)",
+      "Hunde erlaubt: ☐ ja ☒ nein",
+      "Hunde erlaubt\n☐ ja ☒ nein",
+      "Hunde erlaubt: [ ] ja [x] nein",
+      "Hunde erlaubt\n✖️",
+      "Hunde erlaubt\n⛔️",
+      // the words matched are only the start of what the cross is about
+      "Vegane Gerichte ❌",
+      "Kreditkarten akzeptiert ❌",
+      "Chiens acceptés ✗",
+      "Barrierefreie Räume ❌",
+      "Hunde erlaubt: ( ) ja (x) nein",
+      "Hunde erlaubt: ○ ja ● nein",
+      "Hunde erlaubt: [x] nein",
+      "☐\nHunde erlaubt",
+      "[ ]\nHunde erlaubt",
+      "Hunde erlaubt\n○ ja\n● nein",
+      "Hunde erlaubt: ◯ ja ◉ nein",
+      "Hunde erlaubt: ◻ ja ◼ nein",
+      "Hunde erlaubt: ja oder nein",
+      "Vegane Gerichte 👎",
+      "Hunde erlaubt\n👎🏻",
+      "Vegetarisch: ○ ja ○ nein",
+      "Vegetarisches Menü\nJa\nNein",
+      "Vegetarisches Menü\nBitte wählen\nJa\nNein",
+      "Vegane Gerichte\nJa, gerne\nNein, danke",
+      "Vegan option (Y or N)",
+      "Vegan: Y | N",
+      "Vegane Gerichte: Ja / N",
+      "Hunde erlaubt: N",
+      "Hunde erlaubt: 0",
+      "Hunde erlaubt: false",
+      "Vegane Speisen 🙅",
+      "Hunde erlaubt ⛝",
+      "Hunde erlaubt: Ja – Nein",
+      "Hunde erlaubt\n○\n●",
+      "Hunde erlaubt\nN",
+      "Hunde erlaubt\n0",
+      "Hunde erlaubt\nfalse",
+      "Hunde erlaubt: k.A.",
+      "Hunde erlaubt: k.A",
+      "Hunde erlaubt: N/A",
+      "Dogs allowed: N/A",
+      "Hunde erlaubt: N.",
+      "Hunde erlaubt: n.a.",
+      "Honden toegestaan: n.v.t.",
+      "Hunde erlaubt: N, WLAN: J",
+      "Hunde erlaubt: N (Hygiene)",
+      "Chiens acceptés : n'est pas possible",
+      "Hunde erlaubt: nö",
+      "Hunde erlaubt: 0.",
+      "Hunde erlaubt (N)",
+      "Hunde erlaubt = N",
+      "Hunde erlaubt\nN/A",
+      "Hunde erlaubt\nn.a.",
+      "Hunde erlaubt\n(N)",
+      "Hunde erlaubt\nfalse.",
+      "Dogs allowed\nNo, sorry",
+      "Dogs allowed\nNo, sorry\nNon, désolé",
+      "Hunde erlaubt\nNein, danke\nNee",
+      "Hunde erlaubt\nJ\nN",
+      "Chiens acceptés\nO\nN",
+      "Hunde erlaubt ❎",
+      "Chiens acceptés (O/N)",
+      "Dogs allowed\nChiens acceptés\nNo\nNon",
+      "Dogs allowed\nChiens acceptés\nNo",
+      "Hunde erlaubt\nDogs allowed\nNein, leider\nNo, sorry",
+      "Kostenloses WLAN\nFree WiFi\nNein\nNo",
+      "Hunde erlaubt\nKostenloses WLAN\nN\nN",
+      "Hunde erlaubt\nDogs allowed\n0\n0",
+      "Hunde erlaubt\nDogs allowed\nn.a.\nn.a.",
+      "Hunde erlaubt [N]",
+      "Hunde erlaubt | N",
+      "Hunde erlaubt N",
+      "Dogs allowed: nope",
+      "Hunde erlaubt | n.a.",
+      "Dogs allowed = false",
+      "Hunde erlaubt [N / N]",
+      "Hunde erlaubt\nN, leider",
+      "Hunde erlaubt\nKostenloses WLAN\nNo\nNicht erlaubt",
+      "Dogs allowed\nFree WiFi\nNo\nUnfortunately not",
+      "Hunde erlaubt\nKostenloses WLAN\nNein, leider nicht\nPas possible",
+      "Hunde erlaubt\nKostenloses WLAN\nLivemusik\nWickeltisch\nNein\nNein\nNein\nNein",
+      // whose yes it is nobody knows
+      "Dogs allowed\nFree WiFi\nYes\nN/A",
+      "Hunde erlaubt\nKostenloses WLAN\nJa\nn.a.",
+      "Dogs allowed\nFree WiFi\nN/A\nYes",
+      "Dogs allowed\nFree WiFi\n✓\nNo",
+      "Dogs allowed\nFree WiFi\n✓\n✗",
+      "Dogs allowed\nFree WiFi\nYes\nN / A",
+      "Dogs allowed\nFree WiFi\nN / A\nYes",
+      "Hunde erlaubt\nKostenloses WLAN\nN\nJ (kostenlos)",
+      "Dogs allowed\nFree WiFi\nN\nY, sure",
+      "Dogs allowed\nFree WiFi\nNo¹\nNo¹",
+      "Hunde erlaubt\nKostenloses WLAN\nNein 1)\nNein 1)",
+      "Dogs allowed: none",
+      "Hunde erlaubt\nKostenloses WLAN\nJa\nN, leider",
+      "Dogs allowed\nFree WiFi\nLive music\nYes\nYes\nN/A",
+      "Vegane Gerichte\nJa ____________________________________(45)\nNein ____________________________________(45)",
+    ])
+      expect(Object.values(traits(s)), s).not.toContain(true);
+    expect(traits("Ein Wickeltisch ist leider nicht vorhanden.")).toEqual({});
+    // the no is about something else
+    expect(traits("Wir haben keinen Parkplatz, aber Hochstühle.")).toEqual({ highchair: true });
+    expect(traits("Nicht nur vegane Gäste sind willkommen.")).toEqual({ vegan: true });
+    expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
+    expect(traits("Täglich Mittagstisch –")).toEqual({ lunchMenu: true });
+    expect(traits("Chiens acceptés : n'hésitez pas")).toEqual({ dogs: true });
+    expect(traits("Hunde erlaubt; n. Vereinbarung")).toEqual({ dogs: true });
+    for (const s of ["Chiens acceptés : n'oubliez pas la laisse", "Hunde erlaubt: n. Absprache"])
+      expect(traits(s), s).toEqual({ dogs: true });
+    expect(traits("Hunde erlaubt\n10")).toEqual({ dogs: true });
+    expect(traits("Hunde erlaubt\nWLAN\nNo smoking\nNo reservations")).toMatchObject({
+      dogs: true,
+    });
+    expect(traits("❌ Hunde erlaubt")).toEqual({});
+    expect(traits("❌\nHunde erlaubt")).toEqual({});
+    expect(traits("WLAN kostenlos\n❌\nHunde erlaubt\n✅")).toEqual({});
+    expect(traits("❌\nHunde erlaubt\n✅\nKostenloses WLAN")).toEqual({ wifi: true });
+    expect(traits("✅\nHunde erlaubt\n❌\nKostenloses WLAN\n✅")).toEqual({});
+    expect(traits("Ausstattung: ❌ Hunde erlaubt ✅ kostenloses WLAN")).toEqual({ wifi: true });
+    expect(traits("Ausstattung: ✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({});
+    expect(traits("✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({ dogs: true });
+    expect(traits("WLAN kostenlos ✓ Vegane Speisen ✗")).toEqual({ wifi: true });
+    expect(traits("✗ Hunde erlaubt ✓ WLAN kostenlos")).toEqual({ wifi: true });
+    expect(traits("Hunde erlaubt ✗ WLAN kostenlos ✓")).toEqual({ wifi: true });
+  });
+
+  it("tells a room, one day or another branch from the place", () => {
+    for (const s of [
+      "Wir haben auch barrierefreie Zimmer und Apartments.",
+      "Gibt es rollstuhlgerechte Parkplätze?\nJa, zwei.",
+      "Barrierefreie Toilette im Erdgeschoss",
+      "An einigen Standorten gibt es Hochstühle.",
+      "Mittwochs freier Eintritt",
+      "4 rollstuhlgerechte Apartements im Wohnhaus",
+      "Jeden 1. Freitag im Monat freier Eintritt",
+    ])
+      expect(traits(s), s).not.toMatchObject({ wheelchair: true });
+    expect(traits("Mittwochs freier Eintritt")).toEqual({});
+    expect(traits("Heiligabend - Eintritt frei!")).toEqual({});
+    expect(traits("An einigen Standorten gibt es Hochstühle.")).toEqual({});
+  });
+
+  it("takes no exception for the rule, neither way", () => {
+    for (const s of [
+      "Keine Liefergebühr, keine Aufschläge",
+      "Der Krautsalat ist nicht vegan.",
+      "Videos sind derzeit noch nicht vollständig barrierefrei.",
+      "Am Dienstag ist keine Reservierung notwendig.",
+      "An Heiligabend gibt es keinen Mittagstisch.",
+      "Bitte keine Hunde auf den Bänken.",
+      "Kuchen und Getränke bringt ihr selbst mit.",
+      "Freier Eintritt:",
+      "Freier Eintritt für Mitglieder des Verbands",
+      "Konzerte - Eintritt frei!",
+      "Außerhalb gibt es kostenlose Park & Ride Parkplätze.",
+      "Wir wünschen euren Familien ein schönes Weihnachtsfest.",
+      "Wir laden zum Gebetsfrühstück ein.",
+      "Vorbestellte Bücher kannst du an der Ausleihe abholen.",
+      "Kein To-Go-Plastikbesteck",
+      "Wir liefern Exzellenz mit Leidenschaft.",
+    ])
+      expect(traits(s), s).toEqual({});
+    expect(traits("Zahlung nur bargeldlos möglich")).not.toHaveProperty("cards", false);
+    expect(traits("Der Eintritt ist frei.")).toEqual({ free: true });
+    expect(traits("Derzeit kein Lieferservice.")).toEqual({ delivery: false });
+    expect(traits("Bei uns sind keine Reservierungen möglich.")).toEqual({ reservation: false });
+  });
+
+  it("reads a question with its answer", () => {
+    expect(traits("Gibt es einen Wickeltisch?\nJa, im Untergeschoss.")).toEqual({
+      changingTable: true,
+    });
+    expect(traits("Gibt es einen Wickeltisch?\nNein, leider nicht.")).toEqual({
+      changingTable: false,
+    });
+    expect(traits("Gibt es einen Wickeltisch?\nBitte fragen Sie uns.")).toEqual({});
+  });
+});
+
+describe("whose website is it", () => {
+  const place: Place = {
+    id: "n1",
+    lon: 9.99,
+    lat: 48.4,
+    tags: {
+      name: "Gasthof Hirsch",
+      amenity: "restaurant",
+      "addr:street": "Lange Straße",
+      "addr:housenumber": "7",
+      "addr:postcode": "89073",
+      "addr:city": "Ulm",
+      phone: "+49 731 1234567",
+    },
+  };
+
+  it("needs the address or the phone on the site", () => {
+    expect(signs(place, "Lange Str. 7, 89073 Ulm")).toMatchObject({ street: true, postcode: true });
+    expect(signs(place, "Tel. (0731) 123 45 67")).toMatchObject({ phone: true });
+    expect(trust(place, [doc("Hirsch, Lange Straße 7")])).toBe("own");
+    expect(trust(place, [doc("Bestes Online Casino 2026, sofort spielen")])).toBe("no");
+  });
+
+  it("doesn't take a year for a postcode", () => {
+    expect([...postcodes("89073 Ulm, 1012 AB Amsterdam, seit 2026 Januar, 12,50 Euro")]).toEqual([
+      "89073",
+      "1012AB",
+    ]);
+  });
+
+  it("leaves another branch's page alone", () => {
+    const other = doc("Hirsch Aschaffenburg, Hauptstraße 1, 63739 Aschaffenburg");
+    expect(speaksOf(place, other, "own")).toBe(false);
+    expect(speaksOf(place, doc("Unsere Karte"), "own")).toBe(true);
+    expect(speaksOf(place, doc("Unsere Karte"), "chain")).toBe(false);
+    expect(
+      speaksOf(place, doc("Karte", { url: "https://hirsch.example/ulm/karte" }), "chain"),
+    ).toBe(true);
+  });
+
+  it("keeps hours of a shared site to the place whose page it is", () => {
+    const table = "Öffnungszeiten\nMo-Fr 9-18 Uhr\nSa 9-14 Uhr";
+    const second: Place = {
+      ...place,
+      id: "n2",
+      tags: { ...place.tags, "addr:street": "Kurzer Weg", phone: "" },
+    };
+    const home = doc("Hirsch: Lange Straße 7, 89073 Ulm");
+    const both = doc(`Lange Straße 7 und Kurzer Weg 7\n${table}`);
+    const own = doc(`Lange Straße 7\n${table}`);
+    const types = (docs: Doc[]) => readSite(place, docs, [second]).facts.map((f) => f.type);
+    expect(types([home, both])).toEqual([]);
+    expect(types([home, own])).toEqual(["hours"]);
+  });
+
+  it("shows no quote where the page forbids it, or a person is named", () => {
+    const home = "Lange Straße 7";
+    const read = (text: string, more: Partial<Doc> = {}) =>
+      readSite(place, [doc(`${home}\n${text}`, more)]).facts.map((f) => f.quote);
+    expect(read("Hunde sind bei uns willkommen.")).toEqual(["Hunde sind bei uns willkommen."]);
+    expect(read("Hunde sind bei uns willkommen.", { noSnippet: true })).toEqual([""]);
+    expect(read("Inhaber Max Muster: Hunde sind bei uns willkommen.")).toEqual([""]);
+  });
+});
+
+it("cuts a quote around the words that count", () => {
+  const long = `${"Wort ".repeat(60)}Hunde sind willkommen ${"Ende ".repeat(60)}`;
+  const at = long.indexOf("Hunde");
+  const q = quote(long, at, at + 21);
+  expect(q).toContain("Hunde sind willkommen");
+  expect(q.length).toBeLessThanOrEqual(QUOTE_MAX + 4);
+});
+
+describe("a page read by a language model", () => {
+  const page = doc(
+    "Vegane Gerichte\nCurry aus roten Linsen\nmit Reis\n11,90 €\nBowl 9.50\nFleischgerichte\nRostbraten 24 €\nHunde sind bei uns willkommen.\nDi – Fr 11.30 bis 14 Uhr und 17 bis 22 Uhr",
+  );
+  const read = (reading: Partial<PageReading>) =>
+    verified(page, { dishes: [], traits: [], ...reading });
+
+  it("keeps a dish that stands there with its price, and shows the page's words", () => {
+    const { dishes } = read({
+      dishes: [
+        {
+          name: "Curry aus roten Linsen",
+          price: 11.9,
+          course: "main",
+          diet: "vegan",
+          dietWords: "Vegane Gerichte",
+        },
+        { name: "rostbraten", price: 24, course: "main" },
+      ],
+    });
+    expect(dishes.map((d) => [d.name, d.price, d.vegan, d.quote])).toEqual([
+      ["Curry aus roten Linsen", 11.9, true, "Curry aus roten Linsen · Vegane Gerichte · 11,90 €"],
+      ["Rostbraten", 24, false, "Rostbraten · 24 €"],
+    ]);
+  });
+
+  it("drops what the model made up", () => {
+    const { dishes, facts } = read({
+      dishes: [
+        { name: "Linsencurry", price: 11.9, course: "main" },
+        { name: "Bowl", price: 8.5, course: "main" },
+        { name: "Bowl", price: 9.5, course: "main", diet: "vegan", dietWords: "alles vegan" },
+        { name: "Rostbraten", price: 24, course: "main", diet: "vegan", dietWords: "Rostbraten" },
+      ],
+      traits: [
+        { id: "dogs", value: true, words: "Hunde sind bei uns willkommen." },
+        { id: "wifi", value: true, words: "Kostenloses WLAN" },
+      ],
+      hours: {
+        value: "Tu-Fr 11:30-14:00,17:00-23:00",
+        words: "Di – Fr 11.30 bis 14 Uhr und 17 bis 22 Uhr",
+      },
+    });
+    expect(dishes.map((d) => [d.name, d.price, d.vegan])).toEqual([
+      ["Bowl", 9.5, false],
+      ["Rostbraten", 24, false],
+    ]);
+    expect(facts.map((f) => f.type === "trait" && f.trait)).toEqual(["dogs"]);
+  });
+
+  it("takes hours whose every time stands there, in a form that can be read", () => {
+    const words = "Di – Fr 11.30 bis 14 Uhr und 17 bis 22 Uhr";
+    const value = "Tu-Fr 11:30-14:00,17:00-22:00";
+    expect(read({ hours: { value, words } }).facts).toMatchObject([{ type: "hours", value }]);
+    expect(read({ hours: { value: "whenever 11:30", words } }).facts).toEqual([]);
+  });
+});
+
+describe("dishes a page names", () => {
+  it("shows the sentence, and leaves out one that says no", () => {
+    const pages = [
+      doc("Bei uns gibt es keine Schnitzel.\nHausgemachte Maultaschen und Rostbraten"),
+    ];
+    const found = mentions(pages, new Set(["schnitzel", "maultaschen"]));
+    expect([...found.keys()]).toEqual(["maultaschen"]);
+    expect(found.get("maultaschen")?.quote).toBe("Hausgemachte Maultaschen und Rostbraten");
+  });
+
+  it("learns dishes from menus, not what they are like", () => {
+    const menu = ["Gebratene Nudeln small", "Süße Maultaschen täglich", "Weißwurst klassisch"].map(
+      (name) => ({ name, course: "main" }) as Dish,
+    );
+    expect([...dishWords([menu, menu])].sort()).toEqual(["maultaschen", "nudeln", "weisswurst"]);
+  });
+
+  it("tells food from words that every website has", () => {
+    const words = new Map([
+      ["nicht", { eating: 146, others: 113 }],
+      ["kaffee", { eating: 92, others: 25 }],
+      ["dorade", { eating: 4, others: 3 }],
+    ]);
+    expect([...everyday(words, { eating: 268, others: 153 })]).toEqual(["nicht"]);
+  });
+});
