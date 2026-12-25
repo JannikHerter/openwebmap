@@ -271,6 +271,27 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   A shared list carries only its own name: never the places' other lists or labels.
   Importing (`mergePlaces`) finds a list by its words, whatever the case or a missing emoji
   (`listNamed`), and puts places that are saved already on the imported lists too.
+- **Importing places** (`src/importer`): Settings → "Import places" reads a Google Takeout ZIP or
+  its files, KML/KMZ, GPX, GeoJSON and CSV, in the browser. `readFiles.ts` looks at the content,
+  not the file's name, limits what a file may unpack to (20 MB each, 100 MB in all, which stops a
+  ZIP bomb while it unpacks) and gives each file to its format's reader. The readers only turn
+  text into places, and count the lines and areas they leave out. Everything in a file is text to
+  show, HTML in a description included. Nothing is saved before the review
+  (`ImportDialog.tsx`), which sorts the places into three groups:
+  - *ready*: the file has the coordinates;
+  - *only roughly known*: Takeout's lists have no coordinates, only a link with Google's id
+    of the place, and the first half of that id is a map cell (S2) near it. For famous sights we
+    measured 6 m to 3.4 km from the cell to the place, so it is a hint for a search, never a
+    position: these are imported only if the user ticks them;
+  - *without a position*: not imported, but listed by name.
+
+  "Look up positions" asks our own search for the last two, after saying what is sent
+  (`locate.ts`): the name near the hint, or the house of the address. A place counts as found only
+  if nothing else of that name could be meant. Places with exact coordinates are not looked up at
+  the import. The card of one asks the search when it is opened, and has the opening hours and
+  the rest then. Our own GPX export keeps what GPX has no field for (further lists, home and
+  work, the OSM id) in `<extensions>` as `owm:` elements, and the first list in `<type>`, where
+  other apps look for it.
 - **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
   3,000, and a full list or a full storage refuses the new one and says so. On the web they are
   one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both

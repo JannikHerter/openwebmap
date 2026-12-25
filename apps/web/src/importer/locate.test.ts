@@ -44,6 +44,12 @@ describe("the place of a name near a Google link's cell", () => {
     expect(placeNamed("Bäcker Muster", HINT, [at(700, "Bäcker Muster"), near])).toBe(near);
     const close = at(250, "Bäcker Muster");
     expect(placeNamed("Bäcker Muster", HINT, [close, at(700, "Bäcker Muster")])).toBeUndefined();
+    // the hint can be kilometres off, so one further away may just as well be meant
+    const branches = [at(800, "Bäcker Muster"), at(2500, "Bäcker Muster")];
+    expect(placeNamed("Bäcker Muster", HINT, branches)).toBeUndefined();
+    expect(placeNamed("Bäcker Muster", HINT, branches.slice(0, 1))).toBe(branches[0]);
+    const famous = at(900, "Bäcker Muster", { tags: { wikidata: "Q1" } });
+    expect(placeNamed("Bäcker Muster", HINT, [famous, ...branches.slice(1)])).toBe(famous);
     const hotel = at(-700, "Central", { category: "tourism=hotel" });
     expect(placeNamed("Central", HINT, [at(600, "Central"), hotel])).toBeUndefined();
   });

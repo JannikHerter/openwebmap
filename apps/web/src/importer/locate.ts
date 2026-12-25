@@ -68,22 +68,27 @@ export function placeNamed(
   // only what an encyclopedia knows can be far away: the next branch of a bakery is another one
   const within = (p: Place) =>
     Math.min(errorM, p.tags?.wikidata ? errorM : p.tags?.brand ? BRANCH_M : NEAR_M);
-  const all = found.filter((p) => called(name, p) && awayFrom(hint, p) <= within(p));
-  // a stop or a street named after the place
-  const sights = all.filter((p) => !isTransitStop(p) && !p.category?.startsWith("highway="));
-  const places = sights.length ? sights : all;
+  const named = found.filter((p) => called(name, p) && awayFrom(hint, p) <= errorM);
+  const near = named.filter((p) => awayFrom(hint, p) <= within(p));
+  // not a stop or a street named after the place
+  const isSight = (p: Place) => !isTransitStop(p) && !p.category?.startsWith("highway=");
+  const sights = near.filter(isSight);
+  const places = sights.length ? sights : near;
   const [best] = places;
   if (!best) return undefined;
   const elsewhere = (a: Place, b: Place) =>
     distanceM(a.lngLat, b.lngLat) > (a.category === b.category ? ONE_PLACE_M : ONE_SPOT_M);
-  if (!places.some((p) => elsewhere(p, best))) return best;
+  // the hint can be so far off that any branch in reach may be meant; a famous one stands out
+  const rivals = (p: Place) =>
+    (p.tags?.wikidata ? places : sights.length ? named.filter(isSight) : named).filter((other) =>
+      elsewhere(other, p),
+    );
+  if (!rivals(best).length) return best;
   // several: the one at the hint, if the others are clearly further away
   const [nearest] = [...places].sort((a, b) => awayFrom(hint, a) - awayFrom(hint, b));
   if (!nearest || awayFrom(hint, nearest) > BRANCH_M) return undefined;
   const clear = Math.max(ONE_PLACE_M, 3 * awayFrom(hint, nearest));
-  return places.every((p) => !elsewhere(p, nearest) || awayFrom(hint, p) > clear)
-    ? nearest
-    : undefined;
+  return rivals(nearest).every((p) => awayFrom(hint, p) > clear) ? nearest : undefined;
 }
 
 /**
