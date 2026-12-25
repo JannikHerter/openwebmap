@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
   DATE: 261219
   REFERENCE_RUN: 51631320862
   REFERENCE: reference-belgium-261219
@@ -54,7 +54,7 @@ jobs:
           time osmium merge --no-progress -o ../map.osm.pbf ./*.osm.pbf; cd ..; rm -r pbf; ls -l map.osm.pbf; df -h /
       - uses: actions/checkout@v7
         with:
-          ref: t3/own-addresses-postcode-areas
+          ref: t3/own-addresses-hamlets
           persist-credentials: false
       - uses: actions/cache@v6
         with:
@@ -97,3 +97,11 @@ jobs:
           name: address-twelve
           path: out/
           retention-days: 30
+      # for the search comparison: the next run builds an index of them
+      - run: zstd -10 -q -T0 ours/be.jsonl -o belgium.jsonl.zst; ls -l belgium.jsonl.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: own-belgium-261219
+          path: belgium.jsonl.zst
+          compression-level: 0
+          retention-days: 7
