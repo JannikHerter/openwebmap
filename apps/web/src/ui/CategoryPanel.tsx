@@ -25,7 +25,7 @@ import {
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
-import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
+import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
   FUEL_KINDS,
@@ -34,6 +34,7 @@ import {
   formatFuelPrice,
   fuelLabel,
   isFeedStation,
+  MAX_SOURCES,
   maxPricesAt,
   placeFromStation,
   reportedAt,

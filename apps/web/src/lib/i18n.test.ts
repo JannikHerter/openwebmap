@@ -11,7 +11,7 @@ const files = readdirSync(dir)
   .filter((f) => f.endsWith(".json"))
   .map((f) => f.replace(/\.json$/, ""));
 
-/** The texts whose {date} is a day and short month (`formatDay` in fuel/FuelInfo.tsx). */
+/** The texts whose {date} is a day and short month (`formatDay` in fuel/fuel.ts). */
 const SHORT_DATE_KEYS = ["fuelMaxNote"];
 const CATEGORIES = ["zero", "one", "two", "few", "many", "other"];
 const pluralBase = (key: string) => {

@@ -22,6 +22,8 @@ import {
 } from "./ev.ts";
 import { ASSUMED_C, climbM, type Span } from "./evUse.ts";
 import { energyEstimate } from "./fuel.ts";
+import { TripCost } from "./TripCost.tsx";
+import { energyOf } from "./tripCost.ts";
 import type { TripUse } from "./useTripUse.ts";
 import { EV_RESERVE_PCT, EV_START_PCT, type Route, type RouteOptions } from "./valhalla.ts";
 
@@ -46,26 +48,40 @@ export function EnergyLine({
   const label =
     fuel === "diesel" ? "energyDiesel" : fuel === "hybrid" ? "energyHybrid" : "energyPetrol";
   let text: string;
+  let amount: string;
+  let used: Span;
   if (trip) {
     const { kwh, fullM } = batteryOf(options);
     const inAll = (values: number[]) => ((values.at(-1) ?? 0) / fullM) * kwh;
     const most = inAll(trip.use.high);
     if (most <= 0) return null;
+    used = [inAll(trip.use.low), most];
     // a tenth only counts on a short trip
-    const n = between([inAll(trip.use.low), most], (v) =>
-      formatDecimal(most < 10 ? v : Math.round(v)),
-    );
-    text = t("energyKwh", { n });
+    amount = between(used, (v) => formatDecimal(most < 10 ? v : Math.round(v)));
+    text = t("energyKwh", { n: amount });
   } else {
     const e = energyEstimate(route.maneuvers, false, fuel);
     if (e.amount <= 0) return null;
-    text = t(label, { n: formatDecimal(e.amount), co2: Math.round(e.co2Kg ?? 0) });
+    used = [e.amount, e.amount];
+    amount = formatDecimal(e.amount);
+    text = t(label, { n: amount, co2: Math.round(e.co2Kg ?? 0) });
   }
   return (
-    <p className="fact">
+    <div className="fact">
       <Icon name="eco" size={16} />
-      <span>{text}</span>
-    </p>
+      <div>
+        {text}
+        {/* the litres are a car's: a motorcycle's money would be wrong by half */}
+        {options.vehicle === "car" ? (
+          <TripCost
+            route={route}
+            energy={trip ? "electric" : energyOf(fuel)}
+            used={used}
+            amount={amount}
+          />
+        ) : null}
+      </div>
+    </div>
   );
 }
 
