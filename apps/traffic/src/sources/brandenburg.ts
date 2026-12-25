@@ -1,7 +1,7 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { LineIndex } from "../along.ts";
-import { type Closing, closingOf, datesIn } from "../closure-text.ts";
+import { type Closing, closingOf, datesIn, type TextDates } from "../closure-text.ts";
 import { germanTime } from "../schedule.ts";
 import {
   closedWithin,
@@ -61,8 +61,7 @@ function day(text: string | undefined, end = false): number {
 }
 
 export interface TextClosure {
-  start: number;
-  end: number;
+  dates: TextDates;
   closes: Closing;
 }
 
@@ -78,8 +77,8 @@ const TAKEN_BACK =
   /(?<!Fußgängerverkehr |Radverkehr )(wieder frei|freigegeben|aufgehoben)|\bAn(lieger|wohner)[^.!]{0,40}\bfrei\b|\bnachts\b|\bnur (am|an|von|zwischen|in)\b/i;
 
 /**
- * The closure of `road` that the text describes, with its dates (NaN where it gives none);
- * undefined when it describes none, or one of another road.
+ * The closure of `road` that the text describes, with its dates; undefined when it describes none,
+ * or one of another road.
  */
 export function closureInText(text: string, road: string): TextClosure | undefined {
   // the detour is a list of road numbers of its own
@@ -95,17 +94,22 @@ export function closureInText(text: string, road: string): TextClosure | undefin
   if (!first || `${first[1]}${first[2]}` !== road) return undefined;
   if (/Abzweig|kommunale/i.test(item.slice(0, first.index))) return undefined;
 
-  // a range above the word belongs to it as well ("3. Bauabschnitt vom … bis …\n> VOLLSPERRUNG"),
-  // but not one of another item ("> Halbseitige Sperrung vom …")
+  const [paragraph = ""] = item.split(/\n\s*\n/);
+  const closing = closingOf(paragraph);
+  const closes = closing === "hard" && TAKEN_BACK.test(text) ? "soft" : closing;
+  const [own, more] = [datesIn(paragraph), datesIn(item.slice(paragraph.length))];
+  if (own.periods.length || own.unsure) {
+    // (dates further down as well: they may change those above)
+    const unsure = own.unsure || more.unsure || more.periods.length > 0;
+    return { dates: { ...own, unsure }, closes };
+  }
+  // none of its own: a range above the word ("3. Bauabschnitt vom … bis …\n> VOLLSPERRUNG"), but
+  // not one of another item ("> Halbseitige Sperrung vom …")
   const above = told.slice(0, at).split(/\n\s*>/);
   const heading = [above[0], above.length > 1 ? above.at(-1) : ""]
     .filter((s) => !/halbseitig/i.test(s ?? ""))
     .join("\n");
-  const { start, end, unsure } = datesIn(`${heading}\n${item}`);
-  const [paragraph = ""] = item.split(/\n\s*\n/);
-  const closing = closingOf(paragraph);
-  const closes = closing === "hard" && (unsure || TAKEN_BACK.test(text)) ? "soft" : closing;
-  return { start, end, closes };
+  return { dates: datesIn(`${heading}\n${item}`), closes };
 }
 
 const SAME_SECTION_M = 100;
@@ -189,7 +193,7 @@ export function parseBrandenburg(body: Buffer): Site[] {
       ...(drawn.has(line.toReversed().join(" ")) ? {} : { oneWay: true }),
     };
     if (closure.closes === "none") return site;
-    const within = closedWithin(closed, closure);
+    const within = closedWithin(closed, closure.dates);
     // the record contradicts itself, or another one it: a lane is open along part of the section
     const passable =
       within.closes === "hard" &&
@@ -218,7 +222,7 @@ export function createBrandenburgSource(): TrafficSource {
       provides: ["events", "closures"],
       // written once a day; ~110 KB gzipped, the server knows no conditional requests
       pollIntervalS: 3600,
-      maxAgeS: QUIET_S,
+      maxDataAgeS: QUIET_S,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const sites = await file.read(ctx.userAgent);

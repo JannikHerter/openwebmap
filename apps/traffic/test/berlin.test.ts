@@ -148,6 +148,23 @@ describe("Berlin", () => {
     });
   });
 
+  it("goes by the closed street's name, not by those of its cross streets", () => {
+    const [report] = viz.filter((f) => f.properties.lms_id?.includes("/420746_"));
+    const named = (street: string, section: string) => {
+      const properties = { ...report?.properties, street, section };
+      return parseBerlin(tic, [{ geometry: report?.geometry, properties }]).find((s) => s.street)
+        ?.street;
+    };
+    const street = "Manfred-von-Richthofen-Straße (Tempelhof)";
+    expect(named(street, "in beiden Richtungen zwischen Rumeyplan und Werner-Voß-Damm")).toBe(
+      `${street}, in beiden Richtungen`,
+    );
+    expect(named(street, "Richtung S+U Tempelhof zwischen A-Straße und B-Straße")).toBe(street);
+    expect(named("Monumentenstraße", "in beiden Richtungen, Kreuzung Kreuzbergstraße")).toBe(
+      "Monumentenstraße, in beiden Richtungen, Kreuzung Kreuzbergstraße",
+    );
+  });
+
   it("reads which part of the road is closed", () => {
     const both = {
       severity: "Vollsperrung",
@@ -164,6 +181,7 @@ describe("Berlin", () => {
     );
     for (const content of [
       "Baustelle, Fahrtrichtung gesperrt",
+      "Baustelle, Fahrtrichtung stadteinwärts gesperrt",
       "Umleitungsstrecke, Fahrtrichtung gesperrt, Briesingstraße Richtung Bahnhofstraße gesperrt",
     ])
       expect(closedPart({ ...one, content })).toBe("one");

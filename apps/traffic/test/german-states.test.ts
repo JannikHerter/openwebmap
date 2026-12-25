@@ -9,7 +9,7 @@ import {
   parseSchleswigHolstein,
   sitePeriod,
 } from "../src/sources/schleswig-holstein.ts";
-import { type Site, SiteFile, siteItems, verifyAlive } from "../src/sources/sites.ts";
+import { closedWithin, type Site, SiteFile, siteItems, verifyAlive } from "../src/sources/sites.ts";
 import { pollContext, stubFetch } from "./poll-context.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name));
@@ -71,6 +71,20 @@ describe("Saxony", () => {
     expect(saying("Vollsperrung vom 03.11.26 bis 08.01.27")).toBe("hard");
     expect(saying("Vollsperrung vom 03.11.26 bis 23.11.26")).toBe("shown");
     expect(saying("Vollsperrung vom 11.01. bis 23.01.2027")).toBe("later");
+    // two periods, open between them
+    expect(saying("vom 03.11.26 bis 10.11.26 und vom 01.02.27 bis 10.02.27")).toBe("later");
+    expect(saying("vom 03.11.26 bis 10.11.26 und vom 21.12.26 bis 10.02.27")).toBe("hard");
+    // a penalty at most where the dates aren't understood
+    for (const text of [
+      "Vollsperrung vom 05.01. bis 09.01.",
+      "ab Mitte Januar 2027",
+      "am 12.01.2027",
+      "Ausbau vom 03.11.26 bis 28.02.27, Vollsperrung vom 01.02.27 bis 10.02.27",
+      "bis 10.01.2027",
+    ])
+      expect([text, saying(text)]).toEqual([text, "soft"]);
+    // the record's own end comes first
+    expect(saying("vstl. bis: 30.06.2027")).toBe("hard");
   });
 
   it("knows which street or road each closure is on", () => {
@@ -175,8 +189,12 @@ describe("Brandenburg", () => {
   it("finds the closed road in the text", () => {
     const range = "vom 27.07.2026 bis 31.05.2027.";
     expect(closureInText(`VOLLSPERRUNG auf der L 30, Bernauer Straße\n${range}`, "L30")).toEqual({
-      start: Date.parse("2026-07-26T22:00:00Z"),
-      end: Date.parse("2027-05-31T22:00:00Z"),
+      dates: {
+        periods: [
+          { start: Date.parse("2026-07-26T22:00:00Z"), end: Date.parse("2027-05-31T22:00:00Z") },
+        ],
+        unsure: false,
+      },
       closes: "hard",
     });
     for (const text of [
@@ -242,6 +260,21 @@ describe("Brandenburg", () => {
       expect(dated("bis zum 10.12.2026")).toBe("shown");
       expect(dated("bis zum 10.01.2027")).toBe("soft");
       expect(dated("bis Ende Januar")).toBe("soft");
+      expect(dated("vom 13.07.2026 bis 20.07.2026 und vom 01.02.2027 bis 10.02.2027")).toBe(
+        "later",
+      );
+    });
+
+    it("goes by the dates above only when the closure's paragraph has none", () => {
+      const above = (dates: string) =>
+        changed((t) =>
+          t.replace(/^/, "Straßenbau vom 10.03.2026 bis 30.06.2027\n\n").replace(range, dates),
+        );
+      expect(above("vom 01.02.2027 bis 10.02.2027")).toBe("later");
+      expect(above("vom 01.12.2026 bis 10.02.2027")).toBe("hard");
+      expect(above("")).toBe("hard");
+      // … and doubts them when there are more further down
+      expect(changed((t) => t.replace(range, `${range}\n\nab dem 04.01.2027`))).toBe("soft");
     });
   });
 
@@ -358,6 +391,24 @@ describe("Schleswig-Holstein", () => {
   });
 });
 
+describe("Schleswig-Holstein's texts", () => {
+  it("only penalizes a closure whose dates aren't understood", () => {
+    const { features } = JSON.parse(fixture("schleswig-holstein.json").toString());
+    const real = features.find(
+      (f: { properties: { OBJECTID: number } }) => f.properties.OBJECTID === 59,
+    );
+    const saying = (more: string) => {
+      const text = `${real.properties.Hinweise_zur_Verkehrsführung}. ${more}`;
+      const properties = { ...real.properties, Hinweise_zur_Verkehrsführung: text };
+      const body = Buffer.from(JSON.stringify({ features: [{ ...real, properties }] }));
+      return effects("schleswig-holstein", parseSchleswigHolstein(body))["59"];
+    };
+    expect(saying("")).toBe("hard");
+    expect(saying("Vollsperrung am 12.01.2027")).toBe("soft");
+    expect(saying("Vollsperrung ab Mitte Januar 2027")).toBe("soft");
+  });
+});
+
 describe("sites", () => {
   const site: Site = {
     id: "a",
@@ -386,6 +437,24 @@ describe("sites", () => {
     expect(soft({ changed: Date.parse("2025-12-01T00:00:00Z") })).toBe("soft");
     expect(soft({ line: long, description: ["Verlegung Trinkwasserleitung"] })).toBe("soft");
     expect(soft({ line: long, description: ["Deckenerneuerung", "Umleitung: B 2"] })).toBe("hard");
+  });
+
+  it("closes in each of its periods, and shows the works to their end", () => {
+    const day = (text: string) => Date.parse(`${text}T00:00:00Z`);
+    const periods = [
+      { start: day("2026-11-10"), end: day("2026-11-20") },
+      { start: day("2027-02-01"), end: day("2027-02-10") },
+    ];
+    const within = closedWithin(site, { periods, unsure: false });
+    const at = (now: string) => {
+      const item = siteItems("saxony", [within], day(now))[0];
+      const { startsAt, endsAt, kind, active } = item?.event ?? {};
+      return [item?.closure, kind, active, startsAt?.slice(0, 10), endsAt?.slice(0, 10)];
+    };
+    expect(at("2026-11-15")).toEqual(["hard", "closure", true, "2026-11-10", "2026-11-20"]);
+    expect(at("2026-12-25")).toEqual([undefined, "closure", false, "2027-02-01", "2027-02-10"]);
+    expect(at("2027-02-05")).toEqual(["hard", "closure", true, "2027-02-01", "2027-02-10"]);
+    expect(at("2027-03-01")).toEqual([undefined, "roadworks", true, "2027-02-10", "2027-11-01"]);
   });
 
   it("drops what is over and joins the two directions of one closure", () => {

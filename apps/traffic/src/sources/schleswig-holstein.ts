@@ -224,7 +224,7 @@ export function createSchleswigHolsteinSource(): TrafficSource {
       provides: ["events", "closures"],
       // planned works; ~750 KB, the server knows no conditional requests
       pollIntervalS: 3600,
-      maxAgeS: QUIET_S,
+      maxDataAgeS: QUIET_S,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const sites = await file.read(ctx.userAgent);

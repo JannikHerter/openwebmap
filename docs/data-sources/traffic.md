@@ -310,7 +310,7 @@ How many closures there are, on 25 December 2026:
 
 | Area | Records | "Vollsperrung" in force, without motorways | Closed for the router (+ penalty only) | Line / only a point | Placed on a road | On another road: not placed |
 |---|---|---|---|---|---|---|
-| Saxony | 335 | 146 | 111 (+ 11) | 122 / 0 | 90 | 6 |
+| Saxony | 335 | 146 | 109 (+ 13) | 122 / 0 | 90 | 6 |
 | Brandenburg | 198 | 60 (30 sections, once per direction) | 19 (+ 2) | 21 / 0 | 17 | 0 |
 | Schleswig-Holstein | 545 | 115 current | 61 (+ 20) | 81 / 0 | 56 | 2 |
 
@@ -332,9 +332,9 @@ shared in `src/sources/sites.ts`). The category "Vollsperrung" isn't enough in a
   street "temporarily", others were about a crane, a car park or a cycle path. "Sperrung einer
   Fahrtrichtung" doesn't say which direction: shown only.
 - **Brandenburg**: the section's `Status_Fahrstreifen` "gesperrt", the text's "VOLLSPERRUNG" on the
-  record's own road (often it is a side street: "Abzweig von der L863"), and the text's dates,
-  which end before the works do. The closure's own paragraph goes through the same check as Saxony's
-  texts. A penalty only: a date without its other end ("ab dem …") or that can't be read, a sentence
+  record's own road (often it is a side street: "Abzweig von der L863"), and the dates in the
+  closure's own paragraph, which end before the works do; the dates above it only where it has none.
+  The paragraph goes through the same check as Saxony's texts. A penalty only: a sentence
   further down that takes the closure back ("wieder frei", "Anlieger frei", "nur nachts"), and a
   section along which another one of the same road is open (the L 96 in Milow: "offen in positive
   Richtung" on 532 m of 1.9 km). A section with a partial reopening or a provisional road beside it
@@ -345,8 +345,12 @@ shared in `src/sources/sites.ts`). The category "Vollsperrung" isn't enough in a
   holds for current: left out.
 
 The free text keeps a road open when it speaks of lorries only, one direction, a one-way street,
-one lane, traffic lights, hours, nights or weekends, or says that the closure is over. Dates in it
-("vom 12.10.26 bis 23.10.26") limit the closure where they are narrower than the record's.
+one lane, traffic lights, hours, nights, days of the week or school holidays, or says that the closure
+is over. Dates in it ("vom 12.10.26 bis 23.10.26") limit the closure where they are narrower than the
+record's; between two periods ("vom … bis … und vom … bis …") the road is open. A text whose dates
+aren't fully understood never closes a road, it only adds the penalty: "vom 05.01. bis 09.01.", "am
+12.01.2027", "ab Mitte Januar", a start without an end, an end before the record's, one period within
+another, or two that nothing joins. An end after the record's changes nothing.
 
 In all three, only a penalty: open to residents or farmers, a site that moves along the road or is
 built in phases, pipe or cable works over more than a kilometre, day sites with hours, a record
@@ -364,7 +368,8 @@ Quirks:
   and A23: two works we have from the `autobahn` source, two disturbances minutes old. Lower
   Saxony's and Mecklenburg-Vorpommern's are not what the licence record is about.
 - `/v1/sources` has the newest change in the file as `dataAt`, and the monitor reports a source
-  after 14 days without one (Brandenburg's newest was a week old on 25 December). A file without a
+  after 20 days without one (`maxDataAgeS`; Brandenburg's newest was a week old on 25 December), a
+  server that doesn't answer after one. A file without a
   change for three weeks fails the poll (`verifyAlive`), so its closures expire. Dates in the future
   don't count. The older event sources have no `dataAt`: several have nothing new for days
   (`verkeerscentrum` 21, `bw-incidents` 6), and the monitor would take them for dead.
@@ -886,7 +891,8 @@ Quirks:
   announced in advance.
 - **Motorways are left out**: the `autobahn` source has them.
 - The office gets new reports every day: after a week without one the poll fails (`verifyAlive`), so the
-  closures expire, however new the editors' file is.
+  closures expire, however new the editors' file is. The monitor hears of it a day before
+  (`maxDataAgeS`), late enough for the holidays; of a server that doesn't answer after a day.
 
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
@@ -1090,13 +1096,17 @@ compares the matched edges with the record, and a closure on another road is sho
 (`notPlaced`):
 
 - **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
-  three German states and Berlin. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
-  Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
+  three German states and Berlin. In Baden-Württemberg two closures go (25 December 2026), both the B 10's
+  "Brückenneubau", and rightly: they had closed bits of the K 9915. (On FOSSGIS's map; on the one we
+  tested with, they aren't placed with or without the rule.) Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
   no number or the other road's. A ramp in the other sources can only speak for a closure.
 - **A different street name** contradicts for the three states and Berlin, unless the number, or its letter where
   the record has only that, agrees or any edge of the line carries the name. The comparison is loose:
-  case, accents, "Str.", "Alte" and "Verlängerte", initials and one wrong letter don't matter
-  ("Moorchausee"). A record without a street name, or a road without one, contradicts nothing.
+  case, accents, spaces and hyphens, "Str.", "Alte" and "Verlängerte" don't matter, nor do initials
+  beside a whole word, or one wrong letter in a longer one ("Moorchausee"). A record without a street
+  name or with "div. Straßen", or a road without a name, contradicts nothing; numbers ("S 46", "E 55")
+  are no names. Of Berlin's reports only the street itself counts, not the cross streets and the
+  destination ("Richtung Attilastraße zwischen Prellerweg und Marienhöher Weg").
 
 ## Observability
 

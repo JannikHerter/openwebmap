@@ -1,5 +1,5 @@
 import type { Position, SourceId, TrafficEvent } from "@openwebmap/shared";
-import type { TextDates } from "../closure-text.ts";
+import type { Period, TextDates } from "../closure-text.ts";
 import { lineLengthM } from "../polyline.ts";
 import { type Classified, days } from "./situations.ts";
 
@@ -38,6 +38,8 @@ export interface Site {
   /** Epoch ms; NaN when the record doesn't say. `end` is the first moment it is over. */
   start: number;
   end: number;
+  /** Closed in several periods, open between them; `start` and `end` are the first and last. */
+  periods?: Period[];
   /** The works around a closure go on after its `end`, until then. */
   worksEnd?: number;
   /** When the publisher last changed it (epoch ms, or NaN). */
@@ -74,20 +76,34 @@ function trusted(site: Site, now: number): Site["closes"] {
 export const later = (a: number, b: number) => (a > b || Number.isNaN(b) ? a : b);
 export const earlier = (a: number, b: number) => (a < b || Number.isNaN(b) ? a : b);
 
+const ALWAYS: Period = { start: Number.NaN, end: Number.NaN };
+
 /**
- * `site` closed only between the dates its text gives, where those are narrower than the
- * record's; as works without a closure when the two have no day in common.
+ * `site` closed only in the periods its text gives, where those are narrower than the record's; as
+ * works without a closure when the two have no day in common. A penalty at most when the text's
+ * dates aren't all understood, or it only gives an end before the record's.
  */
-export function closedWithin(site: Site, dates: Pick<TextDates, "start" | "end">): Site {
+export function closedWithin(site: Site, dates: TextDates): Site {
   if (site.closes === "none") return site;
-  const start = later(site.start, dates.start);
-  const end = earlier(site.end, dates.end);
-  if (!(start < end)) {
+  const periods = (dates.periods.length ? dates.periods : [ALWAYS])
+    .map((p) => ({ start: later(site.start, p.start), end: earlier(site.end, p.end) }))
+    .filter((p) => p.start < p.end);
+  const [first, last] = [periods[0], periods.at(-1)];
+  if (!first || !last) {
     const { oneWay: _, ...works } = site;
     return { ...works, ...WORKS, closes: "none" };
   }
+  const unsure =
+    dates.unsure || dates.periods.some((p) => Number.isNaN(p.start) && p.end < site.end);
   const worksEnd = site.worksEnd ?? site.end;
-  return { ...site, start, end, ...(end < worksEnd ? { worksEnd } : {}) };
+  return {
+    ...site,
+    closes: unsure ? "soft" : site.closes,
+    start: first.start,
+    end: last.end,
+    ...(periods.length > 1 ? { periods } : {}),
+    ...(last.end < worksEnd ? { worksEnd } : {}),
+  };
 }
 
 /** Works that leave the road open. */
@@ -110,6 +126,11 @@ export function textLines(...texts: Array<string | null | undefined | false>): s
 
 /** One record at `now`; undefined when it is over or has no line. */
 function siteItem(source: SourceId, site: Site, now: number): Classified | undefined {
+  if (site.periods) {
+    const { periods, ...once } = site;
+    // the current one or the next
+    return siteItem(source, { ...once, ...periods.find((p) => p.end > now) }, now);
+  }
   const { line, start, end, worksEnd, changed } = site;
   const first = line[0];
   if (!first) return undefined;
@@ -165,7 +186,10 @@ function twinKey(s: Site): string {
   const line = s.line.join(" ");
   const back = s.oneWay ? line : s.line.toReversed().join(" ");
   const [drawn] = [line, back].sort();
-  return [s.closes, s.oneWay, s.start, s.end, s.title, ...s.description, drawn].join("|");
+  const periods = s.periods?.flatMap((p) => [p.start, p.end]) ?? [];
+  return [s.closes, s.oneWay, s.start, s.end, ...periods, s.title, ...s.description, drawn].join(
+    "|",
+  );
 }
 
 const siteKey = (s: Site) => [s.siteKey ?? s.id, s.closes, s.start, s.end].join("|");
@@ -242,8 +266,8 @@ export function verifyAlive(
   throw new Error(`nothing new in the feed since ${new Date(newest).toISOString()}`);
 }
 
-/** … and the operator hears of it before (`FeedStatus.maxAgeS`). */
-export const QUIET_S = 14 * 86_400;
+/** … and the operator hears of it the day before (`FeedStatus.maxDataAgeS`). */
+export const QUIET_S = 20 * 86_400;
 
 /** The files have 0.1 to 1 MB. */
 const MAX_BYTES = 20 * 1024 * 1024;
