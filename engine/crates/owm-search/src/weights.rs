@@ -101,10 +101,14 @@ pub struct Weights {
     pub abroad: f64,
     /// … and this much when the map's position only says the country (zoom ≤ 4)
     pub abroad_weak: f64,
-    /// a short name that is all of the query so far ("Ton", a village in Italy) loses this much
-    /// when it is `far_km` away: more likely the start of something near ("Tongasse")
+    /// a village of just that name ("Ton" in Italy), or beginning so when only `short_len` letters
+    /// are typed, loses this much when it is `far_km` away: more likely the start of something
+    /// near ("Tongasse")
     pub far_typed: f64,
     pub far_km: f64,
+    /// … or this far for what is in every town (`geographic`): "HNO" typed in the country is the
+    /// next doctor, not the one called just that in Berlin
+    pub far_spot_km: f64,
     /// none of the three for places as important as this (Kraków, Lisbon), in part from `known` to
     /// `known_by` above it
     pub known: f64,
@@ -113,6 +117,8 @@ pub struct Weights {
     /// importance on: streets and stops called "Krakau" around the map would crowd out the city
     pub best_known: usize,
     pub known_from: f64,
+    /// matches around the map to find before the search stops widening the area
+    pub near_wanted: usize,
 }
 
 impl Default for Weights {
@@ -162,10 +168,12 @@ impl Default for Weights {
             abroad_weak: 0.25,
             far_typed: 0.5,
             far_km: 600.0,
+            far_spot_km: 30.0,
             known: 0.45,
             known_by: 0.15,
             best_known: 2,
             known_from: 0.5,
+            near_wanted: 8,
         }
     }
 }
@@ -221,9 +229,11 @@ impl Weights {
                     "abroad_weak" => w.abroad_weak = v,
                     "far_typed" => w.far_typed = v,
                     "far_km" => w.far_km = v,
+                    "far_spot_km" => w.far_spot_km = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,
                     "known_from" => w.known_from = v,
+                    "near_wanted" => w.near_wanted = v as usize,
                     "best_known" => w.best_known = v as usize,
                     "pre1" => w.pre[1] = v,
                     "pre2" => w.pre[2] = v,

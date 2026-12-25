@@ -2,7 +2,6 @@ package org.openwebmap.app.core.model
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -23,6 +22,8 @@ class QueryIntentTest {
         assertEquals("station service", normalizeQuery("station -- service"))
         assertEquals("open now", normalizeQuery(" open\t now\n"))
         assertEquals("cafe strasse", normalizeQuery("Café–Straße"))
+        assertEquals("lodz", normalizeQuery("Łódź"))
+        assertEquals("kobenhavn", normalizeQuery("København"))
         assertEquals("", normalizeQuery("  -- "))
         assertEquals("", normalizeQuery(""))
     }
@@ -31,27 +32,26 @@ class QueryIntentTest {
     fun `understands the queries of the eval set as the web app does`() {
         val cases = Json.parseToJsonElement(File("../../web/src/search/intent-cases.json").readText()) as JsonArray
         assertTrue(cases.size >= 80)
+        val words = kindWords("en")
+        val kinds = words.phrases.values.associateBy { it.toString().lowercase() }
+        fun intentOf(want: JsonObject): QueryIntent {
+            fun list(k: String) = want[k]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
+            return QueryIntent(
+                categories = list("categories").map { id -> kinds[id] ?: Category.valueOf(id.uppercase()) },
+                cuisine = want["cuisine"]?.jsonPrimitive?.content?.let { id -> Cuisine.entries.first { it.id == id } },
+                filters = list("filters").map { id -> Filter.entries.first { it.id == id } },
+                nearMe = want["nearMe"]?.jsonPrimitive?.boolean ?: false,
+                nearest = want["nearest"]?.jsonPrimitive?.boolean ?: false,
+                location = want["location"]?.jsonPrimitive?.content,
+                notes = list("notes").map { id -> Note.entries.first { it.id == id } },
+            )
+        }
         for (c in cases) {
             c as JsonObject
             val q = c["q"]!!.jsonPrimitive.content
-            val parsed = parseQuery(q)
-            val want = c["intent"]
-            if (want == null || want is JsonNull) {
-                assertNull(q, parsed.intent)
-            } else {
-                want as JsonObject
-                fun list(k: String) = want[k]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
-                val expected = QueryIntent(
-                    categories = list("categories").map { id -> Category.entries.first { it.name == id.uppercase() } },
-                    cuisine = want["cuisine"]?.jsonPrimitive?.content?.let { id -> Cuisine.entries.first { it.id == id } },
-                    filters = list("filters").map { id -> Filter.entries.first { it.id == id } },
-                    nearMe = want["nearMe"]?.jsonPrimitive?.boolean ?: false,
-                    nearest = want["nearest"]?.jsonPrimitive?.boolean ?: false,
-                    location = want["location"]?.jsonPrimitive?.content,
-                    notes = list("notes").map { id -> Note.entries.first { it.id == id } },
-                )
-                assertEquals(q, expected, parsed.intent)
-            }
+            val parsed = parseQuery(q, words)
+            assertEquals(q, (c["intent"] as? JsonObject)?.let(::intentOf), parsed.intent)
+            (c["guess"] as? JsonObject)?.let { assertEquals(q, intentOf(it), parsed.guess) }
             c["search"]?.jsonPrimitive?.content?.let { assertEquals(q, it, parsed.searchText) }
         }
     }

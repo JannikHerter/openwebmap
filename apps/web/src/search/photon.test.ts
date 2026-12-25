@@ -329,6 +329,53 @@ describe("mergeResults (search bias)", () => {
     expect(first("tuv", [inspection, tuv], [far, tuv])).toBe("tuv");
   });
 
+  it("in the country, a word every town has is the next one, a word of a sight's name the sight", () => {
+    const view = { center: [9.47, 48.15] as LngLat, radiusKm: 10 };
+    const first = (q: string, biased: Place[], global: Place[], native: Place[] = []) =>
+      mergeResults(biased, global, q, 8, view, native).map((p) => p.id)[0];
+    const near = at("saulgau", "Kino Saulgau", [9.5, 48.01], { category: "amenity=cinema" });
+    const berlin = at("berlin", "Kino International", [13.42, 52.52], {
+      category: "amenity=cinema",
+      tags: { wikidata: "Q315578" },
+    });
+    expect(first("kino", [near], [berlin])).toBe("saulgau");
+    expect(first("kino", [near, berlin], [berlin])).toBe("saulgau");
+    // … unless the geocoder knows it to be what is meant, or it is called just that in its language
+    expect(first("kino", [berlin, near], [berlin])).toBe("berlin");
+    expect(first("kino", [near], [berlin], [{ ...berlin, name: "Kino" }])).toBe("berlin");
+
+    // no reason to put another far one first
+    const company = at("company", "SAP SE", [8.64, 49.29], {
+      category: "office=company",
+      tags: { wikidata: "Q552581" },
+    });
+    const farm = at("farm", "Sap", [12.6, 49.6], { category: "place=farm" });
+    const dealer = at("dealer", "SAP Partner", [9.9, 48.4], { category: "office=it" });
+    expect(first("sap", [farm, dealer], [company])).toBe("company");
+    // … nor a street, or what isn't called so at all
+    const street = at("street", "SAP-Allee", [9.48, 48.15], { category: "highway=residential" });
+    expect(first("sap", [street, dealer], [company])).toBe("company");
+    const mill = at("mill", "Sappi", [9.75, 48.28], { category: "man_made=works" });
+    const parking = at("parking", "SAP Parkplatz", [9.9, 48.4], { category: "amenity=parking" });
+    expect(first("sap", [mill, parking], [company])).toBe("company");
+    const centre = at("centre", "Congress Center", [10.0, 48.4], {
+      category: "amenity=conference_centre",
+      tags: { wikidata: "Q1" },
+    });
+    const arts = at("arts", "Congress", [16.3, 48.2], {
+      category: "amenity=arts_centre",
+      tags: { wikidata: "Q2" },
+    });
+    expect(first("congress", [centre], [centre, arts])).toBe("centre");
+
+    const optician = at("optician", "Eiffel Optic", [9.9, 48.4], { category: "shop=optician" });
+    const tower = at("tower", "Eiffel Tower", [2.294, 48.858], {
+      category: "man_made=tower",
+      tags: { wikidata: "Q243" },
+    });
+    expect(first("eiffel", [optician], [tower])).toBe("tower");
+  });
+
   it("finds a landmark by its own-language name when the UI language names it otherwise", () => {
     const cathedral = at("W4532022", "Cologne Cathedral", [6.958, 50.941], {
       category: "amenity=place_of_worship",
