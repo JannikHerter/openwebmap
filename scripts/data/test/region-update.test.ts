@@ -8,6 +8,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -129,6 +130,7 @@ function run(args: string[] = [], env: Record<string, string> = {}) {
           POLL_S: "0.01",
           DISK_MARGIN_GB: "0",
           HEALTH_TIMEOUT: "0",
+          DROP_PREVIOUS_GRAPH: "1",
           ...env,
         },
       },
@@ -166,6 +168,10 @@ beforeEach(async () => {
     "scripts/data/download.sh",
     `${LOG}
 if [[ $1 == basemap-build ]]; then [[ $BASEMAP_BUILD != gone ]] && echo "\${BASEMAP_BUILD:-newest}"; exit; fi
+if [[ $1 == tiles-check ]]; then
+  echo "check $BASEMAP_BUILD with $EXTRACT_FREED freed, previous: $(cat "${root}/data/valhalla-previous/valhalla_tiles.tar")" >>"${root}/log"
+  [[ $BROKEN != room ]]; exit
+fi
 [[ -s $SHIELDS_BUNDLE ]] || exit 1
 echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX" >>"${root}/log"
 echo "converter $TILES_IMAGE" >>"${root}/log"
@@ -256,6 +262,7 @@ function expectInService() {
   expect(readdirSync(data("tiles/junctions"))).toEqual(["cycling-10-1.json"]);
   for (const gone of ["geocoder/index.old", "geocoder/index.next", "valhalla-old", "valhalla-next"])
     expect(existsSync(data(gone)), gone).toBe(false);
+  expect(existsSync(data("valhalla-previous"))).toBe(false);
 }
 
 it("starts a run and puts all of it into service, one part after the other", async () => {
@@ -271,11 +278,13 @@ it("starts a run and puts all of it into service, one part after the other", asy
   const order = lines.map((l) => l.replace(/^GET .*\//, "GET "));
   const at = (what: string) => order.findIndex((l) => l.startsWith(what));
   const steps = ["GET search", "docker restart geocoder", "GET layers"];
+  // (the new basemap waits until the previous graph is gone)
   const all = [
     ...steps,
-    "tiles 20261223",
     "GET routing",
     "build-routing.sh swap",
+    "check 20261223",
+    "tiles 20261223",
     "build-offline.sh",
   ].map(at);
   expect(all).toEqual([...all].sort((a, b) => a - b));
@@ -328,6 +337,76 @@ it("goes on after the graph's health check failed, without the finished parts", 
   expectInService();
   // the graph was still staged, the basemap in place: nothing is downloaded again
   expect(log()).not.toMatch(/^GET/m);
+});
+
+it("stops with the new graph live and the previous one kept, until the basemap's step", async () => {
+  publish();
+  const wait = { GENERATION, DROP_PREVIOUS_GRAPH: "" };
+  for (const _ of ["first", "again"]) {
+    const r = await run([], wait);
+    expect(r.code, r.out).toBe(10);
+    expect(r.out).toContain("graph-back");
+    expect(read("valhalla/valhalla_tiles.tar")).toBe("new graph");
+    expect(read("valhalla-previous/valhalla_tiles.tar")).toBe("old graph");
+    expect(read("tiles/basemap.pmtiles")).toBe("old basemap");
+  }
+  // it stays when the new one doesn't answer, or when the basemap wouldn't fit without it either
+  for (const BROKEN of ["routing", "room"]) {
+    const r = await run(["basemap"], { ...wait, BROKEN });
+    expect(r.code).toBe(1);
+    expect(read("valhalla-previous/valhalla_tiles.tar")).toBe("old graph");
+    expect(log()).not.toContain("tiles 20261223");
+  }
+  const r = await run(["basemap", "offline"], wait);
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain("Deleting the previous one, data/valhalla-previous");
+  expect(log()).toMatch(/check 20261223.pmtiles with [1-9]\d* freed, previous: old graph/);
+  expectInService();
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+});
+
+it("counts no room for a previous graph that has a copy of links", async () => {
+  publish();
+  mkdirSync(data("keep"));
+  linkSync(data("valhalla/valhalla_tiles.tar"), data("keep/valhalla_tiles.tar"));
+  const r = await run([], { GENERATION });
+  expect(r.code, r.out).toBe(0);
+  expect(log()).toContain("with 0 freed");
+  expect(read("keep/valhalla_tiles.tar")).toBe("old graph");
+});
+
+it("goes back to the previous graph, also after a cut, and forward again", async () => {
+  publish();
+  const wait = { GENERATION, DROP_PREVIOUS_GRAPH: "" };
+  expect((await run(["graph-back"], wait)).code).toBe(1);
+  await run([], wait);
+  await run(["graph-back"], { ...wait, CUT: "routing" });
+  expect(existsSync(data("jobs/region-update/graph-back"))).toBe(true);
+  // half way: nothing else goes on from here
+  expect((await run(["graph"], wait)).out).toContain("run the step graph-back again");
+  const back = await run(["graph-back"], wait);
+  expect(back.code, back.out).toBe(0);
+  expect(log()).toContain("docker restart valhalla traffic");
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
+  expect(read("valhalla-next/valhalla_tiles.tar")).toBe("new graph");
+  expect((await run(["basemap"], wait)).out).toContain("the step graph comes first");
+  writeFileSync(join(root, "log"), "");
+  const forward = await run([], { GENERATION });
+  expect(forward.code, forward.out).toBe(0);
+  expectInService();
+  expect(log()).not.toContain("GET");
+});
+
+it("goes back to the previous release's graph once the previous one is deleted", async () => {
+  const before = "data-20261123-1200";
+  publish(before, { "valhalla-next/valhalla_tiles.tar": "old graph from its release" });
+  publish();
+  expect((await run([], { GENERATION })).code).toBe(0);
+  const back = await run(["wait", "graph"], { GENERATION: before });
+  expect(back.code, back.out).toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph from its release");
+  expect(read("valhalla-previous/valhalla_tiles.tar")).toBe("new graph");
+  expect(read("geocoder/index/data")).toBe("new index");
 });
 
 it("leaves a basemap that was cut short for download.sh to go on with", async () => {

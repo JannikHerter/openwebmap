@@ -7,6 +7,7 @@
 #   scripts/data/download.sh boundaries  only the admin boundaries for Valhalla's admins.sqlite
 #   scripts/data/download.sh photon    only geocoder dumps
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
+#   scripts/data/download.sh tiles-check    whether "tiles" has what it needs, room included; downloads nothing
 #   scripts/data/download.sh basemap-build  print which Protomaps build "tiles" would take
 #   scripts/data/download.sh pmtiles   only install the PMTiles command
 #   scripts/data/download.sh terrain   only the terrain (Mapterhorn extract, download-terrain.sh)
@@ -418,7 +419,8 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR" "${BASEMAP_BUIL
   echo "$build"
 }
 
-download_tiles() {
+# What download_tiles needs, asked before it (and before something is deleted for it): $build, $area
+prepare_tiles() {
   ensure_pmtiles
   # the newest build of the tile schema our map style is written for (ADR 0015,
   # docs/map-style.md): a new major version can rename layers or kinds, so it is not taken
@@ -428,7 +430,23 @@ download_tiles() {
   mkdir -p "$TILES_OUT"
   # what is needed after the download: fail now rather than then
   COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/build-shields.sh" --check
-  [[ ${SLIM_BASEMAP:-1} == 0 ]] || coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}"
+  if [[ ${SLIM_BASEMAP:-1} != 0 ]]; then
+    coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}"
+    if ! "$ROOT/scripts/data/convert-tiles.sh" --check; then
+      echo "nothing here makes the basemap smaller: deploy a version that has it first, name an image (TILES_IMAGE), or keep the whole basemap (SLIM_BASEMAP=0)" >&2
+      exit 1
+    fi
+  fi
+}
+
+# "tiles-check": would "tiles" work, and fit?
+check_tiles() {
+  prepare_tiles
+  extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" "$area"
+}
+
+download_tiles() {
+  prepare_tiles
   local tmp="$TILES_OUT/basemap.pmtiles.tmp" slim="$TILES_OUT/basemap.slim.pmtiles"
   if [[ ${SLIM_BASEMAP:-1} == 0 ]]; then
     extract_basemap
@@ -458,10 +476,6 @@ download_tiles() {
 # they come in: the whole extract never lies on the disk. Cut short, the next run goes on from
 # there, with the same build as long as Protomaps has it (<slim>.from).
 slim_basemap() {
-  if ! "$ROOT/scripts/data/convert-tiles.sh" --check; then
-    echo "nothing here makes the basemap smaller: deploy a version that has it first, name an image (TILES_IMAGE), or keep the whole basemap (SLIM_BASEMAP=0)" >&2
-    exit 1
-  fi
   local old
   old="$(head -n 1 "$slim.from" 2>/dev/null || true)"
   if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
@@ -549,6 +563,7 @@ case "$what" in
   lez) download_lez ;;
   layers) download_layers "${@:2}" ;;
   layers-merge) merge_layers ;;
+  tiles-check) check_tiles; exit ;;
   basemap-build) basemap_build; exit ;;
   terrain) "$ROOT/scripts/data/download-terrain.sh" ;;
   all) download_assets; download_osm; download_photon; download_tiles; download_lez; "$ROOT/scripts/data/download-terrain.sh" ;;
