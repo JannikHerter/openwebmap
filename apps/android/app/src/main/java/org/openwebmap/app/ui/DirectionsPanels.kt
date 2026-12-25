@@ -1217,7 +1217,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             val o = prefs.routing
             val hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE
             if (!ui.offline && ui.routeServer == prefs.serverUrl) {
-                val trip = vm.tripPoints().takeIf { route.mode == TravelMode.BIKE && o.hasBikeWishes && ui.track == null && it.size > 1 }
+                val trip = vm.tripPoints().takeIf { enabled && route.mode == TravelMode.BIKE && o.hasBikeWishes && ui.track == null && it.size > 1 }
                 RoadBreakdownChart(
                     vm, route, locale, prefs.serverUrl, strings, hikeDifficulty = if (hike) o.hikeDifficulty else null, avoiding = trip?.let { it to o },
                 )

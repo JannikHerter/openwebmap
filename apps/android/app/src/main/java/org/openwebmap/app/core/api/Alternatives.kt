@@ -512,7 +512,7 @@ fun pickAlternatives(listed: List<Route>, candidates: List<Route>, mode: TravelM
  */
 fun reweighed(
     mode: TravelMode,
-    /** The rider avoids busy roads: the first is no choice then, the second is the route itself. */
+    /** The rider avoids busy roads: the first is no choice then, the second (nearly) the route itself. */
     avoidBusyRoads: Boolean = false,
 ): List<Map<String, Double>> = when (mode) {
     TravelMode.BIKE -> if (avoidBusyRoads) emptyList() else listOf(mapOf("use_roads" to 1.0), mapOf("use_roads" to 0.0))

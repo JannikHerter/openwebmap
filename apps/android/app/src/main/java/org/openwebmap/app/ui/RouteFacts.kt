@@ -165,6 +165,10 @@ fun RoadBreakdownChart(
         }
         onDispose { vm.setSketch("signals", emptyList()) }
     }
+    // (here, not in the line: another alternative of the same trip has the same usual ride)
+    val usual by key(avoiding, server) {
+        produceState<RideFacts?>(null) { value = avoiding?.let { (stops, options) -> vm.usualRide(stops, options, server) } }
+    }
     val d = data ?: return
     if (d.signals.isNotEmpty() && !walking) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeSignals"), verticalAlignment = Alignment.CenterVertically) {
@@ -177,7 +181,7 @@ fun RoadBreakdownChart(
             )
         }
     }
-    if (avoiding != null) UsualRide(vm, route, d, avoiding, locale, server, strings)
+    usual?.let { UsualRide(rideFacts(route, d), it, locale, strings) }
     // on foot the "cycleway" class is mostly footways
     SegmentedBar(stringResource(R.string.roadTypes), d.roads, locale, footway = walking, tag = "roadTypes")
     if (!isMotorised(route.costing)) SegmentedBar(stringResource(R.string.surface), d.surface, locale, footway = false, tag = "roadSurface")
@@ -201,12 +205,8 @@ fun RoadBreakdownChart(
  * `UsualRide`): the options are wishes, and often the usual way is the quiet one already.
  */
 @Composable
-private fun UsualRide(
-    vm: AppViewModel, route: Route, roads: RoadBreakdown, trip: Pair<List<LngLat>, RouteOptions>, locale: Locale, server: String, strings: AppStrings,
-) {
-    val found by key(trip, server) { produceState<RideFacts?>(null) { value = vm.usualRide(trip.first, trip.second, server) } }
-    val usual = found ?: return
-    val by = rideChanges(rideFacts(route, roads), usual)
+private fun UsualRide(now: RideFacts, usual: RideFacts, locale: Locale, strings: AppStrings) {
+    val by = rideChanges(now, usual)
     fun signed(by: Double, text: String) = (if (by < 0) "−" else "+") + text
     val changes = buildList {
         by.timeS?.let { add(signed(it, formatDuration(abs(it), strings))) }

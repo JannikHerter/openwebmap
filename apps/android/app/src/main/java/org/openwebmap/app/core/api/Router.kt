@@ -1932,12 +1932,12 @@ class Router(
 
     /**
      * The same ride with nothing avoided, to say what the options change (web: valhalla.ts
-     * `fetchUsualRide`). Nobody waits for it; null when only the phone could answer.
+     * `fetchUsualRide`). Nobody waits for it, and only the server is asked.
      */
     suspend fun usualRide(waypoints: List<LngLat>, options: RouteOptions): Route? {
         val usual = options.copy(avoidBusyRoads = false, avoidUnpaved = false)
         val data = request(waypoints, TravelMode.BIKE, usual, live = false, alternates = 0, purpose = Purpose.ALTERNATIVE, elevation = true)
-        return data.trip?.takeIf { !data.local }?.let { toRoute(it, "usual", TravelMode.BIKE, costingFor(TravelMode.BIKE, usual), arriveAtStop) }
+        return data.trip?.let { toRoute(it, "usual", TravelMode.BIKE, costingFor(TravelMode.BIKE, usual), arriveAtStop) }
     }
 
     /**

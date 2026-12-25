@@ -535,7 +535,7 @@ export function pickAlternatives<T extends RouteGeometry>(
  */
 export function reweighed(
   mode: AlternativeMode,
-  /** The rider avoids busy roads: the first is no choice then, the second is the route itself. */
+  /** The rider avoids busy roads: the first is no choice then, the second (nearly) the route itself. */
   avoidBusyRoads = false,
 ): Array<Record<string, unknown>> {
   if (mode === "bicycle" && avoidBusyRoads) return [];

@@ -141,6 +141,8 @@ export function RoadBreakdownChart({
     return () => controller.abort();
   }, [id, shape, costing, maneuvers, lengthM, hikeDifficulty]);
   useRouteSignals(route, data?.signals);
+  // (here, not in the line: another alternative of the same trip has the same usual ride)
+  const usual = useUsualRide(id === "track" ? undefined : wishes);
   if (!data) return null;
   const motorised = isMotorised(route.costing);
   return (
@@ -151,7 +153,7 @@ export function RoadBreakdownChart({
           <span>{tn("trafficLights", data.signals.length)}</span>
         </p>
       ) : null}
-      {wishes && id !== "track" ? <UsualRide route={route} roads={data} {...wishes} /> : null}
+      {usual ? <UsualRide now={rideFacts(route, data)} usual={usual} /> : null}
       <SegmentedBar
         title={t("roadTypes")}
         parts={data.roads}
@@ -183,22 +185,17 @@ function rideFacts({ timeS, elevation }: Route, { roads, surface }: RoadBreakdow
   };
 }
 
-/**
- * What avoiding busy roads or unpaved ways changes on this trip. The options are wishes: on 28
- * of 71 test trips the usual way was the quiet one already, on others it costs a detour.
- */
-function UsualRide({
-  route,
-  roads,
-  waypoints,
-  options,
-}: BikeTrip & { route: Route; roads: RoadBreakdown }) {
-  const { formatDistance } = useDistances();
-  const [usual, setUsual] = useState<ReturnType<typeof rideFacts>>();
-  const trip = JSON.stringify([waypoints.map((w) => w?.lngLat), options]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: trip stands for both
+type RideFacts = ReturnType<typeof rideFacts>;
+
+/** The trip's ride with nothing avoided, asked for once per trip. */
+function useUsualRide(wishes: BikeTrip | undefined) {
+  const [usual, setUsual] = useState<RideFacts>();
+  const trip = wishes && JSON.stringify([wishes.waypoints.map((w) => w?.lngLat), wishes.options]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: trip stands for the wishes
   useEffect(() => {
     setUsual(undefined);
+    if (!wishes) return;
+    const { waypoints, options } = wishes;
     const controller = new AbortController();
     const { signal } = controller;
     const stops = waypoints.flatMap((w) => (w ? [w.lngLat] : []));
@@ -210,8 +207,15 @@ function UsualRide({
       .catch(() => {});
     return () => controller.abort();
   }, [trip]);
-  if (!usual) return null;
-  const now = rideFacts(route, roads);
+  return usual;
+}
+
+/**
+ * What avoiding busy roads or unpaved ways changes on this trip. The options are wishes: on 28
+ * of 71 test trips the usual way was the quiet one already, on others it costs a detour.
+ */
+function UsualRide({ now, usual }: { now: RideFacts; usual: RideFacts }) {
+  const { formatDistance } = useDistances();
   const change = (
     by: number,
     least: number,

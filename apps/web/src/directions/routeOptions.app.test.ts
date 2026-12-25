@@ -74,7 +74,9 @@ test("a ride that avoids busy roads and unpaved ways says what that changes", as
           lines: [line],
           heights: (i) => (quiet && i > 10 ? 40 : 0),
         });
-        return { trip };
+        // another choice, a little slower
+        const other = straightTrip([from, to], { speed: 19, lines: [[from, [6.9, 51.1], to]] });
+        return { trip, ...(quiet && body.alternates && { alternates: [{ trip: other }] }) };
       }),
       "/api/route/trace_attributes": async (request) => ({
         edges: edges(
@@ -88,6 +90,7 @@ test("a ride that avoids busy roads and unpaved ways says what that changes", as
   await planned(app);
   const compared = () => app.$(".usual-ride")?.textContent;
   await openOptions(app);
+  const before = (await askedAs(app, "bicycle")).length;
   await click(screen.getByLabelText("Avoid busy roads"));
   await click(screen.getByLabelText("Avoid unpaved ways"));
   screen.getByText(/^Where OpenStreetMap doesn't state the surface/);
@@ -98,17 +101,24 @@ test("a ride that avoids busy roads and unpaved ways says what that changes", as
   );
   expect(count(app)).toBe("2");
   expect(param("avoid")).toBe("busy,unpaved");
-  // the usual way is asked for once, and nobody is offered the main roads as another choice
-  const rides = await askedAs(app, "bicycle");
-  expect(rides).toContainEqual(
+  const rides = async () => (await askedAs(app, "bicycle")).slice(before);
+  expect(await rides()).toContainEqual(
     expect.objectContaining({ bicycle_type: "Road", cycling_speed: 18, use_roads: 0 }),
   );
+  // the main roads aren't offered as another choice
+  expect(await rides()).not.toContainEqual(expect.objectContaining({ use_roads: 1 }));
+  // another choice is compared with the same usual way, which isn't asked for again
+  const usual = async () => (await rides()).filter((bike) => !wished(bike)).length;
+  const asked = await usual();
+  await click(app.$$(".route-option")[1]);
+  await waitFor(() => expect(compared()).toMatch(/^Compared with the usual route: \+\d+ min$/));
+  expect(await usual()).toBe(asked);
 
   // a road bike keeps to asphalt anyway
   await change(screen.getByLabelText(/^Bike/), "Road bike");
   expect(screen.queryByLabelText("Avoid unpaved ways")).toBeNull();
   await waitFor(() => expect(param("avoid")).toBe("busy"));
-  // a new trip on this device still avoids them, and without the options nothing is compared
+  // a new trip on this device still avoids them
   const again = await openApp("/?view=directions", { routes, keepStorage: true });
   await click(screen.getByRole("tab", { name: /^Bike/ }));
   await openOptions(again);
