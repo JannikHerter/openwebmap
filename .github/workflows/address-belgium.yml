@@ -1,6 +1,7 @@
 name: Trial - search in Belgium with our own addresses, newest records
 # The same questions to three indexes: the Photon dump, a fresh import, and our own records with page views. The import shows
 # how much of a difference is only another day's or another database's data.
+# Then addresses of the official registers (docs/data-sources/addresses.md): these don't come from any of the three.
 # To run it: change `asked` below, or start an old run again.
 on:
   push:
@@ -10,7 +11,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
   GH_TOKEN: ${{ github.token }}
   OSM_DATE: 261219
   REFERENCE_RUN: 51631320862
@@ -29,7 +30,13 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@v7
         with:
-          ref: t3/own-addresses-short-records
+          ref: t3/own-addresses-houses-along
+          persist-credentials: false
+      # the search with more names for villages that belong to a town
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/search-village-names
+          path: names
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -59,6 +66,10 @@ jobs:
         working-directory: engine
       - run: cargo build --release --locked
         working-directory: apps/geocoder
+      - run: cargo fmt --check || true; cargo test --release --locked && cargo build --release --locked
+        working-directory: names/apps/geocoder
+      # (a publisher's server can be slow: before the long steps)
+      - run: scripts/data/download-addresses.sh be-wal be-bru be-vlg; ls -l data/addresses/jsonl
       - name: Our records
         run: |
           set -o pipefail; mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g
@@ -73,17 +84,20 @@ jobs:
           set -o pipefail
           eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
           build() {
-            apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+            ${2:-.}/apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
               --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
           }
           zstd -dc data/photon/belgium.jsonl.zst | build dump
           zstd -dc reference/dump.jsonl.zst | build import
-          build ours < ours.jsonl; du -sh index-*
+          build ours < ours.jsonl
+          zstd -dc data/photon/belgium.jsonl.zst | build dump-names names
+          build ours-names names < ours.jsonl; du -sb index-* | tee out/sizes.txt
       - name: The same questions to all
         run: |
           engines=(); port=2401
-          for i in dump import ours; do
-            apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+          for i in dump import ours dump-names ours-names; do
+            bin=.; case $i in *-names) bin=names;; esac
+            $bin/apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
             curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
             engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
           done
@@ -95,6 +109,21 @@ jobs:
             node apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"
             { echo '```'; cat "out/$s.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
+      - name: Addresses of the registers
+        run: |
+          # as "street number municipality", then with the town of the post, then with the postcode too
+          node apps/geocoder/addresses/coverage.ts --engine http://127.0.0.1:2401 --per-source 3000 --samples out/register-town.jsonl data/addresses/jsonl/be-*.jsonl > /dev/null
+          jq -c '.city.default = (.loc // .city.default)' out/register-town.jsonl > out/register-post.jsonl
+          jq -c '.city.default = (.pc // "") + " " + .city.default' out/register-post.jsonl > out/register-postcode.jsonl
+          port=2401
+          for i in dump import ours dump-names ours-names; do
+            for s in town post postcode; do
+              echo "== $i, $s"
+              node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples "out/register-$s.jsonl" --out "out/register-$s-$i.json"
+            done
+            port=$((port + 1))
+          done | tee out/register.txt
+          { echo '```'; cat out/register.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         run: |
           { echo '```'; cat out/times.txt out/score.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
