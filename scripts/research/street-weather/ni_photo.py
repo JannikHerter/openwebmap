@@ -1,4 +1,4 @@
-"""The finished map of Lower Saxony (one of 1,024 kinds of sky per stretch) against the newest aerial photo of six town centres, 1 x 1 or 2 x 2 km each.
+"""ni_photo.py <sky.json> <folder of skies>: the finished map of Lower Saxony (one of 1,024 kinds of sky per stretch) against the newest aerial photo of six town centres, 1 x 1 or 2 x 2 km each.
 The photo's hour and the darkness threshold (Otsu) are fitted on its west half, by houses alone; scored on the east half."""
 import json, os, sys, numpy as np, rasterio
 from rasterio.enums import Resampling
@@ -6,7 +6,7 @@ sys.path.insert(0, 'state')
 from shade_photo import sun
 from sky import points, SIDE
 from tiles import unpack, tables_of, kinds_of, LEVELS
-K = tables_of('ni/out/sky.json'); lidar = json.load(open('ni/ni.json'))['files']; every = []
+K = tables_of(sys.argv[1]); lidar = json.load(open('ni/ni.json'))['files']; every = []
 for town, (x, y, lat, lon, items) in json.load(open('ni/towns.json')).items():
     name, day, assets = max(items, key=lambda i: i[1]); x, y, w0 = (int(v) for v in name.split('_')[2:5]); day = day[:10]
     if not os.path.exists(c := f'ni/photo_{town}.npy'):
@@ -14,7 +14,7 @@ for town, (x, y, lat, lon, items) in json.load(open('ni/towns.json')).items():
     a = np.load(c).astype(np.float32); P, H, S = [], [], []
     for bx in sorted({x // 5, (x + w0 - 1) // 5}):
         for by in sorted({y // 5, (y + w0 - 1) // 5}):
-            d = dict(np.load(f'ni/sky/{bx}_{by}.npz')); corner = np.r_[np.unique(d['at']), len(d['line'])]; X = unpack(d['sky'])
+            d = dict(np.load(f'{sys.argv[2]}/{bx}_{by}.npz')); corner = np.r_[np.unique(d['at']), len(d['line'])]; X = unpack(d['sky'])
             p = np.concatenate([points(d['line'][s:corner[np.searchsorted(corner, s) + 1]] / 100, d['side'][i] * SIDE.get(str(d['kind'][i]), 0), int(d['n'][i])) for i, s in enumerate(d['at'])])[d['known']]
             m = (p[:, 0] // 1000 // w0 == x // w0) & (p[:, 1] // 1000 // w0 == y // w0); q, _, _ = kinds_of(X[m], K); P.append(p[m]); S.append(np.repeat(d['side'], d['n'])[d['known']][m] != 0)
             H.append(np.interp(np.c_[K['solid'][q['solid']], K['trees'][q['trees']]], np.arange(16), LEVELS))
