@@ -82,7 +82,7 @@ without an outline, and the map hatches the country.
 | FI | `FI0nn` | 19 regions, 52 municipalities in the north | name, one per code | 0 → 4 of 7 |
 | FR | `NUTS3` | 96 départements | name (the feed has the NUTS codes from before 2016, OSM today's) | 1 → 9 of 9 |
 | HR | `HR0nn` | 21 counties | name | 0 → 5 of 15 |
-| HU | `NUTS2` | 8 regions, joined from 20 counties | beginning of `ref:nuts:3` | 0 → 1 of 1 |
+| HU | `NUTS2` | 8 regions, joined from 20 counties, and `HU10`, until 2018 Budapest and Pest together | beginning of `ref:nuts:3` | 0 → 1 of 1 |
 | IE | `EI0nn` | 26 counties | name | none recorded (2 for the sea) |
 | IT | `IT0nn` | 20 regions | name | 0 → 31 of 31 |
 | LT | `LT0nn` | 10 counties | name | 0 → 1 of 1 |
@@ -202,6 +202,10 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   areas), built in 27 ms. A made-up storm of 400 warnings (that day's areas, copied and moved):
   **74 kB gzipped**. All of Europe at once, 4,000 warnings: 245 kB, 0.6 s to build at the first
   time and 0.35 s after a poll. An answer is kept for 30 s for all users.
+  Live on 2026-12-25 at 12:21 UTC, one poll of all 33 feeds: 363 warnings instead of 104, 259 of them with
+  OSM's outlines (215 in Poland), 92 kB gzipped instead of 28, and 9 countries with a gap instead of 14. One of
+  the 9 was Hungary, for `HU10`, which had no outline then.
+
   With OSM's outlines the recorded feeds of 2026-12-23 give 98 warnings instead of 69 and **43 kB gzipped** instead
   of 24. Made-up storms of warnings for these areas alone: 400 for one area each 67 kB gzipped, built in
   0.15 s; 400 for three each 97 kB, 0.3 s; 4,000 for three each (every area several times) 79 kB, 0.5 s of CPU at the first time and
