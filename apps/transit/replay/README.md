@@ -175,6 +175,20 @@ win is the difference between `today` and `strategy`. Judged by the minutes, eac
 - In between: both.
 - `once` against `once_guess`: what measured delays are worth to an app that doesn't follow.
 
+**Result** (1,317 Swiss and 2,784 German trips with a change; minutes later than the timetable, share at most 5 minutes late, and how much of what `strategy` wins against `today` is kept):
+
+| | Switzerland | | | Germany | | |
+|---|---|---|---|---|---|---|
+| `today` | 10.1 | 67.3 % | | 40.0 | 37.8 % | |
+| `once_guess` | 7.8 | 71.1 % | 40 % | 34.5 | 39.5 % | 45 % |
+| `once` | 7.5 | 75.0 % | 46 % | 33.2 | 40.1 % | 56 % |
+| `paper` | 5.5 | 77.1 % | **81 %** | 31.6 | 43.1 % | **68 %** |
+| `strategy` | 4.4 | 80.5 % | 100 % | 27.7 | 46.2 % | 100 % |
+
+- **Switzerland: the answer at the start is the product**, following the trip an extra. **Germany: both.**
+- The backups are worth more than the better first plan alone shows: 2.0 minutes in Switzerland, 1.6 in Germany (`once` to `paper`).
+- Following wins another 1.0 (0.6 to 1.7) and 3.9 minutes (2.8 to 5.0).
+
 ## Can the server find the strategy? (rules of 25 December 2026, 3:35, before the run)
 
 `strategy` looks at every vehicle of the country. MOTIS doesn't do that; it answers ordinary searches, several in one request. `net10` and `net30` weigh only
@@ -191,7 +205,7 @@ earlier on the same trip. On the try-out days, new questions (seed 7):
 names it. Searches in which each change may be a quarter of an hour too short, or has to have five minutes more, found four of the seven worst trips; for the other
 three 300 searches weren't enough. To follow a trip the service needs a search of its own.
 
-## And the answer at the start? (rules of 25 December 2026, 7:10, before the run)
+## And the answer at the start? (rules of 25 December 2026, 6:53, before the run)
 
 At the start hardly any of those trains is late yet. `paper10` and `paper30` are `paper` among the trips that 10 or 30 ordinary searches find, the two kinds above included. New
 questions on the try-out days (seed 8). One of them keeps **nine tenths or more** of what `paper` wins against `today`, in each country: the service can build the
