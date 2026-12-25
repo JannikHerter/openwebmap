@@ -4484,6 +4484,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: TransitException) {
                 emptyMap() // (the connections are as useful as before)
             }
+            val before = _ui.value.defaultTrip?.id
             _ui.update {
                 val search = it.transitSearch ?: return@update it
                 val now = search.plan.withChances(asked, trips)
@@ -4491,6 +4492,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val open = it.itinerary?.let { trip -> now.itineraries.find { i -> i.id == trip.id } ?: trip }
                 it.copy(transitSearch = search.copy(plan = now), itinerary = open)
             }
+            // the map shows the connection suggested now
+            if (_ui.value.itinerary == null && _ui.value.defaultTrip?.id != before) fitTransit()
         }
     }
 

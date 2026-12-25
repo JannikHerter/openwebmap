@@ -10,5 +10,5 @@ export async function loadChances(
   if (!chances || signal?.aborted) return;
   // (without them the trips are as useful as before)
   const trips = await fetchChances(chances, signal).catch(() => new Map<string, TripChances>());
-  commit({ type: "chancesLoaded", asked: chances.trips, trips });
+  commit({ type: "chancesLoaded", asked: chances.id, trips });
 }

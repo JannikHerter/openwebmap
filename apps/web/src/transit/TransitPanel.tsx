@@ -18,6 +18,8 @@ import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
+  isWalk,
+  knownChances,
   routeRequestKey,
   SURE,
   type TransitTime,
@@ -387,7 +389,7 @@ function Arrival({ itinerary }: { itinerary: TransitItinerary }) {
   const zoneAt = useZoneAt();
   const { chances } = itinerary;
   if (!chances) return null;
-  if (chances === "asked") return <span className="itinerary-meta muted">{t("chancesAsked")}</span>;
+  if ("asked" in chances) return <span className="itinerary-meta muted">{t("chancesAsked")}</span>;
   const { sure, inTime, guessed } = chances;
   const guess = guessed ? ` · ${t("chancesGuess")}` : "";
   if (inTime !== undefined) {
@@ -419,8 +421,8 @@ const percentOf = (chance: number) => Math.min(99, Math.round(chance * 100));
 /** The same in the opened trip, in full. */
 function ArrivalNote({ itinerary }: { itinerary: TransitItinerary }) {
   const zoneAt = useZoneAt();
-  const { chances } = itinerary;
-  if (!chances || chances === "asked") return null;
+  const chances = knownChances(itinerary);
+  if (!chances) return null;
   const [, end] = endsOf(itinerary, zoneAt);
   const time = (at: number) => journeyTime([at, end[1]], end);
   const { likely, sure, guessed } = chances;
@@ -1165,9 +1167,7 @@ function usePaging() {
           page,
         });
         // (not with this request's signal: another page may be loaded meanwhile)
-        void loadChances(plan, (action) => {
-          if (asked === current.current) dispatch(action);
-        });
+        void loadChances(plan, dispatch);
       })
       .catch(() => {})
       .finally(() => {
@@ -1259,12 +1259,14 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
     preferredModes.length > 0 &&
     !itineraries.some((it) => usesPreferredMode(it, state));
   // (right above the button for earlier ones)
-  const asked = itineraries.some((it) => it.chances === "asked");
-  const inTime = itineraries.flatMap(({ chances }) =>
-    chances && chances !== "asked" && chances.inTime !== undefined ? [chances.inTime] : [],
-  );
+  const asked = itineraries.some((it) => it.chances && !knownChances(it));
+  const inTime = itineraries.flatMap((it) => knownChances(it)?.inTime ?? []);
   const noneInTime =
-    cursors?.earlier !== undefined && !asked && inTime.length > 0 && Math.max(...inTime) < SURE;
+    cursors?.earlier !== undefined &&
+    !asked &&
+    inTime.length > 0 &&
+    Math.max(...inTime) < SURE &&
+    !itineraries.some(isWalk);
   const every = frequencies(itineraries);
   const fare = selected ? itineraryFare(selected, countryAt) : undefined;
   return (

@@ -81,7 +81,7 @@ class TransitTest {
         assertNull(planQuery(query, "en").toMap()["chances"])
         val plan = api.plan(query.copy(chances = true))
         assertEquals("true", http.requests.last().query.toMap()["chances"])
-        assertTrue(plan.itineraries.all { it.chancesAsked && it.chances == null })
+        assertTrue(plan.itineraries.all { it.chancesAsked == "c1" && it.chances == null })
 
         val asked = plan.chances!!
         val now = plan.withChances(asked, api.chances(asked))
@@ -94,17 +94,20 @@ class TransitTest {
             ),
             now.itineraries.map { it.chances },
         )
-        assertTrue(now.itineraries.none { it.chancesAsked })
+        assertTrue(now.itineraries.all { it.chancesAsked == null })
         assertEquals(listOf(false, true, false), now.itineraries.map { it.recommended })
         // no answer: the connections stay as they were
-        assertEquals(plan.itineraries.map { it.copy(chancesAsked = false) }, plan.withChances(asked, emptyMap()).itineraries)
+        assertEquals(plan.itineraries.map { it.copy(chancesAsked = null) }, plan.withChances(asked, emptyMap()).itineraries)
+        // the answer for an older search: the same trains, but another time, or the option is off
+        val other = ChancesToAsk("c0", asked.trips)
+        assertEquals(plan, plan.withChances(other, api.chances(asked)))
     }
 
     @Test
     fun `to be there by a time, the last sure one to leave is suggested, over all pages`() {
         val trips = plan("plan-koeln-duesseldorf").itineraries
         val asked = ChancesToAsk("c1", trips.map { it.id })
-        fun with(vararg inTime: Double) = TransitPlan(trips, earlierCursor = "EARLIER", chances = asked)
+        fun with(vararg inTime: Double, walk: TransitItinerary? = null) = TransitPlan(trips.map { it.copy(chancesAsked = "c1") }, walk, "EARLIER", chances = asked)
             .withChances(asked, trips.zip(inTime.toList()).associate { (trip, chance) -> trip.id to TripChances(Chances(trip.end, inTime = chance), false) })
         fun suggested(plan: TransitPlan) = plan.itineraries.map { it.recommended }
 
@@ -115,8 +118,13 @@ class TransitTest {
         assertTrue(with(0.8, 0.5, 0.0).noneInTime)
         assertFalse(with(0.8, 0.5, 0.0).copy(earlierCursor = null).noneInTime)
 
+        // no connection is suggested where walking is as quick, as the service does
+        val walk = trips[0].copy(durationS = 60.0)
+        assertEquals(listOf(false, false, false), suggested(with(0.8, 0.5, 0.0, walk = walk)))
+        assertFalse(with(0.8, 0.5, 0.0, walk = walk).noneInTime)
+
         // the first page's suggestion gives way to a later page's
-        val first = TransitPlan(trips.take(1).map { it.copy(chances = Chances(it.end, inTime = 0.97), recommended = true) } + trips.drop(1).map { it.copy(chancesAsked = true) })
+        val first = TransitPlan(trips.take(1).map { it.copy(chances = Chances(it.end, inTime = 0.97), recommended = true) } + trips.drop(1).map { it.copy(chancesAsked = "c2") })
         val next = ChancesToAsk("c2", trips.drop(1).map { it.id })
         val both = first.withChances(next, mapOf(trips[2].id to TripChances(Chances(trips[2].end, inTime = 0.95), true)))
         assertEquals(listOf(false, false, true), suggested(both))

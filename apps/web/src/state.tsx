@@ -17,7 +17,7 @@ import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
-import type { TransitItinerary, TripChances, VehicleKind } from "./transit/motis.ts";
+import type { Chances, TransitItinerary, TripChances, VehicleKind } from "./transit/motis.ts";
 import { storedModes, usesPreferredMode } from "./transit/preferences.ts";
 import type { FilterKey } from "./ui/nearbyRank.ts";
 
@@ -375,7 +375,7 @@ export type Action =
       page?: "earlier" | "later";
     }
   /** How sure the arrival is, by trip id; of `asked`, those that aren't in `trips` have none. */
-  | { type: "chancesLoaded"; asked: string[]; trips: Map<string, TripChances> }
+  | { type: "chancesLoaded"; asked: string; trips: Map<string, TripChances> }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
   | { type: "setPreferredModes"; modes: VehicleKind[] }
@@ -1180,7 +1180,8 @@ export function reducer(state: AppState, action: Action): AppState {
     case "chancesLoaded": {
       const suggests = [...action.trips.values()].some((c) => c.recommended);
       const itineraries = state.itineraries.map((it) => {
-        if (!action.asked.includes(it.id)) return it;
+        // (not the same train of a search with another time, or one with the option off)
+        if (!it.chances || !("asked" in it.chances) || it.chances.asked !== action.asked) return it;
         const { chances: _asked, recommended: before, ...trip } = it;
         const { chances, recommended = false } = action.trips.get(it.id) ?? {};
         return {
@@ -1192,7 +1193,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const next = { ...state, itineraries: suggestInTime(itineraries) };
       // the selection follows to the trip suggested now, but not from one somebody has chosen, or
       // may be reading by the time of a second page
-      const isFirst = !state.itineraries.some((it) => typeof it.chances === "object");
+      const isFirst = !state.itineraries.some(knownChances);
       const isChosen = selectTransitDefault(state).selectedRoute !== state.selectedRoute;
       return isFirst && !isChosen ? selectTransitDefault(next) : next;
     }
@@ -1281,11 +1282,18 @@ export function reducer(state: AppState, action: Action): AppState {
         addPlace: _addPlace,
         ...rest
       } = state;
-      // Back restores the trip, but our personal speeds, fuel and vehicle apply to every trip.
+      // Back restores the trip, but our personal speeds, fuel and vehicle, and whether to show how
+      // sure an arrival is, apply to every trip.
       const device = state.beforeTour?.options ?? state.options;
-      const { speeds, carFuel } = device;
+      const { speeds, carFuel, chances } = device;
       const tour = action.snapshot.beforeTour;
-      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
+      const planned = {
+        ...DEFAULT_ROUTE_OPTIONS,
+        ...action.snapshot.options,
+        speeds,
+        carFuel,
+        chances,
+      };
       // (a Tour's or a pinned route's vehicle is its own)
       const options = tour ? planned : withOwnVehicle(planned, device);
       const next: AppState = {
@@ -1313,7 +1321,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
       if (tour) {
-        const before = { ...tour.options, speeds, carFuel };
+        const before = { ...tour.options, speeds, carFuel, chances };
         next.beforeTour = { ...tour, options: withOwnVehicle(before, device) };
       }
       if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
@@ -1370,13 +1378,21 @@ function selectTransitDefault(state: AppState): AppState {
 /** What counts as sure. */
 export const SURE = 0.95;
 
+/** How sure the arrival is, once it is known. */
+export const knownChances = ({ chances }: TransitItinerary): Chances | undefined =>
+  chances && !("asked" in chances) ? chances : undefined;
+
+/** Walking the whole way: only listed when no connection is quicker (`withWalk`). */
+export const isWalk = ({ legs }: TransitItinerary) => legs.every((l) => l.kind === "walk");
+
 /**
  * To be there by a time: the last one to leave that is there in time in 95 of 100 cases, or the
  * surest, of all pages (the service, which has the same rule, only knows the first).
  */
 function suggestInTime(all: TransitItinerary[]): TransitItinerary[] {
-  const chance = (it: TransitItinerary) => (it.chances === "asked" ? 0 : (it.chances?.inTime ?? 0));
-  if (!all.some((it) => chance(it) > 0)) return all;
+  const chance = (it: TransitItinerary) => (it.cancelled ? 0 : (knownChances(it)?.inTime ?? 0));
+  // (nor does it suggest one where walking is as quick)
+  if (all.some(isWalk) || !all.some((it) => chance(it) > 0)) return all;
   const sure = all.filter((it) => chance(it) >= SURE);
   const [top] = sure.length
     ? sure.sort((a, b) => b.start - a.start)
@@ -1389,6 +1405,11 @@ function suggestInTime(all: TransitItinerary[]): TransitItinerary[] {
 /** Itineraries of two pages, without duplicates, sorted by departure. */
 function mergeItineraries(a: TransitItinerary[], b: TransitItinerary[]): TransitItinerary[] {
   const byId = new Map([...a, ...b].map((i) => [i.id, i]));
+  // (those of a page there may be no answer for)
+  for (const it of a) {
+    const [chances, again] = [knownChances(it), byId.get(it.id)];
+    if (chances && again) byId.set(it.id, { ...again, chances });
+  }
   return [...byId.values()].sort((x, y) => x.start - y.start || x.end - y.end);
 }
 

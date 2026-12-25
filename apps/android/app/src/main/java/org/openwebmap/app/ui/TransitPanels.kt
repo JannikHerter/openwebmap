@@ -565,7 +565,7 @@ private fun TransitItinerary.atArrival(at: Long): String =
 @Composable
 private fun Arrival(itinerary: TransitItinerary) {
     val chances = itinerary.chances
-    if (chances == null && !itinerary.chancesAsked) return
+    if (chances == null && itinerary.chancesAsked == null) return
     val inTime = chances?.inTime
     val sure = chances?.sure
     val text = when {

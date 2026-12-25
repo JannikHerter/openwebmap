@@ -530,12 +530,12 @@ test("how sure the arrival is comes after the connections and leaves the chosen 
   expect(app.asked(CHANCES).map((url) => url.searchParams.get("id"))).toEqual(["a-plan"]);
   expect(row(0).textContent).not.toContain("a guess");
   expect(row(1).textContent).toMatch(/95% sure by .* · a guess/);
-  expect(row(2).textContent).toContain("Usually by");
+  expect(row(2).textContent).toContain("50% sure by");
   expect(row(1).textContent).toContain("Recommended");
   expect(row(2).textContent).not.toContain("Recommended");
   // (somebody may be reading it)
   expect(row(0).getAttribute("aria-pressed")).toBe("true");
-  expect(text(app, ".route-details")).toContain("in 95 of 100 cases by");
+  expect(text(app, ".route-details")).toContain("in 95 of 100.");
 });
 
 test("to be there by a time: how sure each connection is, and to look at earlier ones", async () => {

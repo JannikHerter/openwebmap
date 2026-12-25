@@ -173,6 +173,11 @@ describe("reducer", () => {
     const saved = reducer(left, { type: "setOptions", options: { speeds } });
     const reopened = reducer(saved, { type: "restore", snapshot: snapshotOf(tour) });
     expect(reopened.beforeTour?.options.speeds).toEqual(speeds);
+    // (so is what the lists show)
+    const sure = reducer(left, { type: "setOptions", options: { chances: true } });
+    expect(reducer(sure, { type: "restore", snapshot: snapshotOf(driving) }).options.chances).toBe(
+      true,
+    );
     const changed = reducer(reopened, {
       type: "setOptions",
       options: { speeds: { pedestrian: 4 } },
@@ -913,5 +918,51 @@ describe("routeRequestKey", () => {
     expect(routeRequestKey(wheelchair)).not.toBe(key);
     const tolls = { ...trip, options: { ...trip.options, avoidTolls: !trip.options.avoidTolls } };
     expect(routeRequestKey(tolls)).toBe(key);
+  });
+});
+
+describe("how sure the arrivals are", () => {
+  const chancesId = "of this search";
+  const { itineraries } = parsePlan({ ...connections, chancesId } as MotisPlanResponse);
+  const answer = (asked: string, inTime: number[]) => ({
+    type: "chancesLoaded" as const,
+    asked,
+    trips: new Map(
+      inTime.map((chance, i) => [
+        itineraries[i]?.id ?? "",
+        { chances: { likely: 0, inTime: chance, guessed: false } },
+      ]),
+    ),
+  });
+  const search = reducer(initialState, { type: "itinerariesLoaded", itineraries });
+  const suggested = (state: AppState) => state.itineraries.map((it) => it.recommended === true);
+
+  it("an answer for another search with the same trains is left out", () => {
+    const now = reducer(search, answer("of an older search", [0.97]));
+    expect(now.itineraries).toEqual(search.itineraries);
+    expect(suggested(reducer(search, answer(chancesId, [0.97])))).toEqual([true, false, false]);
+  });
+
+  it("none is suggested where walking is as quick, and never a cancelled one", () => {
+    const [first, ...others] = itineraries;
+    if (!first) throw new Error("not in the Köln fixture");
+    const walk = { ...first, id: "walk", legs: first.legs.filter((l) => l.kind === "walk") };
+    const { chances: _none, ...onFoot } = walk;
+    const listed = (all: typeof itineraries) =>
+      reducer(search, { type: "itinerariesLoaded", itineraries: all });
+    const answered = (all: typeof itineraries) =>
+      suggested(reducer(listed(all), answer(chancesId, [0.99, 0.96, 0.5])));
+    expect(answered([onFoot, ...itineraries])).toEqual([false, false, false, false]);
+    expect(answered([first, ...others.map((it) => ({ ...it, cancelled: true }))])).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("another page keeps what is known", () => {
+    const known = reducer(search, answer(chancesId, [0.97]));
+    const paged = reducer(known, { type: "itinerariesLoaded", page: "later", itineraries });
+    expect(paged.itineraries[0]?.chances).toEqual(known.itineraries[0]?.chances);
   });
 });

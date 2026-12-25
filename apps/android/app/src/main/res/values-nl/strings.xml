@@ -394,11 +394,11 @@
     <string name="recommendedConnection">Aanbevolen</string>
     <string name="chancesAsked">Berekenen hoe zeker de aankomst is …</string>
     <string name="chancesSure">95%% zeker om %1$s aangekomen</string>
-    <string name="chancesUnsure">Meestal om %1$s aangekomen, maar het kan veel later worden</string>
+    <string name="chancesUnsure">50%% zeker om %1$s aangekomen, maar het kan veel later worden</string>
     <string name="chancesInTime">%1$s%% zeker op tijd</string>
     <string name="chancesGuess">geschat</string>
     <string name="chancesGuessNote">Niet alle vertragingen zijn hier gemeten, dus dit is een schatting.</string>
-    <string name="chancesNote">Meestal ben je er om %1$s, in 95 van de 100 gevallen om %2$s, ook als je een overstap mist en de eerstvolgende goede verbinding neemt.</string>
+    <string name="chancesNote">In de helft van de gevallen ben je er om %1$s, in 95 van de 100 om %2$s. Gemiste overstappen zijn meegerekend, met de eerstvolgende goede verbinding.</string>
     <string name="chancesNoneInTime">Geen hiervan is zeker genoeg op tijd. Bekijk eerdere.</string>
     <string name="riskyChange">Krappe overstap in %1$s (%2$s): mis je die, dan kom je %3$s later aan.</string>
     <string name="riskyLastChange">Krappe overstap in %1$s (%2$s): mis je die, dan is er binnen een dag geen andere verbinding.</string>

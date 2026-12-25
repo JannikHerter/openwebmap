@@ -394,11 +394,11 @@
     <string name="recommendedConnection">Empfohlen</string>
     <string name="chancesAsked">Wie sicher ist die Ankunft? Wird berechnet …</string>
     <string name="chancesSure">Zu 95 %% bis %1$s da</string>
-    <string name="chancesUnsure">Meist bis %1$s da, es kann aber viel später werden</string>
+    <string name="chancesUnsure">Zu 50 %% bis %1$s da, es kann aber viel später werden</string>
     <string name="chancesInTime">Zu %1$s %% pünktlich da</string>
     <string name="chancesGuess">geschätzt</string>
     <string name="chancesGuessNote">Nicht alle Verspätungen hier sind gemessen, deshalb ist das eine Schätzung.</string>
-    <string name="chancesNote">Meist sind Sie bis %1$s da, in 95 von 100 Fällen bis %2$s, auch wenn Sie einen Umstieg verpassen und den nächstbesten Weg nehmen.</string>
+    <string name="chancesNote">In der Hälfte der Fälle sind Sie bis %1$s da, in 95 von 100 bis %2$s. Verpasste Umstiege sind eingerechnet, mit dem nächstbesten Weg danach.</string>
     <string name="chancesNoneInTime">Keine davon ist sicher genug pünktlich da. Sehen Sie sich frühere an.</string>
     <string name="riskyChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, kommen Sie %3$s später an.</string>
     <string name="riskyLastChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, gibt es innerhalb eines Tages keine andere Verbindung.</string>

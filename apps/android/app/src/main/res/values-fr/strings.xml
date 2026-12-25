@@ -394,11 +394,11 @@
     <string name="recommendedConnection">Recommandé</string>
     <string name="chancesAsked">Calcul de la fiabilité de l\'arrivée…</string>
     <string name="chancesSure">Arrivée avant %1$s, sûre à 95 %%</string>
-    <string name="chancesUnsure">En général avant %1$s, mais cela peut être bien plus tard</string>
+    <string name="chancesUnsure">Arrivée avant %1$s, sûre à 50 %%, mais cela peut être bien plus tard</string>
     <string name="chancesInTime">À l\'heure, sûr à %1$s %%</string>
     <string name="chancesGuess">estimation</string>
     <string name="chancesGuessNote">Tous les retards ne sont pas mesurés ici : c\'est une estimation.</string>
-    <string name="chancesNote">En général, vous arrivez avant %1$s, et dans 95 cas sur 100 avant %2$s, même si vous manquez une correspondance et prenez la meilleure suite.</string>
+    <string name="chancesNote">Dans la moitié des cas, vous arrivez avant %1$s, dans 95 sur 100 avant %2$s. Les correspondances manquées sont comptées, avec la meilleure suite.</string>
     <string name="chancesNoneInTime">Aucun de ces trajets n\'est assez sûr d\'arriver à l\'heure. Regardez les précédents.</string>
     <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>
     <string name="riskyLastChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, il n’y a pas d’autre trajet dans la journée qui suit.</string>

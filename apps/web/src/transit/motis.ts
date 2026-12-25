@@ -296,8 +296,8 @@ export interface TransitItinerary {
   cancelled: boolean;
   /** The service suggests this one: soon there, few changes, little lost if one fails. */
   recommended?: boolean;
-  /** How sure the arrival is: being worked out, or there. */
-  chances?: "asked" | Chances;
+  /** How sure the arrival is: `asked` for with this id, or there. */
+  chances?: { asked: string } | Chances;
 }
 
 /**
@@ -686,7 +686,10 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
     itineraries: trips
       // only itineraries that use transit; walking the whole way is `walk`
       .filter((it) => it.legs.some((l) => l.kind === "transit"))
-      .map((it): TransitItinerary => (res.chancesId ? { ...it, chances: "asked" } : it)),
+      .map(
+        (it): TransitItinerary =>
+          res.chancesId ? { ...it, chances: { asked: res.chancesId } } : it,
+      ),
   };
   if (res.chancesId) plan.chances = { id: res.chancesId, trips: trips.map((it) => it.id) };
   const walk = res.direct.find((d) => d.legs.every((l) => l.mode === "WALK"));
