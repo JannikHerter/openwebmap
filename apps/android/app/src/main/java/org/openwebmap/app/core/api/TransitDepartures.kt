@@ -12,7 +12,7 @@ private fun TransitStop.station(): String? {
 private data class Connection(val from: String, val to: String, val vehicle: VehicleKind, val fare: Fare?)
 
 private fun connection(trip: TransitItinerary): Connection? {
-    if (trip.cancelled || trip.transfers != 0 || trip.legs.any { it.steps || it.stepsUnchecked }) return null
+    if (trip.cancelled || trip.sections != null || trip.transfers != 0 || trip.legs.any { it.steps || it.stepsUnchecked }) return null
     val ride = trip.legs.singleOrNull { it.kind != LegKind.WALK } ?: return null
     if (ride.kind != LegKind.TRANSIT || ride.mode !in REGIONAL_MODES || ride.mode == "OTHER" ||
         ride.stayOn || ride.line.isNullOrBlank() || ride.from.cancelled || ride.to.cancelled

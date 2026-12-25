@@ -59,30 +59,57 @@ private fun rideNow(leg: TransitLeg, trip: MotisItinerary): TransitLeg? {
 private fun stopNow(found: TransitStop, now: TransitStop) =
     found.copy(track = now.track, trackChanged = now.trackChanged, cancelled = now.cancelled, time = now.time ?: found.time)
 
-/** The trip with its rides, and the ways on after a missed change, as those runs (by trip id) go now. */
-internal fun withRuns(trip: TransitItinerary, runs: Map<String, MotisItinerary>): TransitItinerary {
-    val rides = trip.legs.map { leg -> leg.run?.let { runs[it.id] }?.let { rideNow(leg, it) } ?: leg }
-    val next = trip.legs.indexOfFirst { it.isRide }
-    val legs = rides.mapIndexed { i, leg ->
+/** The legs of a trip (of one section), and the ways on after a missed change, as those runs (by trip id) go now. */
+private fun legsNow(found: List<TransitLeg>, runs: Map<String, MotisItinerary>): List<TransitLeg> {
+    val rides = found.map { leg -> leg.run?.let { runs[it.id] }?.let { rideNow(leg, it) } ?: leg }
+    val next = found.indexOfFirst { it.isRide }
+    return rides.mapIndexed { i, leg ->
         if (leg.isRide) {
             return@mapIndexed leg.copy(ifMissed = leg.ifMissed?.let { it.copy(trip = it.trip?.let { way -> withRuns(way, runs) }) })
         }
         // As in a new search: one walks to the first stop when its train comes, and on from every
         // other when one gets there
-        val before = trip.legs.subList(0, i).indexOfLast { it.isRide }
+        val before = found.subList(0, i).indexOfLast { it.isRide }
         val later = when {
-            before >= 0 -> rides[before].end - trip.legs[before].end
-            next >= 0 -> rides[next].start - trip.legs[next].start
+            before >= 0 -> rides[before].end - found[before].end
+            next >= 0 -> rides[next].start - found[next].start
             else -> 0
         }
-        leg.copy(start = leg.start + later, end = leg.end + later)
+        leg.movedBy(later)
     }
-    if (legs.isEmpty()) return trip
+}
+
+private fun TransitLeg.movedBy(ms: Long) = copy(start = start + ms, end = end + ms)
+
+/** The trip as those runs go now. With stops on the way each section by itself. */
+internal fun withRuns(trip: TransitItinerary, runs: Map<String, MotisItinerary>): TransitItinerary {
+    if (trip.legs.isEmpty()) return trip
+    val parts = trip.parts.map { legsNow(it, runs) }.toMutableList()
+    val sections = trip.sections?.let { found ->
+        val now = mutableListOf<TransitSection>()
+        found.forEachIndexed { k, section ->
+            val part = parts[k]
+            val old = trip.parts[k]
+            var start = section.start + if (part.isEmpty()) 0 else part.first().start - old.first().start
+            var end = section.end + if (part.isEmpty()) 0 else part.last().end - old.last().end
+            // one leaves the stop before when the stay there is over, however late one came
+            val late = now.lastOrNull()?.let { it.end + it.stayMin * MIN - start } ?: 0
+            if (late > 0) {
+                val ride = part.indexOfFirst { it.isRide }
+                parts[k] = part.mapIndexed { i, leg -> if (ride < 0 || i < ride) leg.movedBy(late) else leg }
+                start += late
+                if (ride < 0) end += late
+            }
+            now += section.copy(start = start, end = end)
+        }
+        now
+    }
+    val legs = parts.flatten()
     val start = trip.start + legs.first().start - trip.legs.first().start
     val end = trip.end + legs.last().end - trip.legs.last().end
     return trip.copy(
         start = start, end = end, durationS = (end - start) / 1000.0, legs = legs,
-        realTime = legs.any { it.realTime }, cancelled = legs.any { it.cancelled },
+        realTime = legs.any { it.realTime }, cancelled = legs.any { it.cancelled }, sections = sections,
     )
 }
 
@@ -105,7 +132,14 @@ data class TripFailure(
 /** The first thing that goes wrong. What comes after it doesn't matter any more. */
 fun failureOf(trip: TransitItinerary): TripFailure? {
     var ready: Long? = null
+    var section = 0
+    val sections = trip.sections.orEmpty()
     trip.legs.forEachIndexed { index, leg ->
+        // on from a stop on the way: after the stay there (and the way there, if that has no legs)
+        while (section + 1 < sections.size && sections[section + 1].from <= index) {
+            val over = sections[section++]
+            ready = ready?.let { it + over.stayMin * MIN + if (over.missing) over.end - over.start else 0 }
+        }
         val there = ready
         if (!leg.isRide) {
             ready = there?.let { it + (leg.durationS * 1000).toLong() }

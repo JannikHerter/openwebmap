@@ -71,12 +71,13 @@ private fun changeText(change: TripChange): String {
     }
 }
 
+/** `toStop`: it leads to the next stop on the way, not to the destination. */
 @Composable
-private fun wayOnText(trip: TransitItinerary): String? {
+private fun wayOnText(trip: TransitItinerary, toStop: Boolean): String? {
     val context = LocalContext.current
     val first = trip.legs.firstOrNull { it.kind == LegKind.TRANSIT } ?: return null
     return stringResource(
-        R.string.tripGoOnWith, first.shownName, clockTime(context, first.start, zoneAt(first.from.lngLat)),
+        if (toStop) R.string.tripGoOnToStop else R.string.tripGoOnWith, first.shownName, clockTime(context, first.start, zoneAt(first.from.lngLat)),
         clockTime(context, trip.end, zoneAt(trip.legs.last().to.lngLat)),
     )
 }
@@ -98,7 +99,7 @@ internal fun LiveStatus(found: TransitItinerary, live: LiveTrip, onSearch: () ->
                         OwmIcon(R.drawable.ic_warning, null, size = 20.dp, tint = colors.onErrorContainer)
                         Column(Modifier.padding(start = 8.dp)) {
                             Text(failureText(failure), fontWeight = FontWeight.SemiBold, color = colors.onErrorContainer)
-                            failure.wayOn?.let { wayOnText(it) }?.let { Text(it, color = colors.onErrorContainer) }
+                            failure.wayOn?.let { wayOnText(it, failure.index < (live.trip.sections?.last()?.from ?: 0)) }?.let { Text(it, color = colors.onErrorContainer) }
                         }
                     }
                 }

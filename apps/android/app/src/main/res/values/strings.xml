@@ -425,6 +425,14 @@
     <string name="tripRideCancelled">%1$s from %2$s is cancelled.</string>
     <string name="tripStopSkipped">%1$s doesn\'t stop in %2$s.</string>
     <string name="tripGoOnWith">Take %1$s at %2$s instead: you arrive at %3$s.</string>
+    <string name="transitNoStops">The connections shown go from start to destination without your stops: the server doesn\'t plan them yet.</string>
+    <string name="transitMaxStops">Public transport: at most %1$d stops on the way.</string>
+    <string name="transitStopsOnFoot">With stops on the way, shared vehicles and P+R aren\'t used.</string>
+    <string name="noSection">No connection from %1$s to %2$s.</string>
+    <string name="riskyAfterStop">Little time after %1$s: miss %2$s and you arrive %3$s later.</string>
+    <string name="riskyLastAfterStop">Little time after %1$s: miss %2$s and there is no other connection within a day.</string>
+    <string name="ifMissedNextStop">If you miss %1$s: you reach the next stop at %2$s</string>
+    <string name="tripGoOnToStop">Take %1$s at %2$s instead: you reach the next stop at %3$s.</string>
     <string name="tripSearchAgain">Find other connections</string>
     <string name="tripNoTimeToChange">Not enough time to change</string>
     <string name="stepFree">Step-free</string>

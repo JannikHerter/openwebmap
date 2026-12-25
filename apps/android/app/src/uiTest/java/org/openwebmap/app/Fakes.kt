@@ -210,7 +210,7 @@ class FakeHttp(private val context: Context) : Http {
                     trip.put("legs", org.json.JSONArray().put(trip.getJSONArray("legs").getJSONObject(0))).put("duration", 3993)
                     it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
                 }
-            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
+            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else if (plansStops && query.any { it.first == "stops" }) planWithStop() else fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
@@ -320,6 +320,29 @@ class FakeHttp(private val context: Context) : Http {
     /** How late the rides of [transitPlan] run now, in minutes by trip id. The others' runs don't answer. */
     @Volatile
     var runsLate = emptyMap<String, Int>()
+
+    /** Whether the server plans the stops on the way; one from before them leaves them out. */
+    @Volatile
+    var plansStops = false
+
+    /** The second way of [planWithStop] has no connection. */
+    @Volatile
+    var missingAfterStop = false
+
+    /** The first connection of [transitPlan] as a trip with a stop between its rides, there from 17:56 to 17:58. */
+    private fun planWithStop(): String {
+        val plan = org.json.JSONObject(fixture(transitPlan))
+        val trip = plan.getJSONArray("itineraries").getJSONObject(0)
+        val legs = trip.getJSONArray("legs")
+        legs.getJSONObject(3).getJSONObject("ifMissed").put("risky", true).put("endTime", "2026-11-20T19:26:00Z")
+        if (missingAfterStop) repeat(2) { legs.remove(3) }
+        fun section(legs: Int, start: String, end: String) = org.json.JSONObject().put("legs", legs).put("startTime", start).put("endTime", end)
+        val there = section(3, trip.getString("startTime"), "2026-11-20T17:56:00Z").put("stayMin", 2)
+        val on = if (missingAfterStop) section(0, "2026-11-20T17:58:00Z", "2026-11-20T18:38:00Z").put("missing", true)
+        else section(2, "2026-11-20T17:58:00Z", trip.getString("endTime"))
+        trip.put("sections", org.json.JSONArray().put(there).put(on))
+        return plan.put("stops", 1).put("itineraries", org.json.JSONArray().put(trip)).toString()
+    }
 
     /** The runs asked about, in order. */
     val runsAsked = java.util.concurrent.CopyOnWriteArrayList<String>()

@@ -107,14 +107,12 @@ internal fun WaypointList(
     start: Place?,
     via: List<Place>,
     destination: Place?,
-    transit: Boolean,
     canSwap: Boolean,
     legs: List<LegLabel>,
 ) {
     val points = buildList {
         add(Point(PointKind.START, start))
-        // a connection by train has no stops on the way: they wait for the other tabs
-        if (!transit) via.forEachIndexed { i, stop -> add(Point(PointKind.STOP, stop, i)) }
+        via.forEachIndexed { i, stop -> add(Point(PointKind.STOP, stop, i)) }
         add(Point(PointKind.DESTINATION, destination))
     }
     val reorderable = points.size >= 3 && destination != null

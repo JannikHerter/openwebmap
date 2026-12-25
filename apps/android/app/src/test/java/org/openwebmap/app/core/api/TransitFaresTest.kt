@@ -264,6 +264,38 @@ class TransitFaresTest {
         assertEquals(10, frequencies(listOf(s7(0, "a"), s7(9, "b"), s7(20, "c"), s7(30, "d")))["b"])
     }
 
+    /** Stops on the way between `parts`; `missing`: the second way has no connection. */
+    private fun chain(vararg parts: List<TransitLeg>, missing: Boolean = false) = trip(parts.toList().flatten()).copy(
+        sections = parts.mapIndexed { k, _ -> TransitSection(parts.take(k).sumOf { it.size }, T0, T0, missing = missing && k == 1) },
+    )
+
+    @Test
+    fun `with stops on the way the tickets of the sections are added`() {
+        val there = ride("REGIONAL_RAIL", amsterdam, utrecht)
+        val back = ride("REGIONAL_RAIL", utrecht, amsterdam)
+        val both = Fare.Estimate(2 * (itineraryFare(trip(listOf(there))) as Fare.Estimate).cents)
+        assertEquals(both, itineraryFare(chain(listOf(there), listOf(back))))
+        // a way on foot costs nothing
+        assertEquals(both, itineraryFare(chain(listOf(there), listOf(walk(utrecht, utrecht)), listOf(back))))
+        // nothing is said when a section has no connection or its fare isn't known
+        assertNull(itineraryFare(chain(listOf(there), emptyList(), missing = true)))
+        assertNull(itineraryFare(chain(listOf(there), listOf(ride("COACH", utrecht, amsterdam)))))
+    }
+
+    @Test
+    fun `with stops on the way the Deutschlandticket covers it, but no price of a single ticket is said`() {
+        val local = listOf(ride("REGIONAL_RAIL", berlinHbf, potsdamHbf))
+        assertEquals(Fare.Deutschlandticket, itineraryFare(chain(local, listOf(ride("REGIONAL_RAIL", potsdamHbf, berlinHbf)))))
+        assertNull(itineraryFare(chain(local, listOf(ride("REGIONAL_RAIL", amsterdam, utrecht)))))
+    }
+
+    @Test
+    fun `trips with stops on the way aren't grouped by their only ride`() {
+        val there = listOf(ride("REGIONAL_RAIL", amsterdam, utrecht, line = "IC"))
+        val trips = listOf(chain(there, listOf(walk(utrecht, utrecht))), chain(there, emptyList()))
+        assertEquals(2, departureGroups(trips).size)
+    }
+
     private companion object {
         const val MIN = 60_000L
     }

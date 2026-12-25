@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.api.MAX_TRANSIT_STOPS
 import org.openwebmap.app.core.api.visitFrom
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.live.LiveLink
@@ -267,8 +268,7 @@ private fun sharedDirections(link: String): Incoming {
         else -> return Incoming.UnsupportedLink
     }
     val via = params["waypoints"]?.split('|').orEmpty()
-    // The transit planner only uses the two endpoints.
-    if (via.size > MAX_VIA_STOPS || (mode == "transit" && via.isNotEmpty())) return Incoming.UnsupportedLink
+    if (via.size > (if (mode == "transit") MAX_TRANSIT_STOPS else MAX_VIA_STOPS)) return Incoming.UnsupportedLink
     val destination = params["destination"] ?: return Incoming.UnsupportedLink
     val names = mutableMapOf<Int, String>()
     val stops = (listOf(params["origin"]) + via + destination).mapIndexed { i, raw ->

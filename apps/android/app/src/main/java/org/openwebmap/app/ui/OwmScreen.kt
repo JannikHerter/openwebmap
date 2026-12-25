@@ -1096,8 +1096,7 @@ private fun MapEffects(
                 sharedShown.forEach { add(it.place to "shared") }
                 if (ui.besideCard.panel in ROUTE_PANELS) {
                     ui.from?.let { add(it to "start") }
-                    // a train plan goes from start to destination: the stops on the way are the car's
-                    if (!prefs.transit) ui.via.forEach { add(it to "stop") }
+                    ui.via.forEach { add(it to "stop") }
                     ui.to?.let { add(it to "destination") }
                     // what was found along the route (web: AlongRoute.tsx's purple dots)
                     if (!prefs.transit) ui.along?.places?.forEach { add(it.place to "along") }
@@ -1111,7 +1110,7 @@ private fun MapEffects(
                 } else if (ui.panel != Panel.MEASURE) {
                     if (ui.overTrip) {
                         ui.from?.let { add(it to "start") }
-                        if (!prefs.transit) ui.via.forEach { add(it to "stop") }
+                        ui.via.forEach { add(it to "stop") }
                         ui.to?.let { add(it to "destination") }
                     }
                     ui.place?.let { add(it to if (ui.overTrip) "overTrip" else "selected") }

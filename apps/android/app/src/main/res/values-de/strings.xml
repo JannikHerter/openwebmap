@@ -411,6 +411,14 @@
     <string name="tripRideCancelled">%1$s ab %2$s fällt aus.</string>
     <string name="tripStopSkipped">%1$s hält nicht in %2$s.</string>
     <string name="tripGoOnWith">Nehmen Sie stattdessen %1$s um %2$s: Ankunft %3$s.</string>
+    <string name="transitNoStops">Die Verbindungen gehen vom Start zum Ziel, ohne Ihre Zwischenstopps: Der Server plant sie noch nicht mit ein.</string>
+    <string name="transitMaxStops">ÖPNV: höchstens %1$d Zwischenstopps.</string>
+    <string name="transitStopsOnFoot">Mit Zwischenstopps werden Leihfahrzeuge und P+R nicht genutzt.</string>
+    <string name="noSection">Keine Verbindung von %1$s nach %2$s.</string>
+    <string name="riskyAfterStop">Wenig Zeit nach %1$s: Wenn Sie %2$s verpassen, kommen Sie %3$s später an.</string>
+    <string name="riskyLastAfterStop">Wenig Zeit nach %1$s: Wenn Sie %2$s verpassen, gibt es innerhalb eines Tages keine andere Verbindung.</string>
+    <string name="ifMissedNextStop">Falls Sie %1$s verpassen: am nächsten Zwischenstopp um %2$s</string>
+    <string name="tripGoOnToStop">Nehmen Sie stattdessen %1$s um %2$s: am nächsten Zwischenstopp um %3$s.</string>
     <string name="tripSearchAgain">Andere Verbindungen suchen</string>
     <string name="tripNoTimeToChange">Zu wenig Zeit zum Umsteigen</string>
     <string name="stepFree">Stufenlos</string>

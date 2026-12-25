@@ -106,6 +106,7 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -3573,6 +3574,59 @@ open class AppFlowTest : AppTest() {
     private fun at(utc: String) = clockTime(app, ofThatDay(utc))
 
     @Test
+    fun publicTransportGoesOverAStopAndStaysThere() {
+        fakeHttp().plansStops = true
+        app.container.settings.update { it.copy(transit = true) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("itinerary-0")
+        tap("addStop")
+        searchAndChoose("Rudolfplatz", fromHome = false)
+        waitForTag("stopField-0")
+        fun asked() = fakeHttp().planQueries.last()
+        compose.waitUntil(10_000) { asked()["stops"] != null }
+        assertNull(asked()["stay"])
+        waitForTag("itinerary-0")
+        // the stay is entered at the stop, and asked for
+        tap("editStop-0")
+        waitForTag("visitDialog")
+        tap("stayChip")
+        tap("stay-60")
+        tap("visitDone")
+        compose.waitUntil(10_000) { asked()["stay"] == "1-60" }
+        waitForTag("itinerary-0")
+        val times = "${at("17:56")} – ${at("17:58")}"
+        scrollToInSheet("stopTime-0").assert(hasAnyDescendant(hasText(times, substring = true)))
+        // one trip, whose risk is how late one is at the destination then
+        val name = vm().ui.value.via.single().name
+        val later = org.openwebmap.app.core.text.formatDuration(3600.0, vm().strings)
+        scrollToInSheet("itinerary-0")
+        waitForText(app.getString(R.string.riskyAfterStop, name, "ICE 118", later))
+        saveScreen("transit-stop")
+        tap("itinerary-0")
+        scrollToInSheet("visit-1").assert(hasAnyDescendant(hasText(times, substring = true)))
+        saveScreen("transit-stop-trip")
+        assertEquals(1, compose.onAllNodesWithText(app.getString(R.string.ifMissedLater, "ICE 118", at("19:26"), later)).fetchSemanticsNodes().size)
+        pressBack()
+        waitForTag("itinerary-0")
+        // the way on from the stop has no connection: which one is said, the other stays
+        fakeHttp().missingAfterStop = true
+        tap(hasContentDescription(app.getString(R.string.refreshRoute)))
+        waitForTag("noSection-1")
+        scrollToInSheet("itinerary-0").assertTextContains("RB 48")
+        saveScreen("transit-stop-missing")
+        // a server from before stops on the way leaves them out: said, and no times at the stop
+        fakeHttp().plansStops = false
+        tap(hasContentDescription(app.getString(R.string.refreshRoute)))
+        waitForText(app.getString(R.string.transitNoStops))
+        assertEquals(0, shown("stopTimes"))
+        tap("removeStop-0")
+        compose.waitUntil(10_000) { asked()["stops"] == null }
+        app.container.settings.update { it.copy(transit = false) }
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -3581,7 +3635,6 @@ open class AppFlowTest : AppTest() {
         tap("mode-TRANSIT")
         waitForTag("itinerary-0")
         assertEquals(0, shown("route-0"))
-        assertEquals(0, shown("addStop"))
         // the recorded connections: RB 48, then ICE 118, with whose timetables they are
         waitForText("RB 48")
         waitForTag("transitAttribution")

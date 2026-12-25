@@ -411,6 +411,14 @@
     <string name="tripRideCancelled">%1$s au départ de %2$s est supprimé.</string>
     <string name="tripStopSkipped">%1$s ne s’arrête pas à %2$s.</string>
     <string name="tripGoOnWith">Prenez plutôt %1$s à %2$s : arrivée à %3$s.</string>
+    <string name="transitNoStops">Les trajets vont du départ à la destination sans vos étapes : le serveur ne les prend pas encore en compte.</string>
+    <string name="transitMaxStops">Transports en commun : %1$d étapes au maximum.</string>
+    <string name="transitStopsOnFoot">Avec des étapes, les véhicules partagés et le P+R ne sont pas utilisés.</string>
+    <string name="noSection">Aucune liaison de %1$s à %2$s.</string>
+    <string name="riskyAfterStop">Peu de temps après %1$s : si vous manquez %2$s, vous arrivez %3$s plus tard.</string>
+    <string name="riskyLastAfterStop">Peu de temps après %1$s : si vous manquez %2$s, il n’y a pas d’autre liaison dans la journée.</string>
+    <string name="ifMissedNextStop">Si vous manquez %1$s : prochaine étape à %2$s</string>
+    <string name="tripGoOnToStop">Prenez plutôt %1$s à %2$s : prochaine étape à %3$s.</string>
     <string name="tripSearchAgain">Chercher d’autres trajets</string>
     <string name="tripNoTimeToChange">Pas assez de temps pour changer</string>
     <string name="stepFree">Sans marches</string>

@@ -147,4 +147,39 @@ class LiveTripTest {
         val down = refreshTrip(live, at("17:46")) { null }
         assertEquals(LiveTrip(live.trip, at("17:45"), at("17:46"), failed = true), down)
     }
+
+    /** RB 48 to a stop, [stayMin] there, then the ICE and its walks: what is between them was a change. */
+    private fun withStop(stayMin: Int, missing: Boolean = false): TransitItinerary {
+        val legs = plan[0].legs
+        val second = if (missing) emptyList() else listOf(legs[2], ice.copy(ifMissed = MotisIfMissed(itinerary = wayOn)), legs[4])
+        return parseItinerary(
+            plan[0].copy(
+                legs = legs.take(2) + second,
+                sections = listOf(
+                    MotisSection(2, "2026-11-20T17:50:00Z", "2026-11-20T17:54:00Z", stayMin),
+                    if (missing) MotisSection(0, rb.endTime, "2026-11-20T19:00:00Z", missing = true)
+                    else MotisSection(3, rb.endTime, "2026-11-20T18:26:00Z"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `with a stop on the way a delay moves only its own section, if the stay takes it in`() {
+        val trip = withRuns(withStop(0), mapOf(run(rb, departs = 0, arrives = 1), run(ice)))
+        // one leaves the stop a minute later, and its train goes as planned
+        assertEquals(listOf("17:50", "17:52", "17:55", "17:58", "18:24"), trip.legs.map { clock(it.start) })
+        assertEquals(listOf("17:50-17:55", "17:55-18:26"), trip.sections!!.map { "${clock(it.start)}-${clock(it.end)}" })
+        assertNull(failureOf(trip))
+    }
+
+    @Test
+    fun `the stay belongs to the time one needs to catch the ride after it`() {
+        assertNull(failureOf(withRuns(withStop(2), mapOf(run(rb)))))
+        val late = failureOf(withRuns(withStop(2), mapOf(run(rb, departs = 0, arrives = 1))))!!
+        assertEquals(3 to FailureKind.MISSED, late.index to late.why)
+        assertEquals("17:59", clock(late.ready))
+        // a way that is missing at the end has no ride to miss
+        assertNull(failureOf(withStop(2, missing = true)))
+    }
 }
