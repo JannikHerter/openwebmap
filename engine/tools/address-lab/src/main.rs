@@ -301,7 +301,8 @@ fn lines(store: &str, country: &str) -> io::Result<()> {
         let houses = evidence.houses_along(line);
         writeln!(out, "{}\t{}\t{} houses", line.id, line.tags.get(key).unwrap_or(""), houses.len())?;
         for house in houses {
-            let (Some(at), Some(answer)) = (middle(&house.shape), evidence.ask(&Rules::default(), &house, country))
+            let (Some(at), Some(answer)) =
+                (middle(&house.shape), evidence.ask(&Rules::default(), &house, country))
             else {
                 continue;
             };
@@ -350,7 +351,9 @@ fn show(store: &str, country: &str, ids: &[&str]) -> io::Result<()> {
 /// Every named or addressed object's answer from all evidence, and again from only what its piece of the map needs. They have to be equal: that
 /// shows both that pieces have no seams, and that nothing beyond `Thing::reach` and `Thing::evidence` can change an answer.
 fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
-    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any() || t.get("name").is_some())?;
+    let (things, groups) = osm::read(Path::new(store), |_, t| {
+        uses(t).any() || t.get("name").or(t.get("addr:interpolation")).is_some()
+    })?;
     let (rules, all) = (Rules::default(), Evidence::new(&things, &groups));
     let mut squares: BTreeMap<(u32, u32), Vec<&Thing>> = BTreeMap::new();
     let first = things.iter().find_map(|t| t.bounds()).ok_or_else(|| io::Error::other("empty"))?;
@@ -371,18 +374,25 @@ fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
         let groups: Vec<_> =
             groups.iter().filter(|g| g.members().any(|m| here.contains(&m))).cloned().collect();
         let part = Evidence::new(&needed, &groups);
-        let differs = |t: &&&Thing| all.ask(&rules, t, country) != part.ask(&rules, t, country);
-        asked
-            .iter()
-            .filter(differs)
-            .map(|t| (t.id, all.ask(&rules, t, country), part.ask(&rules, t, country)))
-            .collect()
+        // (of a line also the houses along it)
+        let answers = |e: &Evidence, t: &Thing| {
+            let houses = e.houses_along(t);
+            let along: Vec<_> = houses.iter().map(|h| e.ask(&rules, h, country)).collect();
+            (e.ask(&rules, t, country), houses, along)
+        };
+        let both = asked.iter().map(|t| (t.id, answers(&all, t), answers(&part, t)));
+        both.map(|(id, all, part)| (all != part, all.1.len(), (id, all, part))).collect::<Vec<_>>()
     });
-    let different: Vec<_> = different.into_iter().flatten().collect();
+    let houses: usize = different.iter().flatten().map(|t| t.1).sum();
+    let different: Vec<_> = different.into_iter().flatten().filter(|t| t.0).map(|t| t.2).collect();
     for (id, all, part) in different.iter().take(10) {
         println!("{id}\n  {all:?}\n  {part:?}");
     }
-    println!("{} objects in {} pieces, {} different", things.len(), squares.len(), different.len());
+    let counts = (things.len(), houses, squares.len(), different.len());
+    println!(
+        "{} objects and {} houses along lines in {} pieces, {} different",
+        counts.0, counts.1, counts.2, counts.3
+    );
     if different.is_empty() { Ok(()) } else { Err(io::Error::other("seams")) }
 }
 

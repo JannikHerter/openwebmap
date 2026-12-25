@@ -91,6 +91,9 @@ fn between_two_places_nobody_knows_where_one_ends() {
     assert!(between(&[street], &[place]).is_empty());
     assert!(between(&[place], &[street]).is_empty());
     assert_eq!(between(&[place], &[place]).len(), 1);
+    // one hamlet, spelled in two ways
+    let house = between(&[("addr:place", "St. Peter")], &[("addr:place", "St Peter")]);
+    assert_eq!((house.len(), house[0].tags.get("addr:place")), (1, Some("St. Peter")));
     // on one street the hamlets may differ
     let house = between(&[street, place], &[street, other]);
     assert_eq!(
@@ -107,6 +110,22 @@ fn a_number_on_both_sides_of_a_ring_is_nowhere() {
         point(2, 90.0, &[("addr:housenumber", "9"), street]),
     ];
     assert!(Evidence::new(&houses, &[]).houses_along(&line(&[0.0, 90.0, 0.0])).is_empty());
+}
+
+#[test]
+fn a_number_on_two_streets_is_on_both() {
+    let house =
+        |id, east, number, street| point(id, east, &[("addr:housenumber", number), ("addr:street", street)]);
+    let houses = [
+        house(1, 0.0, "1", "Weg"),
+        house(2, 90.0, "5", "Weg"),
+        house(3, 120.0, "1", "Ring"),
+        house(4, 210.0, "5", "Ring"),
+    ];
+    let found = Evidence::new(&houses, &[]).houses_along(&line(&[0.0, 90.0, 120.0, 210.0]));
+    let found: Vec<_> =
+        found.iter().map(|t| (t.tags.get("addr:street").unwrap(), t.tags.get("addr:housenumber"))).collect();
+    assert_eq!(found, [("Weg", Some("3")), ("Ring", Some("3"))]);
 }
 
 #[test]

@@ -131,7 +131,7 @@ objects that can be asked about like any other. There are few: about 470 lines i
 | nothing if the ends name two streets, two hamlets without a street, or one of each | **assumed**: nobody knows where one ends | |
 | nothing with `addr:inclusion=potential`: such houses may not exist. With `estimate` they stay, though some may not exist either | wiki | |
 | not a number that is on the map itself on that street, or without a street where the number would be | wiki: a mapped house wins | |
-| not a number that comes twice, as around a yard from 1 to 9 and back | meaning of the words | |
+| not a number that comes twice on the same street, as around a yard from 1 to 9 and back | meaning of the words | |
 | nothing if the houses would be less than 3 m apart: one number is wrong | register | of the neighbours in Belgium's register 1 in 100 are closer |
 
 Do these houses exist? Asked of the registers where they know the street: 324 of 369 in Sachsen-Anhalt, 44 of 57 in Vienna, 30 of 30 in Tirol, 4
@@ -287,7 +287,8 @@ roads, which have no address of their own, say more there than houses do.
 
 ## Updates, and countries in pieces
 
-`Thing::looks_at()` says where an object's answer comes from: its middle, or for a road its line. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement (40 km for a city), the whole area for a
+`Thing::looks_at()` says where an object's answer comes from: its middle, for a road its line, for a line of
+`addr:interpolation` all around it. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement (40 km for a city), the whole area for a
 border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others. `Thing::evidence()` is the object with only the tags
 the rules read: if an edit leaves that as it was, only the object itself is asked again.
 
@@ -318,7 +319,7 @@ An outline of a settlement works alike, but if its rounded middle moves, its who
 Moves by hundreds of metres save less: more villages change sides, and more middles move, and each of them is felt for 15 km.
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
-answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Namur in 406
+answers of the whole at once, for everything with a name or an address and the houses along lines. Luxembourg in 46 pieces (237,071 objects), Namur in 406
 (149,418) and Tirol in 428 (126,786): **0 differ**. With a reach
 made smaller on purpose the comparison fails, so it does look.
 

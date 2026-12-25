@@ -1,6 +1,8 @@
 //! House numbers that are on the map only as a line from one house to another: `addr:interpolation`
 //! (https://wiki.openstreetmap.org/wiki/Addresses#Interpolation).
 
+use std::collections::HashMap;
+
 use crate::answer::split_numbers;
 use crate::evidence::{Evidence, Witness, Word};
 use crate::geo::{Spot, distance2, metres_per_unit};
@@ -16,12 +18,12 @@ impl Evidence {
     ///
     /// What they depend on is felt along the whole line ([`Thing::looks_at`]): when something there changes, ask again.
     pub fn houses_along(&self, line: &Thing) -> Vec<Thing> {
-        let mut houses = Vec::new();
+        let mut houses: Vec<(Address, Thing)> = Vec::new();
         // ("potential": all numbers there could be, whether there are houses or not)
-        let Some(row) = line.tags.get("addr:interpolation").map(str::trim) else { return houses };
-        let (Shape::Lines(lines) | Shape::Area(lines)) = &line.shape else { return houses };
+        let Some(row) = line.tags.get("addr:interpolation").map(str::trim) else { return Vec::new() };
+        let (Shape::Lines(lines) | Shape::Area(lines)) = &line.shape else { return Vec::new() };
         if line.tags.get("addr:inclusion") == Some("potential") {
-            return houses;
+            return Vec::new();
         }
         for corners in lines {
             // those with a number that doesn't fit into the row, 12b between 12 and 14, are left out
@@ -33,10 +35,11 @@ impl Evidence {
             }
         }
         // (around a yard from 1 to 9 and back: on which side is 3?)
-        let number = |t: &Thing| t.tags.get("addr:housenumber").map(str::to_string);
-        let all: Vec<_> = houses.iter().map(number).collect();
-        houses.retain(|t| all.iter().filter(|n| **n == number(t)).count() == 1);
-        houses
+        let mut times: HashMap<_, u32> = HashMap::new();
+        for (key, _) in &houses {
+            *times.entry(key.clone()).or_default() += 1;
+        }
+        houses.into_iter().filter(|(key, _)| times[key] == 1).map(|(_, house)| house).collect()
     }
 
     /// The house at a corner of the line.
@@ -51,7 +54,15 @@ impl Evidence {
         ends.min_by_key(|e| e.house.id)
     }
 
-    fn between(&self, a: &End, b: &End, step: u32, line: &[Spot], id: Id, houses: &mut Vec<Thing>) {
+    fn between(
+        &self,
+        a: &End,
+        b: &End,
+        step: u32,
+        line: &[Spot],
+        id: Id,
+        houses: &mut Vec<(Address, Thing)>,
+    ) {
         let (many, rest) = (a.rank.abs_diff(b.rank) / step, a.rank.abs_diff(b.rank) % step);
         let length: f64 = line.windows(2).map(|w| distance2(w[0], w[1]).sqrt()).sum();
         let apart = length / f64::from(many.max(1));
@@ -69,17 +80,22 @@ impl Evidence {
         {
             return;
         }
-        // what both say, or one of them if the other says nothing
+        // what both say, or one of them if the other says nothing; a name spelled in two ways as the first has it
         let said = [
             ("addr:street", a.house.street, b.house.street),
             ("addr:place", a.house.place, b.house.place),
             ("addr:city", a.house.town, b.house.town),
             ("addr:postcode", a.house.postcode, b.house.postcode),
         ];
+        let same_name = |key: &str| match key {
+            "addr:street" => true,
+            "addr:place" => a_place == b_place,
+            _ => false,
+        };
         let mut tags: Vec<(&str, &str)> = Vec::new();
         for (key, one, other) in said {
             match (one, other) {
-                (Some(x), Some(y)) if x != y && key != "addr:street" => {}
+                (Some(x), Some(y)) if x != y && !same_name(key) => {}
                 (Some(x), _) | (None, Some(x)) => tags.push((key, self.words.text(x))),
                 (None, None) => {}
             }
@@ -114,10 +130,14 @@ impl Evidence {
                 continue;
             }
             let tags = Tags::new(tags.iter().copied().chain([("addr:housenumber", &*number)]));
-            houses.push(Thing { id, tags, shape: Shape::Point(at) });
+            let address = (street.is_some(), street.or(place), number);
+            houses.push((address, Thing { id, tags, shape: Shape::Point(at) }));
         }
     }
 }
+
+/// Is it on a street, the key of that or of the place, and the number.
+type Address = (bool, Option<Word>, String);
 
 struct End<'a> {
     house: &'a Witness,
