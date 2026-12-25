@@ -732,7 +732,7 @@ it maps the files instead, so they are page cache the kernel can drop and read a
 leaves out the trips that run on none of the imported days (from the first day − 7 to
 the last + 7). MOTIS would read them into memory and keep their ids in `tt.bin`, but never
 use them: a quarter of DELFI's trips on 2026-12-10, 12 % of OpenOV's
-(`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes, shapes and `transfers.txt`
+(`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes and `transfers.txt`
 stay complete (but for the stay-seated groups nigiri can't unroll, see
 [CH](#opentransportdataswiss-ch), DELFI's filler times to change, see [DE](#delfi-de), and the
 stops of a collection's other networks, `only_agencies`),
@@ -747,6 +747,27 @@ Empty lines are left out too: MOTIS stops reading a file at the first one, witho
 the rows after it are missing (that way Troyes had its weekday timetable on Christmas Day 2026).
 One that ends in CRLF it takes for a row without values. The import's log says how many rows
 MOTIS would not have read.
+
+**Same trips.** Many files have a trip of its own for Mondays to Thursdays, for Fridays and for
+Boxing Day, all with the same calls. In a feed without realtime data the script makes one of them
+(`--same-trips merge`), which halves the trips of some countries (numbers: MERGED):
+
+- One stays, with its trip id, and runs on the days of all. So a trip id in the app is still one of
+  the publisher's, and a trip's page works as before. It is the one whose own days end last, or a page
+  opened before the daily import would more often miss its trip after it (of the ids of the next
+  three days Norway loses 0.3 % from one day to the next, 0.5 % if the first in the file stayed).
+- Only trips that are the same in everything MOTIS reads of them are merged: line, headsign,
+  number, direction, way on the map, wheelchair, bikes, booking and tickets, and all columns of
+  their stop times (platform, pick-up, notes of the stop). A trip that another row names
+  (`transfers.txt`, `frequencies.txt`, `translations.txt` …) stays.
+- Trips that one vehicle runs one after the other (`block_id`: passengers may stay seated) are
+  merged as a whole chain, or not at all.
+- Realtime data names a trip by its id. So a feed with an `rt` entry in `transit-feeds.jsonl` is
+  never merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
+
+**Shapes.** Of `shapes.txt` only the shapes of imported trips stay, and of equal ones the first.
+If a file can't be read for one of these two steps, the feed is imported without them, and the
+import's log says so.
 
 Measured 2026-12-10 with the feeds of that day (DE 636 MB zip, NL 274 MB, LU 20 MB; 60 days)
 and the upstream image, 4 cores like the GitHub runner. Each import ran in a container with
