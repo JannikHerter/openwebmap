@@ -850,7 +850,7 @@
   "importNone": "Geen nieuwe plaatsen gevonden in dit bestand.",
   "importFull": "{n} geïmporteerd, voor {skipped} is geen ruimte meer: je kunt maximaal {max} plaatsen bewaren.",
   "openFile": "GPX-, KML- of GeoJSON-bestand openen",
-  "fileHint": "Het bestand wordt niet geüpload. Het blijft op dit apparaat en is weg zodra u het sluit.",
+  "fileHint": "Het bestand wordt niet geüpload. Het blijft op de kaart tot je het sluit of de pagina opnieuw laadt.",
   "fileClose": "Bestand sluiten",
   "fileNothing": "Dit bestand bevat niets om op de kaart te tonen. GPX-, KML-, KMZ- en GeoJSON-bestanden werken.",
   "fileTooBig": "Dit bestand is te groot: er worden maximaal {mb} MB en {points} punten getoond.",

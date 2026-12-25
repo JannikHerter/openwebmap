@@ -850,7 +850,7 @@
   "importNone": "Bu dosyada yeni yer bulunamadı.",
   "importFull": "{n} tanesi içe aktarıldı, {skipped} tanesi için yer yok: en fazla {max} yer kaydedebilirsiniz.",
   "openFile": "GPX, KML veya GeoJSON dosyası aç",
-  "fileHint": "Dosya yüklenmez. Bu cihazda kalır ve kapattığınızda kaybolur.",
+  "fileHint": "Dosya yüklenmez. Siz kapatana veya sayfayı yenileyene kadar haritada kalır.",
   "fileClose": "Dosyayı kapat",
   "fileNothing": "Bu dosyada haritada gösterilecek bir şey yok. GPX, KML, KMZ ve GeoJSON dosyaları açılabilir.",
   "fileTooBig": "Bu dosya çok büyük: en fazla {mb} MB ve {points} nokta gösterilir.",

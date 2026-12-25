@@ -850,7 +850,7 @@
   "importNone": "Aucun nouveau lieu trouvé dans ce fichier.",
   "importFull": "Lieux importés : {n} ; faute de place, non importés : {skipped}. Vous pouvez enregistrer {max} lieux au maximum.",
   "openFile": "Ouvrir un fichier GPX, KML ou GeoJSON",
-  "fileHint": "Le fichier n’est pas envoyé. Il reste sur cet appareil et disparaît quand vous le fermez.",
+  "fileHint": "Le fichier n’est pas envoyé. Il reste sur la carte jusqu’à ce que vous le fermiez ou rechargiez la page.",
   "fileClose": "Fermer le fichier",
   "fileNothing": "Ce fichier ne contient rien à afficher sur la carte. Les fichiers GPX, KML, KMZ et GeoJSON fonctionnent.",
   "fileTooBig": "Ce fichier est trop volumineux : {mb} Mo et {points} points au maximum sont affichés.",
