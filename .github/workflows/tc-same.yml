@@ -94,11 +94,11 @@ jobs:
   # every ride of every day, before and after the merging, counted by a script of its own
   rides:
     needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index + 1] }}", queue: max }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions: { contents: write }
-    strategy: { fail-fast: false, matrix: { part: [2, 3] } }
+    strategy: { fail-fast: false, matrix: { include: [{ part: 2, slot: 1 }, { part: 3, slot: 2 }] } }
     env: { GH_TOKEN: "${{ github.token }}", PART: "${{ matrix.part }}", TRANSIT_COUNTRIES: "de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl gb" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
