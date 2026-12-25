@@ -828,10 +828,35 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.list-emoji {
+  flex: none;
+  line-height: 1.1;
+  text-align: center;
+}
+
 .place-list {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.list-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.list-title:hover {
+  color: var(--fg);
 }
 
 .home .place-list {
@@ -3162,7 +3187,8 @@ details[open] > summary:not(.plain)::after {
   margin-block: 12px;
 }
 
-.drive-search input {
+.drive-search input,
+.along-search input {
   flex: 1;
   min-inline-size: 0;
   border: 1px solid var(--border);
@@ -3627,10 +3653,11 @@ details[open] > summary:not(.plain)::after {
   margin: 0 0 8px;
 }
 
-.along-chips {
+.along-search {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
 }
 
 .along-list {

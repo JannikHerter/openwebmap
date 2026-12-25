@@ -183,7 +183,11 @@ describe("shared lists", () => {
     const { saved: next, added, skipped } = withSavedCopy(saved, shared, "Shared list");
     expect(added).toBe(1);
     expect(skipped).toBe(0);
-    expect(next).toEqual([{ ...pin, list: "Köln" }, saved[0]]);
+    // (saved already: only on that list too)
+    expect(next).toEqual([
+      { ...pin, list: "Köln" },
+      { ...saved[0], moreLists: ["Köln"] },
+    ]);
     expect(withSavedCopy([], { name: "", places: [pin] }, "Shared list").saved[0]?.list).toBe(
       "Shared list",
     );

@@ -286,3 +286,14 @@ test("'Köln Apotheke' looks around the town, when the rest is one and nothing h
   );
   expect(screen.queryByRole("option", { name: /^Pharmacies/ })).toBeNull();
 });
+
+test("the user's own label comes before the kind of place it is also the word for", async () => {
+  const mine = { id: "N7", name: "Dr. Molar", lngLat: [9.478, 48.276], ownLabel: "🦷 Dentist" };
+  await openApp("/#map=15/48.276/9.478", { position: null, stored: { saved: [mine] } });
+  await search("dentist");
+  await option(/^Dentists?.*Nearby/);
+  expect(options().slice(0, 2)).toEqual([
+    expect.stringContaining("Dr. Molar"),
+    expect.stringMatching(/Nearby/),
+  ]);
+});

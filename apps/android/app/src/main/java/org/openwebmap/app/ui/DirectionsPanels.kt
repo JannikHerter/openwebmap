@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -99,6 +100,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1284,13 +1286,21 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                 )
             }
         }
+        AlongName(vm, along)
+        val note = when {
+            along?.load != Load.DONE -> null
+            !along.complete -> stringResource(R.string.alongPartial)
+            along.places.isNotEmpty() && along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
+            else -> null
+        }
+        note?.let {
+            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("alongNote"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         when {
             along == null -> Unit
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
-            along.load == Load.ERROR -> StatusRow(ui.failed(R.string.searchError), onRetry = {
-                vm.searchAlong(null)
-                vm.searchAlong(along.category)
-            })
+            along.load == Load.ERROR ->
+                StatusRow(stringResource(if (along.tooManyRequests) R.string.tooManyRequests else R.string.searchError), onRetry = vm::retryAlong)
             along.places.isEmpty() -> StatusRow(stringResource(R.string.nothingAlong))
             else -> for (found in along.places) {
                 val full = ui.via.size >= MAX_STOPS
@@ -1303,7 +1313,11 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                         Text(found.place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         val where = buildString {
                             append(stringResource(R.string.alongAt, displayDistance(found.alongM, locale)))
-                            if (found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, displayDistance(found.offRouteM, locale)))
+                            // What the stop costs. How far off the route it is only says little: an exit can be far away.
+                            val seconds = along.detours[found.place.id]
+                            val unknown = found.place.id in along.detours || ui.route?.onPhone == true
+                            if (seconds != null) append(" · ").append(stringResource(R.string.minutesShort, "+${(seconds / 60).roundToInt()}"))
+                            else if (unknown && found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, displayDistance(found.offRouteM, locale)))
                         }
                         Text(where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1314,6 +1328,33 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
             }
         }
     }
+}
+
+/** The box for a chain, a name or any other kind of place. */
+@Composable
+private fun AlongName(vm: AppViewModel, along: AlongSearch?) {
+    var text by rememberSaveable { mutableStateOf(along?.text.orEmpty()) }
+    // a chip chosen replaces what was typed
+    LaunchedEffect(along?.category) { if (along?.category != null) text = "" }
+    val submit = { vm.searchAlong(text) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = {
+            text = it
+            // what is listed is no longer what the box says
+            if (along != null) vm.searchAlong("")
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("alongName"),
+        placeholder = { Text(stringResource(R.string.alongName), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit() }),
+        trailingIcon = {
+            IconButton(onClick = submit, enabled = text.isNotBlank(), modifier = Modifier.testTag("alongSearch")) {
+                OwmIcon(R.drawable.ic_search, stringResource(R.string.searchAlongDrive))
+            }
+        },
+    )
 }
 
 /**

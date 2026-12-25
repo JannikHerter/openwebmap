@@ -14,6 +14,7 @@ import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
+import { listsOf, splitEmoji } from "../place/lists.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { useDispatch } from "../state.tsx";
@@ -89,8 +90,14 @@ const MORE_ID = "more";
 /** So many options at first, and more with each "Show more". */
 const PAGE = 100;
 
-/** The user's list a saved place is on (saved places come in as suggestions). */
-const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
+/** What the user calls a saved place: their label for it, and its lists (saved places come in as suggestions). */
+const ownWords = (p: Place): string[] => {
+  const { ownLabel } = p as SavedPlace;
+  return [...(ownLabel ? [ownLabel] : []), ...listsOf(p as SavedPlace)];
+};
+/** A list's name or a label as typed: with or without its emoji. */
+const isNamed = (name: string, query: string) =>
+  [name, splitEmoji(name).text].some((n) => n.toLocaleLowerCase() === query);
 
 /** A nearby search can use an approximate position. A route needs a fresh, usable one. */
 export async function myLocationPlace(use: "route" | "nearby" = "route"): Promise<Place> {
@@ -475,7 +482,7 @@ export function PlaceInput({
   // the name of one of the user's lists: all of its places (phones show lists only here)
   const listMatches = empty
     ? []
-    : suggestions.filter((p) => listOf(p)?.toLocaleLowerCase() === query);
+    : suggestions.filter((p) => listsOf(p as SavedPlace).some((l) => isNamed(l, query)));
   const ownMatches = empty
     ? []
     : listMatches.length
@@ -484,7 +491,7 @@ export function PlaceInput({
           .filter(
             (p) =>
               p.name.toLocaleLowerCase().includes(query) ||
-              listOf(p)?.toLocaleLowerCase().includes(query),
+              ownWords(p).some((w) => w.toLocaleLowerCase().includes(query)),
           )
           .slice(0, 3);
   // An old municipality can still point far outside town. Refresh it in place so
@@ -503,6 +510,8 @@ export function PlaceInput({
       }
     }
   }
+  // the user's own word for a place comes before the kind it may also be ("Dentist"), as on Android
+  const calledThat = ownMatches.filter((p) => ownWords(p).some((w) => isNamed(w, query)));
   // what is typed now, or of an earlier query what still fits it (asYouType.ts)
   const shownResults = fresh ? results : stillMatching(results, resultsFor.current, text.trim());
   const shownStores = fresh ? stores : stillMatching(stores, resultsFor.current, text.trim());
@@ -512,6 +521,7 @@ export function PlaceInput({
       : [
           ...(coordsOption ? [coordsOption] : []),
           ...(plusOption ? [plusOption] : []),
+          ...calledThat,
           ...(intentOption ? [intentOption] : []),
           ...(brandOption ? [brandOption] : []),
           // a chain's nearest stores before a store the user went to elsewhere
@@ -848,10 +858,10 @@ export function PlaceInput({
               />
               <div>
                 <div className="result-name">{place.name}</div>
-                {listOf(place) || place.address || kindLabel(place.category) ? (
+                {ownWords(place).length || place.address || kindLabel(place.category) ? (
                   <div className="result-address">
                     {[
-                      listOf(place),
+                      ...ownWords(place),
                       place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
                       place.address ? (
                         <AddressText key="address" text={place.address} />
