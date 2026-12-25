@@ -395,8 +395,9 @@ class MapOverlaysTest {
             }
         }
         waitFor { drawn(LAYER_SAVED) && drawn(LAYER_SAVED_NAMES) }
+        val dark = compose.runOnUiThread { checkNotNull(controller).map.style }
         compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.LIGHT, "", "en") }
-        waitFor { map.style?.isFullyLoaded == true && drawn(LAYER_SAVED) && drawn(LAYER_SAVED_NAMES) }
+        waitFor { map.style != null && map.style !== dark && map.style?.isFullyLoaded == true && drawn(LAYER_SAVED) && drawn(LAYER_SAVED_NAMES) }
         savePicture("saved-places")
         compose.runOnUiThread {
             with(checkNotNull(controller)) {
