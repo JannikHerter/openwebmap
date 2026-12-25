@@ -64,15 +64,31 @@ for every property. `--styles=<dir>` adds the styles of a released app.
 ## Tiles left out
 
 An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
-enlarge the coarser tile there. **No archive does it yet**, and nothing writes such tiles: this is what the
-apps are ready for.
+enlarge the coarser tile there. **No archive does it yet:** it starts with the first country in `COARSE_AROUND` that is served (Türkiye).
+
+**Where.** The map is one rectangle around all served countries, so a country at its edge adds much more than itself: Türkiye adds everything east
+of 34.7° E up to the North Cape's latitude. `COARSE_AROUND` in `scripts/data/regions.sh` names such countries. With one of them, the tiles
+below zoom 10 stay only where they touch
+
+- the box around all the *other* served countries: what had full detail without this country keeps it, or
+- the country's own box and half a degree around it.
+
+`regions.sh` gives that as `COARSE_OUTSIDE` to `convert-tiles.sh`, which passes it on to `owm-tiles` for the basemap and the terrain
+(`apps/tiles/src/leave_out.rs`). Tiles that are left out are never downloaded from Protomaps. The terrain's extract comes whole and gets smaller when it is converted.
+The archive's metadata name the rule (`owm:coarser_tiles`, `pmtiles show`). A real cut at the edge (Syria's coast, 36–37° E, 34.7–35.8° N): basemap 19.0 → 8.9 MB,
+terrain 18.8 → 11.8 MB, every tile with full detail byte for byte the same. `COARSE_AROUND=""` makes the whole map.
+
+**The switch waits for the web app.** `download.sh tiles` and `download-terrain.sh` ask the web app that runs (`WEB_URL`, by default the gateway on this
+machine) for `/coarser-tile.txt` before they leave anything out, and `swap-staged.sh` asks again before it puts such an archive into service. A web app that doesn't know the mark has no such
+file. Then they stop and say what to do. Where nothing listens (a first setup) the download goes on. With such an archive in service, don't go back to a web app from before 25 December 2026.
+A build host's tiles (`TILES_ON=build`) go live without that look, so `remote-build.sh` has them made whole.
 
 A left-out tile isn't simply missing: it is the eleven bytes `owm:coarser`, compressed like the
 archive's other tiles (`packages/shared/src/coarser-tile.ts`). All of them can share one copy.
 
 | In the archive | Web app | Android app |
 |---|---|---|
-| `owm:coarser` | the coarser tile, enlarged: `pmtiles.ts` answers 404, and MapLibre goes up zoom by zoom because the source is `sparse` | the same: MapLibre Native can't read the tile and keeps the coarser one. Tried with the released 0.9.0 |
+| `owm:coarser` | the coarser tile, enlarged: `pmtiles.ts` answers 404, and MapLibre goes up zoom by zoom because the source is `sparse` | the same: MapLibre Native can't read the tile and keeps the coarser one. Tried with the released 0.9.0, online and with a downloaded region |
 | no entry (open sea) | empty, as before | empty, as before |
 | a tile that fails to load | an error as before: never replaced by a coarser one through this, and asked for again | as before |
 
@@ -80,6 +96,7 @@ archive's other tiles (`packages/shared/src/coarser-tile.ts`). All of them can s
   Released Android apps are fine.
 - **The coarser tile has to be there.** Leave out a tile only with a real one above it, and keep the basemap whole up to zoom 10 at least:
   an area saved offline reaches 5 zooms up from the view, at most from zoom 15.
+- **Road shields** end at zoom 10 in such an area: their tiles are built from the basemap's roads, and there are none.
 - **Contour lines** end a tile before the edge on the web: each tile needs its eight neighbours.
 - What reads tiles itself (search in saved maps, contours, height profiles, the link preview's image) takes a left-out
   tile for none.
