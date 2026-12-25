@@ -84,9 +84,8 @@ const DL_ZERO = "https://www.govdata.de/dl-de/zero-2-0";
 const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
 
 /**
- * Italy's photos (AGEA): a service per year, each with the regions flown in it, as its record
- * names them, and transparent elsewhere. The regions here are what the record names *and* the service
- * has (docs/data-sources/imagery.md#italy).
+ * Italy's photos (AGEA): a service per year, each with the regions flown in it, as its portal
+ * lists them, and transparent elsewhere (docs/data-sources/imagery.md#italy).
  */
 const agea = (year: number, record: string, regions: string[]): ImagerySource => ({
   id: `it-${year}`,
@@ -521,11 +520,11 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     limits: { concurrency: 4, ratePerSecond: 5 },
   },
   // Italy ends a little beyond its border, but by Menton a few kilometres: over France's there.
-  // Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise
-  agea(2024, "agea-oi-ortoimmagini-m006", ["21", "23", "25", "34", "67"]),
-  // Trentino-Alto Adige, Friuli-Venezia Giulia, Umbria, Lazio (with the Vatican), Campania,
-  // Basilicata
-  agea(2023, "agea-oi-ortoimmagini-m005", ["32", "36", "55", "62", "72", "77"]),
+  // Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise, Calabria
+  agea(2024, "agea-oi-ortoimmagini-m006", ["21", "23", "25", "34", "67", "78"]),
+  // Trentino-Alto Adige, Friuli-Venezia Giulia, Emilia-Romagna, Umbria, Lazio (with the Vatican),
+  // Campania, Basilicata
+  agea(2023, "agea-oi-ortoimmagini-m005", ["32", "36", "45", "55", "62", "72", "77"]),
   // Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna
   agea(2022, "agea-oi-ortoimmagini-m004", ["42", "52", "57", "65", "75", "82", "88"]),
   // The photos of the next three go on beyond the border to the end of their sheets, so they

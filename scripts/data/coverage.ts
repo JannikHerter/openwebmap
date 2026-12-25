@@ -95,7 +95,6 @@ const RADAR_GAPS: Record<string, Cell> = {
  * outlines of areas with photos, and a source's area can take in a neighbour.
  */
 const PHOTO_NOTES: Record<string, Cell> = {
-  it: "part", // not Emilia-Romagna and Calabria
   va: "whole", // in Lazio's
 };
 

@@ -31,8 +31,7 @@ export const COUNTRIES: Record<string, { relation: number; only?: Box }> = {
   FO: { relation: 52939 },
   // European France: the relation's overseas parts aren't asked for (BOX)
   FR: { relation: 2202162 },
-  // Italy by region: each year's photos are of other ones (apps/places/src/imagery.ts). Not
-  // Emilia-Romagna (IT-45) and Calabria (IT-78): AGEA's records don't name them
+  // Italy by region: each year's photos are of other ones (apps/places/src/imagery.ts)
   "IT-21": { relation: 44874 },
   "IT-23": { relation: 45155 },
   "IT-25": { relation: 44879 },
@@ -40,6 +39,7 @@ export const COUNTRIES: Record<string, { relation: number; only?: Box }> = {
   "IT-34": { relation: 43648 },
   "IT-36": { relation: 179296 },
   "IT-42": { relation: 301482 },
+  "IT-45": { relation: 42611 },
   "IT-52": { relation: 41977 },
   "IT-55": { relation: 42004 },
   "IT-57": { relation: 53060 },
@@ -49,6 +49,7 @@ export const COUNTRIES: Record<string, { relation: number; only?: Box }> = {
   "IT-72": { relation: 40218 },
   "IT-75": { relation: 40095 },
   "IT-77": { relation: 40137 },
+  "IT-78": { relation: 1783980 },
   "IT-82": { relation: 39152 },
   "IT-88": { relation: 7361997 },
   MC: { relation: 1124039 },

@@ -82,6 +82,8 @@ describe("tile → source", () => {
     expect(pick(16.87, 41.12)).toBe("it-2022"); // Bari
     expect(pick(14.42, 50.088)).toBe("cz"); // Praha
     expect(pick(24.745, 59.437)).toBe("ee"); // Tallinn
+    expect(pick(11.343, 44.494)).toBe("it-2023"); // Bologna
+    expect(pick(16.587, 38.905)).toBe("it-2024"); // Catanzaro
     expect(pick(22.49, 58.25)).toBe("ee"); // Kuressaare, on Saaremaa
   });
 
@@ -96,8 +98,6 @@ describe("tile → source", () => {
   it("has no imagery where no open source exists, outside the region or zoomed out", () => {
     expect(pick(6.996, 49.234)).toBeUndefined(); // Saarbrücken (disabled source)
     expect(pick(-0.12, 51.5)).toBeUndefined(); // London
-    expect(pick(11.343, 44.494)).toBeUndefined(); // Bologna: Emilia-Romagna isn't in the records
-    expect(pick(16.587, 38.905)).toBeUndefined(); // Catanzaro: nor is Calabria
     expect(pick(12.447, 43.936)).toBeUndefined(); // San Marino
     expect(pick(1.52, 42.51)).toBeUndefined(); // Andorra, between two that have it
     expect(pick(-16.25, 28.47)).toBeUndefined(); // Tenerife: the overview has no island there
