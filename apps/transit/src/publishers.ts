@@ -68,6 +68,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed",
   },
   {
+    name: "Eusko Jaurlaritza – Gobierno Vasco (Moveuskadi)",
+    licence: "CC BY 4.0",
+    url: "https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/",
+  },
+  {
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/",
@@ -1143,6 +1148,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
   },
   {
+    name: "ΟΣΕΘ",
+    licence: "CC BY 4.0",
+    url: "https://data.gov.gr/dataset/dedomena-astikon-sygkoinonion-p-e-thessalonikis",
+  },
+  {
     name: "Zagrebački električni tramvaj d.o.o.",
     licence: "Otvorena dozvola",
     url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
@@ -1163,6 +1173,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.straeto.is/en/open-data",
   },
   {
+    name: "Tper",
+    licence: "CC BY 3.0 IT",
+    url: "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+  },
+  {
     name: "Regione Calabria",
     licence: "CC BY 4.0",
     url: "https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536",
@@ -1178,6 +1193,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b",
   },
   {
+    name: "Trenord",
+    licence: "CC BY 4.0",
+    url: "https://www.dati.lombardia.it/d/3z4k-mxz9",
+  },
+  {
     name: "Comune di Milano",
     licence: "CC BY 4.0",
     url: "https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79",
@@ -1186,6 +1206,36 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Roma Capitale",
     licence: "CC BY 4.0",
     url: "https://www.dati.gov.it/view-dataset/dataset?id=5bb208ed-e7ce-48c7-afc4-bf8dd15ea6fc",
+  },
+  {
+    name: "ARST",
+    licence: "CC BY 4.0",
+    url: "https://www.sardegnamobilita.it/open-data",
+  },
+  {
+    name: "ASPO Olbia",
+    licence: "CC BY 4.0",
+    url: "https://www.sardegnamobilita.it/open-data",
+  },
+  {
+    name: "ATP Nuoro",
+    licence: "CC BY 4.0",
+    url: "https://www.sardegnamobilita.it/open-data",
+  },
+  {
+    name: "ATP Sassari",
+    licence: "CC BY 4.0",
+    url: "https://www.sardegnamobilita.it/open-data",
+  },
+  {
+    name: "Regione Autonoma della Sardegna",
+    licence: "CC BY 4.0",
+    url: "https://www.sardegnamobilita.it/open-data",
+  },
+  {
+    name: "CTM Cagliari",
+    licence: "CC BY 3.0 IT",
+    url: "https://www.ctmcagliari.it/opendata/",
   },
   {
     name: "Regione Toscana",
