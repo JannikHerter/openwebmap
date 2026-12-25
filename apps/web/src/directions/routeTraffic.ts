@@ -2,7 +2,7 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import type { LngLat } from "../lib/geo.ts";
 import { loadZones } from "../lib/zone.ts";
 import { adjustMotorwayTime, type TimedTrip } from "./motorway.ts";
-import { chunkShape, post } from "./routeDetails.ts";
+import { chunkShape, post } from "./trace.ts";
 import {
   costingOptions,
   type Route,

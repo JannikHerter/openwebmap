@@ -1118,6 +1118,15 @@ details[open] > summary:not(.plain)::after {
   bottom: 172px;
 }
 
+/* sun and shade's bar is higher, and stands above the radar's and the air quality's */
+.app:has(.sky-bar) .trip-card {
+  bottom: 200px;
+}
+
+.app:has(.sky-bar:is(.above-radar, .above-air)) .trip-card {
+  bottom: 350px;
+}
+
 .trip-card-text {
   flex: 1;
   min-width: 0;
@@ -4454,8 +4463,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 .forecast-hours {
+  /* (holds the visually hidden words: without it they would widen the page, not the row) */
+  position: relative;
   display: flex;
-  gap: 4px;
+  gap: 8px;
   list-style: none;
   margin: 8px 0 4px;
   padding: 0;
@@ -4470,6 +4481,12 @@ details[open] > summary:not(.plain)::after {
   min-width: 44px;
   /* "11:00 م" on one line; the row scrolls */
   white-space: nowrap;
+}
+
+.forecast-value {
+  /* a dry hour keeps the line, so that the wind stays in its row */
+  min-block-size: 1lh;
+  font-size: 0.9em;
 }
 
 .forecast-days {
@@ -4506,6 +4523,11 @@ details[open] > summary:not(.plain)::after {
 .air-quality p {
   margin-block: 4px 0;
   margin-inline: 18px 0;
+}
+
+/* one long text: it wraps between the icon and the arrow */
+.sun-outside summary {
+  flex-wrap: nowrap;
 }
 
 .air-dot {
@@ -4614,7 +4636,82 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+/* sun and shade on the streets: a time slider over the three colours */
+.radar-bar.sky-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px 12px;
+}
+
+/* the radar's bar is one line high, the air quality's legend about four */
+.radar-bar.sky-bar.above-radar {
+  bottom: 116px;
+}
+
+.radar-bar.sky-bar.above-air {
+  bottom: 162px;
+}
+
+.radar-bar.sky-bar.above-radar.above-air {
+  bottom: 214px;
+}
+
+.app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
+  bottom: 188px;
+}
+
+.sky-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sky-time input {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+}
+
+.sky-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8em;
+}
+
+.sky-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sky-swatch {
+  width: 18px;
+  height: 5px;
+  border-radius: 3px;
+}
+
 @media (width < 768px) {
+  .radar-bar.sky-bar.above-radar {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
+  }
+
+  .radar-bar.sky-bar.above-air {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 150px);
+  }
+
+  .radar-bar.sky-bar.above-radar.above-air {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 202px);
+  }
+
+  .app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 176px);
+  }
+
   .radar-bar.air-legend.above-radar {
     bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
   }
@@ -4804,6 +4901,7 @@ details[open] > summary:not(.plain)::after {
 
   .map,
   .map-controls,
+  .imagery-credit,
   .search-bar,
   .search-chips,
   .sheet-handle,
@@ -4878,12 +4976,26 @@ details[open] > summary:not(.plain)::after {
     display: none;
   }
 
+  /* the picture and its credits stay on one page */
+  .print-figure {
+    margin: 8px 0;
+    break-inside: avoid;
+  }
+
   .print-map {
     width: 100%;
     max-height: 60vh;
     object-fit: contain;
-    margin: 8px 0;
     border: 1px solid #ccc;
+  }
+
+  .print-figure figcaption {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .print-figure a {
+    color: inherit;
   }
 
   .maneuvers li {

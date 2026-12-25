@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
-import { fitPadding, mapPadding, underPanel, useSheetHeight } from "../ui/layout.ts";
+import { fitPadding, fitWhenTaller, mapPadding, underPanel, useSheetHeight } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { gl } from "./gl.ts";
 import { routePin } from "./MapInteractions.tsx";
@@ -17,6 +17,8 @@ function markerElement(className: string, label?: string): HTMLElement {
 
 /** On the events of the camera moves made here, to the pin. Every other move leads elsewhere. */
 const TO_PIN = { toPin: true };
+/** … and of the one that only brings the pin back into view: what was fitted still is to be. */
+const PIN_BACK = { ...TO_PIN, keepsFit: true };
 
 /** Selected place and route waypoints. Waypoints can be dragged. */
 export function Markers() {
@@ -108,14 +110,10 @@ export function Markers() {
       // over a trip, the map stays where the trip and the place are in view
       const seen = map.getBounds().contains(place.lngLat) && !underPanel(map.project(place.lngLat));
       if (overTrip && seen) return;
-      if (place.bbox && place.bbox[2] - place.bbox[0] > 0.01) {
-        map.fitBounds(
-          [
-            [place.bbox[0], place.bbox[1]],
-            [place.bbox[2], place.bbox[3]],
-          ],
-          { ...fitPadding(map), duration, maxZoom: 15 },
-          TO_PIN,
+      const { bbox } = place;
+      if (bbox && bbox[2] - bbox[0] > 0.01) {
+        fitWhenTaller(map, () =>
+          map.fitBounds(bbox, { ...fitPadding(map), duration, maxZoom: 15 }, TO_PIN),
         );
       } else if (!map.getBounds().contains(place.lngLat) || map.getZoom() < 14) {
         const zoom = Math.max(map.getZoom(), 16);
@@ -169,7 +167,7 @@ export function Markers() {
         const { clientWidth: w, clientHeight: h } = map.getContainer();
         const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
         const hidden = y > h - bottom || y < top || x < left || x > w - right;
-        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 }, TO_PIN);
+        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 }, PIN_BACK);
       }, 150);
     },
     [map],

@@ -65,7 +65,7 @@ xk
 # "eu" is one of them: the coaches across borders (FlixBus, BlaBlaCar Bus), in all of Europe. They
 # come in with the first import after it is added here.
 # TRANSIT_COUNTRIES="de fr" previews another set.
-TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl"
+TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
@@ -262,27 +262,39 @@ region_json() {
   printf '{"format":1,"version":"%s","countries":[%s],"bounds":[%s],"roadLimitM":%d}\n' \
     "$1" "${list%,}" "$TILES_BBOX" "$ROAD_ROUTE_LIMIT_M"
 }
+# extract_size <pmtiles extract arguments…>: how large that extract gets, "9.4 GB" (SI units), by
+# a dry run, which reads only the archive's directories. Needs DATA (data/bin/pmtiles).
+extract_size() {
+  local out size
+  out="$("$DATA/bin/pmtiles" extract "$@" --dry-run 2>&1)" || { echo "$out" >&2; return 1; }
+  # "… for an archive size of 9.4 GB"
+  size="$(tr '\r' '\n' <<<"$out" | sed -n 's/.*for an archive size of \([0-9.]*\) \([kMGT]\{0,1\}B\).*/\1 \2/p' | tail -n 1)"
+  [[ -n $size ]] || { echo "pmtiles extract --dry-run printed no archive size:" >&2; echo "$out" >&2; return 1; }
+  echo "$size"
+}
+# si_bytes "9.4 GB": 9400000000
+si_bytes() {
+  awk -v n="${1% *}" -v u="${1#* }" 'BEGIN {
+    m["B"] = 1; m["kB"] = 1e3; m["MB"] = 1e6; m["GB"] = 1e9; m["TB"] = 1e12; printf "%.0f", n * m[u] }'
+}
 # extract_fits <dir> <pmtiles extract arguments…>: only with EXTRACT_RESERVE_GB set
-# (remote-build.sh's tiles phase on the serve host): a dry run of the extract (it reads only
-# the archive's directories) says its size, which must fit into <dir>'s free disk with
-# EXTRACT_RESERVE_GB left over (+5 %: the size is rounded and leaves out the archive's
+# (remote-build.sh's tiles phase on the serve host): the extract must fit into <dir>'s free disk
+# with EXTRACT_RESERVE_GB left over (+5 %: the size is rounded and leaves out the archive's
 # header and directories). EXTRACT_COPY_PERCENT: a rewritten copy that lies next to the extract
-# for a while, in percent of it. EXTRACT_HAVE: a file that is a part of it already. Needs DATA
+# for a while, in percent of it. EXTRACT_HAVE: a file that is a part of it already.
+# EXTRACT_FREED: bytes that will be deleted before it starts. Needs DATA
 # (data/bin/pmtiles).
 extract_fits() {
   [[ -n ${EXTRACT_RESERVE_GB:-} ]] || return 0
-  local dir=$1 out size bytes avail
+  local dir=$1 size bytes avail
   shift
-  out="$("$DATA/bin/pmtiles" extract "$@" --dry-run 2>&1)" || { echo "$out" >&2; return 1; }
-  # "… for an archive size of 9.4 GB" (SI units)
-  size="$(tr '\r' '\n' <<<"$out" | sed -n 's/.*for an archive size of \([0-9.]*\) \([kMGT]\{0,1\}B\).*/\1 \2/p' | tail -n 1)"
-  [[ -n $size ]] || { echo "pmtiles extract --dry-run printed no archive size:" >&2; echo "$out" >&2; return 1; }
-  bytes="$(awk -v n="${size% *}" -v u="${size#* }" 'BEGIN {
-    m["B"] = 1; m["kB"] = 1e3; m["MB"] = 1e6; m["GB"] = 1e9; m["TB"] = 1e12; printf "%.0f", n * m[u] * 1.05 }')"
+  size="$(extract_size "$@")" || return 1
+  # (+5 %, see above)
+  bytes=$(($(si_bytes "$size") * 105 / 100))
   bytes=$((bytes * (100 + ${EXTRACT_COPY_PERCENT:-0}) / 100))
-  avail="$(df -B1 --output=avail "$dir" | tail -n 1)"
+  avail=$(($(df -B1 --output=avail "$dir" | tail -n 1) + ${EXTRACT_FREED:-0}))
   [[ ! -f ${EXTRACT_HAVE:-} ]] || bytes=$((bytes - $(stat -c %s "$EXTRACT_HAVE")))
-  echo "==> disk: the extract is $size${EXTRACT_COPY_PERCENT:+ (+$EXTRACT_COPY_PERCENT % while it is rewritten)}, $((avail / 1024 ** 3)) GB free in $dir (keeping $EXTRACT_RESERVE_GB GB)"
+  echo "==> disk: the extract is $size${EXTRACT_COPY_PERCENT:+ (+$EXTRACT_COPY_PERCENT % while it is rewritten)}, $((avail / 1024 ** 3)) GB free in $dir${EXTRACT_FREED:+ after the deletion} (keeping $EXTRACT_RESERVE_GB GB)"
   if ((bytes + EXTRACT_RESERVE_GB * 1024 ** 3 > avail)); then
     echo "not enough disk for it: delete e.g. data/valhalla-old or an old *.failed, or lower EXTRACT_RESERVE_GB (DISK_MARGIN_GB)" >&2
     return 1

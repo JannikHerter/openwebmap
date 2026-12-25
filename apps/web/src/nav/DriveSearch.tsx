@@ -4,6 +4,7 @@ import { fetchLiveRoute, type Route } from "../directions/valhalla.ts";
 import { staysS } from "../directions/visits.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { distanceM, type LngLat, type Snap } from "../lib/geo.ts";
+import { failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
@@ -40,7 +41,7 @@ export function DriveSearch({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Preview[]>([]);
   const [status, setStatus] = useState<
-    "searchingAlong" | "nothingAlong" | "searchError" | "maxStops"
+    "searchingAlong" | "nothingAlong" | "searchError" | "tooManyRequests" | "maxStops"
   >();
   useEffect(() => () => pending.current?.abort(), []);
 
@@ -89,8 +90,9 @@ export function DriveSearch({
               setResults((rows) => rows.map((row) => (row === plan ? { ...plan, route } : row)));
           });
       }
-    } catch {
-      if (!signal.aborted) setStatus("searchError");
+    } catch (err) {
+      if (!signal.aborted)
+        setStatus(failureOf(err) === "too-many" ? "tooManyRequests" : "searchError");
     }
   }
 
