@@ -14,10 +14,12 @@ use tantivy::fastfield::Column;
 use tantivy::query::{EnableScoring, Query};
 use tantivy::{DocSet, Index, IndexReader, ReloadPolicy, Searcher, TERMINATED};
 
-use crate::countries::{Rules, country_words};
+use owm_search::weights::Weights;
+
 use crate::build::{Fields, register_tokenizer};
+use crate::countries::{Rules, country_words};
 use crate::dump::Names;
-use crate::store::{self, DocRec, Hn, HnRec, Info, Meta, Rev, Table};
+use crate::store::{self, Doc, DocRec, Hn, HnRec, Info, Meta, Rev, Table};
 
 /// Record sizes of a version 2 index (still read, see Engine::open).
 const V2_HN_SIZE: usize = 32;
@@ -64,6 +66,7 @@ pub struct Engine {
     villages: Vec<f64>,
     /// per `Meta.kv`: a settlement or a part of one
     settlements: Vec<bool>,
+    pub weights: Weights,
     /// venue outlines for /inside (venues.rs); empty unless the server loaded a file
     pub venues: crate::venues::Venues,
 }
@@ -125,6 +128,14 @@ const SETTLEMENTS: [&str; 13] = [
     "place=neighbourhood",
     "boundary=administrative",
 ];
+
+/// The ranking's weights, changed by `GEOCODER_WEIGHTS="text=0.2,short=0.4"` (for tuning).
+fn weights() -> Weights {
+    let Ok(changes) = std::env::var("GEOCODER_WEIGHTS") else { return Weights::default() };
+    let w = Weights::with(&changes);
+    eprintln!("weights: {w:?}");
+    w
+}
 
 impl Engine {
     pub fn open(dir: &Path) -> io::Result<Engine> {
@@ -262,6 +273,7 @@ impl Engine {
             rules: Rules::of(&meta.country_codes).with_country_words(country_words(&meta)),
             meta,
             n_docs,
+            weights: weights(),
             venues: Default::default(),
         })
     }
@@ -505,14 +517,14 @@ impl Engine {
         self.parts.get(id as usize - 1).and_then(|b| serde_json::from_slice(b).ok())
     }
 
-    pub fn kv(&self, d: &DocRec) -> (&str, &str) {
+    pub fn kv(&self, d: &Doc) -> (&str, &str) {
         match self.meta.kv.get(d.kv as usize) {
             Some(kv) => kv.split_once('=').unwrap_or((kv, "")),
             None => ("", ""),
         }
     }
 
-    pub fn country(&self, d: &DocRec) -> &str {
+    pub fn country(&self, d: &Doc) -> &str {
         self.meta.country_codes.get(d.country as usize).map(String::as_str).unwrap_or("")
     }
 
@@ -523,7 +535,7 @@ impl Engine {
     /// 0.52 in Spain and 0.49 in Hungary, as much as a town in Germany, whose median village has
     /// 0.23. In a country whose median village is above `VILLAGE`, that one counts as `VILLAGE`,
     /// smaller places less in proportion; from `CITY` above it on nothing changes.
-    pub fn importance(&self, d: &DocRec) -> f64 {
+    pub fn importance(&self, d: &Doc) -> f64 {
         let imp = d.importance as f64;
         let median = self.villages.get(d.country as usize).copied().unwrap_or(0.0);
         if median <= VILLAGE || !self.settlements.get(d.kv as usize).is_some_and(|s| *s) {

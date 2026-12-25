@@ -70,7 +70,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The geocoder's Rust unit tests (locally: pnpm --filter @openwebmap/geocoder test:rust).
+  # The Rust unit tests of the geocoder and of what it shares with the engine, the ranking
+  # (locally: pnpm --filter @openwebmap/geocoder test:rust).
   geocoder:
     runs-on: ubuntu-latest
     permissions:
@@ -81,7 +82,7 @@ jobs:
         with:
           fetch-depth: 2
       - id: changed
-        run: scripts/ci/skip-unchanged.sh apps/geocoder
+        run: scripts/ci/skip-unchanged.sh apps/geocoder engine
         env:
           PASSED: geocoder
           GH_TOKEN: ${{ github.token }}
@@ -92,15 +93,19 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/geocoder/target
+            engine/target
           # The compiled dependencies, keyed on Cargo.lock only: a cache is saved under a new
           # key only, so this writes one entry (~160 MB) per change of the dependencies. The
           # crate itself is compiled on every run anyway (the checkout makes its sources newer
           # than any cached build), so a key with the sources in it only filled the cache.
-          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}
+          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock', 'engine/Cargo.lock') }}
           restore-keys: geocoder-${{ runner.os }}-
       - run: cargo test --release --locked
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/geocoder
+      - run: cargo test --locked --all-features
+        if: steps.changed.outputs.skip != 'true'
+        working-directory: engine
       # the same files needn't do this again (skip-unchanged.sh)
       - if: steps.changed.outputs.key && steps.changed.outputs.skip != 'true'
         run: mkdir -p passed && date >passed/at
@@ -139,8 +144,8 @@ jobs:
       - id: changed
         run: |
           scripts/ci/skip-unchanged.sh apps/android apps/web/src/search/intent-cases.json \
-            apps/web/src/search/fixtures/plus-codes apps/geocoder/testdata/text-vectors.json \
-            apps/geocoder/testdata/address-vectors.json apps/geocoder/src/countries.json \
+            apps/web/src/search/fixtures/plus-codes engine/crates/owm-search/testdata/text-vectors.json \
+            engine/crates/owm-search/testdata/address-vectors.json engine/crates/owm-search/src/countries.json \
             scripts/data/pack-routing.py scripts/data/regions.sh \
             packages/shared/src/fixtures/towns.tsv packages/shared/testdata/zones.json
         env:

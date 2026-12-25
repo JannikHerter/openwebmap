@@ -3,9 +3,9 @@ package org.openwebmap.app.core.offline.search
 import java.util.Locale
 
 /*
- * Port of apps/geocoder/src/translit.rs for what is typed: Greek, Cyrillic and Georgian letters
+ * Port of engine/crates/owm-search/src/translit.rs for what is typed: Greek, Cyrillic and Georgian letters
  * in Latin ones. The names' Latin spellings, which differ by country, are in the region's
- * index already (`latn`). Both are checked against apps/geocoder/testdata/text-vectors.json.
+ * index already (`latn`). Both are checked against engine/crates/owm-search/testdata/text-vectors.json.
  */
 
 /** Cyrillic letters' usual spelling; Serbian's own letters make it a Serbian text (`SERBIAN`). */

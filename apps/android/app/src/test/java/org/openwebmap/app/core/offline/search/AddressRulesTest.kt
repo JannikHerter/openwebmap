@@ -16,16 +16,16 @@ import org.junit.Test
 import java.io.File
 
 class AddressRulesTest {
-    private val table = Json.parseToJsonElement(File("../../geocoder/src/countries.json").readText()).jsonObject
+    private val table = Json.parseToJsonElement(File("../../../engine/crates/owm-search/src/countries.json").readText()).jsonObject
 
     /** What an index of these countries has in its meta table. */
     private fun rules(countries: String) =
         AddressRules.parse(JsonObject(table.filterKeys { it in countries.split(' ') }).toString(), """{"francia":"fr","yunanistan":"gr"}""")
 
-    /** The geocoder's own outputs (apps/geocoder/src/search.rs writes them): the same here. */
+    /** The geocoder's own outputs (engine/crates/owm-search/src/search.rs writes them): the same here. */
     @Test
     fun `reads addresses like the geocoder`() {
-        val vectors = Json.parseToJsonElement(File("../../geocoder/testdata/address-vectors.json").readText()) as JsonArray
+        val vectors = Json.parseToJsonElement(File("../../../engine/crates/owm-search/testdata/address-vectors.json").readText()) as JsonArray
         assertTrue(vectors.size > 40)
         for (v in vectors.map { it.jsonObject }) {
             fun text(k: String) = v.getValue(k).jsonPrimitive.content
