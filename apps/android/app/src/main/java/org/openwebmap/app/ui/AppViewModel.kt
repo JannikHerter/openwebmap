@@ -3044,12 +3044,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val known = p.vehicles.any { it.id == vehicle.id }
             p.copy(vehicles = if (known) p.vehicles.map { if (it.id == vehicle.id) vehicle else it } else p.vehicles + vehicle)
         }
+        changeAfterThisTrip(vehicle) { vehicle.applyTo(it) }
         chooseVehicle(vehicle, options)
     }
 
     fun deleteVehicle(vehicle: OwnVehicle, options: RouteOptions) {
         c.settings.update { p -> p.copy(vehicles = p.vehicles.filter { it.id != vehicle.id }) }
+        changeAfterThisTrip(vehicle) { it.anyVehicle(vehicle.kind) }
         setOptions(options.anyVehicle(vehicle.kind))
+    }
+
+    /**
+     * A trip with options of its own (a Tour) leaves the phone's alone. But when those have the
+     * vehicle just changed or deleted, it is so after the trip too (web: state.tsx `edited`).
+     */
+    private fun changeAfterThisTrip(vehicle: OwnVehicle, change: (RouteOptions) -> RouteOptions) {
+        if (!_ui.value.tripOnly) return
+        c.settings.update { if (it.routeOptions.ownVehicle == vehicle.id) it.copy(routeOptions = change(it.routeOptions)) else it }
     }
 
     fun setWheelchair(on: Boolean) {

@@ -2165,7 +2165,8 @@ open class AppFlowTest : AppTest() {
 
     @Test
     fun aMotorizedTwoWheelerLinkUsesAMotorcycleForThisTripOnly() {
-        app.container.settings.update { it.copy(mode = TravelMode.BIKE, wheelchair = true) }
+        val leaf = OwnVehicle("v1", "Leaf", fuel = null, rangeKm = 240, batteryKwh = 39.0)
+        app.container.settings.update { it.copy(mode = TravelMode.BIKE, wheelchair = true, vehicles = listOf(leaf), routeOptions = leaf.applyTo(it.routeOptions)) }
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605&mode=l")).setClass(app, MainActivity::class.java))
         waitForTag("route-0")
         val vm = vm()
@@ -2175,6 +2176,12 @@ open class AppFlowTest : AppTest() {
         assertEquals(Vehicle.MOTORCYCLE, vm.ui.value.linkOptions?.vehicle)
         assertEquals(true, vm.ui.value.linkOptions?.wheelchair)
         assertEquals(Vehicle.CAR, app.container.settings.prefs.value.routing.vehicle)
+        // but the own car changed during it, and then deleted, is so after it
+        val changed = leaf.copy(rangeKm = 220)
+        compose.runOnIdle { vm.saveVehicle(changed, options) }
+        assertEquals(changed, app.container.settings.prefs.value.vehicle)
+        compose.runOnIdle { vm.deleteVehicle(changed, options) }
+        assertEquals("" to 0.0, app.container.settings.prefs.value.routeOptions.let { it.ownVehicle to it.evBatteryKwh })
     }
 
     @Test
