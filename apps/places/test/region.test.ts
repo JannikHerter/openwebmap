@@ -22,11 +22,11 @@ afterEach(() => {
 const more = {
   format: 1,
   version: "20270101",
-  countries: ["de", "fr", "ge"],
-  bounds: [-5.2, 41, 46.8, 55.1],
+  countries: ["de", "fr", "az"],
+  bounds: [-5.2, 40, 50.6, 55.1],
   roadLimitM: 2_600_000,
 };
-const tbilisi = { lat: 41.7, lon: 44.8, text: "The entrance is on the other side." };
+const baku = { lat: 40.4, lon: 49.9, text: "The entrance is on the other side." };
 
 describe("the region from the tiles' region.json", () => {
   it("is the one the service was built with until there is a file, then the file's", () => {
@@ -34,14 +34,14 @@ describe("the region from the tiles' region.json", () => {
     const log = vi.fn();
     watchRegion(file, log);
     expect(Object.values(region())).toEqual([...BUILT_IN_REGION.bounds]);
-    expect(validateNote(tbilisi)).toBe("outside the region");
-    expect(inRegion(12, 2557, 1525)).toBe(false);
+    expect(validateNote(baku)).toBe("outside the region");
+    expect(inRegion(12, 2615, 1544)).toBe(false);
 
     writeFileSync(file, JSON.stringify(more));
     vi.advanceTimersByTime(600_000);
     expect(Object.values(region())).toEqual(more.bounds);
-    expect(validateNote(tbilisi)).toMatchObject({ lat: 41.7 });
-    expect(inRegion(12, 2557, 1525)).toBe(true);
+    expect(validateNote(baku)).toMatchObject({ lat: 40.4 });
+    expect(inRegion(12, 2615, 1544)).toBe(true);
     expect(log).toHaveBeenCalledTimes(1);
 
     // half a file: what we know stays
@@ -60,11 +60,11 @@ describe("the region from the tiles' region.json", () => {
     const small = box();
     mirror.start(() => {}, 60);
     await vi.advanceTimersByTimeAsync(0);
-    setRegion({ ...BUILT_IN_REGION, bounds: [-5.2, 41, 46.8, 55.1] });
-    // "no reviews" would be wrong before we have asked for Georgia's
-    expect(mirror.covers(tbilisi.lat, tbilisi.lon)).toBe(false);
+    setRegion({ ...BUILT_IN_REGION, bounds: [-5.2, 40, 50.6, 55.1] });
+    // "no reviews" would be wrong before we have asked for Azerbaijan's
+    expect(mirror.covers(baku.lat, baku.lon)).toBe(false);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(mirror.covers(tbilisi.lat, tbilisi.lon)).toBe(true);
+    expect(mirror.covers(baku.lat, baku.lon)).toBe(true);
     expect(boxes).toEqual([small, box()]);
   });
 });

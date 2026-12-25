@@ -102,7 +102,8 @@ describe("station departures", () => {
     expect(await board(wismar, cancelled)).toEqual([cancelled]);
     expect(await board(cancelled, later)).toEqual([cancelled, later]);
     const alert = { ...vbb, alerts: [{ headerText: "Bauarbeiten" }] };
-    expect(await board(wismar, alert)).toEqual([alert]);
+    // (the alert as the apps get it: notices.ts)
+    expect(await board(wismar, alert)).toEqual([{ ...vbb, notices: [{ title: "Bauarbeiten" }] }]);
   });
 
   it("leaves distinct trains, incomplete identities and other modes alone", async () => {
@@ -207,8 +208,9 @@ describe("station departures", () => {
     const alerts = [{ headerText: "Bauarbeiten" }];
     const here = [{ headerText: "Lift" }];
     const row = { ...swiss, alerts, place: { ...swiss.place, alerts: here } };
-    const place = { ...delfi.place, track: "7", scheduledTrack: "7", alerts: here };
-    expect(await board(row, delfi)).toEqual([{ ...delfi, alerts, place }]);
+    const place = { ...delfi.place, track: "7", scheduledTrack: "7" };
+    const notices = [{ title: "Bauarbeiten" }, { title: "Lift" }];
+    expect(await board(row, delfi)).toEqual([{ ...delfi, notices, place }]);
   });
 
   it("takes over a platform only where none is known", async () => {
@@ -256,6 +258,217 @@ describe("station departures", () => {
     const milan = { ...swiss, tripTo: { stopId: "x", lat: 45.486, lon: 9.204 } };
     const short = [delfi, berlin].map((row) => ({ ...row, tripTo: swiss.tripTo }));
     expect(await board(...short, milan)).toEqual([...short, milan]);
+  });
+
+  it("shows a train that ends here once on a board of arrivals, from where it really starts", async () => {
+    // Luxembourg on 28 Dec 2026: SNCF has the train from Metz, the Luxembourg file from the border
+    const here = { lat: 49.6, lon: 6.134 };
+    const sncf = {
+      mode: "REGIONAL_RAIL",
+      routeShortName: "C50+",
+      tripShortName: "88744",
+      tripId: "20261228_16:15_fr-sncf_1",
+      headsign: "Luxembourg",
+      tripFrom: { stopId: "fr-sncf_0", lat: 49.1098, lon: 6.1772 },
+      tripTo: { stopId: "fr-sncf_9", ...here },
+      realTime: false,
+      place: { stopId: "fr-sncf_9", ...here, scheduledArrival: "2026-12-28T16:03:00Z" },
+    };
+    const lu = {
+      ...sncf,
+      routeShortName: "TER",
+      tripId: "20261228_16:40_lu_1",
+      tripFrom: { stopId: "lu_0", lat: 49.3536, lon: 6.1686 },
+      tripTo: { stopId: "lu_9", ...here },
+      place: { ...sncf.place, stopId: "lu_9" },
+    };
+    const next = { ...lu, tripShortName: "88746", tripId: "x" };
+    const once = { ...lu, tripFrom: sncf.tripFrom };
+    expect(await board(sncf, lu, next)).toEqual([once, next]);
+    expect(await board(lu, sncf, next)).toEqual([once, next]);
+    const later = { ...sncf.place, scheduledArrival: "2026-12-28T16:33:00Z" };
+    expect(await board({ ...sncf, place: later }, lu)).toHaveLength(2);
+    // it goes on in one of the files
+    const on = { ...lu, place: { ...lu.place, scheduledDeparture: "2026-12-28T16:10:00Z" } };
+    expect(await board(sncf, on)).toHaveLength(1);
+    // one file has the number twice: each keeps its own start, unless the train comes from further
+    const border = { ...lu, tripId: "y", tripFrom: { stopId: "lu_1", lat: 49.47, lon: 6.1 } };
+    const metz = { ...lu, tripFrom: { stopId: "lu_2", lat: 49.11, lon: 6.178 } };
+    expect(await board(metz, border, sncf)).toEqual([metz, border]);
+    expect(await board(lu, border, sncf)).toEqual([once, { ...border, tripFrom: sncf.tripFrom }]);
+  });
+
+  describe("a long-distance train at different times in two files", () => {
+    // Köln Hbf on 23 Jan 2027: work on the track, and only DELFI's file has the new times
+    const amsterdam = { stopId: "nl_1", lat: 52.3791, lon: 4.9003 };
+    const arnhem = { stopId: "de_nl:1", lat: 51.9851, lon: 5.8996 };
+    const frankfurt = { stopId: "de_1", lat: 50.107, lon: 8.6632 };
+    const at = (stopId: string, time: string) => ({
+      stopId,
+      lat: 50.943,
+      lon: 6.9589,
+      scheduledDeparture: `2027-01-23T${time}:00Z`,
+    });
+    const dutch = {
+      mode: "HIGHSPEED_RAIL",
+      routeShortName: "ICE",
+      tripShortName: "121",
+      tripId: "20270123_07:05_nl_1",
+      headsign: "Frankfurt (M) Hbf",
+      tripFrom: amsterdam,
+      tripTo: frankfurt,
+      realTime: false,
+      place: at("nl_2", "08:17"),
+    };
+    const german = {
+      ...dutch,
+      routeShortName: "78",
+      tripShortName: "000121",
+      tripId: "20270123_08:20_de_1",
+      headsign: "Frankfurt (Main) Hauptbahnhof",
+      tripFrom: arnhem,
+      place: at("de_2", "08:26"),
+    };
+    // it makes DELFI's the board's main file
+    const other = {
+      ...german,
+      tripShortName: "000600",
+      tripId: "20270123_08:00_de_2",
+      place: at("de_2", "08:30"),
+    };
+
+    it("is there once, at the time in the board's main file", async () => {
+      const once = { ...german, tripFrom: amsterdam };
+      expect(await board(dutch, german, other)).toEqual([once, other]);
+      expect(await board(german, dutch, other)).toEqual([once, other]);
+      // the earlier one if no file has twice as many trains here: nobody should miss it
+      expect(await board(dutch, german)).toEqual([dutch]);
+      expect(await board(german, dutch)).toEqual([dutch]);
+      const second = { ...dutch, tripShortName: "123", tripId: "z" };
+      expect(await board(dutch, second, german, other)).toEqual([dutch, second, other]);
+    });
+
+    it("has the destination of the file that knows it to the end", async () => {
+      const back = { ...german, headsign: "Arnhem", tripFrom: frankfurt, tripTo: arnhem };
+      const far = { ...dutch, headsign: "Amsterdam", tripFrom: frankfurt, tripTo: amsterdam };
+      const once = { ...back, headsign: "Amsterdam", tripTo: amsterdam };
+      expect(await board(back, other, far)).toEqual([once, other]);
+    });
+
+    it("goes to København, not to the border, which is further from Berlin", async () => {
+      const berlin = (stopId: string, time: string) => ({
+        ...at(stopId, time),
+        lat: 52.525,
+        lon: 13.3694,
+      });
+      const rj = {
+        ...german,
+        tripShortName: "000382",
+        headsign: "Padborg st",
+        tripFrom: { stopId: "de_cz", lat: 50.7733, lon: 14.201 },
+        tripTo: { stopId: "de_dk", lat: 54.8246, lon: 9.3576 },
+        place: berlin("de_2", "13:37"),
+      };
+      const dsb = {
+        ...rj,
+        tripShortName: "382",
+        headsign: "København H",
+        tripFrom: { stopId: "dk_1", lat: 50.083, lon: 14.4353 },
+        tripTo: { stopId: "dk_2", lat: 55.6728, lon: 12.5646 },
+        place: berlin("dk_3", "13:34"),
+      };
+      const next = { ...rj, tripShortName: "000384", place: berlin("de_2", "15:37") };
+      const once = { ...rj, headsign: "København H", tripFrom: dsb.tripFrom, tripTo: dsb.tripTo };
+      expect(await board(dsb, rj, next)).toEqual([once, next]);
+      expect(await board(rj, dsb, next)).toEqual([once, next]);
+    });
+
+    it("goes to the last station, not to the one before that the other file ends at", async () => {
+      // the Dutch file knows more of the way, but not its end
+      const airport = {
+        ...dutch,
+        headsign: "Frankfurt Flughafen",
+        tripTo: { stopId: "nl_9", lat: 50.0525, lon: 8.5698 },
+      };
+      const once = { ...german, tripFrom: amsterdam };
+      expect(await board(airport, german, other)).toEqual([once, other]);
+      const sameTime = {
+        ...airport,
+        place: { ...airport.place, scheduledDeparture: german.place.scheduledDeparture },
+      };
+      expect(await board(sameTime, german, other)).toEqual([once, other]);
+    });
+
+    it("arrives once too, from where it really starts", async () => {
+      const ends = (row: typeof german, time: string) => {
+        const { scheduledDeparture: _, ...here } = row.place;
+        const place = { ...here, scheduledArrival: `2027-01-23T${time}:00Z` };
+        return { ...row, tripTo: { ...here, stopId: "x" }, place };
+      };
+      const [a, b, c] = [ends(dutch, "08:12"), ends(german, "08:21"), ends(other, "08:25")];
+      const once = { ...b, tripFrom: amsterdam };
+      expect(await board(a, b, c)).toEqual([once, c]);
+      expect(await board(b, a, c)).toEqual([once, c]);
+      // it goes on in one of the files
+      expect(await board({ ...dutch, place: { ...dutch.place, ...a.place } }, b, c)).toHaveLength(
+        2,
+      );
+      const late = { ...b, realTime: true };
+      expect(await board(a, late, c)).toEqual([a, late, c]);
+      // at Berlin on the way to Praha: from København, not from the border, which is further away
+      const berlin = { lat: 52.525, lon: 13.3694 };
+      const border = {
+        ...b,
+        tripFrom: { stopId: "de_dk", lat: 54.8246, lon: 9.3576 },
+        tripTo: { stopId: "de_x", lat: 50.083, lon: 14.4353 },
+        place: { ...b.place, ...berlin },
+      };
+      const dsb = {
+        ...border,
+        tripShortName: "121",
+        tripFrom: { stopId: "dk_2", lat: 55.6728, lon: 12.5646 },
+        place: { ...border.place, stopId: "dk_3" },
+      };
+      const rows = await board(border, { ...border, tripShortName: "5", tripId: "z" }, dsb);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({ tripFrom: dsb.tripFrom });
+    });
+
+    it("is joined with a third file's that has one of the times", async () => {
+      const third = { ...dutch, tripId: "x", place: at("at_2", "08:17") };
+      expect(await board(dutch, third, german, other)).toEqual([
+        { ...german, tripFrom: amsterdam },
+        other,
+      ]);
+      // the two of one time are one, whatever happens to the other
+      const late = { ...german, realTime: true };
+      expect(await board(dutch, third, late, other)).toHaveLength(3);
+    });
+
+    it("stays twice when it may be two trains, or a live report is about one of the times", async () => {
+      const pairs = [
+        [dutch, { ...german, tripShortName: "000123" }],
+        [dutch, { ...german, place: at("de_2", "08:58") }],
+        [dutch, { ...german, tripFrom: frankfurt, tripTo: arnhem }],
+        [dutch, { ...german, tripFrom: undefined }],
+        [dutch, { ...german, place: { ...german.place, lat: 50.96 } }],
+        [dutch, { ...german, realTime: true }],
+        // two operators of one country
+        [
+          { ...dutch, place: at("fr-a_2", "08:17") },
+          { ...german, place: at("fr-b_2", "08:26") },
+        ],
+        [{ ...dutch, cancelled: true }, german],
+        // one file has the number twice
+        [dutch, german, { ...german, tripId: "y", place: at("de_2", "08:28") }],
+        // a regional train, which may have a line's number
+        [dutch, german].map((row) => ({ ...row, mode: "REGIONAL_RAIL" })),
+      ];
+      for (const rows of pairs) {
+        const sent = JSON.parse(JSON.stringify(rows));
+        expect(await board(...rows)).toEqual(sent);
+      }
+    });
   });
 
   // Annemasse on 29 Dec 2026: the town's own file and the Swiss one
@@ -336,7 +549,8 @@ describe("station departures", () => {
     const cancelled = { ...own, tripCancelled: true };
     expect(await board(cancelled, live)).toEqual([cancelled, live]);
     const alerts = [{ headerText: "Travaux" }];
-    expect(await board(own, { ...copy, alerts })).toEqual([{ ...own, alerts }]);
+    const notices = [{ title: "Travaux" }];
+    expect(await board(own, { ...copy, alerts })).toEqual([{ ...own, notices }]);
   });
 
   it("pairs buses that follow each other every minute with the closest", async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchLiveRoute, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import { parseTrack } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { parseTrack } from "../lib/exchange.ts";
 import { formatDuration } from "../lib/format.ts";
 import { type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
