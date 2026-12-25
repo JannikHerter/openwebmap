@@ -49,6 +49,9 @@ class HouseNumberRangeTest {
         assertTrue(hnRangeCovers("12-15", "13"))
         // no range: a sub-number, the wrong way round, a block, not a number
         assertFalse(hnRangeCovers("14/1", "14"))
+        // one house on two plots, but no flat
+        assertTrue(hnRangeCovers("30/31", "30") && hnRangeCovers("30/31", "31") && hnRangeCovers("12/14", "14"))
+        assertFalse(hnRangeCovers("12/14", "13") || hnRangeCovers("31/5", "31") || hnRangeCovers("5/31", "31"))
         assertFalse(hnRangeCovers("12-1", "5"))
         assertFalse(hnRangeCovers("1-99", "51"))
         assertFalse(hnRangeCovers("12-h", "12"))
