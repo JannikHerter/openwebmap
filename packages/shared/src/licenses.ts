@@ -164,6 +164,15 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    // not licences: the publishers of charging data who ask for a link to the source
+    re: /\bdigitraffic\.fi\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.digitraffic.fi/en/" }),
+  },
+  {
+    re: /\bev\.vialietuva\.lt\b/g,
+    url: (m) => ({ text: m[0], url: "https://ev.vialietuva.lt/en/data-provision" }),
+  },
+  {
     // not a licence either: MeteoAlarm's terms ask for this link with its warnings
     re: /\bwww\.meteoalarm\.org\b/g,
     url: (m) => ({ text: m[0], url: "https://meteoalarm.org/en/live/" }),
