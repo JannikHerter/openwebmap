@@ -3558,7 +3558,7 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil("a new search", 5_000) { fakeHttp().planQueries.size > searches }
         assertNull(fakeHttp().planQueries.last()["time"])
         compose.runOnIdle { model.home() }
-        waitForTag("shortcutRow")
+        waitForTag("searchBar")
         assertEquals(0, shown("connectionChip"))
         compose.runOnIdle { model.openSaved() }
         waitForTag("connection-To Grandma")
