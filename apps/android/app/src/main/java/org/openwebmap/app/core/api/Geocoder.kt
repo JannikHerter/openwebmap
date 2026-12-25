@@ -927,17 +927,19 @@ class Geocoder(
     suspend fun lookup(place: Place): Place? {
         val type = place.osmType ?: return null
         val id = place.osmId ?: return null
-        val found = search(
-            listOf(
-                "q" to place.name,
-                "limit" to "15",
-                "lang" to lang,
-                "lon" to "%.5f".format(Locale.ROOT, place.lngLat.lon),
-                "lat" to "%.5f".format(Locale.ROOT, place.lngLat.lat),
-                "zoom" to "16",
-                "location_bias_scale" to "0.1",
-            ),
-        )
-        return found.places.firstOrNull { it.osmType == type && it.osmId == id }
+        return placesNamed(place.name, place.lngLat).firstOrNull { it.osmType == type && it.osmId == id }
     }
+
+    /** What the index has under a name near a point: one request, for a place whose name is known. */
+    suspend fun placesNamed(name: String, near: LngLat): List<Place> = search(
+        listOf(
+            "q" to name,
+            "limit" to "15",
+            "lang" to lang,
+            "lon" to "%.5f".format(Locale.ROOT, near.lon),
+            "lat" to "%.5f".format(Locale.ROOT, near.lat),
+            "zoom" to "16",
+            "location_bias_scale" to "0.1",
+        ),
+    ).places
 }
