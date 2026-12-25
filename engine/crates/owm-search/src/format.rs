@@ -21,13 +21,15 @@ fn put(m: &mut Map<String, Value>, k: &str, v: Option<&String>) {
 fn street_names(m: &mut Map<String, Value>, street: Option<&Names>, lang: &str) {
     let Some(names) = street else { return };
     let shown = localized(names, lang, false).map(|s| s.as_str());
-    let others: std::collections::BTreeSet<&str> = names
+    let mut others: Vec<&str> = names
         .iter()
         .filter(|(k, _)| *k != "old")
         .flat_map(|(_, n)| n.split(';'))
         .map(str::trim)
         .filter(|n| !n.is_empty() && Some(*n) != shown)
         .collect();
+    crate::sort::sort(&mut others);
+    others.dedup();
     if !others.is_empty() {
         m.insert("street_names".into(), json!(others));
     }

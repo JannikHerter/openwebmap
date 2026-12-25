@@ -986,10 +986,10 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         }
         if let Some(best) = best {
             for h in hits.iter_mut().filter(|h| h.score >= best) {
-                if let Target::Doc(id) = h.target {
-                    if e.doc(id)?.is_some_and(|d| d.flags & model::F_POSTCODE != 0) {
-                        h.score = best - 0.001;
-                    }
+                if let Target::Doc(id) = h.target
+                    && e.doc(id)?.is_some_and(|d| d.flags & model::F_POSTCODE != 0)
+                {
+                    h.score = best - 0.001;
                 }
             }
             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
@@ -2073,7 +2073,7 @@ fn street_first(hits: &mut [Hit], before: &town::Before) {
             continue;
         }
         if let Some(d) = &mut h.debug {
-            d.push_str(&format!("; {note}: {:+.3}", h.score - was));
+            d.push_str(&format!("; {note}: {}", thousandths(h.score - was)));
         }
     }
     sort_by(hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));

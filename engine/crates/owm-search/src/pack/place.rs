@@ -225,7 +225,11 @@ impl Place {
     pub fn info(&self, shared: &Shared, parts: &mut Parts) -> Option<Info> {
         let (k, v) = shared.kv(self.doc.kv)?;
         let names = |list: &Keyed, keys: &[String]| -> Option<Names> {
-            list.iter().map(|(k, n)| Some((keys.get(*k as usize)?.clone(), n.clone()))).collect()
+            let mut out = Names::new();
+            for (k, n) in list {
+                out.insert(keys.get(*k as usize)?.clone(), n.clone());
+            }
+            Some(out)
         };
         let address = self.table.list.get(self.address as usize)?;
         let mut a = [0; 5];

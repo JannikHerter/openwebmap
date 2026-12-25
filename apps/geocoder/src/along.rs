@@ -256,6 +256,7 @@ fn by_kind_and_words(e: &Engine, p: &AlongParams, words: &[String], corridor: &C
             words: words.iter().map(|w| Need { word: w, part: Part::NameWord, same: &[] }).collect(),
             one_in_name: false,
             streets: false,
+            number: "",
             filter: &filter,
             country: None,
             cells: Some(row),

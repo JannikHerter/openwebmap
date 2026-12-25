@@ -161,16 +161,20 @@ pub struct Pack {
 fn read_meta(meta: &[u8]) -> Option<Meta> {
     let v = json::read(str::from_utf8(meta).ok()?)?;
     let names = |v: &serde_json::Value| -> Option<Names> {
-        v.as_object()?.iter().map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()
+        let mut out = Names::new();
+        for (k, v) in v.as_object()? {
+            out.insert(k.clone(), v.as_str()?.to_string());
+        }
+        Some(out)
     };
+    let mut countries = BTreeMap::new();
+    for (cc, n) in v["countries"].as_object()? {
+        countries.insert(cc.clone(), names(n)?);
+    }
     Some(Meta {
         languages: texts(&v["languages"]),
         place_languages: texts(&v["place_languages"]),
-        countries: v["countries"]
-            .as_object()?
-            .iter()
-            .map(|(cc, n)| Some((cc.clone(), names(n)?)))
-            .collect::<Option<_>>()?,
+        countries,
         country_codes: texts(&v["country_codes"]),
         kv: texts(&v["kv"]),
         docs: v["docs"].as_u64()?,

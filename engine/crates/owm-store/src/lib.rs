@@ -12,6 +12,7 @@ mod bytes;
 mod crc;
 mod job;
 mod pack;
+pub mod sort;
 mod store;
 #[cfg(feature = "write")]
 mod write;
