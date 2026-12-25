@@ -83,13 +83,14 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `cz` | Czechia | ČÚZK | WMS `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, `0` | CC BY 4.0 (see below) | Ortofoto: © ČÚZK, 2026 (CC BY 4.0) | 12.5–20 cm |
 | `si` (off) | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0) | 25 cm |
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
+| `fo` | Faroe Islands | Umhvørvisstovan, the Faroese Environment Agency | WMS `gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer`, `1` (its newest photos) | its own terms (see below) | Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms) | 20–50 cm |
+| `pt-2025` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2025`, `Ortos2025-RGB` | CC BY 4.0 (see below) | Fonte: Direção-Geral do Território (DGT), Ortofotos 2025 (CC BY 4.0) | 25 cm, flown 2025 |
 | `es` | Spain with the Balearics, Ceuta and Melilla | IGN (PNOA) | WMS `www.ign.es/wms-inspire/pnoa-ma`, `OI.OrthoimageCoverage` | CC BY 4.0 (see below) | PNOA CC BY 4.0 scne.es (the wording the service asks for) | 25–50 cm |
-| `pt` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2018`, `Ortos2018-RGB` | CC BY 4.0 (see below) | Ortofotos 2018: Direção-Geral do Território (CC BY 4.0) | 25 cm, flown 2018 |
 | `fr` | European France with Corsica, Monaco | IGN | WMS `data.geopf.fr/wms-r/wms`, `ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO`, from z19 `ORTHOIMAGERY.ORTHOPHOTOS` | Licence Ouverte 2.0 (see below) | BD ORTHO® © IGN 2026 (Licence Ouverte 2.0) | 20 cm |
 
 ### Whole countries: what their licences say
 
-Read 2026-12-23 on the publishers' own pages. Each allows copying and passing on (so also our
+Read 2026-12-23 on the publishers' own pages (Portugal's 2025 photos and the Faroe Islands 2026-12-25). Each allows copying and passing on (so also our
 cache and proxy) with the source named:
 
 - **France**: IGN's record of [BD ORTHO](https://cartes.gouv.fr/rechercher-une-donnee/dataset/IGNF_BD-ORTHO)
@@ -105,10 +106,32 @@ cache and proxy) with the source named:
   give the "ortofota České republiky" out "bezúplatně na základě licence Creative Commons CC-BY
   4.0", with the right to "kopírovat, distribuovat, šířit"; view services must name the source
   as "ČÚZK, [rok]".
-- **Portugal**: DGT's [dataset record](https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2018)
-  has the licence CC BY and lists this WMS. Its [open data page](https://www.dgterritorio.gov.pt/dados-abertos)
+- **Portugal**: DGT's [record of the 2025 photos](https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2025)
+  lists this WMS (whose capabilities say "no conditions apply") and has the licence `cc-by`. Its
+  constraints, in the [portal's API](https://dados.gov.pt/api/1/datasets/ortofotos-25-cm-portugal-continental-2025/):
+  "Licença de utilização - CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Em qualquer
+  utilização ou divulgação da informação, deve ser atribuída a respetiva autoria à Direção-Geral do
+  Território (DGT), através da menção «Fonte: Direção-Geral do Território (DGT)», acompanhada da
+  referência à licença CC BY 4.0 e da indicação de eventuais alterações efetuadas à informação."
+  The credit has that line. We change nothing in the photos: at the border a tile is put together
+  with Spain's. DGT's [open data page](https://www.dgterritorio.gov.pt/dados-abertos)
   says of downloads: "A informação geográfica descarregada do Centro de Dados está sujeita a
   uma licença de utilização CC-BY 4.0, que permite a utilização livre e gratuita dos dados".
+- **Faroe Islands**: the agency's [terms](https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english):
+  "The Faroese Environment Agency, Umhvørvisstovan, grants a worldwide right to use the data, among
+  other things for: copying, distributing and publishing; modifying and combining with othe[r] data;
+  commercial and non-commercial use". They prescribe the source line ("Data from the Faroese
+  Environment Agency, Umhvørvisstovan:", the dataset, "webservice"), want a copy of or a link to the
+  terms with it, and forbid use that looks like the agency's endorsement. "Føroyakort terms" in the
+  credit is that link. One more condition (read 2026-12-25): "ensure that "The Faroese Environment
+  Agency, Umhvørvisstovan" appears on the front page of the service, if other sources are also
+  mentioned on the front page". Our front page is the map: while it shows the agency's photos, their
+  credit names the agency beside the other publishers in view (the Android app shows credits for 5
+  seconds when the satellite map is switched on, then only behind its ⓘ button). The
+  [legal notice](../../apps/web/public/legal-notice.html), in all six languages, always names it,
+  with the source line and the link to the terms. With the satellite map off, the map's own credits
+  don't name it (they do name OpenStreetMap, among others): we read the condition as being about the
+  data that is shown.
 - **Estonia**: the [open data licence](https://geoportaal.maaruum.ee/opendata-licence): "The
   licensee may produce derivatives of data, adapt and combine data […], use the data for
   commercial or non-commercial purposes and redistribute data", naming licensor, title, date
@@ -128,6 +151,16 @@ A country we don't serve yet stays harmless: the apps ask for satellite tiles on
 served region plus 1° (the source's `bounds`), so its photos appear when `scripts/data/regions.sh`
 grows. Estonia's service is slow at times (a border tile took up to 11 s).
 
+### Portugal and the Faroe Islands
+
+- **Portugal**: 2025 replaced 2018 on 2026-12-25. One image of the whole mainland: photos on all but
+  15 of its 447,780 pixels, those at the border. Unlike the 2018 photos', the edges have no near-black
+  line, so there is no `collar`. The photos go on up to ~8 km into Spain, to the end of their sheets, and lie
+  above Spain's as the newer ones.
+- **Faroe Islands**: the capabilities don't list EPSG:3857, but the service answers in it. Its photos
+  end a little way out at sea. In a transparent PNG every pure white pixel is clear too, so at zoom 14
+  some white roofs are specks where the map shows; none closer up (looked at 16–18).
+
 ### France
 
 - `ORTHOIMAGERY.ORTHOPHOTOS` has the same photos as `…BDORTHO` (the same bytes at z13, 14 and
@@ -139,7 +172,7 @@ grows. Estonia's service is slow at times (a border tile took up to 11 s).
 ### Collars
 
 Some services paint a line of white or black around their photos, even in a transparent PNG:
-Saxony and Slovenia white, Spain and Portugal near-black, and France white all over where it
+Saxony and Slovenia white, Spain near-black (Portugal's 2018 photos too), and France white all over where it
 has no photos. At a border that is a line across the map, or hides the neighbour. `collar` in
 `IMAGERY_SOURCES` names the colour, and the cache makes it transparent before it stores a border
 tile (`png.ts` `clearCollar`, ~20 ms a tile): squares of 8×8 px of exactly that colour, all of
@@ -261,7 +294,8 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   28 MB (measured 2026-12-23; it would have been ~280 MB at a million). On 2026-12-23
   production held 24,000 tiles, 475 MB.
 - **Politeness**: per publisher at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
-  and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket).
+  and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket);
+  a small one less (`limits` in `IMAGERY_SOURCES`: the Faroe Islands 4 parallel, 5 requests/s).
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
   scraping through us can't flood a state WMS. After 5 failures in a row a publisher is paused
   for a minute. Concurrent requests for the same tile share one upstream fetch. Turns go in
@@ -275,6 +309,8 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
 - **Attribution**: `GET /v1/imagery/sources?bbox=w,s,e,n&zoom=z[&tilted=1]` lists the publishers in a
   view (sampled grid + coverage borders in view); the web app shows them in a credit line
   while the satellite layer is on. Without `bbox` it lists all sources.
+  A printed route asks again for the area of its picture and prints them under it, with the licences'
+  addresses (`apps/web/src/directions/printCredits.ts`); if it gets no answer it prints without the picture.
 - Responses carry `x-imagery-source: <id>` (debugging, e2e tests).
 
 ## Several tiles in one request
@@ -328,8 +364,17 @@ where the larger image shows the same photo in the same place:
 | de-ni | never | 4–8 % softer at z12–15, 2–9 % sharper at z17 |
 | de-mv | never | one watermark per image: 7 of 8 tiles would lose theirs |
 | de-be, eu-s2 | never | progressive JPEGs, which can't be cut this way |
-| cz, si, ee, es, pt, fr, de-sl | never | not compared yet |
+| cz, si, ee, es, pt-2025, fo, fr, de-sl | never | not compared yet |
 | nl, be-vlg, lu, ch, at | never | WMTS: fixed tiles |
+
+## New photos of a source
+
+A tile is kept by its source's `id`, up to 30 days here and 7 in browsers. When a source changes to
+other photos (Portugal's 2018 → 2025), give it a new `id` with the year: its tiles and the stacked ones then
+get folders and names of their own, and the old ones are never read again (they are the first to be
+deleted when the cache is full). Also bump `?v=` in `apps/web/src/map/style.ts` and run
+`export-native-style` for the Android app; released Android apps keep their old `?v=`, and with it
+old tiles for up to 7 days.
 
 ## Adding a source
 

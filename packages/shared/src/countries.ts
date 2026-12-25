@@ -1,5 +1,5 @@
 import { BORDER_LINES, BORDERS } from "./borders.ts";
-import type { Position } from "./index.ts";
+import type { BBox, Position } from "./index.ts";
 import { decodePolyline } from "./polyline.ts";
 
 /**
@@ -100,6 +100,13 @@ export function countryAt([x, y]: Position): string | undefined {
     if (inside) return area.code;
   }
   return undefined;
+}
+
+/** The box around a country and its waters; undefined for one we don't know. */
+export function countryBox(code: string): BBox | undefined {
+  areas ??= decodeAreas();
+  const area = areas.find((a) => a.code === code);
+  return area && [area.west, area.south, area.east, area.north];
 }
 
 /** The countries whose borders we have. */

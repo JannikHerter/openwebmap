@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
+import { takeOverSearch } from "./first/handover.ts";
+import { firstMap } from "./first/started.ts";
 import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
 import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
@@ -24,7 +26,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
-import { OfflineNotice } from "./offline/OfflineMaps.tsx";
+import { OfflineNotice } from "./offline/OfflineNotice.tsx";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
@@ -42,6 +44,7 @@ import {
   useDispatch,
 } from "./state.tsx";
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
+import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
@@ -50,7 +53,7 @@ import { DirectionsImport } from "./ui/DirectionsImport.tsx";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
-import { LayerStack } from "./ui/LayerLegend.tsx";
+import { InLayerStack, LayerStack } from "./ui/LayerLegend.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { isMobile, SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
@@ -58,8 +61,7 @@ import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { asTripCard, TRIP_CARD, useClosePlace, usePanelView, useTripCard } from "./ui/tripCard.ts";
-import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
-import { RadarLayer } from "./weather/RadarLayer.tsx";
+import { preloadWeatherLayers, WeatherLayers } from "./weather/WeatherLayers.tsx";
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
 // them for offline use). The home panel, search and map stay in the main bundle.
@@ -78,13 +80,13 @@ const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "Measur
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
-const WarningsLayer = lazyNamed(() => import("./weather/WarningsLayer.tsx"), "WarningsLayer");
+const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
  * Fetches the views most visits open soon: a category's places, whose chips are on the first
- * screen, once MapLibre is there; a place's card, street photos and directions once the map has
- * drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
+ * screen, once MapLibre is there; a place's card, street photos, directions and the weather layers
+ * once the map has drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
  * SearchChips and SearchBar get a head start.
  */
 function PreloadViews() {
@@ -99,6 +101,8 @@ function PreloadViews() {
         void PlaceCard.preload();
         void StreetViewer.preload();
         void DirectionsPanel.preload();
+        // switched on during navigation after a deploy, their old file would be gone: a reload ends it
+        preloadWeatherLayers();
       });
     };
     map.once("idle", preload);
@@ -304,9 +308,11 @@ function SearchBar({ opening }: { opening: boolean }) {
         initialQuery={initialQuery}
         // Ready to type at once. Not on touch screens: that would open the keyboard. And not
         // behind the dialog of a shared directions link: a browser wouldn't move the focus out
-        // of it anyway, but the tests' DOM does.
+        // of it anyway, but the tests' DOM does. Nor away from what is being typed in the start
+        // page's box: that comes here by itself (first/handover.ts).
         quietFocus={
           opening &&
+          !firstMap()?.search.state().focused &&
           !initialQuery &&
           !state.tripImport &&
           window.matchMedia("(pointer: fine)").matches
@@ -586,7 +592,9 @@ function Panel({
         </main>
         {small ? (
           <ErrorBoundary>
-            <TripCard />
+            <InLayerStack alert>
+              <TripCard />
+            </InLayerStack>
           </ErrorBoundary>
         ) : null}
       </>
@@ -642,21 +650,28 @@ function StyleLegends() {
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
 }
 
-/** The weather warnings: their code comes with the layer, and stays to clear the map after it. */
-function Warnings() {
-  const [{ warnings }] = useMapLayers();
-  const [used, setUsed] = useState(warnings);
-  if (warnings && !used) setUsed(true);
-  return used ? <WarningsLayer /> : null;
+/** Sun and shade on the streets: its code is loaded when it is first switched on. */
+function StreetSky() {
+  const [{ sky }] = useMapLayers();
+  const [used, setUsed] = useState(sky);
+  if (sky && !used) setUsed(true);
+  return used ? (
+    <ErrorBoundary>
+      <SkyLayer />
+    </ErrorBoundary>
+  ) : null;
 }
 
 export function App() {
   const state = useAppState();
-  const { view, trafficVisible, measure, report, mode, tripImport } = state;
+  const { view, measure, report, tripImport } = state;
   const onTrip = tripShown(state);
   const panelView = usePanelView();
+  // before the first frame with both search boxes
+  useLayoutEffect(takeOverSearch, []);
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
+  const traffic = useTraffic();
   const watchingLive = useViewingLive();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
@@ -676,9 +691,6 @@ export function App() {
     if (!window.matchMedia("(pointer: fine)").matches) return;
     document.querySelector<HTMLInputElement>(".search-bar input")?.focus({ preventScroll: true });
   }, [view]);
-  // by bike, on foot or by public transport road traffic is beside the point (and its green
-  // blended into a bike isochrone)
-  const unmotorised = mode !== "auto" && (onTrip || view === "navigating" || view === "reach");
   return (
     <div className={`app view-${view}`}>
       {/* keyboard users reach the search without tabbing through every map control */}
@@ -699,10 +711,7 @@ export function App() {
       <MapView directions={onTrip} driving3d={driving3d}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
-          <TrafficLayer
-            visible={trafficVisible && !unmotorised && !watchingLive}
-            driving3d={driving3d}
-          />
+          <TrafficLayer visible={traffic.drawn} driving3d={driving3d} />
           <RouteLayer driving3d={driving3d} />
           <TransitLayer />
           <PlaceOutline />
@@ -711,7 +720,7 @@ export function App() {
           <QuietPois />
           <MapInteractions />
           <MapKeyboard />
-          {view !== "navigating" ? <MapControls /> : null}
+          {view !== "navigating" ? <MapControls onReachLayers={preloadWeatherLayers} /> : null}
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
@@ -719,11 +728,8 @@ export function App() {
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
-          <RadarLayer />
-          <AirQualityLayer />
-          <ErrorBoundary>
-            <Warnings />
-          </ErrorBoundary>
+          <WeatherLayers />
+          <StreetSky />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>

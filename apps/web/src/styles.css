@@ -1098,24 +1098,15 @@ details[open] > summary:not(.plain)::after {
   overflow-x: auto;
 }
 
-/* a place opened beside the directions (place/TripCard.tsx), on big screens: centred at the bottom
-   of the map, between the panel and the map buttons, above the scale and the credits */
+/* a place opened beside the directions (place/TripCard.tsx), on big screens: at the bottom of the
+   map, above the cards of its layers (.layer-stack) */
 .trip-card {
-  position: absolute;
-  z-index: 2;
-  inset-inline: calc(var(--panel-width) + 28px) calc(var(--controls-space) + 8px);
-  bottom: 64px;
-  max-width: 380px;
-  margin-inline: auto;
+  flex: 1 0 100%;
+  box-sizing: border-box;
   padding: 12px;
   border-radius: var(--radius);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow);
-}
-
-/* the radar's time bar and other notes stand there too: above them (the higher one ends at 160px) */
-.app:has(.radar-bar) .trip-card {
-  bottom: 172px;
+  border: 1px solid var(--border);
 }
 
 .trip-card-text {
@@ -4576,8 +4567,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 .forecast-hours {
+  /* (holds the visually hidden words: without it they would widen the page, not the row) */
+  position: relative;
   display: flex;
-  gap: 4px;
+  gap: 8px;
   list-style: none;
   margin: 8px 0 4px;
   padding: 0;
@@ -4592,6 +4585,12 @@ details[open] > summary:not(.plain)::after {
   min-width: 44px;
   /* "11:00 م" on one line; the row scrolls */
   white-space: nowrap;
+}
+
+.forecast-value {
+  /* a dry hour keeps the line, so that the wind stays in its row */
+  min-block-size: 1lh;
+  font-size: 0.9em;
 }
 
 .forecast-days {
@@ -4628,6 +4627,11 @@ details[open] > summary:not(.plain)::after {
 .air-quality p {
   margin-block: 4px 0;
   margin-inline: 18px 0;
+}
+
+/* one long text: it wraps between the icon and the arrow */
+.sun-outside summary {
+  flex-wrap: nowrap;
 }
 
 .air-dot {
@@ -4734,6 +4738,19 @@ details[open] > summary:not(.plain)::after {
   margin-top: 4px;
   font-size: 0.85em;
   color: var(--fg-muted);
+}
+
+/* sun and shade on the streets: the time slider above the colours */
+.sky-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sky-time input {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
 }
 
 @media (width < 768px) {
@@ -4926,6 +4943,7 @@ details[open] > summary:not(.plain)::after {
 
   .map,
   .map-controls,
+  .imagery-credit,
   .search-bar,
   .search-chips,
   .sheet-handle,
@@ -5000,12 +5018,26 @@ details[open] > summary:not(.plain)::after {
     display: none;
   }
 
+  /* the picture and its credits stay on one page */
+  .print-figure {
+    margin: 8px 0;
+    break-inside: avoid;
+  }
+
   .print-map {
     width: 100%;
     max-height: 60vh;
     object-fit: contain;
-    margin: 8px 0;
     border: 1px solid #ccc;
+  }
+
+  .print-figure figcaption {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .print-figure a {
+    color: inherit;
   }
 
   .maneuvers li {
