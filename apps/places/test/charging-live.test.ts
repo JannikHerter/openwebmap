@@ -161,7 +161,21 @@ describe("OCPI access points", () => {
     expect(all.find((s) => s.name === "„Lūna“ pramogų centras")?.connectors).toEqual([
       { plug: "type2", powerKw: 22, dc: false, total: 1, available: 0 },
     ]);
-    expect(all.find((s) => s.operator === "Stuart Energy, UAB")?.connectors[0]?.price).toEqual({
+  });
+
+  it("shows no price that was changed within a day: Lithuania has hourly ones", async () => {
+    const tariffs = read("ocpi-lt-tariffs.json").toString();
+    const priceWith = async (body: string) => {
+      const { feed, sites } = setUp("vialietuva", (url) =>
+        url.includes("tariffs") ? new Response(body) : undefined,
+      );
+      await feed.poll();
+      return sites().find((s) => s.operator === "Stuart Energy, UAB")?.connectors[0]?.price;
+    };
+    expect(tariffs).toContain("2026-12-25 08:07:19");
+    expect(await priceWith(tariffs)).toBeUndefined();
+    rmSync(dir, { recursive: true, force: true });
+    expect(await priceWith(tariffs.replace("2026-12-25 08:07:19", "2026-12-23 08:07:19"))).toEqual({
       currency: "EUR",
       kWh: 0.39,
       session: 0.3,

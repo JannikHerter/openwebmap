@@ -78,8 +78,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   - The live heap of traffic is in `/v1/sources` (`memory.heap.used_heap_size`, after a poll;
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
     segments: raise the cap when adding countries or another NDW-sized source. Places
-    keeps the charging feeds outside the heap: ~55 MB for all of them, the live states of
-    Germany's 147,000 charge points included.
+    keeps the charging feeds outside the heap: ~80 MB for all of them, with the state
+    tables of ~380,000 charge points.
   - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~770 MB.
     Before the flow sources openwebmap.org's traffic container already reached its old 832 MB
     limit (3,491 reclaims at the limit in four days, no OOM; research/2026-12-server-limits.md).
@@ -567,9 +567,22 @@ snapshot in between), and cost a quarter less CPU (0.58 instead of 0.80 ms a map
 whole service, started with production's caches, held 42 MB of heap and 45 MB of buffers
 after 75 s instead of 228 MB of heap.
 
+Since 2026-12-25 France, Finland, Lithuania, Ireland and Greece are in it too (53,300 sites, 236,000
+charge points, [charging.md](data-sources/charging.md#national-access-points)). The whole service,
+started with the caches of the others and downloading these five, on a desktop with the settings above:
+
+| Whole service | Without the five | With them |
+|---|---|---|
+| Kept after a garbage collection (heap + buffers) | 111 MB | 133 MB |
+| Peak RSS in the first minute | 292 MB | 486 MB |
+
+The peak is France's file, once a day: 133 MB, parsed as it arrives, but its rows aren't sorted by
+station, so the sites (~100 MB of heap) wait for its end. _Not measured_: the German snapshot at the
+same time. `PLACES_CHARGING_IRVE=0` takes France out of a small box.
+
 In the service come on top: ~45 MB of other live heap, more than half of it the copy of the
 region's reviews (24 MB), and the radar images while someone watches them (up to ~110 MB). So
-the limit of 768 MB has room for about three times today's charging data.
+the limit of 768 MB had room for about three times the charging data of 2026-12-23.
 
 To see it on the box: `docker stats`, and `docker inspect -f '{{.RestartCount}}'` of the
 places container. A kill is in the host's `journalctl -k | grep -i oom`.

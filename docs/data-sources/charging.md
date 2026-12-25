@@ -28,6 +28,12 @@ credit line.
 | CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `Reserved` / `OutOfService` / `Unknown` / `EvseNotFound` | See [Switzerland](#switzerland). ~20,000 charge points, ~5,200 public sites. |
 | BE | Eco-Movement's AFIR API for transportdata.be (`nap-be.eco-movement.com/datex2/v1/locations`, bearer token) | CC BY 4.0, attribution "Eco-Movement" | ❌ static: plugs, power, ad-hoc prices | See [Belgium](#belgium). 17,100 sites, 71,000 charge points (2026-12-14). |
 
+| FR | "Base nationale des IRVE" (transport.data.gouv.fr): one CSV for the charge points, one for the states | Licence Ouverte 2.0 | ✅ per charge point | See [National access points](#national-access-points). 40,500 sites, 182,000 charge points, 48 % with a state. |
+| FI | Fintraffic's AFIR API (`afir.digitraffic.fi`) | CC BY 4.0 | ✅ per charge point, and ad-hoc prices | [National access points](#national-access-points). 5,500 sites, 33,900 charge points. |
+| LT | Via Lietuva (`ev.vialietuva.lt`, OCPI 2.3.0) | CC BY 4.0 | ✅ per charge point, few prices | [National access points](#national-access-points). 1,760 sites, 5,800 charge points. |
+| IE | Transport Infrastructure Ireland's Data Exchange Platform (`dxp.tii.ie`, OCPI) | CC BY 4.0 | ✅ per charge point, few prices | [National access points](#national-access-points). 1,280 sites, 4,100 charge points. |
+| GR | Ministry of Infrastructure and Transport (`electrokinisi.yme.gov.gr`, OCPI in ZIP files) | CC BY 4.0 | ✅ per charge point, and ad-hoc prices | [National access points](#national-access-points). 4,270 sites, 10,200 charge points. |
+
 Only "free" connectors count as available (Chargy: `AVAILABLE`; DOT-NL: `available`;
 OCPDB: `AVAILABLE`). Feed texts (names, addresses) are rendered as text, never as HTML.
 
@@ -261,6 +267,114 @@ Other Belgian datasets on transportdata.be (checked 2026-12-06; none states a li
 Road's file would work technically (a 5-minute poll) but states no licence: ask first
 ([licence-requests.md](licence-requests.md)). Open Charge Map (CC BY 4.0 for its own data) has
 no live states.
+
+## National access points
+
+France, Finland, Lithuania, Ireland and Greece publish all their operators' charge points in
+one place, openly and without registration. They share the code: `live-feed.ts` (addresses and
+polling), `irve.ts` (France's CSV), `ocpi.ts` (the others), `live-states.ts` (which states
+are believed) and `site-collector.ts` (which charge points are one site).
+
+| Source id | Files | Bytes | Sites / states asked every |
+|---|---|---|---|
+| `irve` | `proxy.transport.data.gouv.fr/resource/` `consolidation-transport-irve-statique`, `consolidation-nationale-irve-dynamique` | 133 MB (not compressed), 1.9 MB | day / 5 min |
+| `fintraffic` | `afir.digitraffic.fi/api/charging-network/v1/` `locations/all`, `locations/statuses/all`, `tariffs/all` | 1.5 MB, 0.5 MB, 0.1 MB | 6 h / 5 min |
+| `vialietuva` | `ev.vialietuva.lt/ocpi/2.3.0/` `locations?limit=1000&offset=…` (sites and states), `tariffs` | 0.2 MB, 0.06 MB | 6 h / 5 min |
+| `tii` | `dxp.tii.ie/ocpi/` `static`, `dynamic`, `tariffs` | 3.6 MB, 0.7 MB, 0.2 MB (not compressed) | 6 h / 5 min |
+| `yme` | `electrokinisi.yme.gov.gr/public/static_files/` `GR.IDRO.static.data.latest.json.zip`, `GR.IDRO.dynamic.data.latest.json.zip` | 1.5 MB, 0.9 MB | day / 10 min |
+
+Only Greece names an interval (static once a day, dynamic every 10 minutes). France writes its
+static file every night, Fintraffic its files every minute; TII asks not to poll excessively.
+Five minutes is as often as we ask the Dutch feed. Together: ~46 MB an hour for the states and
+~160 MB a day for the sites, ~11 s of CPU an hour. The five wait for each other and for the
+Dutch, Luxembourg and German files, so no two big files are parsed at once.
+
+A feed runs only while its country is served (`servedCountries()`), and its sites go when it no
+longer is. `PLACES_CHARGING_IRVE=0`, `…_FINTRAFFIC`, `…_VIALIETUVA`, `…_TII` and `…_YME` switch one
+off. The parsed sites are kept on disk (`charging-<id>.json`, at most 7 days), without a state
+until the first poll. A file with fewer than half of the sites we have is taken for cut off.
+
+**What counts as a state** (measured in the files of 2026-12-25):
+
+- Reports are dropped when the **operator** went quiet: no report from any of its charge points
+  for a day (operators with up to 100 charge points), less for bigger ones, an hour from 2,400 on.
+  That morning it applied to Freshmile (8,700 charge points; its states come in a file now
+  and then), E.Leclerc, SIPPEREC and others in France, Helen in Finland and Blink in Greece (500
+  charge points, the last report 9 days old, 174 of them "charging").
+- **A single charge point** that has been "free" or "charging" for two weeks isn't believed. In
+  France, 9,000 "free" reports were older than a week, 5,500 than two, and 2,150 than three
+  months. "Out of order" may last.
+- A time more than 10 minutes in the future isn't believed (Lithuania has some in 2031).
+- Times without a zone are local time in France and Lithuania, UTC in Greece. For France: the
+  charge points that have the same report in both forms differ by exactly one hour, two in summer.
+- When the polls fail, or the file's own date gets old, the counts go after three intervals.
+
+**Sites:** stations of one operator within 25 m are one site. Positions must lie in the country (or
+within ~1.5 km of our simplified border); swapped coordinates are swapped back. A household socket
+next to a standard plug isn't counted, nor are two identical sockets on one charge point.
+Locations with `publish: false`, planned and removed charge points are left out, and sites whose
+names say they are for staff or tests. Persons who run one or two chargers aren't named.
+
+**Prices** need to be ad hoc, unconditional, and certain to include VAT: `tax_included` is `YES`, or
+the net price and the VAT rate give whole cents (Greece: 0.4245 + 6 % = 0.45). Most tariffs in
+Ireland and Lithuania say neither. They look gross but some are net: ESB's fee of 27.52 an hour is
+the €0.50 a minute on its website without VAT. Those have no price. A fee under a condition leaves the
+tariff without a price, except one that begins after some time, as for the OCPDB.
+
+| 2026-12-25, ~08:15 UTC | FR | FI | LT | IE | GR |
+|---|---|---|---|---|---|
+| Sites | 40,498 | 5,488 | 1,759 | 1,280 | 4,279 |
+| Charge points | 182,216 | 33,898 | 5,772 | 4,091 | 10,208 |
+| … with a live state | 48 % | 95 % | 99.7 % | 96 % | 83 % |
+| Sites with a price | 0 | 48 % | 10 % | 5 % | 36 % |
+
+### France
+
+- **Licence:** Licence Ouverte 2.0 (`lov2` in the catalogue, read 2026-12-25,
+  [dataset](https://www.data.gouv.fr/datasets/685965d0ab901919e14a4a1b)). It asks for the source and
+  the date of the data.
+- 126,000 of 184,600 charge points have a line in the dynamic file, 16,400 of them two or more
+  (from two publishers): the newest counts, of two from the same second the one that isn't free.
+  "libre" is only free with `en_service`.
+- Left out: "Accès réservé" in a car park for customers only (elsewhere the flag says nothing: Electra,
+  IONITY and Indigo set it for all of theirs), chargers for two-wheelers only (the flag counts up to
+  7.4 kW AC), and 860 stations outside metropolitan France, most of them overseas.
+- The file has one power per charge point: next to a DC plug, a Type 2 plug's power isn't known.
+- Prices are free text only, so there are none. Tariffs come with version 3 of the schema (June 2027).
+- 273 pairs of sites within 15 m have the same plugs under two operator codes and are probably listed twice.
+
+### Finland
+
+- **Licence:** "Fintraffic's open data is licensed under the Creative Commons 4.0 By license"
+  (https://www.digitraffic.fi/en/terms-of-service/, read 2026-12-25). The credit names the publisher,
+  links the source and the licence, and says that we changed the data.
+- A quarter of the charge points are household sockets at car heating posts (eParking), shown as
+  "Other". `FI*001` is Virta's code for hundreds of owners.
+
+### Lithuania
+
+- **Licence:** "The data is published under the Creative Commons Attribution 4.0 International license
+  (CC BY 4.0) and ODC-BY" (https://ev.vialietuva.lt/en/data-provision, read 2026-12-25); changes must be
+  indicated.
+- Pages are cut before the locations that aren't public are taken out: a page of 1,000 has fewer, and only
+  `x-total-count` says which is the last (the `Link` header is malformed).
+- Stuart Energy's prices follow the power market (15 of its 914 tariffs had another one 22 minutes
+  later), and we read them every 6 hours: a tariff changed within a day gives no price.
+- `evse_id` isn't unique (105 ids twice), so charge points go by operator and `uid`.
+
+### Ireland
+
+- **Licence:** "Data is licensed to such data users on the basis of the Creative Commons Attribution 4.0
+  International (CC BY 4.0) licence" (https://www.zevi.ie/data-exchange-platform-dxp-api-service, read
+  2026-12-25).
+- 1,100 connectors have no power: voltage × current gives it.
+
+### Greece
+
+- **Licence:** "Τα δεδομένα διατίθενται υπό την άδεια : Creative Commons Attribution 4.0 International"
+  (https://data.gov.gr/dataset/7293d8cd-c2a9-41a8-ba01-0678806aaa56, both files, read 2026-12-25).
+- The tariffs are in the dynamic file, at each connector. nrg (2,000 connectors) and Protergia give prices
+  that don't come to whole cents with their VAT rate, probably gross already: not shown.
 
 ## Charging stops on long drives
 

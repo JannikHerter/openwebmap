@@ -14,7 +14,7 @@ import { createInflateRaw } from "node:zlib";
 import type { ChargeLocation } from "@openwebmap/shared";
 import { firstEntry } from "../weather/mosmix.ts";
 import { IrveStateParser, IrveStationParser } from "./irve.ts";
-import { applyStates, type PointState } from "./live-states.ts";
+import { applyStates, type PointState, timeOf } from "./live-states.ts";
 import type { OcpdbSite } from "./ocpdb.ts";
 import { OcpdbSites } from "./ocpdb-sites.ts";
 import {
@@ -155,8 +155,11 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
       const prices = new Map() as Prices;
       await load(
         `${LT}/tariffs?limit=${LT_PAGE}`,
-        items<OcpiTariff & { party_id?: string }>("data", (tariff) => {
-          const price = ocpiPrice(tariff);
+        items<OcpiTariff & { party_id?: string; last_updated?: string }>("data", (tariff) => {
+          // Stuart Energy's follow the power market: 15 of 914 had another price 22 minutes later.
+          // One that was changed within a day may be such a one, and we read them every six hours
+          const age = Date.now() - timeOf(tariff.last_updated, "Europe/Vilnius");
+          const price = age > 86_400_000 ? ocpiPrice(tariff) : null;
           if (price !== undefined) prices.set(`${tariff.party_id}/${tariff.id}`, price);
         }),
       );

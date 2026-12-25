@@ -35,6 +35,12 @@ export type OnStation = (station: Station) => void;
 export const clean = (v: unknown, max = 200) =>
   typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
 
+/**
+ * A copy of a string. V8 makes a field cut out of a file's text a reference into it: the ids and
+ * names kept until the end of the French file held 80 MB of its text.
+ */
+const own = (text: string) => Buffer.from(text).toString();
+
 /** Stations of one owner this close to a site's first one belong to that site (as BFE's). */
 const SITE_RADIUS_M = 25;
 /** ~110 m north-south and at least 38 m east-west up to 70° N: neighbours are in the 3 × 3 cells. */
@@ -91,12 +97,12 @@ export class SiteCollector {
         (connectors[i] as ChargeConnectors).total++;
         groups.push(i);
       }
-      if (groups.length) site.evses.push({ id, groups });
+      if (groups.length) site.evses.push({ id: own(id), groups });
     }
   }
 
   private siteAt(station: Station): OcpdbSite | undefined {
-    const { owner } = station;
+    const owner = own(station.owner);
     let [lon, lat] = station.lngLat;
     let near = this.near(owner, lon, lat);
     if (near) return near;
@@ -116,12 +122,12 @@ export class SiteCollector {
       source: this.source,
     };
     const { operator, name, address } = station;
-    if (operator) loc.operator = operator;
+    if (operator) loc.operator = own(operator);
     // a name that only repeats the operator or the address says nothing new
     const street = address?.split(",")[0]?.toLowerCase();
     if (name && name !== operator && !(street && name.toLowerCase().includes(street)))
-      loc.name = name;
-    if (address) loc.address = address;
+      loc.name = own(name);
+    if (address) loc.address = own(address);
     const site: OcpdbSite = { loc, evses: [] };
     this.sites.push(site);
     const key = `${Math.floor(lon / CELL)}:${Math.floor(lat / CELL)}`;
