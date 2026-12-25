@@ -1106,7 +1106,7 @@ details[open] > summary:not(.plain)::after {
   padding: 12px;
   border-radius: var(--radius);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
 }
 
 .trip-card-text {

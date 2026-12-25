@@ -219,8 +219,8 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
 - **`LayerLegend`**, the card: the layer's icon and name, its state in words, "Try again", and
   the legend (its children) while there is something to explain. With an `id` it folds to a
   round button, and stays folded on this device (`owm:legends-folded`). A folded button turns
-  red when the layer failed. A `note` stands in the card in every state ("Live traffic is hidden
-  meanwhile").
+  red when the layer failed. A `note` stands in the card in every state. A credit the
+  licence asks for goes there, and the card gets no `id`: sun and shade doesn't fold.
 - **`LayerState`**, one of `loading`, `failed`, `zoom` (drawn further in only), `empty` (we have
   data for this area, and there is nothing), `notHere` (we have no data for this area) or
   `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.

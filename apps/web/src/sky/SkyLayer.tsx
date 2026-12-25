@@ -216,14 +216,21 @@ export function SkyLayer() {
                 : lines;
   const label = step && center ? formatDateTimeAt(time, zoneAt(center)) : t("radarNow");
   const colors = COLORS[dark ? "dark" : "light"];
+  // no `id`: folded it would hide the credit of the heights, and why the live traffic is gone
   return (
     <LayerLegend
-      id="sky"
       icon="sun"
       title={t("layerSky")}
       state={state}
       onRetry={table ? retry : askForSky}
-      note={hiddenBySky ? <p className="air-note">{t("skyTraffic")}</p> : null}
+      note={
+        table ? (
+          <p className="air-note">
+            {hiddenBySky ? `${t("skyTraffic")} ` : null}
+            {t("skyNote")} <LicensedText text={table.credit} />
+          </p>
+        ) : null
+      }
     >
       {table && view ? (
         <>
@@ -251,9 +258,6 @@ export function SkyLayer() {
               {t("skyNight")}
             </p>
           )}
-          <p className="air-note">
-            {t("skyNote")} <LicensedText text={table.credit} />
-          </p>
         </>
       ) : null}
     </LayerLegend>
