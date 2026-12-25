@@ -341,7 +341,11 @@ The three operators of local transport come from one portal, [data.belgianmobili
 - **100 requests a day and 10 a minute**, for everybody without an account. A run asks once per file, and a file that hasn't changed costs one request without a download (ETag, tried). A failed one is tried once more, not three
   times (`retries` in `transit-hosts.json`). So the daily import makes 3 requests, 6 when the portal is down. A pull request's trial run has no stored files and makes 3 to 6 too: don't start more than ten of them a day.
   If the portal doesn't answer, the last good file stays.
-- **Names:** STIB's file has its stops in capitals ("GARE DU MIDI") and their proper spelling in French and Dutch as translations. MOTIS shows the one in the app's language, French in the others. De Lijn's are Dutch, TEC's French.
+- **Names:** STIB's file has its stops in capitals ("GARE DU MIDI") and their proper spelling in French and Dutch as translations. MOTIS shows the one in the app's language, French in the others. Its
+  destinations have both languages too, but only in capitals ("GARE DU MIDI", "ZUIDSTATION"). De Lijn's are Dutch, TEC's French.
+- **Checked** on a trial import with the Netherlands, Luxembourg and the long-distance buses, against the publishers' own files: all departures of 23 places (stations, tram and metro stops of Brussels, Antwerp, Ghent, Liège,
+  Charleroi and others) on 29 December and 12 January, 71,271, are on MOTIS' boards once, at their time and with the right vehicle.
+- **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC 180,152 → 63,362 for 60 days.
 - **SNCB's trains are not in it.** The portal has their file as well, and by its terms it is CC BY 4.0. But Belgium's [national access point](https://www.transportdata.be/en/dataset/sncb-gfts-scheduled-timetable-and-real-time-data)
   lists the same address with "Conditions for usage: Contract" and no licence (entry of 2026-12-07, read on 2026-12-25), and SNCB's own page about its data refuses our requests. So it waits for SNCB's word
   ([the mail](licence-requests.md#sncbs-timetable)). iRail's copy names no licence. Until then only the international trains in the neighbours' files run in Belgium (ICE, Eurostar, Amsterdam–Brussels, Aachen–Liège …).
