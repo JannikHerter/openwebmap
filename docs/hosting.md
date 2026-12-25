@@ -858,7 +858,7 @@ one line per feed with its publisher, licence, last success, last error and its 
 
 - **Age** counts from the last success or, if that is older, from the newest time in the data
   itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
-  Traffic's speeds go by their measurements, the closures of three German states and Berlin by the newest
+  Traffic's speeds go by their measurements, the closures of three German states, Berlin, Zagreb and Charente-Maritime by the newest
   change in the file. Traffic's other events (roadworks, closures) and a few
   others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
 - **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
@@ -866,7 +866,7 @@ one line per feed with its publisher, licence, last success, last error and its 
   day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
   Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
   `apps/transit/src/sources.ts`. A traffic feed has a day. Data that changes seldom has a limit of
-  its own (`maxDataAgeS`, 20 days for the German states, 6 for Berlin): a server that is down is still reported
+  its own (`maxDataAgeS`, 20 days for the German states and Charente-Maritime, 6 for Berlin): a server that is down is still reported
   after a day.
 - **When it mails**: once when a feed dies, once more for each further one, and once when all are
   back. (healthchecks.io mails when a check changes between up and down. For a further feed the
