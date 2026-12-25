@@ -2865,18 +2865,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         importJob = viewModelScope.launch {
             var done = 0
             val news = HashMap<Int, ImportItem>()
+            // (not the review of other files, opened since)
+            fun change(to: (ImportReview) -> ImportReview) = changeImport { if (it.read === review.read) to(it) else it }
             fun show(lookup: ImportReview.Lookup) {
                 val found = news.toMap()
                 news.clear()
-                // (not in the review of other files, opened since)
-                changeImport { r -> if (r.read !== review.read) r else r.copy(items = if (found.isEmpty()) r.items else r.items.mapIndexed { i, item -> found[i] ?: item }, lookup = lookup) }
+                change { r -> r.copy(items = if (found.isEmpty()) r.items else r.items.mapIndexed { i, item -> found[i] ?: item }, lookup = lookup) }
             }
             val end = try {
                 c.geocoder.locate(review.items) { i, item ->
                     news[i] = item
                     val lookup = ImportReview.Lookup.Running(++done, review.open)
                     // (the rows, and what would be saved, are worked out anew only for every 20th answer)
-                    if (news.size >= 20) show(lookup) else changeImport { it.copy(lookup = lookup) }
+                    if (news.size >= 20) show(lookup) else change { it.copy(lookup = lookup) }
                 }
                 ImportReview.Lookup.Done
             } catch (_: CancellationException) {

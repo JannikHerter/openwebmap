@@ -49,7 +49,7 @@ private enum class Column(pattern: String) {
     ADDRESS("^(?:address|adress|adres|anschrift)"),
     NOTE("^(?:note|notiz|notit|description|beschr|omschr|comment|kommentar|açıklama)"),
     // (not the number of a list, or of a property's listing)
-    LIST("^(?!listing|.*[\\W_]id$)(?:list|folder|ordner|group|gruppe|collection|map$|dossier)"),
+    LIST("^(?!listing|.*id$)(?:list|folder|ordner|group|gruppe|collection|map$|dossier)"),
     ;
 
     /** What a column is called, in English and the languages of the apps. */

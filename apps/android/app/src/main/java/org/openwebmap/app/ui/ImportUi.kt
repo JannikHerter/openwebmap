@@ -124,6 +124,9 @@ private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
         title = { Text(stringResource(R.string.importPlaces)) },
         text = {
             LazyColumn(Modifier.fillMaxWidth().testTag("importReview")) {
+                // (what is missing comes first: the lists below can be long)
+                if (review.read.tooBig) item { Missing(stringResource(R.string.importTooBig)) }
+                if (review.read.damaged) item { Missing(stringResource(R.string.importDamaged)) }
                 item { LookupCard(vm, review) }
                 if (review.lists.isNotEmpty()) {
                     item { Heading(pluralStringResource(R.plurals.importReady, review.lists.values.sumOf { it.size }, review.lists.values.sumOf { it.size })) }
@@ -163,8 +166,6 @@ private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
                 }
                 item {
                     if (review.read.shapes) Hint(stringResource(R.string.importShapes))
-                    if (review.read.tooBig) Hint(stringResource(R.string.importTooBig))
-                    if (review.read.damaged) Hint(stringResource(R.string.importDamaged))
                     if (skipped > 0) Hint(stringResource(R.string.transferFull, skipped.toString(), MAX_SAVED.toString()))
                 }
             }
@@ -204,6 +205,9 @@ private fun LookupCard(vm: AppViewModel, review: ImportReview) {
         }
     }
 }
+
+@Composable
+private fun Missing(text: String) = Text(text, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
 
 @Composable
 private fun Heading(text: String, hint: String? = null) {

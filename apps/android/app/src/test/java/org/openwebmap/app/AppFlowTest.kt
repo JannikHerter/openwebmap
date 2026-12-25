@@ -47,11 +47,13 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
+import org.openwebmap.app.core.importer.ImportReview
 import org.openwebmap.app.core.importer.PickedFile
 import org.openwebmap.app.core.importer.cellCenter
 import org.openwebmap.app.core.model.TravelMode
@@ -2309,6 +2311,44 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(10_000) { saved().any { it.place.id == "N12" } }
         assertEquals("N12", vm.ui.value.place?.id)
         assertEquals(2, saved().size)
+    }
+
+    @Test
+    fun placesOfAHalfReadZipCanBeSavedWhenTheLookupFindsNothing() {
+        val recorded = fakeHttp()
+        val server = object : Http by recorded {
+            override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
+                if (path == "/api/search/api") HttpResponse(200, """{"type":"FeatureCollection","features":[]}""") else recorded.get(path, query)
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, httpOverride = server, locationOverride = FakeLocation(COLOGNE), onlineOverride = true,
+                offlineDirOverride = File(app.cacheDir, "offline-test"),
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        val list = "Title,Note,URL\nNirgendwo,,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x2"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.importFiles {
+                listOf(
+                    PickedFile("Köln.csv") { list.byteInputStream() },
+                    PickedFile("Trip.csv") { "name,lat,lon\nAussicht,50.93,6.95".byteInputStream() },
+                    PickedFile("gone.zip") { throw java.io.IOException() },
+                )
+            }
+        }
+        waitForTag("importDialog")
+        waitForText(app.getString(R.string.importDamaged))
+        compose.onNodeWithTag("importLookup").performClick()
+        // looked up: the offer to do so is gone, and what was ready still is
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("importLookup").fetchSemanticsNodes().isEmpty() && vm.fileImport.value.let { it is AppViewModel.FileImport.Review && it.review.lookup == ImportReview.Lookup.Done } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("importSave") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        saveScreen("import-damaged", "importDialog")
+        compose.onNodeWithTag("importSave").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.map { it.place.name } == listOf("Aussicht") }
     }
 
     @Test

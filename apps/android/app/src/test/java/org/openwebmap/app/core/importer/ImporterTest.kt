@@ -151,10 +151,22 @@ class ImporterTest {
 
     @Test
     fun `isn't confused by a table that begins like a ZIP, numbers of lists, or an open comment`() {
-        val trip = read("Trip.csv", "PK,Name,Lat,Lon,Listing ID,Group_ID\n1,A,50,6,77,8".toByteArray())
+        val trip = read("Trip.csv", "PK,Name,Lat,Lon,Listing ID,Group_ID,ListId\n1,A,50,6,77,8,9".toByteArray())
         assertEquals(listOf("A" to listOf("Trip")), trip.items.map { it.name to it.extra.lists })
         assertEquals(emptyList<ImportItem>(), read("x.kml", " <!-- <kml>".toByteArray()).items)
         assertEquals(emptyList<LngLat>(), parseTrack(" <!-- <gpx>"))
+    }
+
+    @Test
+    fun `what the review would save is also right after a lookup that found nothing`() {
+        val review = ImportReview(read("a.csv", "name,lat,lon\nA,50,6".toByteArray()))
+        val saved = listOf(SavedPlace(Place("n1", "B", LngLat(7.0, 51.0))))
+        val choice = ImportChoice(review, saved, review.chosen(saved, "near"), 0)
+        // (the same items in another list)
+        assertTrue(choice.isOf(review.copy(items = review.items.map { it.copy() }), saved.toList()))
+        assertFalse(choice.isOf(review.copy(items = review.items.map { it.copy(name = "C") }), saved))
+        assertFalse(choice.isOf(review.copy(leftOut = setOf("a")), saved))
+        assertFalse(choice.isOf(review, emptyList()))
     }
 
     @Test
