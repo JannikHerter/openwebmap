@@ -132,6 +132,7 @@
   "directionsToHere": "Route hierher",
   "whatsHere": "Was ist hier?",
   "droppedPin": "Markierter Ort",
+  "placeDetails": "Details",
   "save": "Speichern",
   "saved": "Gespeichert",
   "savedFull": "Nicht gespeichert: Sie haben bereits {max} gespeicherte Orte, mehr passen nicht. Entfernen Sie zuerst einen, den Sie nicht mehr brauchen.",
