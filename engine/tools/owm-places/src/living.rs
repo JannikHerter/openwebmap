@@ -636,7 +636,8 @@ const OURS: [Section; 6] = [
 /// Makes all records, whatever is there. The caller commits.
 pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     let start = std::time::Instant::now();
-    let took = |what: &str| eprintln!("{:>7} ms: {what}", start.elapsed().as_millis());
+    let took =
+        |what: &str| eprintln!("{:>7} ms: {what} {}", start.elapsed().as_millis(), crate::counted::say());
     let numbers = |store: &Store, section| store.kv.numbers(section, 0, u64::MAX);
     let old = OURS.map(|s| numbers(store, s).into_iter().map(move |n| (s, n)).collect::<Vec<_>>()).concat();
     if !old.is_empty() {
@@ -915,7 +916,12 @@ pub fn update(
         let ram = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let ram = ram.lines().filter(|l| l.starts_with("VmHWM") || l.starts_with("VmRSS"));
         let ram: Vec<String> = ram.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-        eprintln!("STEP\t{:>7} ms\t{}\t{what}", start.elapsed().as_millis(), ram.join("\t"));
+        eprintln!(
+            "STEP\t{:>7} ms\t{}\t{}\t{what}",
+            start.elapsed().as_millis(),
+            ram.join("\t"),
+            crate::counted::say()
+        );
     };
     say("stored");
     if part.first {
@@ -967,6 +973,13 @@ pub fn update(
             return Ok((None, Sums::new()));
         }
         let old = read_records(near.store, piece.0)?;
+        let size: usize = old.values().map(|w| w.lines.len() + 100).sum();
+        eprintln!(
+            "PIECE\t{piece:?}\told {} kB\t{}\t{} items",
+            size >> 10,
+            crate::counted::say(),
+            near.items.values().map(|i| i.len()).sum::<usize>()
+        );
         let mut all = old.clone();
         // (one that changed can be gone, and then it isn't asked)
         own.iter().for_each(|id| drop(all.remove(id)));
