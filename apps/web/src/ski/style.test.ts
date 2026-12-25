@@ -43,6 +43,8 @@ describe.each(["light", "dark"] as const)("pistes and lifts on the %s map", (loo
 it("never draws what isn't secured as a piste", () => {
   for (const kind of ["offpiste", "skitour"])
     expect(drawnBy("pistes", { kind, level: 2 })).toEqual(["owm-pistes-tour"]);
+  // (a marked route over open mountains, as in Norway)
+  expect(drawnBy("pistes", { kind: "nordic", ungroomed: 1 })).toEqual(["owm-pistes-tour"]);
   expect(drawnBy("pistes", { kind: "downhill", level: 2 })).toEqual([
     "owm-pistes-casing",
     "owm-pistes-downhill",

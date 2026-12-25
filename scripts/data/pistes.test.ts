@@ -34,6 +34,13 @@ describe("pistes", () => {
     ] as Record<string, string>[])
       expect(pisteOf(downhill(tags), [], "at")?.kind).toBe("offpiste");
     expect(pisteOf({ "piste:type": "skitour" }, [downhill()], "at")?.kind).toBe("skitour");
+    // the way says one half, its route the other
+    const wild = downhill({ "piste:grooming": "backcountry" });
+    expect(pisteOf(downhill(), [wild], "at")?.kind).toBe("offpiste");
+    const track = { highway: "track", patrolled: "no" };
+    expect(pisteOf(track, [downhill({ "piste:difficulty": "easy" })], "at")?.kind).toBe("offpiste");
+    // a groomed piste that such a route uses too stays one
+    expect(pisteOf(downhill({ "piste:grooming": "classic" }), [wild], "at")?.kind).toBe("downhill");
   });
 
   it("leaves out what is gone or closed for good", () => {

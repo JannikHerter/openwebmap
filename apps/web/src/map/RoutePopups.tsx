@@ -64,7 +64,11 @@ export function RoutePopups() {
       const notes = new Set<string>();
       const list = document.createElement("ul");
       list.className = "route-popup";
-      for (const f of e.features ?? []) {
+      // (a slope's area says nothing more than its line)
+      const area = (f: { layer: { id: string } }) => f.layer.id === "owm-pistes-areas";
+      const lines = (e.features ?? []).filter((f) => !area(f));
+      const slopes = lines.some((f) => f.layer.id.startsWith("owm-pistes-"));
+      for (const f of slopes ? lines : (e.features ?? [])) {
         const p = f.properties as Record<string, string | undefined>;
         const piste = PISTE_CLICK_LAYERS.includes(f.layer.id) ? pisteAt(p) : undefined;
         if ((p.g || piste) && linesYield) continue;

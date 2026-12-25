@@ -27,6 +27,9 @@ const is = (...kinds: string[]): ExpressionSpecification => [
   ["get", "kind"],
   ["literal", kinds],
 ];
+/** Cross-country routes that nobody prepares, often marked over open mountains: as ski tours. */
+const unprepared: ExpressionSpecification = ["all", is("nordic"), ["has", "ungroomed"]];
+const nordic: ExpressionSpecification = ["all", is("nordic"), ["!", ["has", "ungroomed"]]];
 const level: ExpressionSpecification = [
   "match",
   ["get", "level"],
@@ -138,12 +141,12 @@ export function pisteLayers(dark: boolean): LayerSpecification[] {
     }),
     // two tracks, on white: black ones have to show on the dark map too
     layer("owm-pistes-nordic-casing", "line", "pistes", {
-      filter: is("nordic"),
+      filter: nordic,
       layout: { "line-join": "round" },
       paint: { "line-color": CASING, "line-width": width(2, 5.5, 9), "line-opacity": 0.9 },
     }),
     layer("owm-pistes-nordic", "line", "pistes", {
-      filter: is("nordic"),
+      filter: nordic,
       layout: { "line-join": "round" },
       paint: {
         "line-color": level,
@@ -154,7 +157,7 @@ export function pisteLayers(dark: boolean): LayerSpecification[] {
     trail("sled", DASH.sled),
     trail("hike", DASH.hike),
     layer("owm-pistes-tour", "line", "pistes", {
-      filter: is("offpiste", "skitour"),
+      filter: ["any", is("offpiste", "skitour"), unprepared],
       layout: round,
       paint: {
         "line-color": c.tour,

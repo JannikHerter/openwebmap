@@ -30,7 +30,7 @@ left out.
 
 `piste:difficulty` becomes `level`, the colour of the sign: 1 green, 2 blue, 3 red, 4 black
 (`expert` is black too). The map adds one to four dots to the name, so nobody needs to tell red
-from green. A piste nobody has rated is grey and has no dots: "Difficulty unknown".
+from green. There is room for them from zoom 13 on; further out a tap says it. A piste nobody has rated is grey and has no dots: "Difficulty unknown".
 
 The colours differ by country. Germany, Austria, Switzerland, Liechtenstein and Italy have no
 green sign: their easiest pistes are blue (DIN 32912, ÖNORM S 4610 and the Swiss and Italian
@@ -42,7 +42,8 @@ legend therefore names the difficulty ("Very easy", "Easy", …), not the colour
 
 `offpiste` and `skitour` are dotted lines in a colour of their own, never a solid line or a filled
 area, with "Not secured: ski tour, off-piste" in the legend and "Don't expect it to be groomed,
-checked or secured" in the popup. `offpiste` is a downhill piste with `piste:difficulty=freeride` or
+checked or secured" in the popup. Cross-country routes that nobody grooms (`ungroomed`), often marked over open mountains, are dotted too.
+`offpiste` is a downhill piste whose way or relation has `piste:difficulty=freeride` or
 `extreme`, `patrolled=no`, or `piste:grooming=backcountry`, `no` or `none`. That is on the
 cautious side: OSM's wiki says `backcountry` only means "not groomed", and some marked routes in
 Switzerland (the yellow ones) are secured against avalanches although nobody grooms them. A

@@ -80,13 +80,11 @@ export function kindOf(tags: Tags): PisteKind | undefined {
   if (gone(tags)) return undefined;
   const types = values(tags["piste:type"]);
   const kind = KINDS.find(([, names]) => names.some((n) => types.includes(n)))?.[0];
-  if (
-    kind === "downhill" &&
-    (UNSECURED.has(tags["piste:difficulty"] ?? "") || ungroomed(tags) || tags.patrolled === "no")
-  )
-    return "offpiste";
-  return kind;
+  return kind === "downhill" && unsecured(tags) ? "offpiste" : kind;
 }
+
+const unsecured = (tags: Tags) =>
+  UNSECURED.has(tags["piste:difficulty"] ?? "") || ungroomed(tags) || tags.patrolled === "no";
 
 const ungroomed = (tags: Tags) =>
   values(tags["piste:grooming"]).some((v) => v === "backcountry" || v === "no" || v === "none");
@@ -119,10 +117,14 @@ export function pisteOf(
   const rank = (k: PisteKind) =>
     // (off-piste is a kind of downhill)
     k === "offpiste" ? 0 : KINDS.findIndex(([name]) => name === k);
-  const kind = kindOf(own) ?? over.map((r) => r.kind).sort((a, b) => rank(a) - rank(b))[0];
+  let kind = kindOf(own) ?? over.map((r) => r.kind).sort((a, b) => rank(a) - rank(b))[0];
   if (!kind) return undefined;
   const same = over.filter((r) => rank(r.kind) === rank(kind)).map((r) => r.tags);
   const first = (key: string) => own[key] ?? same.find((tags) => tags[key])?.[key];
+  // (the way may say that it is a piste, and its relation that nobody grooms it, or the other way
+  // round)
+  const said = ["piste:difficulty", "piste:grooming", "patrolled"].map((k) => [k, first(k) ?? ""]);
+  if (kind === "downhill" && unsecured(Object.fromEntries(said))) kind = "offpiste";
 
   const props: PisteProps = { kind };
   const difficulty = first("piste:difficulty") ?? "";
