@@ -646,6 +646,8 @@ const MANNER =
 /** "am ersten Weihnachtstag", "in two hours": a time, whatever stands around it. */
 const DAY_OR_HOURS =
   /^((?!(reichs|bundes|land)tag)\p{L}{3,}tage?n?s?|mittwochs?|karfreitag|heiligabend|(oster|pfingst)(sonn|mon)tag|fronleichnam|allerheiligen|xmas|pentecote|toussaint|ascension|kerstdag|pinksteren|hemelvaart|koningsdag|stunden?|minuten?|tage?n?|wochen?|monate?n?|hours?|minutes?|days?|weeks?|months?|uur|uren|dagen|weken|heures?|jours?|semaines?|mois)$/u;
+/** "a romantic place for dinner" */
+const SORT_OF_PLACE = /^(places?|spots?|ort|orte|platz|platzchen|plek|plekje|endroits?|lieux?)$/;
 const isOneOf = ({ raw, text }: Token) => raw.toLowerCase() === "a" || ONE_OF.test(text);
 const DEFINITE = /^(the|der|die|das|dem|den|des|de|het|la|le|les)$/;
 /** ... at the end of "near the", "près de la". (But "près de paris".) */
@@ -1073,7 +1075,10 @@ function thingAt(parts: Piece[], i: number): TraitId | undefined {
     const id = has(front, "trait")?.id ?? ITS_OWN[has(front, "kind")?.find.join() ?? ""];
     if (id) return id;
     const said = front.words[0]?.text ?? "";
-    if (!has(front, "stop") || AND.test(said) || OR.test(said) || WITH.test(said)) return undefined;
+    // ("Hotel mit Parkplatz in ruhiger Lage", "avec parking au calme": the hotel is)
+    if (!has(front, "stop") || /^(in|im|an|am|auf|at|on|op|au|aux|dans|en)$/.test(said))
+      return undefined;
+    if (AND.test(said) || OR.test(said) || WITH.test(said)) return undefined;
   }
   return undefined;
 }
@@ -1989,6 +1994,8 @@ function readStop(
         (NOWHERE.test(head?.text ?? "") && !(word === "in" && !articles && head?.raw === "Hof")) ||
         from.slice(0, nameLength(from)).some((q) => DAY_OR_HOURS.test(q.words[0]?.text ?? "")) ||
         (from.length > 0 && MANNER.test(head?.text ?? "") && !townAt(from, 0, lexicon)) ||
+        // "a romantic place" ("a" may be "à")
+        (small && SORT_OF_PLACE.test(after?.words[0]?.text ?? "")) ||
         // "in zentraler Lage"
         (small && from.slice(1, 3).some((q) => NOWHERE.test(q.words[0]?.text ?? ""))) ||
         (small &&
@@ -2020,8 +2027,12 @@ function readStop(
           i += articles + 1;
           continue;
         }
+        // "Biergarten bei schönem Wetter", but "in Wetter (Ruhr)"
+        const last = name.at(-1)?.words.at(-1)?.text ?? "";
+        const isWeather = /^(wetter|weather|weer|sonnenschein|hitze)$/.test(last);
         // one place only: what else is named wasn't understood
-        if (where.is && where.is.kind !== "me") left.push(rawOf(name));
+        if (isWeather && !(word === "in" && name.length === 1)) left.push(rawOf(name));
+        else if (where.is && where.is.kind !== "me") left.push(rawOf(name));
         else where.is = { kind: "place", text: rawOf(name) };
         ease = undefined;
         i += articles + name.length;
@@ -2047,8 +2058,13 @@ function readStop(
     }
     // "Zahnarzt Augsburg", "cinema hasselt", "bioscoop den haag": people leave out the "in"
     const article = has(p, "stop") && next && !next.meanings.length;
+    // ("a romantic place for dinner")
+    const place = parts[i + (article ? 2 : 1)]?.words[0]?.text ?? "";
+    const isSort = SORT_OF_PLACE.test(place);
     const town =
-      !where.is || where.is.kind === "me" ? townAt(parts, i, lexicon, article ? 2 : 1) : 0;
+      !isSort && (!where.is || where.is.kind === "me")
+        ? townAt(parts, i, lexicon, article ? 2 : 1)
+        : 0;
     if (town && (article || (!p.meanings.length && !lexicon.isDish(word)))) {
       where.is = { kind: "place", text: rawOf(parts.slice(i, i + town)) };
       ease = undefined;
@@ -2125,6 +2141,14 @@ function readStop(
   const isLate = parts.some((q) => q.words.some((w) => /^(late|later)$/.test(w.text)));
   if (night >= 0 && time.at === "23:00" && !late && !isLate)
     if (has(parts[night - 1], "day")) time.at = "19:00";
+  // "Museum open late", "supermarket open late": not at eleven, but when, nobody says
+  const lateAt = parts.filter((q) => has(q, "part")?.at === "23:00");
+  const atNight = parts.some((q) => q.words.some((w) => /night|nacht|nuit/.test(w.text)));
+  const goesOut = (f: string) => FOODISH.has(f) || /=(nightclub|cinema|theatre|casino)$/.test(f);
+  if (time.at === "23:00" && lateAt.length && !atNight && base.length && !base.some(goesOut)) {
+    left.push(...lateAt.map((q) => rawOf([q])));
+    delete time.at;
+  }
   // "a hotel for tonight": whether it has a room nobody knows, and that is no opening hour
   const opens = parts.some((q) => has(q, "open") || has(q, "now"));
   if (base.length && base.every((f) => STAYS.test(f)) && !opens && (time.day || time.at)) {
@@ -2153,7 +2177,12 @@ function readStop(
   if (!stop.find.length && aboutFood) stop.find = W.EATING;
   // "rollstuhlgerechte Toilette" and nothing else: the toilet is what is looked for
   const toilet = stop.traits.findIndex((t) => t.id === "wheelchairToilet");
-  if (!stop.find.length && toilet >= 0) {
+  // (but "mit barrierefreier Toilette?" after a restaurant is about the restaurant's)
+  const said = parts.findIndex((q) => has(q, "trait")?.id === "wheelchairToilet");
+  const itsOwn =
+    before.length > 0 &&
+    (said < 0 || parts.slice(0, said).some((q) => WITH.test(q.words[0]?.text ?? "")));
+  if (!stop.find.length && toilet >= 0 && !itsOwn) {
     stop.find = ["amenity=toilets"];
     stop.traits[toilet] = { id: "wheelchair" };
   }

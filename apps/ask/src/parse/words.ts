@@ -368,7 +368,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   [
     "wheelchairToilet",
-    "behindertentoilette|behinderten wc|rollstuhlgerechte toilette|barrierefreie toilette|accessible toilet|disabled toilet|invalidentoilet|mindervalidentoilet",
+    "behindertentoilette|behindertentoiletten|behinderten wc|behinderten toilette|rollstuhlgerechte toilette|rollstuhlgerechter toilette|rollstuhlgerechten toilette|rollstuhlgerechte toiletten|rollstuhlgerechten toiletten|rollstuhlgerechtes wc|rollstuhlgerechtem wc|rollstuhlgerechten wc|rollstuhlgerechtes klo|barrierefreie toilette|barrierefreier toilette|barrierefreien toilette|barrierefreie toiletten|barrierefreien toiletten|barrierefreies wc|barrierefreiem wc|barrierefreien wc|barrierefreies klo|accessible toilet|accessible toilets|accessible restroom|accessible bathroom|wheelchair accessible toilet|wheelchair accessible toilets|wheelchair accessible restroom|disabled toilet|disabled toilets|invalidentoilet|mindervalidentoilet|rolstoeltoilet|rolstoeltoegankelijk toilet|rolstoeltoegankelijke toilet|rolstoeltoegankelijke toiletten|aangepast toilet|toilettes pmr|wc pmr|toilettes handicapés|toilettes handicapées|toilettes accessibles",
   ],
   [
     "toilets",

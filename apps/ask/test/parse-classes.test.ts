@@ -389,6 +389,9 @@ it("hands back what no query can say, in every order", () => {
     // the parking is to be free, not the hotel
     ...["Hotel mit kostenlosem Parkplatz", "Hôtel avec parking gratuit", "Bank am See"],
     ...["musée avec toilettes gratuites", "bar avec concert gratuit"],
+    // no place, and no hour
+    ...["A romantic place for dinner on Saturday", "Biergarten bei schönem Wetter"],
+    ...["Museum open late on Thursday", "Musée ouvert tard le jeudi"],
   ];
   for (const question of all) {
     const { query, left } = parseRules(question, undefined, lexicon);
@@ -476,6 +479,21 @@ it("wants a house's own car park and toilets, with an article too", () => {
       traits: [{ id: "parking" }],
     });
   expect(sure("Hotel mit einem Parkplatz und ruhig")?.traits).toHaveLength(2);
+  // so it is behind a question about a restaurant, but a toilet alone is what is looked for
+  for (const said of [
+    ...["mit einer Toilette, die barrierefrei ist?", "auch mit einem barrierefreien WC?"],
+    ...["with an accessible toilet?", "avec des toilettes accessibles ?"],
+  ])
+    expect(sure(said, "Restaurant mit WLAN"), said).toMatchObject({
+      find: ["amenity=restaurant"],
+      traits: [{ id: "wifi" }, { id: "wheelchairToilet" }],
+    });
+  expect(sure("wo ist eine barrierefreie Toilette?", "Restaurant")).toMatchObject({
+    find: ["amenity=toilets"],
+    traits: [{ id: "wheelchair" }],
+  });
+  // "in a quiet street" is the hotel
+  expect(sure("hôtel avec parking au calme")?.traits).toEqual([{ id: "parking" }, { id: "quiet" }]);
   // a playground has none
   for (const said of [
     ...["Spielplatz mit einer Toilette", "restaurant with a car park close by"],

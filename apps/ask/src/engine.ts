@@ -338,7 +338,7 @@ const FROM_HAMBURG =
   /(?<!\p{L})(?<!([Bb]e(st|ste|sten|ster)|[Tt]he|[Yy]our|[Oo]ur) )H(amburger|AMBURGER)(?=[ -]\p{Lu})(?![ -]([Hh]aus|HAUS|[Hh]ouse|HOUSE|Union|UNION|Bar|BAR|Grill|GRILL|Company|Restaurant|Manufaktur|Laden|Imbiss|Station|Factory|Bude|Menü|Variationen|Spezialitäten|Pizza|Pommes|Döner|Kebab|Kebap|Currywurst|Schnitzel|Pasta|Sushi|Steaks?)(?!\p{L}))/gu;
 /** "Ehemals Pizza Roma", but not "L'Ancienne Crêperie" */
 const NO_MORE =
-  /(?<!\p{L})(ehemal(s|ig\p{L}*)|fr[üu]here?[rsn]?|vormals|former(ly)?|voormalig\p{L}*|vroeger)(?!\p{L}).*$/iu;
+  /(?<!\p{L})(ehemal(s|ig\p{L}*)|fr[üu]here?[rsn]?|vormals|former(ly)?|voormalig\p{L}*|voorheen|previously|vroeger)(?!\p{L}).*$|^war .*$/iu;
 /** "Was a burger place", but not "Alles, was das Herz begehrt: Pizza" */
 const HAS_BEEN =
   /(?<!\p{L})(was (once |formerly |previously )?an? |used to be |war (fr[üu]her |mal |einmal |einst )*eine? |[ée]tait une? |ancien(ne)? |anciennement ).*$/iu;
