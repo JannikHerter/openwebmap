@@ -338,6 +338,20 @@ test.each([
   expect(app.$("#first-map")).toBeNull();
 });
 
+test.each([
+  ["Settings", ".settings-group"],
+  ["Saved places", ".saved-panel"],
+  ["Directions", ".directions"],
+])("%s pressed before the app is there opens it with the app", async (name, view) => {
+  await openPage();
+  const buttons = [...document.querySelectorAll<HTMLElement>("#first-bar button")];
+  const button = buttons.find((b) => b.ariaLabel === name);
+  expect(button).toBeDefined();
+  button?.click();
+  const app = await openApp("/", { mobile: true });
+  await waitFor(() => expect(app.$(view)).not.toBeNull());
+});
+
 test("without WebGL the start map goes: it couldn't follow what the app shows", async () => {
   await openPage();
   vi.spyOn(FakeMap.prototype, "setStyle").mockImplementation(() => {

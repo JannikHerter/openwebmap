@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::{build, engine::Engine, server};
+use owm_search::index::{Ask, Filter, Need, Part};
+use crate::{ahead, build, engine::Engine, server};
 
 const FIXTURE: &str = include_str!("../testdata/fixture.jsonl");
 
@@ -42,6 +43,10 @@ fn options(dir: &TempDir) -> build::Options {
 
 fn features(e: &Engine, query: &str, reverse: bool) -> Vec<Value> {
     let out = if reverse { server::handle_reverse(e, query) } else { server::handle_search(e, query) };
+    if !reverse {
+        let cold = ahead::tests::search_cold(e, query).ok();
+        assert_eq!(cold, out.as_ref().ok().cloned(), "{query}: another answer when read from the disk");
+    }
     let v: Value = serde_json::from_str(&out.unwrap_or_else(|err| panic!("{query}: {err}"))).unwrap();
     v["features"].as_array().cloned().unwrap_or_default()
 }
@@ -1508,4 +1513,130 @@ fn typo_next_to_a_short_word() {
         assert_eq!(ids(&e, &format!("q={q}")).first(), Some(&1), "{q}");
     }
     assert_eq!(ids(&e, "q=Glocknturm+Tor").first(), Some(&2));
+}
+
+/// Google's encoded polyline of (longitude, latitude) points, as the clients send it.
+fn encoded(points: &[(f64, f64)]) -> String {
+    let mut out = String::new();
+    let (mut lat, mut lon) = (0i64, 0i64);
+    for p in points {
+        let at = ((p.1 * 1e5).round() as i64, (p.0 * 1e5).round() as i64);
+        for d in [at.0 - lat, at.1 - lon] {
+            let mut v = if d < 0 { !(d << 1) } else { d << 1 };
+            while v >= 32 {
+                out.push_str(&format!("%{:02X}", (32 | (v & 31)) + 63));
+                v >>= 5;
+            }
+            out.push_str(&format!("%{:02X}", v + 63));
+        }
+        (lat, lon) = at;
+    }
+    out
+}
+
+/// `/along`: what is close to a line, from all of it, in the order it comes.
+#[test]
+fn places_along_a_line() {
+    // 600 km east through France, one corner; a fuel station every 5 km, 300 m beside it
+    let (a, b, c) = ((-1.0, 47.0), (3.0, 47.0), (7.0, 46.5));
+    let on = |t: f64| if t < 0.5 { (a.0 + 8.0 * t, 47.003) } else { (b.0 + 8.0 * (t - 0.5), 47.003 - (t - 0.5)) };
+    let mut places: Vec<String> =
+        (0..120).map(|i| dumped("fr", 1000 + i, "amenity=fuel", 0.0, &format!("Station {i}"), on((i as f64 + 0.5) / 120.0))).collect();
+    // sixty more near the start: they don't take the rest of the way's places
+    places.extend((0..60).map(|i| dumped("fr", 2000 + i, "amenity=fuel", 0.0, "Town", (-0.99 + i as f64 * 0.001, 47.001))));
+    // too far off the line
+    places.push(dumped("fr", 3000, "amenity=fuel", 0.0, "Far", (1.0, 47.05)));
+    places.push(dumped("fr", 3001, "amenity=cafe", 0.0, "Chez Mona", (2.0, 47.004)));
+    places.push(dumped("fr", 3002, "highway=residential", 0.0, "Rue Chez Mona", (2.1, 47.004)));
+    places.push(dumped("fr", 3003, "amenity=restaurant", 0.0, "Le Jardin chez Mona", (4.0, 46.876)));
+    // a chain, also on the line as a bus stop called so
+    let chain = [
+        chain_stores(4000, 20, "Lidl", Some("Lidl"), ("shop", "supermarket"), (9.9, 53.55)),
+        chain_stores(4100, 1, "Lidl", Some("Lidl"), ("shop", "supermarket"), (2.5, 47.005)),
+        chain_stores(4200, 1, "Lidl", None, ("highway", "bus_stop"), (2.6, 47.001)),
+    ];
+    places.extend(chain.iter().flat_map(|c| c.lines().map(str::to_string)));
+    let dir = TempDir::new("along");
+    let opts = build::Options { extra_tags: vec!["brand".into()], ..options(&dir) };
+    build::build(places.join("\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let along = |query: &str| -> (Vec<u64>, Value) {
+        let out = server::handle_along(&e, &format!("line={}&{query}", encoded(&[a, b, c]))).unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let ids = v["features"].as_array().unwrap().iter().map(|f| f["properties"]["osm_id"].as_u64().unwrap());
+        (ids.collect(), v)
+    };
+
+    // 180 places are more than fit: every part of the way has its share, in order
+    let (ids, v) = along("osm_tag=amenity:fuel&limit=40");
+    assert_eq!((v["total"].as_u64(), v["complete"].as_bool()), (Some(180), Some(true)));
+    assert_eq!(ids.len(), 40);
+    let regular: Vec<u64> = ids.iter().copied().filter(|id| *id < 2000).collect();
+    assert!(regular.len() >= 39 && regular.is_sorted(), "{ids:?}");
+    assert!(regular.windows(2).all(|w| w[1] - w[0] <= 5), "{ids:?}");
+    assert!(regular[regular.len() - 1] >= 1117, "{ids:?}");
+
+    // a name: places called so, not the street; the kind can be asked for too
+    assert_eq!(along("q=chez+mona").0, [3001, 3003]);
+    assert_eq!(along("q=chez+mona&osm_tag=amenity:restaurant").0, [3003]);
+    assert_eq!(along("q=chez+mona&limit=1").0, [3001]);
+    // a chain: its stores on the way
+    assert_eq!(along("q=lidl").0, [4100]);
+    // farther off the line when asked
+    assert!(along("osm_tag=amenity:fuel&within=8000&limit=100").1["total"] == 181);
+    // a far longer line, read by several threads: the same places
+    let far = encoded(&[a, b, c, (7.0, 57.0)]);
+    let out = server::handle_along(&e, &format!("line={far}&osm_tag=amenity:fuel&limit=100")).unwrap();
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((v["total"].as_u64(), v["complete"].as_bool()), (Some(180), Some(true)));
+
+    for bad in ["", "line=abc&osm_tag=amenity:fuel", "line=_p~iF~ps%7CU&osm_tag=amenity:fuel"] {
+        assert!(server::handle_along(&e, bad).is_err(), "{bad}");
+    }
+    let line = encoded(&[a, b]);
+    assert!(server::handle_along(&e, &format!("line={line}")).is_err());
+    assert!(server::handle_along(&e, &format!("line={line}&within=x&osm_tag=amenity:fuel")).is_err());
+    // round the world
+    let round = encoded(&[(-170.0, 0.0), (0.0, 0.0), (170.0, 0.0)]);
+    assert!(server::handle_along(&e, &format!("line={round}&osm_tag=amenity:fuel")).is_err());
+}
+
+/// The time is over while a search reads from the disk: it answers with what it has read.
+#[test]
+fn out_of_time_between_two_rounds() {
+    // a house in a street whose name 200 far away ones have, where "5" also starts their postcodes
+    let place = |id: usize, city: &str, postcode: String, at: (f64, f64), number: Option<&str>| {
+        let mut c = serde_json::json!({
+            "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway", "osm_value": "residential",
+            "categories": ["osm.highway.residential"], "address_type": "street", "importance": 0.05,
+            "address": { "city": city }, "postcode": postcode, "country_code": "de", "centroid": [at.0, at.1],
+        });
+        match number {
+            Some(n) => {
+                c["housenumber"] = n.into();
+                c["address_type"] = "house".into();
+                c["address"]["street"] = "Bahnhofstraße".into();
+            }
+            None => c["name"] = serde_json::json!({ "name": "Bahnhofstraße" }),
+        }
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let far = |i: usize| place(100 + i, &format!("Dorf{i}"), format!("5{i:04}"), (6.5 + i as f64 * 0.01, 50.5), None);
+    let mut places: Vec<String> = (0..200).map(far).collect();
+    places.push(place(1, "Nahstadt", "10115".into(), (13.4, 52.5), None));
+    places.push(place(2, "Nahstadt", "10115".into(), (13.4, 52.5), Some("5")));
+    let (_dir, e) = index_of("out-of-time", places);
+    for q in ["q=Bahnhofstra%C3%9Fe+5&lat=52.5&lon=13.4&zoom=14", "q=Bahnhofstra%C3%9Fe+5+Nahstadt"] {
+        assert_eq!(ids(&e, q).first(), Some(&2), "{q}");
+        // (the first round reads the questions, the ones after it what they lead to)
+        for round in 0..12 {
+            let answer = ahead::tests::search_cold_until(&e, q, round).ok().unwrap();
+            let v: Value = serde_json::from_str(&answer).unwrap();
+            assert_eq!(v["features"][0]["properties"]["osm_id"], 2, "{q}, time over after round {round}");
+        }
+    }
+    let words = [Need { word: "bahnhofstrasse", part: Part::Anywhere, same: &[] }];
+    let filter = Filter::default();
+    let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, filter: &filter };
+    ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
 }

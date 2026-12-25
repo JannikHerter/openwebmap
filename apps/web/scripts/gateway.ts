@@ -25,6 +25,8 @@ const KEEP = [
   "content-range",
   "accept-ranges",
   "etag",
+  "x-owm-slices",
+  "x-owm-slice",
 ];
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",

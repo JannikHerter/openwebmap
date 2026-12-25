@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findWaysOn, type IfMissed, stationOffsets, suggest } from "../src/changes.ts";
+import { findWaysOn, type IfMissed, stationOffsets, suggest, waysAhead } from "../src/changes.ts";
 import type { Departure, MotisItinerary, MotisLeg } from "../src/motis.ts";
 
 const T0 = Date.parse("2026-12-28T08:00:00Z");
@@ -120,6 +120,38 @@ describe("missed changes", () => {
       { 67: [trip(["RE 6", "X", 80, "B", 130])] },
     );
     expect(asked.map((a) => a.departures.length)).toEqual([1]);
+  });
+
+  it("doesn't ask again for what was looked up ahead, but for what failed or is another trip now", async () => {
+    const change = (n: number, end = 120) =>
+      trip([`RE ${n}`, "A", 0, "X", 60], [`IC ${n}`, "X", 60 + n, "B", end]);
+    const never = new AbortController().signal;
+    const asked: number[] = [];
+    let failing = true;
+    const search = async (_: URLSearchParams, departures: Departure[]) =>
+      departures.map(({ time }) => {
+        const min = (Date.parse(time) - T0) / 60_000;
+        asked.push(min);
+        if (min === 66 && failing) return undefined;
+        return [trip([`after ${min}`, "X", min + 5, "B", 200])];
+      });
+    const query = new URLSearchParams();
+    // the one after 64 arrives later than it seemed at first, the one after 68 wasn't known yet
+    const ahead = waysAhead([change(4), change(5), change(6)], query, search, never);
+    await ahead.ways;
+    expect(asked.splice(0).sort()).toEqual([65, 66, 67]);
+    failing = false;
+    const ways = await findWaysOn(
+      [change(4, 130), change(5), change(6), change(7)],
+      query,
+      search,
+      never,
+      ahead,
+    );
+    expect(asked.sort()).toEqual([65, 66, 68]);
+    expect([...ways.values()].map((w) => lines(w ?? undefined)?.[0]).sort()).toEqual(
+      [65, 66, 67, 68].map((min) => `after ${min}`),
+    );
   });
 
   it("warns of the worst of several small risks, not of one alone", async () => {

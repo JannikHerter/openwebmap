@@ -77,6 +77,13 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var warnings: String? = null
 
+    /** The answers about the warnings on the map, and about those that were tapped; without one the server fails. */
+    @Volatile
+    var warningsMap: String? = null
+
+    @Volatile
+    var warningAreas: String? = null
+
     /** What `/v1/fuel` answers instead of the example's prices. */
     @Volatile
     var fuelPrices: String? = null
@@ -84,6 +91,13 @@ class FakeHttp(private val context: Context) : Http {
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** The publishers of the aerial photos in a view, by its west edge; null: the request fails. */
+    @Volatile
+    var imagery: (Double) -> List<String>? = { null }
+
+    /** The areas whose publishers were asked for (`bbox`), in order. */
+    val imageryAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** Lets a test keep a contour tile in flight until MapLibre retires its source. */
     @Volatile
@@ -151,6 +165,8 @@ class FakeHttp(private val context: Context) : Http {
                 """{"type":"FeatureCollection","features":[${all.joinToString(",")}]}"""
             }
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
+            path == "/api/search/along" ->
+                org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/search/inside" && query.contains("osm" to "W101") -> {
                 // A museum where neither restaurant is in the four-place preview.
@@ -204,6 +220,12 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v1/hikes" ->
                 """{"stages":[{"route":{"id":"r1","name":"Rheinsteig","network":"rwn"},"from":{"stopId":"a","name":"Köln West","lat":50.94,"lon":6.93,"travelS":1800},"to":{"stopId":"b","name":"Köln Süd","lat":50.92,"lon":6.94},"lengthM":3500,"ascentM":120,"descentM":80,"hikeS":11000,"shape":"_f|uHoohi@n}@g^n}@g^"},""" +
                     """{"route":{"id":"r2","name":"Eifelsteig","network":"rwn"},"from":{"stopId":"c","name":"Kall","lat":50.55,"lon":6.56,"travelS":3600},"to":{"stopId":"d","name":"Gemünd","lat":50.58,"lon":6.5},"lengthM":12000,"hikeS":10800,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
+            path == "/api/places/v1/imagery/sources" -> {
+                val box = query.toMap()["bbox"].orEmpty()
+                imageryAsked += box
+                val names = imagery(box.substringBefore(',').toDouble()) ?: return HttpResponse(502, "")
+                """{"sources":[${names.joinToString(",") { """{"id":"x","attribution":"$it"}""" }}],"minZoom":5,"maxZoom":19}"""
+            }
             path == "/api/places/v1/media" -> fixture("place-media.json")
             path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
@@ -220,6 +242,8 @@ class FakeHttp(private val context: Context) : Http {
             """.trimIndent()
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
+            path == "/api/places/v1/warnings/map" -> warningsMap ?: return HttpResponse(503, "")
+            path == "/api/places/v1/warnings/areas" -> warningAreas ?: return HttpResponse(503, "")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
                 """{"frames":[{"id":"202611201745","time":"2026-11-20T17:45:00Z"},{"id":"202611201800","time":"2026-11-20T18:00:00Z","forecast":true}],"now":"202611201745","bounds":[1,45,17,56],"around":{"bounds":[-12,36,32,64]}}"""
@@ -380,6 +404,12 @@ class FakeHttp(private val context: Context) : Http {
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
                 else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            // five minutes everywhere, also from the first to the last (a stop's way without the stop)
+            "/api/route/sources_to_targets" -> {
+                val asked = org.json.JSONObject(body)
+                val row = List(asked.getJSONArray("targets").length()) { """{"time":300}""" }
+                HttpResponse(200, """{"sources_to_targets":${List(asked.getJSONArray("sources").length()) { row }}}""")
+            }
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/reviews" -> if (onReview(org.json.JSONObject(body).getString("jwt"))) HttpResponse(200, """{"ok":true}""") else HttpResponse(502, "")
