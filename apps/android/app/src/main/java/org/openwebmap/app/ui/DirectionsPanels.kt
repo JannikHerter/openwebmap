@@ -950,8 +950,8 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
         stops.isEmpty() -> {
             val charges = chargePlan(emptyList(), plan.route.lengthM, options.battery, plan.charged)
             // (in the order of the route, as the stops above)
-            val there = charges.others.joinToString("") { " " + stringResource(R.string.evFromTo, charge(it.arrive), charge(it.leave)) + "." }
-            note(R.string.evCovered, more = "$there ${arrival(charges)}")
+            val there = charges.others.map { stringResource(R.string.evFromTo, charge(it.arrive), charge(it.leave)) + "." }
+            note(R.string.evCovered, more = (there + arrival(charges)).joinToString("") { " $it" })
         }
         else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evStops")) {
             val charges = chargePlan(stops, plan.route.lengthM, options.battery, plan.charged)
