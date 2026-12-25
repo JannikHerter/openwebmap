@@ -58,7 +58,7 @@ The list is transit-feeds.jsonl, one feed per line:
                   A feed with neither is used
 
 transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
-at once (2) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
+at once (2), `retries` of a failed one (3) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
 shared among the server's feeds, see apps/transit/src/realtime.ts).
 
 Environment:
@@ -487,7 +487,7 @@ def sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def fetch(feed, old, seconds, checks):
+def fetch(feed, old, seconds, checks, retries=3):
     """Downloads one feed. Returns (its new state, a line for the log); raises Bad."""
     fid, path = feed["id"], zip_of(feed["id"])
     url = resolve(feed["url"])
@@ -498,7 +498,7 @@ def fetch(feed, old, seconds, checks):
     # 10 December 2026, the first Swiss file of 2027 was older than 2026's last.
     same = os.path.exists(path) and old.get("source") == url and not force
     # (a server that stops sending fails the feed after 2 min, so its older file is used)
-    args = ["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", "10",
+    args = ["curl", "-fsSL", "--proto", "=http,https", "--retry", str(retries), "--retry-delay", "10",
             "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
             "-A", UA, "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
@@ -582,7 +582,7 @@ def download(only):
                     left = end - time.monotonic()
                     if left < 5:
                         raise Bad("download: no time left")
-                    new, line = fetch(feed, old, left, checks)
+                    new, line = fetch(feed, old, left, checks, known.get(server(feed["url"]), {}).get("retries", 3))
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
             with lock:
