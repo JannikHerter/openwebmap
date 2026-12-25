@@ -346,6 +346,7 @@
   "skyNoData": "Burada henüz güneş ve gölge verisi yok.",
   "skyUnavailable": "Güneş ve gölge şu anda yüklenemiyor.",
   "skyNote": "Bulutsuz gökyüzü için. Çizgisiz sokaklar: bilinmiyor. Yükseklikler:",
+  "skyTraffic": "Bu sırada canlı trafik gizlenir.",
   "sunOutside": "Hava açıksa kapının önünde güneş: yaklaşık {times}",
   "sunOutsideTomorrow": "Hava açıksa yarın kapının önünde güneş: yaklaşık {times}",
   "sunOutsideNone": "Bugün kapının önüne artık doğrudan güneş gelmiyor",

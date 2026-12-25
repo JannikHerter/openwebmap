@@ -33,7 +33,7 @@ import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
-import { useTrafficShown } from "./traffic/shown.ts";
+import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
@@ -591,10 +591,10 @@ function StreetSky() {
 }
 
 export function App() {
-  const { view, measure, report, mode, tripImport } = useAppState();
+  const { view, measure, report, tripImport } = useAppState();
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
-  const [trafficShown] = useTrafficShown();
+  const traffic = useTraffic();
   const watchingLive = useViewingLive();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
@@ -614,10 +614,6 @@ export function App() {
     if (!window.matchMedia("(pointer: fine)").matches) return;
     document.querySelector<HTMLInputElement>(".search-bar input")?.focus({ preventScroll: true });
   }, [view]);
-  // by bike, on foot or by public transport road traffic is beside the point (and its green
-  // blended into a bike isochrone)
-  const unmotorised =
-    mode !== "auto" && (view === "directions" || view === "navigating" || view === "reach");
   return (
     <div className={`app view-${view}`}>
       {/* keyboard users reach the search without tabbing through every map control */}
@@ -638,10 +634,7 @@ export function App() {
       <MapView directions={view === "directions"} driving3d={driving3d}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
-          <TrafficLayer
-            visible={trafficShown && !unmotorised && !watchingLive}
-            driving3d={driving3d}
-          />
+          <TrafficLayer visible={traffic.drawn} driving3d={driving3d} />
           <RouteLayer driving3d={driving3d} />
           <TransitLayer />
           <PlaceOutline />

@@ -346,6 +346,7 @@
   "skyNoData": "Hier gibt es noch keine Daten zu Sonne und Schatten.",
   "skyUnavailable": "Sonne und Schatten können gerade nicht geladen werden.",
   "skyNote": "Bei wolkenlosem Himmel. Straßen ohne Linie: nicht bekannt. Höhen:",
+  "skyTraffic": "Der Live-Verkehr ist solange ausgeblendet.",
   "sunOutside": "Sonne vor der Tür, wenn es klar ist: etwa {times}",
   "sunOutsideTomorrow": "Sonne vor der Tür morgen, wenn es klar ist: etwa {times}",
   "sunOutsideNone": "Heute keine direkte Sonne mehr vor der Tür",

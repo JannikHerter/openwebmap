@@ -11,7 +11,7 @@ import { LicensedText } from "../ui/LicensedText.tsx";
 import { mapPadding } from "../ui/layout.ts";
 import { fetchSources } from "./api.ts";
 import { eventTitle } from "./labels.ts";
-import { useTrafficShown } from "./shown.ts";
+import { useTraffic } from "./shown.ts";
 import { FLOW_COLORS } from "./TrafficLayer.tsx";
 
 /** Source names in the UI language (the service names them in the publisher's). */
@@ -34,7 +34,7 @@ const sourceLicense = (s: SourceStatus) =>
 
 /** Shows where traffic data comes from and how fresh it is ("transparent traffic"). */
 export function TrafficPanel() {
-  const [trafficShown, showTraffic] = useTrafficShown();
+  const traffic = useTraffic();
   const [data, setData] = useState<SourcesResponse | undefined>();
   const [error, setError] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -70,8 +70,8 @@ export function TrafficPanel() {
       <label className="check-row toggle">
         <input
           type="checkbox"
-          checked={trafficShown}
-          onChange={(e) => showTraffic(e.target.checked)}
+          checked={traffic.on}
+          onChange={(e) => traffic.show(e.target.checked)}
         />
         {t("trafficLayer")}
       </label>
@@ -135,7 +135,7 @@ export function TrafficPanel() {
  */
 function AreaReports() {
   const map = useMap();
-  const [, showTraffic] = useTrafficShown();
+  const { show: showTraffic } = useTraffic();
   // watching someone's live location: no request may name the area in view (ADR 0009), also
   // not the sharer's area just after closing it
   const watchingLive = useViewingLive();

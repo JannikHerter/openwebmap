@@ -1,22 +1,36 @@
+import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMapLayers } from "../map/layers.ts";
+import { useSky } from "../sky/table.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 
 /**
  * Whether the live traffic is on the map, and how to switch it. Not together with sun and shade:
  * its green ("free") looks like "behind trees" and its yellow like "sun", on the same streets.
- * Switching sun and shade off brings it back, switching it on ends sun and shade.
+ * Switching sun and shade off brings it back, asking for the traffic ends sun and shade.
  */
-export function useTrafficShown(): [boolean, (show: boolean) => void] {
-  const { trafficVisible, view } = useAppState();
+export function useTraffic() {
+  const { trafficVisible, view, mode } = useAppState();
   const dispatch = useDispatch();
   const [layers, setLayers] = useMapLayers();
-  // (SkyLayer draws nothing while navigating)
-  const sky = layers.sky && view !== "navigating";
-  return [
-    trafficVisible && !sky,
-    (show) => {
-      dispatch({ type: "setTrafficVisible", visible: show });
-      if (show && sky) setLayers({ sky: false });
+  const watchingLive = useViewingLive();
+  const table = useSky(false);
+  // by bike, on foot or by public transport road traffic is beside the point (and its green
+  // blended into a bike isochrone)
+  const unmotorised =
+    mode !== "auto" && (view === "directions" || view === "navigating" || view === "reach");
+  const possible = !unmotorised && !watchingLive;
+  // (sun and shade draws nothing while navigating, and nothing without its table)
+  const sky = layers.sky && view !== "navigating" && table !== "none" && table !== "failed";
+  const hidden = possible && sky;
+  return {
+    /** What its buttons say. */
+    on: trafficVisible && !hidden,
+    drawn: trafficVisible && possible && !sky,
+    /** Only sun and shade keeps it off the map: that layer says so. */
+    hiddenBySky: trafficVisible && hidden,
+    show: (visible: boolean) => {
+      dispatch({ type: "setTrafficVisible", visible });
+      if (visible && hidden) setLayers({ sky: false });
     },
-  ];
+  };
 }

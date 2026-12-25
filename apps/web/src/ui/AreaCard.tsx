@@ -12,7 +12,7 @@ import { useMap } from "../map/MapView.tsx";
 import { reverseArea } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { fetchSummary } from "../traffic/api.ts";
-import { useTrafficShown } from "../traffic/shown.ts";
+import { useTraffic } from "../traffic/shown.ts";
 import { FORECAST_SOURCES, ForecastSource, SKY, temp } from "../weather/Forecast.tsx";
 import {
   fetchWarnings,
@@ -299,7 +299,7 @@ function TrafficRow({
   countrycode?: string;
 }) {
   const dispatch = useDispatch();
-  const [, showOnMap] = useTrafficShown();
+  const { show: showOnMap } = useTraffic();
   const flow = flowAt(summary, countrycode);
   const level = trafficLevel(flow);
   const reports = reportCounts(summary);

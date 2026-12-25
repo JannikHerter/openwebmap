@@ -179,6 +179,7 @@ test("not together with the live traffic, whose green looks like tree shade", as
   await click(await screen.findByRole("button", { name: "Sun and shade" }));
   await waitFor(() => expect(sky()).toBeTruthy());
   expect([traffic(), lines()]).toEqual(["false", "none"]);
+  expect(sky()?.textContent).toContain("Live traffic is hidden meanwhile.");
   // off again: the traffic is back, as it was
   await click(button("Sun and shade"));
   expect([sky(), traffic(), lines()]).toEqual([null, "true", "visible"]);
@@ -188,6 +189,36 @@ test("not together with the live traffic, whose green looks like tree shade", as
   await waitFor(() => expect(traffic()).toBe("false"));
   await click(button("Show live traffic"));
   expect([sky(), traffic(), lines()]).toEqual([null, "true", "visible"]);
+
+  // switched off before: still off afterwards, and nothing to say about it
+  await click(button("Show live traffic"));
+  await click(button("Map layers"));
+  await click(button("Sun and shade"));
+  await waitFor(() => expect(sky()).toBeTruthy());
+  expect(sky()?.textContent).not.toContain("Live traffic");
+  await click(button("Sun and shade"));
+  expect([sky(), traffic(), lines()]).toEqual([null, "false", "none"]);
+});
+
+test("by bike there is no traffic to show: its button leaves sun and shade alone", async () => {
+  await openApp("/?dir=7.612,51.95;7.624,51.95&names=A|B&mode=bicycle", {
+    stored: { "map-layers": { sky: true } },
+    routes: { [PATH]: SKY },
+  });
+  const bar = await screen.findByRole("region", { name: "Sun and shade" });
+  expect(bar.textContent).not.toContain("Live traffic");
+  await click(button("Show live traffic"));
+  await click(button("Show live traffic"));
+  expect(screen.getByRole("region", { name: "Sun and shade" })).toBe(bar);
+});
+
+test("a server without sun and shade: the traffic stays, also with the layer left on", async () => {
+  await openApp(AT, {
+    stored: { "map-layers": { sky: true } },
+    routes: { [PATH]: () => new Response(null, { status: 204 }) },
+  });
+  await screen.findByText("No sun and shade data here yet.");
+  expect(button("Show live traffic").getAttribute("aria-pressed")).toBe("true");
 });
 
 test("a failed request can be tried again", async () => {

@@ -10,6 +10,7 @@ import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
+import { useTraffic } from "../traffic/shown.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { inLeaf, SKY_ZOOM } from "./sky.ts";
 import { type Hidden, hiddenAt } from "./sun.ts";
@@ -126,6 +127,7 @@ export function SkyLayer() {
   const [view, setView] = useState<{ center: LngLat; zoom: number }>();
   const [empty, setEmpty] = useState(false);
   const zoneAt = useZoneAt();
+  const { hiddenBySky } = useTraffic();
   const time = now + step * STEP_MS;
 
   // the slider starts now, also in a tab left open
@@ -272,6 +274,7 @@ export function SkyLayer() {
       )}
       <p className="air-note">
         {t("skyNote")} <LicensedText text={table.credit} />
+        {hiddenBySky ? ` ${t("skyTraffic")}` : null}
       </p>
     </section>
   );

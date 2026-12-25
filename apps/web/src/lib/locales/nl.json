@@ -346,6 +346,7 @@
   "skyNoData": "Hier zijn nog geen gegevens over zon en schaduw.",
   "skyUnavailable": "Zon en schaduw kunnen nu niet worden geladen.",
   "skyNote": "Bij een wolkeloze hemel. Straten zonder lijn: onbekend. Hoogtes:",
+  "skyTraffic": "Live verkeer is zolang verborgen.",
   "sunOutside": "Zon voor de deur als het helder is: ongeveer {times}",
   "sunOutsideTomorrow": "Zon voor de deur morgen als het helder is: ongeveer {times}",
   "sunOutsideNone": "Vandaag geen directe zon meer voor de deur",

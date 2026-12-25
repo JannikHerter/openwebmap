@@ -11,7 +11,7 @@ import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
 import { lastPosition, notePosition } from "../search/pivot.ts";
 import { useAppState } from "../state.tsx";
-import { useTrafficShown } from "../traffic/shown.ts";
+import { useTraffic } from "../traffic/shown.ts";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
 import { LocationDialog } from "./LocationDialog.tsx";
@@ -33,7 +33,7 @@ export function MapControls({
   const { formatDistance } = useDistances();
   const map = useMap();
   const { view, measure, picking } = useAppState();
-  const [trafficShown, showTraffic] = useTrafficShown();
+  const traffic = useTraffic();
   const navigating = !!navigation;
   const [accuracy, setAccuracy] = useState<number>();
   const [dot, setDot] = useState<HTMLElement | null>(null);
@@ -224,11 +224,11 @@ export function MapControls({
       </button>
       <button
         type="button"
-        className={`map-button traffic${trafficShown ? " active" : ""}`}
+        className={`map-button traffic${traffic.on ? " active" : ""}`}
         title={t("trafficLayer")}
         aria-label={t("trafficLayer")}
-        aria-pressed={trafficShown}
-        onClick={() => showTraffic(!trafficShown)}
+        aria-pressed={traffic.on}
+        onClick={() => traffic.show(!traffic.on)}
       >
         <Icon name="traffic" />
       </button>

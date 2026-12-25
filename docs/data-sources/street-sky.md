@@ -29,7 +29,7 @@ For now with the research scripts of the "Street weather" project (branch
   | State | Publisher, credit | Licence |
   |---|---|---|
   | Lower Saxony (374 GB) | LGLN: "© GeoBasis-DE/LGLN 2026, changed", next to everything the app shows from it | CC BY 4.0 ([terms](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf), no. 7, read 2026-12-25) |
-  | Bremen and Bremerhaven (3 GB, flown 2015 and 2017) | Landesamt GeoInformation Bremen: [surface](https://www.metaver.de/trefferanzeige?docuuid=5FDCE552-8111-46D3-9B13-A27A84EC1447), [ground](https://www.metaver.de/trefferanzeige?docuuid=2351ABA6-019D-4155-853F-76EEFC26CA52) | CC BY 4.0 |
+  | Bremen and Bremerhaven (3 GB, flown 2015 and 2017) | "Landesamt GeoInformation Bremen 2015/2017, changed": [surface](https://www.metaver.de/trefferanzeige?docuuid=5FDCE552-8111-46D3-9B13-A27A84EC1447), [ground](https://www.metaver.de/trefferanzeige?docuuid=2351ABA6-019D-4155-853F-76EEFC26CA52) | CC BY 4.0 (read 2026-12-25) |
   | North Rhine-Westphalia (164 GB, so far only Münster) | Geobasis NRW | Datenlizenz Deutschland – Zero – Version 2.0 ([terms](https://www.bezreg-koeln.nrw.de/system/files/media/document/file/lizenzbedingungen_geobasis_nrw.pdf), read 2026-12-24) |
 
 - **Streets and houses:** OpenStreetMap (ODbL). What is more than 2 m high and no house in OSM counts as a tree.
@@ -61,6 +61,7 @@ the kinds it would be 93.2 %.
 The map's kinds of sky (2026-12-25, `ni_photo.py`) against the newest aerial photo of LGLN (CC BY 4.0) at the centres of six towns, chosen before the
 first result. The photo's time of day and what counts as dark are fitted on the west half of each photo, the numbers are from the
 east half: 28,491 points in sun or shade. Points under a crown are left out, and those where the photo is green.
+The kinds were learned again with Bremen's streets, so the numbers differ a little from the first map's (89.8 %).
 
 | Town | Photo | Heights of | Sun: dark | Behind trees: dark | Shade: dark | Sun and shade right |
 |---|---|---|---|---|---|---|
@@ -133,6 +134,7 @@ themselves fit reality is the table above.) A pavement can differ from the middl
 - **Streets without a line are unknown,** never "sunny": tunnels, roofed ways, squares, and the last
   400 m before the edge of the height data. Hamburg lies inside the bounds of Lower Saxony's archive but isn't in its
   heights. Where no street in view has a line, the layer says that there is no data yet.
-- **Live traffic isn't drawn at the same time:** its green and yellow look like "behind trees" and "sun". Switching one on
-  switches the other off.
+- **Live traffic isn't drawn at the same time** (its lines and its reports, `apps/web/src/traffic/shown.ts`): its green and yellow
+  look like "behind trees" and "sun". The layer says that it is hidden, and asking for the traffic ends sun and shade. A car route
+  keeps the colours of its own busy stretches.
 - It says nothing about ice. Shade is no ice warning, and sun is no all-clear.

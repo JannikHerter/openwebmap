@@ -346,6 +346,7 @@
   "skyNoData": "No sun and shade data here yet.",
   "skyUnavailable": "Sun and shade can't be loaded right now.",
   "skyNote": "For a sky without clouds. Streets without a line: not known. Heights:",
+  "skyTraffic": "Live traffic is hidden meanwhile.",
   "sunOutside": "Sun outside if it's clear: about {times}",
   "sunOutsideTomorrow": "Sun outside tomorrow if it's clear: about {times}",
   "sunOutsideNone": "No direct sun outside for the rest of today",
