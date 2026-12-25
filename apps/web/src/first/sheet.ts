@@ -10,7 +10,12 @@ import { ROOM } from "./gestures.ts";
 /** `sparing`: the room only when a finger needs it. */
 export function sheetOn(drawing: Drawing, screen: HTMLElement, sparing: boolean) {
   const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2D;
+  // `willReadFrequently`: drawn by the processor. On a Galaxy A52s Firefox 150 left areas out at
+  // random when the GPU drew them, and took twice as long (ADR 0024)
+  const context = canvas.getContext("2d", {
+    alpha: false,
+    willReadFrequently: true,
+  }) as CanvasRenderingContext2D;
   let stopped = false;
   /** What is on the canvas, where it isn't in `missing`. */
   let drawn: Camera | undefined;
