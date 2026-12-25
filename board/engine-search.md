@@ -164,6 +164,17 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
   | all | 213 | **121 (built)** |
 
   1. A checksum stands in its block, not in every link to it (213 -> 143.5). 2. A page's key is cut to what tells it from the last entry of the page before (105 kB were computed with that page's first key, which was too good: cutting pages where the keys are short could still save up to 15). 3. The areas' numbers stand in columns (-9). 4. Each part has its own tables of codes (-4).
+
+  Measured with the same questions (runs 51841991290 and 51846159187, `format5.md`, `format6.md`, `*-loads.txt`), the same 227 won / 59 lost:
+
+  | kB, middle / 95 % | format 5 | format 6 | contract |
+  |---|---|---|---|
+  | first letter | 390 / 456 | **285** / 354 | 325 |
+  | further letter | 47 / 419 | 45 / **406** (5 round trips) | 50 / 200 (3) |
+  | whole search | 2,848 / 7,832 | 2,667 / 7,558 | |
+  | pasted | 843 / 2,269 | 718 / 2,105 | 550 |
+
+  Left over: the slowest 5 % of the further letters and pasted questions. Module 199,079 bytes.
 - Module: 199,386 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
 - `main` moved on: #884 has it since 25 December (0 of 35,611 answers differ, run 51796544815). For the pack that means new names (`short`, `official`) and `house_parts` for Turkish quarters: check the reader and writer when the stack follows.
 

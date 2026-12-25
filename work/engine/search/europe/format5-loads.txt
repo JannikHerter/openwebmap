@@ -1,0 +1,94 @@
+## new 
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     8.0  max    12.0  mean     5.0
+  requests     p50    64.0  p95   192.0  max   406.0  mean    82.5
+  kB           p50   842.5  p95  2268.5  max  4240.3  mean  1024.8
+  CPU ms       p50    71.0  p95   368.1  max   895.0  mean   114.8
+  work         p50 12339.0  p95 121962.0  max 443704.0  mean 30529.5
+  7 round trips, 4240 kB: 222 "Carretera N-111 254, La Póveda de Soria"
+  7 round trips, 3395 kB: 204 "Via Casteltrivellino 20, Carbonara di Po"
+  7 round trips, 3325 kB: 78 "Route du Hameau de Montant 6, Mairé"
+  7 round trips, 3096 kB: 215 "Rue du Rond-Point 301, Chimay"
+  7 round trips, 2780 kB: 265 "6 A Largo 1º de Maio Santa Bárbara de Padrões"
+  8 round trips, 2779 kB: 153 "Strada Statale 7 Via Appia, Conza della Campania"
+  6 round trips, 2701 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  7 round trips, 2622 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  6 round trips, 2596 kB: 147 "Lieu Dit La Terrasserie 5, Pezé-le-Robert"
+  6 round trips, 2511 kB: 57 "1 Rue de l'Étang de Crécy Airion"
+## typed: new 
+pasted, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     7.0  max    11.0  mean     4.9
+  requests     p50    64.0  p95   198.0  max   283.0  mean    80.4
+  kB           p50   792.2  p95  2147.2  max  3395.3  mean   997.0
+  CPU ms       p50    71.0  p95   394.7  max   441.1  mean   109.5
+  work         p50 13384.0  p95 98291.0  max 225784.0  mean 25285.9
+first letter, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     6.0  max     6.0  mean     5.2
+  requests     p50    24.0  p95    30.0  max    37.0  mean    23.9
+  kB           p50   390.3  p95   456.2  max   482.9  mean   394.7
+  CPU ms       p50    18.9  p95    24.1  max    28.5  mean    19.3
+  work         p50  2252.0  p95  2913.0  max  3254.0  mean  2274.6
+each further letter (1944 rounds)
+  round trips  p50     1.0  p95     5.0  max    11.0  mean     1.8
+  requests     p50     5.0  p95    42.0  max   283.0  mean    11.1
+  kB           p50    47.1  p95   418.8  max  2629.1  mean   110.4
+  CPU ms       p50    20.2  p95   157.3  max   815.0  mean    41.6
+  work         p50  8956.0  p95 82316.0  max 304780.0  mean 21242.8
+a whole search, all letters (74 rounds)
+  round trips  p50    47.0  p95    96.0  max   118.0  mean    52.0
+  requests     p50   256.0  p95   771.0  max  1003.0  mean   315.9
+  kB           p50  2847.6  p95  7832.0  max  9105.8  mean  3295.0
+  CPU ms       p50   713.7  p95  4023.1  max  6121.2  mean  1111.7
+  work         p50 28716.0  p95 248192.0  max 304780.0  mean 57099.5
+unpacked MB at the end: p50     4.8  p95    14.0  max    17.6  mean     5.9
+answers that depend on what was loaded: 0 of 74 []
+each further letter, by category
+  address        kB p50    47.1  p95   418.8  max  2629.1  mean   110.4   >1 round trip 45.0 %  >50 kB 49.0 %
+what the round trips of a further letter load (letters, kB each)
+    667     0.0  
+    134    21.5  tree
+    125    86.2  pages+tree
+    109   139.2  areas+tree > areas
+     86   146.0  areas+pages+tree
+     65   174.5  areas+pages+tree > areas > areas > areas
+     54    68.1  tree > areas > areas > areas
+     43   283.9  areas+pages+tree > areas
+     38    38.7  areas+tree
+     38   203.1  pages+tree > areas > areas
+     35   127.1  pages+tree > areas > areas > areas
+     32    88.1  areas > areas
+     30   206.2  areas+pages+tree > areas > areas
+     21   103.2  pages+tree > areas+tree > areas > areas
+     21   101.1  pages+tree > tree
+     20   118.1  areas+tree > areas > areas > areas
+     19   197.1  pages+tree > pages+tree
+     17    44.8  areas
+     15    53.2  areas > areas > areas
+     14   197.1  areas+tree > areas > houses
+a whole search, by section (blocks, kB)
+  areas         251.4   1685.2
+  houses         39.8    163.0
+  pages          34.8    162.0
+  root            1.0    213.0
+  slips           2.5     10.1
+  tree          107.6   1060.5
+  11 round trips, 2629 kB: 256 "Avenue du Port 24, Chev"
+  11 round trips, 1927 kB: 72 "15 Impasse Tug"
+  10 round trips, 2374 kB: 208 "23 Route du Toûn"
+  10 round trips, 2102 kB: 192 "5a Via Quatt"
+  10 round trips, 933 kB: 24 "Strada C"
+  10 round trips, 617 kB: 8 "Rua da L"
+  10 round trips, 593 kB: 96 "221 Lap"
+  10 round trips, 123 kB: 144 "Шароњ"
+  9 round trips, 1085 kB: 88 "87 Tuf"
+  9 round trips, 1071 kB: 128 "1 Dęb"
+  9 round trips, 1067 kB: 16 "64 Kön"
+  9 round trips, 937 kB: 116 "Strada provinciale Le"
+  9 round trips, 826 kB: 224 "35 Lipn"
+  9 round trips, 724 kB: 256 "Avenue du Port 24, Che"
+  9 round trips, 695 kB: 40 "20A Ks"
+  9 round trips, 485 kB: 240 "46C Via della Rep"
+  9 round trips, 483 kB: 240 "46C Via"
+  9 round trips, 422 kB: 72 "15 I"
+  9 round trips, 379 kB: 156 "18 G"
+  9 round trips, 265 kB: 64 "49 U"
