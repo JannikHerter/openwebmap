@@ -8,9 +8,10 @@ prices. Browsers never contact the publishers.
 
 | Country | What | Source | Licence | Status |
 |---|---|---|---|---|
-| FR | every station's SP95, SP95-E10, SP98, Gazole, E85, GPLc | [prix-carburants.gouv.fr](https://www.prix-carburants.gouv.fr/rubrique/opendata/), "flux instantané" | Licence Ouverte 2.0 | ✅ ([below](#france-italy-portugal-station-prices)) |
+| FR | every station's SP95, SP95-E10, SP98, Gazole, E85, GPLc | [prix-carburants.gouv.fr](https://www.prix-carburants.gouv.fr/rubrique/opendata/), "flux instantané" | Licence Ouverte 2.0 | ✅ ([below](#france-italy-portugal-spain-station-prices)) |
 | IT | every station's Benzina, Gasolio, GPL, as of 8 in the morning the day before | [MIMIT](https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti), two CSV files | IODL 2.0 | ✅ |
 | PT | every station's Gasolina simples 95, Gasolina 98, Gasóleo simples, GPL Auto | [DGEG](https://precoscombustiveis.dgeg.gov.pt/), the JSON its own site loads | free reuse with source and time | ✅ |
+| ES | every station's Gasolina 95 E5, 95 E10, 98 E5, Gasóleo A, GLP | [MITECO](https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4), its REST service | CC BY 4.0 | ✅ |
 | AT | — | E-Control's Spritpreisrechner | reuse refused ([below](#left-out)) | ❌ |
 | DE | every station's E5, E10, diesel, minutes after a change | [Markttransparenzstelle für Kraftstoffe (MTS-K)](https://www.bundeskartellamt.de/DE/Aufgaben/MarkttransparenzstelleFuerKraftstoffe/mtsk_node.html), via the Mobilithek | only for approved consumer information services (§ 47k GWB, §§ 6–7 MTSKraftV) | parser and UI ready, **approval needed** (see below); a hand-written example in the data model's structure for development |
 | BE | official maximum prices, daily | FPS Economy ([official rates](https://economie.fgov.be/en/themes/energy/energy-prices/maximum-prices-petroleum/official-rate-petroleum), PDF) via [Statbel be.STAT](https://bestat.statbel.fgov.be/bestat/api/views/772cef7e-f9c5-4f88-b7bd-6b514bed4800/result/JSON) (JSON) | Statbel open data CC BY 4.0; FPS site CC0 | ✅ shown as "maximum prices" on Belgian stations |
@@ -22,14 +23,14 @@ prices. Browsers never contact the publishers.
 hand-written example around Berlin-Kreuzberg); its stations are marked `source: "example"`
 and the card says "Example data, not real prices". Never set it in production.
 
-## France, Italy, Portugal: station prices
+## France, Italy, Portugal, Spain: station prices
 
 `apps/places/src/fuel/feeds.ts` has one entry per feed: where it is, how often it is asked, a
 pure parser, the publisher's line and the names on the country's pumps. A feed is loaded only
 while its country is served (`servedCountries()` in `region.ts`), looked at every minute, and
 dropped when the country leaves the region.
 
-**What the publishers allow** (read 2026-12-23):
+**What the publishers allow** (read 2026-12-23, Spain 2026-12-25):
 
 - **France**, [prix-carburants.gouv.fr](https://www.prix-carburants.gouv.fr/rubrique/opendata/):
   "Le site gouvernemental des prix des carburants met à disposition de manière libre et gratuite
@@ -46,6 +47,13 @@ dropped when the country leaves the region.
   assegurar a adequada identificação da Direção-Geral de Energia e Geologia enquanto fonte dos
   dados, bem como a indicação da data-hora da última atualização dos preços e a reprodução fiel
   de toda a informação."
+- **Spain**, the ministry's (MITECO) catalogue lists the service itself, "Servicios API-REST para
+  configuración automática de descargas de información sobre precios en instalaciones de
+  combustible", with "Licencia: Creative Commons Attribution 4.0" and the service's address
+  ([entry](https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4/resource/42fdbef5-8b8d-46ed-a3a6-8351eb9dfa01),
+  the same on [datos.gob.es](https://datos.gob.es/es/catalogo/e05068001-instalaciones-de-suministro-de-combustibles-a-vehiculos-con-venta-publica)).
+  The catalogue's [terms](https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html): "Debe citarse
+  la fuente", "Debe mencionarse la fecha de la última actualización".
 
 So every price has its own time next to it, and the publisher is linked on the card and named
 under the list.
@@ -55,14 +63,15 @@ under the list.
 | FR | 30 min (new every 10) | ZIP, 1 MB, XML in Latin-1 | positions in 1/100,000 degree, some with decimals; no name and no brand of a station |
 | IT | 3 h (new once a day) | two CSVs with a vertical bar between the fields, 3.5 and 4 MB | up to two prices per fuel, self-service and with service ("servito"): we show the self-service one, and the other, marked, only without it |
 | PT | 3 h (most prices change weekly) | JSON, 5 MB | the endpoint isn't documented and may change; one row per station and fuel; "1,899 €" as text |
+| ES | 3 h (new every 30 min) | JSON, 12 MB, never compressed | one time for the whole file, none per price: prices are "en vigor en ese momento", so how long ago a station changed or confirmed its price is unknown; numbers as text with a comma; one station at 0, 0; signs like "Nº 10.935" or "(SIN RÓTULO)" are no brand |
 
-- **Times** are the station's wall clock in all three. They stay that: the answer has them with
+- **Times** are the station's wall clock (Spain's file: Madrid's, also for the Canary Islands). They stay that: the answer has them with
   their offset ("2026-12-18T10:08+01:00") and the apps show the clock part, whatever zone the
   reader is in. `updated` is the newest, `times` has the fuels reported earlier.
 - **Left out of the prices**: 0.001 and 9.999 ("not sold"), prices nobody has reported again for
-  60 days, fuels with additives ("Blue Diesel", "Gasolina especial 95": they would stand for
+  60 days, fuels with additives ("Blue Diesel", "Gasolina especial 95", "Gasóleo Premium": they would stand for
   the plain one's price), and natural gas (sold by the kilogram).
-- All three countries use the euro. A country with another currency needs a `currency` in
+- All four countries use the euro. A country with another currency needs a `currency` in
   `FuelSource` first.
 - **Older apps** credit any station price to the MTS-K. So the feeds' stations are only in the
   answer to a request with `credits=1`, which has the publishers in `sources`. A further country
@@ -75,7 +84,7 @@ The apps match a feed's stations with OSM's by position (`assignStations`, the s
 sources): within 60 m, 150 m with the same brand; a feed without names (France) within 100 m,
 because no name can speak against it. Each station and each place once, the closest pair first.
 
-Measured 2026-12-23 with that code, the publishers' files and all `amenity=fuel` of OSM
+Measured 2026-12-23 (Spain 2026-12-25) with that code, the publishers' files and all `amenity=fuel` of OSM
 (Overpass):
 
 | | Stations with a current price | Matched with an OSM station | OSM stations | … of them with a price |
@@ -83,6 +92,7 @@ Measured 2026-12-23 with that code, the publishers' files and all `amenity=fuel`
 | FR | 9,687 | 7,422 (76.6 %) | 12,618 | 58.8 % |
 | IT | 21,423 | 18,899 (88.2 %) | 22,721 | 83.2 % |
 | PT | 3,179 | 3,034 (95.4 %) | 3,523 | 86.1 % |
+| ES | 11,376 | 9,700 (85.3 %) | 12,080 | 80.3 % |
 
 A station without a match is still in the list, as a place of its own. France can be checked:
 7,336 of the matched OSM stations carry the feed's number (`ref:FR:prix-carburants`), and 81
@@ -94,13 +104,15 @@ whose station the list gives to a closer one: often one station mapped twice, bu
 a number 31 are a neighbour.
 
 Italy's feed calls two brands "Agip Eni" and "Api-Ip", OSM "Eni" and "IP": not the same brand
-to the apps, which costs about 100 matches.
+to the apps, which costs about 100 matches. Spain's still has "CEPSA" where OSM has the new name, Moeve (432 matched
+stations): they only match within 60 m.
 
 ### Memory
 
 `PackedStations` (`packed.ts`) keeps a country in a few flat arrays: 3.7 MB for the three
 countries' 34,300 stations, against 15.9 MB as objects. Reading a file takes 0.1 to 0.4 s of
-CPU, one country after the other. An answer for a box around Paris has 456 stations (114 kB
+CPU, one country after the other. Spain (11,376 stations) adds 1.4 MB, 0.5 s of CPU per refresh with its download and,
+while it is read, about 75 MB. An answer for a box around Paris has 456 stations (114 kB
 before compression), around Rome 908 (227 kB).
 
 ### Left out
@@ -112,9 +124,6 @@ before compression), around Rome 908 (227 kB).
   it.
 - **Slovenia**: [goriva.si](https://goriva.si/goriva/splosni-pogoji/) allows reuse, but gives
   access to its API on request.
-- **Spain**: the [Geoportal's terms](https://geoportalgasolineras.es/geoportal-instalaciones/PoliticaPrivacidad)
-  allow reuse of its "Datos Abiertos" with source and date, but don't say whether the REST
-  service is part of them, and it answered 503 on each of three tries.
 - **Croatia**: no terms found.
 
 The open questions are in [licence-requests.md](licence-requests.md).

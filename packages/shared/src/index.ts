@@ -605,7 +605,7 @@ export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
 /**
- * One station's own prices (FR, IT, PT: the state's open data; DE: MTS-K, once we are an
+ * One station's own prices (ES, FR, IT, PT: the state's open data; DE: MTS-K, once we are an
  * approved consumer information service).
  */
 export interface FuelStation {
