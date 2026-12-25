@@ -43,20 +43,22 @@ function DataSettings() {
   const onFile = async (file: File | undefined) => {
     if (!file) return;
     const imported = parsePlaces(file.size <= MAX_IMPORT_BYTES ? await file.text() : "");
-    let added = 0;
+    let n = 0;
     let skipped = 0;
     const kept = setSaved((prev) => {
       const merged = mergePlaces(prev, imported);
-      ({ added, skipped } = merged);
-      return added ? merged.saved : prev;
+      // (also those saved already that came with a list)
+      n = merged.added + merged.updated;
+      skipped = merged.skipped;
+      return merged.saved;
     });
     setMessage(
       !kept
         ? undefined
         : skipped > 0
-          ? t("importFull", { n: added, skipped, max: MAX_SAVED })
-          : added > 0
-            ? tn("importedN", added)
+          ? t("importFull", { n, skipped, max: MAX_SAVED })
+          : n > 0
+            ? tn("importedN", n)
             : t("importNone"),
     );
     if (input.current) input.current.value = "";

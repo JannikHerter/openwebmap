@@ -91,22 +91,39 @@ test("zoomed out past the imagery, the credit doesn't ask about the area", async
   expect(app.asked(SOURCES)).toEqual([]);
 });
 
-test("the imagery credit comes back after a failed request", async () => {
+test("a general line stands in for the imagery credit until a request works", async () => {
   let requests = 0;
+  let answer = (): object => published("PDOK (CC BY 4.0)");
   const app = await open(AMSTERDAM, {
     now: NOW,
     stored: { "map-layers": { base: "satellite" } },
     routes: {
-      [SOURCES]: () =>
-        requests++ ? published("PDOK (CC BY 4.0)") : Promise.reject(new TypeError("aborted")),
+      [SOURCES]: () => (requests++ ? answer() : Promise.reject(new TypeError("aborted"))),
     },
   });
   await tick(400);
   await waitFor(() => expect(requests).toBe(1));
-  expect(credit(app)).toBeNull();
+  // meanwhile a general line, with a link to the page that names all of them
+  await waitFor(() =>
+    expect(credit(app)?.textContent).toBe("Aerial and satellite images: see credits"),
+  );
+  expect(credit(app)?.querySelector("a")?.href).toBe(
+    "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md",
+  );
+  // (a screen reader doesn't read it out each time the connection drops)
+  expect(credit(app)?.closest("[aria-live], [role=status], [role=alert]")).toBeNull();
   // without a move of the map
   await tick(2_000);
-  await waitFor(() => expect(credit(app)?.textContent).toContain("PDOK"));
+  await waitFor(() => expect(credit(app)?.textContent).toBe("Imagery: PDOK (CC BY 4.0)"));
+
+  // the map without photos has nobody to name, whatever the service answers
+  answer = () => new Response(null, { status: 502 });
+  await act(async () => void app.map.jumpTo({ center: [6.9583, 50.9413], zoom: 16 }));
+  await tick(400);
+  await waitFor(() => expect(credit(app)?.textContent).toContain("see credits"));
+  await openPicker();
+  await toggle("Map");
+  expect(credit(app)).toBeNull();
 });
 
 test("an aerial tile the publisher was too busy for is loaded again", async () => {

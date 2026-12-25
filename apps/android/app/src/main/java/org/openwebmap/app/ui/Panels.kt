@@ -146,9 +146,7 @@ import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.categoryOf
 import org.openwebmap.app.core.model.filterOptions
-import org.openwebmap.app.core.model.SavedGroup
 import org.openwebmap.app.core.model.SavedPlace
-import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
 import org.openwebmap.app.core.place.AdmissionFee
@@ -175,6 +173,8 @@ import org.openwebmap.app.data.Places
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
 import org.openwebmap.app.location.ageMs
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import org.openwebmap.app.core.model.calledBy
 
 /** The panel's content for the current view; the same on a phone's sheet and a tablet's side panel. */
 @Composable
@@ -213,6 +213,7 @@ internal fun PanelContent(
         }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
+        Panel.SAVED_LIST -> ui.savedList?.let { SavedListPanel(vm, saved, it, prefs.serverUrl) }
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
@@ -279,6 +280,8 @@ fun PlaceRow(
     place: Place,
     @DrawableRes icon: Int,
     onClick: () -> Unit,
+    /** In place of the icon: the user's own, of a list or label. */
+    emoji: String? = null,
     trailing: String? = null,
     testTag: String? = null,
     action: (@Composable () -> Unit)? = null,
@@ -289,7 +292,7 @@ fun PlaceRow(
             .clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OwmIcon(icon, null, Modifier.padding(end = 0.dp))
+        PlaceIcon(icon, emoji)
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             place.address?.let { address ->
@@ -309,8 +312,19 @@ fun PlaceRow(
     }
 }
 
+/** A row's icon, or the user's own emoji in its place. */
+@Composable
+fun PlaceIcon(@DrawableRes icon: Int, emoji: String?) {
+    if (emoji == null) return OwmIcon(icon, null)
+    // (as wide as the icons above and below; not read out: the name beside it says what it is)
+    val size = with(LocalDensity.current) { 18.dp.toSp() }
+    Box(Modifier.size(22.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Text(emoji, fontSize = size, lineHeight = size, softWrap = false, overflow = TextOverflow.Visible)
+    }
+}
+
 @DrawableRes
-private fun savedIcon(label: PlaceLabel?): Int = when (label) {
+fun savedIcon(label: PlaceLabel?): Int = when (label) {
     PlaceLabel.HOME -> R.drawable.ic_home
     PlaceLabel.WORK -> R.drawable.ic_work
     null -> R.drawable.ic_star_filled
@@ -341,7 +355,7 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+fun SectionTitle(text: String) {
     Text(
         text,
         Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
@@ -435,6 +449,8 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     val intent = remember(ui.query, ui.searchTarget) {
         if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
     }
+    // the user's own words for places come first: their label for one, or the name of a list
+    val own = remember(ui.query, saved.saved) { calledBy(saved.saved, ui.query) }
     val editor = remember { mutableStateOf(TextFieldValue(ui.query, TextRange(ui.query.length))) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -478,16 +494,17 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         }
                     }
                 }
-                val labelled = saved.saved.sortedBy { it.label?.ordinal ?: 9 }
+                val labelled = byLabel(saved.saved)
                 if (labelled.isNotEmpty()) item { SectionTitle(stringResource(R.string.savedPlaces)) }
                 items(labelled.take(6), key = { "saved-${it.place.id}" }) { s ->
-                    PlaceRow(s.place, savedIcon(s.label), onClick = { choose(s.place) })
+                    OwnRow(s, onClick = { choose(s.place) })
                 }
                 if (saved.recent.isNotEmpty()) item { SectionTitle(stringResource(R.string.recent)) }
                 items(saved.recent, key = { "recent-${it.id}" }) { place ->
                     PlaceRow(place, R.drawable.ic_history, onClick = { choose(place) })
                 }
             } else {
+                items(own, key = { "saved-${it.place.id}" }) { s -> OwnRow(s, onClick = { choose(s.place) }) }
                 // a word for a kind of place ("Metzger", "Apotheke"), or a question for one ("pizza
                 // near me", "Café mit Terrasse geöffnet"): those around, first (as the web app);
                 // the places with the word in their name follow
@@ -709,7 +726,7 @@ private fun PlacePanel(
         PlaceActions(vm, place, entry, tour != null, serverUrl, stops)
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
-        // the list and a private note, once it is saved (web: SavedDetails)
+        // the lists and a private note, once it is saved (web: SavedDetails)
         if (entry != null) SavedDetails(vm, place, entry, saved.saved)
         if (nearbyChips) {
             SectionTitle(nearbyTitle(place))
@@ -936,28 +953,7 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
             OwmIcon(R.drawable.ic_share, stringResource(R.string.share), size = 18.dp)
         }
     }
-    // what these chips do, in words: they make the place "home" or "work"
-    FlowRow(
-        Modifier.padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(R.string.markAs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FilterChip(
-            selected = entry?.label == PlaceLabel.HOME,
-            onClick = { vm.toggleLabel(place, PlaceLabel.HOME) },
-            label = { Text(stringResource(R.string.home)) },
-            leadingIcon = { OwmIcon(R.drawable.ic_home, null, size = 18.dp) },
-            shape = CircleShape,
-        )
-        FilterChip(
-            selected = entry?.label == PlaceLabel.WORK,
-            onClick = { vm.toggleLabel(place, PlaceLabel.WORK) },
-            label = { Text(stringResource(R.string.work)) },
-            leadingIcon = { OwmIcon(R.drawable.ic_work, null, size = 18.dp) },
-            shape = CircleShape,
-        )
-    }
+    LabelChips(vm, place, entry)
     // what the web app offers on its cards and its map menu at a spot
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AssistChip(
@@ -1594,64 +1590,6 @@ private fun sourceName(id: String): String = when (id) {
     "brandenburg" -> "Landesbetrieb Straßenwesen Brandenburg"
     "schleswig-holstein" -> "LBV.SH"
     else -> id
-}
-
-@Composable
-private fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
-    // the list being shared (web: HomePanel's share buttons); a group of no list: the general one
-    var sharing by remember { mutableStateOf<SavedGroup?>(null) }
-    // the general list first, then the user's own lists, each under its name (web: groupByList)
-    val groups = groupByList(saved.saved)
-    // (home and work alone: nothing to share)
-    val shareable = { g: SavedGroup -> g.places.any { it.label == null } }
-    Column {
-        PanelHeader(stringResource(R.string.savedPlaces), onBack = { vm.back() }, actions = {
-            groups.firstOrNull { it.list == null }?.takeIf(shareable)?.let { general ->
-                IconButton(onClick = { sharing = general }, Modifier.testTag("shareGeneralList")) {
-                    OwmIcon(R.drawable.ic_share, stringResource(R.string.shareList))
-                }
-            }
-        })
-        LazyColumn(Modifier.testTag("savedList")) {
-            if (saved.saved.isEmpty()) item { StatusRow(stringResource(R.string.noSavedPlaces)) }
-            for (group in groups) {
-                if (group.list != null) item(key = "list-${group.list}") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { SectionTitle(group.list) }
-                        if (shareable(group)) {
-                            IconButton(onClick = { sharing = group }, Modifier.padding(end = 4.dp)) {
-                                OwmIcon(R.drawable.ic_share, stringResource(R.string.shareListNamed, group.list), size = 20.dp)
-                            }
-                        }
-                    }
-                }
-                items(group.places.sortedBy { it.label?.ordinal ?: 9 }, key = { "saved-${it.place.id}" }) { s ->
-                    // (a removed one fades out, the others close up)
-                    Box(Modifier.animateItem()) {
-                        // (named: a trailing lambda would be `extra`, the line under the address)
-                        PlaceRow(s.place, savedIcon(s.label), onClick = { vm.showPlace(s.place) }, action = {
-                            IconButton(onClick = { vm.removeSaved(s.place) }) {
-                                OwmIcon(R.drawable.ic_trash, stringResource(R.string.removePlace, s.place.name))
-                            }
-                        })
-                    }
-                }
-            }
-            if (saved.recent.isNotEmpty()) {
-                item {
-                    // "Clear" on the title's line (the title has room above it, the button doesn't)
-                    Row {
-                        Box(Modifier.weight(1f).alignByBaseline()) { SectionTitle(stringResource(R.string.recent)) }
-                        TextButton(onClick = vm::clearRecent, Modifier.alignByBaseline().padding(end = 8.dp)) { Text(stringResource(R.string.clearRecent)) }
-                    }
-                }
-                items(saved.recent, key = { "recent-${it.id}" }) { place ->
-                    PlaceRow(place, R.drawable.ic_history, onClick = { vm.showPlace(place) })
-                }
-            }
-        }
-    }
-    sharing?.let { group -> ShareListDialog(group.list, group.places, saved.saved, serverUrl, onDismiss = { sharing = null }) }
 }
 
 /**

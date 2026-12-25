@@ -312,12 +312,14 @@ describe("editing and deleting a review", () => {
       expect(original).toMatchObject({ opinion: "Two\nlines", metadata: { nickname: "A" } });
 
       const edit = { sub: `urn:maresi:${id}`, action: "edit" };
-      expect(await post(mine({ ...edit, rating: 100, opinion: "Better" }))).toBe(200);
+      // the newest edit counts: their times are set here, not by how long the test takes
+      const better = { rating: 100, opinion: "Better", iat: original.iat + 1 };
+      expect(await post(mine({ ...edit, ...better }))).toBe(200);
       let after = await card();
       // the id stays that of the first version: a second edit names it too
       expect(after).toMatchObject({ count: 1, average: 100, reviews: [{ id, opinion: "Better" }] });
-      const iat = original.iat + 1;
-      expect(await post(mine({ ...edit, rating: 50, opinion: "Fair", iat }))).toBe(200);
+      const fair = { rating: 50, opinion: "Fair", iat: original.iat + 2 };
+      expect(await post(mine({ ...edit, ...fair }))).toBe(200);
       after = await card();
       expect(after).toMatchObject({ count: 1, average: 50, reviews: [{ id, opinion: "Fair" }] });
       expect(await (await app.request(`/v1/reviews/original/${id}`)).json()).toMatchObject({
