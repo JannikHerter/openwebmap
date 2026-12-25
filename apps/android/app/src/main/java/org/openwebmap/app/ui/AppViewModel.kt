@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
@@ -172,10 +173,12 @@ import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.alongOf
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.planChargingStops
+import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.withLabel
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
@@ -239,7 +242,15 @@ import org.openwebmap.app.core.text.toGPXRoute
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.core.api.RoadBreakdown
 import org.openwebmap.app.core.api.zonesOnRoute
+import org.openwebmap.app.core.api.OwnReview
+import org.openwebmap.app.core.api.ReviewChange
 import org.openwebmap.app.core.api.ReviewDraft
+import org.openwebmap.app.core.api.ReviewKey
+import org.openwebmap.app.core.api.ReviewOriginal
+import org.openwebmap.app.core.api.parseReviewKeys
+import org.openwebmap.app.core.api.signDeletion
+import org.openwebmap.app.core.api.signEdit
+import org.openwebmap.app.data.OwnKeys
 import org.openwebmap.app.core.api.ReviewSummary
 import org.openwebmap.app.core.api.ReviewsResponse
 import org.openwebmap.app.core.api.noteText
@@ -1727,7 +1738,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** A search result (or saved or recent place) was chosen. */
-    fun choose(place: Place) {
+    fun choose(chosen: Place) {
+        // (a recent or saved one may have been a stop: its times were that trip's)
+        val place = chosen.copy(visit = null)
         val target = _ui.value.searchTarget.takeIf { _ui.value.panel == Panel.SEARCH } ?: SearchTarget.EXPLORE
         if (!place.isPin) c.recordRecent(place)
         if (target != SearchTarget.EXPLORE && chooseSharedStop(place)) return
@@ -2047,10 +2060,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             android.util.Log.w("OpenWebMap", "review not signed", e)
             return false
         }
+        return publishReview(place, jwt)
+    }
+
+    /** A signed review, edit or deletion: published, then the place's reviews are asked for again. */
+    private suspend fun publishReview(place: Place, jwt: String): Boolean {
         if (!c.placeInfo.publishReview(jwt)) return false
         osmRef(place)?.let { c.reviewKeys.rememberRated(it) }
+        c.placeInfo.forgetSummary(place)
         c.placeInfo.reviews(place)?.let { r -> _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(reviews = r)) else it } }
         return true
+    }
+
+    /** The keys of this phone: reviews signed with them can be edited and deleted here. */
+    suspend fun ownReviewKeys(): OwnKeys = withContext(Dispatchers.IO) { c.reviewKeys.own() }
+
+    /** A review as it was signed, for the form; null without an answer. */
+    suspend fun reviewOriginal(id: String): ReviewOriginal? = c.placeInfo.reviewOriginal(id)
+
+    /** Publishes the edit of a review of this phone. */
+    suspend fun editReview(place: Place, edit: ReviewEdit, change: ReviewChange): EditResult {
+        val jwt = signedWith(edit.review) { key -> signEdit(edit.review.id, edit.original, change, key, prefs.value.serverUrl, System.currentTimeMillis()) }
+            .getOrElse { return EditResult.FAILED } ?: return EditResult.UNCHANGED
+        return if (publishReview(place, jwt)) EditResult.PUBLISHED else EditResult.FAILED
+    }
+
+    suspend fun deleteReview(place: Place, review: OwnReview): Boolean {
+        val jwt = signedWith(review) { key -> signDeletion(review.id, key, prefs.value.serverUrl, System.currentTimeMillis()) }.getOrElse { return false }
+        return publishReview(place, jwt)
+    }
+
+    private suspend fun <T> signedWith(review: OwnReview, sign: (ReviewKey) -> T): Result<T> = withContext(Dispatchers.IO) {
+        runCatching { sign(checkNotNull(c.reviewKeys.keyFor(review.kid)) { "no key for this review" }) }
+            .onFailure { android.util.Log.w("OpenWebMap", "change of a review not signed", it) }
+    }
+
+    /** This phone's keys as a file; null without one that can be saved. */
+    suspend fun reviewKeyBackup(): String? = withContext(Dispatchers.IO) { c.reviewKeys.backup() }
+
+    /** Adds the keys of such a file; what to say about it (a string resource). */
+    suspend fun restoreReviewKeys(text: String): Int = withContext(Dispatchers.IO) {
+        val keys = parseReviewKeys(text)
+        when {
+            keys.isEmpty() -> R.string.reviewKeyInvalid
+            c.reviewKeys.add(keys) -> R.string.reviewKeyRestored
+            else -> R.string.reviewKeyNotKept
+        }
     }
 
     /** "How was it?" at the end of a trip to `place` (web: ArrivalRating)? */
@@ -3005,8 +3060,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val next = when (role) {
                 "start" -> s.from?.takeIf { it.id == id }?.let { s.copy(from = place) }
                 "destination" -> s.to?.takeIf { it.id == id }?.let { s.copy(to = place) }
+                // the same stop somewhere else: how long it takes there stays
                 "stop" -> s.via.indexOfFirst { it.id == id }.takeIf { it >= 0 }
-                    ?.let { i -> s.copy(via = s.via.toMutableList().apply { set(i, place) }) }
+                    ?.let { i -> s.copy(via = s.via.toMutableList().apply { set(i, place.copy(visit = get(i).visit)) }) }
                 else -> null
             }
             moved = next != null
@@ -3026,7 +3082,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 s.copy(
                     from = if (s.from?.id == place.id) named else s.from,
                     to = if (s.to?.id == place.id) named else s.to,
-                    via = s.via.map { if (it.id == place.id) named else it },
+                    via = s.via.map { if (it.id == place.id) named.copy(visit = it.visit) else it },
                 )
             }
         }
@@ -3429,9 +3485,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (to.isMyLocation) return null
         val p = prefs.value
         if (p.serverUrl.isEmpty()) return null
-        // A reusable shortcut always leaves now, even when pinned from a scheduled journey.
+        // A reusable shortcut always leaves now, even when pinned from a scheduled journey. The
+        // stays belong to it, the times on the clock were for that day.
+        val via = if (!forShortcut) s.via else s.via.map { stop -> stop.copy(visit = stop.visit?.stayMin?.let { Visit(it) }) }
         return directionsLink(
-            p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing,
+            p.serverUrl, listOf(s.from) + via + to, p.mode, p.transit, routing,
             if (forShortcut) null else s.tripTime, !forShortcut && s.arriveBy, s.outing,
         )
     }
@@ -4041,6 +4099,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    /** How long to stay at stop `index`, and its times (null: it is only passed). */
+    fun setVisit(index: Int, visit: Visit?) {
+        val s = _ui.value
+        if (index !in s.via.indices || s.via[index].visit == visit) return
+        // (an order being looked up is of the trip before)
+        _ui.update { it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }, optimizeLoad = Load.IDLE) }
+        // the walk and the ride take as long whenever they go, and a time to be there by moves a
+        // departure only on the way to an arrival: nothing to ask the router
+        fun asked(v: Visit?) = if (s.arriveBy) v ?: Visit() else (v ?: Visit()).copy(arriveBy = null)
+        if (!prefs.value.transit && prefs.value.mode == TravelMode.CAR && asked(visit) != asked(s.via[index].visit)) loadRoutes(keepShown = true)
+    }
+
     /**
      * Moves a point of the trip (0: the start, then the stops, last: the destination) to
      * another place in it: dragged, or "Move up / Move down". "My location" stays the start
@@ -4402,7 +4472,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun laterDepartures(server: String, options: RouteOptions, fromMs: Long, nearby: List<Int>): Map<Long, Double?> {
         val points = tripPoints()
-        return c.computeForServer(server) { c.router.laterDepartures(points, options, fromMs, nearby) }
+        val waitsS = staysS(_ui.value.visits(prefs.value))
+        return c.computeForServer(server) { c.router.laterDepartures(points, options, fromMs, nearby, waitsS) }
     }
 
     /**
@@ -4580,7 +4651,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             showRoutes(ready, bounds, selected)
                         }
                         c.ensureServer(server)
-                    }, bikeTab = bike)
+                    }, bikeTab = bike, visits = s.visits(prefs.value))
                 }
                 updateRoutes(preview.routes)
                 // Keep only a finished choice that is still the one on the screen: every route

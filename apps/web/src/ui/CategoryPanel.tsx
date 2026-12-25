@@ -72,7 +72,7 @@ import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, categoryIcon, isKind, kindDefs, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
-import { fitPadding, mapPadding } from "./layout.ts";
+import { fitPadding, fitWhenTaller, mapPadding } from "./layout.ts";
 import {
   type Attr,
   byRelevance,
@@ -554,14 +554,8 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
     return x >= left && x <= width - right && y >= top && y <= height - bottom;
   });
   if (inView) return;
-  const [w, s, e, n] = bboxOf(pts);
-  map.fitBounds(
-    [
-      [w, s],
-      [e, n],
-    ],
-    { ...fitPadding(map), maxZoom: 16, duration: 600 },
-  );
+  const box = bboxOf(pts);
+  fitWhenTaller(map, () => map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 }));
 }
 
 /**
