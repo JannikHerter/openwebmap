@@ -1,0 +1,242 @@
+{
+  "type": "FeatureCollection",
+  "numberReturned": 3,
+  "numberMatched": 136,
+  "timeStamp": "2026-12-25T14:03:11Z",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.363333, 54.921111]
+      },
+      "properties": {
+        "gauge_label": "Munkmarsch, Sylt",
+        "licence": "CC BY 4.0",
+        "copyright": {
+          "de": "@Bundesamt für Seeschifffahrt und Hydrographie (BSH). Das BSH übernimmt für die angegebenen Informationen keine Gewähr. Amtliche Wasserstandsvorhersage des Bundes gemäß §1 SeeAufG.",
+          "en": "@Federal Maritime and Hydrographic Agency (BSH). The BSH accepts no liability for the information provided here. Official water level forecast of the federal government according to §1 SeeAufG."
+        },
+        "gaugezero_relative_to_nhn": -500,
+        "chartdatum_relative_to_gaugezero": 356,
+        "region": "north_sea",
+        "mean_high_water": 596,
+        "mean_low_water": 422,
+        "forecast_timestamp": "2026-12-25 13:21:46+01:00",
+        "high_water_low_water": [
+          {
+            "event_timestamp": "2026-12-25 15:40:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "603",
+            "forecast_value": 616
+          },
+          {
+            "event_timestamp": "2026-12-25 22:10:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "429",
+            "forecast_value": ""
+          },
+          {
+            "event_timestamp": "2026-12-26 03:49:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "620",
+            "forecast_value": 636
+          },
+          {
+            "event_timestamp": "2026-12-26 10:52:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "409",
+            "forecast_value": ""
+          },
+          {
+            "event_timestamp": "2026-12-26 16:35:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "597"
+          },
+          {
+            "event_timestamp": "2026-12-26 23:02:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "423"
+          },
+          {
+            "event_timestamp": "2026-12-27 04:41:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "621"
+          },
+          {
+            "event_timestamp": "2026-12-27 11:47:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "407"
+          },
+          {
+            "event_timestamp": "2026-12-27 17:27:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "592"
+          },
+          {
+            "event_timestamp": "2026-12-27 23:53:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "419"
+          }
+        ]
+      },
+      "id": "munkmarsch"
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [7.157778, 53.696389]
+      },
+      "properties": {
+        "gauge_label": "Norderney, Riffgat",
+        "licence": "CC BY 4.0",
+        "copyright": {
+          "de": "@Bundesamt für Seeschifffahrt und Hydrographie (BSH). Das BSH übernimmt für die angegebenen Informationen keine Gewähr. Amtliche Wasserstandsvorhersage des Bundes gemäß §1 SeeAufG.",
+          "en": "@Federal Maritime and Hydrographic Agency (BSH). The BSH accepts no liability for the information provided here. Official water level forecast of the federal government according to §1 SeeAufG."
+        },
+        "gaugezero_relative_to_nhn": -500,
+        "chartdatum_relative_to_gaugezero": 316,
+        "region": "north_sea",
+        "mean_high_water": 626,
+        "mean_low_water": 383,
+        "forecast_timestamp": "2026-12-25 13:21:46+01:00",
+        "high_water_low_water": [
+          {
+            "event_timestamp": "2026-12-25 12:09:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "635",
+            "forecast_value": 656
+          },
+          {
+            "event_timestamp": "2026-12-25 18:25:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "372",
+            "forecast_value": 393
+          },
+          {
+            "event_timestamp": "2026-12-26 00:21:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "655",
+            "forecast_value": 676
+          },
+          {
+            "event_timestamp": "2026-12-26 07:02:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "356",
+            "forecast_value": 353
+          },
+          {
+            "event_timestamp": "2026-12-26 13:04:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "632"
+          },
+          {
+            "event_timestamp": "2026-12-26 19:17:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "370"
+          },
+          {
+            "event_timestamp": "2026-12-27 01:11:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "659"
+          },
+          {
+            "event_timestamp": "2026-12-27 07:56:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "352"
+          },
+          {
+            "event_timestamp": "2026-12-27 13:58:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "626"
+          },
+          {
+            "event_timestamp": "2026-12-27 20:06:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "368"
+          }
+        ]
+      },
+      "id": "norderney_riffgat"
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.271111, 54.908611]
+      },
+      "properties": {
+        "gauge_label": "Westerland, Sylt",
+        "licence": "CC BY 4.0",
+        "copyright": {
+          "de": "@Bundesamt für Seeschifffahrt und Hydrographie (BSH). Das BSH übernimmt für die angegebenen Informationen keine Gewähr. Amtliche Wasserstandsvorhersage des Bundes gemäß §1 SeeAufG.",
+          "en": "@Federal Maritime and Hydrographic Agency (BSH). The BSH accepts no liability for the information provided here. Official water level forecast of the federal government according to §1 SeeAufG."
+        },
+        "gaugezero_relative_to_nhn": -501,
+        "chartdatum_relative_to_gaugezero": 351,
+        "region": "north_sea",
+        "mean_high_water": 594,
+        "mean_low_water": 413,
+        "forecast_timestamp": "2026-12-25 13:21:46+01:00",
+        "high_water_low_water": [
+          {
+            "event_timestamp": "2026-12-25 13:26:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "599",
+            "forecast_value": 614
+          },
+          {
+            "event_timestamp": "2026-12-25 20:09:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "410",
+            "forecast_value": 433
+          },
+          {
+            "event_timestamp": "2026-12-26 01:40:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "618",
+            "forecast_value": 634
+          },
+          {
+            "event_timestamp": "2026-12-26 08:51:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "389",
+            "forecast_value": 403
+          },
+          {
+            "event_timestamp": "2026-12-26 14:19:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "593"
+          },
+          {
+            "event_timestamp": "2026-12-26 21:02:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "404"
+          },
+          {
+            "event_timestamp": "2026-12-27 02:31:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "619"
+          },
+          {
+            "event_timestamp": "2026-12-27 09:46:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "387"
+          },
+          {
+            "event_timestamp": "2026-12-27 15:10:00+01:00",
+            "event": "HW",
+            "tidal_prediction_value": "588"
+          },
+          {
+            "event_timestamp": "2026-12-27 21:52:00+01:00",
+            "event": "NW",
+            "tidal_prediction_value": "400"
+          }
+        ]
+      },
+      "id": "westerland"
+    }
+  ]
+}

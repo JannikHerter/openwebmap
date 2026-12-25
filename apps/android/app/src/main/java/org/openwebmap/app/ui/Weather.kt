@@ -1,5 +1,13 @@
 package org.openwebmap.app.ui
 
+import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import android.icu.text.MeasureFormat
+import android.icu.text.NumberFormat
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
@@ -32,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,9 +63,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
 import org.openwebmap.app.core.api.WeatherWarning
+import org.openwebmap.app.core.api.Tides
+import org.openwebmap.app.core.place.TideMoment
+import org.openwebmap.app.core.place.ahead
+import org.openwebmap.app.core.text.DistanceUnits
 import java.time.Instant
 import java.time.ZoneId
+import java.time.DayOfWeek
 import java.util.Locale
+import java.time.format.TextStyle
 
 /** The kind of weather a warning is about (DWD's EC_GROUP; web: WeatherWarnings.tsx `GROUPS`). */
 private fun groupWord(group: String): Int = when (group) {
@@ -301,6 +317,97 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale, zone: ZoneId) {
         }
     }
 }
+
+/**
+ * High and low water, with the station, its distance and "not for navigation" always in sight; opens
+ * to the next days, what the heights are measured from and the source (web: Tides.tsx).
+ */
+@Composable
+internal fun TidesRow(tides: Tides, locale: Locale, zone: ZoneId, clock: () -> Long) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    var now by remember(tides) { mutableLongStateOf(clock()) }
+    // a card left open, or behind another app, must not go on naming a high water that is over
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(tides, owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = clock()
+                delay(TIDES_CLOCK_MS)
+            }
+        }
+    }
+    val ahead = tides.ahead(now)
+    if (ahead.isEmpty()) return
+    val miles = LocalDistanceUnits.current == DistanceUnits.MILES
+    val heights = remember(locale) {
+        val oneDecimal = NumberFormat.getInstance(locale).apply { minimumFractionDigits = 1; maximumFractionDigits = 1 }
+        MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT, oneDecimal)
+    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val high = stringResource(R.string.tideHigh)
+    val low = stringResource(R.string.tideLow)
+    fun name(tide: TideMoment) = if (tide.event.high) high else low
+    Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.animateContentSize()
+            .padding(horizontal = 16.dp, vertical = 8.dp).testTag("tides"),
+    ) {
+        Text(
+            ahead.take(2).joinToString(" · ") { "${name(it)} ${localClock(context, it.atMs, zone)}" },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        val station = tides.distanceM?.let { stringResource(R.string.airStation, tides.station, displayDistance(it, locale)) } ?: tides.station
+        val adjusted = if (tides.adjusted) stringResource(R.string.tidesAdjusted) else null
+        Text(
+            listOfNotNull(station, adjusted, stringResource(R.string.tidesNotForNavigation)).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+        )
+        if (open) {
+            var day: DayOfWeek? = null
+            for (tide in ahead) {
+                val weekday = Instant.ofEpochMilli(tide.atMs).atZone(zone).dayOfWeek
+                Row(Modifier.padding(top = 4.dp)) {
+                    Text(
+                        if (weekday == day) "" else weekday.getDisplayName(TextStyle.SHORT, locale),
+                        Modifier.widthIn(min = 48.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted,
+                    )
+                    Text("${name(tide)} ${clockTime(context, tide.atMs, zone)}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    tide.event.heightM?.let {
+                        // (rounded here: the formatter would write "-0.0")
+                        val value = ((if (miles) it / 0.3048 else it) * 10).roundToInt() / 10.0
+                        Text(
+                            heights.format(Measure(value, if (miles) MeasureUnit.FOOT else MeasureUnit.METER)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = muted,
+                        )
+                    }
+                }
+                day = weekday
+            }
+            val datum = when (tides.datum) {
+                "CD" -> stringResource(R.string.tidesChartDatum)
+                "LAT" -> stringResource(R.string.tidesLowest)
+                else -> tides.datum
+            }
+            Text(
+                listOfNotNull(
+                    stringResource(R.string.tidesHeights, datum),
+                    if (tides.adjusted) null else stringResource(R.string.tidesOff),
+                    stringResource(R.string.tidesWarning),
+                ).joinToString(" "),
+                Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+            )
+            Text(licensed(tides.source), style = MaterialTheme.typography.bodySmall, color = muted)
+        }
+    }
+}
+
+private const val TIDES_CLOCK_MS = 60_000L
 
 /** Rain from light to heavy: the radar images' colours (the web app's `.radar-gradient`). */
 private val RADAR_COLORS = listOf(0xFFB4F0FA, 0xFF5AC8FA, 0xFF2878D2, 0xFF32B432, 0xFFF0E628, 0xFFF08C14, 0xFFE61E1E, 0xFFB414C8).map { Color(it) }

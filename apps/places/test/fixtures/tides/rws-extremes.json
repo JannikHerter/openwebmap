@@ -1,0 +1,301 @@
+{
+  "Succesvol": true,
+  "WaarnemingenLijst": [
+    {
+      "AquoMetadata": {
+        "Eenheid": {
+          "Code": "DIMSLS",
+          "Omschrijving": "dimensieloos"
+        },
+        "Groepering": {
+          "Code": "GETETBRKD2",
+          "Omschrijving": "Getijextreem berekend"
+        },
+        "Grootheid": {
+          "Code": "NVT",
+          "Omschrijving": "NVT"
+        },
+        "Hoedanigheid": {
+          "Code": "NVT",
+          "Omschrijving": "NVT"
+        },
+        "Parameter_Wat_Omschrijving": "Getijextreemtype astronomisch in Oppervlaktewater",
+        "ProcesType": "astronomisch",
+        "Typering": {
+          "Code": "GETETTPE",
+          "Omschrijving": "Getijextreemtype"
+        }
+      },
+      "Locatie": {
+        "Code": "denhelder.marsdiep",
+        "Coordinatenstelsel": "ETRS89",
+        "Lat": 52.964359,
+        "Lon": 4.74499,
+        "Naam": "Den Helder, Marsdiep",
+        "Omschrijving": "Den Helder, Marsdiep"
+      },
+      "MetingenLijst": [
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "laagwater",
+            "Waarde_Numeriek": 0
+          },
+          "Tijdstip": "2026-12-25T02:27:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "hoogwater",
+            "Waarde_Numeriek": 0
+          },
+          "Tijdstip": "2026-12-25T08:47:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "laagwater",
+            "Waarde_Numeriek": 0
+          },
+          "Tijdstip": "2026-12-25T14:41:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "hoogwater",
+            "Waarde_Numeriek": 0
+          },
+          "Tijdstip": "2026-12-25T21:01:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "laagwater",
+            "Waarde_Numeriek": 0
+          },
+          "Tijdstip": "2026-12-26T03:21:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "hoogwater",
+            "Waarde_Numeriek": 0
+          },
+          "Tijdstip": "2026-12-26T09:44:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "laagwater",
+            "Waarde_Numeriek": 0
+          },
+          "Tijdstip": "2026-12-26T15:30:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "hoogwater",
+            "Waarde_Numeriek": 0
+          },
+          "Tijdstip": "2026-12-26T21:46:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        }
+      ]
+    },
+    {
+      "AquoMetadata": {
+        "Eenheid": {
+          "Code": "cm",
+          "Omschrijving": "centimeter"
+        },
+        "Groepering": {
+          "Code": "GETETBRKD2",
+          "Omschrijving": "Getijextreem berekend"
+        },
+        "Grootheid": {
+          "Code": "WATHTE",
+          "Omschrijving": "Waterhoogte"
+        },
+        "Hoedanigheid": {
+          "Code": "NAP",
+          "Omschrijving": "t.o.v. Normaal Amsterdams Peil"
+        },
+        "Parameter_Wat_Omschrijving": "Waterhoogte astronomisch in Oppervlaktewater t.o.v. Normaal Amsterdams Peil in cm",
+        "ProcesType": "astronomisch",
+        "Typering": {
+          "Code": "NVT",
+          "Omschrijving": "NVT"
+        }
+      },
+      "Locatie": {
+        "Code": "denhelder.marsdiep",
+        "Coordinatenstelsel": "ETRS89",
+        "Lat": 52.964359,
+        "Lon": 4.74499,
+        "Naam": "Den Helder, Marsdiep",
+        "Omschrijving": "Den Helder, Marsdiep"
+      },
+      "MetingenLijst": [
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "-83",
+            "Waarde_Numeriek": -83
+          },
+          "Tijdstip": "2026-12-25T02:27:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "61",
+            "Waarde_Numeriek": 61
+          },
+          "Tijdstip": "2026-12-25T08:47:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "-76",
+            "Waarde_Numeriek": -76
+          },
+          "Tijdstip": "2026-12-25T14:41:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "84",
+            "Waarde_Numeriek": 84
+          },
+          "Tijdstip": "2026-12-25T21:01:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "-88",
+            "Waarde_Numeriek": -88
+          },
+          "Tijdstip": "2026-12-26T03:21:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "55",
+            "Waarde_Numeriek": 55
+          },
+          "Tijdstip": "2026-12-26T09:44:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "-79",
+            "Waarde_Numeriek": -79
+          },
+          "Tijdstip": "2026-12-26T15:30:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        },
+        {
+          "Meetwaarde": {
+            "Waarde_Alfanumeriek": "90",
+            "Waarde_Numeriek": 90
+          },
+          "Tijdstip": "2026-12-26T21:46:00.000+01:00",
+          "WaarnemingMetadata": {
+            "Bemonsteringshoogte": "-999999999",
+            "Kwaliteitswaardecode": "00",
+            "OpdrachtgevendeInstantie": "RIKZMON_WAT",
+            "Referentievlak": "NVT",
+            "Statuswaarde": "Ongecontroleerd"
+          }
+        }
+      ]
+    }
+  ]
+}

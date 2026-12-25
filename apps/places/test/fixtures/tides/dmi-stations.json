@@ -1,0 +1,53 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "87ddc397-ba0a-c80d-3ae0-a09dcfe70f39",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.427, 55.0448]
+      },
+      "properties": {
+        "country": "DNK",
+        "created": "2026-03-13T14:52:57Z",
+        "name": "Aabenraa",
+        "lowAstronomicalTide": -13.8,
+        "meanLowWaterSpring": -3.7,
+        "stationId": "26239"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "9b40bd43-99d4-655d-1d9d-57e674477dbf",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.4397, 55.4602]
+      },
+      "properties": {
+        "country": "DNK",
+        "created": "2026-03-13T14:52:57Z",
+        "name": "Esbjerg Havn",
+        "lowAstronomicalTide": -120.8,
+        "meanLowWaterSpring": -97.6,
+        "stationId": "25149"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cb9bfbbf-2dab-9be4-21ef-bb10f621877c",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-6.6, 62.2333]
+      },
+      "properties": {
+        "country": "FRO",
+        "created": "2026-03-13T14:52:57Z",
+        "name": "Klaksvík",
+        "lowAstronomicalTide": -80.3,
+        "meanLowWaterSpring": -39,
+        "stationId": "2988230"
+      }
+    }
+  ]
+}

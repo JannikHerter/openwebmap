@@ -886,10 +886,11 @@ private fun PlacePanel(
             HorizontalDivider(Modifier.padding(top = 12.dp))
             PlaceMediaSection(vm, media, place, extras.server, extras.downloaded != null)
         }
-        if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
-        // the weather: official warnings, the forecast, the air (as the web app's card)
+        if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.tides != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
+        // the weather: official warnings, the forecast, the tides, the air (as the web app's card)
         extras?.warnings?.let { WeatherWarnings(it, language, zoneAt(place.lngLat)) }
         extras?.forecast?.let { forecast -> ForecastSection(forecast, place.id, zoneAt(place.lngLat)) }
+        extras?.tides?.let { TidesRow(it, locale, zoneAt(place.lngLat), vm::now) }
         extras?.air?.let { AirQualityRow(it, locale, zoneAt(place.lngLat)) }
         // the shops and services inside (web: AtThisPlace)
         extras?.inside?.let { inside ->

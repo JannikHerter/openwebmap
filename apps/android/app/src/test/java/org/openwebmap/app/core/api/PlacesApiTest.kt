@@ -236,6 +236,26 @@ class PlacesApiTest {
     }
 
     @Test
+    fun `high and low water at the coast`() = runTest {
+        http.on("/api/places/v1/tides") {
+            ok(
+                """{"tides":{"events":[{"time":"2026-12-25T14:47:00.000Z","high":true,"heightM":1.38},{"time":"2026-12-25T23:01:00.000Z","high":false}],
+                    "station":"Andenes","adjusted":true,"datum":"CD","source":"Kartverket (CC BY 4.0)","later":1}}""",
+            )
+        }
+        val tides = api.tides(LngLat(13.58, 68.27))!!
+        assertEquals(listOf(1.38, null), tides.events.map { it.heightM })
+        assertEquals(null, tides.distanceM)
+        assertTrue(tides.adjusted)
+        assertEquals("13.58000", http.to("/api/places/v1/tides").single().param("lon"))
+        // none there, and a server from before this
+        http.on("/api/places/v1/tides") { ok("{}") }
+        assertEquals(null, api.tides(dom.lngLat))
+        http.on("/api/places/v1/tides") { HttpResponse(404, "not found") }
+        assertEquals(null, api.tides(dom.lngLat))
+    }
+
+    @Test
     fun `the air quality layer's stations, German and Belgian`() = runTest {
         http.on("/api/places/v1/air/stations") { ok(org.openwebmap.app.testing.fixture("places/air-stations.json")) }
         val stations = api.airStations()!!

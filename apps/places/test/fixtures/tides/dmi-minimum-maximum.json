@@ -1,0 +1,275 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "53f2076e-d129-763f-5461-9fc44050e693",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.427, 55.0448]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-25T03:32:00Z",
+        "created": "2026-03-23T09:29:57.311137Z",
+        "value": 1.2,
+        "stationId": "26239"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "9a18e71b-0e80-2e1e-a9dc-b6abc5ca0cd5",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.427, 55.0448]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-25T08:18:00Z",
+        "created": "2026-03-23T09:29:57.311144Z",
+        "value": -4,
+        "stationId": "26239"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "51ee41e6-5625-e7cf-b322-cc1307bf20cd",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.427, 55.0448]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-25T14:50:00Z",
+        "created": "2026-03-23T09:29:57.311152Z",
+        "value": 11.5,
+        "stationId": "26239"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "7f02614f-9350-a3da-561d-885202774ab4",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.427, 55.0448]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-25T23:03:00Z",
+        "created": "2026-03-23T09:29:57.31116Z",
+        "value": -10,
+        "stationId": "26239"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "14ac1ee6-9f2a-1fbe-9171-4547c9c1891f",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.427, 55.0448]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-26T05:24:00Z",
+        "created": "2026-03-23T09:29:57.31117Z",
+        "value": 0.9,
+        "stationId": "26239"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "a1a0bcb4-afa5-e21d-31af-b193325422d1",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.427, 55.0448]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-26T08:56:00Z",
+        "created": "2026-03-23T09:29:57.311178Z",
+        "value": -2.9,
+        "stationId": "26239"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5e80bc86-e589-de91-0f3d-ffbe0637439e",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.4397, 55.4602]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-25T02:05:00Z",
+        "created": "2026-03-23T09:29:18.255804Z",
+        "value": 85.9,
+        "stationId": "25149"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "c3c0b5b2-aca2-a58d-1736-8d3a0f930941",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.4397, 55.4602]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-25T08:16:00Z",
+        "created": "2026-03-23T09:29:18.255812Z",
+        "value": -104.8,
+        "stationId": "25149"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "b86921a0-f526-872d-a6f4-7b26b7db6f6b",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.4397, 55.4602]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-25T14:45:00Z",
+        "created": "2026-03-23T09:29:18.25582Z",
+        "value": 72.3,
+        "stationId": "25149"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "e1767687-a3a9-a546-5820-2f1e1bdbf423",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.4397, 55.4602]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-25T20:31:00Z",
+        "created": "2026-03-23T09:29:18.255829Z",
+        "value": -92.9,
+        "stationId": "25149"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "8c710dbd-980f-2ccb-1b92-715deb0add5d",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.4397, 55.4602]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-26T02:53:00Z",
+        "created": "2026-03-23T09:29:18.25584Z",
+        "value": 90.5,
+        "stationId": "25149"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "e05becca-4bc2-d960-c209-3003865ee6b3",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.4397, 55.4602]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-26T09:06:00Z",
+        "created": "2026-03-23T09:29:18.255853Z",
+        "value": -108.7,
+        "stationId": "25149"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "e64f6e2b-df7d-65ed-76ac-c9d558c24b30",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-6.6, 62.2333]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-25T04:29:00Z",
+        "created": "2026-03-23T09:29:12.554193Z",
+        "value": -37.9,
+        "stationId": "2988230"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "247e1715-ca43-3205-c223-66c15124371d",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-6.6, 62.2333]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-25T09:32:00Z",
+        "created": "2026-03-23T09:29:12.554204Z",
+        "value": 60,
+        "stationId": "2988230"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5876b7f1-8770-21f2-4997-c544483f20cc",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-6.6, 62.2333]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-25T17:12:00Z",
+        "created": "2026-03-23T09:29:12.554213Z",
+        "value": -68.5,
+        "stationId": "2988230"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "3bd4a60b-5818-aa78-da38-aa43c5fc8bda",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-6.6, 62.2333]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-25T22:53:00Z",
+        "created": "2026-03-23T09:29:12.554223Z",
+        "value": 37.8,
+        "stationId": "2988230"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "c8ca8a9a-7f1f-1006-e089-0f0ab6f8bdc7",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-6.6, 62.2333]
+      },
+      "properties": {
+        "predictionType": "minimum",
+        "predictionTime": "2026-12-26T05:14:00Z",
+        "created": "2026-03-23T09:29:12.554234Z",
+        "value": -35.2,
+        "stationId": "2988230"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "7f541b00-f83b-1f19-26c8-13dc8f92cf61",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-6.6, 62.2333]
+      },
+      "properties": {
+        "predictionType": "maximum",
+        "predictionTime": "2026-12-26T10:21:00Z",
+        "created": "2026-03-23T09:29:12.554244Z",
+        "value": 63.8,
+        "stationId": "2988230"
+      }
+    }
+  ]
+}

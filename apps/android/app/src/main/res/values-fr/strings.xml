@@ -686,6 +686,15 @@
     <string name="airPoor">Médiocre</string>
     <string name="airVeryPoor">Très mauvaise</string>
     <string name="airStation">Station %1$s, à %2$s</string>
+    <string name="tideHigh">Pleine mer</string>
+    <string name="tideLow">Basse mer</string>
+    <string name="tidesNotForNavigation">Ne pas utiliser pour la navigation</string>
+    <string name="tidesAdjusted">adapté à ce lieu par l\'éditeur</string>
+    <string name="tidesHeights">Hauteurs mesurées depuis : %1$s.</string>
+    <string name="tidesChartDatum">zéro des cartes (environ la plus basse mer)</string>
+    <string name="tidesLowest">plus basse mer astronomique (LAT)</string>
+    <string name="tidesWarning">Prévision calculée à partir de la lune et du soleil seulement : le vent et la pression atmosphérique changent les heures et les hauteurs. Ne vous y fiez pas pour naviguer ou marcher sur l\'estran.</string>
+    <string name="tidesOff">Ici, les heures peuvent s\'écarter d\'environ 15 minutes de celles de la station.</string>
     <string name="airAttribution">Umweltbundesamt avec les données des réseaux de mesure des Länder et de l\'État fédéral</string>
     <string name="airAttributionBe">IRCEL-CELINE (Cellule interrégionale de l\'Environnement)</string>
     <string name="attrAir">Qualité de l\'air :</string>

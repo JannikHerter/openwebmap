@@ -270,6 +270,27 @@ data class AirQuality(
 @Serializable
 private data class AirQualityResponse(val air: AirQuality? = null)
 
+/** A high or low water; `heightM` above [Tides.datum], null where the publisher gives none. */
+@Serializable
+data class TideEvent(val time: String = "", val high: Boolean = false, val heightM: Double? = null)
+
+/** The next highs and lows at a place on the coast, as an official publisher predicts them (packages/shared/src/tides.ts). */
+@Serializable
+data class Tides(
+    val events: List<TideEvent> = emptyList(),
+    val station: String = "",
+    /** Null where the publisher doesn't say where the station stands. */
+    val distanceM: Double? = null,
+    /** The publisher worked them out for this very place from the station's. */
+    val adjusted: Boolean = false,
+    /** `CD` and `LAT` have words of their own, any other is a national datum's name ("NAP"). */
+    val datum: String = "",
+    val source: String = "",
+)
+
+@Serializable
+private data class TidesResponse(val tides: Tides? = null)
+
 /** A measuring station's latest reading, for the air quality layer (packages/shared AirStation). */
 @Serializable
 data class AirStation(
@@ -497,6 +518,10 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
     suspend fun air(at: LngLat): AirQuality? =
         get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.air
+
+    /** High and low water at the coast; null where none are sure, and from a server that doesn't know them yet. */
+    suspend fun tides(at: LngLat): Tides? =
+        get<TidesResponse>("/api/places/v1/tides", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.tides
 
     /** The stations with a recent reading (Germany, Belgium); null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =

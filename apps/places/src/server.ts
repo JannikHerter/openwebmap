@@ -12,6 +12,7 @@ import type {
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import type { Tides, TidesResponse } from "@openwebmap/shared/tides";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
@@ -59,6 +60,7 @@ import {
 import { parseWikipediaTag } from "./sources.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
+import type { TideStore } from "./tides/store.ts";
 import type { WarningStore } from "./weather/dwd.ts";
 import type { ForecastService } from "./weather/mosmix.ts";
 
@@ -173,6 +175,8 @@ export function createApp(
     android?: Pick<AndroidReleases, "latest" | "releasesPage">;
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
+    /** High and low water at the coast; without it /v1/tides knows none. */
+    tides?: Pick<TideStore, "at">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
@@ -814,6 +818,24 @@ export function createApp(
       );
     c.header("cache-control", "public, max-age=600");
     return c.json(air ? { air } : {});
+  });
+
+  /** The next highs and lows at a place on the sea (tides/store.ts), or `{}` where none are sure. */
+  app.get("/v1/tides", limitedLookups, async (c) => {
+    const lat = num(c.req.query("lat"));
+    const lon = num(c.req.query("lon"));
+    if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+      return c.json({ error: "lat and lon required" }, 400);
+    let tides: Tides | undefined;
+    try {
+      tides = await deps.tides?.at(lon, lat);
+    } catch (err) {
+      console.warn(`${new Date().toISOString()} tides: ${String(err)}`);
+      return c.json({ error: "tides unavailable" }, 502);
+    }
+    // (short: the first event of an old answer is over)
+    c.header("cache-control", "public, max-age=600");
+    return c.json<TidesResponse>(tides ? { tides } : {});
   });
 
   /**

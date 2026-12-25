@@ -686,6 +686,15 @@
     <string name="airPoor">Schlecht</string>
     <string name="airVeryPoor">Sehr schlecht</string>
     <string name="airStation">Messstation %1$s, %2$s entfernt</string>
+    <string name="tideHigh">Hochwasser</string>
+    <string name="tideLow">Niedrigwasser</string>
+    <string name="tidesNotForNavigation">Nicht für die Navigation</string>
+    <string name="tidesAdjusted">vom Herausgeber auf diesen Ort umgerechnet</string>
+    <string name="tidesHeights">Höhen gemessen ab: %1$s.</string>
+    <string name="tidesChartDatum">Seekartennull (etwa der niedrigste Wasserstand)</string>
+    <string name="tidesLowest">niedrigster Gezeitenwasserstand (LAT)</string>
+    <string name="tidesWarning">Nur aus Mond und Sonne vorausberechnet: Wind und Luftdruck ändern Zeiten und Höhen. Verlass dich beim Bootfahren und bei Wattwanderungen nicht darauf.</string>
+    <string name="tidesOff">Hier können die Zeiten rund 15 Minuten von denen der Messstation abweichen.</string>
     <string name="airAttribution">Umweltbundesamt mit Daten der Messnetze der Länder und des Bundes</string>
     <string name="airAttributionBe">IRCEL-CELINE (Belgische Interregionale Umweltagentur)</string>
     <string name="attrAir">Luftqualität:</string>

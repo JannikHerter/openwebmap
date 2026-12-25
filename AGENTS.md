@@ -23,7 +23,7 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
                          travel guides (Wikipedia, Wikivoyage) and reviews (Mangrove) for place
                          cards, via a signed, caching image proxy; aerial imagery tiles from
                          whitelisted government WMS/WMTS (ADR 0008); rain radar (DWD); live EV
-                         charging, weather warnings and air quality (polled feeds); the
+                         charging, weather warnings, air quality and tides (polled feeds); the
                          end-to-end encrypted live-location relay (ADR 0009, in memory only);
                          the Android app's offline region files, assembled from recipes of
                          the main archives (ADR 0018); shared place links' previews in

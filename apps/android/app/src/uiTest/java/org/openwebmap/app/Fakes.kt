@@ -77,6 +77,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var warnings: String? = null
 
+    /** High and low water at the coast; without it the service knows none. */
+    @Volatile
+    var tides: String? = null
+
     /** What `/v1/fuel` answers instead of the example's prices. */
     @Volatile
     var fuelPrices: String? = null
@@ -232,6 +236,7 @@ class FakeHttp(private val context: Context) : Http {
                 ]}
             """.trimIndent()
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
+            path == "/api/places/v1/tides" -> tides ?: "{}"
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
