@@ -1,0 +1,418 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<XmlIf encoding="UTF-8" version="1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="trnIfSchema_v4.xsd">
+    <XmlMts>
+        <Mt DataExport="20261202" MtValabilDeLa="20261213" MtValabilPinaLa="20271211" Versiune="1">
+            <Trenuri>
+                <Tren CategorieTren="R" KmCum="83959.0" Lungime="325" Numar="5213" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="650">
+                    <Trase>
+                        <Trasa CodStatieFinala="40373" CodStatieInitiala="53174" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="60" CodStaDest="53203" CodStaOrigine="53174" DenStaDestinatie="Asău Hm." DenStaOrigine="Comăneşti"
+                                Km="5149" Lungime="325" OraP="15780" OraS="16140" Rci="R" Rco="R" Restrictie="0" Secventa="1" StationareSecunde="0"
+                                TipOprire="N" Tonaj="650" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53227" CodStaOrigine="53203" DenStaDestinatie="Caraliţa h."
+                                DenStaOrigine="Asău Hm." Km="4094" Lungime="325" OraP="16200" OraS="16470" Rci="R" Rco="R" Restrictie="0" Secventa="2"
+                                StationareSecunde="60" TipOprire="C" Tonaj="650" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53239" CodStaOrigine="53227" DenStaDestinatie="Goioasa Hm."
+                                DenStaOrigine="Caraliţa h." Km="3896" Lungime="325" OraP="16500" OraS="16980" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="3" StationareSecunde="30" TipOprire="C" Tonaj="650" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53241" CodStaOrigine="53239" DenStaDestinatie="Simbrea Hm."
+                                DenStaOrigine="Goioasa Hm." Km="7366" Lungime="325" OraP="17040" OraS="17400" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="4" StationareSecunde="60" TipOprire="C" Tonaj="650" VitezaLivret="90"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53253" CodStaOrigine="53241" DenStaDestinatie="Brusturoasa h."
+                                DenStaOrigine="Simbrea Hm." Km="4542" Lungime="325" OraP="17460" OraS="17730" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="5" StationareSecunde="60" TipOprire="C" Tonaj="650" VitezaLivret="90"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53265" CodStaOrigine="53253" DenStaDestinatie="Palanca Hm."
+                                DenStaOrigine="Brusturoasa h." Km="4477" Lungime="325" OraP="17760" OraS="18060" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="6" StationareSecunde="30" TipOprire="C" Tonaj="650" VitezaLivret="90"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53291" CodStaOrigine="53265" DenStaDestinatie="Ghimeş" DenStaOrigine="Palanca Hm."
+                                Km="5263" Lungime="325" OraP="18120" OraS="18540" Rci="R" Rco="R" Restrictie="120" Secventa="7" StationareSecunde="60"
+                                TipOprire="C" Tonaj="650" VitezaLivret="90"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53318" CodStaOrigine="53291" DenStaDestinatie="Bolovăniş h." DenStaOrigine="Ghimeş"
+                                Km="4039" Lungime="325" OraP="18600" OraS="18870" Rci="R" Rco="R" Restrictie="0" Secventa="8" StationareSecunde="60"
+                                TipOprire="C" Tonaj="650" VitezaLivret="70"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53332" CodStaOrigine="53318" DenStaDestinatie="Lunca de Mijloc Hm."
+                                DenStaOrigine="Bolovăniş h." Km="4808" Lungime="325" OraP="18900" OraS="19200" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="9" StationareSecunde="30" TipOprire="C" Tonaj="650" VitezaLivret="70"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53356" CodStaOrigine="53332" DenStaDestinatie="Tarcău h."
+                                DenStaOrigine="Lunca de Mijloc Hm." Km="2619" Lungime="325" OraP="19260" OraS="19470" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="10" StationareSecunde="60" TipOprire="C" Tonaj="650" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53370" CodStaOrigine="53356" DenStaDestinatie="Lunca de Sus Hm."
+                                DenStaOrigine="Tarcău h." Km="3068" Lungime="325" OraP="19500" OraS="19740" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="11" StationareSecunde="30" TipOprire="C" Tonaj="650" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53382" CodStaOrigine="53370" DenStaDestinatie="Utuşoiu h."
+                                DenStaOrigine="Lunca de Sus Hm." Km="3884" Lungime="325" OraP="19800" OraS="20070" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="12" StationareSecunde="60" TipOprire="C" Tonaj="650" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53394" CodStaOrigine="53382" DenStaDestinatie="Livezi Ciuc Hm."
+                                DenStaOrigine="Utuşoiu h." Km="4137" Lungime="325" OraP="20100" OraS="20400" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="13" StationareSecunde="30" TipOprire="C" Tonaj="650" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53435" CodStaOrigine="53394" DenStaDestinatie="Caracău h."
+                                DenStaOrigine="Livezi Ciuc Hm." Km="2013" Lungime="325" OraP="20460" OraS="20610" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="14" StationareSecunde="60" TipOprire="C" Tonaj="650" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53411" CodStaOrigine="53435" DenStaDestinatie="Nădejdea Hm."
+                                DenStaOrigine="Caracău h." Km="4432" Lungime="325" OraP="20640" OraS="20940" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="15" StationareSecunde="30" TipOprire="C" Tonaj="650" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53409" CodStaOrigine="53411" DenStaDestinatie="Nădejdea Sat h."
+                                DenStaOrigine="Nădejdea Hm." Km="3018" Lungime="325" OraP="21000" OraS="21210" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="16" StationareSecunde="60" TipOprire="C" Tonaj="650" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="53423" CodStaOrigine="53409" DenStaDestinatie="Mihăileni Hm."
+                                DenStaOrigine="Nădejdea Sat h." Km="2598" Lungime="325" OraP="21240" OraS="21480" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="17" StationareSecunde="30" TipOprire="C" Tonaj="650" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="40402" CodStaOrigine="53423" DenStaDestinatie="Siculeni"
+                                DenStaOrigine="Mihăileni Hm." Km="6275" Lungime="325" OraP="21540" OraS="21900" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="18" StationareSecunde="60" TipOprire="C" Tonaj="650" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="60" CodStaDest="40373" CodStaOrigine="40402" DenStaDestinatie="Miercurea Ciuc"
+                                DenStaOrigine="Siculeni" Km="8281" Lungime="325" OraP="22260" OraS="22740" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="19" StationareSecunde="360" TipOprire="A" Tonaj="650" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="40373" CodStaOrigine="40373" DenStaDestinatie="Miercurea Ciuc"
+                                DenStaOrigine="Miercurea Ciuc" Km="0" Lungime="325" OraP="22740" OraS="22740" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="20" StationareSecunde="0" TipOprire="N" Tonaj="650" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="16767"/>
+                    </RestrictiiTren>
+                </Tren>
+                <Tren CategorieTren="R-M" KmCum="26488.0" Lungime="250" Numar="7964" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="500">
+                    <Trase>
+                        <Trasa CodStatieFinala="10017" CodStatieInitiala="69989" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="70005" CodStaOrigine="69989" DenStaDestinatie="R. Aeroport T1 Hm."
+                                DenStaOrigine="Aeroport H. Coanda T1" Km="2900" Lungime="250" OraP="5940" OraS="6240" Rci="R-M" Rco="R-M"
+                                Restrictie="0" Secventa="1" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70031" CodStaOrigine="70005" DenStaDestinatie="Mogoşoaia"
+                                DenStaOrigine="R. Aeroport T1 Hm." Km="3086" Lungime="250" OraP="6240" OraS="6420" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="2" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="17821" CodStaOrigine="70031" DenStaDestinatie="P. mac. R3 Buciumeni"
+                                DenStaOrigine="Mogoşoaia" Km="6129" Lungime="300" OraP="6660" OraS="7050" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="3" StationareSecunde="240" TipOprire="T" Tonaj="600" VitezaLivret="70"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="17663" CodStaOrigine="17821" DenStaDestinatie="P. mac. R1 Buciumeni"
+                                DenStaOrigine="P. mac. R3 Buciumeni" Km="830" Lungime="300" OraP="7050" OraS="7140" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="4" StationareSecunde="0" TipOprire="N" Tonaj="600" VitezaLivret="70"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="30110" CodStaOrigine="17663" DenStaDestinatie="Chitila"
+                                DenStaOrigine="P. mac. R1 Buciumeni" Km="4088" Lungime="300" OraP="7140" OraS="7320" Rci="R-M" Rco="R-M"
+                                Restrictie="0" Secventa="5" StationareSecunde="0" TipOprire="N" Tonaj="600" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="10017" CodStaOrigine="30110" DenStaDestinatie="Bucureşti Nord Gr.A"
+                                DenStaOrigine="Chitila" Km="9455" Lungime="300" OraP="7320" OraS="7920" Rci="R-M" Rco="R-M" Restrictie="120"
+                                Secventa="6" StationareSecunde="0" TipOprire="N" Tonaj="600" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="10017" CodStaOrigine="10017" DenStaDestinatie="Bucureşti Nord Gr.A"
+                                DenStaOrigine="Bucureşti Nord Gr.A" Km="0" Lungime="300" OraP="7920" OraS="7920" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="7" StationareSecunde="0" TipOprire="N" Tonaj="600" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="16767"/>
+                    </RestrictiiTren>
+                </Tren>
+                <Tren CategorieTren="R-M" KmCum="19057.0" Lungime="250" Numar="7948" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="500">
+                    <Trase>
+                        <Trasa CodStatieFinala="10017" CodStatieInitiala="69989" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="70005" CodStaOrigine="69989" DenStaDestinatie="R. Aeroport T1 Hm."
+                                DenStaOrigine="Aeroport H. Coanda T1" Km="2900" Lungime="250" OraP="85920" OraS="86220" Rci="R-M" Rco="R-M"
+                                Restrictie="0" Secventa="1" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70031" CodStaOrigine="70005" DenStaDestinatie="Mogoşoaia"
+                                DenStaOrigine="R. Aeroport T1 Hm." Km="3086" Lungime="250" OraP="86220" OraS="86400" Rci="R-M" Rco="R-M"
+                                Restrictie="0" Secventa="2" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70029" CodStaOrigine="70031" DenStaDestinatie="Parc Mogoşoaia h."
+                                DenStaOrigine="Mogoşoaia" Km="1951" Lungime="250" OraP="240" OraS="360" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="3" StationareSecunde="240" TipOprire="T" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70017" CodStaOrigine="70029" DenStaDestinatie="Pajura PM. (700)"
+                                DenStaOrigine="Parc Mogoşoaia h." Km="5726" Lungime="250" OraP="390" OraS="660" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="4" StationareSecunde="30" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="10017" CodStaOrigine="70017" DenStaDestinatie="Bucureşti Nord Gr.A"
+                                DenStaOrigine="Pajura PM. (700)" Km="5394" Lungime="250" OraP="660" OraS="1020" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="5" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="10017" CodStaOrigine="10017" DenStaDestinatie="Bucureşti Nord Gr.A"
+                                DenStaOrigine="Bucureşti Nord Gr.A" Km="0" Lungime="250" OraP="1020" OraS="1020" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="6" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="16767"/>
+                    </RestrictiiTren>
+                </Tren>
+                <Tren CategorieTren="R" KmCum="22258.0" Lungime="175" Numar="1061" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="350">
+                    <Trase>
+                        <Trasa CodStatieFinala="60921" CodStatieInitiala="936" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="936" CodStaOrigine="936" DenStaDestinatie="Ungheni Prut Fr."
+                                DenStaOrigine="Ungheni" Km="800" Lungime="175" OraP="25800" OraS="26040" Rci="R" Rco="R" Restrictie="0" Secventa="1"
+                                StationareSecunde="0" TipOprire="N" Tonaj="350" VitezaLivret="40"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="61092" CodStaOrigine="936" DenStaDestinatie="Ungheni Prut Hm."
+                                DenStaOrigine="Ungheni Prut Fr." Km="246" Lungime="175" OraP="26160" OraS="26280" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="2" StationareSecunde="120" TipOprire="C" Tonaj="350" VitezaLivret="40"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="61080" CodStaOrigine="61092" DenStaDestinatie="Cristeşti Jijia"
+                                DenStaOrigine="Ungheni Prut Hm." Km="6053" Lungime="175" OraP="29280" OraS="29820" Rci="R" Rco="R" Restrictie="60"
+                                Secventa="3" StationareSecunde="3000" TipOprire="C" Tonaj="350" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="61066" CodStaOrigine="61080" DenStaDestinatie="Holboca Hm."
+                                DenStaOrigine="Cristeşti Jijia" Km="3544" Lungime="175" OraP="29880" OraS="30240" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="4" StationareSecunde="60" TipOprire="C" Tonaj="350" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="61016" CodStaOrigine="61066" DenStaDestinatie="Socola" DenStaOrigine="Holboca Hm."
+                                Km="6918" Lungime="175" OraP="30300" OraS="30900" Rci="R" Rco="R" Restrictie="60" Secventa="5" StationareSecunde="60"
+                                TipOprire="C" Tonaj="350" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="60878" CodStaOrigine="61016" DenStaDestinatie="Nicolina Hm." DenStaOrigine="Socola"
+                                Km="2478" Lungime="175" OraP="30960" OraS="31560" Rci="R" Rco="R" Restrictie="0" Secventa="6" StationareSecunde="60"
+                                TipOprire="C" Tonaj="350" VitezaLivret="50"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="60921" CodStaOrigine="60878" DenStaDestinatie="Iaşi" DenStaOrigine="Nicolina Hm."
+                                Km="2219" Lungime="175" OraP="31620" OraS="31860" Rci="R" Rco="R" Restrictie="0" Secventa="7" StationareSecunde="60"
+                                TipOprire="C" Tonaj="350" VitezaLivret="65"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="60921" CodStaOrigine="60921" DenStaDestinatie="Iaşi" DenStaOrigine="Iaşi" Km="0"
+                                Lungime="175" OraP="31860" OraS="31860" Rci="R" Rco="R" Restrictie="0" Secventa="8" StationareSecunde="0"
+                                TipOprire="N" Tonaj="350" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="16767"/>
+                    </RestrictiiTren>
+                </Tren>
+                <Tren CategorieTren="R" KmCum="61382.0" Lungime="0" Numar="Auto9700" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="0">
+                    <Trase>
+                        <Trasa CodStatieFinala="13863" CodStatieInitiala="14049" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="14063" CodStaOrigine="14049" DenStaDestinatie="Cab. 1 Giurgiu"
+                                DenStaOrigine="Giurgiu Hm." Km="942" Lungime="0" OraP="14400" OraS="14490" Rci="R" Rco="R" Restrictie="0" Secventa="1"
+                                StationareSecunde="0" TipOprire="N" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="14013" CodStaOrigine="14063" DenStaDestinatie="Frăteşti Hm."
+                                DenStaOrigine="Cab. 1 Giurgiu" Km="6664" Lungime="0" OraP="14490" OraS="15240" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="2" StationareSecunde="0" TipOprire="N" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="14001" CodStaOrigine="14013" DenStaDestinatie="Daia PO"
+                                DenStaOrigine="Frăteşti Hm." Km="3278" Lungime="0" OraP="15300" OraS="15420" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="3" StationareSecunde="60" TipOprire="C" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="13980" CodStaOrigine="14001" DenStaDestinatie="Tabanu h." DenStaOrigine="Daia PO"
+                                Km="5337" Lungime="0" OraP="15450" OraS="15990" Rci="R" Rco="R" Restrictie="0" Secventa="4" StationareSecunde="30"
+                                TipOprire="C" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="13978" CodStaOrigine="13980" DenStaDestinatie="Băneasa Giurgiu Hm."
+                                DenStaOrigine="Tabanu h." Km="3684" Lungime="0" OraP="16020" OraS="16320" Rci="R" Rco="R" Restrictie="0" Secventa="5"
+                                StationareSecunde="30" TipOprire="C" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="13942" CodStaOrigine="13978" DenStaDestinatie="Vlad Ţepeş h."
+                                DenStaOrigine="Băneasa Giurgiu Hm." Km="13085" Lungime="0" OraP="16380" OraS="17340" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="6" StationareSecunde="60" TipOprire="C" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="13928" CodStaOrigine="13942" DenStaDestinatie="Comana Hm."
+                                DenStaOrigine="Vlad Ţepeş h." Km="5134" Lungime="0" OraP="17400" OraS="17760" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="7" StationareSecunde="60" TipOprire="C" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="13916" CodStaOrigine="13928" DenStaDestinatie="Grădiştea PO"
+                                DenStaOrigine="Comana Hm." Km="4161" Lungime="0" OraP="17820" OraS="18180" Rci="R" Rco="R" Restrictie="0" Secventa="8"
+                                StationareSecunde="60" TipOprire="C" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="13863" CodStaOrigine="13916" DenStaDestinatie="Bucureşti Progresu"
+                                DenStaOrigine="Grădiştea PO" Km="19097" Lungime="0" OraP="18240" OraS="20040" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="9" StationareSecunde="60" TipOprire="C" Tonaj="0" VitezaLivret="0"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="13863" CodStaOrigine="13863" DenStaDestinatie="Bucureşti Progresu"
+                                DenStaOrigine="Bucureşti Progresu" Km="0" Lungime="0" OraP="20040" OraS="20040" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="10" StationareSecunde="0" TipOprire="N" Tonaj="0" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="799"/>
+                    </RestrictiiTren>
+                </Tren>
+                <Tren CategorieTren="R" KmCum="59274.0" Lungime="175" Numar="4533" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="300">
+                    <Trase>
+                        <Trasa CodStatieFinala="31774" CodStatieInitiala="42606" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="42620" CodStaOrigine="42606" DenStaDestinatie="Azomureş h."
+                                DenStaOrigine="Târgu Mureş" Km="3698" Lungime="175" OraP="52500" OraS="52770" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="1" StationareSecunde="0" TipOprire="N" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42644" CodStaOrigine="42620" DenStaDestinatie="Târgu Mureş Sud Hm."
+                                DenStaOrigine="Azomureş h." Km="1403" Lungime="175" OraP="52800" OraS="52920" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="2" StationareSecunde="30" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42670" CodStaOrigine="42644" DenStaDestinatie="G-ral N. Dăscălescu Hm."
+                                DenStaOrigine="Târgu Mureş Sud Hm." Km="3067" Lungime="175" OraP="52980" OraS="53220" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="3" StationareSecunde="60" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42694" CodStaOrigine="42670" DenStaDestinatie="Vidrasău h."
+                                DenStaOrigine="G-ral N. Dăscălescu Hm." Km="4261" Lungime="175" OraP="53280" OraS="53550" Rci="R" Rco="R"
+                                Restrictie="0" Secventa="4" StationareSecunde="60" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42709" CodStaOrigine="42694" DenStaDestinatie="Chirileu h."
+                                DenStaOrigine="Vidrasău h." Km="2953" Lungime="175" OraP="53580" OraS="53790" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="5" StationareSecunde="30" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42711" CodStaOrigine="42709" DenStaDestinatie="Sânpaul Hm."
+                                DenStaOrigine="Chirileu h." Km="3715" Lungime="175" OraP="53820" OraS="54060" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="6" StationareSecunde="30" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42723" CodStaOrigine="42711" DenStaDestinatie="Ogra h." DenStaOrigine="Sânpaul Hm."
+                                Km="1631" Lungime="175" OraP="54120" OraS="54270" Rci="R" Rco="R" Restrictie="0" Secventa="7" StationareSecunde="60"
+                                TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42735" CodStaOrigine="42723" DenStaDestinatie="Cipău PM." DenStaOrigine="Ogra h."
+                                Km="3776" Lungime="175" OraP="54300" OraS="54540" Rci="R" Rco="R" Restrictie="0" Secventa="8" StationareSecunde="30"
+                                TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42747" CodStaOrigine="42735" DenStaDestinatie="Iernut" DenStaOrigine="Cipău PM."
+                                Km="4088" Lungime="175" OraP="54600" OraS="54840" Rci="R" Rco="R" Restrictie="0" Secventa="9" StationareSecunde="60"
+                                TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42761" CodStaOrigine="42747" DenStaDestinatie="Cuci h." DenStaOrigine="Iernut"
+                                Km="5113" Lungime="175" OraP="54900" OraS="55230" Rci="R" Rco="R" Restrictie="0" Secventa="10" StationareSecunde="60"
+                                TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42785" CodStaOrigine="42761" DenStaDestinatie="Bogata Mureş h."
+                                DenStaOrigine="Cuci h." Km="3700" Lungime="175" OraP="55260" OraS="55590" Rci="R" Rco="R" Restrictie="0" Secventa="11"
+                                StationareSecunde="30" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42814" CodStaOrigine="42785" DenStaDestinatie="Luduş Hm."
+                                DenStaOrigine="Bogata Mureş h." Km="2702" Lungime="175" OraP="55620" OraS="55980" Rci="R" Rco="R" Restrictie="120"
+                                Secventa="12" StationareSecunde="30" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42840" CodStaOrigine="42814" DenStaDestinatie="Cheţani h."
+                                DenStaOrigine="Luduş Hm." Km="6337" Lungime="175" OraP="56040" OraS="56430" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="13" StationareSecunde="60" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42852" CodStaOrigine="42840" DenStaDestinatie="Gligoreşti Hm."
+                                DenStaOrigine="Cheţani h." Km="3103" Lungime="175" OraP="56460" OraS="56700" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="14" StationareSecunde="30" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42864" CodStaOrigine="42852" DenStaDestinatie="Gura Arieşului h."
+                                DenStaOrigine="Gligoreşti Hm." Km="3589" Lungime="175" OraP="56760" OraS="57000" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="15" StationareSecunde="60" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="42876" CodStaOrigine="42864" DenStaDestinatie="Lunca Mureşului h."
+                                DenStaOrigine="Gura Arieşului h." Km="3182" Lungime="175" OraP="57060" OraS="57270" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="16" StationareSecunde="60" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="31774" CodStaOrigine="42876" DenStaDestinatie="Războieni"
+                                DenStaOrigine="Lunca Mureşului h." Km="2956" Lungime="175" OraP="57300" OraS="57540" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="17" StationareSecunde="30" TipOprire="C" Tonaj="300" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="31774" CodStaOrigine="31774" DenStaDestinatie="Războieni" DenStaOrigine="Războieni"
+                                Km="0" Lungime="175" OraP="57540" OraS="57540" Rci="R" Rco="R" Restrictie="0" Secventa="18" StationareSecunde="0"
+                                TipOprire="N" Tonaj="300" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="799"/>
+                    </RestrictiiTren>
+                </Tren>
+                <Tren CategorieTren="R" KmCum="70579.0" Lungime="250" Numar="7035" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="500">
+                    <Trase>
+                        <Trasa CodStatieFinala="70237" CodStatieInitiala="10017" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="10081" CodStaOrigine="10017" DenStaDestinatie="Carpaţi h. (700)"
+                                DenStaOrigine="Bucureşti Nord Gr.A" Km="3750" Lungime="250" OraP="52800" OraS="53010" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="1" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70017" CodStaOrigine="10081" DenStaDestinatie="Pajura PM. (700)"
+                                DenStaOrigine="Carpaţi h. (700)" Km="1644" Lungime="250" OraP="53040" OraS="53220" Rci="R" Rco="R" Restrictie="60"
+                                Secventa="2" StationareSecunde="30" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="30108" CodStaOrigine="70017" DenStaDestinatie="Depoul Buc.Triaj h. (700)"
+                                DenStaOrigine="Pajura PM. (700)" Km="2206" Lungime="250" OraP="53580" OraS="53730" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="3" StationareSecunde="360" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70029" CodStaOrigine="30108" DenStaDestinatie="Parc Mogoşoaia h."
+                                DenStaOrigine="Depoul Buc.Triaj h. (700)" Km="3520" Lungime="250" OraP="53760" OraS="53970" Rci="R" Rco="R"
+                                Restrictie="0" Secventa="4" StationareSecunde="30" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70031" CodStaOrigine="70029" DenStaDestinatie="Mogoşoaia"
+                                DenStaOrigine="Parc Mogoşoaia h." Km="1951" Lungime="0" OraP="54000" OraS="54300" Rci="R" Rco="R" Restrictie="120"
+                                Secventa="5" StationareSecunde="30" TipOprire="C" Tonaj="0" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70005" CodStaOrigine="70031" DenStaDestinatie="R. Aeroport T1 Hm."
+                                DenStaOrigine="Mogoşoaia" Km="3086" Lungime="250" OraP="54420" OraS="54600" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="6" StationareSecunde="120" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="30081" CodStaOrigine="70005" DenStaDestinatie="Otopeni Nord PO"
+                                DenStaOrigine="R. Aeroport T1 Hm." Km="3738" Lungime="250" OraP="54600" OraS="54780" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="7" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70055" CodStaOrigine="30081" DenStaDestinatie="Baloteşti Hm."
+                                DenStaOrigine="Otopeni Nord PO" Km="2225" Lungime="250" OraP="54810" OraS="54960" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="8" StationareSecunde="30" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70079" CodStaOrigine="70055" DenStaDestinatie="Căciulaţi Hm."
+                                DenStaOrigine="Baloteşti Hm." Km="5232" Lungime="250" OraP="55680" OraS="55980" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="9" StationareSecunde="720" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70110" CodStaOrigine="70079" DenStaDestinatie="Moara Vlăsiei Hm."
+                                DenStaOrigine="Căciulaţi Hm." Km="5480" Lungime="250" OraP="56040" OraS="56340" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="10" StationareSecunde="60" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70134" CodStaOrigine="70110" DenStaDestinatie="Greci h."
+                                DenStaOrigine="Moara Vlăsiei Hm." Km="6468" Lungime="250" OraP="56400" OraS="56730" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="11" StationareSecunde="60" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70158" CodStaOrigine="70134" DenStaDestinatie="Fierbinţi" DenStaOrigine="Greci h."
+                                Km="6131" Lungime="250" OraP="56760" OraS="57120" Rci="R" Rco="R" Restrictie="0" Secventa="12" StationareSecunde="30"
+                                TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70172" CodStaOrigine="70158" DenStaDestinatie="Dridu Hm." DenStaOrigine="Fierbinţi"
+                                Km="6551" Lungime="250" OraP="57180" OraS="57600" Rci="R" Rco="R" Restrictie="0" Secventa="13" StationareSecunde="60"
+                                TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70184" CodStaOrigine="70172" DenStaDestinatie="Moldoveni h."
+                                DenStaOrigine="Dridu Hm." Km="6418" Lungime="250" OraP="57660" OraS="58050" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="14" StationareSecunde="60" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70201" CodStaOrigine="70184" DenStaDestinatie="Armăşeşti Hm."
+                                DenStaOrigine="Moldoveni h." Km="5316" Lungime="250" OraP="58080" OraS="58500" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="15" StationareSecunde="30" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70213" CodStaOrigine="70201" DenStaDestinatie="Bărbuleşti h."
+                                DenStaOrigine="Armăşeşti Hm." Km="3342" Lungime="250" OraP="58560" OraS="58800" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="16" StationareSecunde="60" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70237" CodStaOrigine="70213" DenStaDestinatie="Urziceni"
+                                DenStaOrigine="Bărbuleşti h." Km="3521" Lungime="250" OraP="58860" OraS="59160" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="17" StationareSecunde="60" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70237" CodStaOrigine="70237" DenStaDestinatie="Urziceni" DenStaOrigine="Urziceni"
+                                Km="0" Lungime="250" OraP="59160" OraS="59160" Rci="R" Rco="R" Restrictie="0" Secventa="18" StationareSecunde="0"
+                                TipOprire="N" Tonaj="500" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="480"/>
+                    </RestrictiiTren>
+                </Tren>
+                <Tren CategorieTren="R-M" KmCum="26488.0" Lungime="250" Numar="7964A" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="2" Tonaj="500">
+                    <Trase>
+                        <Trasa CodStatieFinala="10017" CodStatieInitiala="69989" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="70005" CodStaOrigine="69989" DenStaDestinatie="R. Aeroport T1 Hm."
+                                DenStaOrigine="Aeroport H. Coanda T1" Km="2900" Lungime="250" OraP="5940" OraS="6240" Rci="R-M" Rco="R-M"
+                                Restrictie="0" Secventa="1" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="80"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="70031" CodStaOrigine="70005" DenStaDestinatie="Mogoşoaia"
+                                DenStaOrigine="R. Aeroport T1 Hm." Km="3086" Lungime="250" OraP="6240" OraS="6420" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="2" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="17821" CodStaOrigine="70031" DenStaDestinatie="P. mac. R3 Buciumeni"
+                                DenStaOrigine="Mogoşoaia" Km="6129" Lungime="300" OraP="6660" OraS="7050" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="3" StationareSecunde="240" TipOprire="T" Tonaj="600" VitezaLivret="70"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="17663" CodStaOrigine="17821" DenStaDestinatie="P. mac. R1 Buciumeni"
+                                DenStaOrigine="P. mac. R3 Buciumeni" Km="830" Lungime="300" OraP="7050" OraS="7140" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="4" StationareSecunde="0" TipOprire="N" Tonaj="600" VitezaLivret="70"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="30110" CodStaOrigine="17663" DenStaDestinatie="Chitila"
+                                DenStaOrigine="P. mac. R1 Buciumeni" Km="4088" Lungime="300" OraP="7140" OraS="7320" Rci="R-M" Rco="R-M"
+                                Restrictie="0" Secventa="5" StationareSecunde="0" TipOprire="N" Tonaj="600" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="10017" CodStaOrigine="30110" DenStaDestinatie="Bucureşti Nord Gr.A"
+                                DenStaOrigine="Chitila" Km="9455" Lungime="300" OraP="7740" OraS="8340" Rci="R-M" Rco="R-M" Restrictie="120"
+                                Secventa="6" StationareSecunde="420" TipOprire="C" Tonaj="600" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="10017" CodStaOrigine="10017" DenStaDestinatie="Bucureşti Nord Gr.A"
+                                DenStaOrigine="Bucureşti Nord Gr.A" Km="0" Lungime="300" OraP="8340" OraS="8340" Rci="R-M" Rco="R-M" Restrictie="0"
+                                Secventa="7" StationareSecunde="0" TipOprire="N" Tonaj="600" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren>
+                        <CalendarTren DeLa="20261213" Id="1" PinaLa="20271211" Tip="Da" Zile="16767"/>
+                    </RestrictiiTren>
+                </Tren>
+                <Tren CategorieTren="R" KmCum="32164.0" Lungime="250" Numar="13501" Operator="6100826" Proprietar="6100826" Putere="" Rang="4"
+                    Servicii="3" Tonaj="500">
+                    <Trase>
+                        <Trasa CodStatieFinala="40139" CodStatieInitiala="30691" Id="1" Tip="Implicita">
+                            <ElementTrasa Ajustari="0" CodStaDest="57364" CodStaOrigine="30691" DenStaDestinatie="Ram. Dârste" DenStaOrigine="Braşov"
+                                Km="800" Lungime="250" OraP="36180" OraS="36300" Rci="R" Rco="R" Restrictie="0" Secventa="1" StationareSecunde="0"
+                                TipOprire="N" Tonaj="500" VitezaLivret="45"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="30756" CodStaOrigine="57364" DenStaDestinatie="Braşov Triaj"
+                                DenStaOrigine="Ram. Dârste" Km="1400" Lungime="250" OraP="36300" OraS="36450" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="2" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="45"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="40024" CodStaOrigine="30756" DenStaDestinatie="Hărman Hm."
+                                DenStaOrigine="Braşov Triaj" Km="5047" Lungime="250" OraP="36480" OraS="36900" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="3" StationareSecunde="30" TipOprire="C" Tonaj="500" VitezaLivret="50"/>
+                            <ElementTrasa Ajustari="-60" CodStaDest="40050" CodStaOrigine="40024" DenStaDestinatie="Prejmer Hm."
+                                DenStaOrigine="Hărman Hm." Km="8715" Lungime="250" OraP="36960" OraS="37380" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="4" StationareSecunde="60" TipOprire="C" Tonaj="500" VitezaLivret="90"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="40103" CodStaOrigine="40050" DenStaDestinatie="Ozun Hm."
+                                DenStaOrigine="Prejmer Hm." Km="8508" Lungime="250" OraP="37440" OraS="37860" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="5" StationareSecunde="60" TipOprire="C" Tonaj="500" VitezaLivret="90"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="40139" CodStaOrigine="40103" DenStaDestinatie="Sfântu Gheorghe"
+                                DenStaOrigine="Ozun Hm." Km="7694" Lungime="250" OraP="37920" OraS="38340" Rci="R" Rco="R" Restrictie="0" Secventa="6"
+                                StationareSecunde="60" TipOprire="C" Tonaj="500" VitezaLivret="100"/>
+                            <ElementTrasa Ajustari="0" CodStaDest="40139" CodStaOrigine="40139" DenStaDestinatie="Sfântu Gheorghe"
+                                DenStaOrigine="Sfântu Gheorghe" Km="0" Lungime="250" OraP="38340" OraS="38340" Rci="R" Rco="R" Restrictie="0"
+                                Secventa="7" StationareSecunde="0" TipOprire="N" Tonaj="500" VitezaLivret="0"/>
+                            <ModificariInParcurs/>
+                        </Trasa>
+                    </Trase>
+                    <Grupe/>
+                    <RestrictiiTren/>
+                </Tren>
+            </Trenuri>
+        </Mt>
+    </XmlMts>
+</XmlIf>

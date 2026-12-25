@@ -65,6 +65,7 @@ SOURCES = [
      "https://data.gov.ro/dataset/denumiri-geografice-pentru-teritoriul-romaniei"),
     ("Wikidata", "https://www.wikidata.org/"),
 ]
+COMMAS = str.maketrans("şţŞŢ", "șțȘȚ")  # the files have cedillas, Romanian has commas
 DAY = 86400
 ONE = dt.timedelta(days=1)
 
@@ -118,8 +119,10 @@ def calls(train):
         while now < departure:
             now += DAY
         if i == 0 or end or section.get("TipOprire") in ("C", "A"):
-            if found and found[-1][0] == code:  # two points of one station
-                found[-1][3] = departure
+            # Ungheni and the border point 800 m on have one code: the station is the outer one
+            if found and found[-1][0] == code:
+                if end:
+                    found[-1][1:] = [section.get("DenStaOrigine"), arrival, departure]
             else:
                 found.append([code, section.get("DenStaOrigine"), arrival, departure])
     if len(found) > 1 and found[-1][2] - found[0][3] > 2 * DAY:
@@ -209,7 +212,7 @@ def main():
                 service = services.setdefault(frozenset(days), f"s{len(services) + 1}")
                 trip = f"{agency}-{raw}"
                 end = stops[-1]
-                headsign = stations[end[0]]["name"] if end[0] in stations else end[1]
+                headsign = stations[end[0]]["name"] if end[0] in stations else end[1].translate(COMMAS)
                 trips.append([route, service, trip, headsign, f"{'Auto' if bus else category} {number}"])
                 for n, (code, _, arrival, departure) in enumerate(kept, 1):
                     used.add(code)

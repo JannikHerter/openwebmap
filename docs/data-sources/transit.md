@@ -623,6 +623,48 @@ Only what is open, read on 2026-12-24:
 - **Off:** Palermo (its page names CC BY-SA and ODbL, and the file is of July 2024), Piedmont (its server doesn't answer GitHub's runners).
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
+### Romania (RO)
+
+The trains of all seven railway companies, from the official timetable: one XML file per company and year on
+[data.gov.ro](https://data.gov.ro/organization/sc-informatica-feroviara-sa), by S.C. Informatică Feroviară S.A. under the
+[OGL-ROU-1.0](https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf) (Ferotrafic's: CC BY 4.0, so it is a feed of its own).
+`scripts/data/transit-ro-gtfs.py` makes GTFS of them. Read, counted and compared on 2026-12-25, timetable 2026-12-13 to 2027-12-11:
+
+| | Trains and buses in place of trains | Stations | Zip |
+|---|---|---|---|
+| CFR Călători, Regio Călători, Transferoviar Călători, Interregional Călători, Softrans, Astra Trans Carpatic | 2,003, on a Tuesday in January 1,792 | 1,639 | 0.29 MB |
+| Ferotrafic TFI | 24, a day 20 | 33 | 4 KB |
+
+- **The files explain little.** Which stops are for passengers and what the bits of the days mean is worked out from them, see the script's
+  header. Times: of 3,736 on the pages of Transferoviar and Astra (254 trains), 3,551 are the same to the minute. Nearly all others are at stations we leave
+  out; five trains differ by 3 to 12 minutes (10300, 10321, 10323, 10341, 18623).
+- **Days.** Bits 0 to 6 agree with those pages, and Astra's days around the holidays do. "Also on" (7) and "not on public holidays" (9) are concluded from the files: trains whose days are
+  listed one by one with bit 7 run on weekends and exactly the holidays, and calendars with bit 9 are cut around them. No page confirms it.
+  Transferoviar's page has 11 trains only on some weekdays (Ploiești to Măneciu and Slănic: 10237, 10241, 10246, 10247, 10248, 10251, 10253, 10254, 10258, 10259; Galați to Bârlad: 10341) that the official file
+  lets run daily. We keep to the file.
+- **Left out:** 27 trains that run on no day of the timetable, and two that are there twice on the same days (7964A, 10132A). CFR's 7966 and Transferoviar's 10106 leave
+  the airport at the same minute in the official files. Both stay.
+- **Buses** ("Auto 3074", `route_type` 714) stop near the stations, sometimes in another street. The files name only the station.
+- **Across the border** trains end at the first station (Lőkösháza, Biharkeresztes, Nyírábrány, Ruse, Vidin, Ungheni). Its times are Romanian too.
+- **Bikes, sleeping cars, prices:** not in the files, or in bits that nothing explains.
+- **Every December** the files of the next year come (in 2026 on 2 December). A new company stops the converter until its name is in `AGENCIES`; new stations are named in its output and need a row in the table.
+
+**Positions.** The files have none. They are in `scripts/data/transit-ro-stations.csv`, one row per station with its source, and not fetched at
+import: stations hardly move, a register that is down would cost the whole country, and three sources had to be weighed. OpenStreetMap (ODbL) isn't in it.
+
+| `source` | Stations | From |
+|---|---|---|
+| `aiga` | 287 | The names on the military's topographic maps ("Staţia …", "Halta …"), [Denumiri geografice](https://data.gov.ro/dataset/denumiri-geografice-pentru-teritoriul-romaniei) of the Agenția de Informații Geospațiale a Apărării: "Creative Commons Attribution 4.0" |
+| `wikidata` | 514 | [Wikidata](https://www.wikidata.org/wiki/Wikidata:Licensing), CC0, by a name that only one station has. 410 more are within 10 m of OpenStreetMap's point and probably copied from there: not used |
+| `rinf` | 304 | ERA's register of infrastructure, by the station's code. The agency publishes its [knowledge graph](https://doi.org/10.5281/zenodo.16413403) under "Creative Commons Attribution 4.0 International" |
+| `rinf-shifted` | 534 | the same, moved: half of the register's Romanian points lie about 400 m too far south-east, whole lines alike. Where the five nearest stations with a better position agree on the shift (within 150 m), it is taken off. Tried on 527 stations with a known position, the median error fell from 436 to 121 m |
+| none | 52 | the stop is left out, the train stays (715 of 29,699 stops) |
+
+Compared with OpenStreetMap by name, only as a check: 1,342 stations within 500 m, 223 within 2 km, 67 without a counterpart there. The 52 were
+farther off, or farther from their neighbours than the track between them is long. Among them are **Târgu Mureș**, Cărbunești and the halts Neptun and
+Azomureș: a train to Târgu Mureș is only found to its neighbours until they have a position from a source we may use.
+The seven stations abroad are from the same register, Ungheni from Wikidata.
+
 ### Occupancy forecasts at departure
 
 The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
