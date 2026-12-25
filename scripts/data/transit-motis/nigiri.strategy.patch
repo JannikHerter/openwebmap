@@ -224,10 +224,10 @@ index 7696cb09..67d73bcc 100644
  }  // namespace nigiri::routing
 diff --git a/src/routing/strategy.cc b/src/routing/strategy.cc
 new file mode 100644
-index 00000000..f62673d2
+index 00000000..19ce406b
 --- /dev/null
 +++ b/src/routing/strategy.cc
-@@ -0,0 +1,1024 @@
+@@ -0,0 +1,1026 @@
 +#include "nigiri/routing/strategy.h"
 +
 +#include <algorithm>
@@ -1021,7 +1021,9 @@ index 00000000..f62673d2
 +      auto ret = strategy::outcome{
 +          .arrivals_ = {}, .lost_ = lost_, .caught_ = {}, .guessed_ = guessed};
 +      for (auto const& [at, mass] : arrivals_) {
-+        ret.arrivals_.emplace_back(s_.to_unix(at), mass);
++        if (mass > 0.F) {
++          ret.arrivals_.emplace_back(s_.to_unix(at), mass);
++        }
 +      }
 +      return ret;
 +    }

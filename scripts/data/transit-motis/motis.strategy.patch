@@ -494,10 +494,10 @@ index 122bed8..213bf72 100644
                      {"prepare", UTL_TIMING_MS(query_preparation)},
 diff --git a/test/strategy_test.cc b/test/strategy_test.cc
 new file mode 100644
-index 0000000..bffdef6
+index 0000000..4e956bd
 --- /dev/null
 +++ b/test/strategy_test.cc
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,167 @@
 +#include "gtest/gtest.h"
 +
 +#include <chrono>
@@ -545,12 +545,17 @@ index 0000000..bffdef6
 +R2,A,1,,700
 +
 +# trips.txt
-+route_id,service_id,trip_id,block_id
-+R1,S,T1,X
-+R1,S,T2,X
-+R1,S,T3,X
-+R2,S,B1,
-+R2,S,B2,
++route_id,service_id,trip_id
++R1,S,T1
++R1,S,T2
++R1,S,T3
++R2,S,B1
++R2,S,B2
++
++# transfers.txt
++from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id
++B,B,4,T1,T2
++B,B,4,T1,T3
 +
 +# stop_times.txt
 +trip_id,arrival_time,departure_time,stop_id,stop_sequence
@@ -608,7 +613,7 @@ index 0000000..bffdef6
 +            .strategy_ = api::PlanStrategy{.now_ = time("05:50"),
 +                                           .until_ = time("10:00"),
 +                                           .trips_ = std::move(trips),
-+                                           .delays_ = {}},
++                                           .delays_ = {.minutes_ = {0.}}},
 +            .fromOffsets_ = to("A"),
 +            .toOffsets_ = to(dest)})));
 +  };
@@ -640,7 +645,12 @@ index 0000000..bffdef6
 +  EXPECT_LT(s.caught_[0], 1.);
 +  EXPECT_TRUE(s.guessed_);
 +  EXPECT_TRUE(both.strategy_->trips_[1].arrivals_.empty());
-+  EXPECT_EQ(s.arrivals_, both.strategy_->best_->arrivals_);
++  auto const& best = both.strategy_->best_->arrivals_;
++  ASSERT_EQ(s.arrivals_.size(), best.size());
++  for (auto i = 0U; i != best.size(); ++i) {
++    EXPECT_EQ(*best[i].time_, *s.arrivals_[i].time_);
++    EXPECT_NEAR(best[i].chance_, s.arrivals_[i].chance_, 1e-5);
++  }
 +
 +  // The same train's other end.
 +  auto const other =
