@@ -121,13 +121,13 @@ nothing found|es|Madrid|kjhgfdsa qwpoei
 
 // a kind of place near the map's middle (nearbyStep): countries | city | its tags (categories.ts)
 const NEARBY = `
-de|Berlin|amenity:pharmacy
+de|Berlin|amenity:pharmacy,shop:chemist,healthcare:pharmacy
 de|München|shop:bakery
 nl|Utrecht|shop:supermarket,shop:convenience,shop:greengrocer
 at|Graz|shop:supermarket,shop:convenience,shop:greengrocer
-ch|Bern|amenity:restaurant
-fr|Paris|amenity:pharmacy
-pl|Warszawa|amenity:pharmacy
+ch|Bern|amenity:restaurant,amenity:fast_food,amenity:food_court
+fr|Paris|amenity:pharmacy,shop:chemist,healthcare:pharmacy
+pl|Warszawa|amenity:pharmacy,shop:chemist,healthcare:pharmacy
 se|Umeå|shop:supermarket,shop:convenience,shop:greengrocer
 `;
 
