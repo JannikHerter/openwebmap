@@ -144,7 +144,19 @@ export function cyclewayLayers(dark: boolean): LayerSpecification[] {
     ...sides("lane", ["lane"], DASH.lane),
     ...sides("soft", ["shared", "advisory", "bus"], DASH.dots),
     // what a tap finds: the lines themselves are too thin for a finger
-    layer("hit", { minzoom: 12, paint: { "line-opacity": 0, "line-width": 14 } }),
+    // (with something on both sides of the road, from one to the other)
+    layer("hit", {
+      minzoom: 12,
+      paint: {
+        "line-opacity": 0,
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          ...EDGE.flatMap(([zoom, edge]) => [zoom, ["case", ["has", "both"], 2 * edge + 12, 14]]),
+        ],
+      },
+    }),
     layer(
       "sides-hit",
       { minzoom: 12, paint: { "line-opacity": 0, "line-width": 12, "line-offset": byZoom(EDGE) } },

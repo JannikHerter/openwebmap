@@ -69,6 +69,8 @@ const SIDES = ["left", "right"] as const;
 const MAIN = /^(trunk|primary|secondary|tertiary)(_link)?$/;
 const ROAD =
   /^((trunk|primary|secondary|tertiary)(_link)?|unclassified|residential|living_street|service|road|busway)$/;
+/** What can be a cycle street besides a road: a field track, an old town's pedestrian street. */
+const STREET = /^(track|cycleway|path|footway|pedestrian)$/;
 /** Of these, what a sign for bikes stands at is a way apart from the cars. */
 const PATH = /^(path|footway|pedestrian|bridleway)$/;
 const no = (value: string | undefined) => value === "no" || value === "none";
@@ -152,10 +154,11 @@ function sideOf(tags: Tags, side: Side, leftHand: boolean): CycleProps | "separa
 export function cyclewaysOf(tags: Tags, leftHand = false): { side?: Side; props: CycleProps }[] {
   const { highway = "" } = tags;
   if (shut(tags) || tags.area === "yes") return [];
-  const own = ownWay(tags);
+  const street = tags.bicycle_road === "yes" || tags.cyclestreet === "yes";
+  if (street && STREET.test(highway)) return [{ props: { kind: "street" } }];
+  const own = street ? undefined : ownWay(tags);
   if (own) return [{ props: own }];
   if (!ROAD.test(highway)) return [];
-  const street = tags.bicycle_road === "yes" || tags.cyclestreet === "yes";
   const sides = SIDES.map((side) => ({ side, props: sideOf(tags, side, leftHand) }));
   const [left, right] = sides.map(({ props }) => props);
   const drawn = sides.flatMap(({ side, props }) =>
@@ -364,14 +367,14 @@ async function main([relationsOpl, waysOpl, out]: string[]) {
   for (let i = 0; i < beside.length; i++) {
     const one = beside[i] as (typeof beside)[number];
     const two = beside[i + 1];
-    const pair =
-      two && two.way.coords === one.way.coords && two.way.props.kind === one.way.props.kind
-        ? two
-        : undefined;
+    const pair = two?.way.coords === one.way.coords ? two : undefined;
     const left = [one, ...(pair ? [pair] : [])].filter(({ points }) => !parallel.mapped(points));
     const km = lengthKm(one.way.coords);
     totals.add(one.country, left.length ? "road track km" : "mapped twice km", km);
-    if (left.length === 2) add({ ...one.way, props: { ...one.way.props, both: 1 } }, undefined);
+    // (one of them against the one-way street: a line for each)
+    const same = JSON.stringify(left[0]?.way.props) === JSON.stringify(left[1]?.way.props);
+    if (left.length === 2 && same)
+      add({ ...one.way, props: { ...one.way.props, both: 1 } }, undefined);
     else for (const { way, side } of left) add(way, side);
     if (pair) i++;
   }

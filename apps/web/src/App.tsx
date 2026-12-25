@@ -682,10 +682,18 @@ function StyleLegends() {
 function Themes() {
   const [{ pistes, hiking, cycling }] = useMapLayers();
   return (
-    <ErrorBoundary>
-      {pistes || hiking ? <PisteLayer /> : null}
-      {cycling ? <CyclewayLayer /> : null}
-    </ErrorBoundary>
+    <>
+      {pistes || hiking ? (
+        <ErrorBoundary>
+          <PisteLayer />
+        </ErrorBoundary>
+      ) : null}
+      {cycling ? (
+        <ErrorBoundary>
+          <CyclewayLayer />
+        </ErrorBoundary>
+      ) : null}
+    </>
   );
 }
 

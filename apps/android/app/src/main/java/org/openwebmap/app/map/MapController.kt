@@ -2380,13 +2380,13 @@ class MapController(
         val withPistes = PISTES !in gaps && "lifts" in styleLayers.styleGroups
         val withCycleways = CYCLEWAYS !in gaps && "cycleways" in styleLayers.styleGroups
         if (styleLayers.hiking || styleLayers.cycling || styleLayers.transit || withPistes || withCycleways) {
+            val near = 4 * context.resources.displayMetrics.density
+            val lineBox = RectF(point.x - near, point.y - near, point.x + near, point.y + near)
             val features = buildList {
                 if (styleLayers.hiking || styleLayers.cycling) {
                     addAll(map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling"))
                 }
                 if (styleLayers.transit) {
-                    val near = 4 * context.resources.displayMetrics.density
-                    val lineBox = RectF(point.x - near, point.y - near, point.x + near, point.y + near)
                     addAll(map.queryRenderedFeatures(lineBox, "owm-pt-urban", "owm-pt-rail", "owm-pt-bus"))
                 }
             }
@@ -2397,7 +2397,8 @@ class MapController(
                 pistesAt(under.map { f -> PISTE_PROPERTIES.associateWith { poiText(f.properties(), it) } }).take(MAX_ROUTES_LISTED - named.size)
             }
             val cycleways = if (!withCycleways) emptyList() else {
-                val under = map.queryRenderedFeatures(box, *CYCLEWAY_LINES)
+                // (along most streets of a town, too)
+                val under = map.queryRenderedFeatures(lineBox, *CYCLEWAY_LINES)
                 cyclewaysAt(under.map { f -> CYCLEWAY_PROPERTIES.associateWith { poiText(f.properties(), it) } })
                     .take(MAX_ROUTES_LISTED - named.size - pistes.size)
             }

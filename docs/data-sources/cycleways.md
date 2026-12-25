@@ -47,6 +47,8 @@ Tracks, cycle streets and shared ways start at zoom 11, lanes at 12, the rest at
   car-free `service` with `bicycle=designated`. `segregated=no`, or a sign for walkers without
   `segregated=yes`, makes it `shared`. `foot=yes` alone doesn't: every Dutch cycle track has it.
   Trails with `mtb:scale` from 1 on are left out, they are signposted for mountain bikes.
+- **A cycle street**: `bicycle_road=yes` or `cyclestreet=yes`, on a field track or a pedestrian street
+  as well as on a road.
 - **A road's side**: `cycleway:left/right/both`, then `cycleway`, which in a one-way street means the
   side where cars drive (left in the UK, Ireland, Malta, Cyprus and on the islands), and
   `opposite_*` the other. `cycleway:<side>:lane` tells `exclusive` from `advisory`; `pictogram` and

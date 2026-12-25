@@ -54,6 +54,11 @@ describe("what is there for bikes", () => {
       ["along street"],
     ],
     [
+      "a field track that is a cycle street",
+      { highway: "track", bicycle: "designated", bicycle_road: "yes" },
+      ["along street"],
+    ],
+    [
       "w5123405, a lane on the right",
       {
         highway: "secondary",
@@ -201,6 +206,8 @@ it("writes each thing once, a side's line with the side on its right", () => {
       `w4 Thighway=cycleway N${line([509, 0], [509, 300])}`,
       `w5 Thighway=primary,cycleway=no N${line([519, 0], [519, 300])}`,
       `w6 Thighway=primary,cycleway=no N${line([900, 0], [900, 300])}`,
+      // w18960864: a track on each side of a one-way street, the left one against it
+      `w7 Thighway=tertiary,oneway=yes,cycleway:both=track,cycleway:left:oneway=-1 N${line([1200, 0], [1200, 300])}`,
     ];
     writeFileSync(join(dir, "ways.opl"), `${ways.join("\n")}\n`);
     writeFileSync(join(dir, "relations.opl"), "r1 Troute=bicycle,network=rcn Mw4@,w9@forward\n");
@@ -217,10 +224,17 @@ it("writes each thing once, a side's line with the side on its right", () => {
       { kind: "none" },
     ]);
     const sides = read("sides");
-    expect(sides.map((f) => f.properties)).toEqual([{ kind: "lane" }, { kind: "track" }]);
-    // both on the left of a road to the north: their lines run south
-    for (const { geometry } of sides)
-      expect(geometry.coordinates.at(-1)[1]).toBeLessThan(geometry.coordinates[0][1]);
+    expect(sides.map((f) => f.properties)).toEqual([
+      { kind: "lane" },
+      { kind: "track" },
+      { kind: "track" },
+      { kind: "track", against: 1 },
+    ]);
+    // on the left of a road to the north the line runs south, on the right north
+    const south = sides.map(
+      ({ geometry: { coordinates } }) => coordinates.at(-1)[1] < coordinates[0][1],
+    );
+    expect(south).toEqual([true, true, false, true]);
     expect(sides[0].geometry.coordinates).toHaveLength(3);
     expect(table).toContain("| nl |");
   } finally {
