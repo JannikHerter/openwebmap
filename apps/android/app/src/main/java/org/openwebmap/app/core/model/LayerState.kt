@@ -31,15 +31,15 @@ sealed interface LayerState {
 /** What to look at: a source, the style layers drawn from it, and the zoom they start at. */
 data class DrawnLayer(val source: String, val layers: List<String>, val from: Double)
 
-/**
- * The state of a layer made of tiles, from what the map tells (web: `useDrawnState`).
- * MapLibre Native asks for failed tiles again itself, so there is no "Try again" here.
- */
+/** The state of a layer made of tiles, from what the map tells (web: `useDrawnState`). */
 class DrawnState(val layer: DrawnLayer) {
     var state: LayerState? = LayerState.Loading
         private set
 
     private val failedTiles = HashSet<String>()
+
+    /** Those that came, maybe from the cache: when a newer one then fails, they stay drawn. */
+    private val loadedTiles = HashSet<String>()
 
     /** The archive's index couldn't be read, it seems: [onNoAnswer]. */
     private var noIndex = false
@@ -66,6 +66,7 @@ class DrawnState(val layer: DrawnLayer) {
     fun onTileLoaded(tile: String) {
         asked = true
         noIndex = false
+        loadedTiles += tile
         failedTiles -= tile
         if (stale) failedTiles.clear()
         stale = false
@@ -73,6 +74,7 @@ class DrawnState(val layer: DrawnLayer) {
     }
 
     fun onTileFailed(tile: String) {
+        if (tile in loadedTiles) return
         failedTiles += tile
         stale = false
         if (state != LayerState.Zoom) state = LayerState.Failed
@@ -93,6 +95,8 @@ class DrawnState(val layer: DrawnLayer) {
      * whether we have data for the country there. `rested`: it has drawn all it asked for.
      */
     fun look(zoom: Double, rested: Boolean, drawn: () -> Boolean, served: () -> Boolean) {
+        // (the map rests only when it has every archive's index)
+        if (rested) noIndex = false
         state = when {
             zoom < layer.from -> LayerState.Zoom
             failedTiles.isNotEmpty() && !stale -> LayerState.Failed

@@ -443,6 +443,7 @@ class MapController(
                 syncBackdrop()
                 syncBuildings()
                 syncShields()
+                lookDue = true
                 lookAtLayers(rested = false)
             }
         }
@@ -458,7 +459,8 @@ class MapController(
      * again while they stand up (web: `trackBuildingParts`, on "idle" after new tiles).
      */
     fun onMapIdle() {
-        lookAtLayers(rested = true)
+        // (idle comes after every frame that leaves nothing to do: a compass turn draws one, too)
+        if (lookDue) lookAtLayers(rested = true)
         // a newer style is loading: this one's layers can't be asked any more
         if (buildingsShown && !styleLoading) buildingParts.onIdle(style ?: return)
     }
@@ -471,6 +473,8 @@ class MapController(
     private val drawnStates = LinkedHashMap<String, DrawnState>()
     @Volatile private var watchedSources: Set<String> = emptySet()
     private var lookPending = false
+    /** Something has changed since the last look at a map at rest: the view, the layers, their tiles. */
+    private var lookDue = false
     /** Those whose first tile is waited for. */
     private val timed = HashSet<DrawnState>()
     private val _layerStates = MutableStateFlow<Map<String, LayerState?>>(emptyMap())
@@ -488,11 +492,15 @@ class MapController(
         drawnStates.keys.retainAll(wanted.keys)
         for ((id, layer) in wanted) drawnStates.getOrPut(id) { DrawnState(layer) }
         watchedSources = wanted.values.mapTo(HashSet()) { it.source }
+        lookDue = true
         lookAtLayers(rested = false)
     }
 
     private fun lookAtLayers(rested: Boolean) {
         val loaded = style.takeUnless { styleLoading } ?: return
+        // (on the way the map moves with every frame, and no legend is shown)
+        if (path?.moving == true) return
+        if (rested) lookDue = false
         val zoom = map.cameraPosition.zoom
         for (layer in drawnStates.values) {
             layer.look(zoom, rested, { anythingDrawn(loaded, layer.layer.layers) }) {
@@ -523,6 +531,12 @@ class MapController(
             map.queryRenderedFeatures(RectF(0f, 0f, map.width, map.height), *ids).isNotEmpty()
     }
 
+    /** "Try again": MapLibre can't be told to ask for one source again, so the whole style starts over. */
+    fun retryLayers() {
+        styleKey = null
+        restyle?.invoke()
+    }
+
     /** The camera sets off. */
     fun onMoveStarted() {
         for (layer in drawnStates.values) layer.onMove()
@@ -539,6 +553,7 @@ class MapController(
         }
         mainHandler.post {
             for (layer in drawnStates.values) if (layer.layer.source == source) layer.tell()
+            lookDue = true
             publishLayerStates()
             // while the map never rests (tiles far off still load), what is drawn already counts
             if (!lookPending && op == TileOperation.EndParse && _layerStates.value.containsValue(LayerState.Loading)) {

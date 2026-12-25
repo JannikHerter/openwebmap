@@ -61,6 +61,9 @@ class LayerStateTest {
         assertEquals(LayerState.Failed, layer.rest())
         layer.onTileLoaded("4")
         assertNull(layer.rest(drawn = true))
+        // drawn from the cache, only the newer one can't be had
+        layer.onTileFailed("4")
+        assertNull(layer.rest(drawn = true))
         // moved to tiles that are there already: none loads
         layer.onTileFailed("5")
         layer.onMove()
@@ -83,6 +86,11 @@ class LayerStateTest {
         layer.onNoAnswer()
         assertEquals(LayerState.Loading, layer.state)
         assertEquals(LayerState.Empty, layer.rest())
+
+        // outside the archive's area no tile is ever asked for, however long the rest of the map takes
+        val beyond = DrawnState(hiking)
+        beyond.onNoAnswer()
+        assertEquals(LayerState.NotHere, beyond.rest(served = false))
     }
 
     @Test

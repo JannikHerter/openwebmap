@@ -56,10 +56,10 @@ internal fun MapLegends(
             val key = controller.legends[id]?.key?.get(look).orEmpty()
             // (the floors are plain: only when there are none to see)
             if (id !in states || key.isEmpty() && states[id] == null) continue
-            add(LegendCard(id, icon, title, states[id]) { LegendKey(key, zoom, onPhotos = satellite && !dark) })
+            add(LegendCard(id, icon, title, states[id], controller::retryLayers) { LegendKey(key, zoom, onPhotos = satellite && !dark) })
         }
         if (STREET_LEGEND in states) {
-            add(LegendCard(STREET_LEGEND, R.drawable.ic_camera, R.string.layerStreetPhotos, states[STREET_LEGEND]) { LegendKey(STREET_KEY, zoom) })
+            add(LegendCard(STREET_LEGEND, R.drawable.ic_camera, R.string.layerStreetPhotos, states[STREET_LEGEND], controller::retryLayers) { LegendKey(STREET_KEY, zoom) })
         }
     }
     LayerLegends(cards, prefs.foldedLegends, onFold)

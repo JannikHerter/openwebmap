@@ -72,7 +72,7 @@ internal class LegendCard(
     @param:DrawableRes val icon: Int,
     @param:StringRes val title: Int,
     val state: LayerState?,
-    /** Offered when the layer failed; not for tiles, which MapLibre asks for again itself. */
+    /** "Try again", offered when the layer failed. */
     val onRetry: (() -> Unit)? = null,
     val tag: String = "legend-$id",
     val body: (@Composable () -> Unit)? = null,
@@ -127,10 +127,13 @@ internal fun LegendContent(card: LegendCard, onFold: (() -> Unit)?) {
                 Modifier.weight(1f).padding(start = 8.dp, top = 10.dp, bottom = 10.dp, end = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (card.state == LayerState.Failed && card.onRetry != null) TextButton(card.onRetry) { Text(stringResource(R.string.tryAgain)) }
             if (onFold != null) IconButton(onFold, Modifier.testTag("fold-${card.id}")) {
                 OwmIcon(R.drawable.ic_close, stringResource(R.string.legendHide, title), size = 18.dp)
             }
+        }
+        // (below: beside it, large text would get a word per line)
+        if (card.state == LayerState.Failed && card.onRetry != null) {
+            TextButton(card.onRetry, Modifier.padding(start = 14.dp)) { Text(stringResource(R.string.tryAgain)) }
         }
         val explains = card.state == null || card.state == LayerState.Loading || card.state is LayerState.Old
         if (explains && card.body != null) Box(Modifier.padding(end = 12.dp, bottom = 10.dp)) { card.body.invoke() }
