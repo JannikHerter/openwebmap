@@ -10,9 +10,10 @@ use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
 use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write};
+use owm_search::pack::details::{IN_BLOCK, write as details_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
-use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
+use owm_search::pack::place::write::{FullAddress, Source, Table, has_tags, put_places, put_string};
 use owm_search::pack::place::{KEY, RARE, Shared, postcode_words};
 use owm_search::pack::slips::Meant;
 use owm_search::pack::slips::write::{Slips, about};
@@ -392,9 +393,12 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         frequency[p.0 as usize] += 1;
     }
 
+    let mut extra_keys = by_use(extra_keys);
+    extra_keys.sort_by_key(|k| stands_apart(k));
     let shared = Shared {
         name_keys: by_use(name_keys),
-        extra_keys: by_use(extra_keys),
+        own_keys: extra_keys.iter().take_while(|k| !stands_apart(k)).count(),
+        extra_keys,
         kv: kinds.clone(),
         ..Shared::default()
     };
@@ -571,7 +575,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     area_write::put_all(&mut area_list, all, !plans.is_empty());
     let mut address_words: BTreeMap<String, (u32, Vec<(u32, u32)>)> = BTreeMap::new();
     let (mut raw, mut stored, mut head) = (0u64, 0u64, 0u64);
-    let mut parts_of = [0u64; 4];
+    let (mut parts_of, mut details) = ([0u64; 4], 0u64);
     let mut reaches = Vec::new();
     in_order(
         plans.len(),
@@ -579,7 +583,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         |i| write_area(&input, &words, &plans[i], &area_sheets[i], &points, &importance, &shared, &packer, o),
         |i, a| {
             let link = w.linked_packed(&a.header)?;
-            for b in &a.blocks {
+            for b in a.blocks.iter().filter(|b| !b.is_empty()) {
                 w.linked_packed(b)?;
             }
             reaches.extend(a.area.reach);
@@ -592,6 +596,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             for (k, v) in parts_of.iter_mut().enumerate() {
                 *v += a.blocks.get(k).map_or(0, |b| b.len() as u64);
             }
+            details += a.details;
             for (word, places) in a.words {
                 let e = address_words.entry(word).or_default();
                 e.0 += places & !STREET;
@@ -606,6 +611,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     sections.push(("  points", 0, parts_of[1]));
     sections.push(("  word lists", 0, parts_of[2]));
     sections.push(("  street starts", 0, parts_of[3]));
+    sections.push(("  websites and the like", 0, details));
     log("areas written");
 
     // the tree
@@ -811,6 +817,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             put_string(&mut head, k);
         }
     }
+    put_varint(&mut head, shared.own_keys as u64);
     let letters = top(&entries, o.letters);
     let mut nodes = Vec::new();
     let before = letters.first().map_or(0, |e| e.link.at + e.link.len as u64);
@@ -873,6 +880,28 @@ struct Sheets {
 
 /// Set for the count of a word that only is in the names of streets.
 const STREET: u32 = 1 << 31;
+
+/// Tags that only the place on the screen needs: links, contacts, texts, ids in other collections
+/// ("contact:website", "wheelchair:description", "overture:id"). They are a third of what a search
+/// would load, so they stand apart (`owm_search::pack::details`). What filters ask for and what the
+/// apps look at while somebody types stays with the place.
+fn stands_apart(key: &str) -> bool {
+    const APART: [&str; 12] = [
+        "website",
+        "contact",
+        "phone",
+        "email",
+        "url",
+        "description",
+        "image",
+        "wikipedia",
+        "wikimedia_commons",
+        "panoramax",
+        "mapillary",
+        "overture",
+    ];
+    key.split(':').any(|part| APART.contains(&part))
+}
 
 /// The keys, the most used first.
 fn by_use(keys: BTreeMap<String, u32>) -> Vec<String> {
@@ -1027,6 +1056,8 @@ struct Written {
     area: Area,
     header: Vec<u8>,
     blocks: Vec<Vec<u8>>,
+    /// bytes of the last of them, the tags that stand apart
+    details: u64,
     raw: u64,
     words: Vec<(String, u32)>,
 }
@@ -1164,6 +1195,25 @@ fn write_area(
     raw += bytes.len() as u64;
     let starts = packer.pack(&bytes);
     let starts_link = Link { at: 0, len: starts.len() as u32, crc: owm_store::crc32(&starts) };
+    // the tags that stand apart
+    let mut apart: Vec<Vec<(u32, &Names)>> = vec![Vec::new(); members.len().div_ceil(IN_BLOCK as usize)];
+    for i in members.iter().filter(|i| has_tags(&sources[i], shared, false)) {
+        let number = input.ids[*i as usize] - p.first_id;
+        apart[(number / IN_BLOCK) as usize].push((number, &sources[i].info.x));
+    }
+    let mut details = Vec::new();
+    for mut places in apart {
+        places.sort_unstable_by_key(|p| p.0);
+        let bytes = details_write::block(&places, shared);
+        raw += bytes.len() as u64;
+        details.push(if places.is_empty() { Vec::new() } else { packer.pack(&bytes) });
+    }
+    let list: Vec<(u32, u32)> = details.iter().map(|b| (b.len() as u32, owm_store::crc32(b))).collect();
+    let bytes = details_write::list(&list);
+    raw += bytes.len() as u64;
+    let list = packer.pack(&bytes);
+    let details_link = Link { at: 0, len: list.len() as u32, crc: owm_store::crc32(&list) };
+    details.insert(0, list);
     let header = area_write::header(
         &area,
         &area_write::Parts {
@@ -1171,6 +1221,7 @@ fn write_area(
             words: words_link,
             starts: starts_link,
             buckets: &buckets,
+            details: details_link,
             first_sheet: sheets.first,
             sheets: &sheets.boxes,
             common: &p.common,
@@ -1186,7 +1237,8 @@ fn write_area(
     Written {
         area,
         header,
-        blocks: [top, where_, own_words, starts].into_iter().chain(blocks).collect(),
+        details: details.iter().map(|b| b.len() as u64).sum(),
+        blocks: [top, where_, own_words, starts].into_iter().chain(blocks).chain(details).collect(),
         raw,
         words: list,
     }
@@ -1236,6 +1288,10 @@ mod tests {
 
     /// The index of the small fixture and its pack, in a directory of its own.
     fn packed(name: &str) -> std::path::PathBuf {
+        packed_of(name, PLACES, &[])
+    }
+
+    fn packed_of(name: &str, places: &str, tags: &[&str]) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("search-pack-{name}-{}", std::process::id()));
         let options = index::Options {
             out: dir.join("index"),
@@ -1244,14 +1300,67 @@ mod tests {
             threads: 2,
             languages: ["de", "nl", "en", "fr"].map(String::from).to_vec(),
             place_languages: Vec::new(),
-            extra_tags: Vec::new(),
+            extra_tags: tags.iter().map(|t| t.to_string()).collect(),
             max_bad_ratio: 0.001,
             names: None,
         };
-        index::build(PLACES.as_bytes(), &options).unwrap();
+        index::build(places.as_bytes(), &options).unwrap();
         let shape = Shape { node: 2, ..Options::default().shape };
         build(&options.out, &dir.join("pack"), &Options { area: 8, shape, ..Options::default() }).unwrap();
         dir
+    }
+
+    /// Websites and the like stand apart from the places: an answer has them all the same, a filter can
+    /// ask for them, and `details=0` leaves them out.
+    #[test]
+    fn tags_that_stand_apart_are_in_the_answer() {
+        let tags = ["cuisine", "website", "contact:phone", "opening_hours", "wikidata"];
+        // most places have some, one of three only tags that stand with it, or none
+        let tagged = |(i, line): (usize, &str)| {
+            let mut v: Value = serde_json::from_str(line).unwrap();
+            if v["type"] == "Place" && i % 5 > 0 {
+                for place in v["content"].as_array_mut().unwrap() {
+                    place["extra"]["cuisine"] = format!("pizza;{i}").into();
+                    if i % 3 > 0 {
+                        place["extra"]["website"] = format!("https://example.org/{i}").into();
+                        place["extra"]["contact:phone"] = format!("030-{i}").into();
+                    }
+                }
+            }
+            v.to_string() + "\n"
+        };
+        let places: String = PLACES.lines().enumerate().map(tagged).collect();
+        let dir = packed_of("apart", &places, &tags);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = || Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file(), 1 << 24, Limits::default()).unwrap();
+        let shown = |answer: &str| -> BTreeMap<String, Value> {
+            let v: Value = serde_json::from_str(answer).unwrap();
+            let list = v["features"].as_array().unwrap().iter().map(|f| &f["properties"]);
+            list.map(|p| (format!("{} {}", p["osm_type"], p["osm_id"]), p["extra"].clone())).collect()
+        };
+        let mut apart = 0;
+        for d in (0..e.n_docs).filter_map(|i| e.doc(i)) {
+            let (lon, lat) = (model::dec_coord(d.doc.lon), model::dec_coord(d.doc.lat));
+            for filter in ["", "&osm_extra=cuisine:pizza", "&osm_extra=contact:phone:030-19|cuisine:24"] {
+                let q = format!("lon={lon}&lat={lat}&radius=50&limit=50{filter}");
+                let server = shown(&server::handle_reverse(&e, &q).unwrap());
+                let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
+                assert_eq!(shown(&answers[0].1), server, "{q}");
+                let (answers, _) = host.round(&[format!("/reverse?{q}&details=0")]).unwrap();
+                let without = shown(&answers[0].1);
+                assert_eq!(without.len(), server.len(), "{q}");
+                for (id, mut tags) in server {
+                    if let Some(tags) = tags.as_object_mut() {
+                        apart += tags.remove("website").is_some() as u32;
+                        tags.remove("contact:phone");
+                    }
+                    assert_eq!(without[&id], tags, "{q}");
+                }
+            }
+        }
+        assert!(apart > 100, "{apart}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A street stands with its houses too: it has to be the same one as under its words.

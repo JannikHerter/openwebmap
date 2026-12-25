@@ -150,7 +150,12 @@ fn extras_pass(e: &dyn Index, id: u32, filters: &[ExtraFilter]) -> Answer<bool> 
     if filters.is_empty() {
         return Ok(true);
     }
-    Ok(e.info(id)?.is_some_and(|info| filters.iter().all(|f| f.passes(&info.x))))
+    let Some(mut info) = e.info(id)? else { return Ok(false) };
+    // (only what is asked for: an index may have to load the others)
+    if filters.iter().flat_map(|f| &f.0).any(|(key, _)| e.is_apart(key)) {
+        info.x.extend(e.details(id)?);
+    }
+    Ok(filters.iter().all(|f| f.passes(&info.x)))
 }
 
 pub struct SearchParams {

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use owm_search::model::{self, Doc, House, Info, Names, dec_coord};
 use owm_search::pack::area::{self, Area, Header, Starts};
+use owm_search::pack::details::{self, Details, IN_BLOCK};
 use owm_search::pack::houses::Sheet;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
@@ -27,7 +28,8 @@ fn shared() -> Shared {
     let list = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     Shared {
         name_keys: list(&["default", "de", "fr"]),
-        extra_keys: list(&["cuisine"]),
+        extra_keys: list(&["cuisine", "website", "phone"]),
+        own_keys: 1,
         kv: list(&["highway=residential", "amenity=cafe"]),
         rare: Rare::default(),
         countries: list(&["lu", "de"]),
@@ -79,7 +81,7 @@ fn sources() -> Vec<Source> {
                 n: names(&[("default", "Café Süd")]),
                 s: Some(names(&[("default", "Grand-Rue")])),
                 hn: Some("12a".into()),
-                x: names(&[("cuisine", "coffee_shop")]),
+                x: names(&[("cuisine", "coffee_shop"), ("website", "https://cafe.example")]),
                 e: Some([-6.1001, 49.601, -6.0999, 49.599]),
                 ..Info::default()
             },
@@ -115,7 +117,10 @@ fn places_come_back_as_they_were() {
         assert_eq!(p.doc, s.doc);
         let info = p.info(&shared, &mut parts).unwrap();
         assert_eq!((&info.n, &info.s, &info.hn), (&s.info.n, &s.info.s, &s.info.hn));
-        assert_eq!((&info.o, &info.x, info.h, &info.pts), (&s.info.o, &s.info.x, s.info.h, &s.info.pts));
+        assert_eq!((&info.o, info.h, &info.pts), (&s.info.o, s.info.h, &s.info.pts));
+        // (its website stands elsewhere)
+        let own = [Names::new(), names(&[("cuisine", "coffee_shop")])];
+        assert_eq!((&info.x, p.has_details), (&own[i], i == 1));
         assert_eq!(info.pc, s.address.postcode);
         assert_eq!(info.cc, "LU");
         // (the second one's kind isn't in the shared table)
@@ -138,6 +143,53 @@ fn places_come_back_as_they_were() {
     assert!(back[0].addressed("minett", false) && back[0].addressed("sud", false));
     // ("ue" is folded to "u", as in "Muenchen")
     assert!(back[1].addressed("grandru", false) && !back[1].named("grandru", true));
+}
+
+#[test]
+fn further_tags_are_found_by_a_places_number() {
+    let shared = shared();
+    let tags = |i: u32| {
+        names(&[("cuisine", "coffee_shop"), ("phone", &format!("+352 {i}")), ("website", "https://cafe.example")])
+    };
+    // three blocks, the middle one empty
+    let places = [3, 31, 64, 70].map(|i| (i, tags(i)));
+    let block = |k: u32| {
+        let own: Vec<(u32, &Names)> =
+            places.iter().filter(|p| p.0 / IN_BLOCK == k).map(|p| (p.0, &p.1)).collect();
+        if own.is_empty() { Vec::new() } else { details::write::block(&own, &shared) }
+    };
+    let blocks = [0, 1, 2].map(block);
+    let sizes = [0, 1, 2].map(|i| (blocks[i].len() as u32, i as u32));
+    let list = details::write::list(&sizes);
+    let links = details::links(&list, Link { at: 1000, len: 50, crc: 0 }).unwrap();
+    let (first, last) = (blocks[0].len() as u32, blocks[2].len() as u32);
+    assert_eq!(
+        links,
+        [
+            Link { at: 1050, len: first, crc: 0 },
+            Link { at: 1050 + first as u64, len: 0, crc: 0 },
+            Link { at: 1050 + first as u64, len: last, crc: 2 }
+        ]
+    );
+    for (number, tags) in &places {
+        let block = Details::parse(&blocks[(number / IN_BLOCK) as usize], &shared).unwrap();
+        let mut found = block.of(*number, &shared);
+        assert_eq!(found.len(), 2);
+        found.insert("cuisine".into(), "coffee_shop".into());
+        assert_eq!(&found, tags);
+        assert!(block.of(number + 1, &shared).is_empty());
+    }
+    for block in [&blocks[0], &list] {
+        for i in 0..block.len() {
+            for v in [0, 1, 0x7F, 0x80, 0xFF] {
+                let mut b = block.clone();
+                b[i] = v;
+                for b in [&b[..], &b[..i]] {
+                    let _ = (Details::parse(b, &shared), details::links(b, Link::default()));
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -236,6 +288,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
             points: Link::default(),
             words: Link::default(),
             starts: Link::default(),
+            details: Link::default(),
             buckets: &[("a".into(), Link::default(), 5), ("ab".into(), Link::default(), 4)],
             first_sheet: 3,
             sheets: &[[0, 0, 1000, 1000]],
@@ -254,6 +307,16 @@ fn a_small_damaged_block_cant_fill_the_memory() {
         ("areas", all, Box::new(|b| area::areas(&mut Reader(b)).is_some())),
         ("header", header, Box::new(|b| Header::parse(b, &small, &shared).is_some())),
         ("starts", area::write::starts(&[starts.to_vec()]), Box::new(|b| Starts::parse(b, 1).is_some())),
+        (
+            "details",
+            details::write::block(&[(5, &sources[1].info.x)], &shared),
+            Box::new(|b| Details::parse(b, &shared).is_some()),
+        ),
+        (
+            "links of details",
+            details::write::list(&[(9, 1), (0, 0)]),
+            Box::new(|b| details::links(b, Link::default()).is_some()),
+        ),
         ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
         ("points", vec![2, 0, 2, 2, 1, 2, 2], Box::new(|b| area::points(b, &small).is_some())),
         ("places", block(&shared, &sources), Box::new(|b| places_of(b).is_some())),

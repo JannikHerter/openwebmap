@@ -31,6 +31,8 @@ pub(crate) const HAS_POINTS: u8 = 16;
 pub(crate) const HAS_HOUSES: u8 = 32;
 /// Stands in an area under its rarest word: the copy that is found by its id.
 pub(crate) const PRIMARY: u8 = 64;
+/// Has more tags than stand here: in its area's `details`.
+pub(crate) const HAS_DETAILS: u8 = 128;
 
 /// The addresses that the places of a block or an area share. A search loads thousands and shows
 /// ten, so words and lists of names are made when somebody asks.
@@ -74,7 +76,7 @@ struct Address {
 }
 
 /// Names by the number of their key in `Shared`.
-type Keyed = Vec<(u32, String)>;
+pub(super) type Keyed = Vec<(u32, String)>;
 
 impl Addresses {
     fn part(&self, i: u32) -> Option<&PartOf> {
@@ -164,6 +166,8 @@ pub struct Place {
     pub doc: Doc,
     /// `Info.h`: its first house and how many
     pub houses: Option<(u64, u32)>,
+    /// it has tags that don't stand here (`details.rs`)
+    pub has_details: bool,
     names: Keyed,
     street: Option<Keyed>,
     number: Option<String>,
@@ -216,7 +220,8 @@ impl Place {
         self.words().street.iter().any(fits) || self.table.is_in(self.address, word, prefix)
     }
 
-    /// Everything about it, as the server's index has it. `None` if the pack is damaged.
+    /// Everything about it, as the server's index has it, but for the tags that stand elsewhere
+    /// (`has_details`). `None` if the pack is damaged.
     pub fn info(&self, shared: &Shared, parts: &mut Parts) -> Option<Info> {
         let (k, v) = shared.kv(self.doc.kv)?;
         let names = |list: &Keyed, keys: &[String]| -> Option<Names> {
@@ -294,6 +299,8 @@ pub struct Shared {
     pub name_keys: Vec<String>,
     /// the keys of `Info.x`, as short
     pub extra_keys: Vec<String>,
+    /// so many of them, the first ones, stand with the place, the others in `details.rs`
+    pub own_keys: usize,
     /// "key=value", those that many places have
     pub kv: Vec<String>,
     pub rare: Rare,
@@ -383,7 +390,7 @@ pub(crate) fn names(r: &mut Reader, keys: &[String]) -> Option<Names> {
 }
 
 /// Names with their keys' numbers; `keys`: how many there are.
-fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
+pub(super) fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
     let mut out = Vec::new();
     for _ in 0..r.count()? {
         let k = r.count()?;
@@ -472,6 +479,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
             primary,
             doc,
             houses: None,
+            has_details: has[i] & HAS_DETAILS != 0,
             names: Vec::new(),
             street: None,
             number: None,
@@ -504,7 +512,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
         }
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_EXTRA != 0) {
-        p.extra = keyed(r, shared.extra_keys.len())?;
+        p.extra = keyed(r, shared.own_keys)?;
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_EXTENT != 0) {
         let mut e = [0.0; 4];
@@ -578,6 +586,23 @@ pub mod write {
         }
     }
 
+    /// Those of a place's tags whose keys have one of these numbers in `Shared::extra_keys`.
+    pub fn put_tags(out: &mut Vec<u8>, tags: &Names, shared: &Shared, own: bool) {
+        let numbered = |(k, v)| Some((shared.extra_keys.iter().position(|x| x == k)?, v));
+        let some = || tags.iter().filter_map(numbered).filter(|(i, _)| (*i < shared.own_keys) == own);
+        put_varint(out, some().count() as u64);
+        for (i, v) in some() {
+            put_varint(out, i as u64);
+            put_string(out, v);
+        }
+    }
+
+    /// Whether a place has tags that stand with it, or (`own`: false) in its area's details.
+    pub fn has_tags(p: &Source, shared: &Shared, own: bool) -> bool {
+        let (first, others) = shared.extra_keys.split_at(shared.own_keys);
+        (if own { first } else { others }).iter().any(|k| p.info.x.contains_key(k))
+    }
+
     /// Collects the addresses of a block or an area.
     #[derive(Default)]
     pub struct Table {
@@ -642,7 +667,8 @@ pub mod write {
             for (bit, there) in [
                 (HAS_STREET, p.info.s.is_some()),
                 (HAS_NUMBER, p.info.hn.is_some()),
-                (HAS_EXTRA, !p.info.x.is_empty()),
+                (HAS_EXTRA, has_tags(p, shared, true)),
+                (HAS_DETAILS, has_tags(p, shared, false)),
                 (HAS_EXTENT, p.info.e.is_some()),
                 (HAS_POINTS, !p.info.pts.is_empty()),
                 (HAS_HOUSES, p.info.h.is_some()),
@@ -695,8 +721,8 @@ pub mod write {
             let id = o.get(1..).and_then(|n| n.parse::<u64>().ok());
             put_varint(out, kind.zip(id).map_or(0, |(k, n)| n << 2 | k as u64));
         }
-        for p in all().filter(|p| !p.info.x.is_empty()) {
-            put_names(out, &p.info.x, &shared.extra_keys);
+        for p in all().filter(|p| has_tags(p, shared, true)) {
+            put_tags(out, &p.info.x, shared, true);
         }
         // from the place's own point as the reader has it
         let own = |p: &Source, i: usize| step(if i.is_multiple_of(2) { p.doc.lon } else { p.doc.lat });

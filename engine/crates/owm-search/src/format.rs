@@ -51,7 +51,10 @@ pub fn feature(e: &dyn Index, h: &Hit, lang: &str) -> Answer<Value> {
     match h.target {
         Target::Doc(id) => {
             let Some(d) = e.doc(id)? else { return Ok(Value::Null) };
-            let Some(info) = e.info(id)? else { return Ok(Value::Null) };
+            let Some(mut info) = e.info(id)? else { return Ok(Value::Null) };
+            if e.shows_details() {
+                info.x.extend(e.details(id)?);
+            }
             osm(&mut m, &info.o);
             m.insert("osm_key".into(), json!(info.k));
             m.insert("osm_value".into(), json!(info.v));
