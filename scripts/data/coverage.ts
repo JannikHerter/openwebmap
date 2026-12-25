@@ -95,6 +95,9 @@ function regionLists(): { served: string[]; timetables: string[] } {
   return { served: served.split(" "), timetables: timetables.split(" ") };
 }
 
+/** Realtime feeds with the operators' notices only, no delays. */
+const ALERTS_ONLY = new Set(["de"]);
+
 interface Feed {
   country: string;
   off?: string;
@@ -132,7 +135,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some((f) => f.rt?.length)) return undefined;
-    return own.every((f) => f.rt?.length) ? "whole" : "part";
+    return own.every((f) => f.rt?.length) && !ALERTS_ONLY.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {

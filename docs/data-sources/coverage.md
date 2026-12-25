@@ -22,7 +22,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Faroe Islands | – | – | – | – | – | – | – | – | – | – | – | – |
 | Finland | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
 | France | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | ◐ | ✅ |
-| Germany | ✅ | ✅ | ◐ | ◐ | ◐ | ◐ | ✅ | – | ◐ | ✅ | ✅ | ✅ |
+| Germany | ✅ | ◐ | ◐ | ◐ | ◐ | ◐ | ✅ | – | ◐ | ✅ | ✅ | ✅ |
 | Gibraltar | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Greece | – | – | – | – | – | – | – | – | – | – | – | – |
 | Guernsey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
@@ -56,7 +56,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 48** | 9 ✅ 14 ◐ | 2 ✅ 3 ◐ | 0 ✅ 3 ◐ | 5 ✅ 5 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 5 ✅ 1 ◐ | 3 ✅ 2 ◐ | 1 ✅ 2 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 40 ✅ 4 ◐ |
+| **All 48** | 9 ✅ 14 ◐ | 1 ✅ 4 ◐ | 0 ✅ 3 ◐ | 5 ✅ 5 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 5 ✅ 1 ◐ | 3 ✅ 2 ◐ | 1 ✅ 2 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 40 ✅ 4 ◐ |
 
 <!-- /table -->
 
@@ -68,7 +68,7 @@ What the columns mean, and what ◐ stands for:
 
 - **Timetables**: ◐ trains, cities or regions are missing; the apps say so under a result
   ([transit.md](transit.md)). Trains across a border come from the neighbour's file too.
-- **Delays**: live times from the operators (GTFS-RT). ◐ some networks only.
+- **Delays**: live times from the operators (GTFS-RT). ◐ some networks only, or (Germany) notices without delays.
 - **Shared bikes**: also scooters and cars ([GBFS](transit.md#bike-and-scooter-sharing-gbfs)).
   Always ◐: an operator is in or not.
 - **Closures**: closures, queues and roadworks that the router knows; **Speeds**: measured speeds or
