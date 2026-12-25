@@ -1,5 +1,6 @@
+import { cleanName, listNamed, listNames, listsOf, withLists } from "../place/lists.ts";
 import { OVERTURE_ID, overtureRef, overtureTagsFromRef } from "../place/overture.ts";
-import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "../place/saved.ts";
+import { MAX_NOTE, MAX_OWN_LABEL, MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import type { LngLat } from "./geo.ts";
 
@@ -27,8 +28,11 @@ export function toGeoJSON(places: SavedPlace[]): string {
           // a place from Overture Maps: "<source>/<id>"
           ...(overtureRef(p) ? { overture: overtureRef(p) } : {}),
           ...(p.note ? { note: p.note } : {}),
+          // (several lists: the first in `list`, which is all that older versions read)
           ...(p.list ? { list: p.list } : {}),
+          ...(p.moreLists?.length ? { moreLists: p.moreLists } : {}),
           ...(p.label ? { label: p.label } : {}),
+          ...(p.ownLabel ? { ownLabel: p.ownLabel } : {}),
         },
       })),
     },
@@ -94,6 +98,17 @@ function makePlace(
   return place;
 }
 
+/** A place's lists as `toGeoJSON` writes them. */
+function importedLists(props: Record<string, unknown>): Partial<SavedPlace> {
+  const more = Array.isArray(props.moreLists) ? props.moreLists : [];
+  const names = [props.list, ...more].flatMap((n) => {
+    const name = typeof n === "string" ? cleanName(n) : "";
+    return name ? [name] : [];
+  });
+  const { list, moreLists } = withLists({} as SavedPlace, names);
+  return { ...(list ? { list } : {}), ...(moreLists ? { moreLists } : {}) };
+}
+
 function fromGeoJSON(data: unknown): SavedPlace[] {
   const features =
     (data as { type?: string })?.type === "FeatureCollection"
@@ -110,13 +125,14 @@ function fromGeoJSON(data: unknown): SavedPlace[] {
     const [lon, lat] = feature.geometry.coordinates.map(Number);
     if (lon === undefined || lat === undefined || !validLngLat(lon, lat)) continue;
     const props = feature.properties ?? {};
-    const extra: Partial<SavedPlace> = {};
+    const extra: Partial<SavedPlace> = importedLists(props);
     if (typeof props.address === "string") extra.address = props.address.slice(0, 300);
     if (typeof props.note === "string" && props.note.trim())
       extra.note = props.note.trim().slice(0, MAX_NOTE);
-    if (typeof props.list === "string" && props.list.trim())
-      extra.list = props.list.replace(/\s+/g, " ").trim().slice(0, MAX_LIST_NAME);
+    const ownLabel =
+      typeof props.ownLabel === "string" ? cleanName(props.ownLabel, MAX_OWN_LABEL) : "";
     if (props.label === "home" || props.label === "work") extra.label = props.label;
+    else if (ownLabel) extra.ownLabel = ownLabel;
     if (typeof props.category === "string") extra.category = props.category.slice(0, 100);
     const osm = typeof props.osm === "string" ? /^([nwr])(\d+)$/.exec(props.osm) : null;
     if (osm?.[1] && osm[2]) {
@@ -222,36 +238,57 @@ function pointsOf(text: string, tag: "trkpt" | "rtept"): LngLat[] {
 }
 
 /**
- * Adds imported places to the saved ones, skipping duplicates. Home and work stay
- * where they are: an imported label only counts if no saved place has it yet. Only as many as
- * fit into the saved places (MAX_SAVED).
+ * Adds imported places to the saved ones. One that is saved already stays as it is, and is put on
+ * the lists it is imported with too (`updated`): a list is imported whole, whatever was saved
+ * before. Home and work stay where they are: an imported label only counts if no saved place has
+ * it yet. Only as many as fit into the saved places (MAX_SAVED). `saved` itself when there is
+ * nothing to do.
  */
 export function mergePlaces(
   saved: SavedPlace[],
   imported: SavedPlace[],
-): { saved: SavedPlace[]; added: number; skipped: number } {
+): { saved: SavedPlace[]; added: number; updated: number; skipped: number } {
   // Search uses "N123" where GeoJSON uses "n123". Compare the OSM type and number
   // without changing the saved id or treating nearby pins as the same place.
   const key = (p: Place) => (p.osm ? osmId(p.osm) : p.id);
+  const names = listNames(saved);
+  /** The lists each place comes with (a file may have it twice), as the user calls them. */
+  const lists = new Map<string, string[]>();
+  const fresh = new Map<string, SavedPlace>();
   const ids = new Set(saved.map(key));
-  const labels = new Set(saved.flatMap((p) => (p.label ? [p.label] : [])));
-  const fresh = imported.filter((p) => {
+  for (const p of imported) {
     const id = key(p);
-    if (ids.has(id)) return false;
-    ids.add(id);
-    return true;
-  });
-  const room = Math.max(0, MAX_SAVED - saved.length);
-  const added = fresh.slice(0, room).map((p) => {
-    if (!p.label) return p;
-    if (labels.has(p.label)) {
-      const { label: _label, ...rest } = p;
-      return rest;
+    if (!ids.has(id) && !fresh.has(id)) fresh.set(id, p);
+    const into = lists.get(id) ?? [];
+    lists.set(id, into);
+    for (const typed of listsOf(p)) {
+      const name = listNamed(names, typed) ?? typed;
+      if (!names.includes(name)) names.push(name);
+      into.push(name);
     }
-    labels.add(p.label);
-    return p;
+  }
+  const labels = new Set(saved.flatMap((p) => (p.label ? [p.label] : [])));
+  const room = Math.max(0, MAX_SAVED - saved.length);
+  const added = [...fresh].slice(0, room).map(([id, p]) => {
+    const { label, ...rest } = withLists(p, lists.get(id) ?? []);
+    if (!label || labels.has(label)) return rest;
+    labels.add(label);
+    return { ...rest, label };
   });
-  return { saved: [...saved, ...added], added: added.length, skipped: fresh.length - added.length };
+  let updated = 0;
+  const kept = saved.map((p) => {
+    const own = listsOf(p);
+    const all = new Set([...own, ...(lists.get(key(p)) ?? [])]);
+    if (all.size === own.length) return p;
+    updated++;
+    return withLists(p, [...all]);
+  });
+  return {
+    saved: added.length || updated ? [...kept, ...added] : saved,
+    added: added.length,
+    updated,
+    skipped: fresh.size - added.length,
+  };
 }
 
 /** Lets the browser save a file (no server round trip). */

@@ -1,8 +1,48 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LatLon } from "../src/geo.ts";
-import type { Departure, Motis, MotisPlan, MotisStop, PlanOffset } from "../src/motis.ts";
-import { type ExpansionGeoJson, ExpansionTree } from "../src/tree.ts";
+import type { Departure, Motis, MotisPlan, MotisStop, PlanOffset, Turn } from "../src/motis.ts";
+import { type CompactExpansion, ExpansionTree } from "../src/tree.ts";
 import { type Costing, Valhalla } from "../src/valhalla.ts";
+
+/** Valhalla's expansion GeoJSON (only what we read). */
+export interface ExpansionGeoJson {
+  features: Array<{
+    geometry: { coordinates: number[][] };
+    properties: { duration: number; distance: number; edge_id: number; pred_edge_id: number };
+  }>;
+}
+
+/** The same as `parseExpansion` reads from Valhalla's protocol buffers. */
+export function compactFromGeoJson(json: ExpansionGeoJson): CompactExpansion {
+  const fs = json.features;
+  const n = fs.length;
+  let total = 0;
+  for (const f of fs) total += f.geometry.coordinates.length;
+  const out: CompactExpansion = {
+    n,
+    off: new Int32Array(n + 1),
+    coords: new Float64Array(total * 2),
+    duration: new Float64Array(n),
+    distance: new Float64Array(n),
+    edgeId: new Float64Array(n),
+    predId: new Float64Array(n),
+  };
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const f = fs[i] as (typeof fs)[number];
+    out.off[i] = k / 2;
+    for (const c of f.geometry.coordinates) {
+      out.coords[k++] = c[1] as number;
+      out.coords[k++] = c[0] as number;
+    }
+    out.duration[i] = f.properties.duration;
+    out.distance[i] = f.properties.distance;
+    out.edgeId[i] = f.properties.edge_id;
+    out.predId[i] = f.properties.pred_edge_id;
+  }
+  out.off[n] = k / 2;
+  return out;
+}
 
 /**
  * A "star" network: one straight edge from the origin to each point (travelled the other
@@ -34,8 +74,44 @@ export function starGeoJson(origin: LatLon, points: LatLon[], speed: number): Ex
   };
 }
 
+/** That tree as Valhalla's protocol buffer (`format: "pbf"`), with fields we don't read. */
+export function expansionPbf({ features }: ExpansionGeoJson): Uint8Array<ArrayBuffer> {
+  const varint = (v: number): number[] =>
+    v < 128 ? [v] : [(v % 128) + 128, ...varint(Math.floor(v / 128))];
+  const bytes = (field: number, content: number[]) => [
+    ...varint(field * 8 + 2),
+    ...varint(content.length),
+    ...content,
+  ];
+  const zigzag = (deg: number) => {
+    const n = Math.round(deg * 1e6);
+    return n < 0 ? -2 * n - 1 : 2 * n;
+  };
+  const list = (field: number, of: (p: (typeof features)[number]["properties"]) => number) =>
+    bytes(
+      field,
+      features.flatMap((f) => varint(Math.round(of(f.properties)))),
+    );
+  const expansion = [
+    ...list(2, (p) => p.duration),
+    ...list(3, (p) => p.distance),
+    ...list(5, (p) => p.edge_id),
+    ...list(6, (p) => p.pred_edge_id),
+    ...features.flatMap((f) =>
+      bytes(
+        7,
+        bytes(
+          1,
+          f.geometry.coordinates.flatMap((c) => c.flatMap((deg) => varint(zigzag(deg)))),
+        ),
+      ),
+    ),
+  ];
+  return new Uint8Array([...bytes(7, expansion), ...bytes(20, [8, 1]), 24, 1]);
+}
+
 export const star = (origin: LatLon, points: LatLon[], speed: number, reverse = false) =>
-  new ExpansionTree(starGeoJson(origin, points, speed), origin, reverse, 1.2);
+  new ExpansionTree(compactFromGeoJson(starGeoJson(origin, points, speed)), origin, reverse, 1.2);
 
 const SPEED: Record<Costing, number> = { pedestrian: 1.2, wheelchair: 1.2, bicycle: 4.2, auto: 10 };
 
@@ -100,7 +176,13 @@ export class FakeMotis {
   async stopsNear(p: LatLon, radiusM: number) {
     return this.stops.filter((s) => distanceM(p, s) <= radiusM);
   }
-  async plan(query: URLSearchParams, from: PlanOffset[], to: PlanOffset[]) {
+  async plan(
+    query: URLSearchParams,
+    from: PlanOffset[],
+    to: PlanOffset[],
+    _signal?: AbortSignal,
+    _turn?: Turn,
+  ): Promise<MotisPlan> {
     this.lastPlan = { query, from, to };
     return this.answer(from, to);
   }

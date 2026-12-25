@@ -7,94 +7,22 @@ import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { ListIcon } from "../place/ListIcon.tsx";
+import { groupByList, splitEmoji } from "../place/lists.ts";
+import { PlaceList } from "../place/PlaceList.tsx";
+import { removePlace } from "../place/removePlace.ts";
 import { SharedListSection, ShareListDialog, useSharedList } from "../place/SharedList.tsx";
-import { groupByList, type SavedPlace } from "../place/saved.ts";
+import type { SavedPlace } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { AddressText } from "./AddressText.tsx";
-import { categoryIcon } from "./categories.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Icon } from "./Icon.tsx";
 
 // The card needs the map's view. Its country outlines can wait for the map.
 const AreaCard = lazyNamed(() => import("./AreaCard.tsx"), "AreaCard");
-
-/** So many places of a list at first, and more with each "Show more". */
-const PAGE = 50;
-
-function PlaceList({
-  title,
-  places,
-  onRemove,
-  onShare,
-}: {
-  title: string;
-  places: Place[];
-  onRemove?: (p: Place) => void;
-  onShare?: () => void;
-}) {
-  const dispatch = useDispatch();
-  const [limit, setLimit] = useState(PAGE);
-  if (!places.length) return null;
-  return (
-    <section className="place-list">
-      {onShare ? (
-        <div className="place-list-header">
-          <h3>{title}</h3>
-          <button
-            type="button"
-            className="icon-button small"
-            aria-label={t("shareListNamed", { name: title })}
-            title={t("shareList")}
-            onClick={onShare}
-          >
-            <Icon name="share" size={14} />
-          </button>
-        </div>
-      ) : (
-        <h3>{title}</h3>
-      )}
-      <ul>
-        {places.slice(0, limit).map((p) => (
-          <li key={p.id}>
-            <button
-              type="button"
-              className="list-item"
-              onClick={() => dispatch({ type: "showPlace", place: p })}
-            >
-              <Icon name={categoryIcon(p.category)} />
-              <span>
-                <span className="result-name">{p.name}</span>
-                {p.address ? (
-                  <span className="result-address">
-                    <AddressText text={p.address} />
-                  </span>
-                ) : null}
-              </span>
-            </button>
-            {onRemove ? (
-              <button
-                type="button"
-                className="icon-button small"
-                aria-label={t("removePlace", { name: p.name })}
-                onClick={() => onRemove(p)}
-              >
-                <Icon name="close" size={14} />
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      {places.length > limit ? (
-        <button type="button" className="link-button" onClick={() => setLimit(limit + 4 * PAGE)}>
-          {t("showMorePlaces", { n: places.length - limit })}
-        </button>
-      ) : null}
-    </section>
-  );
-}
 
 /** Where the car was parked: set when car navigation arrives (nav/Navigation.tsx). */
 export interface ParkingSpot {
@@ -146,16 +74,29 @@ function ParkedCar() {
   );
 }
 
+/** So many places with the user's own label next to home and work: more would fill a phone. */
+const OWN_SHORTCUTS = 4;
+
 /**
- * Home and work, one tap to directions from where you are. Also shown on phones, like the
+ * Home, work and places with a label of the user's own, one tap to directions from where you are. Also shown on phones, like the
  * parked car. The start is filled in once the position is known (no wait for GPS first).
  */
 function Shortcuts({ saved }: { saved: SavedPlace[] }) {
   const dispatch = useDispatch();
-  const labelled = (["home", "work"] as const).flatMap((label) => {
-    const place = saved.find((p) => p.label === label);
-    return place ? [{ label, place }] : [];
-  });
+  const labelled = [
+    ...(["home", "work"] as const).flatMap((label) => {
+      const place = saved.find((p) => p.label === label);
+      const text = t(label === "home" ? "labelHome" : "labelWork");
+      return place ? [{ icon: <Icon name={label} />, text, place }] : [];
+    }),
+    ...saved
+      .filter((p) => p.ownLabel)
+      .slice(0, OWN_SHORTCUTS)
+      .map((place) => {
+        const { emoji, text } = splitEmoji(place.ownLabel ?? "");
+        return { icon: <ListIcon emoji={emoji} />, text: text || place.name, place };
+      }),
+  ];
   if (!labelled.length) return null;
   const go = (place: Place) => {
     dispatch({ type: "openDirections", to: place });
@@ -166,14 +107,12 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
   return (
     <section className="place-list shortcuts">
       <ul>
-        {labelled.map(({ label, place }) => (
-          <li key={label}>
+        {labelled.map(({ icon, text, place }) => (
+          <li key={place.id}>
             <button type="button" className="list-item" onClick={() => go(place)}>
-              <Icon name={label} />
+              {icon}
               <span>
-                <span className="result-name">
-                  {t(label === "home" ? "labelHome" : "labelWork")}
-                </span>
+                <span className="result-name">{text}</span>
                 <span className="result-address">
                   {place.address ? <AddressText text={place.address} /> : place.name}
                 </span>
@@ -188,7 +127,8 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
 
 export function HomePanel() {
   const map = useMap();
-  const [saved, setSaved] = useSaved();
+  const dispatch = useDispatch();
+  const [saved] = useSaved();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   /** The list whose "Share list" dialog is open ("" for the general one). */
   const [sharing, setSharing] = useState<string>();
@@ -212,10 +152,24 @@ export function HomePanel() {
         <PlaceList
           key={g.list ?? ""}
           title={g.list ?? t("savedPlaces")}
+          onOpenList={() => dispatch({ type: "showSaved", list: g.list ?? "" })}
           places={g.places}
-          onRemove={(p) => setSaved((prev) => prev.filter((s) => s.id !== p.id))}
-          // home and work alone: nothing to share
-          {...(g.places.some((p) => !p.label) ? { onShare: () => setSharing(g.list ?? "") } : {})}
+          onOpen={(place) => dispatch({ type: "showPlace", place })}
+          onRemove={(p) => removePlace(p, g.list)}
+          actions={
+            // home and work alone: nothing to share
+            g.places.some((p) => !p.label) ? (
+              <button
+                type="button"
+                className="icon-button small"
+                aria-label={t("shareListNamed", { name: g.list ?? t("savedPlaces") })}
+                title={t("shareList")}
+                onClick={() => setSharing(g.list ?? "")}
+              >
+                <Icon name="share" size={14} />
+              </button>
+            ) : null
+          }
         />
       ))}
       {sharingGroup ? (
@@ -228,6 +182,7 @@ export function HomePanel() {
       <PlaceList
         title={t("recent")}
         places={recent.slice(0, 5)}
+        onOpen={(place) => dispatch({ type: "showPlace", place })}
         onRemove={(p) => setRecent((prev) => prev.filter((s) => s.id !== p.id))}
       />
       <LiveShare onlyActive />
