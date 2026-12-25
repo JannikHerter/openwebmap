@@ -109,6 +109,8 @@ interface State {
   stacks?: Record<number, [number, string][]>;
   /** what GitHub answers instead of merging a pull request */
   refuses?: Record<number, string>;
+  /** what GitHub answers instead of taking the label off a pull request */
+  keeps?: Record<number, string>;
   comments?: string[];
   jobs?: { name: string; status: string; conclusion: string | null }[];
 }
@@ -146,7 +148,7 @@ else if (/^actions\\/runs\\?/.test(path)) answer({ workflow_runs: runs(/head_sha
 else if (/^actions\\/runs\\/.*jobs/.test(path)) answer({ jobs: s.jobs ?? [] });
 else if (/^actions\\/workflows/.test(path)) answer({ workflow_runs: [{ conclusion: s.main }] });
 else if (/^statuses\\//.test(path)) { s.statuses[path.split("/")[1]] = field("description"); save(); }
-else if (args.includes("DELETE")) { s.pulls = s.pulls.filter((p) => p.number !== number); save(); }
+else if (args.includes("DELETE")) { if (s.keeps?.[number]) fail(s.keeps[number]); s.pulls = s.pulls.filter((p) => p.number !== number); save(); }
 `;
 
 // GitHub's rules for main: a push may bring one merge of a pull request that has passed its checks. The checks of the
@@ -319,6 +321,23 @@ it("leaves out what can't go along", () => {
   expect(state.pulls.map((p) => p.number)).toEqual([4, 5, 6]);
   expect(git("log", "--first-parent", "--format=%s", "origin/main..origin/train/7")).toBe(
     "Merge pull request #5 from o/pr5",
+  );
+}, 60_000);
+
+it("goes on when somebody has taken the label off meanwhile, and stops at any other error", () => {
+  const red = pull(1, "docs/x.md");
+  state.runs[red.headRefOid] = { "ci.yml": "failure" };
+  state.pulls = [red, pull(2, "docs/y.md")];
+  state.keeps = { 1: "Not Found (HTTP 404)" };
+  expect(step).toThrow("Not Found");
+  expect(trains()).toBe("");
+
+  state.keeps = { 1: "Label does not exist (HTTP 404)" };
+  step();
+  expect(state.statuses[red.headRefOid]).toContain("ci.yml failed");
+  expect(state.comments).toBeUndefined();
+  expect(git("log", "--first-parent", "--format=%s", "origin/main..origin/train/7")).toBe(
+    "Merge pull request #2 from o/pr2",
   );
 }, 60_000);
 

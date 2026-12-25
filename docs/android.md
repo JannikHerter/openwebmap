@@ -223,7 +223,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
   now, at a time or arrive by one, step-free walks, local and regional transport only, earlier
-  and later connections). A walk of
+  and later connections; an open one follows its trains,
+  [An open connection](data-sources/transit.md#an-open-connection)). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
   as the server names them with the answer (`TransitCredits`) and link to its page with all of
@@ -564,7 +565,20 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   area" once the map was moved by hand.
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
   ended within 300 m of its destination, remembers where the car is (on the phone and in the
-  car alike); a chip on the home screen opens it, its card forgets it.
+  car alike). "I parked here" sets it by hand: from the blue dot, a dropped pin or a car park's
+  card. A chip on the home screen and a blue "P" on the map open its card (`ui/ParkedUi.kt`, the
+  web app's `parking/`), which moves it, keeps a note and the end of the parking time, and leads
+  back on foot. The card asks the server nothing about the spot.
+  - The reminder (`parking/ParkingReminder.kt`) comes 10 minutes (5 to 30) plus the walk back
+    before the end. It is an alarm of Android's, so nothing runs until then. `ParkingReceiver`
+    sets it again after a restart or an update, without building the rest of the app.
+  - The walk back is estimated on the phone (one and a half times the straight line, at 4.5 km/h) from
+    where the app last saw it. The app doesn't ask for the location in the background for this,
+    and its card says so.
+  - Exact alarms need the user's permission from Android 14 on. Without it the card says that the
+    reminder can be late, and the alarm is set 10 minutes earlier.
+  - The web app has all of it but the reminder, and says so: a browser may stop a page, and Web
+    Push would need the parking time on a server.
 - **Tap the blue dot** to inspect the phone's latest fix (at most a minute old). The
   coordinates stay fixed while the dialog is open, even if the phone moves. Downloaded
   regions can supply a nearby address. Asking the server for one takes a separate tap.
@@ -1409,7 +1423,10 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn, and when a region starts downloading, for its progress. Both work without.
+  next turn, and when a region starts downloading, for its progress. Both work without. Also when
+  the end of a parking time is set, for its reminder, which can't come without.
+- Exact alarms (Android 12+): only for that reminder. Android 14+ grants them in its settings, where
+  the parked car's card leads.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud

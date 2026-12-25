@@ -69,6 +69,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
@@ -520,8 +521,50 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("reviewDeleteConfirm").performClick()
         waitForText(app.getString(R.string.reviewDeleted))
         assertEquals("urn:maresi:$id" to "delete", desk.sent.last().let { it.getString("sub") to it.getString("action") })
+        waitForText("Not mine.")
         compose.onNodeWithText("Worth the climb.").assertDoesNotExist()
-        compose.onNodeWithText("Not mine.").assertExists()
+    }
+
+    @Test
+    fun aPublishedReviewIsConfirmedWithoutTheOldListWhileTheNewOneLoadsAndWhenItFails() {
+        val http = fakeHttp()
+        ReviewDesk(http)
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("museum", "Museum", COLOGNE, category = "tourism=museum"), lookupAddress = false) }
+        tap("writeReview")
+        tap("reviewStar2")
+        enterText("reviewOpinion", "As it was.")
+        tap("reviewPublish")
+        waitForText("As it was.")
+
+        tap("reviewEdit")
+        waitForTag("reviewForm")
+        enterText("reviewOpinion", "As it is.", replace = true)
+        val slow = CompletableDeferred<Boolean>()
+        http.reviewsHeld = slow
+        tap("reviewPublish")
+        // before the list has answered
+        waitForText(app.getString(R.string.reviewChanged))
+        compose.onNodeWithText("As it was.").assertDoesNotExist()
+        scrollToInSheet("placeReviews")
+        saveScreen("review-changed-list-loading")
+        slow.complete(true)
+        waitForText("As it is.")
+        compose.onNodeWithText(app.getString(R.string.reviewChanged)).assertExists()
+
+        http.reviewsHeld = CompletableDeferred(false)
+        tap("reviewDelete")
+        waitForText(app.getString(R.string.reviewDeleteAsk))
+        compose.onNodeWithTag("reviewDeleteConfirm").performClick()
+        waitForText(app.getString(R.string.reviewDeleted))
+        compose.onNodeWithText("As it is.").assertDoesNotExist()
+
+        // another place has nothing of it
+        http.reviewsHeld = null
+        compose.runOnIdle { model.showPlace(Place("tower", "Tower", COLOGNE, category = "tourism=attraction"), lookupAddress = false) }
+        waitForText("Not mine.")
+        compose.onNodeWithTag("reviewDone").assertDoesNotExist()
     }
 
     @Test
@@ -3567,6 +3610,63 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun anOpenConnectionFollowsItsTrains() {
+        val rb = "20261120_18:52_de_3485890759"
+        val ice = "20261120_12:00_de_3486155551"
+        val next = "20261120_15:47_de_3485575715"
+        fakeHttp().runsLate = mapOf(rb to 0, ice to 6)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        // the list alone asks for nothing
+        clock("17:47")
+        assertEquals(emptyList<String>(), fakeHttp().runsAsked.toList())
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.tripLive, at("17:47")))
+        assertEquals(setOf(rb, ice), fakeHttp().runsAsked.toSet())
+        assertEquals(0, shown("tripFails"))
+        waitForText(app.getString(R.string.tripDepartureChanged, "ICE 118", "Köln Messe/Deutz Bf", at("18:04"), at("17:58")))
+        waitForText(app.getString(R.string.tripArrivalChanged, at("18:32"), at("18:26")))
+        saveScreen("transit-live")
+        // a minute later the first train is late: the ICE leaves too soon, the next one doesn't
+        pressBack()
+        waitForTag("itinerary-0")
+        clock("17:49")
+        fakeHttp().runsLate = mapOf(rb to 12, ice to 6, next to 3)
+        fakeHttp().runsAsked.clear()
+        tap("itinerary-0")
+        waitForTag("tripFails")
+        assertEquals(setOf(rb, ice, next), fakeHttp().runsAsked.toSet())
+        waitForText(app.getString(R.string.tripChangeFails, "Köln Messe/Deutz Bf", "ICE 118", at("18:04"), at("18:08")))
+        saveScreen("transit-live-fails")
+        scrollToInSheet("noTimeToChange")
+        saveScreen("transit-live-fails-change")
+        // nothing answers: the times stay, and say how old they are
+        pressBack()
+        waitForTag("itinerary-0")
+        clock("17:51")
+        fakeHttp().runsLate = emptyMap()
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.tripStale, at("17:49")))
+        assertEquals(1, shown("tripFails"))
+        val searches = fakeHttp().planQueries.size
+        tap("tripSearchAgain")
+        waitForTag("itinerary-0")
+        compose.waitUntil("a new search", 5_000) { fakeHttp().planQueries.size > searches }
+    }
+
+    private fun ofThatDay(utc: String) = java.time.Instant.parse("2026-11-20T$utc:00Z").toEpochMilli()
+
+    private fun clock(utc: String) {
+        app.container.clock = { ofThatDay(utc) }
+    }
+
+    private fun at(utc: String) = clockTime(app, ofThatDay(utc))
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -4723,5 +4823,77 @@ open class AppFlowTest : AppTest() {
         // and it leads to where the server is entered
         compose.onNodeWithText(app.getString(R.string.settings)).performClick()
         waitForTag("serverSave")
+    }
+
+    @Test
+    fun aCarParkedByHandKeepsItsNoteAndItsEndAndLeadsBackOnFoot() {
+        launch()
+        scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].onMapLongPress(LngLat(6.9583, 50.9413)) }
+        tap("parkedHere")
+        waitForTag("parkedPanel")
+        enterText("parkedNote", "Level 3, row F")
+        tap("endIn60")
+        waitForTag("remindAt")
+        tap("spare20")
+        scrollToInSheet("spare20").assertIsSelected()
+        scrollToInSheet("walkCounted")
+        saveScreen("parked-car")
+        val car = app.container.settings.prefs.value.parked!!
+        assertEquals("Level 3, row F", car.note)
+        assertEquals(20, car.spareMin)
+        // moved to where the phone is
+        tap("moveParked")
+        tap("moveToMe")
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.parked?.lngLat == app.container.location.lastKnown()?.lngLat }
+        compose.onNodeWithTag("moveHint").assertDoesNotExist()
+        pressBack()
+        // on the start screen, then the way back
+        tap("parkedCar")
+        waitForTag("parkedPanel")
+        scrollToInSheet("parkedNote").assertTextContains("Level 3, row F")
+        tap("walkToCar")
+        compose.waitUntil(5_000) { vm().ui.value.panel == org.openwebmap.app.ui.Panel.DIRECTIONS }
+        assertEquals(org.openwebmap.app.core.model.TravelMode.WALK, app.container.settings.prefs.value.mode)
+        assertEquals(app.getString(R.string.parkedCar), vm().ui.value.to?.name)
+    }
+
+    @Test
+    fun aCarParkedOverATripLeavesTheTripAlone() {
+        launch()
+        val vm = vm()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        val spot = LngLat(6.9583, 50.9413)
+        fun car() = app.container.settings.prefs.value.parked
+        compose.runOnIdle { vm.parkHere(spot) }
+        if (panelBesideMap()) {
+            waitForTag("tripCard")
+            tap("placeDetails")
+        }
+        waitForTag("parkedPanel")
+        tap("moveParked")
+        if (panelBesideMap()) {
+            // back on the small card a tap is a tap on the map again
+            pressBack()
+            waitForTag("tripCard")
+            assertFalse(vm.ui.value.movesCar)
+            tap("placeDetails")
+        }
+        // forgotten: the trip again, not a small card of a car that isn't there
+        tap("forgetParking")
+        waitForTag("route-0")
+        assertNull(car())
+        assertNull(vm.ui.value.place)
+    }
+
+    @Test
+    fun theParkingReminderOpensTheCarsCard() {
+        app.container.settings.update { it.copy(parked = org.openwebmap.app.core.nav.ParkedCar(6.9583, 50.9413, app.container.clock())) }
+        launch(Intent(app, MainActivity::class.java).setAction(org.openwebmap.app.parking.ACTION_OPEN_PARKING))
+        waitForTag("parkedPanel")
+        tap("forgetParking")
+        waitForTag("searchBar")
+        assertNull(app.container.settings.prefs.value.parked)
     }
 }

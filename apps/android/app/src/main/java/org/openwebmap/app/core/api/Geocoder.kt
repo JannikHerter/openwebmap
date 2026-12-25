@@ -300,6 +300,12 @@ private fun besideStore(p: Place, chain: List<String>): Boolean {
 /** Stores beyond this many times the nearest one's distance (+ 30 km, at most + 100 km) aren't suggested. */
 private const val STORE_SPREAD = 3.0
 
+/**
+ * A place called what was typed counts as around the map up to here, also beyond the view: in the
+ * country the next doctor is 24 km away.
+ */
+private const val AROUND_KM = 100.0
+
 /** A store this near (and in the view) leads whatever else is called so, at any zoom. */
 private const val NEAR_STORE_KM = 15.0
 
@@ -378,7 +384,11 @@ fun mergeResults(
     val names = HashMap<String, String>()
     fun name(p: Place) = names.getOrPut(p.name) { normalize(p.name) }
     val lead = listOfNotNull(global.firstOrNull()?.takeIf { it.kind in MAJOR_KINDS })
-    val exact = global.filter { it.kind in MAJOR_KINDS && name(it) == q }.take(2)
+    // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
+    fun accents(s: String) = normalize(s) != s.lowercase()
+    val exact = global
+        .filter { it.kind in MAJOR_KINDS && name(it) == q && (!accents(query.trim()) || accents(it.name)) }
+        .take(2)
     val others = global
         .filter { it.kind in SETTLEMENT_KINDS && it !in exact && it !in lead }
         .take(1)
@@ -408,13 +418,17 @@ fun mergeResults(
             besideStore(p, chainWords)
     fun part(p: Place) =
         if (p.category in PART_OF_STATION || (!aboutParking && p.category in BESIDE_PLACES)) 1 else 0
-    fun score(p: Place) = when {
+    fun around(p: Place) = near(p) || (view != null && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000)
+    // A well-known place far away stays behind those around the map the geocoder ranked before it:
+    // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
+    val firstAround = biased.indexOfFirst { hasWord(it) && !isStreet(it) && around(it) }
+    fun score(p: Place, i: Int) = when {
         !hasWord(p) -> 0
-        wellKnown(p) -> 3
+        wellKnown(p) && (firstAround < 0 || i < firstAround || around(p)) -> 3
         else -> 2
     }
     val ranked = biased
-        .mapIndexed { i, p -> Triple(p, i, score(p) - part(p) * 2) }
+        .mapIndexed { i, p -> Triple(p, i, score(p, i) - part(p) * 2) }
         .sortedWith(
             compareByDescending<Triple<Place, Int, Int>> { it.third }
                 .thenBy { if (near(it.first)) 0 else 1 }
@@ -427,6 +441,9 @@ fun mergeResults(
     val top = global.firstOrNull()?.takeIf { wellKnown(it) && free(it) }
     val exactFar = global.firstOrNull { name(it) == q && wellKnown(it) && free(it) }
     val nearWord = biased.any { hasWord(it) && !isStreet(it) && near(it) }
+    // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
+    // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
+    fun localWord(p: Place) = nearWord || (firstAround >= 0 && !hasWord(p) && q in name(p))
     // the well-known place named exactly so in its own language, as the UI names it if we can
     val nativeHit = native.firstOrNull { name(it) == q && wellKnown(it) }
     val shown = nativeHit?.let { hit -> (global + biased).firstOrNull { it.id == hit.id } }
@@ -434,7 +451,7 @@ fun mergeResults(
     val strong = nativeLandmark ?: top
     val landmark = when {
         // in the view anyway, or nothing near the view has that word: what the user means
-        strong != null && ((view != null && near(strong)) || !nearWord) -> strong
+        strong != null && ((view != null && near(strong)) || !localWord(strong)) -> strong
         exactFar != null && !nearWord -> exactFar
         else -> null
     }
