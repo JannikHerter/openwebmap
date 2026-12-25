@@ -10,6 +10,7 @@ set -euo pipefail
 region=$1 out=$2 raw=${3:-$(mktemp -d)}/$1
 mkdir -p "$raw"
 DUCKDB=${DUCKDB:-duckdb}
+OVERTURE=${OVERTURE:-2026-12-16.0}
 get() { [[ -s $raw/$2 ]] || curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$raw/$2" "$1"; }
 sql() { "$DUCKDB" -no-agent -c "SET memory_limit='4GB'; SET preserve_insertion_order=false; INSTALL spatial; LOAD spatial; COPY ($1) TO '$out' (DELIMITER '\t', HEADER false, QUOTE '');"; }
 # a point of the register's grid, as longitude and latitude
@@ -20,15 +21,21 @@ names() { local IFS=,; echo "array_to_string(list_distinct(list_filter([$*], lam
 post() { echo "regexp_replace(replace($1, '/', '|'), '(\s*\([^)]*\)|_)\$', '')"; }
 csv() { echo "read_csv('$1', delim='$2', header=$3, all_varchar=true, quote='\"', ignore_errors=true, union_by_name=true)"; }
 
-hauskoordinaten() { # the German states' common format, without a header; the coordinates' zone
+overture() { # a country's addresses as Overture hands them on (https://docs.overturemaps.org/guides/addresses/), as a.parquet
+  [[ -s $raw/a.parquet ]] || "$DUCKDB" -no-agent -c "INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET memory_limit='4GB';
+    COPY (SELECT DISTINCT bbox.xmin lon, bbox.ymin lat, street, number, postcode, address_levels[-1].value place, address_levels[-2].value above
+      FROM read_parquet('s3://overturemaps-us-west-2/release/$OVERTURE/theme=addresses/type=address/*')
+      WHERE country = '$1' AND street <> '' AND number <> '' AND ${2:-true}) TO '$raw/a.parquet'"
+}
+hauskoordinaten() { # the German states' common format, without a header; the coordinates' zone, the postcode, the municipality, the village
   local f="read_csv('$1', delim=';', header=false, all_varchar=true, quote='', ignore_errors=true, null_padding=true)"
   sql "WITH a AS (SELECT *, replace(column18, ',', '.')::DOUBLE e, replace(column19, ',', '.')::DOUBLE n FROM $f
       WHERE column02 IN ('A', 'B') AND column14 <> 'Pseudostraße' AND regexp_matches(trim(column15), '^[0-9]{1,5}\$')),
     p AS (SELECT *, $(wgs "CASE WHEN e > 1e7 THEN e % 1e6 ELSE e END, n" "EPSG:$2") g FROM a)
     SELECT ST_X(g), ST_Y(g), ltrim(trim(column15), '0') || lower(trim(coalesce(column16, ''))),
       $(names column14 "regexp_replace(column14, '\s*\([^)]*\)\$', '')"),
-      $(names "regexp_replace(column12, '\s*\([^)]*\)\$', '')"),
-      $(names column10 "regexp_replace(column10, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"),
+      $(names "${5:-regexp_replace(column12, '\s*\([^)]*\)\$', '')}"),
+      $(names "${4:-column10}" "regexp_replace(${4:-column10}, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"),
       $3 FROM p"
 }
 
@@ -48,13 +55,50 @@ case $region in
         $(names municipality_name_fr municipality_name_nl municipality_name_de), postcode
       FROM $(csv "$raw/openaddress-${region/-/}.csv" , true) WHERE status = 'current' AND house_number <> ''" ;;
   de-nw)
-    get https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip nw.zip
-    unzip -qo "$raw/nw.zip" -d "$raw"
-    hauskoordinaten "$raw/gebref.txt" 25832 "''" ;;
+    if get https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip nw.zip; then
+      unzip -qo "$raw/nw.zip" -d "$raw"
+      hauskoordinaten "$raw/gebref.txt" 25832 "''"
+    else # the state's servers don't answer GitHub's runners; Overture's copy lacks 0.25 % of it (docs/data-sources/addresses.md)
+      overture DE "address_levels[1].value = 'NW' AND bbox.xmin BETWEEN 5.8 AND 9.5 AND bbox.ymin BETWEEN 50.3 AND 52.6"
+      sql "SELECT lon, lat, lower(number), $(names street "regexp_replace(street, '\s*\([^)]*\)\$', '')"), '',
+        $(names place "regexp_replace(place, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"), ''
+        FROM '$raw/a.parquet' WHERE regexp_matches(number, '^1?[0-9]{1,3}[^0-9]*\$')"
+    fi ;;
   de-rp)
     get https://geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip rp.zip
     unzip -qo "$raw/rp.zip" -d "$raw"
     hauskoordinaten "$raw/HAUSKOORDINATEN_RP_hk.csv" 25832 "''" ;;
+  de-st) # says the village only behind a street that its municipality has twice: "Bergstraße (Rübeland)"
+    get https://www.lvermgeo.sachsen-anhalt.de/datei/anzeigen/id/258997,501/gebaeudereferenzen.zip st.zip
+    unzip -p "$raw/st.zip" '*adressen-st*.txt' > "$raw/st.txt"
+    hauskoordinaten "$raw/st.txt" 25832 "''" column10 "regexp_extract(column14, '\(([^)]*[a-z][^)]*)\)\$', 1)" ;;
+  de-bb) # as OpenAddresses keeps it: the state hands it out only through a shop, for nothing
+    get https://data.openaddresses.io/cache/uploads/jeffdefacto/2026-08-04-8nmor/adressen-bb.txt.zip bb.zip
+    unzip -p "$raw/bb.zip" adressen-bb.txt | tail -n +2 > "$raw/bb.txt"
+    hauskoordinaten "$raw/bb.txt" 25833 "coalesce(column20, '')" ;;
+  de-bw)
+    get https://opengeodata.lgl-bw.de/data/hk/hk_bw.zip bw.zip
+    unzip -qo "$raw/bw.zip" adressen-bw.txt -d "$raw"
+    hauskoordinaten "$raw/adressen-bw.txt" 25832 "coalesce(column20, '')" ;;
+  de-sn)
+    get https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/B3HnXbDDgAkw69a/hk_sn_ascii.zip sn.zip
+    unzip -p "$raw/sn.zip" '*adressen*.txt' > "$raw/sn.txt"
+    hauskoordinaten "$raw/sn.txt" 25833 "coalesce(column20, '')" ;;
+  de-be) # (its municipalities are boroughs)
+    get https://gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip be.zip
+    unzip -p "$raw/be.zip" '*adressen-be.txt' > "$raw/be.txt"
+    hauskoordinaten "$raw/be.txt" 25833 "coalesce(column20, '')" "'Berlin'" ;;
+  ch | li)
+    name=amtliches-gebaeudeadressverzeichnis
+    get "https://data.geo.admin.ch/ch.swisstopo.$name/${name}_$region/${name}_${region}_2056.csv.zip" ch.zip
+    unzip -p "$raw/ch.zip" '*.csv' > "$raw/ch.csv"
+    # "9493 Mauren FL", "8400 Winterthur": the post's town, with the canton where two have one name
+    sql "WITH a AS (SELECT *, regexp_replace(ZIP_LABEL, '^[0-9]+ ', '') town,
+          $(wgs 'ADR_EASTING::DOUBLE, ADR_NORTHING::DOUBLE' EPSG:2056) p
+        FROM $(csv "$raw/ch.csv" ';' true) WHERE ADR_STATUS = 'real' AND ADR_NUMBER <> '' AND ADR_NUMBER NOT LIKE '%.%')
+      SELECT ST_X(p), ST_Y(p), ADR_NUMBER, $(names "replace(STN_LABEL, ' / ', '|')"),
+        $(names town "regexp_replace(town, ' [A-Z]{2}\$', '')"), $(names COM_NAME "regexp_replace(COM_NAME, ' \([A-Z]{2}\)\$', '')"),
+        regexp_extract(ZIP_LABEL, '^[0-9]+') FROM a" ;;
   at)
     get https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip at.zip
     unzip -qo "$raw/at.zip" -d "$raw"
@@ -85,6 +129,18 @@ case $region in
     sql "SELECT lon, lat, numero || coalesce(rep, ''), nom_voie,
         $(names nom_ancienne_commune nom_commune), $(names nom_commune "regexp_replace(nom_commune, ' [0-9]+er? Arrondissement', '')"), code_postal
       FROM $(csv "$raw/*.csv.gz" ';' true) WHERE numero NOT IN ('', '0') AND nom_voie <> ''" ;;
+  nl | dk | si)
+    overture "${region^^}"
+    case $region in
+      si) # "Prapreče - del": the part of a village that is in this municipality
+        sql "SELECT lon, lat, number, street, regexp_replace(place, ' - del\$', ''), above, postcode FROM '$raw/a.parquet'" ;;
+      dk) # the post's town, and that without its district ("Esbjerg Ø"); it doesn't say the municipality
+        sql "SELECT lon, lat, number, street, $(names place "regexp_replace(place, ' (K|C|[NS]?[VØ]|[NS])\$', '')"), '', postcode FROM '$raw/a.parquet'" ;;
+      nl) # its municipalities are the land register's areas
+        get "https://api.pdok.nl/kadaster/brk-bestuurlijke-gebieden/ogc/v1/collections/gemeentegebied/items?f=json&limit=500" nl.json
+        sql "WITH m AS (SELECT naam, geom FROM ST_Read('$raw/nl.json'))
+          SELECT lon, lat, number, street, place, coalesce(naam, ''), postcode FROM '$raw/a.parquet' LEFT JOIN m ON ST_Contains(geom, ST_Point(lon, lat))" ;;
+    esac ;;
   *) echo "no register for $region" >&2; exit 2 ;;
 esac
 wc -l "$out"

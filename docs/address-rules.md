@@ -31,7 +31,8 @@ never on the order in which data came in. That is what makes updates possible.
 
 `Why` in `answer.rs` carries the short name in the first column, so `address-lab compare` can say which rule was wrong. The numbers in
 "Evidence" are the share of right answers with that value; the one in bold is used. They come from samples in six countries: Luxembourg,
-Vysočina (CZ), Namur (BE), Tirol (AT), the Eifel (DE) and Finistère (FR).
+Vysočina (CZ), Namur (BE), Tirol (AT), the Eifel (DE) and Finistère (FR). Later ones came from Germany's east: the Harz around Wernigerode
+and Anhalt around Köthen and Bitterfeld (both Sachsen-Anhalt), the Mark around Bad Belzig, and Cottbus (both Brandenburg).
 
 ### Street
 
@@ -92,9 +93,18 @@ the municipality (`address-lab towns`):
 |---|---|---|---|---|---|---|---|---|
 | 99.7 % | 91.4 % | 99.8 % | 98.1 % | 95 % of 20 | 88 % of 17 | 80.7 % | 21.3 % | 11.3 % |
 
-So the municipality is the town, except in Belgium and Luxembourg (`VILLAGE_IS_TOWN`), and in the Netherlands, whose borders of level 10 are the
+So the municipality is the town, except in Belgium and Luxembourg (`country::town`), and in the Netherlands, whose borders of level 10 are the
 "woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet). There: what most of the 5 nearest witnesses on the
 same street say, what most of the 5 nearest say, the section, the nearest village in the same municipality, the municipality.
+
+In Denmark, Slovenia, Switzerland and Liechtenstein the town is that of the post office, which belongs to the postcode. It is no
+municipality, often in another one, and the village isn't it. Sources: [Da:Adresser](https://wiki.openstreetmap.org/wiki/Da:Adresser)
+("By (Postdistrikt): Postnummerets navn"), [Slovenia's import](https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import)
+("postal area name", the village beside it as `addr:village` or `addr:place`), and swisstopo's
+[recommendation](https://www.cadastre-manual.admin.ch/dam/de/sd-web/0GCx0raEJjas/Empfehlung-Gebaeudeadressierung-de.pdf) ("ist die Ortschaft
+nicht mit der politischen Gemeinde gleichzusetzen"; also Liechtenstein's, in the same register). There: what most of the 5 nearest
+witnesses with the same postcode ("DK-8000" is "8000") on the same street say, then those with the same postcode, then those
+that name none, on the map or not ("Aarhus C"). `addr:village` is never the town there, but a part. The nearest village is always one too.
 
 | Rule | Source | Evidence |
 |---|---|---|
@@ -105,15 +115,39 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the municipality or the part of it with a border that shows it, else to a settlement that has it, here or elsewhere, else to a state or county of this name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut". "Salzburg" written in the next village is the city, not the state around both |
 | where the municipality is the town, a settlement in it whose name is the municipality's with or without an addition, or with a word shortened ("St. Jakob" for Sankt Jakob, not the other way round), or such a name that no settlement within 15 km and no border around has, means the municipality: "Rennweg" in Rennweg am Katschberg, "Grünbach bei Freistadt" in Grünbach. The settlement stays as a part; what a longer name adds is lost if it isn't on the map. Not "Davos Wiesen" in Davos, where another settlement within 15 km has the municipality's name | register | houses, town shown, in the part of the map that was looked at: Waldviertel 93.7 → 99.9 %, Mühlviertel 96.8 → 99.1 %. Tried and left out: names with other words missing ("Spittal/Drau") or only spelled alike, which won nothing and cost 2.4 points in the part of the Waldviertel nobody looks at |
 | there, the municipality's name with a number after it ("Praha 4", "Praha 412") means the municipality too | register | Prague, houses, town shown: 99.86 → 99.99 % |
+| "Blankenburg" with the `name:suffix` "(Harz)" is also called "Blankenburg (Harz)" (`Tags::full_name`), as a second name beside `name`. Only places, not roads. Not with a `name:prefix`, which says what a place is ("Stadt", "Ortsteil") | register. The wiki ([Key:name:prefix](https://wiki.openstreetmap.org/wiki/Key:name:prefix)) treats both alike: a map should show them with the name of a place, most other applications should ignore them | Harz, municipality right: houses 94.1 → 99.99 %, roads 82.1 → 99.95 %. 8 of Sachsen-Anhalt's municipalities have one, and "Bernau" + "bei Berlin" |
+| there, the municipality's name with a title before it ("Hansestadt Kyritz") means the municipality, if no place has the whole name | data | 3,409 houses in Kyritz, 256 in Havelberg |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
+
+### Houses along a line
+
+Some houses are on the map only as a line from one number to another, with
+[`addr:interpolation`](https://wiki.openstreetmap.org/wiki/Addresses#Interpolation). `Evidence::houses_along` gives the houses between as
+objects that can be asked about like any other. There are few: about 470 lines in all the open regions together, 79 of them in Sachsen-Anhalt.
+
+| Rule | Source | Evidence |
+|---|---|---|
+| the numbers of the row (`odd`, `even`, `all`, `alphabetic`, or a step) lie evenly between two corners that are houses | wiki | see below |
+| nothing if the ends name two streets, two hamlets without a street, or one of each | **assumed**: nobody knows where one ends | |
+| nothing with `addr:inclusion=potential`: such houses may not exist. With `estimate` they stay, though some may not exist either | wiki | |
+| not a number that is on the map itself on that street, or without a street where the number would be | wiki: a mapped house wins | |
+| not a number that comes twice on the same street, as around a yard from 1 to 9 and back | meaning of the words | |
+| nothing if the houses would be less than 3 m apart: one number is wrong | register | of the neighbours in Belgium's register 1 in 100 are closer |
+
+Do these houses exist? Asked of the registers where they know the street: 324 of 369 in Sachsen-Anhalt, 44 of 57 in Vienna, 30 of 30 in Tirol, 4
+of 12 around Namur, in sum **402 of 468**. Of Sachsen-Anhalt's lines `odd`, `even` and `alphabetic` all 143 do; the missing ones are on lines
+with `all`. Outside of Namur half are within 3 to 5 m of the register's point, nine of ten within 5 to 37 m (Namur: 26 and 80 m, of 4 houses). That is worse than what we accept for a shop's
+number ([below](#results)), and still in: a shop shows its number to everybody, but a house between two others is only found by who
+searches for it, and that number exists. The dump has such rows too: 396 of our 416 in Sachsen-Anhalt, Tirol and around Namur.
 
 ### Parts of a town
 
 | Rule | Source | Evidence |
 |---|---|---|
 | the village that a section has its name from ("Sart-lez-Spa" of "Sart") | register | Liège, streets: place right 94.0 → 96.0 % |
+| … but a section can have several villages, and then its name, or a house that repeats it, doesn't say which: the nearest village and the nearest settlement in it are parts too, where the town is only as exact as the municipality. Not a hamlet: it belongs to one of the villages. Not in a section called after a suburb: that is the suburb | register | Anhalt: place right for roads 93.0 → 96.0 %, POIs 95.2 → 97.0 %, houses 95.0 → 95.3 %; in the third nobody looks at 98.7 → 99.7, 99.1 → 100 and 99.8 → 99.9 %. "No false place" stays within 0.1 points. With hamlets no place more is right in the Mark, but "no false place" falls there from 98.8 to 98.1 % at roads. Nothing changes in Namur, Vysočina, Tirol and around Cottbus |
 | all settlements whose outline the object is in | wiki, [Key:place](https://wiki.openstreetmap.org/wiki/Key:place) | |
-| what its own tags or most neighbours name (`addr:suburb`, `addr:quarter`, `addr:neighbourhood`, `addr:hamlet`, `addr:place`), if that is in the same municipality and isn't only the section's name ("Praha 12") | wiki, [Key:addr](https://wiki.openstreetmap.org/wiki/Key:addr:*) | Prague, POIs: place right 90.9 → 95.2 % |
+| what its own tags or most neighbours name (`addr:suburb`, `addr:quarter`, `addr:neighbourhood`, `addr:hamlet`, `addr:place`, and `addr:village` beside an `addr:city`), if that is in the same municipality and isn't only the section's name ("Praha 12") | wiki, [Key:addr](https://wiki.openstreetmap.org/wiki/Key:addr:*) | Prague, POIs: place right 90.9 → 95.2 % |
 | … asked are houses within 200 m, and one that has `addr:place` instead of a street only by objects on that same place | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | Waldviertel, houses, no false place: 91.9 → 98.2 %. Few houses in a town name a part of it, all in the hamlet beside it do |
 | … a small border counts as named by it only if it shows this name: "Kamegg" is news next to "Katastralgemeinde Kamegg" | register | Waldviertel, houses: place right 96.3 → 97.5 % |
 | else the nearest village and the nearest settlement of any size, both inside the smallest border. Not where the town is already a village | register | Tirol, houses: place right 96.4 → 97.2 % |
@@ -153,7 +187,7 @@ Wikidata can be on either.
 
 | Rule | Source | Evidence |
 |---|---|---|
-| a border and a settlement are one place if their `name` is the same and the settlement is inside the border, at most 7.5 km from its middle; of several the largest | data: 781 borders in Liège, Namur, Brussels, Prague and Vysočina that OSM links to a point of the same name ([roles](https://wiki.openstreetmap.org/wiki/Relation:boundary#Relation_members) `label` and `admin_centre`) | the same point for 776, none for 5, never another |
+| a border and a settlement are one place if their `name` is the same (with or without the `name:suffix`) and the settlement is inside the border, at most 7.5 km from its middle; of several the largest | data: 781 borders in Liège, Namur, Brussels, Prague and Vysočina that OSM links to a point of the same name ([roles](https://wiki.openstreetmap.org/wiki/Relation:boundary#Relation_members) `label` and `admin_centre`) | the same point for 776, none for 5, never another |
 | only a municipality, what is inside one, or a city that is a state or county itself, never a country | names | Namur is a town, a municipality and a province. The province is another place |
 | only `name` counts, no other language | data | Vienna is "Wiedeń" in Polish, and Wieden is its 4th district |
 | a border inside a larger one of the same `name` is that one, if the larger one has the same settlement near its middle; without a settlement, if the larger one is a level that people write | names | Prague's cadastral areas, Belgium's former municipalities |
@@ -224,17 +258,22 @@ weights of our search still fit.
 the same day.
 
 - **Truth**: the official register of the country (`truth.sh`; sources and licences in
-  [data-sources/addresses.md](data-sources/addresses.md), and for judging only: Czechia's RÚIAN from ČÚZK and France's Base Adresse Nationale). A house is matched by place and number only (≤ 60 m), never by the street that is to be
+  [data-sources/addresses.md](data-sources/addresses.md), and for judging only: Czechia's RÚIAN from ČÚZK, France's Base Adresse Nationale, Denmark's register as Overture hands it on, Sachsen-Anhalt's from its publisher and Brandenburg's as OpenAddresses keeps it
+  ([licences](data-sources/addresses.md#licences)), and the borders of the Dutch
+  municipalities from Kadaster, CC BY 4.0). A house is matched by place and number only (≤ 60 m), never by the street that is to be
   judged. A POI counts if all register addresses within 20 m agree. A road is matched by its name to register addresses ≤ 150 m away.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
   answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"). The same for both sides.
 - **Town shown**: is the town on the card the register's place or its municipality?
 - **No false place**: is one of the smaller places named *another* locality of the register? Ours are judged one by one, the dump's field by
   field.
-- Only `name` and `name:<language>` of an object count as named, because the dump shows no others.
+- Only `name` (with its `name:suffix`) and `name:<language>` of an object count as named, because the dump shows no others.
 - The Belgian register's marks that tell two post offices apart ("Liège_", "Cuesmes (7033)") are taken off first.
 - **Held back**: a third of the map (cells of about 10 km, chosen by a hash) is only counted, never looked at while
-  looking for rules. Whole countries are held back too.
+  looking for rules. Whole countries are held back too: Flanders, the Netherlands, Denmark, Switzerland, Liechtenstein, Slovenia, Berlin,
+  Sachsen, Baden-Württemberg, Alsace and Auvergne. Only their sums are looked at. The first time was
+  [blind](#countries-nobody-had-looked-at). The rules changed after it, so later numbers aren't.
+- Denmark's register names the post's town and no municipality: there "town shown" means the post's town only.
 
 A whole country is judged in pieces (`country.ts`), from an extract with only what has a name or an address:
 
@@ -248,7 +287,8 @@ roads, which have no address of their own, say more there than houses do.
 
 ## Updates, and countries in pieces
 
-`Thing::looks_at()` says where an object's answer comes from: its middle, or for a road its line. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement (40 km for a city), the whole area for a
+`Thing::looks_at()` says where an object's answer comes from: its middle, for a road its line, for a line of
+`addr:interpolation` all around it. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement (40 km for a city), the whole area for a
 border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others. `Thing::evidence()` is the object with only the tags
 the rules read: if an edit leaves that as it was, only the object itself is asked again.
 
@@ -279,8 +319,9 @@ An outline of a settlement works alike, but if its rounded middle moves, its who
 Moves by hundreds of metres save less: more villages change sides, and more middles move, and each of them is felt for 15 km.
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
-answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Namur in 406
-(149,418) and Tirol in 428 (126,786): **0 differ**. With a reach
+answers of the whole at once, for everything with a name or an address and the houses along lines: Namur in 286 pieces (149,424 objects, 12
+houses along lines), Tirol in 428 (126,787, 30) and Vienna with its surroundings in 623 (355,194, 143). **0 differ**. Before there were houses
+along lines also Luxembourg in 46 (237,071), 0 too. With a reach
 made smaller on purpose the comparison fails, so it does look.
 
 ## When the address was never there
@@ -295,7 +336,72 @@ addresses of every twentieth street), let Nominatim import the rest, and asked b
 
 ## Results
 
-Percent right, dump → ours, 24 December 2026, only from the third of each map that nobody looked at while finding rules. No rule was
+Percent right, dump → ours, bold where the dump is better, empty where the register doesn't say it.
+
+### Whole countries and states
+
+Measured on the night to 25 December 2026, with the map of 19 December and the dump of 20 December. As in the samples below, only the third
+of each map counts that nobody looked at while finding rules (Brussels has no such cell, so all of it is shown): 4.5 million houses.
+
+| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|
+| Wallonia | 88.8 → 95.4 | 94.4 → 96.2 | 96.8 → 97.4 | 96.2 → 99.0 | 94.5 → 98.0 | **98.4 → 96.9** | 94.4 → 95.5 |
+| Brussels | 88.3 → 97.6 | | | 98.0 → 99.9 | 97.6 → 97.8 | | |
+| Czechia | 56.4 → 97.3 | 79.6 → 92.7 | 91.2 → 97.9 | 99.9 → 99.9 | 66.9 → 99.7 | 99.6 → 99.9 | 84.5 → 98.5 |
+| Austria | 75.9 → 94.3 | 91.8 → 94.2 | 92.8 → 93.3 | 99.9 → 99.9 | 96.4 → 99.6 | **99.7 → 99.3** | 72.6 → 92.5 |
+| Nordrhein-Westfalen | 89.1 → 96.8 | | | | | | |
+| Rheinland-Pfalz | 86.9 → 96.6 | | | | | | |
+| Bretagne | 70.0 → 78.5 | 98.6 → 99.8 | 99.4 → 99.9 | 99.4 → 99.7 | 99.1 → 99.7 | 99.3 → 99.8 | 37.4 → 99.8 |
+
+The table shows the most telling of 93 numbers. The dump is better in six of the 93:
+
+- Wallonia: the town shown for houses, POIs (97.35 → 96.66) and roads (96.73 → 95.42), on purpose (see below).
+- Austria: the town shown for houses. In many of the misses OSM names another town than the register.
+- Brussels: the municipality of roads, 98.25 → 98.22, and the street of houses, by less than 0.01.
+
+In the other two thirds of the maps it is also better in Austria for the place of houses (92.58 → 92.43), and in Bretagne for the town
+shown of houses (99.70 → 99.61) and the municipality and the place of roads (99.76 → 99.73).
+
+Brandenburg came later, with the rules made after the blind test below, so it isn't one of the 93. It was opened for the villages that Sachsen
+showed were missing: 276,814 houses in the third nobody looked at. The dump is better there in three of 18 numbers, by 0.02 points at most:
+the postcode of houses and roads and the town shown for houses.
+
+| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|
+| Brandenburg | 88.9 → 96.6 | 97.7 → 99.1 | 99.6 → 99.8 | **99.97 → 99.95** | **99.4 → 99.4** | **99.97 → 99.95** | 92.4 → 99.2 |
+
+### Countries nobody had looked at
+
+The countries held back, measured blind in the night to 25 December 2026 with the rules of commit 874f6d6be: 20.8 million houses, only the sums looked
+at. The dump is better in 33 of 183 numbers.
+
+| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|
+| Liechtenstein | 83.3 → 95.2 | 96.1 → 96.8 | **99.9 → 95.6** | 99.9 → 99.9 | 85.1 → 99.5 | **99.9 → 99.9** | 89.0 → 99.9 |
+| Switzerland | 77.7 → 93.4 | **94.4 → 93.2** | **99.6 → 98.7** | 98.3 → 99.2 | 83.6 → 98.3 | **99.7 → 99.5** | 88.4 → 98.3 |
+| Netherlands | 74.5 → 94.7 | 94.4 → 99.8 | **100 → 99.8** | 99.8 → 99.9 | 57.6 → 97.6 | **100 → 99.8** | 98.7 → 99.9 |
+| Denmark | 80.8 → 98.7 | **70.3 → 62.5** | **100 → 98.1** | 100 → 100 | 75.1 → 99.9 | **100 → 70.0** | 66.2 → 97.2 |
+| Slovenia | 77.4 → 92.3 | 91.5 → 92.4 | **87.3 → 73.3** | 99.2 → 99.2 | 84.8 → 97.5 | **92.0 → 78.1** | 64.5 → 70.6 |
+| Flanders | 88.5 → 95.4 | 98.4 → 99.2 | 98.6 → 99.2 | 98.9 → 99.6 | 98.8 → 99.0 | **98.5 → 98.4** | 94.7 → 99.7 |
+| Berlin | 91.0 → 96.0 | 98.2 → 99.6 | 99.8 → 99.9 | 99.9 → 99.9 | 98.0 → 98.0 | 100 → 100 | 58.3 → 59.0 |
+| Sachsen | 88.4 → 97.3 | **93.2 → 83.5** | **95.5 → 88.6** | 99.8 → 99.9 | 96.1 → 99.1 | **98.5 → 98.5** | 77.2 → 90.6 |
+| Baden-Württemberg | 81.9 → 94.1 | | | | | | |
+| Alsace | 78.8 → 89.7 | 99.5 → 99.9 | 99.8 → 99.9 | 99.6 → 99.7 | **99.3 → 99.3** | 99.8 → 99.9 | 53.8 → 99.9 |
+| Auvergne | 78.2 → 85.5 | 99.3 → 99.8 | 99.3 → 99.9 | 99.5 → 99.9 | **99.6 → 99.6** | 99.2 → 99.5 | 35.6 → 99.3 |
+
+What this found that the other countries couldn't show:
+
+- **Denmark, Slovenia, Switzerland, Liechtenstein**: the town is the post's, not the municipality (POIs, town shown: Denmark 64.8 → 3.6).
+  See [Town](#town).
+- **Sachsen**, also Slovenia: the village is missing or another one. Neither German state in the table above has villages in its register.
+- The rest is small: up to 0.3 points for the town in Flanders and the Netherlands, less than 0.05 for roads in Alsace and Auvergne, 0.9 for
+  the places of roads in Berlin.
+
+The rules changed after this. What is measured in these countries from then on is no longer blind.
+
+### Samples
+
+24 December 2026, only from the third of each map that nobody looked at while finding rules. No rule was
 fitted to the Eifel or Finistère before their first score, except who names the town.
 
 | | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
@@ -318,8 +424,6 @@ Bold: the dump is better. What those are:
 - **Namur**: `addr:city` of the houses names another village than the register does (Arsimont for Falisolle). We repeat it, and
   the dump leaves it out more often.
 - **Tirol, place**: small places inside a village (a hamlet of Maurach): we name the hamlet and leave the village out.
-
-What isn't there yet: numbers along a line of `addr:interpolation`. There are 55 such lines in all eleven regions together.
 
 What we leave out on purpose: the house number of a shop that only has an address point beside it, as nearly everywhere in Czechia (there we
 know 4 % of the shops' numbers, the dump 2 %). Shops that do state their number show what the nearest address would be worth: within

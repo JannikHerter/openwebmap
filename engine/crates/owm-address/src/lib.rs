@@ -16,6 +16,7 @@ pub mod country;
 pub mod evidence;
 pub mod geo;
 pub mod importance;
+pub mod interpolation;
 pub mod names;
 pub mod postcodes;
 pub mod reach;
