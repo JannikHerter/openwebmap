@@ -593,6 +593,10 @@ def is_code(headsign):
     )
 
 
+# A value of only blanks, not the first one of its line
+BLANK = re.compile(rb',"?[ \t]+"?[,\r\n]')
+
+
 def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None, codes=None,
                 trim_ids=False):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
@@ -643,11 +647,14 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                 r = fields(line)
                 r[head.index("route_id")] = route_of[tid]
                 line = csv_line(r, line)
-            # (the first test is quick: a value of blanks has one behind a comma or a quote)
-            if at_stop is not None and (b", " in line or b'" ' in line) and (own := cell(line, at_stop)) and not own.strip():
-                r = r or fields(line)
-                r[at_stop] = ""
-                line = csv_line(r, line)
+            if at_stop is not None and BLANK.search(line):
+                try:
+                    if (own := cell(line, at_stop)) and not own.strip():
+                        r = r or fields(line)
+                        r[at_stop] = ""
+                        line = csv_line(r, line)
+                except UnicodeDecodeError:
+                    pass  # (one row in another encoding stays, or the whole feed would fail)
             if sign is not None:
                 headsign = cell(line, sign) if r is None else r[sign] if len(r) > sign else None
                 # (Renfe's suburban trains have only blanks: without any, MOTIS shows the last stop)

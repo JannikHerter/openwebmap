@@ -25,7 +25,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A zip of these files (written with python's zipfile, like the feeds are read). */
-function feed(files: Record<string, string>, id = "feed"): string {
+function feed(files: Record<string, string | Buffer>, id = "feed"): string {
   const src = join(dir, id);
   mkdirSync(src);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(src, name), text);
@@ -878,6 +878,13 @@ describe("transit-prepare-feed.py", () => {
       "10",
     );
     expect(out("stop_times.txt")).toBe(calls("", "", "Eu", " Lyon", "", '"Köln, Hbf"'));
+  });
+
+  it("keeps a row in another encoding as it is", () => {
+    const head = "trip_id,departure_time,stop_id,stop_sequence,stop_headsign,note\n";
+    const text = Buffer.from(`${head}t1,8:00:00,s1,1, ,Köln\nt1,8:10:00,s2,2, ,x\n`, "latin1");
+    run(feed({ ...FILES, "stop_times.txt": text }), "--first-day", "2026-12-10", "--days", "10");
+    expect(out("stop_times.txt")).toBe(text.toString().replace(" ,x", ",x"));
   });
 
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
