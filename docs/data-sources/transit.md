@@ -346,6 +346,10 @@ The three operators of local transport come from one portal, [data.belgianmobili
 - **Checked** on a trial import with the Netherlands, Luxembourg and the long-distance buses, against the publishers' own files: all departures of 23 places (stations, tram and metro stops of Brussels, Antwerp, Ghent, Liège,
   Charleroi and others) on 29 December and 12 January, 71,271, are on MOTIS' boards once, at their time and with the right vehicle.
 - **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC 180,152 → 63,362 for 60 days.
+- **Size and speed** (trial of 26 December with all countries, 476 → 479 datasets, MOTIS with 2.5 GB): the timetable grows from 6.1 to 6.7 GB, `tt.bin` from 3.44 to 3.72 GB, and the import takes as long as before (520 and 528 s).
+  600 questions outside Belgium: 597 answers are the same, and two of the other three have better trips. In the third (southern France to Mons, "arrive by") later trips fill the list, and the earlier ones are a page further on.
+  Searches there cost about 11 % more CPU, 15 % on trips of more than 50 km that start or end within 200 km of Brussels. Four at a time: no failed answer, no container out of memory. Within Belgium trips take about 0.05 s in a city and
+  0.3 s between cities.
 - **SNCB's trains are not in it.** The portal has their file as well, and by its terms it is CC BY 4.0. But Belgium's [national access point](https://www.transportdata.be/en/dataset/sncb-gfts-scheduled-timetable-and-real-time-data)
   lists the same address with "Conditions for usage: Contract" and no licence (entry of 2026-12-07, read on 2026-12-25), and SNCB's own page about its data refuses our requests. So it waits for SNCB's word
   ([the mail](licence-requests.md#sncbs-timetable)). iRail's copy names no licence. Until then only the international trains in the neighbours' files run in Belgium (ICE, Eurostar, Amsterdam–Brussels, Aachen–Liège …).
