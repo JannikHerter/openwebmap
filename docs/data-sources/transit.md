@@ -697,6 +697,7 @@ Read, counted and prepared as the import does on 2026-12-25 (Tuesday, 12 January
 - **Lisbon's trams** are buses in Carris' file: `bus_lines` makes 12E to 28E trams, and Bica's and Graça's funiculars and the Santa Justa lift funiculars (GTFS has no lifts). 51E stays a bus: it runs
   a loop in place of the Glória funicular. A new tram line has to be added there.
 - **Kragujevac** has no buses on 1 January in its file. We take it as published.
+- **Size:** the six add 109 MB on disk (5,665 → 5,774 MB; `tt.bin` 3,220 → 3,261 MB) and 9 MB of heap to the import. In the trial import all six find trips, and 3,000 trip pages opened from boards there all answer.
 - **Licences:** the Portuguese ones stand in the records of the [national access point](https://nap-portugal.imt-ip.pt/), whose pages need JavaScript.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
