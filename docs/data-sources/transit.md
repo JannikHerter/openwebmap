@@ -1096,8 +1096,8 @@ connection, and above all a [saved one](../architecture.md#web-app-appsweb), the
 (`findAgain` in `live.ts`, ported to `LiveTrip.kt`): the board of its stop (`/v6/stoptimes` with `window`), and `/v6/trip` for each row that
 could be it.
 
-- First the 20 minutes around the planned departure. Only if the ride isn't there at its minute, the time from an hour before to 3 hours
-  after it, by the hour: the board has a late train at the time it really leaves, not at the planned one. MOTIS refuses a window
+- First the 20 minutes around the planned departure. Only if the ride isn't there at its minute (without a number: with its
+  destination sign too, the bus the other way can leave then as well), the time from an hour before to 3 hours after it, by the hour: the board has a late train at the time it really leaves, not at the planned one. MOTIS refuses a window
   with more than 200 rows (422, two hours of Zürich HB), then each half is asked for.
 - A train with a number (`tripShortName`, the 118 of the ICE 118) is that number's, up to an hour earlier or later than it was. Two
   countries' files can call the same train "ICE" and "ICE 121", so the number counts and not the label. A train of the line with

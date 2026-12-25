@@ -170,11 +170,11 @@ class LiveTripTest {
     private val questions = mutableListOf<String>()
 
     /** Asks a service with these rows on the board (null: it doesn't answer) and these runs. It refuses to list more time than `atMostMin`. */
-    private suspend fun refreshed(rows: List<MotisStopTime>?, vararg runs: Pair<String, MotisItinerary>, atMostMin: Long = 60): LiveTrip {
+    private suspend fun refreshed(rows: List<MotisStopTime>?, vararg runs: Pair<String, MotisItinerary>, atMostMin: Long = 60, trip: TransitItinerary = found): LiveTrip {
         questions.clear()
         val known = mapOf(regio, *runs)
         return refreshTrip(
-            LiveTrip(found, at("17:40")), at("17:45"),
+            LiveTrip(trip, at("17:40")), at("17:45"),
             board = { _, query ->
                 questions += "stoptimes"
                 val until = query.time!! + query.windowS!! * 1000
@@ -270,6 +270,15 @@ class LiveTripTest {
         val rows = listOf(row("new", "17:58", late = 95), row("next", "18:06", "ICE 118", "x"))
         val ride = refreshed(rows, "new" to run(ice, departs = 95).second, "next" to planned(8)).ice()
         assertEquals("new" to "19:33", ride.run!!.id to clock(ride.start))
+    }
+
+    @Test
+    fun `a late bus has no number, the one the other way is on time and isn't it`() = runTest {
+        val bus = found.copy(legs = found.legs.mapIndexed { i, leg -> if (i == 3) leg.copy(run = leg.run!!.copy(number = null)) else leg })
+        val rows = listOf(row("new", "17:58", late = 15), row("back", "17:58", headsign = "Elsewhere"))
+        val back = run(ice, to = { rb.from }).second
+        val ride = refreshed(rows, "new" to run(ice, departs = 15).second, "back" to back, trip = bus).ice()
+        assertEquals("new" to "18:13", ride.run!!.id to clock(ride.start))
     }
 
     @Test

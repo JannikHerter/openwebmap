@@ -312,7 +312,8 @@ private suspend fun findAgain(
     fun another(d: Departure) = run.number != null && d.number != null && d.number != run.number
     fun ofLine(d: Departure) = d.line == line && (line.isNotEmpty() || d.headsign == headsign) && off(d) <= SAME_LINE_MS
     var rows = boardRows(leg, run.start - SAME_LINE_MS, run.start + SAME_LINE_MS, board) ?: return null
-    if (rows.none { exact(it) && if (run.number != null) numbered(it) else ofLine(it) }) {
+    // (without a number it may be the bus the other way, from across the street)
+    if (rows.none { exact(it) && if (run.number != null) numbered(it) else ofLine(it) && it.headsign == headsign }) {
         // Moved by the new timetable, or late: the board has a train at the time it really leaves
         val begin = run.start - if (run.number != null) SAME_NUMBER_MS else SAME_LINE_MS
         val parts = coroutineScope {

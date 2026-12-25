@@ -367,7 +367,9 @@ async function findAgain(
   const near = await boardRows(leg, run.start - SAME_LINE_MS, run.start + SAME_LINE_MS, signal);
   if (!near) return undefined;
   let rows = near;
-  if (!near.some((d) => exact(d) && (run.number ? numbered(d) : ofLine(d)))) {
+  // (without a number it may be the bus the other way, from across the street)
+  const sameWay = (d: Departure) => ofLine(d) && d.headsign === (leg.headsign ?? "");
+  if (!near.some((d) => exact(d) && (run.number ? numbered(d) : sameWay(d)))) {
     // Moved by the new timetable, or late: the board has a train at the time it really leaves
     const begin = run.start - (run.number ? SAME_NUMBER_MS : SAME_LINE_MS);
     const hours = Math.ceil((run.start + GIVE_UP_MS - begin) / BOARD_MS);

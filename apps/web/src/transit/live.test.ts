@@ -367,6 +367,20 @@ describe("when a ride's id is no longer its own", () => {
     expect([trip.legs[3]?.run?.id, clock(trip.legs[3]?.start)]).toEqual(["new", "19:33"]);
   });
 
+  test("a late bus has no number: the one the other way is on time, and isn't it", async () => {
+    const bus = found.legs.map((l, i) => (i === 3 && l.run ? { ...l, run: { ...l.run } } : l));
+    delete bus[3]?.run?.number;
+    const back = run(ICE, {}, { to: RB.from })[1];
+    const rows = [
+      { id: "new", at: "17:58", late: 15 },
+      { id: "back", at: "17:58", headsign: "Elsewhere" },
+    ];
+    service(rows, new Map([REGIO, ["new", run(ICE, { departs: 15 })[1]], ["back", back]]));
+    const signal = new AbortController().signal;
+    const { trip } = await refreshTrip({ ...found, legs: bus }, at("17:45"), at("17:40"), signal);
+    expect([trip.legs[3]?.run?.id, clock(trip.legs[3]?.start)]).toEqual(["new", "18:13"]);
+  });
+
   test("a big station's board is asked for in smaller parts", async () => {
     const rows = [{ id: "new", at: "18:28" }];
     const known = new Map([REGIO, ["new", planned(30)]] as const);
