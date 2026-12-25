@@ -188,6 +188,8 @@ impl Fuzzy {
         terms.sort_unstable_by_key(|t| std::cmp::Reverse(t.doc_freq));
         let n = terms.iter().take(FREQUENT.0).take_while(|t| t.doc_freq >= FREQUENT.1).count();
         let rare = terms.split_off(n);
+        // (kept in `WordLists::recent`, without the room for the others)
+        terms.shrink_to_fit();
         let docs = merged(segment.max_doc(), rare.iter().map(|t| t.doc_freq as usize).sum(), |add| {
             for t in &rare {
                 let mut block = postings.read_block_postings_from_terminfo(t, IndexRecordOption::Basic)?;
