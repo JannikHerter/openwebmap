@@ -1146,7 +1146,9 @@ new action: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. Dependabot mo
 Dependabot opens **one pull request a week** (Mondays, `.github/dependabot.yml`) with all updates for npm,
 Cargo, Gradle, Docker images and actions that are at least a week old. One, because each costs a full CI run.
 
-- It changes workflows, so it can't take the [merge train](#merge-train): merge it by hand once CI is green.
+- It mostly changes workflows too, and then can't take the [merge train](#merge-train). Set `ready-to-merge`, which starts
+  the UI tests and the trial builds, and merge it by hand when those have passed as well: the required checks alone
+  don't show whether a new MapLibre or React works.
 - If one update breaks it, comment `@dependabot ignore <name> major version` (or fix the code on its branch). The
   others stay.
 - **Left out on purpose** are those that need more than a new number, each with its reason in that file: Valhalla,
@@ -1156,7 +1158,7 @@ Cargo, Gradle, Docker images and actions that are at least a week old. One, beca
 ### Security scan
 
 `security-scan.yml` runs on Mondays, not on pull requests, because new holes turn up without a change of ours and
-[runners are scarce](#ci-runners). A finding makes the run fail, and GitHub sends a mail. The same here, with Docker:
+[runners are scarce](#ci-runners). A finding makes the run fail, and GitHub sends a mail. The same here (needs Docker, `jq` and `gh`):
 
 ```bash
 scripts/ci/security-scan/scan.sh workflows   # zizmor: floating tags, unsafe triggers, script injection

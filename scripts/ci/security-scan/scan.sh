@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The weekly security scan (.github/workflows/security-scan.yml, docs/development.md#security-scan).
-# Needs only Docker, so it runs here too:
+# Runs here too, with Docker, jq and gh:
 #
 #   scripts/ci/security-scan/scan.sh workflows          the workflows and dependabot.yml, with zizmor
 #   scripts/ci/security-scan/scan.sh scripts            our shell scripts, with ShellCheck
