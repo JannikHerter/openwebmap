@@ -50,6 +50,9 @@ describe("OSM's outlines for area codes", () => {
       [["NUTS3:FR716"], "Rhône", [4.84, 45.76], [5.72, 45.19]],
       [["EMMA_ID:IT005"], "Piemonte", [7.68, 45.07], [9.19, 45.46]],
       [["NUTS2:HU31"], "Észak-Magyarország", [20.78, 48.1], [19.04, 47.5]],
+      // Budapest and the county around it: the code is from before they became two regions
+      [["NUTS2:HU10"], "Közép-Magyarország", [19.04, 47.5], [20.78, 48.1]],
+      [["NUTS2:HU10"], "Central Hungary", [19.8, 47.17], [18.41, 47.19]],
     ];
     for (const [ids, areaDesc, inside, outside] of areas) {
       expect(holds(ids, areaDesc, inside), areaDesc).toBe(true);

@@ -106,7 +106,11 @@ export const SOURCES: Record<string, Source> = {
     query: ['[admin_level=6]["ref:nuts:3"~"^HU"]'],
     match: (t) => /^HU\d{3}$/.test(t["ref:nuts:3"] ?? "") && t.admin_level === "6",
     count: 20,
-    codes: (t) => [t["ref:nuts:3"]?.slice(0, 4) ?? ""],
+    // (the service still warns for HU10, which Budapest and Pest were together until 2018)
+    codes: (t) => {
+      const region = t["ref:nuts:3"]?.slice(0, 4) ?? "";
+      return region === "HU11" || region === "HU12" ? [region, "HU10"] : [region];
+    },
     parts: true,
   },
   ie: { query: [byIso("IE", "6")], match: iso("IE", "6"), count: 26 },
