@@ -34,7 +34,7 @@ await Promise.all([0, 1, 2, 3].map(async () => {
     // the destination a train had in one of the listings, and now
     const end = (r: any) => (r.tripTo ? [r.tripTo.lat, r.tripTo.lon] : [0, 0]), km = (x: number[], y: number[]) => Math.hypot((x[0]! - y[0]!) * 111.2, (x[1]! - y[1]!) * 111.2 * Math.cos((x[0]! * Math.PI) / 180));
     const now = new Map(B.map((r) => [r.tripId + r.place.stopId, r]));
-    for (const r of rows) if (FAR.has(r.mode) && no(r)) { const s = near(r)[0]; if (s && km(end(r), end(s)) > 1) list.push({ ends: true, day, was: p(r), now: p(s) }); }
+    for (const r of rows) if (FAR.has(r.mode) && no(r)) { const s = near(r)[0]; if (s && km(end(r), end(s)) > 1 && !B.some((o) => o.tripId === r.tripId)) list.push({ ends: true, day, at: r.place.name, was: p(r), now: near(r).map(p) }); }
     for (const r of A) { const s = now.get(r.tripId + r.place.stopId); if (s && s.headsign !== r.headsign) list.push({ sign: true, day, was: p(r), now: p(s) }); }
     const F = B.filter((r) => FAR.has(r.mode) && no(r)); F.forEach((r, i) => { for (const o of F.slice(i + 1)) if (no(o) === no(r) && feed(o) !== feed(r) && Math.abs(at(o) - at(r)) <= 2400000) { T.pairsLeft++; list.push({ left: true, day, a: p(r), b: p(o) }); } });
     for (let i = 0; i < rows.length; i += 40) { const g = look(rows.slice(i, i + 40), true); T.pageGone += g.gone.length; T.pageLost += g.lost.length; for (const r of g.gone) { const s = g.near(r)[0], w = times.get(`${no(r)}`); if (s && w !== undefined && w !== at(s)) { T.pageOtherTime++; list.push({ page: true, day, at: rows[0].place.name, gone: p(r), shown: p(s) }); } } }
