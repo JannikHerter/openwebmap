@@ -330,6 +330,8 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
 - **Politeness**: per publisher (its host: Italy's three years are one) at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
   and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket);
   a small one less (`limits` in `IMAGERY_SOURCES`: the Faroe Islands 4 parallel, 5 requests/s).
+  Where a host has several sources, one gets at most two slots less than the host (4 of 6), so
+  that one that hangs doesn't hold up the others.
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
   scraping through us can't flood a state WMS. After 5 failures in a row a source is paused
   for a minute, the others of its host go on. Concurrent requests for the same tile share one upstream fetch. Turns go in

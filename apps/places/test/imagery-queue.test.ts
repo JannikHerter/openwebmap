@@ -124,6 +124,37 @@ describe("publisher queue", () => {
     expect(order).toEqual(["bad7"]);
   });
 
+  it("a service that hangs leaves slots to the others", async () => {
+    const { q, answered } = queue({ concurrency: 6, perService: 4 });
+    const order: string[] = [];
+    const wait = (name: string, service: string) =>
+      void q.wait(name, service).granted.then((ok) => order.push(ok ? name : `-${name}`));
+    const now = async () => {
+      await answered();
+      return order.splice(0).join(" ");
+    };
+    for (let i = 0; i < 30; i++) wait(`hangs${i}`, "hangs");
+    expect(await now()).toBe("hangs0 hangs1 hangs2 hangs3");
+    for (const name of ["a", "b", "c"]) wait(name, "fine");
+    expect(await now()).toBe("a b"); // past the 26 that wait
+    q.done(true, "fine");
+    expect(await now()).toBe("c");
+    q.done(true, "fine");
+    q.done(true, "fine");
+    // the others' slots stay theirs, and the 26 give up in time
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(await now()).toBe("");
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await now()).split(" ")).toHaveLength(26);
+    wait("d", "fine");
+    expect(await now()).toBe("d");
+    // an answer at last: a slot for the next one
+    wait("hangs30", "hangs");
+    expect(await now()).toBe("");
+    q.done(true, "hangs");
+    expect(await now()).toBe("hangs30");
+  });
+
   it("who has a turn takes along others that wait, when there are more than requests", async () => {
     const { q, wait, answered } = queue();
     const turns = ["a", "b", "c", "d", "e", "f"].map(wait);

@@ -29,6 +29,7 @@ import {
   validTile,
 } from "../src/imagery.ts";
 import { TileCache } from "../src/imagery-cache.ts";
+import { SharedWork } from "../src/imagery-queue.ts";
 import { decodeJpeg } from "../src/jpeg-decode.ts";
 import { RateLimiter } from "../src/limits.ts";
 import { decodePng, encodePng, isPng } from "../src/png.ts";
@@ -621,6 +622,34 @@ describe("tile cache", () => {
     expect(asked).toHaveLength(5); // then paused
     expect((await c.get(italy(2024), 14, 0, 0)).status).toBe("ok");
     expect(asked).toHaveLength(6);
+  });
+
+  it("a source that hangs doesn't hold up the others of its server", {
+    timeout: 60_000,
+  }, async () => {
+    const nl2022 = HISTORIC_SOURCES.find((s) => s.id === "nl-2022") as ImagerySource;
+    for (const [hangs, fine] of [
+      [italy(2022), italy(2024)],
+      [nl2022, nl],
+    ] as const) {
+      const release: Array<() => void> = [];
+      const c = cache(
+        (async (url: string) => {
+          if (url.includes("2022")) await new Promise<void>((resolve) => release.push(resolve));
+          return image(photo);
+        }) as unknown as typeof fetch,
+        { dir: mkdtempSync(join(dir, "hangs-")), concurrency: 6 },
+      );
+      const joins = vi.spyOn(SharedWork.prototype, "join");
+      const all = Promise.all(Array.from({ length: 10 }, (_, i) => c.get(hangs, 14, i, 0)));
+      await vi.waitFor(() => expect(joins).toHaveBeenCalledTimes(10), { timeout: 30_000 });
+      expect((await c.get(fine, 14, 0, 0)).status).toBe("ok");
+      expect(release).toHaveLength(4);
+      joins.mockRestore();
+      const answering = setInterval(() => release.splice(0).forEach((answer) => void answer()), 0);
+      expect((await all).every((r) => r.status === "ok")).toBe(true);
+      clearInterval(answering);
+    }
   });
 
   it("doesn't keep a tile that can't be cut for further in", async () => {

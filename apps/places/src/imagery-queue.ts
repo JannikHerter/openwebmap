@@ -2,6 +2,8 @@
 
 export interface PublisherQueueOptions {
   concurrency: number;
+  /** At most this many of them for one service, so that one that hangs leaves some to the others. */
+  perService?: number;
   ratePerSecond: number;
   burst: number;
   /** With this many waiting the next one is refused. */
@@ -36,6 +38,7 @@ export class PublisherQueue<T> {
   private tokens: number;
   private updatedAt: number;
   private active = 0;
+  private readonly activeBy = new Map<string, number>();
   /** By service: its failures in a row, and until when it is paused. */
   private readonly failures = new Map<string, number>();
   private readonly pausedUntil = new Map<string, number>();
@@ -90,6 +93,7 @@ export class PublisherQueue<T> {
   /** Ends a granted turn; `ok` is false when the publisher's service failed. */
   done(ok: boolean, service = ""): void {
     this.active -= 1;
+    this.activeBy.set(service, (this.activeBy.get(service) ?? 0) - 1);
     const failures = ok ? 0 : (this.failures.get(service) ?? 0) + 1;
     this.failures.set(service, failures % 5);
     if (failures === 5) {
@@ -104,26 +108,31 @@ export class PublisherQueue<T> {
   /** Answers everyone whose turn (or deadline) has come and sets a timer for the next one. */
   private advance(): void {
     clearTimeout(this.timer);
-    const { concurrency, ratePerSecond, burst } = this.opts;
+    const { concurrency, perService = concurrency, ratePerSecond, burst } = this.opts;
     const now = this.opts.now();
     this.tokens = Math.min(burst, this.tokens + ((now - this.updatedAt) / 1000) * ratePerSecond);
     this.updatedAt = now;
-    for (let first = this.waiting[0]; first; first = this.waiting[0]) {
-      const slot = this.active < concurrency;
+    // without a slot the next `done` looks again
+    let tokenMs = Infinity;
+    this.waiting = this.waiting.filter(({ service, deadline, answer }) => {
+      const activeBy = this.activeBy.get(service) ?? 0;
+      const slot = this.active < concurrency && activeBy < perService;
       const granted = slot && this.tokens >= 1;
       if (granted) {
         this.tokens -= 1;
         this.active += 1;
-      } else if (now < first.deadline) {
-        // without a slot the next `done` looks again
-        const tokenMs = slot ? ((1 - this.tokens) / ratePerSecond) * 1000 : Infinity;
-        const waitMs = Math.ceil(Math.min(tokenMs, first.deadline - now));
-        this.timer = setTimeout(() => this.advance(), waitMs);
-        return;
+        this.activeBy.set(service, activeBy + 1);
+      } else if (now < deadline) {
+        if (slot) tokenMs = ((1 - this.tokens) / ratePerSecond) * 1000;
+        return true;
       }
-      this.waiting.shift();
-      first.answer(granted);
-    }
+      answer(granted);
+      return false;
+    });
+    const [first] = this.waiting;
+    if (!first) return;
+    const waitMs = Math.ceil(Math.min(tokenMs, first.deadline - now));
+    this.timer = setTimeout(() => this.advance(), waitMs);
   }
 }
 

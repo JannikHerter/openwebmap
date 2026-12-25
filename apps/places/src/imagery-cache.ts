@@ -1,7 +1,14 @@
 import { mkdirSync } from "node:fs";
 import { opendir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type ImagerySource, TILE_SIZE, type TileLayer, upstreamUrl } from "./imagery.ts";
+import {
+  HISTORIC_SOURCES,
+  IMAGERY_SOURCES,
+  type ImagerySource,
+  TILE_SIZE,
+  type TileLayer,
+  upstreamUrl,
+} from "./imagery.ts";
 import { PublisherQueue, SharedWork, type Work } from "./imagery-queue.ts";
 import { cutJpeg } from "./jpeg-crop.ts";
 import { decodeJpeg } from "./jpeg-decode.ts";
@@ -13,7 +20,8 @@ import { clearCollar, crop, decodePng, encodePng, enlarge, type Rgba, stack } fr
  *   refetched, and served stale if the publisher is down.
  * - The cache is size-limited, all publishers together; the least recently written tiles go
  *   first. More publishers make it fuller, not larger.
- * - Per publisher (its server, which several sources can share): at most `concurrency` requests at a time and `ratePerSecond` on average
+ * - Per publisher (its server, which several sources can share; then each leaves two of the
+ *   slots to the others): at most `concurrency` requests at a time and `ratePerSecond` on average
  *   (token bucket, bursts up to `burst`). Requests wait up to 10 s for a slot (a map view
  *   loads ~30 tiles at once); beyond that, or with `maxQueue` waiting, we answer 503, so a
  *   client scraping through us can't turn into a flood on the publisher's WMS.
@@ -105,6 +113,14 @@ const BLOCK_BYTES = 4096;
 const HOUR_MS = 3_600_000;
 /** After an image we couldn't cut, a publisher is asked for single tiles for this long. */
 const SINGLE_TILES_MS = 10 * 60_000;
+
+const hostOf = ({ upstream }: ImagerySource) =>
+  new URL(upstream.kind === "wms" ? upstream.url : upstream.template).host;
+
+/** The servers that several sources come from. */
+const SHARED_HOSTS = new Set(
+  [...IMAGERY_SOURCES, ...HISTORIC_SOURCES].map(hostOf).filter((h, i, all) => all.indexOf(h) < i),
+);
 
 export class TileCache {
   private readonly opts: Required<TileCacheOptions>;
@@ -274,16 +290,18 @@ export class TileCache {
   }
 
   private queue(source: ImagerySource): PublisherQueue<WantedTile> {
-    const { limits, upstream } = source;
+    const { limits } = source;
     // by server, not by source: Italy's three years come from one
-    const { host } = new URL(upstream.kind === "wms" ? upstream.url : upstream.template);
+    const host = hostOf(source);
     let queue = this.queues.get(host);
     if (!queue) {
-      const { concurrency, ratePerSecond, burst } = this.opts;
+      const { ratePerSecond, burst } = this.opts;
+      const concurrency = Math.min(this.opts.concurrency, limits?.concurrency ?? Infinity);
       queue = new PublisherQueue({
         ...this.opts,
+        concurrency,
+        perService: SHARED_HOSTS.has(host) ? Math.max(1, concurrency - 2) : concurrency,
         ...(limits && {
-          concurrency: Math.min(concurrency, limits.concurrency),
           ratePerSecond: Math.min(ratePerSecond, limits.ratePerSecond),
           burst: Math.min(burst, limits.ratePerSecond * 4),
         }),
