@@ -50,6 +50,8 @@ Options looked at:
 - **Cars with alternatives below 1,000 km keep the search without bounds.** Alternatives are found by looking around
   the best route, which is what the bounds save, and at that length the old search is quick. It can miss the best
   route, so that one comes from a search of its own with the bounds: the same as in an answer without alternatives.
+  It runs at the same time, on a thread of its own, and is the shorter of the two: nobody waits for it. If it finds no way,
+  the other one stops too, and both are asked again one after the other with Valhalla's second pass.
   Whatever is cheaper or faster than it, or mostly the same, isn't offered as an alternative. Of
   288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
