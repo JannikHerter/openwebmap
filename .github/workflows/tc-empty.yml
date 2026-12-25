@@ -1,0 +1,35 @@
+name: Trial - rows after an empty line, which MOTIS doesn't read
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/empty.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  empty:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir -p out w; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          # this morning's files (read only, never "save"), as main's script prepares them
+          python3 -I scripts/data/transit-store.py restore >/dev/null; ls data/transit/feeds/*.zip | wc -l
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/scripts/data/transit-prepare-feed.py" -H "Authorization: Bearer $GH_TOKEN" -o prep-main.py
+          ls data/transit/feeds/*.zip | xargs -P4 -n8 python3 -I trial/lostrows.py >out/raw.txt
+          cut -d' ' -f1 out/raw.txt | sort -u >ids.txt; wc -l ids.txt
+          one() { python3 -I prep-main.py data/transit/feeds/$1.gtfs.zip w/$1 --first-day 2026-12-25 --days 60 >/dev/null 2>&1 || echo "ERR $1"; python3 -I trial/lostrows.py w/$1; rm -rf w/$1; }
+          export -f one; xargs -P3 -I{} bash -c 'one {}' <ids.txt >out/prepared.txt
+          echo "== raw"; grep -v 'lost: 0' out/raw.txt || true; echo "== as MOTIS gets them"; grep -v 'lost: 0' out/prepared.txt || true; echo "== only at the end: $(grep -c 'lost: 0' out/prepared.txt)"
+          for i in $(grep -v 'lost: 0' out/prepared.txt | cut -d' ' -f1 | sort -u); do mkdir -p out/hit; grep "^$i " out/prepared.txt >out/hit/$i.txt; done
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: empty, path: out, retention-days: 1 }
