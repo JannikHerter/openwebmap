@@ -192,7 +192,11 @@ const words = (s: string) => ` ${fold(s).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
 const speaks = (text: string, word: string) => {
   const w = words(word).trim();
   if (!w) return false;
-  return w.length > 4 ? text.includes(w) : new RegExp(` ${w}(s|en|n|e)? `).test(text);
+  if (w.length <= 4) return new RegExp(` ${w}(s|en|n|e)? `).test(text);
+  // ("Caramen" is no ramen: what is glued in front is a word)
+  for (let at = text.indexOf(w); at >= 0; at = text.indexOf(w, at + 1))
+    if (text[at - 1] === " " || !text.slice(Math.max(0, at - 3), at).includes(" ")) return true;
+  return false;
 };
 /**
  * What only looks like a dish: without its dots ("Bürgerstube"), or because it belongs to a town
@@ -206,7 +210,7 @@ const MADE_WITH =
   /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
 const NAMESAKE =
-  /seelachs|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
+  /seelachs|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|(hara bhara|kathi|see?kh|sheekh|shami|reshmi|malai|galouti|boti|paneer|tikka|murgh|tandoori|kashmiri|har[iy]+ali|gilafi)[- ](\p{L}+[- ])?keba[bp]s?|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
 /** Nor are "Maultaschen" what a "Maultaschensuppe" is. */
 const IN_A_SOUP = /(?<!\p{L})(maultaschen|nudel|kn[öo]del|sp[äa]tzle)-?(?=suppe)/giu;
 /** No coffee is in a "Matcha Latte", but matcha is. */
@@ -216,6 +220,10 @@ const FLAVOUR =
   /\p{L}*(muffin|cookie|brownie|donut|cheesecake|lebkuchen|gingerbread|spekulatius|speculoos)s?[- ](?=latte|cappuccino|frapp|shake|milkshake|macchiato|coffee|kaffee|eis(?!\p{L}))/giu;
 /** Nor is one in a "Fischplatte", a "Salatteller" or in "Rucolablätter". */
 const PLATTER = /(platten?|platters?|tellern?)(?!\p{L})|bl[äa]tter/giu;
+/** "Flädlesuppe | Kräuterpfannkuchen", "broth with crêpe strips": a soup, and no pancakes. */
+const IN_BROTH =
+  /^[^;]*(suppe(?!n)|br[üu]he|fl[äa]dle|consomm|bouillon|broth|soup(?!s)|soep(?!en))[^;]*$/iu;
+const PANCAKES = /\p{L}*(pfannkuchen|cr[êe]pes?|pancakes?|pannenkoek(en)?)(?!\p{L}*suppe)\p{L}*/giu;
 const plainly = (text: string) =>
   text
     .replace(MADE_WITH, " ")
@@ -228,7 +236,8 @@ const plainly = (text: string) =>
 function serves(text: string, dish: string): boolean {
   const whole = remember(WHOLE, dish, () => plainly(dish) !== dish);
   const [food, plain] = remember(FOOD, text, () => {
-    const food = text.replace(LOOKALIKE, " ");
+    const own = IN_BROTH.test(text) ? text.replace(PANCAKES, " ") : text;
+    const food = own.replace(LOOKALIKE, " ");
     return [words(food), words(plainly(food))] as const;
   });
   return speaks(whole ? food : plain, dish);
@@ -274,6 +283,11 @@ export function quoteOf({ quote: own, text }: Dish, dish: string[]): string {
   return word ? quote(text, word.index, word.index + word[0].length) : own;
 }
 
+function isNoon(time: AskStop["time"], now: Date): boolean | undefined {
+  const at = time?.at === "now" ? now.toTimeString().slice(0, 5) : time?.at;
+  return at ? at >= "11:00" && at <= "14:30" : undefined;
+}
+
 /**
  * Whether what is on the lunch menu is served then: on workdays at noon. `undefined`: the question
  * says too little.
@@ -283,13 +297,15 @@ function isLunchtime(place: Known, { time, traits }: AskStop, clock: Clock): boo
   if (time) {
     const holidays = clock.holidays(place.lon, place.lat);
     if (!spansOf(time, now).every(({ from }) => isWorkday(from, place, holidays))) return false;
-    const at = time.at === "now" ? now.toTimeString().slice(0, 5) : time.at;
-    if (at) return at >= "11:00" && at <= "14:30";
+    const noon = isNoon(time, now);
+    if (noon !== undefined) return noon;
     if (time.until && time.until > "15:00") return false;
   }
   return traits.some((t) => t.id === "lunchMenu" && !t.not) || undefined;
 }
 const isLunch = (d: Dish) => d.course === "lunch" || AT_NOON.test(d.name);
+
+const isDoner = (word: string) => /^d(ö|oe?)ner$/iu.test(word);
 
 /** Never a no: a dish that isn't on the menu we read may be on another one. */
 function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): Says {
@@ -314,7 +330,9 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
   if (mention) return { verdict: "yes", evidence: fromSite(mention) };
   for (const key of ["cuisine", "name", "description"]) {
     const value = place.tags[key];
-    if (value && dish.some((w) => serves(value, w)))
+    // (a kebab shop has döner, whatever its menu calls it)
+    const doner = key === "cuisine" && /kebab/.test(value ?? "") && dish.some(isDoner);
+    if (value && (doner || dish.some((w) => serves(value, w))))
       return { verdict: "yes", evidence: fromTag(place, `${key}=${value}`) };
   }
   return { verdict: "unknown" };
@@ -423,11 +441,19 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, clock: Clock):
   // ("DONNERSTAG . Schnitzel 12,90 €" is no price for a Sunday)
   // (and what lunch costs is a price for lunch only)
   const noon = isLunchtime(place, stop, clock) === true;
+  // (the evening's menu isn't there at noon, on no day)
+  const early =
+    noon || (isNoon(stop.time, now) ?? stop.traits.some((t) => t.id === "lunchMenu" && !t.not));
   const known = place.dishes.filter((d) => fresh(d.seen, now));
   const holds = (d: Dish) =>
-    d.course !== "special" && !ON_DAYS.test(d.name) && (noon || !isLunch(d));
+    d.course !== "special" &&
+    !ON_DAYS.test(d.name) &&
+    !(early && d.course === "dinner") &&
+    (noon || !isLunch(d));
   const held = known.filter(holds);
-  const menu = held.map((d) => (d.course === "lunch" ? { ...d, course: "main" as const } : d));
+  const menu = held.map((d) =>
+    d.course === "lunch" || d.course === "dinner" ? { ...d, course: "main" as const } : d,
+  );
   // ("Menü 2 9,40 €" at noon is one, whatever it is)
   const lunches = new Set(menu.filter((_, i) => isLunch(held[i] as Dish)));
   if (price.of === "coffee") {

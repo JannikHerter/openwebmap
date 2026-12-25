@@ -98,20 +98,67 @@ const isAllergens = (s: string) =>
     ].map((m) => m[0].toLowerCase()),
   ).size > 3;
 
+/** The fourteen that have to be named, with fish, milk, eggs and nuts, that are also food. */
+const ALLERGEN =
+  /krebstier|schalenfr[üu]cht|weichtier|lupin|schwefeldioxid|sulfit|farbstoff|konservierungsstoff|erdn[üu]ss|sesam|sellerie|senf|soja|gluten|weizen|crustace|mollus|celery|mustard|peanut|arachide|moutarde|c[ée]leri|selderij|mosterd|pinda|schaaldier|weekdier|fisch|fish|poisson|\bvis\b|milch|milk|lait|laktose|lactose|\beiern?\b|\beggs?\b|\boeufs?\b|n[üu]sse\b|\bnuts?\b/giu;
+const THEREOF =
+  /(?<!\p{L})(daraus|hieraus|davon|(gewonnene |hergestellte )?erzeugnisse?|products? thereof|(producten )?(daarvan|op basis van)|(produits )?(à base de|dérivés)|(spuren|verzicht) (von|auf)|traces of|sporen van|traces de)(?!\p{L})|(und|&) \p{L}+erzeugnisse/iu;
+/** "i) Sellerie", "k = Sesam", "d/ Fisch" */
+const LETTERED = /^\W*[a-z\d]{1,2}\s?[)=/:–-]+\s?\p{L}+/iu;
+/**
+ * "Fisch und Fischerzeugnisse", "Sellerie" on a line of its own among the others: what the letters
+ * stand for, and no dish.
+ */
+function isLegend(all: string[], at: number): boolean {
+  const own = all[at] as string;
+  const said = (s: string) => [...s.matchAll(ALLERGEN)].map((m) => m[0].toLowerCase());
+  const kinds = new Set(said(own));
+  if (own.length > 400 || !kinds.size) return false;
+  if (THEREOF.test(own)) return true;
+  if (own.length > 60 && kinds.size < 4) return false;
+  for (const step of [-1, 1])
+    for (let i = at + step, seen = 0; seen < 5; i += step) {
+      const line = all[i];
+      if (line === undefined || line.length > 60 || /\d[.,]\d\d|€/.test(line)) break;
+      // (the letters may stand on lines of their own)
+      if (line.length > 2) seen++;
+      for (const word of said(line)) kinds.add(word);
+    }
+  return kinds.size > (LETTERED.test(own) ? 2 : 4);
+}
+
+/** A house or a song that is called like a dish: "das Restaurant Zur Forelle", "„Die Forelle“". */
+const CALLED_SO = /\S\s+["„“»‚‘]?Zu[rm]\s+$|["„“»‚‘](Zu[rm]|Der|Die|Das)\s+$/u;
+/** "Bohnen aus Äthiopien, frisch geröstet" */
+const ROASTED =
+  /kaffee|coffee|koffie|caf[ée]|espresso|ger[öo]stet|r[öo]st(er|ung)|barista|arabica|robusta/iu;
+
 /** The dish words on a place's pages, each with the first sentence that has it and no "no". */
 export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, Source> {
   const out = new Map<string, Source>();
-  for (const doc of docs.filter((d) => !outdated(d)))
-    for (const s of sentences(doc.text)) {
+  for (const doc of docs.filter((d) => !outdated(d))) {
+    const all = sentences(doc.text);
+    for (const [at, s] of all.entries()) {
       let no: boolean | undefined;
       for (const m of s.matchAll(/\p{L}+/gu)) {
         const w = fold(m[0]);
         if (!known.has(w) || !known.has(umlaut(m[0]) ?? w) || out.has(w)) continue;
         // ("Was ist Ihre Lieblingspizza?" says nothing about the menu)
-        no ??= NEGATED.test(s) || /\?\P{L}*$/u.test(s) || NOT_OURS.test(s) || isAllergens(s);
+        no ??=
+          NEGATED.test(s) ||
+          /\?\P{L}*$/u.test(s) ||
+          NOT_OURS.test(s) ||
+          isAllergens(s) ||
+          isLegend(all, at);
         if (no) break;
         // "Ruff's Burger" is a name, and may be another business's
         if (/\p{Lu}\p{L}*['’`´]s\s+$/u.test(s.slice(0, m.index))) continue;
+        if (
+          CALLED_SO.test(s.slice(0, m.index)) ||
+          (/^(bohnen|beans)$/.test(w) &&
+            ROASTED.test(all.slice(Math.max(0, at - 5), at + 6).join(" ")))
+        )
+          continue;
         out.set(w, {
           url: doc.url,
           quote: shown(doc, quote(s, m.index, m.index + m[0].length)),
@@ -119,5 +166,6 @@ export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, S
         });
       }
     }
+  }
   return out;
 }

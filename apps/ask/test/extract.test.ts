@@ -473,16 +473,25 @@ Gutschein 50,00 €`,
       "Montag bis Freitag 11:30 - 14:00 Uhr",
     ]) {
       const both = `Karte\n${noon}\n${four}\nAbends\nRostbraten 24,90 €\nZander 26,90 €`;
-      expect(read(both), noon).toEqual([...all("lunch"), "main", "main"]);
+      expect(read(both), noon).toEqual([...all("lunch"), "dinner", "dinner"]);
     }
     for (const evening of [
       ...["Abends Di - Sa 17:30 - 22:00 Uhr", "Abends von Dienstag bis Samstag", "Abendkarte"],
       ...["Abends: Di - Sa ab 17:30 Uhr", "Abends (Di-Sa 17:30-22 Uhr)", "Abends à la carte"],
-      ...["Am Abend servieren wir", "Evenings from Tuesday to Saturday"],
+      ...["Am Abend servieren wir", "Evenings from Tuesday to Saturday", "Tous les soirs"],
+      ...["Ab 17 Uhr", "Ab 17:30 Uhr servieren wir", "From 5 pm", "Dinerkaart", "Für den Abend"],
     ]) {
       const both = `Karte\nMo - Fr 11:30 - 14:00 Uhr\n${four}\n${evening}\nRostbraten 24,90 €\nZander 26,90 €`;
-      expect(read(both).slice(0, 5), evening).toEqual([...all("lunch"), "main"]);
+      expect(read(both).slice(0, 5), evening).toEqual([...all("lunch"), "dinner"]);
     }
+    // (the evening's parts are the evening's too, and the usual menu is for everybody)
+    const parts2 = (heading: string) =>
+      read(
+        `Karte\nMittagstisch\n${four}\n${heading}\nVorspeisen\nBruschetta 7,50 €\nHauptgerichte\nRostbraten 24,90 €`,
+      ).slice(4);
+    expect(parts2("Abendkarte")).toEqual(["starter", "dinner"]);
+    expect(parts2("Speisekarte")).toEqual(["starter", "main"]);
+    expect(read(`Karte\nAbendkarte\n${four}`)).not.toContain("dinner");
     const open = `Karte\nMo - Fr 11:30 - 14:00 Uhr\nHauptgerichte\n${four}\nAbends bitten wir um Reservierung`;
     expect(read(open)).not.toContain("lunch");
     // (soups in front are the lunch menu's own)
@@ -509,6 +518,7 @@ Gutschein 50,00 €`,
       ...["Mittagstisch", "Mittagskarte Mo - Fr 11:30 - 14:30 Uhr", "Lunch 12:00 - 14:00"],
       ...["Unser Mittagstisch\nMo - Fr 11:30 - 14:00 Uhr", "Mittags 11:30 - 14:00 Uhr"],
       ...["Mo - Fr 11:30 - 14:00 Uhr", "Di - Fr 11.30 - 14.30", "Service midi 12h - 14h"],
+      ...["Mittags", "Mittags:", "Am Mittag", "Le midi", "’s Middags", "Lunchtime", "At lunch"],
     ];
     const evening = [
       ...["Abends", "Abends 17:30 - 22:00 Uhr.", "Abends Di - Sa 17:30 - 22:00 Uhr", "Dinner"],
@@ -539,7 +549,7 @@ Gutschein 50,00 €`,
             const courses = extractMenu(doc(text, { url })).map((d) => d.course);
             expect(courses, text).toEqual([
               ...lunch.map(() => "lunch"),
-              ...dinner.map(() => "main"),
+              ...dinner.map(() => "dinner"),
             ]);
           }
   }, 60_000);
@@ -1570,6 +1580,33 @@ describe("dishes a page names", () => {
     );
     expect(found("C Eier · D Fisch · E Erdnüsse · F Soja · L Sellerie · M Senf")).toEqual([]);
     expect(found("Fisch mit Sellerie in Senfsoße")).toEqual(["fisch", "sellerie"]);
+    // (one on each line, with their letters in front or on lines of their own)
+    const all = ["Gluten", "Krebstiere", "Eier", "Fisch", "Erdnüsse", "Soja", "Milch", "Sellerie"];
+    for (const list of [
+      all.join("\n"),
+      all.map((name, i) => `${i + 1}. ${name}`).join("\n"),
+      all.map((name, i) => `${"abcdefgh"[i]}\n${name}`).join("\n"),
+      "i) Sellerie\nj) Senf\nk) Sesam",
+      "4. Fisch und Fischerzeugnisse — fish and products thereof",
+      "Kann Spuren von Soja und Sellerie enthalten",
+    ])
+      expect(found(list), list).toEqual([]);
+    expect(found("Fleisch\nFisch\nVegetarisch\nCurry mit Milch\nSalate")).toEqual([
+      "fisch",
+      "curry",
+    ]);
+  });
+
+  it("takes no house or song that is called like a dish, and no coffee's beans", () => {
+    const known = new Set(["forelle", "bohnen"]);
+    const found = (text: string) => [...mentions([doc(text)], known).keys()];
+    for (const text of [
+      "Das Gedicht „Die Forelle“ vertonte Franz Schubert.",
+      "Unser Koch kommt aus dem Restaurant Zur Forelle in Musterstadt",
+      "Unsere Kaffeerösterei\nWir suchen Bohnen, die Charakter haben",
+    ])
+      expect(found(text), text).toEqual([]);
+    expect(found("Forelle Müllerin\nLammhaxe mit grünen Bohnen")).toEqual(["forelle", "bohnen"]);
   });
 
   it("takes no question and no other business's name for the menu", () => {

@@ -43,6 +43,8 @@ export type Course =
   | "special"
   /** Costs that much at lunchtime only. */
   | "lunch"
+  /** Stands on the evening's menu, where there is another one for lunch. */
+  | "dinner"
   | "other";
 
 export interface Dish extends Source {

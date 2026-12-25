@@ -286,7 +286,7 @@ const ADD_ONS =
   /^\W*extras?( (beilagen?|zutaten|toppings?|so(ß|ss)en|saucen|sauces))?\s*:|(?<!ohne |without )\b(mit|gegen) aufpreis\s*:/iu;
 /** "Mittags-Menü", "Mittagstisch / Business Lunch", "HAUPTGERICHTE MITTAGS": what follows is lunch. */
 const AT_LUNCH =
-  /^\W*(alle |unsere? ?|each |weekday |week ?day |daily |our )?(mittags?[- ]?(tisch|karte|men[uü]s?|angebote?|gerichte?|speisen?|essen)|business[- ]lunch|lunch[- ]?(menus?|specials?|deals?|time|karte|kaart|gerechten)?|(menu|formules?|plats?) (du |de )?midi|midi(?=\s*(\W*$|(du|de|en) )))(?!\p{L})(?!\s*(und|and|en|et|&|\+|\/|-)\s*(abend|dinner|diner|d[îi]ner))|\smittags:?$/iu;
+  /^\W*(alle |unsere? ?|each |weekday |week ?day |daily |our )?(mittags?[- ]?(tisch|karte|men[uü]s?|angebote?|gerichte?|speisen?|essen)|business[- ]lunch|lunch[- ]?(menus?|specials?|deals?|time|karte|kaart|gerechten)?|(menu|formules?|plats?) (du |de )?midi|midi(?=\s*(\W*$|(du|de|en) ))|(mittags|(am|zu) mittag|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)(?=\W*$))(?!\p{L})(?!\s*(und|and|en|et|&|\+|\/|-)\s*(abend|dinner|diner|d[îi]ner))|\smittags:?$/iu;
 /** "/uploads/Weinkarte.pdf", "getraenke-11-22.pdf" */
 const DRINKS_FILE =
   /(?<!sch)wein(karte|e\b|liste)|getr(ae|a|%c3%a4|a%cc%88|ä)nke|drinks|wine-?(list|card)|cocktail|dranken|boissons|vins\b/i;
@@ -306,10 +306,10 @@ const NEXT_PART =
  * abends 17:30 - 22:00 Uhr": the evening's dishes follow.
  */
 const EVENING_HEADING =
-  /^\W*((unsere?|our|onze?|nos|notre) )?(abends|abend(karte|essen|men[uü]|gerichte|angebot)|am abend|(menu |carte )?(du |le )soir|’?'?s avonds|avondkaart|avondmenu|in the evening|evenings?|dinner|diner|d[îi]ners?)(?!\p{L})|^\W*(speise|menü)karte abends?\W*$|(?<!\p{L})(mo|di|mi|do|fr|sa|so|tag|täglich|uhr)\.?,?\s*:?\s*abends(?!\p{L}).{0,30}$/iu;
+  /^\W*((unsere?|our|onze?|nos|notre) )?(abends|abend(karte|essen|men[uü]|gerichte|angebot)|am abend|(menu |carte )?(du |le )soir|’?'?s avonds|avondkaart|avondmenu|in the evening|evenings?|(tous )?les soirs|(f[üu]r|zu|zum) (den )?abend|dinerkaart|(ab|vanaf|dès|à partir de) (1[6-9]|2[01])([.:]\d\d)?\s?(uhr|uur|h)|from [4-9]([.:]\d\d)?\s?pm|dinner|diner|d[îi]ners?)(?!\p{L})|^\W*(speise|menü)karte abends?\W*$|(?<!\p{L})(mo|di|mi|do|fr|sa|so|tag|täglich|uhr)\.?,?\s*:?\s*abends(?!\p{L}).{0,30}$/iu;
 /** "Abends bitten wir um Reservierung", "Abends geschlossen" are none. */
 const ABOUT_EVENINGS =
-  /reserv|bitte|geschlossen|closed|gesloten|ferm[ée]|ruhetag|gruppen|(?<!\d|uhr|h)[.!?]\s*$/iu;
+  /reserv|bitte|ge[öo]ffnet|\bopen|ouvert|geschlossen|closed|gesloten|ferm[ée]|ruhetag|gruppen|(?<!\d|uhr|h)[.!?]\s*$/iu;
 const EVENING_PART =
   /^\W*((unsere|our|onze|nos) )?((speise|abend|haupt)karte|à la carte|dinner|diner|d[îi]ners?|abendessen)\W*$/iu;
 /** (Nobody asks for lunchtime's soups and puddings: they only don't cost that in the evening.) */
@@ -453,6 +453,7 @@ export function extractMenu(doc: Doc): Dish[] {
    * "Mittags 11:30 - 14:00 Uhr" above a dish; or "Mo - Fr 11:30 - 14:00 Uhr", where the evening's
    * dishes follow. Hours alone say nothing: "Warme Küche 11:30 - 14:00 Uhr" stands above all of it.
    */
+  const lastEvening = evenings.findLast((e) => pricedIn(e, e + 13) > 1) ?? -1;
   const isLunchHours = (i: number, named: boolean) => {
     const line = lines[i] as string;
     const late = (at: number[]) =>
@@ -466,8 +467,7 @@ export function extractMenu(doc: Doc): Dish[] {
       pricedIn(i + 1, i + 7) > 0 &&
       (/mittags|middag|lunch|(?<!\p{L})midi/iu.test(line) ||
         (named && !late([i - 3, i - 2, i - 1])) ||
-        (!costs[i]?.length &&
-          evenings.some((e) => e > i && pricedIn(i, e) > 0 && pricedIn(e, e + 13) > 1)))
+        (!costs[i]?.length && lastEvening > i && pricedIn(i, lastEvening) > 0))
     );
   };
   const lunchFile = LUNCH_FILE.test(doc.url.slice(doc.url.indexOf("/", 8)));
@@ -476,6 +476,8 @@ export function extractMenu(doc: Doc): Dish[] {
   /** And how many of its dishes are for lunch, not soups or drinks. */
   let lunches = 0;
   let lunchNamed = false;
+  /** Behind a lunch menu and a heading for the evening. */
+  let night = false;
   /** Where the current part's dishes begin. */
   let part = 0;
   /** Lines since the last price: a heading, a name, a description. */
@@ -495,23 +497,29 @@ export function extractMenu(doc: Doc): Dish[] {
     if (line.length < 60 && AT_LUNCH.test(line)) {
       const hours = i === 0 || lines.slice(i, i + 5).some((l) => LUNCH_HOURS.test(l));
       noon = { dishes: 0, hours, since: 0 };
-      [lunches, course, lunchNamed] = [0, "main", true];
+      [lunches, course, lunchNamed, night] = [0, "main", true, false];
     }
     // ("Mittagsmenü", the other parts' names, "Dienstag bis Freitag 11:30-14:30", and the dishes)
     else if (!noon?.dishes && isLunchHours(i, !!noon || lunchNamed)) {
       noon = { dishes: 0, hours: true, since: 0 };
-      [lunches, course] = [0, "main"];
+      [lunches, course, night] = [0, "main", false];
     }
     // (two dishes for lunch, and then the main courses; soups alone are the lunch menu's own)
+    const above = noon;
     if (noon && lunches > 1 && NEXT_PART.test(line)) noon = undefined;
-    if (noon && (EVENING_PART.test(line) || isEvening(i))) {
+    if (above && (EVENING_PART.test(line) || isEvening(i))) {
       // (a part of its own from here: what stood above it says nothing about its dishes)
-      if (noon.dishes) course = "main";
+      if (above.dishes) course = "main";
+      night = above.dishes > 0 && isEvening(i);
       noon = undefined;
     }
     // ("Abends" or "Mittags 11:30 - 14:00 Uhr", and then the dishes; but "Abendmenü" right above its
     // price is one)
-    const noonBegins = noon?.hours && !noon.dishes && !costs[i]?.length && LUNCH_HOURS.test(line);
+    const noonBegins =
+      noon &&
+      !noon.dishes &&
+      !costs[i]?.length &&
+      ((noon.hours && LUNCH_HOURS.test(line)) || (line.length < 60 && AT_LUNCH.test(line)));
     if ((isEvening(i) || noonBegins) && !isBare[i + 1]) {
       gap = [];
       return;
@@ -656,7 +664,9 @@ export function extractMenu(doc: Doc): Dish[] {
                   ? "special"
                   : lunchFile || noon
                     ? (AT_NOON[course] ?? course)
-                    : course;
+                    : night && (course === "main" || course === "other")
+                      ? "dinner"
+                      : course;
       // "Cola 0,33" is how much, not how dear
       if (kind === "drink" && price < 1) continue;
       const key = `${name.toLowerCase()} ${price}`;

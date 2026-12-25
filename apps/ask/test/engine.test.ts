@@ -610,6 +610,11 @@ describe("answers come from stored facts only", () => {
       ],
       // (what lunch costs says no starter, and no garlic bread)
       ["snacks", [...dear, dish("Bruschetta", 6.5, { course: "lunch" })]],
+      // (and what the evening's menu costs is no price for noon)
+      [
+        "dinner",
+        ["Rostbraten", "Rouladen", "Gulasch"].map((w) => dish(w, 9.8, { course: "dinner" })),
+      ],
       // (nor is it a no, when there are pizzas in another part of the menu)
       ["pizzas", [...dear, dish("Pizza Salami", 9.5, { course: "other" })]],
     ] as Array<[string, Dish[]]>)
@@ -637,8 +642,9 @@ describe("answers come from stored facts only", () => {
     expect(says({ traits: [{ id: "lunchMenu", optional: true }] })[0]).toEqual(["lunch", "noon"]);
     expect(says({ time: { day: "we", at: "12:30" } })[0]).toEqual(["lunch", "noon"]);
     expect(says({ time: { day: "we", at: "19:00" }, dish: ["curry"] })[0]).toEqual([]);
-    expect(says({})).toEqual([[], ["lunch", "monday", "noon", "pizzas", "snacks"]]);
-    expect(says({ dish: ["schnitzel"] })).toEqual([[], ["monday"]]);
+    expect(says({ time: { day: "we", at: "19:00" } })[0]).toEqual(["dinner"]);
+    expect(says({})).toEqual([["dinner"], ["lunch", "monday", "noon", "pizzas", "snacks"]]);
+    expect(says({ dish: ["schnitzel"] })).toEqual([[], ["dinner", "monday"]]);
     expect(says({ dish: ["kässpätzle"] })[0]).toEqual([]);
     // (what is for lunch on workdays, nobody gets on a Saturday or a holiday, nor the dish itself)
     for (const day of ["sa", "su"])
@@ -653,6 +659,48 @@ describe("answers come from stored facts only", () => {
     expect(says({ ...masala, time: { day: "we", at: "19:00" } })[0]).toEqual([]);
     expect(says({ ...masala, time: { day: "sa" } })[0]).toEqual([]);
     db.close();
+  });
+
+  it("takes no word for a dish that only stands in another one's name", () => {
+    const proves = (name: string, wanted: string) => {
+      const db = new Store(":memory:", true);
+      db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+      const tags = { amenity: "restaurant", name: "Gasthof" };
+      db.add({ id: "x", lon: 10, lat: 48.4, tags }, [], [dish(name, 9)]);
+      const stop = { find: ["amenity=restaurant"], traits: [], nearby: [], dish: [wanted] };
+      const query = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer(
+        { query: query as unknown as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      db.close();
+      return stops[0]?.fits.length === 1;
+    };
+    for (const [name, wanted] of [
+      ...[
+        ["Caramen", "ramen"],
+        ["Hara Bhara Kebab", "döner"],
+        ["Flädlesuppe | Kräuterpfannkuchen", "pfannkuchen"],
+      ],
+      ...[
+        ["Broth with crêpe strips", "crêpe"],
+        ["Curry Style Pommes", "curry"],
+        ["Taco Style Pizza", "taco"],
+      ],
+    ] as Array<[string, string]>)
+      expect(proves(name, wanted), name).toBe(false);
+    for (const [name, wanted] of [
+      ...[
+        ["Misoramen", "ramen"],
+        ["Käsespätzle", "spätzle"],
+        ["Vegane Poké Style Bowl", "poke"],
+      ],
+      ...[
+        ["Pfannkuchen mit Apfelmus", "pfannkuchen"],
+        ["Döner Kebab", "döner"],
+      ],
+    ] as Array<[string, string]>)
+      expect(proves(name, wanted), name).toBe(true);
   });
 
   it("proves a vegetarian burger by its own words, and by no list it stands in", () => {
