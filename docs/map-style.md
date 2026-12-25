@@ -61,6 +61,31 @@ deploy the change**, or let the style do without for a month. The archive says w
 from with MapLibre's own evaluator: the same features for every layer of every style, the same value
 for every property. `--styles=<dir>` adds the styles of a released app.
 
+## Tiles left out
+
+An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
+enlarge the coarser tile there. **No archive does it yet**, and nothing writes such tiles: this is what the
+apps are ready for.
+
+A left-out tile isn't simply missing: it is the eleven bytes `owm:coarser`, compressed like the
+archive's other tiles (`packages/shared/src/coarser-tile.ts`). All of them can share one copy.
+
+| In the archive | Web app | Android app |
+|---|---|---|
+| `owm:coarser` | the coarser tile, enlarged: `pmtiles.ts` answers 404, and MapLibre goes up zoom by zoom because the source is `sparse` | the same: MapLibre Native can't read the tile and keeps the coarser one. Tried with the released 0.9.0 |
+| no entry (open sea) | empty, as before | empty, as before |
+| a tile that fails to load | an error as before: never replaced by a coarser one through this, and asked for again | as before |
+
+- **The web app must be deployed before the first such archive.** Versions before this say "The map can't be loaded right now" at zoom 17.
+  Released Android apps are fine.
+- **The coarser tile has to be there.** Leave out a tile only with a real one above it, and keep the basemap whole up to zoom 10 at least:
+  an area saved offline reaches 5 zooms up from the view, at most from zoom 15.
+- **Contour lines** end a tile before the edge on the web: each tile needs its eight neighbours.
+- What reads tiles itself (search in saved maps, contours, height profiles, the link preview's image) takes a left-out
+  tile for none.
+- Android's 3D view reads tiles in a WebView and has an answer of its own (`TerrainTiles.answer`): 404 for a left-out tile, zero bytes
+  for a missing one and for one that couldn't be read.
+
 ## POIs
 
 Each kind in `POI_KINDS` (361 of them) has a **POI category**, which sets the circle and label

@@ -4,7 +4,7 @@ The search knew how DE, NL, BE, LU, AT and CH write addresses ([expansion audit]
 findings 5, 7 and 18). In Prague it read the postcode `110 00` as house number 110, in Madrid it found
 nothing for "Calle Mayor 1, 3º B", and "Ermou 10, Athina" had no answer because the index has "Ερμού".
 
-Now every country is a row of one table, [`apps/geocoder/src/countries.json`](../../apps/geocoder/src/countries.json)
+Now every country is a row of one table, [`engine/crates/owm-search/src/countries.json`](../../engine/crates/owm-search/src/countries.json)
 (53 countries): postcode patterns, languages, the order of an address, abbreviations, generic street
 words, words written in one with the name, double house numbers, blocks. How the search uses it:
 [architecture](../architecture.md). How to add or change a row: [development](../development.md#search-geocoder).

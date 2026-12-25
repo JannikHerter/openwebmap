@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
+import { describeError } from "@openwebmap/shared/errors";
 import { config } from "./config.ts";
+import { waitForSlowHosts } from "./connect.ts";
 import { enabledSources } from "./enabled.ts";
 import { LiveTrafficThread } from "./live-thread.ts";
 import { Matcher } from "./matcher.ts";
@@ -31,6 +33,7 @@ import { createMivSource } from "./sources/miv.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
 import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
+import { createSctSource } from "./sources/sct.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
 import { createVegagerdinSource } from "./sources/vegagerdin.ts";
 import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
@@ -38,6 +41,8 @@ import { TrafficState } from "./state.ts";
 import { ValhallaClient } from "./valhalla.ts";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
+
+waitForSlowHosts();
 
 const allSources: TrafficSource[] = [
   createAutobahnSource(),
@@ -67,6 +72,7 @@ const allSources: TrafficSource[] = [
   createVegagerdinSource(),
   createA22Source(),
   createBarcelonaFlowSource(),
+  createSctSource(),
 ];
 const enabled = enabledSources(allSources, config.sources, config.countries);
 
@@ -208,8 +214,8 @@ async function runSource(source: TrafficSource) {
     );
     scheduleLiveWrite();
   } catch (err) {
-    state.markError(source.info.id, err as Error);
-    log(`${source.info.id}: poll failed: ${(err as Error).message}`);
+    state.markError(source.info.id, err);
+    log(`${source.info.id}: poll failed: ${describeError(err)}`);
   } finally {
     running.delete(source.info.id);
     const delayS = stale ? 5 : source.info.pollIntervalS;

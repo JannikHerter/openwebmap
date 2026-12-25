@@ -77,6 +77,7 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.isElsewhere
+import org.openwebmap.app.core.geo.toMph
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
@@ -330,7 +331,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     overflow = TextOverflow.Ellipsis,
                 )
                 next != null && state.turnShown == TurnShown.LIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    OwmIcon(maneuverIcon(next.type), null, size = if (compact) 36.dp else 52.dp)
+                    OwmIcon(maneuverIcon(next.type, next.driveOnLeft), null, size = if (compact) 36.dp else 52.dp)
                     Column(Modifier.padding(start = if (compact) 8.dp else 16.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -387,7 +388,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         Text(stringResource(R.string.thenLabel), Modifier.padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
                         // for a screen reader the arrow is the instruction it stands for
                         OwmIcon(
-                            maneuverIcon(after.type),
+                            maneuverIcon(after.type, after.driveOnLeft),
                             tidyInstruction(withOneLanguage(after.instruction, after.streetNames, strings.language), strings.language),
                             size = 20.dp,
                         )
@@ -433,7 +434,7 @@ private fun StepsButton(turns: List<Maneuver>, progress: Progress, strings: AppS
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                OwmIcon(maneuverIcon(turn.type), null, size = 26.dp)
+                                OwmIcon(maneuverIcon(turn.type, turn.driveOnLeft), null, size = 26.dp)
                                 Column(Modifier.padding(start = 16.dp)) {
                                     Text(displayDistance(distance, locale), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                                     Text(tidyInstruction(withOneLanguage(turn.instruction, turn.streetNames, strings.language), strings.language))
@@ -493,30 +494,35 @@ private fun NoticeLine(icon: Int, text: String) {
     }
 }
 
-/** Round speed-limit sign and the current speed (red when clearly above the limit). */
+/**
+ * Round speed-limit sign and the current speed (red when clearly above the limit), both in the
+ * unit of the signs at the road, whatever unit distances are shown in.
+ */
 @Composable
 private fun Speed(state: NavState, modifier: Modifier) {
     if (state.arrived) return
-    val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { (it * 3.6).roundToInt() }
+    val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { it * 3.6 }
     val limit = state.speedLimit?.takeIf { it.known }
     if (kmh == null && limit == null) return
-    val over = limit?.kph != null && kmh != null && kmh > limit.kph * 1.05 + 2
+    val over = limit?.kph != null && kmh != null && kmh.roundToInt() > limit.kph * 1.05 + 2
+    val posted = limit?.kph?.let { if (state.mph) toMph(it.toDouble()) else it }
     Row(modifier.testTag("navSpeed"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (limit != null) {
-            val label = limit.kph?.let { stringResource(R.string.speedLimit, it) } ?: stringResource(R.string.noSpeedLimit)
+            val label = posted?.let { stringResource(if (state.mph) R.string.speedLimitMph else R.string.speedLimit, it) }
+                ?: stringResource(R.string.noSpeedLimit)
             Box(
                 Modifier.size(52.dp).clip(CircleShape).background(if (limit.kph != null) Color(0xFFDC2626) else Color(0xFF374151))
                     .padding(5.dp).clip(CircleShape).background(Color.White).semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(limit.kph?.toString() ?: "∕", color = Color(0xFF111827), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(posted?.toString() ?: "∕", color = Color(0xFF111827), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
         }
         if (kmh != null) {
             Surface(shape = RoundedCornerShape(14.dp), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$kmh", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                    Text("km/h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${if (state.mph) toMph(kmh) else kmh.roundToInt()}", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    Text(if (state.mph) "mph" else "km/h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

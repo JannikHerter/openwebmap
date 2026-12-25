@@ -4,10 +4,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /*
- * Port of apps/geocoder/src/countries.rs: how addresses are written in each country. The table
+ * Port of engine/crates/owm-search/src/countries.rs: how addresses are written in each country. The table
  * itself (countries.json) isn't in the app: a region's search index has the rows of its
  * countries (`address_rules` in its meta table). Both are checked against
- * apps/geocoder/testdata/address-vectors.json.
+ * engine/crates/owm-search/testdata/address-vectors.json.
  */
 
 /** A row of countries.json; `address` (the order) is only for display, see core/text/AddressOrder.kt. */

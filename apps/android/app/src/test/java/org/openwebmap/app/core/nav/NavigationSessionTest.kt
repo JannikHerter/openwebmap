@@ -2221,6 +2221,42 @@ class NavigationSessionTest {
         assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
     }
 
+    /** Metres east of home along one straight street. */
+    private fun street(m: Double) = LngLat(6.95 + m / 70_120, 50.943)
+
+    /** To the bakery and back home the same way, to a door 10 m west of where the car is parked. */
+    private fun startOutAndBack(nav: Nav) {
+        fun maneuver(type: Int, at: Int, to: Int, lengthM: Double, stop: Int? = null) =
+            Maneuver(type, "Maneuver $type", stop, lengthM = lengthM, timeS = lengthM / 14, beginShapeIndex = at, endShapeIndex = to)
+        val outAndBack = route.copy(
+            shape = listOf(street(0.0), street(1500.0), street(-10.0)),
+            maneuvers = listOf(maneuver(1, 0, 1, 1500.0), maneuver(4, 1, 1, 0.0, stop = 1), maneuver(1, 1, 2, 1510.0), maneuver(4, 2, 2, 0.0)),
+            lengthM = 3010.0,
+            timeS = 215.0,
+        )
+        val home = Place(id = "N1", name = "Home", lngLat = street(0.0))
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = street(1500.0))
+        nav.session.start(outAndBack, listOf(home, bakery, home.copy(lngLat = street(-10.0))), RouteOptions())
+    }
+
+    @Test
+    fun `out and back on one street, the trip begins on the way out`() = navTest {
+        startOutAndBack(this)
+        // GPS puts the parked car 6 m west: nearer to the end of the route than to its start
+        session.onFix(fix(street(-6.0), accuracyM = 8.0).copy(speedMps = 0.0))
+        assertFalse(state.arrived)
+        for (m in listOf(20.0, 500.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        assertEquals(2510.0, state.progress!!.remainingM, 5.0)
+        assertEquals(emptyList<String>(), voice.texts)
+    }
+
+    @Test
+    fun `the trip opened again on the way back goes on there once the car moves`() = navTest {
+        startOutAndBack(this)
+        for (m in listOf(800.0, 770.0, 740.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        assertEquals(750.0, state.progress!!.remainingM, 5.0)
+    }
+
     @Test
     fun `turned round before a stop, driving on away from it does not reach it on the way back`() = navTest {
         // one straight street, out to the bakery and back home

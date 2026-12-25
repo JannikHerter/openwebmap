@@ -6,14 +6,14 @@
 # docs/android-performance.md#on-ci-the-android-perf-job). Advisory: not a required check. The
 # table is in the job's summary, the raw numbers in `android-perf-<n>`.
 #
-# Runs on PRs with the `perf` label that change what the benchmarks time, and by hand: Actions →
+# Runs on PRs that change what the benchmarks time when the `perf` label is set, and by hand: Actions →
 # Android speed → Run workflow (a branch against its merge base with main; `aa` compares main
 # with itself, to measure the noise again). Not on every PR, as web-perf.yml.
 name: Android speed
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [labeled]
     paths:
       - apps/android/app/src/main/java/org/openwebmap/app/core/**
       - apps/android/app/src/main/java/org/openwebmap/app/map/StyleLayers.kt
@@ -42,11 +42,11 @@ permissions:
 
 jobs:
   android-perf:
-    # another label, or a PR without `perf`: nothing to do (as in web-perf.yml)
+    # when `perf` is set, and once more when the PR is finished (as in web-perf.yml)
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'perf') ||
-      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'perf'))
+      github.event.label.name == 'perf' ||
+      (github.event.label.name == 'ready-to-merge' && contains(github.event.pull_request.labels.*.name, 'perf'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

@@ -324,6 +324,14 @@ const LONG_WALK_SEARCH_MS = 2_000;
 const LONG_WALK_LAST_MS = 8_000;
 
 /**
+ * When MOTIS' first search took longer than this, those for better trips (transfers.ts,
+ * longwalks.ts) together get this share of that time: the apps wait 15 s, and the first answer
+ * is right without them. What missed changes cost has a limit of its own.
+ */
+const SLOW_MS = 3_000;
+const SLOW_MORE = 0.3;
+
+/**
  * MOTIS' answer (`plain`, its trips filled in) with those trips that walk farther than asked
  * for to the first or from the last stop and are worth it (longwalks.ts).
  */
@@ -344,6 +352,8 @@ async function planLongWalks(
     exits?: StationExits;
     /** When the plan goes out without them (epoch ms). */
     until: number;
+    /** Only in the first stretch of the page: there is no time for more. */
+    once: boolean;
   },
   signal: AbortSignal,
 ): Promise<MotisPlan> {
@@ -396,7 +406,7 @@ async function planLongWalks(
     return found.flatMap((r) => r.itineraries);
   };
   const trips = filled.map((it, i) => ({ it, at: timeOn(page, kept[i] ?? it) }));
-  for (const stretch of stretches(page)) {
+  for (const stretch of stretches(page).slice(0, q.once ? 1 : undefined)) {
     const far = new Map<MotisItinerary, number>();
     for (const it of await search(stretch)) {
       const long = realWalks(it, q.preMaxS, q.postMaxS);
@@ -650,6 +660,8 @@ export async function plan(
       direct,
       itineraries: [],
     };
+  /** When the searches for better trips must be done (epoch ms), if the first one was slow. */
+  const slow: { until?: number } = {};
   // with the walks between stops; not in a wheelchair: they have whatever steps there are
   const routed = new URLSearchParams(query);
   routed.set("useRoutedTransfers", String(!wheelchair));
@@ -673,11 +685,19 @@ export async function plan(
   };
   const search = async () => {
     if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal);
+    const began = Date.now();
     const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal);
+    const tookMs = Date.now() - began;
+    if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
     try {
-      const itineraries = await withoutPointlessWalks(res.itineraries, query, window?.time, (q) =>
-        deps.motis.plan(q, fromOffsets, toOffsets, signal),
-      );
+      const itineraries = await withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
+        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal);
+        const leftMs = Math.max(0, slow.until - Date.now());
+        q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
+        const deadline = AbortSignal.timeout(leftMs);
+        const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop), stop);
+      });
       return { ...res, itineraries };
     } catch (e) {
       // (the trips are right, some may walk more than they need to)
@@ -732,10 +752,12 @@ export async function plan(
   if (!page || !day) return shown(found.res);
   const share = (day.to - day.from) / (page.to - page.from);
   const tookMs = Date.now() - asked;
-  if (tookMs * share > LONG_WALK_SEARCH_MS || tookMs > LONG_WALK_LAST_MS) return shown(found.res);
-  const deadline = AbortSignal.timeout(LONG_WALK_MS);
+  const leftMs = slow.until ? slow.until - Date.now() : LONG_WALK_MS;
+  if (tookMs * share > Math.min(LONG_WALK_SEARCH_MS, leftMs) || tookMs > LONG_WALK_LAST_MS)
+    return shown(found.res);
+  const deadline = AbortSignal.timeout(leftMs);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  const until = Date.now() + LONG_WALK_MS;
+  const until = Date.now() + leftMs;
   const longer = await raceAbort(
     longWalkLimiter.run(() =>
       planLongWalks(
@@ -752,6 +774,7 @@ export async function plan(
           otherStart: startSides.slice(1),
           otherDest: destSides.slice(1),
           until,
+          once: !!slow.until,
           ...(deps.stationExits ? { exits: deps.stationExits } : {}),
         },
         stop,

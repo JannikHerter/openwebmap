@@ -373,7 +373,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val insetTopPx = if (keepMapPadding) 0 else with(density) { insets.calculateTopPadding().roundToPx() }
         val insetBottomPx = if (keepMapPadding) 0 else with(density) { insets.calculateBottomPadding().roundToPx() }
 
-        MapSurface(mapEvents, Modifier.fillMaxSize())
+        MapSurface(mapEvents, Modifier.fillMaxSize(), followingDrive = navigating && ui.navCamera == NavCamera.FOLLOW)
         if (steps != null && turn != null) {
             val map = controller
             DisposableEffect(map, steps) {
