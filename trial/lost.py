@@ -12,9 +12,12 @@ def one(k):
     x = json.loads(get(*a)[2]); first = json.loads(get(*b)[2]); y = its(first); pages = 0
     left = lambda: [i for i in its(x) if not any(j[0] >= i[0] and j[1] <= i[1] and j[2] <= i[2] for j in y)]
     at_first = left(); p = first
-    while left() and pages < 8 and p.get("nextPageCursor"):
-        p = json.loads(get(b[0] + "&pageCursor=" + urllib.parse.quote(p["nextPageCursor"]), b[1])[2]); y += its(p); pages += 1
-        if not p.get("itineraries") and pages > 3: break
+    for way in ("nextPageCursor", "previousPageCursor"):   # (both: a full first list pushes a trip to either side)
+        p = first
+        for n in range(8):
+            if not left() or not p.get(way): break
+            p = json.loads(get(b[0] + "&pageCursor=" + urllib.parse.quote(p[way]), b[1])[2]); y += its(p); pages += 1
+            if not p.get("itineraries") and n > 2: break
     return k, len(its(x)), at_first, left(), pages
 total = 0
 with concurrent.futures.ThreadPoolExecutor(3) as ex:
