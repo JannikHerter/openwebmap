@@ -38,6 +38,7 @@ jobs:
           done
           gh release view "${TIMETABLE%%/*}" --json assets -q '.assets[]|select(.state=="uploaded")|"\(.name) \(.size)"' >"$RUNNER_TEMP/assets"
           python3 -I .github/trial/whole.py "${TIMETABLE#*/}" "$RUNNER_TEMP/assets"
+          [[ ${NEXT:-} != */part-search* || -s .github/trial/tr-questions.jsonl ]] || { echo "::error::no tr-questions.jsonl"; exit 1; }
           for a in ${NEXT:-}; do gh api "repos/$GH_REPO/actions/runs/${a%%/*}/artifacts?name=${a#*/}" --jq '.artifacts[]|select(.expired|not)|.name' | grep . || { echo "::error::no artifact $a"; exit 1; }; done
       - name: A serving host
         run: |
@@ -114,6 +115,12 @@ jobs:
           { ls -l data/valhalla data/valhalla/lower-bounds; du -sh data/geocoder/index; df -h /; } | tee -a out/host.txt
           [[ -s data/valhalla/lower-bounds/road.bounds ]]
           python3 -I .github/trial/tr.py requests/wide.json requests/wide-tr.json | tee -a out/host.txt
+          # searches in Türkiye: the new index has to be there, and the list of questions
+          if [[ -n ${NEXT_SEARCH:-} ]]; then
+            [[ -s .github/trial/tr-questions.jsonl ]] || { echo "::error::no tr-questions.jsonl"; exit 1; }
+            node .github/trial/tr-search.ts requests/wide-tr.json .github/trial/tr-questions.jsonl requests/wide-tr2.json | tee -a out/host.txt
+            mv requests/wide-tr2.json requests/wide-tr.json
+          fi
       - name: The same with the next graph
         if: env.NEXT
         run: .github/trial/search-test.sh g49 "wide wide-tr" $NEXT_GEOCODERS
