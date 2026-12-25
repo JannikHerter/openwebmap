@@ -1,21 +1,31 @@
-import type { ReviewsResponse } from "@openwebmap/shared";
+import type { PlaceReview, ReviewOriginal, ReviewsResponse } from "@openwebmap/shared";
 import { type FormEvent, useEffect, useState } from "react";
 import { formatDecimal } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
-import { locale, t, tn } from "../lib/i18n.ts";
+import { locale, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { normalize } from "../search/intent.ts";
 import { nativeName, type Place } from "../search/photon.ts";
+import { ConfirmDialog } from "../ui/ConfirmDialog.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { publishReview, ratingToStars } from "./mangrove.ts";
-import { osmRef, ratedHere, rememberRated, reviewable } from "./ratings.ts";
+import {
+  deleteReview,
+  filledStars,
+  MAX_NICKNAME,
+  MAX_OPINION,
+  type OwnReview,
+  publishEdit,
+  publishReview,
+  type ReviewChange,
+  ratingToStars,
+  reviewToEdit,
+} from "./mangrove.ts";
+import { forgetSummary, osmRef, ratedHere, rememberRated, reviewable } from "./ratings.ts";
+import { useOwnKeys } from "./reviewKeys.ts";
 
 /** "1 star", "4 stars", "3.5 stars" */
 export const starsLabel = (n: number) => tn("reviewStars", n, { n: formatDecimal(n) });
-
-/** How many of five stars are filled. Mangrove ratings: 0 is one star, 100 is five. */
-const filledStars = (rating: number) => Math.max(1, Math.min(5, Math.round(ratingToStars(rating))));
 
 /** A rating as five small stars, read as `label`. */
 export const Stars = ({ filled, label }: { filled: number; label: string }) => (
@@ -27,7 +37,7 @@ export const Stars = ({ filled, label }: { filled: number; label: string }) => (
 );
 
 /** Who wrote it and when: "Anna, Nov 2026". */
-const meta = (r: ReviewsResponse["reviews"][number]) =>
+const meta = (r: PlaceReview) =>
   [
     r.nickname,
     r.date ? new Date(r.date).toLocaleDateString(locale, { month: "short", year: "numeric" }) : "",
@@ -44,8 +54,12 @@ export function PlaceReviews({ place }: { place: Place }) {
   const [subject, setSubject] = useState<string>();
   /** Writing a review; a number when it was started by tapping that many stars. */
   const [writing, setWriting] = useState<false | true | number>(false);
-  const [published, setPublished] = useState(false);
+  /** The review of this device in the form instead, as it was signed. */
+  const [editing, setEditing] = useState<{ review: OwnReview; original: ReviewOriginal }>();
+  /** What was just done here. */
+  const [done, setDone] = useState<MessageKey>();
   const [reload, setReload] = useState(0);
+  const ownKeys = useOwnKeys();
   useEffect(() => {
     setData(undefined);
     setQuery("");
@@ -79,28 +93,40 @@ export function PlaceReviews({ place }: { place: Place }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new place starts afresh
   useEffect(() => {
     setWriting(false);
-    setPublished(false);
+    setEditing(undefined);
+    setDone(undefined);
   }, [place]);
 
   if (!data) return null;
+  const changed = (what: MessageKey) => {
+    setWriting(false);
+    setEditing(undefined);
+    setDone(what);
+    rememberRated(osmRef(place));
+    forgetSummary(place);
+    setReload((n) => n + 1);
+  };
+  const said = done ? (
+    <p className="muted review-source" role="status">
+      {t(done)}
+    </p>
+  ) : null;
   const write =
     writing && subject ? (
       <ReviewForm
-        name={subject}
-        place={place}
-        {...(typeof writing === "number" ? { initialStars: writing } : {})}
+        {...(typeof writing === "number" ? { stars: writing } : {})}
         onCancel={() => setWriting(false)}
-        onPublished={() => {
-          setWriting(false);
-          setPublished(true);
-          setReload((n) => n + 1);
+        publish={async (review) => {
+          await publishReview({
+            name: subject,
+            lngLat: place.lngLat,
+            ...review,
+            ...(place.osm ? { osm: osmRef(place) } : {}),
+          });
+          changed("reviewThanks");
         }}
       />
-    ) : published ? (
-      <p className="muted review-source" role="status">
-        {t("reviewThanks")}
-      </p>
-    ) : data.count ? (
+    ) : done === "reviewThanks" ? null : data.count ? (
       <p className="muted review-source">
         <button type="button" className="link-button" onClick={() => setWriting(true)}>
           {t("writeReview")}
@@ -119,13 +145,23 @@ export function PlaceReviews({ place }: { place: Place }) {
         </p>
       </div>
     );
-  if (!data.count) return write;
+  if (!data.count)
+    return (
+      <>
+        {said}
+        {write}
+      </>
+    );
+  // this device's own first: they must be among the few shown to be edited
+  const own = (r: PlaceReview): OwnReview | undefined =>
+    r.id && r.kid && ownKeys.has(r.kid) ? { id: r.id, kid: r.kid } : undefined;
+  const reviews = [...data.reviews.filter(own), ...data.reviews.filter((r) => !own(r))];
   // Search all the opinions the service sent, including those beyond the preview.
-  const written = data.reviews.filter((r) => r.opinion?.trim());
+  const written = reviews.filter((r) => r.opinion?.trim());
   const term = normalize(query);
   const visible = term
     ? written.filter((r) => normalize(r.opinion ?? "").includes(term))
-    : data.reviews.slice(0, 3);
+    : reviews.slice(0, 3);
   return (
     <section className="place-reviews" aria-label={t("reviews")}>
       <h3>
@@ -156,8 +192,7 @@ export function PlaceReviews({ place }: { place: Place }) {
       {visible.length ? (
         <ul>
           {visible.map((r, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: reviews have no stable id here
-            <li key={i}>
+            <li key={r.id ?? i}>
               {r.rating !== undefined ? (
                 <Stars
                   filled={filledStars(r.rating)}
@@ -178,6 +213,24 @@ export function PlaceReviews({ place }: { place: Place }) {
                   {...(r.url ? { href: r.url } : {})}
                 />
               </span>
+              {r.photos ? <ReviewPhotos photos={r.photos} /> : null}
+              {editing && editing.review.id === r.id ? (
+                <ReviewForm
+                  original={editing.original}
+                  onCancel={() => setEditing(undefined)}
+                  publish={async (change) => {
+                    if (await publishEdit(editing.review, editing.original, change))
+                      changed("reviewChanged");
+                    else setEditing(undefined);
+                  }}
+                />
+              ) : (
+                <OwnReviewActions
+                  review={own(r)}
+                  onEdit={setEditing}
+                  onDeleted={() => changed("reviewDeleted")}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -186,8 +239,88 @@ export function PlaceReviews({ place }: { place: Place }) {
           {term ? t("noMatchingReviews") : t("noReviews")}
         </p>
       )}
+      {said}
       {write}
     </section>
+  );
+}
+
+/** The reviewer's photos, small; a tap opens one whole. One that doesn't load is left out. */
+function ReviewPhotos({ photos }: { photos: NonNullable<PlaceReview["photos"]> }) {
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  const shown = photos.filter((p) => !broken.has(p.url));
+  if (!shown.length) return null;
+  return (
+    <span className="review-photos">
+      {shown.map((p) => (
+        <a key={p.url} href={p.url} target="_blank" rel="noopener noreferrer">
+          <img
+            src={p.url}
+            alt={p.label ?? t("reviewPhoto")}
+            width={88}
+            height={88}
+            loading="lazy"
+            decoding="async"
+            onError={() => setBroken((b) => new Set(b).add(p.url))}
+          />
+        </a>
+      ))}
+    </span>
+  );
+}
+
+/** Edit and delete, under a review that a key of this device signed. */
+function OwnReviewActions({
+  review,
+  onEdit,
+  onDeleted,
+}: {
+  review: OwnReview | undefined;
+  onEdit: (e: { review: OwnReview; original: ReviewOriginal }) => void;
+  onDeleted: () => void;
+}) {
+  const [state, setState] = useState<"idle" | "loading" | "failed" | "deleting">("idle");
+  if (!review) return null;
+  return (
+    <span className="review-own">
+      <button
+        type="button"
+        className="link-button"
+        disabled={state === "loading"}
+        onClick={() => {
+          setState("loading");
+          reviewToEdit(review)
+            .then((original) => {
+              setState("idle");
+              onEdit({ review, original });
+            })
+            .catch(() => setState("failed"));
+        }}
+      >
+        {t("reviewEdit")}
+      </button>
+      <button type="button" className="link-button" onClick={() => setState("deleting")}>
+        {t("reviewDelete")}
+      </button>
+      {state === "failed" ? (
+        <span className="status error" role="alert">
+          {t("reviewChangeFailed")}
+        </span>
+      ) : null}
+      {state === "deleting" ? (
+        <ConfirmDialog
+          title={t("reviewDelete")}
+          text={t("reviewDeleteAsk")}
+          action={t("reviewDelete")}
+          failed={t("reviewChangeFailed")}
+          run={async () => {
+            await deleteReview(review);
+            onDeleted();
+          }}
+          onClose={() => setState("idle")}
+        />
+      ) : null}
+    </span>
   );
 }
 
@@ -217,23 +350,29 @@ export function StarButtons({
   );
 }
 
-/** Stars and a few words, signed on this device and published openly (see mangrove.ts). */
+/**
+ * Stars and a few words, signed on this device and published openly (see mangrove.ts): a new
+ * review, or the edit of one (`original`).
+ */
 function ReviewForm({
-  name,
-  place,
-  initialStars,
+  stars,
+  original,
   onCancel,
-  onPublished,
+  publish,
 }: {
-  name: string;
-  place: Place;
-  initialStars?: number;
+  stars?: number;
+  original?: ReviewOriginal;
   onCancel: () => void;
-  onPublished: () => void;
+  publish: (review: ReviewChange) => Promise<void>;
 }) {
-  const [rating, setRating] = useState<number | undefined>(initialStars);
-  const [opinion, setOpinion] = useState("");
-  const [nickname, setNickname] = useStored("review-nickname", "");
+  const [rating, setRating] = useState<number | undefined>(
+    original?.rating !== undefined ? filledStars(original.rating) : stars,
+  );
+  const [opinion, setOpinion] = useState(original?.opinion ?? "");
+  // the name last used, for a new review; an edit keeps the one the review has
+  const [lastName, setLastName] = useStored("review-nickname", "");
+  const [ownName, setOwnName] = useState(String(original?.metadata.nickname ?? ""));
+  const [nickname, setNickname] = original ? [ownName, setOwnName] : [lastName, setLastName];
   const [state, setState] = useState<"idle" | "sending" | "failed" | "empty">("idle");
 
   const submit = (e: FormEvent) => {
@@ -243,19 +382,9 @@ function ReviewForm({
       return;
     }
     setState("sending");
-    publishReview({
-      name,
-      lngLat: place.lngLat,
-      ...(rating !== undefined ? { stars: rating } : {}),
-      opinion,
-      nickname,
-      ...(place.osm ? { osm: `${place.osm.type}/${place.osm.id}` } : {}),
-    })
-      .then(() => {
-        rememberRated(osmRef(place));
-        onPublished();
-      })
-      .catch(() => setState("failed"));
+    publish({ ...(rating !== undefined ? { stars: rating } : {}), opinion, nickname }).catch(() =>
+      setState("failed"),
+    );
   };
 
   return (
@@ -280,7 +409,8 @@ function ReviewForm({
         <span>{t("reviewOpinion")}</span>
         <textarea
           value={opinion}
-          maxLength={500}
+          // (one written with another app may be longer)
+          maxLength={Math.max(MAX_OPINION, original?.opinion?.length ?? 0)}
           rows={3}
           onChange={(e) => setOpinion(e.target.value)}
         />
@@ -290,7 +420,7 @@ function ReviewForm({
         <input
           type="text"
           value={nickname}
-          maxLength={40}
+          maxLength={Math.max(MAX_NICKNAME, ownName.length)}
           autoComplete="nickname"
           onChange={(e) => setNickname(e.target.value)}
         />
@@ -298,12 +428,18 @@ function ReviewForm({
       <p className="muted small">{t("reviewPublic")}</p>
       {state === "failed" || state === "empty" ? (
         <p className="status error" role="alert">
-          {t(state === "failed" ? "reviewFailed" : "reviewNeedsRating")}
+          {t(
+            state === "empty"
+              ? "reviewNeedsRating"
+              : original
+                ? "reviewChangeFailed"
+                : "reviewFailed",
+          )}
         </p>
       ) : null}
       <div className="review-actions">
         <button type="submit" className="action primary" disabled={state === "sending"}>
-          {t("reviewPublish")}
+          {t(original ? "reviewSave" : "reviewPublish")}
         </button>
         <button type="button" className="action" onClick={onCancel}>
           {t("cancel")}

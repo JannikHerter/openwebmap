@@ -143,6 +143,7 @@ import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.ui.stopTimes
 import org.openwebmap.app.data.ThemeChoice
 import org.maplibre.geojson.Point
 import org.openwebmap.app.map.VehicleView
@@ -411,6 +412,103 @@ open class AppFlowTest : AppTest() {
         tap(hasContentDescription(app.getString(R.string.clearSearch)))
         first.assertExists()
         last.assertDoesNotExist()
+    }
+
+    /** The places service's side of a signed review, edit or deletion, with one of someone else's at the place. */
+    private class ReviewDesk(private val http: FakeHttp) {
+        val sent = java.util.concurrent.CopyOnWriteArrayList<org.json.JSONObject>()
+        private var mine: org.json.JSONObject? = null
+
+        @Volatile
+        var refuses = false
+
+        init {
+            publish()
+            http.onReview = ::take
+        }
+
+        private fun take(jwt: String): Boolean {
+            if (refuses) return false
+            val (header, payload) = jwt.split(".").take(2).map { org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(it))) }
+            sent += payload
+            val id = payload.getString("sub").substringAfter("urn:maresi:", jwt.substringAfterLast('.'))
+            mine = if (payload.optString("action") == "delete") null
+            else org.json.JSONObject().put("id", id).put("kid", header.getString("kid")).put("rating", payload.getInt("rating"))
+                .put("opinion", payload.getString("opinion").replace('\n', ' '))
+            http.reviewOriginals[id] = payload.toString()
+            publish()
+            return true
+        }
+
+        private fun publish() {
+            val other = """{"rating":100,"opinion":"Not mine.","id":"${"c".repeat(86)}","kid":"another","photos":[{"url":"/api/places/v1/image/panorama","label":"The nave"}]}"""
+            val all = listOfNotNull(other, mine?.toString())
+            http.reviews = """{"count":${all.size},"source":"Mangrove Reviews","license":"CC BY 4.0","reviews":[${all.joinToString(",")}]}"""
+        }
+    }
+
+    @Test
+    fun yourReviewCanBeEditedAndDeletedAlsoWithTheKeyFromAnotherPhone() {
+        val desk = ReviewDesk(fakeHttp())
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("museum", "Museum", COLOGNE, category = "tourism=museum"), lookupAddress = false) }
+        // someone else's review: its photo, and nothing to change
+        waitForTag("reviewPhotos")
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("The nave")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("reviewEdit").assertDoesNotExist()
+        tap("writeReview")
+        tap("reviewStar2")
+        enterText("reviewOpinion", "Wort\nthe climb.")
+        tap("reviewPublish")
+        waitForText(app.getString(R.string.reviewThanks))
+        val id = fakeHttp().reviewOriginals.keys.single()
+
+        // the form has the review as it was signed, line break included
+        waitForTag("reviewEdit")
+        scrollToInSheet("placeReviews")
+        saveScreen("review-own")
+        tap("reviewEdit")
+        waitForTag("reviewForm")
+        compose.onNodeWithTag("reviewOpinion").assertTextContains("Wort\nthe climb.")
+        enterText("reviewOpinion", "Worth\nthe climb.", replace = true)
+        tap("reviewStar4")
+        scrollToInSheet("reviewForm")
+        saveScreen("review-edit")
+        desk.refuses = true
+        tap("reviewPublish")
+        waitForText(app.getString(R.string.reviewChangeFailed))
+        desk.refuses = false
+        tap("reviewPublish")
+        waitForText(app.getString(R.string.reviewChanged))
+        desk.sent.last().let {
+            assertEquals("urn:maresi:$id", it.getString("sub"))
+            assertEquals(listOf("edit", 75, "Worth\nthe climb."), listOf(it.getString("action"), it.getInt("rating"), it.getString("opinion")))
+        }
+        waitForText("Worth the climb.")
+
+        // the key in a file, after a warning
+        val backup = checkNotNull(runBlocking { model.reviewKeyBackup() })
+        compose.runOnIdle { model.openSettings() }
+        tap("reviewKeyBackUp")
+        waitForText(app.getString(R.string.reviewKeyWarning))
+        saveScreen("review-key-warning")
+        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+        // another phone: without the key, then with it
+        app.getSharedPreferences("review-keys", 0).edit().clear().commit()
+        assertEquals(R.string.reviewKeyInvalid, runBlocking { model.restoreReviewKeys("{}") })
+        assertEquals(emptySet<String>(), runBlocking { model.ownReviewKeys() }.kids)
+        assertEquals(R.string.reviewKeyRestored, runBlocking { model.restoreReviewKeys(backup) })
+
+        compose.runOnIdle { model.showPlace(Place("museum", "Museum", COLOGNE, category = "tourism=museum"), lookupAddress = false) }
+        tap("reviewDelete")
+        waitForText(app.getString(R.string.reviewDeleteAsk))
+        assertEquals("nothing is deleted before the second tap", 2, desk.sent.size)
+        compose.onNodeWithTag("reviewDeleteConfirm").performClick()
+        waitForText(app.getString(R.string.reviewDeleted))
+        assertEquals("urn:maresi:$id" to "delete", desk.sent.last().let { it.getString("sub") to it.getString("action") })
+        compose.onNodeWithText("Worth the climb.").assertDoesNotExist()
+        compose.onNodeWithText("Not mine.").assertExists()
     }
 
     @Test
@@ -2733,6 +2831,51 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("steps").performScrollToNode(hasText(second))
         compose.onNodeWithText("· Berlin Zoo", substring = true).assertIsDisplayed()
         saveScreen("walk-arrivals")
+    }
+
+    @Test
+    @RecordedOnly("the recorded walk through Brandenburg Gate")
+    fun aStayAtAStopIsInTheArrivalAndTooLateIsSaid() {
+        fakeHttp().routeFixture = "route/berlin-walk-stop.json"
+        // to be at the Brandenburg Gate at a time long gone
+        val trip = "https://openwebmap.org/?dir=13.4136358,52.5219814;13.3777034,52.5162699;13.3392306,52.5084494" +
+            "&names=Alexanderplatz%7CBrandenburg%20Gate%7CBerlin%20Zoo&mode=pedestrian&stay=1-45&by=1-2026-01-05T10:00Z"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        waitForTag("route-0")
+        val strings = app.container.strings
+        fun stay(min: Int) = app.getString(R.string.stayFor, formatDuration(min * 60.0, strings))
+        fun atStops(min: Int) = app.getString(R.string.atStops, formatDuration(min * 60.0, strings))
+        /** What the trip takes with its stay. */
+        fun wholeTripS() = vm.ui.value.stopTimes(app.container.settings.prefs.value)!!.let { (it.last().arrive - it.first().leave) / 1000 }
+        val walkS = vm.ui.value.route!!.legTimesS.sumOf { it!! }.toLong()
+        scrollToInSheet("editStop-0").assert(hasText(stay(45), substring = true))
+        waitForTag("stopWarning")
+        saveScreen("stop-times")
+        waitForText(atStops(45))
+        assertEquals((walkS + 45 * 60).toDouble(), wholeTripS().toDouble(), 2.0)
+        val asked = tripsAsked().size
+
+        tap("editStop-0")
+        waitForTag("visitDialog")
+        saveScreen("stop-times-dialog", "visitDialog")
+        tap("arriveBy")
+        tap("stayChip")
+        tap("stay-90")
+        tap("visitDone")
+        waitForText(atStops(90))
+        compose.onNodeWithTag("editStop-0").assert(hasText(stay(90)))
+        compose.onNodeWithTag("stopWarning").assertDoesNotExist()
+        assertEquals((walkS + 90 * 60).toDouble(), wholeTripS().toDouble(), 2.0)
+        // the link has it, and a walk doesn't depend on the clock: nothing more was asked
+        assertTrue(vm.tripLink()!!.contains("stay=1-90"))
+        assertEquals(asked, tripsAsked().size)
+
+        tap("editStop-0")
+        tap("removeStopTimes")
+        compose.waitUntil(10_000) { vm.ui.value.via.single().visit == null }
+        assertEquals(walkS.toDouble(), wholeTripS().toDouble(), 2.0)
     }
 
     @Test

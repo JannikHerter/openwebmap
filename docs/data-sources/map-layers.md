@@ -225,7 +225,7 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
   data for this area, and there is nothing), `notHere` (we have no data for this area) or
   `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.
   Each has one wording for all layers, which follows the layer's name.
-- **`LegendKey`** for lines, dots and boxes with a name, **`LegendScale`** for an ordered scale:
+- **`LegendKey`** (`ui/LegendKey.tsx`) for lines, dots and boxes with a name, **`LegendScale`** for an ordered scale:
   steps with names (air quality), or a band of colours between two words (rain).
 
 A card may be rendered anywhere in the tree. It appears in the one stack at the bottom of the
