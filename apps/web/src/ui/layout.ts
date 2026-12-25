@@ -145,9 +145,9 @@ export function fitWhenTaller(map: MapLibreMap, fit: () => void) {
     map.off("movestart", onMoveStart);
     map.off("resize", onResize);
   };
-  // (a new size fires this too, without a move)
-  const onMoveStart = () => {
-    if (map.isMoving()) stop();
+  // (a new size fires this too, without a move; `keepsFit`: Markers.tsx)
+  const onMoveStart = (e: { type: string; keepsFit?: boolean }) => {
+    if (map.isMoving() && !e.keepsFit) stop();
   };
   const onResize = () => {
     const now = map.getCanvas();

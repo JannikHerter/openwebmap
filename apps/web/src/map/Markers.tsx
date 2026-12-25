@@ -17,6 +17,8 @@ function markerElement(className: string, label?: string): HTMLElement {
 
 /** On the events of the camera moves made here, to the pin. Every other move leads elsewhere. */
 const TO_PIN = { toPin: true };
+/** … and of the one that only brings the pin back into view: what was fitted still is to be. */
+const PIN_BACK = { ...TO_PIN, keepsFit: true };
 
 /** Selected place and route waypoints. Waypoints can be dragged. */
 export function Markers() {
@@ -165,7 +167,7 @@ export function Markers() {
         const { clientWidth: w, clientHeight: h } = map.getContainer();
         const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
         const hidden = y > h - bottom || y < top || x < left || x > w - right;
-        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 }, TO_PIN);
+        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 }, PIN_BACK);
       }, 150);
     },
     [map],

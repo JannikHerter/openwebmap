@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
   act,
   box,
+  button,
   click,
   fill,
   later,
@@ -12,7 +13,7 @@ import {
   tick,
   waitFor,
 } from "../test/app.tsx";
-import { noPath, straightRoutes } from "../test/router.ts";
+import { noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 /** What is chosen while a phone's keyboard makes the page short is in view once it has closed. */
 
@@ -72,6 +73,19 @@ test("a town chosen with the keyboard open is as large as without", async () => 
   expect(fits(map)).toBe(3);
 });
 
+test("bringing the pin back doesn't end the wait for the keyboard", async () => {
+  const map = await chooseHannover(150);
+  await tick(2000);
+  // the fit left the pin under the sheet
+  map.jumpTo({ center: [13.4, 52.5], zoom: 6 });
+  await act(async () => void window.dispatchEvent(new Event("resize")));
+  await tick(2000);
+  expect(map.moves.at(-1)?.kind).toBe("easeTo");
+  await pageHeight(map, 662);
+  await tick(2000);
+  expect(fits(map)).toBe(2);
+});
+
 test("a map moved before the keyboard has closed keeps its zoom", async () => {
   const map = await chooseHannover(150);
   await act(async () => void map.easeTo({ zoom: 13, duration: 100 }));
@@ -82,16 +96,32 @@ test("a map moved before the keyboard has closed keeps its zoom", async () => {
   expect(fits(map)).toBe(1);
 });
 
-test("the ends of a trip without a route are fitted again too", async () => {
+test("the ends of a trip without a route are fitted again, not the route before", async () => {
   const answer = later();
+  let changed = false;
   const { map } = await openApp("/?dir=9.73,52.37;13.4,52.52&names=Hannover|Berlin&mode=auto", {
+    now: "2026-03-10T12:00:00Z",
     mobile: true,
-    routes: { ...straightRoutes(), "/api/route/route": () => answer.promise },
+    routes: straightRoutes((body) =>
+      changed
+        ? answer.promise
+        : body.exclude_locations
+          ? noPath()
+          : { trip: straightTrip(stopsOf(body)) },
+    ),
   });
+  await waitFor(() => expect(fits(map)).toBeGreaterThan(0));
   await pageHeight(map, 150);
+  await tick(1000);
+  changed = true;
+  await click(button("Swap start and destination"));
+  map.moves = [];
   await answer.resolve(noPath());
   await screen.findByText("No route found.");
   await waitFor(() => expect(fits(map)).toBe(1));
   await pageHeight(map, 662);
+  await act(async () => void window.dispatchEvent(new Event("resize")));
+  await tick(1000);
+  // (the route's own fit would come after these)
   expect(fits(map)).toBe(2);
 });

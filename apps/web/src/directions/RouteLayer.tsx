@@ -308,6 +308,9 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const endsKey = JSON.stringify(ends);
   useEffect(() => {
     if (!map || (routeStatus !== "no-route" && routeStatus !== "too-far")) return;
+    // not back to the route before when the sheet changes (useTripRefit)
+    fittedFor.current = undefined;
+    fittedBounds.current = undefined;
     const pts = JSON.parse(endsKey) as LngLat[];
     if (pts.length < 2) return;
     fitWhenTaller(map, () => fitTrip(map, bboxOf(pts), { margin: 60, duration: 600, maxZoom: 14 }));
