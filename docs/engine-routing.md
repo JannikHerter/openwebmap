@@ -73,7 +73,7 @@ and works on one part after the other. Roads with their ends in two parts are at
 Before that, the parts say which states the roads between them have: a turn restriction can begin in one part and end in another. So a part is looked at again whenever another one
 brings a new state to its border. The files have the same format as those built in one go, only another order. Of 1,500 routes in Belgium all but one were the same. Where two ways cost nearly the same the other one may be taken, as the
 hierarchy counts tenths of seconds: on a long way up to about a second of cost apart.
-What is finished waits in memory until the last part is done, so that still grows with the graph: about 1 GB from Paris to Berlin.
+What is finished waits in memory until the last part is done, about twice the size of the finished file. So that still grows with the graph.
 
 `--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs.
 
