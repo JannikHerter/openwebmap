@@ -30,7 +30,6 @@ const TIMETABLES: ReadonlySet<string> = new Set([
   "lt",
   "bg",
   "cy",
-  "ro",
 ]);
 
 /**
@@ -48,7 +47,6 @@ export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["bg", "noTrains"],
   ["at", "noCities"],
   ["es", "noCities"],
-  ["ro", "noCities"],
   ["sk", "noCities"],
   ["cz", "some"],
   ["fr", "some"],

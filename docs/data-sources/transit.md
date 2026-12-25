@@ -607,13 +607,13 @@ Only what is open, read on 2026-12-24:
 | PL | Kraków, Gdańsk, Szczecin | **all trains** but those in the neighbours' files; Warsaw and the other cities |
 
 - **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Portugal, Italy or Poland, and in Croatia, Serbia and Bulgaria, says that most
-  trains are missing and there may be one (`noTrains` in both coverage lists). In Spain, Austria, Slovakia and Romania it's the other way round: trains, but few cities and regions (`noCities`).
+  trains are missing and there may be one (`noTrains` in both coverage lists). In Spain, Austria and Slovakia it's the other way round: trains, but few cities and regions (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
   Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
   Many stay: in the regional file one often can't board or leave between the stations of a city's suburban network, so those rides are only in the other file.
   Such a train can be on a board twice.
-  A train that goes on as another trip of the suburban file (`block_id`) stays too, unless one trip of the regional file has all of it. That keeps 609 trips that were
-  cut from their other half before 25 December, and 24 more trains can be there twice on a weekday, 15 on a Saturday.
+  Where a train goes on as another trip of the suburban file (`block_id`), its part is left out only if the regional train also has every ride from and to the other parts. Compared ride by ride
+  from 18 December 2026 to 1 March 2027, none is missing. The price: about ten more trains a day can be on a board twice, between Vinaròs and Castelló and around El Escorial.
 - **Padded ids.** The suburban file pads the line ids of `routes.txt` and many trip ids of `trips.txt` with blanks, but not where other files name them.
   MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
 - **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, Regional) regional: `rail_lines`.
@@ -688,6 +688,9 @@ City transport is there for Bratislava only, and no regional buses: `noCities`.
 - **Not `required`,** but watched (`max_age_days`).
 
 ### Romania (RO)
+
+**Not in the timetables yet.** On 2026-12-25 every connection from GitHub's runners, where the import runs, to data.gov.ro timed out (30 s). Everything else is ready: both feeds are `off` in
+`transit-feeds.jsonl`, and `ro` isn't in `TIMETABLES`.
 
 The trains of all seven railway companies, from the official timetable: one XML file per company and year on
 [data.gov.ro](https://data.gov.ro/organization/sc-informatica-feroviara-sa), by S.C. Informatică Feroviară S.A. under the
@@ -1993,7 +1996,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
-- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia:** [trains](#slovakias-trains) and Bratislava. **Romania:** only [trains](#romania-ro). **Slovenia, Croatia, Serbia, Albania,
+- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia:** [trains](#slovakias-trains) and Bratislava. **Romania:** nothing yet, its trains [are prepared](#romania-ro). **Slovenia, Croatia, Serbia, Albania,
   Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
   **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without the trains.
   **Bulgaria:** only [Sofia](#denmark-lithuania-sofia-and-cyprus).

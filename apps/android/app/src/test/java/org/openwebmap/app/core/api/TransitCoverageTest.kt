@@ -71,7 +71,6 @@ class TransitCoverageTest {
         assertEquals(null, outsideTransitCoverage(listOf(madrid, lisbon, milan, krakow)))
         assertEquals("es" to TransitGap.NO_CITIES, partialTransitCoverage(listOf(madrid)))
         assertEquals("pl" to TransitGap.NO_TRAINS, partialTransitCoverage(listOf(krakow)))
-        assertEquals("ro" to TransitGap.NO_CITIES, partialTransitCoverage(listOf(LngLat(26.0745, 44.4467)))) // Bucharest: trains only
         assertEquals("it" to TransitGap.NO_TRAINS, partialTransitCoverage(listOf(paris, milan)))
         assertEquals("pt" to TransitGap.NO_TRAINS, partialTransitCoverage(listOf(madrid, lisbon)))
         assertEquals("fr" to TransitGap.SOME, partialTransitCoverage(listOf(paris, madrid)))
