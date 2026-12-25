@@ -131,7 +131,7 @@ import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.map.WaypointHit
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
-private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
+private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SAVED_LIST, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
 
 /**
  * The keyboard can reopen after search has gone, including when guidance changes
@@ -245,8 +245,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             snackbar.currentSnackbarData?.dismiss()
             launch {
                 val answer = snackbar.showSnackbar(
-                    removal.name?.let { resources.getString(R.string.placeRemoved, it) }
-                        ?: resources.getString(R.string.recentCleared),
+                    resources.getString(removal.text, *removal.args.toTypedArray()),
                     actionLabel = resources.getString(R.string.undo),
                     duration = SnackbarDuration.Long,
                 )

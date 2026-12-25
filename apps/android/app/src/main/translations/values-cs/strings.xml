@@ -469,7 +469,6 @@
     <string name="alongAt">po %1$s</string>
     <string name="offRoute">%1$s od trasy</string>
     <string name="addAsStop">Přidat jako mezicíl</string>
-    <string name="addListOrNote">Přidat seznam nebo poznámku</string>
     <string name="vehicleCar">Auto</string>
     <string name="vehicleMotorcycle">Motocykl</string>
     <string name="vehicleScooter">Moped / skútr (45 km/h)</string>
@@ -713,8 +712,6 @@
     <string name="sharedListFull">Vaše uložená místa jsou plná: přidáno %1$s, nevešlo se %2$s.</string>
     <string name="sharedListInvalid">Tento sdílený seznam nelze otevřít: odkaz je neúplný nebo poškozený. Požádejte o něj znovu, nebo si nechte poslat seznam jako soubor.</string>
     <string name="cancel">Zrušit</string>
-    <string name="placeList">Seznam</string>
-    <string name="placeListNone">Uložená místa</string>
     <string name="placeNote">Poznámka</string>
     <string name="placeNoteHint">Jen v tomto zařízení</string>
     <string name="transferNone">V tomto odkazu nejsou žádná nová místa.</string>

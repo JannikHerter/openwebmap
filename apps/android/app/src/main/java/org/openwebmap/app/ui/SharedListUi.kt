@@ -39,6 +39,7 @@ import org.openwebmap.app.core.text.SharedList
 import org.openwebmap.app.core.text.placeKey
 import org.openwebmap.app.core.text.shareablePlaces
 import org.openwebmap.app.core.text.sharedListLink
+import org.openwebmap.app.core.text.withSavedCopy
 
 /**
  * A list someone shared by link (web: place/SharedList.tsx `SharedListSection`): its places
@@ -61,6 +62,8 @@ fun SharedListPanel(vm: AppViewModel, saved: Places) {
         }
         val keys = saved.saved.map { placeKey(it.place) }.toSet()
         val isSaved = { p: SavedPlace -> placeKey(p.place) in keys }
+        val name = stringResource(R.string.sharedList)
+        val news = remember(saved.saved, list, name) { withSavedCopy(saved.saved, list, name).saved !== saved.saved }
         val n = list.places.size
         Column(Modifier.padding(horizontal = 16.dp)) {
             if (list.name.isNotEmpty()) Text(list.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -75,10 +78,10 @@ fun SharedListPanel(vm: AppViewModel, saved: Places) {
                     val copy = vm.saveSharedCopy(resources.getString(R.string.sharedList)) ?: return@Button
                     message = list to (
                         if (copy.skipped > 0) resources.getString(R.string.sharedListFull, copy.added.toString(), copy.skipped.toString())
-                        else resources.getString(R.string.sharedListSaved, list.name.ifEmpty { resources.getString(R.string.sharedList) }, copy.added.toString())
+                        else resources.getString(R.string.sharedListSaved, copy.name, copy.added.toString())
                         )
                 },
-                enabled = !list.places.all(isSaved),
+                enabled = news,
                 modifier = Modifier.padding(top = 8.dp).testTag("sharedListSave"),
             ) {
                 OwmIcon(R.drawable.ic_star, null, size = 18.dp)

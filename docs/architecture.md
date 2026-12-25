@@ -258,8 +258,19 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can
-  be home or work (one tap to directions from the home screen), carry a note and belong to a
-  named list (`src/place/saved.ts`); export, import and transfer keep these.
+  be home, work or have a label of the user's own (one tap to directions from the home
+  screen), carry a note and be on several lists; export, import and transfer keep these.
+- **Lists of saved places** (`src/place/lists.ts`, `core/model/Lists.kt`): a list is its name
+  and nothing else. It exists as long as a place carries the name, so there is no second
+  record that could disagree with the places, and files, links and older versions need nothing
+  new to know about it. Its icon is the emoji its name begins with ("🏖️ Holiday"). A place has
+  its first list in `list`, which is all that the versions before December 2026 read, and any
+  further ones in `moreLists`; `ownLabel` is the user's own label, instead of `label` (home or
+  work). Data from before needs no conversion. An older version that changes a place on several
+  lists changes only the first. The GeoJSON file and the transfer link carry all four fields.
+  A shared list carries only its own name: never the places' other lists or labels.
+  Importing (`mergePlaces`) finds a list by its words, whatever the case or a missing emoji
+  (`listNamed`), and puts places that are saved already on the imported lists too.
 - **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
   3,000, and a full list or a full storage refuses the new one and says so. On the web they are
   one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both
