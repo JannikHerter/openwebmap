@@ -113,7 +113,7 @@ enum class Vehicle(val costing: String) {
 }
 
 /** The bike's kind, for Valhalla's `bicycle_type` and speed (web: valhalla.ts `BikeType`). */
-enum class BikeType { CITY, ROAD, MOUNTAIN, EBIKE }
+enum class BikeType { CITY, ROAD, GRAVEL, MOUNTAIN, EBIKE }
 
 /** On foot: a walk keeps to plain paths (SAC T1 at most), a hike takes mountain paths too (web: hiking.ts). */
 enum class WalkType { WALK, HIKE }
@@ -127,6 +127,10 @@ data class RouteOptions(
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
     val avoidFerries: Boolean = false,
+    /** Bike: quiet ways rather than main and fast roads. */
+    val avoidBusyRoads: Boolean = false,
+    /** City and electric bikes ([canAvoidUnpaved]): asphalt rather than gravel and dirt. */
+    val avoidUnpaved: Boolean = false,
     val vehicle: Vehicle = Vehicle.CAR,
     /** Truck dimensions (only for `Vehicle.TRUCK`). */
     val truckHeightM: Double = 4.0,
@@ -175,6 +179,12 @@ data class RouteOptions(
         val range = speedRange(mode) ?: return null
         return speeds[mode]?.takeIf { it >= range.first && it <= range.last }
     }
+
+    /** A road bike keeps to asphalt anyway; who takes a gravel or mountain bike wants the opposite. */
+    val canAvoidUnpaved: Boolean get() = bikeType == BikeType.CITY || bikeType == BikeType.EBIKE
+
+    /** Whether an option of the bike's is on (web: valhalla.ts `hasBikeWishes`). */
+    val hasBikeWishes: Boolean get() = avoidBusyRoads || (avoidUnpaved && canAvoidUnpaved)
 
     fun withBatteryOf(o: RouteOptions) =
         copy(evRangeKm = o.evRangeKm, evStartPct = o.evStartPct, evReservePct = o.evReservePct, wheelchair = o.wheelchair)

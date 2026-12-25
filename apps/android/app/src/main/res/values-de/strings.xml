@@ -83,6 +83,9 @@
     <string name="atm">Geldautomaten</string>
     <string name="attribution">Kartendaten © OpenStreetMap-Mitwirkende, Overture Maps Foundation</string>
     <string name="avoidFerries">Fähren vermeiden</string>
+    <string name="avoidBusyRoads">Stark befahrene Straßen vermeiden</string>
+    <string name="avoidUnpaved">Unbefestigte Wege vermeiden</string>
+    <string name="surfaceGuessed">Wo OpenStreetMap den Belag nicht nennt, schätzen wir ihn nach der Art des Weges.</string>
     <string name="avoidHighways">Autobahnen möglichst meiden</string>
     <string name="avoidTolls">Maut vermeiden</string>
     <string name="back">Zurück</string>
@@ -106,6 +109,9 @@
     <string name="clearRecent">Löschen</string>
     <string name="clearSearch">Suche leeren</string>
     <string name="climbAndDescent">%1$s m bergauf · %2$s m bergab</string>
+    <string name="climb">Anstieg</string>
+    <string name="comparedToUsual">Verglichen mit der üblichen Route: %1$s</string>
+    <string name="likeUsual">Fast wie die übliche Route</string>
     <string name="close">Schließen</string>
     <string name="closedAhead">Straße voraus gesperrt: neue Route</string>
     <string name="closedAheadSpoken">Die Straße voraus ist gesperrt. Neue Route.</string>
@@ -564,6 +570,7 @@
     <string name="vehicleTruck">Lkw / großes Wohnmobil</string>
     <string name="bikeCity">City- / Trekkingrad</string>
     <string name="bikeRoad">Rennrad</string>
+    <string name="bikeGravel">Gravelbike</string>
     <string name="bikeMountain">Mountainbike</string>
     <string name="bikeEbike">E-Bike (Pedelec)</string>
     <string name="wheelchairAvoidSteps">Rollstuhl: Stufen vermeiden</string>
@@ -952,6 +959,7 @@
     <string name="surfaceCompacted">Schotter / wassergebunden</string>
     <string name="surfaceUnpaved">Unbefestigt</string>
     <string name="surfaceUnknown">Unbekannt</string>
+    <string name="surfaceNotPaved">Schotter und unbefestigt</string>
     <string name="roadCycleway">Radwege &amp; Wege</string>
     <string name="roadQuiet">Ruhige Straßen</string>
     <string name="roadMain">Hauptstraßen</string>

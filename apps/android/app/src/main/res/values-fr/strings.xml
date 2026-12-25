@@ -83,6 +83,9 @@
     <string name="atm">Distributeurs</string>
     <string name="attribution">Données cartographiques © contributeurs OpenStreetMap, Overture Maps Foundation</string>
     <string name="avoidFerries">Éviter les ferries</string>
+    <string name="avoidBusyRoads">Éviter les routes très fréquentées</string>
+    <string name="avoidUnpaved">Éviter les chemins non revêtus</string>
+    <string name="surfaceGuessed">Quand OpenStreetMap n\'indique pas le revêtement, nous l\'estimons d\'après le type de voie.</string>
     <string name="avoidHighways">Éviter si possible les autoroutes</string>
     <string name="avoidTolls">Éviter les péages</string>
     <string name="back">Retour</string>
@@ -106,6 +109,9 @@
     <string name="clearRecent">Effacer</string>
     <string name="clearSearch">Effacer la recherche</string>
     <string name="climbAndDescent">%1$s m de montée · %2$s m de descente</string>
+    <string name="climb">Montée</string>
+    <string name="comparedToUsual">Par rapport à l\'itinéraire habituel : %1$s</string>
+    <string name="likeUsual">Presque identique à l\'itinéraire habituel</string>
     <string name="close">Fermer</string>
     <string name="closedAhead">Route fermée devant : nouvel itinéraire</string>
     <string name="closedAheadSpoken">La route devant est fermée. Nouvel itinéraire.</string>
@@ -564,6 +570,7 @@
     <string name="vehicleTruck">Camion / grand camping-car</string>
     <string name="bikeCity">Vélo de ville / trekking</string>
     <string name="bikeRoad">Vélo de route</string>
+    <string name="bikeGravel">Vélo gravel</string>
     <string name="bikeMountain">VTT</string>
     <string name="bikeEbike">Vélo électrique</string>
     <string name="wheelchairAvoidSteps">Fauteuil roulant : éviter les marches</string>
@@ -953,6 +960,7 @@
     <string name="surfaceCompacted">Gravier / stabilisé</string>
     <string name="surfaceUnpaved">Non revêtu</string>
     <string name="surfaceUnknown">Inconnu</string>
+    <string name="surfaceNotPaved">Gravier et non revêtu</string>
     <string name="roadCycleway">Pistes cyclables et chemins</string>
     <string name="roadQuiet">Routes calmes</string>
     <string name="roadMain">Routes principales</string>

@@ -166,7 +166,7 @@ describe("shareableUrl", () => {
 
 describe("shared route options", () => {
   it("a link without options means the defaults, not this device's preferences", async () => {
-    const { routeOptionsFrom } = await import("./url.ts");
+    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
     expect(routeOptionsFrom(new URLSearchParams("dir=1,2;3,4"), "auto")).toMatchObject({
       vehicle: "car",
       avoidTolls: false,
@@ -174,6 +174,22 @@ describe("shared route options", () => {
       avoidFerries: false,
     });
     expect(routeOptionsFrom(new URLSearchParams(""), "bicycle").bikeType).toBe("city");
+    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+    // a link says what it avoids, or that it avoids nothing
+    const quiet = {
+      ...DEFAULT_ROUTE_OPTIONS,
+      ...{ bikeType: "ebike" as const, avoidBusyRoads: true, avoidUnpaved: true },
+    };
+    const p = routeOptionParams(quiet, "bicycle");
+    expect(p.toString()).toBe("bike=ebike&avoid=busy%2Cunpaved");
+    expect({ ...DEFAULT_ROUTE_OPTIONS, ...routeOptionsFrom(p, "bicycle") }).toEqual(quiet);
+    expect(routeOptionsFrom(new URLSearchParams("bike=gravel"), "bicycle")).toMatchObject({
+      ...{ bikeType: "gravel", avoidBusyRoads: false, avoidUnpaved: false },
+    });
+    // what the bike or the mode doesn't offer isn't in the link
+    const gravel = { ...quiet, bikeType: "gravel" as const };
+    expect(routeOptionParams(gravel, "bicycle").toString()).toBe("bike=gravel&avoid=busy");
+    expect(routeOptionParams(quiet, "pedestrian").toString()).toBe("");
   });
 });
 

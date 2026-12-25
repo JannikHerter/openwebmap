@@ -3,11 +3,14 @@ package org.openwebmap.app.core.api
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
@@ -59,6 +62,38 @@ class RoadBreakdownTest {
         val route = Route("r", TravelMode.WALK, shape = listOf(LngLat(11.04, 47.45), LngLat(11.03, 47.44)), maneuvers = emptyList(), lengthM = 1000.0, timeS = 900.0)
         assertEquals(3, router.roadBreakdown(route, hikeDifficulty = 4)!!.hardestSac)
         assertEquals("4", http.requests.single().json["costing_options"]!!.jsonObject["pedestrian"]!!.jsonObject["max_hiking_difficulty"].text)
+    }
+
+    @Test
+    fun `says how a ride that avoids something differs from the usual one`() = runTest {
+        val http = FakeHttp()
+        val asked = mutableListOf<String>()
+        http.on("/api/route/route") {
+            asked += it.json["costing_options"]!!.jsonObject["bicycle"].toString()
+            ok(java.io.File("src/test/resources/fixtures/route/koeln-bike.json").readText())
+        }
+        val router = Router(http, { "en" }) { "" }
+        val options = RouteOptions(bikeType = BikeType.EBIKE, avoidFerries = true, avoidBusyRoads = true, avoidUnpaved = true)
+        val usual = router.usualRide(listOf(LngLat(6.9583, 50.9413), LngLat(6.9745, 50.948)), options)!!
+        // the same bike and its other options, with the heights
+        assertEquals(listOf("""{"use_ferry":0.0,"bicycle_type":"Hybrid","cycling_speed":22,"use_hills":0.8}"""), asked)
+        assertTrue(usual.elevation!!.ascentM >= 0)
+
+        fun roads(main: Double, compacted: Double) = roadBreakdownOf(
+            listOf(0.0 to listOf(EdgeKinds(surface = "paved", road_class = "primary", length = main), EdgeKinds(surface = "gravel", use = "track", length = compacted), EdgeKinds(surface = "dirt", use = "track", length = 0.2))),
+            "bicycle",
+        )
+        val before = rideFacts(usual, roads(main = 6.0, compacted = 1.0))
+        assertEquals(6000.0, before.mainM, 0.1)
+        assertEquals(1200.0, before.unpavedM, 0.1)
+        val quiet = usual.copy(timeS = usual.timeS + 240, elevation = usual.elevation!!.let { it.copy(ascentM = it.ascentM + 40) })
+        val changes = rideChanges(rideFacts(quiet, roads(main = 2.0, compacted = 1.05)), before)
+        assertEquals(240.0, changes.timeS!!, 0.1)
+        assertEquals(-4000.0, changes.mainM!!, 0.1)
+        // 50 m more of gravel say nothing
+        assertNull(changes.unpavedM)
+        assertEquals(40, changes.climbM)
+        assertEquals(RideChanges(null, null, null, null), rideChanges(before, before.copy(climbM = null)))
     }
 
     @Test

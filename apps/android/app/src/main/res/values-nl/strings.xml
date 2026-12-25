@@ -83,6 +83,9 @@
     <string name="atm">Pinautomaten</string>
     <string name="attribution">Kaartgegevens © OpenStreetMap-bijdragers, Overture Maps Foundation</string>
     <string name="avoidFerries">Veerboten vermijden</string>
+    <string name="avoidBusyRoads">Drukke wegen vermijden</string>
+    <string name="avoidUnpaved">Onverharde wegen vermijden</string>
+    <string name="surfaceGuessed">Waar OpenStreetMap het wegdek niet vermeldt, schatten we het op basis van het soort weg.</string>
     <string name="avoidHighways">Snelwegen zo veel mogelijk vermijden</string>
     <string name="avoidTolls">Tol vermijden</string>
     <string name="back">Terug</string>
@@ -106,6 +109,9 @@
     <string name="clearRecent">Wissen</string>
     <string name="clearSearch">Zoekopdracht wissen</string>
     <string name="climbAndDescent">%1$s m omhoog · %2$s m omlaag</string>
+    <string name="climb">Stijging</string>
+    <string name="comparedToUsual">Vergeleken met de gebruikelijke route: %1$s</string>
+    <string name="likeUsual">Vrijwel gelijk aan de gebruikelijke route</string>
     <string name="close">Sluiten</string>
     <string name="closedAhead">Weg verderop afgesloten: nieuwe route</string>
     <string name="closedAheadSpoken">De weg verderop is afgesloten. Nieuwe route.</string>
@@ -564,6 +570,7 @@
     <string name="vehicleTruck">Vrachtwagen / grote camper</string>
     <string name="bikeCity">Stads- / toerfiets</string>
     <string name="bikeRoad">Racefiets</string>
+    <string name="bikeGravel">Gravelbike</string>
     <string name="bikeMountain">Mountainbike</string>
     <string name="bikeEbike">E-bike</string>
     <string name="wheelchairAvoidSteps">Rolstoel: trappen vermijden</string>
@@ -952,6 +959,7 @@
     <string name="surfaceCompacted">Grind / halfverhard</string>
     <string name="surfaceUnpaved">Onverhard</string>
     <string name="surfaceUnknown">Onbekend</string>
+    <string name="surfaceNotPaved">Grind en onverhard</string>
     <string name="roadCycleway">Fietspaden &amp; paden</string>
     <string name="roadQuiet">Rustige wegen</string>
     <string name="roadMain">Hoofdwegen</string>

@@ -606,6 +606,8 @@ describe("Münster Hbf → Schloss by bike (recorded)", () => {
     expect(muenster.weighed.map((w) => w.weights)).toEqual(reweighed("bicycle"));
     expect(reweighed("pedestrian")).toHaveLength(2);
     expect(reweighed("auto")).toEqual([]);
+    // who avoids busy roads isn't offered them, and has the quiet way already
+    expect(reweighed("bicycle", true)).toEqual([]);
   });
 
   it("asks with the spots that were recorded", () => {

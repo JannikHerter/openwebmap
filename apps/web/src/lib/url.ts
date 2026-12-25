@@ -2,6 +2,7 @@ import { isChargingSource } from "../charging/sources.ts";
 import { DEFAULT_HIKE_DIFFICULTY, SAC_LEVELS } from "../directions/hiking.ts";
 import {
   type BikeType,
+  canAvoidUnpaved,
   DEFAULT_ROUTE_OPTIONS,
   EV_RESERVE_PCT,
   EV_START_PCT,
@@ -185,7 +186,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
 }
 
 const VEHICLES: Vehicle[] = ["car", "motorcycle", "scooter", "truck"];
-const BIKES: BikeType[] = ["city", "road", "mountain", "ebike"];
+const BIKES: BikeType[] = ["city", "road", "gravel", "mountain", "ebike"];
 const OPTION_KEYS = [
   "veh",
   "th",
@@ -209,7 +210,8 @@ const OPTION_KEYS = [
  * The route options that change the route, so a shared wheelchair, truck or road-bike route
  * opens as one: `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`, `walk=hike&sac=4` (a hike up to
  * SAC T4; `sac` left out: the default), `reg=1` (regional transport only),
- * `avoid=tolls,highways,ferries,planned` (planned: around closures scheduled for the trip).
+ * `avoid=tolls,highways,ferries,planned,busy,unpaved` (planned: around closures scheduled for
+ * the trip; busy and unpaved: by bike).
  */
 export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLSearchParams {
   const p = new URLSearchParams();
@@ -218,6 +220,8 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
     mode === "auto" && options.avoidHighways ? "highways" : "",
     mode !== "transit" && options.avoidFerries ? "ferries" : "",
     mode === "auto" && options.avoidPlanned ? "planned" : "",
+    mode === "bicycle" && options.avoidBusyRoads ? "busy" : "",
+    mode === "bicycle" && options.avoidUnpaved && canAvoidUnpaved(options) ? "unpaved" : "",
   ].filter(Boolean);
   if (mode === "auto" && options.vehicle !== "car") p.set("veh", options.vehicle);
   if (mode === "auto" && options.vehicle === "truck") {
@@ -278,7 +282,11 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     }
     out.eco = out.vehicle !== "scooter" && params.get("eco") === "1";
   }
-  if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
+  if (mode === "bicycle") {
+    out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
+    out.avoidBusyRoads = avoid.has("busy");
+    out.avoidUnpaved = avoid.has("unpaved");
+  }
   if (mode === "pedestrian" || mode === "transit") out.wheelchair = params.get("wc") === "1";
   if (mode === "pedestrian") out.walkType = params.get("walk") === "hike" ? "hike" : "walk";
   // a plain walk says nothing about a hike's limit: the device's own stays

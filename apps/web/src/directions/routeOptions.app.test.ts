@@ -1,5 +1,8 @@
 // @vitest-environment page
+
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
+import { distanceM, type LngLat } from "../lib/geo.ts";
 import {
   type App,
   box,
@@ -12,7 +15,8 @@ import {
   screen,
   waitFor,
 } from "../test/app.tsx";
-import { askedRouter, straightRoutes } from "../test/router.ts";
+import { bodyOf } from "../test/drive.ts";
+import { askedRouter, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const TRIP = "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf";
 const routes = straightRoutes();
@@ -47,6 +51,68 @@ test("the bike type is sent to the router, counted and remembered on this device
   expect(count(again)).toBe("1");
   await openOptions(again);
   expect(screen.getByLabelText<HTMLSelectElement>(/^Bike/).value).toBe("road");
+});
+
+test("a ride that avoids busy roads and unpaved ways says what that changes", async () => {
+  // the usual way: 20 km/h and flat; the one that avoids both: slower, over a hill of 40 m
+  const wished = (bike: { use_roads?: number }) => bike.use_roads === 0;
+  const HILL: LngLat = [6.8, 51];
+  const edges = (quiet: boolean) => [
+    { surface: "paved", road_class: "primary", use: "road", length: quiet ? 2 : 6 },
+    { surface: "compacted", use: "track", length: quiet ? 0.5 : 1.2 },
+    { surface: "paved", use: "cycleway", length: 20 },
+  ];
+  const app = await openApp(`${TRIP}&mode=bicycle`, {
+    routes: {
+      ...straightRoutes((body) => {
+        if (body.exclude_locations) return noPath();
+        const quiet = wished(body.costing_options.bicycle ?? {});
+        const [from, to] = stopsOf(body) as [LngLat, LngLat];
+        const line: LngLat[] = quiet ? [from, HILL, to] : [from, to];
+        const trip = straightTrip([from, to], {
+          speed: 20,
+          lines: [line],
+          heights: (i) => (quiet && i > 10 ? 40 : 0),
+        });
+        return { trip };
+      }),
+      "/api/route/trace_attributes": async (request) => ({
+        edges: edges(
+          decodePolyline((await bodyOf(request)).encoded_polyline, 6).some(
+            (p) => distanceM(p, HILL) < 5,
+          ),
+        ),
+      }),
+    },
+  });
+  await planned(app);
+  const compared = () => app.$(".usual-ride")?.textContent;
+  await openOptions(app);
+  await click(screen.getByLabelText("Avoid busy roads"));
+  await click(screen.getByLabelText("Avoid unpaved ways"));
+  screen.getByText(/^Where OpenStreetMap doesn't state the surface/);
+  await waitFor(() =>
+    expect(compared()).toMatch(
+      /^Compared with the usual route: \+\d+ min · Main roads −4 km · Gravel and unpaved −700 m · Climb \+40 m$/,
+    ),
+  );
+  expect(count(app)).toBe("2");
+  expect(param("avoid")).toBe("busy,unpaved");
+  // the usual way is asked for once, and nobody is offered the main roads as another choice
+  const rides = await askedAs(app, "bicycle");
+  expect(rides).toContainEqual(
+    expect.objectContaining({ bicycle_type: "Road", cycling_speed: 18, use_roads: 0 }),
+  );
+
+  // a road bike keeps to asphalt anyway
+  await change(screen.getByLabelText(/^Bike/), "Road bike");
+  expect(screen.queryByLabelText("Avoid unpaved ways")).toBeNull();
+  await waitFor(() => expect(param("avoid")).toBe("busy"));
+  // a new trip on this device still avoids them, and without the options nothing is compared
+  const again = await openApp("/?view=directions", { routes, keepStorage: true });
+  await click(screen.getByRole("tab", { name: /^Bike/ }));
+  await openOptions(again);
+  expect(screen.getByLabelText<HTMLInputElement>("Avoid busy roads").checked).toBe(true);
 });
 
 test("switching from a fuel-saving car to a moped keeps the moped speed", async () => {

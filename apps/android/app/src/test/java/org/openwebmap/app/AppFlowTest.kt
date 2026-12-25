@@ -98,6 +98,7 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -2654,6 +2655,36 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("numberOk").performClick()
         compose.waitUntil(10_000) { fakeHttp().routeRequests.any { "\"walking_speed\":5" in it } }
         assertEquals(5.0, app.container.settings.prefs.value.routing.routeSpeed(TravelMode.WALK))
+    }
+
+    @Test
+    fun aRideThatAvoidsBusyRoadsAndUnpavedWaysIsComparedWithTheUsualOne() {
+        fakeHttp().routeFixture = "route/koeln-bike.json"
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-BIKE")
+        tap("optionsChip")
+        waitForTag("optionsCard")
+        val unpaved = app.getString(R.string.avoidUnpaved)
+        assertEquals(0, compose.onAllNodesWithTag("usualRide").fetchSemanticsNodes().size)
+        tap(hasText(app.getString(R.string.avoidBusyRoads)))
+        tap(hasText(unpaved))
+        // both go to the router, the surfaces weighed as for a road bike at a city bike's speed
+        compose.waitUntil(10_000) {
+            fakeHttp().routeRequests.any { "\"bicycle_type\":\"Road\",\"cycling_speed\":18,\"avoid_bad_surfaces\":0.5,\"use_roads\":0.0" in it }
+        }
+        waitForText(app.getString(R.string.surfaceGuessed).take(20))
+        // (the router's answer is the same with and without them)
+        waitForTag("usualRide")
+        scrollToInSheet(hasTestTag("usualRide")).assert(hasAnyChild(hasText(app.getString(R.string.likeUsual))))
+        // a gravel bike isn't asked whether it wants gravel
+        val vm = vm()
+        val options = app.container.settings.prefs.value.routeOptions
+        assertTrue(options.avoidBusyRoads && options.avoidUnpaved)
+        compose.runOnIdle { vm.setOptions(options.copy(bikeType = org.openwebmap.app.core.model.BikeType.GRAVEL)) }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText(unpaved)).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test

@@ -77,6 +77,48 @@ describe("the router's lower bounds for long rides (ADR 0023)", () => {
   });
 });
 
+describe("a ride that avoids something", () => {
+  const ask = (o: Partial<RouteOptions>) =>
+    costingOptions("bicycle", { ...DEFAULT_ROUTE_OPTIONS, ...o }, true).bicycle;
+  const both = { avoidBusyRoads: true, avoidUnpaved: true };
+
+  it("weighs surfaces as for a road bike, at the bike's own speed", () => {
+    expect(ask({ avoidUnpaved: true })).toEqual({
+      ...{ use_ferry: 0.5, bicycle_type: "Road", cycling_speed: 18, avoid_bad_surfaces: 0.5 },
+    });
+    // an e-bike still takes the hills
+    expect(ask({ avoidUnpaved: true, bikeType: "ebike" })).toMatchObject({
+      ...{ bicycle_type: "Road", cycling_speed: 22, use_hills: 0.8 },
+    });
+    expect(ask({ avoidUnpaved: true, speeds: { bicycle: 15 } })).toMatchObject({
+      cycling_speed: 15,
+    });
+  });
+
+  it("asks for quiet ways with every bike, a road bike's without the gravel", () => {
+    expect(ask({ avoidBusyRoads: true })).toMatchObject({ bicycle_type: "Hybrid", use_roads: 0 });
+    expect(ask({ ...both, bikeType: "gravel" })).toEqual({
+      ...{ use_ferry: 0.5, bicycle_type: "Cross", avoid_bad_surfaces: 0, use_roads: 0 },
+    });
+    expect(ask({ ...both, bikeType: "road" })).toEqual({
+      ...{ use_ferry: 0.5, bicycle_type: "Road", use_roads: 0.25 },
+    });
+  });
+
+  it("is routed up to 300 km, as without the router's lower bounds", () => {
+    const limit = (o: Partial<RouteOptions>) =>
+      routeLimitM("bicycle", { ...DEFAULT_ROUTE_OPTIONS, ...o });
+    expect(limit({})).toBe(450_000);
+    expect(limit({ bikeType: "road", avoidUnpaved: true })).toBe(450_000);
+    expect(
+      [...[{ avoidUnpaved: true }, { avoidBusyRoads: true }], { bikeType: "gravel" as const }].map(
+        limit,
+      ),
+    ).toEqual(Array(3).fill(300_000));
+    expect(routeLimitM("pedestrian", { ...DEFAULT_ROUTE_OPTIONS, ...both })).toBe(300_000);
+  });
+});
+
 describe("distinctVia", () => {
   // Freiburg → Konstanz: both routes were "via B31, B33"; the second turns off at Hüfingen
   const best = {

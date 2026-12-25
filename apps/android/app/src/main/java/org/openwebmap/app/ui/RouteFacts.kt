@@ -37,16 +37,24 @@ import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.BreakdownPart
 import org.openwebmap.app.core.api.LezZone
+import org.openwebmap.app.core.api.RideFacts
 import org.openwebmap.app.core.api.RoadBreakdown
 import org.openwebmap.app.core.api.isMotorised
+import org.openwebmap.app.core.api.rideChanges
+import org.openwebmap.app.core.api.rideFacts
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.map.Sketch
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /*
@@ -137,7 +145,11 @@ private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Loca
  * map; on a hike (`hikeDifficulty`: its SAC limit) also the hardest path and the distance per grade.
  */
 @Composable
-fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: String, hikeDifficulty: Int? = null) {
+fun RoadBreakdownChart(
+    vm: AppViewModel, route: Route, locale: Locale, server: String, strings: AppStrings, hikeDifficulty: Int? = null,
+    /** Set on a ride that avoids something: its stops and options, to compare it with the usual way. */
+    avoiding: Pair<List<LngLat>, RouteOptions>? = null,
+) {
     val line = IdentityKey(route.shape)
     // Reset the chart and its signal markers together when the requested trace changes.
     val data by key(line, IdentityKey(route.maneuvers), route.costing, hikeDifficulty, server) {
@@ -165,6 +177,7 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: S
             )
         }
     }
+    if (avoiding != null) UsualRide(vm, route, d, avoiding, locale, server, strings)
     // on foot the "cycleway" class is mostly footways
     SegmentedBar(stringResource(R.string.roadTypes), d.roads, locale, footway = walking, tag = "roadTypes")
     if (!isMotorised(route.costing)) SegmentedBar(stringResource(R.string.surface), d.surface, locale, footway = false, tag = "roadSurface")
@@ -180,6 +193,35 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: S
         }
         // every grade, however short: 40 m of T3 on a 10 km hike matter
         if (d.hardestSac > 0) SegmentedBar(stringResource(R.string.hikeDifficultyParts), d.difficulty, locale, footway = false, tag = "routeDifficultyParts", minShare = 0.0)
+    }
+}
+
+/**
+ * What avoiding busy roads or unpaved ways changes on this trip (web: RoadBreakdown.tsx
+ * `UsualRide`): the options are wishes, and often the usual way is the quiet one already.
+ */
+@Composable
+private fun UsualRide(
+    vm: AppViewModel, route: Route, roads: RoadBreakdown, trip: Pair<List<LngLat>, RouteOptions>, locale: Locale, server: String, strings: AppStrings,
+) {
+    val found by key(trip, server) { produceState<RideFacts?>(null) { value = vm.usualRide(trip.first, trip.second, server) } }
+    val usual = found ?: return
+    val by = rideChanges(rideFacts(route, roads), usual)
+    fun signed(by: Double, text: String) = (if (by < 0) "−" else "+") + text
+    val changes = buildList {
+        by.timeS?.let { add(signed(it, formatDuration(abs(it), strings))) }
+        by.mainM?.let { add("${stringResource(R.string.roadMain)} ${signed(it, displayDistance(abs(it), locale))}") }
+        by.unpavedM?.let { add("${stringResource(R.string.surfaceNotPaved)} ${signed(it, displayDistance(abs(it), locale))}") }
+        by.climbM?.let { add("${stringResource(R.string.climb)} ${signed(it.toDouble(), "${abs(it)} m")}") }
+    }.joinToString(" · ")
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("usualRide"), verticalAlignment = Alignment.CenterVertically) {
+        OwmIcon(R.drawable.ic_bike, null, size = 16.dp)
+        Text(
+            if (changes.isEmpty()) stringResource(R.string.likeUsual) else stringResource(R.string.comparedToUsual, changes),
+            Modifier.padding(start = 8.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

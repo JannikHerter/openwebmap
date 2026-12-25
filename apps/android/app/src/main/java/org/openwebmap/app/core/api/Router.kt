@@ -425,12 +425,17 @@ fun costingFor(mode: TravelMode, options: RouteOptions): String =
     if (mode == TravelMode.CAR) options.vehicle.costing else mode.costing
 
 // Valhalla bicycle types: Road 25 km/h, Hybrid ("city") 18, Cross 20, Mountain 16 by default
-private fun JsonObjectBuilder.bike(type: BikeType) {
-    when (type) {
+private fun JsonObjectBuilder.bike(options: RouteOptions) {
+    when (options.bikeType) {
         BikeType.CITY -> put("bicycle_type", "Hybrid")
         BikeType.ROAD -> {
             put("bicycle_type", "Road")
             put("use_roads", 0.6)
+        }
+        // between city and mountain bike: takes gravel and forest roads as they come
+        BikeType.GRAVEL -> {
+            put("bicycle_type", "Cross")
+            put("avoid_bad_surfaces", 0.0)
         }
         BikeType.MOUNTAIN -> {
             put("bicycle_type", "Mountain")
@@ -443,6 +448,16 @@ private fun JsonObjectBuilder.bike(type: BikeType) {
             put("use_hills", 0.8)
         }
     }
+    // Valhalla's `avoid_bad_surfaces` alone changes nothing for a city bike: only the road bike's
+    // rules count gravel as bad. With the bike's own speed they do what the option says (web:
+    // valhalla.ts `bikeWishes`; measured: docs/research/2026-12-bike-options.md)
+    if (options.avoidUnpaved && options.canAvoidUnpaved) {
+        put("bicycle_type", "Road")
+        put("cycling_speed", BIKE_KPH.getValue(options.bikeType))
+        put("avoid_bad_surfaces", 0.5)
+    }
+    // (0 would send a road bike over four times as much gravel)
+    if (options.avoidBusyRoads) put("use_roads", if (options.bikeType == BikeType.ROAD) 0.25 else 0.0)
 }
 
 /**
@@ -476,7 +491,7 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                     }
                 }
                 TravelMode.BIKE -> {
-                    bike(options.bikeType)
+                    bike(options)
                     options.routeSpeed(mode)?.let { put("cycling_speed", it) }
                 }
                 TravelMode.WALK -> when {
@@ -829,17 +844,18 @@ private val COSTING_LIMIT_M = mapOf(
  * A ride beyond this is a search of seconds even with the router's lower bounds (ADR 0023), so
  * only someone who opens the Bike tab gets one, without the extra searches for alternatives. The
  * router refuses it when the bounds don't fit (`required_beyond` in valhalla-limits.sh): they
- * are made for Valhalla's speeds of the four bikes (km/h) and help from 0.85 to 1.4 times that
- * (web: valhalla.ts).
+ * are made for four of the bikes at Valhalla's speeds (km/h), help from 0.85 to 1.4 times that,
+ * and don't know the gravel bike or a ride that avoids something (web: valhalla.ts).
  */
 private const val FAR_RIDE_M = 300_000.0
-private val BIKE_KPH = mapOf(BikeType.CITY to 18, BikeType.EBIKE to 22, BikeType.ROAD to 25, BikeType.MOUNTAIN to 16)
+private val BIKE_KPH = mapOf(BikeType.CITY to 18, BikeType.EBIKE to 22, BikeType.ROAD to 25, BikeType.GRAVEL to 20, BikeType.MOUNTAIN to 16)
 
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
 fun routeLimitM(mode: TravelMode, options: RouteOptions): Double {
     val usual = BIKE_KPH.getValue(options.bikeType)
     val speed = options.routeSpeed(mode)
     if (mode == TravelMode.BIKE && speed != null && (speed < 0.85 * usual || speed > 1.4 * usual)) return FAR_RIDE_M
+    if (mode == TravelMode.BIKE && (options.bikeType == BikeType.GRAVEL || options.hasBikeWishes)) return FAR_RIDE_M
     return COSTING_LIMIT_M[costingFor(mode, options)] ?: servedRegion.value.roadLimitM
 }
 
@@ -1864,7 +1880,7 @@ class Router(
         val costing = costingFor(mode, options)
         // the spots, and bike and walking trips weighed another way too
         val asks = exclusionSpots(best, mode = mode).map { listOf(it) to emptyMap<String, Double>() } +
-            reweighed(mode).map { emptyList<ExcludedSpot>() to it }
+            reweighed(mode, options.avoidBusyRoads).map { emptyList<ExcludedSpot>() to it }
         val answers = asks.map { (exclude, weights) ->
             async {
                 try {
@@ -1912,6 +1928,16 @@ class Router(
                 if (along != null) found[i] = found[i].copy(via = along.via, roads = along.roads)
             }
         }.awaitAll()
+    }
+
+    /**
+     * The same ride with nothing avoided, to say what the options change (web: valhalla.ts
+     * `fetchUsualRide`). Nobody waits for it; null when only the phone could answer.
+     */
+    suspend fun usualRide(waypoints: List<LngLat>, options: RouteOptions): Route? {
+        val usual = options.copy(avoidBusyRoads = false, avoidUnpaved = false)
+        val data = request(waypoints, TravelMode.BIKE, usual, live = false, alternates = 0, purpose = Purpose.ALTERNATIVE, elevation = true)
+        return data.trip?.takeIf { !data.local }?.let { toRoute(it, "usual", TravelMode.BIKE, costingFor(TravelMode.BIKE, usual), arriveAtStop) }
     }
 
     /**

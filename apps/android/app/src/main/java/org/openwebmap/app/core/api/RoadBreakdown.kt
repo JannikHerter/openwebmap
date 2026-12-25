@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Route
+import kotlin.math.abs
 
 /*
  * Surface and road types along a route, and its traffic lights: a port of the breakdown part of
@@ -166,3 +167,23 @@ internal fun roadBreakdownOf(pieces: List<Pair<Double, List<EdgeKinds>>>, costin
         signals = pieces.flatMap { (offset, e) -> signalPositions(e, offset) },
     )
 }
+
+/** What tells two rides apart: seconds, and metres on main roads, off asphalt and uphill (web: RoadBreakdown.tsx `rideFacts`). */
+data class RideFacts(val timeS: Double, val mainM: Double, val unpavedM: Double, val climbM: Int?)
+
+fun rideFacts(route: Route, roads: RoadBreakdown) = RideFacts(
+    timeS = route.timeS,
+    mainM = roads.roads.filter { it.key == "main" }.sumOf { it.meters },
+    unpavedM = roads.surface.filter { it.key == "compacted" || it.key == "unpaved" }.sumOf { it.meters },
+    climbM = route.elevation?.ascentM,
+)
+
+/** How a ride differs from the usual one; null where it hardly does. */
+data class RideChanges(val timeS: Double?, val mainM: Double?, val unpavedM: Double?, val climbM: Int?)
+
+fun rideChanges(now: RideFacts, usual: RideFacts) = RideChanges(
+    timeS = (now.timeS - usual.timeS).takeIf { abs(it) >= 30 },
+    mainM = (now.mainM - usual.mainM).takeIf { abs(it) >= 100 },
+    unpavedM = (now.unpavedM - usual.unpavedM).takeIf { abs(it) >= 100 },
+    climbM = if (now.climbM == null || usual.climbM == null) null else (now.climbM - usual.climbM).takeIf { abs(it) >= 10 },
+)
