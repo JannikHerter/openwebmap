@@ -105,7 +105,7 @@ check_disk() {
 check_containers() {
   # every container of the compose project runs and none is unhealthy
   local bad
-  bad="$(docker ps -a --filter label=com.docker.compose.project="$PROJECT" \
+  bad="$(timeout 10 docker ps -a --filter label=com.docker.compose.project="$PROJECT" \
     --format '{{.Label "com.docker.compose.service"}} {{.State}} {{.Status}}' |
     awk '/\(unhealthy\)/ { $2 = "unhealthy" } $2 != "running" { print $1 " " $2 }' | sort | paste -sd, -)" || return 1
   [[ -z $bad ]] && { echo "all running"; return 0; }
