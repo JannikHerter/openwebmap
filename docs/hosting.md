@@ -1474,6 +1474,8 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
   basemap is never on the disk, only the slim one as it grows (`basemap.slim.pmtiles.part` in
   `data/tiles/.next`). A run cut short goes on from there, with the same Protomaps build as long as
   they have it.
+- **Tiles left out around a country at the edge** ([map-style.md](map-style.md#tiles-left-out)): only with a country of `COARSE_AROUND`
+  served, and only when the web app that runs there can show it. The job asks before the download, the swap before the renames.
 - **The terrain gets smaller there** ([coarser height steps](data-sources/terrain.md#coarser-height-steps)):
   `convert-tiles.sh` runs CI's `tiles` image of the version the box runs (`infra/.env`), with a
   low CPU weight and at most 1 GB of memory. If that version has none yet, the extract is used as

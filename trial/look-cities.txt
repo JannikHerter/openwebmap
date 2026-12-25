@@ -1,0 +1,25 @@
+Warszawa Centralna > Warszawa Wilanów
+Warszawa Mokotów > Warszawa Praga
+Warszawa Lotnisko > Warszawa Centralna
+Warszawa Wawer > Warszawa Włochy
+Łódź Fabryczna > Łódź Retkinia
+Łódź Widzew > Łódź Kaliska
+Gdynia Główna > Gdynia Obłuże
+Gdynia Orłowo > Gdynia Główna
+Gdynia Główna > Sopot
+Gdynia Główna > Gdańsk Główny
+Budapest Keleti > Budapest Széll Kálmán tér
+Budapest Deák tér > Budapest Airport
+Budapest Óbuda > Budapest Csepel
+Budapest Deák tér > Szentendre
+Tallinn Balti jaam > Tallinn Airport
+Tallinn Lasnamäe > Tallinn Kadriorg
+Tallinn Balti jaam > Tartu
+Tartu > Tartu Annelinn
+Tallinn Balti jaam > Narva
+Tallinn Balti jaam > Pärnu
+Tallinn Balti jaam > Kuressaare
+Viljandi > Tallinn Balti jaam
+Valga > Tartu
+Tartu > Riga
+Tallinn Balti jaam > Riga

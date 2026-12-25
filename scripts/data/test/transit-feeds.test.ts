@@ -107,24 +107,27 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb cz-brno cz-pid cz-pmdp".split(" "),
+      ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
+      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
       ..."es-fgc es-madrid-bus es-madrid-interurban es-madrid-rail es-malaga es-mallorca".split(
         " ",
       ),
       ..."es-metro-bilbao es-renfe es-renfe-cercanias es-valencia".split(" "),
       ..."eu-blablacar-bus eu-flixbus".split(" "),
-      ..."fi hr-zagreb ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
+      ..."fi hr-zagreb hu-bkk ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
         " ",
       ),
-      ..."it-toscana-tft it-trento lv-vivi no pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(
+      ..."it-toscana-tft it-trento lt lv-vivi no".split(" "),
+      ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz".split(" "),
+      ..."pl-szczecin pl-warszawa pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(
         " ",
       ),
-      ..."pl-szczecin pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(" "),
       ..."rs-nis se si-nap sk-bratislava".split(" "),
       // realtime
-      ..."de nl nl nl es-fgc pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 280",
-      "prepare 334",
+      ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
+      ..."pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      "merged 292",
+      "prepare 350",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
