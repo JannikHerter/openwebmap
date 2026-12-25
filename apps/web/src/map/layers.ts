@@ -11,6 +11,8 @@ export interface MapLayers {
   radar: boolean;
   /** Air quality measured at stations (UBA, IRCEL-CELINE). */
   air: boolean;
+  /** Sun and shade on the streets (sky/SkyLayer.tsx), where the server has the tiles. */
+  sky: boolean;
   /** Waymarked hiking and cycling routes (OSM route relations). */
   hiking: boolean;
   cycling: boolean;
@@ -36,6 +38,7 @@ export const DEFAULT_LAYERS: MapLayers = {
   contours: false,
   radar: false,
   air: false,
+  sky: false,
   hiking: false,
   cycling: false,
   indoor: false,
@@ -52,6 +55,7 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
     contours: stored.contours === true,
     radar: stored.radar === true,
     air: stored.air === true,
+    sky: stored.sky === true,
     hiking: stored.hiking === true,
     cycling: stored.cycling === true,
     indoor: stored.indoor === true,

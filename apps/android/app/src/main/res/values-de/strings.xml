@@ -338,6 +338,7 @@
     <string name="saved">Gespeichert</string>
     <string name="savedPlaces">Gespeicherte Orte</string>
     <string name="searchError">Die Suche ist gerade nicht verfügbar.</string>
+    <string name="tooManyRequests">Von deinem Anschluss kamen zu viele Anfragen. Warte eine Minute und versuche es dann noch einmal.</string>
     <string name="searchOfflineHint">Offline-Ergebnisse aus gespeicherten Karten</string>
     <string name="searchRegionsPending">Ergebnisse aus heruntergeladenen Regionen · Online-Suche läuft…</string>
     <string name="searchPlaceholder">Orte und Adressen suchen</string>

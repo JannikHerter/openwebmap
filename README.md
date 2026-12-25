@@ -66,7 +66,7 @@ Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Tür
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
 Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland and Cyprus, and parts of Austria (ÖBB's trains), France (not the local transport of
-Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (all trains, Bratislava), Romania (trains), Slovenia (not the city
+Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (all trains, Bratislava), Slovenia (not the city
 buses), Croatia (Zagreb), Serbia (Belgrade, Niš, Kragujevac), Bulgaria (Sofia), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon, Madeira, some buses near Porto), Monaco, Italy and Poland (some cities, no trains), and long-distance
 coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
 (Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
