@@ -74,7 +74,19 @@ services:
       dockerfile: infra/geocoder/Dockerfile
     image: openwebmap/geocoder:local
     user: "${UID:-1000}:${GID:-1000}"
-    command: ["serve", "--index", "/data/index", "--listen", "0.0.0.0:2322"]
+    command:
+      [
+        "serve",
+        "--index",
+        "/data/index",
+        "--listen",
+        "0.0.0.0:2322",
+        "--keep-mb",
+        "${GEOCODER_KEEP_MB:-300}",
+      ]
+    # the right to keep the pages that searches use in memory, up to --keep-mb (docs/hosting.md)
+    ulimits:
+      memlock: -1
     volumes:
       - ../data/geocoder:/data:ro
     ports:
