@@ -1730,6 +1730,8 @@ ferries over them out of the routing graph (`closed-lines.ts`). Map and search k
 | Entry | Last look | Source |
 |---|---|---|
 | `cy-tr` ferries | 2026-12-25 | the owner's decision ([Türkiye](rollout-europe.md)) |
+| `am-az:3` Armenia – Azerbaijan, and all roads through its three enclaves in Armenia, the main road M2 to the south too | 2026-12-25 | The British and the Canadian government say that this border is closed ([gov.uk](https://www.gov.uk/foreign-travel-advice/armenia/regional-risks), [travel.gc.ca](https://travel.gc.ca/destinations/armenia), of 2026-05-27) and advise against the M16/H26 from Ijevan to Noyemberyan, which runs along it. The M2 passes the third one: `am-az:3:trunk` opens only that road, if the owner decides so and a current source says that normal traffic uses it |
+| `am-tr:0` Armenia – Türkiye | 2026-12-25 | closed to normal traffic according to the press of December 2026 and [travel.gc.ca](https://travel.gc.ca/destinations/armenia). **The bridge at Margara could open soon.** OSM lets cars over it already (`motor_vehicle=yes`) |
 | `ge:2` Abkhazia, South Ossetia | 2026-12-25 | the owner's decision; the British government [advises against all travel](https://www.gov.uk/foreign-travel-advice/georgia/regional-risks) there |
 
 ### Building on your own machine

@@ -76,6 +76,7 @@ describe("regions.sh", () => {
     expect(closed("")).toBe("|");
     expect(closed("cy tr ge")).toBe("ge:2|cy-tr ge:2");
     expect(closed("cy tr ge", { CLOSED_AREAS: "" })).toBe("|cy-tr");
+    expect(closed("ge am")).toBe("ge:2 am-az:3 am-tr:0|ge:2 am-az:3 am-tr:0");
     const borders = "tr-ge:0 ge-ru:0:trunk";
     expect(closed("ge", { CLOSED_BORDERS: borders })).toBe("ge:2 ge-ru:0:trunk|ge:2 ge-ru:0:trunk");
     for (const CLOSED_AREAS of ["ge", "ge:0", "ge-ru:0", "xx:1", "GE:2"])
@@ -101,7 +102,7 @@ describe("regions.sh", () => {
       (l) => l?.split(" ") ?? [],
     );
     for (const list of lists) expect(new Set(list).size).toBe(list.length);
-    expect(lists.map((l) => l.length)).toEqual([52, 52, 48, 41]);
+    expect(lists.map((l) => l.length)).toEqual([53, 53, 49, 42]);
     expect(all.box).toBe("-24.6,34.5,46.8,71.2");
   });
 

@@ -777,8 +777,8 @@ and the offline regions follow from it. The apps learn it from the server:
 instead of a request to the router.
 
 **Which country a point is in** doesn't depend on the server: `countryAt`
-(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52
-countries and territories in 69 kB of text (`borders.ts`, from OpenStreetMap by
+(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 53
+countries and territories in 71 kB of text (`borders.ts`, from OpenStreetMap by
 `scripts/data/country-borders.ts`), territorial waters included. More than 500 m from a border it
 agreed with OpenStreetMap's exact lines at all 5,020 test points, between 300 and 500 m at all but
 one of 2,487. Outside these countries it answers nothing. The web app loads the borders only when
