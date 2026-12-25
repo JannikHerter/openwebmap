@@ -312,6 +312,34 @@ describe("station departures", () => {
       expect(await board(back, other, far)).toEqual([once, other]);
     });
 
+    it("goes to København, not to the border, which is further from Berlin", async () => {
+      const berlin = (stopId: string, time: string) => ({
+        ...at(stopId, time),
+        lat: 52.525,
+        lon: 13.3694,
+      });
+      const rj = {
+        ...german,
+        tripShortName: "000382",
+        headsign: "Padborg st",
+        tripFrom: { stopId: "de_cz", lat: 50.7733, lon: 14.201 },
+        tripTo: { stopId: "de_dk", lat: 54.8246, lon: 9.3576 },
+        place: berlin("de_2", "13:37"),
+      };
+      const dsb = {
+        ...rj,
+        tripShortName: "382",
+        headsign: "København H",
+        tripFrom: { stopId: "dk_1", lat: 50.083, lon: 14.4353 },
+        tripTo: { stopId: "dk_2", lat: 55.6728, lon: 12.5646 },
+        place: berlin("dk_3", "13:34"),
+      };
+      const next = { ...rj, tripShortName: "000384", place: berlin("de_2", "15:37") };
+      const once = { ...rj, headsign: "København H", tripTo: dsb.tripTo };
+      expect(await board(dsb, rj, next)).toEqual([once, next]);
+      expect(await board(rj, dsb, next)).toEqual([once, next]);
+    });
+
     it("is joined with a third file's that has one of the times", async () => {
       const third = { ...dutch, tripId: "x", place: at("at_2", "08:17") };
       expect(await board(dutch, third, german, other)).toEqual([german, other]);
