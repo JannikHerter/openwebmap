@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
   std::string const mode = argv[1]; 
   auto fd = open(argv[2], O_RDONLY); std::size_t const len = lseek(fd, 0, SEEK_END);
   auto* p = static_cast<std::uint8_t*>(mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0));
+  if (getenv("NOAHEAD")) madvise(p, len, MADV_RANDOM);   // only the pages it touches, for counting them
   auto& tt = *cista::deserialize<timetable, cista::kDefaultMode>(p, p + len); tt.resolve();
   auto const& pos = tt.locations_.coordinates_;
   if (mode == "order") {   // do vehicles of a route overtake each other anywhere?
