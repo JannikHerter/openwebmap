@@ -164,7 +164,8 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some(live)) return undefined;
-    return own.every(live) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    // where timetables are missing, the delays are too: all of Bulgaria's feeds have them, only Sofia's is there
+    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {
