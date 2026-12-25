@@ -200,6 +200,8 @@ fn town(seed: u64) -> Town {
                 to,
                 back,
                 reversed: s.reversed,
+                // those for residents lead nowhere too
+                not_thru: s.way % 4 == 2,
                 way: s.way,
                 length: s.length,
                 density: 3,
