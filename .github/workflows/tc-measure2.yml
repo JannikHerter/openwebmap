@@ -8,7 +8,7 @@ defaults: { run: { shell: bash } }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 70 }
+    with: { jobs: 2, minutes: 70 }
   # a third line in measure.run: only these comparisons
   which:
     runs-on: ubuntu-latest
