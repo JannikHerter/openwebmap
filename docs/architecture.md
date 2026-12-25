@@ -690,6 +690,28 @@ doesn't count which pages are used again. So the server keeps them itself (`keep
 a page a search has touched is locked in memory, up to a limit
 ([hosting](hosting.md#search-memory)).
 
+**From the disk** (`ahead.rs`): the index of 48 countries has 16 GB, the container 1.28 GB, so
+what a new address needs is mostly on the disk: ~220 pages, and tantivy finds each through the
+one before. These keep that from being 220 waits:
+
+- The two large sorted tables (`revcells.bin`, `hnstreets.bin`) have a key per 32 KB in memory,
+  read on start, where the binary search begins.
+- Once a search had to wait for the disk, the ranking gets `Stop::Miss` for what isn't there,
+  as on a device, where a read is a download. It goes on and asks for all it can, the
+  geocoder reads that side by side (16 threads, `MADV_WILLNEED`) and lets it start again.
+  A search that finds everything in memory asks the engine directly.
+- `batches.rs` looks the documents of a rare word up in a common word's list, from the disk up to 256 at a
+  time, in memory one by one. In memory it almost never needs a page that the batches didn't: with tantivy's own way,
+  which reads others, an address asked again waited for the disk again.
+- The typo search reads the word list a letter at a time: all nodes of that length at once.
+
+The answers don't depend on it: the end-to-end tests ask every question both ways. When the time is over
+between two rounds, the ranking goes on to its end with all that was read, but asks nothing new.
+
+What a search uses is locked in memory (`keep.rs`), and with it neighbours (up to 64 KB) that are in memory
+because they were asked for. That is why nothing is read ahead at the start. We tried it with the dictionary
+(300 MB): it filled half of `--keep-mb` with pages no search had used and displaced better ones after a restart.
+
 **At this place** (`/inside`, `venues.rs`): the shops, cafés and services inside a venue for
 the place card. The venues' outlines (malls, stations, airports and terminals, museums, zoos,
 hospitals, universities, exhibition centres, stadiums) come from the OSM extract
