@@ -331,8 +331,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   said after the turn prompt ("Near Aral."). Without a map drawn (no tiles loaded around the
   turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
-  fuel, charging, places to eat or park near the planned route; one picked is added as a stop
-  where it comes on the way. Android Auto offers these categories during guidance too.
+  eleven kinds of place, a chain or a name near the planned route, each with the minutes it adds
+  (`core/api/Detours.kt`); one picked is added as a stop where it comes on the way. One question
+  to the search server covers the whole route (docs/architecture.md, "Along a route"). An older
+  server, or the phone's own search without a connection, is asked around 14 points of it, and
+  the list says when that leaves gaps. Android Auto offers the first of these kinds during
+  guidance too, for the part still ahead.
   On the phone, while stopped on a drive, tap the magnifying glass beside the map credits
   and search by name. Up to four places within 6 km of the remaining route show the change
   in driving time compared with the current ETA, excluding time spent at the new stop.
@@ -388,8 +392,17 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `weather/RadarLayer.tsx`).
 - **Air quality** (layers menu): a dot per measuring station in the index colour (Germany,
   Belgium; `/api/places/v1/air/stations`), faded where the reading is over two hours old, a
-  legend above the radar's bar, and a tap on a dot opens what was measured there. Asked again
+  legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
   every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
+- **Weather warnings** (layers menu): their areas in the colour of the severity, now and for the
+  next two days, countries without areas hatched; a tap zoomed out shows what holds there.
+  Asked again every 4 minutes while the app is on the screen, not offline and not while
+  navigating (web: `weather/WarningsLayer.tsx`; `ui/WarningsLayer.kt`,
+  `core/model/WarningsMap.kt`, [weather.md](data-sources/weather.md#on-the-map)).
+- **Legends and states of the map layers** (`ui/LayerLegend.kt`, `ui/MapLegends.kt`,
+  `core/model/LayerState.kt`): a card for each layer that is on, with its colours and why the
+  map shows nothing of it, foldable to a button; the web app's parts, described in
+  [map-layers.md](data-sources/map-layers.md#legends-and-states).
 - **Map layers** (layers menu: a sheet from below on the phone and in tabletop, a menu at the
   button beside a side panel; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
   `map/layers.ts`): relief (hillshade), public transport lines over a dimmed map (web:
@@ -409,8 +422,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   each sits where the web app puts it. Offline only the region's map is drawn. A tap on a
   hiking or cycle route, or a transit line, lists the routes or lines there with their network (`core/model/WaymarkedRoutes.kt`,
   web: `map/RoutePopups.tsx`); on the satellite map a line beside the ⓘ button names the
-  publishers of the aerial photos in view for 5 seconds after the layer comes on or the app
-  starts (then they are behind the button), or says to zoom in or that the area has none
+  publishers of the aerial photos in view for 5 seconds when the layer comes on, the app starts
+  or a publisher comes into view that it hasn't named since (then they are behind the button;
+  `CreditLine`), or says to zoom in or that the area has none. While navigating or previewing a turn
+  the publishers are only behind the button. When the server can't say who they are, the line is a
+  general one that links to [their list](data-sources/imagery.md)
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
 - **3D terrain** (online, on the phone or tablet). Turn on Terrain and 3D in Layers, in either
   order. The full-screen viewer opens where the map is, anywhere in the served region
@@ -474,8 +490,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   transport the third chip is "Modes". The phone puts trips using any preferred mode
   (metro, tram, train or bus) first, keeping mixed trips and alternatives in the results.
   The choice stays on the phone and leaves the plan request unchanged.
-- **Undo**: removing a saved place from the list, or clearing the recent places, can be taken
-  back from the snackbar.
+- **Undo**: removing a saved place, deleting a list, putting two lists together or clearing
+  the recent places can be taken back from the snackbar. It takes back only that change
+  (`withUndone`): what was saved since stays.
+- **Lists of saved places** (`ui/SavedUi.kt`, `core/model/Lists.kt`; the web app's
+  `place/SavedPanel.tsx`, [stored form](architecture.md)): the star in the search bar opens all
+  lists, and a list can be renamed, given an emoji, shared or deleted with or without its
+  places. The card puts a place on several lists and gives it the user's own label ("Mum"),
+  which the shortcuts, the search, the car's destinations and the timeline then use.
+  The eye beside a list takes its places off the map or puts them back
+  ([how they are drawn](architecture.md)); the map in the car doesn't show them.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
   long press drops a pin anywhere. While a route is planned the card opens over it: the
@@ -563,14 +587,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and the few fields the web app writes), and "Send to another device" shares a link with the
   places in its `#import=` part (compressed, never sent to a server). A link of that kind, from
   the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
-  The web app's QR code for it is left out: the phone shares the link instead. A saved place
-  has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
-  card, which the files and links carry along. A full list takes no new place, and a full disk
+  The web app's QR code for it is left out: the phone shares the link instead. A saved place's
+  lists, label and private note go along in the files and links. A full list takes no new place, and a full disk
   is said too (`PlaceStore.notStored`); a `places.json` it can't read is kept as
   `places-unreadable.json`.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
-  `docs/research/2026-12-shared-lists.md`): the share button on a list in Saved places (the
-  general list's in the header) shares it read-only as a `#list=` link, compressed in the
+  `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
+  places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the
   link's fragment and never stored on a server; home and work are left out, notes only with
   "Include my notes". A list link, from the phone or a browser, opens its own panel with the
   places as purple dots on the map; a dot or row opens the place (the user's own saved one, if
@@ -920,7 +943,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
 | `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): on a warm phone it draws every second refresh of a 120 Hz screen during navigation |
-| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
+| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904). The web app has the same rule: map-style.md#names-keep-their-direction |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per

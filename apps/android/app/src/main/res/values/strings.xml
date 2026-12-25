@@ -24,7 +24,7 @@
     <string name="attrImagerySources">Imagery sources and licences</string>
     <string name="aboutTraffic">Road authorities publish live traffic information as open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Germany – Autobahn GmbH, MobiData BW, Polizei Hamburg and the City of Hamburg</item>
+        <item>Germany – Autobahn GmbH, MobiData BW, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg and LBV.SH</item>
         <item>Netherlands – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
@@ -482,6 +482,7 @@
     <string name="transit">Public transport</string>
     <string name="transitEarlier">Earlier</string>
     <string name="transitError">Public transport is not available right now.</string>
+    <string name="transitBusy">Many trips are being planned right now. Try again in a moment.</string>
     <string name="transitLater">Later</string>
     <string name="transitNone">No connection found.</string>
     <string name="transitSearching">Finding connections…</string>
@@ -569,8 +570,10 @@
     <string name="nothingAlong">Nothing found close to this route.</string>
     <string name="alongAt">after %1$s</string>
     <string name="offRoute">%1$s off the route</string>
+    <string name="alongName">Chain, name or kind of place</string>
+    <string name="alongSome">%1$d of %2$d, spread over the whole route.</string>
+    <string name="alongPartial">Not all of the route could be searched.</string>
     <string name="addAsStop">Add as stop</string>
-    <string name="addListOrNote">Add a list or a note</string>
     <string name="ownVehicle">Your vehicle</string>
     <string name="addVehicle">Add your vehicle</string>
     <string name="changeVehicle">Change %1$s</string>
@@ -709,6 +712,24 @@
     <string name="wxIssued">issued %1$s</string>
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
+    <string name="wxWarnings">Weather warnings</string>
+    <string name="wxMapTime">Time of the warnings</string>
+    <string name="wxMapLevels">Severity, from moderate to extreme</string>
+    <string name="wxMapModerate">Moderate</string>
+    <string name="wxMapSevere">Severe</string>
+    <string name="wxMapExtreme">Extreme</string>
+    <string name="wxMapNone">Not available</string>
+    <string name="wxMapGaps">No warnings available here, or not all: %1$s.</string>
+    <string name="wxMapNote">Tap an area to see its warnings. Minor warnings are left out. The areas are simplified.</string>
+    <string name="wxMapSources">Sources and age</string>
+    <string name="wxMapChecked">checked %1$s</string>
+    <string name="wxMapTextsFailed">The texts can\'t be loaded right now.</string>
+    <string name="wxGapNone">We have no weather warnings for %1$s.</string>
+    <string name="wxGapAreas">%1$s: there are warnings we can\'t show on the map.</string>
+    <string name="wxGapOld">%1$s: the warnings can\'t be loaded right now.</string>
+    <string name="wxGapNote">An empty map here doesn\'t mean that there is no warning.</string>
+    <string name="wxMapToday">Today</string>
+    <string name="wxMapTomorrow">Tomorrow</string>
     <string name="airQuality">Air quality</string>
     <string name="airVeryGood">Very good</string>
     <string name="airGood">Good</string>
@@ -724,10 +745,7 @@
     <string name="airMeasuredAt">Measured %1$s</string>
     <string name="airLatest">Latest reading %1$s</string>
     <string name="airOld">Faded dots: reading older than 2 hours</string>
-    <string name="airUnavailable">Air quality is unavailable right now.</string>
     <string name="layerRadar">Rain radar</string>
-    <string name="radarUnavailable">The rain radar can\'t be loaded right now.</string>
-    <string name="radarFramesLoading">Loading the rain radar…</string>
     <string name="radarNow">Now</string>
     <string name="radarForecast">forecast</string>
     <string name="radarForecastArea">central Europe only</string>
@@ -851,8 +869,27 @@
     <string name="sharedListFull">Your saved places are full: %1$s added, %2$s didn\'t fit.</string>
     <string name="sharedListInvalid">This shared list can\'t be opened: the link is incomplete or damaged. Ask for it again, or for the list as a file.</string>
     <string name="cancel">Cancel</string>
-    <string name="placeList">List</string>
-    <string name="placeListNone">Saved places</string>
+    <string name="savedHint">A place\'s lists and your own label for it (“Mum”, “Gym”) are on its card.</string>
+    <string name="notOnList">Not on a list</string>
+    <string name="listEmpty">No places on this list.</string>
+    <string name="renameList">Rename</string>
+    <string name="listNoIcon">No icon</string>
+    <string name="listIconHint">Any other emoji works too: type it at the start of the name.</string>
+    <string name="deleteList">Delete list</string>
+    <string name="deleteListKeep">Delete the list, keep its places</string>
+    <string name="deleteListAll">Delete the list and its places</string>
+    <string name="deleteListHint">Places that are on another list or have a label stay saved in any case.</string>
+    <string name="listOnMap">On the map</string>
+    <string name="listOnMapNamed">“%1$s” on the map</string>
+    <string name="listZoom">Zoom to the places</string>
+    <string name="listDeleted">List “%1$s” deleted</string>
+    <string name="listsMerged">“%1$s” is now part of “%2$s”</string>
+    <string name="placeOffList">%1$s is no longer on “%2$s”</string>
+    <string name="placeLists">Lists</string>
+    <string name="newList">New list</string>
+    <string name="newListHint">e.g. 🏖️ Holiday</string>
+    <string name="ownLabel">Own label</string>
+    <string name="ownLabelHint">e.g. Mum</string>
     <string name="placeNote">Note</string>
     <string name="placeNoteHint">Only on this device</string>
     <string name="transferNone">No new places in this link.</string>
@@ -1102,9 +1139,26 @@
     <string name="previousPhoto">Previous photo</string>
     <string name="nextPhoto">Next photo</string>
     <string name="layerStreetPhotos">Street photos</string>
-    <string name="streetPhotosZoomIn">Zoom in to see where there are street photos.</string>
-    <string name="streetPhotosHint">Tap a blue line for street photos. Zoom in and tap a dot for a photo or a ring for a panorama.</string>
     <string name="layerContours">Contour lines</string>
+    <string name="stateLoading">Loading…</string>
+    <string name="stateFailed">Can\'t be loaded right now.</string>
+    <string name="stateZoom">Zoom in to see this layer.</string>
+    <string name="stateEmpty">Nothing in this part of the map.</string>
+    <string name="stateNotHere">No data for this area yet.</string>
+    <string name="stateOld">May be out of date, updated %1$s.</string>
+    <string name="legendShow">Show the legend: %1$s</string>
+    <string name="legendHide">Hide the legend: %1$s</string>
+    <string name="legendMore">Zoom in for more</string>
+    <string name="legendLongRoute">International or national route</string>
+    <string name="legendJunction">Numbered junction</string>
+    <string name="legendLongDistance">Long-distance train</string>
+    <string name="legendRegionalTrain">Regional train</string>
+    <string name="legendUrban">Suburban rail, metro and tram in the line\'s colour</string>
+    <string name="legendStop">Station or stop</string>
+    <string name="legendEvery">every %1$s m</string>
+    <string name="legendPhotoStreet">Street with photos</string>
+    <string name="legendPhoto">Photo</string>
+    <string name="legendPanorama">360° photo</string>
     <string name="noTrafficDelay">No delays known from live traffic data</string>
     <string name="avoidsAClosure">Avoids a road closure</string>
     <string name="avoidsClosure">Avoids a closure on %1$s</string>
@@ -1120,6 +1174,7 @@
     <string name="networkLocal">Local route</string>
     <string name="routesHere">Routes here</string>
     <string name="imageryCredit">Imagery</string>
+    <string name="imageryCreditUnknown">Aerial and satellite images: see credits</string>
     <string name="imageryZoomIn">Zoom in to see satellite images</string>
     <string name="imageryNoneHere">No open aerial photos for this area yet.</string>
     <string name="activeNow">Now</string>

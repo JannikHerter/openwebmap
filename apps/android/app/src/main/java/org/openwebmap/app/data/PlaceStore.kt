@@ -18,12 +18,18 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.tidyHidden
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
 @Serializable
-data class Places(val saved: List<SavedPlace> = emptyList(), val recent: List<Place> = emptyList())
+data class Places(
+    val saved: List<SavedPlace> = emptyList(),
+    val recent: List<Place> = emptyList(),
+    /** The lists switched off on the map, by name ("": the places on none). Only of this device: no export has them. */
+    val hiddenLists: Set<String> = emptySet(),
+)
 
 /**
  * Saved places and recent destinations, in one small JSON file in the app's private storage
@@ -45,7 +51,7 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
     val notStored: Flow<Unit> = _notStored
 
     private fun read(): Places = try {
-        json.decodeFromString(file.readFully().decodeToString())
+        json.decodeFromString<Places>(file.readFully().decodeToString()).let { it.copy(hiddenLists = tidyHidden(it.hiddenLists, it.saved)) }
     } catch (_: FileNotFoundException) {
         Places() // no file yet
     } catch (_: IOException) {

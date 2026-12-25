@@ -45,7 +45,10 @@ export type SourceId =
   | "vegagerdin"
   | "a22"
   | "barcelona-flow"
-  | "sct";
+  | "sct"
+  | "saxony"
+  | "brandenburg"
+  | "schleswig-holstein";
 
 export type TrafficEventKind =
   | "closure"
@@ -150,6 +153,8 @@ export interface FeedStatus {
   pollIntervalS: number;
   /** Without news for longer than this, the feed counts as dead; a day when not given. */
   maxAgeS?: number;
+  /** The same for `dataAt`, where the publisher changes its data less often; else `maxAgeS`. */
+  maxDataAgeS?: number;
   /** Not kept over a restart of the service (the feeds with a copy on disk have its time). */
   lastSuccessAt?: string;
   lastAttemptAt?: string;
@@ -864,6 +869,53 @@ export interface RadarFramesResponse {
 export interface WarningsResponse {
   warnings: WeatherWarning[];
   fetched?: string;
+}
+
+/** Polygons, each an outer ring and its holes, as polylines of `WARNINGS_MAP_PRECISION`. */
+export type WarningShape = string[][];
+
+/** Decimal places of the areas in `WarningsMapResponse` (about 100 m). */
+export const WARNINGS_MAP_PRECISION = 3;
+
+/** A warning for the map: without its texts, which `/v1/warnings/areas?id=` has. */
+export interface MapWarning
+  extends Pick<
+    WeatherWarning,
+    "id" | "group" | "severity" | "source" | "onset" | "expires" | "issuer" | "issued"
+  > {
+  /** Its simplified area: an index into `shapes`. */
+  shape: number;
+}
+
+/**
+ * A country whose warnings the map can't show, or not all of them: an empty map there doesn't
+ * mean that there is no warning.
+ */
+export interface WarningGap {
+  /** ISO code in lower case. */
+  country: string;
+  /**
+   * `none`: no service we read. `areas`: it has warnings now whose area we don't have (or may
+   * not pass on). `old`: its service hasn't answered lately.
+   */
+  why: "none" | "areas" | "old";
+  shape: WarningShape;
+}
+
+/** `/v1/warnings/map`: all warnings in force or ahead, with simplified areas. */
+export interface WarningsMapResponse {
+  warnings: MapWarning[];
+  shapes: WarningShape[];
+  gaps: WarningGap[];
+  /** When each publisher last answered; MeteoAlarm: the oldest of the countries that count. */
+  checked: Partial<Record<WeatherWarning["source"], string>>;
+}
+
+/** `/v1/warnings/areas?id=…`: warnings with their texts, and their areas as published. */
+export interface WarningAreasResponse {
+  warnings: WeatherWarning[];
+  /** GeoJSON `MultiPolygon` coordinates, for each area of the warnings asked for. */
+  areas: Position[][][][];
 }
 
 // --- weather forecast (/api/places/v1/forecast) ------------------------------------------

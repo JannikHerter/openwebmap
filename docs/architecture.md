@@ -146,6 +146,30 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
+- **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long
+  the trip stays, when it leaves at the earliest and when it has to be there. That is `visit` on
+  the place in the list of stops, so it moves with the stop, and it goes into links as
+  `stay=1-45&after=1-…Z&by=2-…Z` (the stop's index in `dir`; older versions ignore them).
+  `tripTimes` works out arrival and departure at every stop from the time of each leg, on the
+  device. A trip with "arrive by" leaves early enough for the stays and for the stops'
+  own times.
+  - **One request still plans the whole drive.** Valhalla takes `waiting` (seconds) per location
+    and moves the next leg's clock by it, forwards and, for "arrive by", backwards. So each leg
+    gets the usual traffic and time restrictions of its own departure, and live speeds fade
+    out within an hour (`LIVE_SPEED_FADE`). Live closures don't fade: the router avoids one of
+    now also on a leg that starts hours later.
+  - A stay costs no request more than the trip without it. A time on the clock ("leave after", or
+    "be there by" on an "arrive by" trip) does, once: the wait depends on when the car gets
+    there, so a short request (`directions_type: none`) asks for the legs' times first. Changing
+    a time of the same trip takes them from the last answer. A reroute doesn't ask for them.
+  - Bike and walking routes don't depend on the clock: no request at all.
+  - Warnings: too late for a time, and a place that is closed on arrival or closes during the
+    stay. Only places picked in the search have opening hours, a shared link's stops are bare
+    coordinates. Scheduled roadworks are looked up for the trip's departure, not per leg.
+  - While driving, the arrival time has the stays ahead in it, and so does the check for a faster
+    way, on both routes it compares: a jam behind a long stay is gone by then. A stop reached
+    counts as done.
+  - "Optimise stop order" isn't offered with a time on the clock: it knows only distances.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
@@ -263,8 +287,28 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can
-  be home or work (one tap to directions from the home screen), carry a note and belong to a
-  named list (`src/place/saved.ts`); export, import and transfer keep these.
+  be home, work or have a label of the user's own (one tap to directions from the home
+  screen), carry a note and be on several lists; export, import and transfer keep these.
+- **Lists of saved places** (`src/place/lists.ts`, `core/model/Lists.kt`): a list is its name
+  and nothing else. It exists as long as a place carries the name, so there is no second
+  record that could disagree with the places, and files, links and older versions need nothing
+  new to know about it. Its icon is the emoji its name begins with ("🏖️ Holiday"). A place has
+  its first list in `list`, which is all that the versions before December 2026 read, and any
+  further ones in `moreLists`; `ownLabel` is the user's own label, instead of `label` (home or
+  work). Data from before needs no conversion. An older version that changes a place on several
+  lists changes only the first. The GeoJSON file and the transfer link carry all four fields.
+  A shared list carries only its own name: never the places' other lists or labels.
+  Importing (`mergePlaces`) finds a list by its words, whatever the case or a missing emoji
+  (`listNamed`), and puts places that are saved already on the imported lists too.
+- **Saved places on the map** (`src/place/SavedLayer.tsx`, `savedOnMap.ts`; `MapController`,
+  `core/model/SavedOnMap.kt`): from zoom 10 on, each as a disc with the emoji of the user's
+  label or of its first list that is switched on, with its name from zoom 13. They are a
+  symbol layer of our own over the basemap: its labels make room, and where two of the user's
+  places overlap the first is drawn. An open list is seen from any zoom, with all of its
+  places. No sprite has every emoji, so the app draws the ones it needs into images. The
+  lists that are switched off are remembered by name on the device (`hidden-lists`,
+  `Places.hiddenLists`), apart from the places: no file or link carries that. While navigating
+  no saved place is shown.
 - **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
   3,000, and a full list or a full storage refuses the new one and says so. On the web they are
   one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both
@@ -648,6 +692,24 @@ chalets: all within 3 km), and nothing when the nearest store is over 150 km awa
 means something else there (the Dutch DIY chain "Praxis" is 509 km from Munich; nowhere in DE,
 NL, BE or LU is farther than 133 km from an IKEA).
 
+**Along a route** (`along.rs`, `/along?line=&within=&osm_tag=&osm_extra=&q=&limit=`, our own
+endpoint): the places of some kinds, of a chain or with some words in their name within `within`
+metres of `line` (an encoded polyline with 5 decimals, at most 5,000 km). The z12 cells the line
+runs through are asked row by row, by up to 8 threads (they mostly wait for the disk), and each
+match is measured against the parts of the line near its cell, so the work grows with the length of
+the route and nothing between two search points is missed. Hamburg–Barcelona (1,800 km, 12,092
+restaurants) takes 0.1 s of CPU. Of more places than `limit` the answer has the closest to the line of each part of the
+route, not the first ones, in the order they come. `total` says how many there are, `complete`
+whether the time was enough for the whole line. The apps simplify the line until it fits into the
+request, and ask with a wider `within` by as much as it may be off. A server without `/along`
+(Photon, an older one) answers 404: then they search around 14 points of the route as before, and
+say so when that leaves gaps.
+
+What a stop costs comes from the router: one `sources_to_targets` matrix from a point of the route
+15 km before a group of places to them and on to a point 15 km after them (less on foot and by
+bike), minus the way without a stop. Only that part of the trip changes, so no route is computed,
+except to the few places (a tenth of the motorway service areas) the matrix finds no way to.
+
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
 z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no
 ring can hold anything nearer or the radius is exhausted (Photon's distance sort). With an
@@ -683,6 +745,34 @@ after 1.5 s (`--deadline-ms`) a request stops optional work (more candidate quer
 typo search, wider rings) and answers with what it has. Slow requests are logged with the
 path and parameter names only, never the query. `geocoder health` is the container's health
 check; a missing or damaged index is a clear startup error.
+
+**In memory**: the index is far larger than the memory, and the kernel keeps what was read. But its files
+are mapped with `MADV_RANDOM` (otherwise every page read brings 128 KB), and for those the kernel
+doesn't count which pages are used again. So the server keeps them itself (`keep.rs`, `--keep-mb`):
+a page a search has touched is locked in memory, up to a limit
+([hosting](hosting.md#search-memory)).
+
+**From the disk** (`ahead.rs`): the index of 48 countries has 16 GB, the container 1.28 GB, so
+what a new address needs is mostly on the disk: ~220 pages, and tantivy finds each through the
+one before. These keep that from being 220 waits:
+
+- The two large sorted tables (`revcells.bin`, `hnstreets.bin`) have a key per 32 KB in memory,
+  read on start, where the binary search begins.
+- Once a search had to wait for the disk, the ranking gets `Stop::Miss` for what isn't there,
+  as on a device, where a read is a download. It goes on and asks for all it can, the
+  geocoder reads that side by side (16 threads, `MADV_WILLNEED`) and lets it start again.
+  A search that finds everything in memory asks the engine directly.
+- `batches.rs` looks the documents of a rare word up in a common word's list, from the disk up to 256 at a
+  time, in memory one by one. In memory it almost never needs a page that the batches didn't: with tantivy's own way,
+  which reads others, an address asked again waited for the disk again.
+- The typo search reads the word list a letter at a time: all nodes of that length at once.
+
+The answers don't depend on it: the end-to-end tests ask every question both ways. When the time is over
+between two rounds, the ranking goes on to its end with all that was read, but asks nothing new.
+
+What a search uses is locked in memory (`keep.rs`), and with it neighbours (up to 64 KB) that are in memory
+because they were asked for. That is why nothing is read ahead at the start. We tried it with the dictionary
+(300 MB): it filled half of `--keep-mb` with pages no search had used and displaced better ones after a restart.
 
 **At this place** (`/inside`, `venues.rs`): the shops, cafés and services inside a venue for
 the place card. The venues' outlines (malls, stations, airports and terminals, museums, zoos,
@@ -813,6 +903,34 @@ router's `admins`, a stop's id.
 A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around DE, NL, BE and
 LU). One static file,
 cacheable by any CDN; no tile server process.
+
+#### Tile cache
+
+The web app reads the archive's header (its first 16 KiB) with a normal range request, kept for a
+day. It names the archive's build by its ETag. Everything after that (directories and tiles) comes
+as **slices**: `/tiles/basemap.pmtiles?s=<first>-<last>&b=<build>`. The gateway answers with
+exactly these bytes as a file of its own (200, `infra/caddy/Caddyfile`), and the browser keeps it
+for 30 days. A new build has other URLs. The reader (`src/map/pmtiles.ts`) also compares the ETag of
+every answer with the header's, so bytes of two builds never meet, also when the archive is swapped
+between two requests.
+
+Slices instead of range requests because browsers cache 206 answers badly (December 2026):
+
+- Firefox keeps none ([PMTiles #272](https://github.com/protomaps/PMTiles/issues/272)).
+- Chrome and Edge on Windows keep them in the "blockfile" cache. It fails requests with
+  `ERR_CACHE_OPERATION_NOT_SUPPORTED` ([crbug 40542704](https://issues.chromium.org/issues/40542704),
+  open), also with one URL per range, and doesn't keep a range's first and last part of a KiB, so
+  every read asks the server anyway. The app asks there with `no-store`.
+- Elsewhere Chrome's cache can end an answer early after a cancelled download and a new build.
+  The reader checks the length.
+
+A slice has no `Content-Range`: Firefox takes the archive's size from it and keeps no file that big.
+It names its bytes in `X-Owm-Slice`, and the reader takes no others.
+
+An answer's `X-Owm-Slices` says that the gateway has slices. Without it (an older gateway, areas
+saved for offline use) the app sends range requests as before. The Android app does so always.
+
+The [limits per client](decisions/0030-limits-per-client.md) price a slice like the range it is.
 
 ### OSM as a store that takes changes (`engine/tools/owm-living`, not in use yet)
 

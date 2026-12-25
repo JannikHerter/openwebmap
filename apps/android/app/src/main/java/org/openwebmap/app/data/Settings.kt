@@ -42,6 +42,8 @@ data class Prefs(
     val radar: Boolean = false,
     /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
     val layers: MapLayers = MapLayers(),
+    /** The layers whose legend is folded to a button (ui/LayerLegend.kt). */
+    val foldedLegends: Set<String> = emptySet(),
     val voiceMuted: Boolean = false,
     /** Remember what Android Auto's one-tap mute should restore. */
     val alertsOnly: Boolean = false,
@@ -195,6 +197,7 @@ class Settings(context: Context) {
             alwaysShowScale = store.getBoolean("alwaysShowScale", false),
             radar = store.getBoolean("radar", false),
             layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
+            foldedLegends = store.getStringSet("foldedLegends", null).orEmpty().toSet(),
             voiceMuted = store.getBoolean("voiceMuted", false),
             alertsOnly = store.getBoolean("alertsOnly", false),
             distanceUnits = enumOr(store.getString("distanceUnits", null), DistanceUnits.KILOMETRES),
@@ -247,6 +250,7 @@ class Settings(context: Context) {
             putBoolean("alwaysShowScale", p.alwaysShowScale)
             putBoolean("radar", p.radar)
             putString("mapLayers", Json.encodeToString(p.layers))
+            putStringSet("foldedLegends", p.foldedLegends)
             putBoolean("voiceMuted", p.voiceMuted)
             putBoolean("alertsOnly", p.alertsOnly)
             putString("distanceUnits", p.distanceUnits.name)

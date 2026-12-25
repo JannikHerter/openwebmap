@@ -162,6 +162,7 @@ export function parseHamburgFeatures(features: HamburgFeature[], now: number): C
         rampOnly,
         oneWay,
         ...(active ? { closure: trust } : {}),
+        ...(text.road ? { road: { number: text.road } } : {}),
       });
       continue;
     }
