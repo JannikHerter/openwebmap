@@ -386,6 +386,11 @@ second a block (100 hours of computing for the 7 countries), but its gain is mos
 2. **Streets with more than 64 ways** (39e0490d2): the server's index keeps 64 points with a street and all of them in `rev.bin`; the writer now takes them from there, so `/reverse` finds the street at all of its ways (not with `layer=street` alone: that looks at a street's middle, on the server too). In the same run.
 3. **Europe** (`t3/trial-pack-europe`, run 51708025098, artifact `europe`, begun 25 December 03:16): one pack of the 48 countries on a runner, its size, memory and time, typing, and per country whether a real place is among the first five, server against pack.
 4. **New tables of codes where a column of another kind begins** (43bfc0d46, `PackWriter::packed_columns`, writer only; each block as it is smaller, with or without). In both runs.
-   To do: the list of areas in two steps and the countries' nodes outside of the root (if Europe's root needs it).
-5. The app (`t3/engine-search-browser`, on Moonshot 10's #793, off for everyone): ask with `details=0` in `recentPlaces` while typing, and once more without it for the list that stays or the place somebody opens.
+
+   **Run 51708020833** (all tests, fmt, clippy pass; box 2.5,49.4,9.5,53.6): the pack 2,011 -> **1,674 MB (-16.8 %)**; areas 799 -> 636, tree 845 -> 672, the tags that stand apart 75. Answers: 31 of 7,196 differ from format 4.
+   5 of them are `/reverse` at long streets, now as the server; the 26 searches come from the budgets in bytes (`Limits`: `alone`, `together`, `anywhere`, `meant_bytes`): smaller blocks, more places looked at. A name with its street: 255
+   instead of 251 of 265 have the server's first one in the first five, no kind of question got worse. `/reverse` against the server: 7 of 2,800 answers with another place, all because of rounding (under a metre).
+   The typing was not measured there (a mistake in the script): run 51711739051.
+5. To do: the list of areas in two steps and the countries' nodes outside of the root (if Europe's root needs it).
+6. The app (`t3/engine-search-browser`, on Moonshot 10's #793, off for everyone): ask with `details=0` in `recentPlaces` while typing, and once more without it for the list that stays or the place somebody opens.
    Careful: `placeFromPhoton` makes the id of an Overture place from `overture:id`, which stands apart too: a row without it must not be saved or shared before the second answer is there.
