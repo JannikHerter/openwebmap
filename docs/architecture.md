@@ -441,6 +441,15 @@ are Nominatim's:
   the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
   Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
   never shown), so "Ermou" finds "Ερμού".
+- Abbreviations and official names (OSM's `short_name` and `official_name`, which Photon's dump
+  has among a place's extra tags, not its names) are names to search by, name keys `short` and
+  `official`, never shown: "KaDeWe" finds the Kaufhaus des Westens, "HHU" the university. A
+  short name counts like the exact name. Only one of up to 4 letters that isn't typed in capitals
+  counts like the start of a name, because "ber" or "tum" can be the start of a longer word
+  (`rerank.rs`, `short_start` in the weights). A typo isn't corrected to them, only to names people
+  see ("Verdun" isn't the town Verden (Aller), `short_name` "Verden"). The answer
+  has them as `other_names`, because the apps put what is called as typed first (`mergeResults`):
+  without them only the best-known place would come before those that show the abbreviation.
 - House numbers are no text documents (in Photon they are 80 % of the index): they are
   records in `hn.bin`, grouped under their street and looked up by number once the street
   matched. A street whose houses name it but that has no named way of its own becomes a

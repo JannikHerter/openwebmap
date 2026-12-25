@@ -442,6 +442,12 @@ internal object W {
      * with it, below 0.95, so without the bonuses of an exact name (search.rs)
      */
     const val OLD_EXACT = 0.9
+    /**
+     * reranker score of a query that is a short name of a few letters (short_name) typed in small
+     * letters: as a name that starts with it. In capitals, and longer ("kadewe"): as an exact
+     * name (search.rs)
+     */
+    const val SHORT_START = 0.8
     const val SPLIT = 0.2
     /** what a house loses for each letter to correct in its address (`slips`) */
     const val SLIP = 0.1
@@ -751,8 +757,10 @@ class OfflineSearch(val index: RegionIndex) {
                 val scored = score(p, rctx, rq, rfound, rreadings, bias, false, false)
                 val there = if (r.quarter.isEmpty()) scored.hits else scored.hits.filter { inQuarter(it, r.quarter) }
                 val found = if (r.whole) there.filter { it.target.isHn } else there
-                val more = found.filter { h -> hits0.none { it.target == h.target } }
-                for (h in more) h.score -= if (r.whole) W.SPLIT - 0.05 else W.SPLIT
+                for (h in found) h.score -= if (r.whole) W.SPLIT - 0.05 else W.SPLIT
+                // (found as typed too, each word in another of its names: the better counts)
+                val more = found.filter { h -> hits0.none { it.target == h.target && it.score >= h.score } }
+                hits0 = hits0.filter { h -> more.none { it.target == h.target } }
                 best = max(best, more.filter { it.target.isHn }.maxOfOrNull { it.score } ?: best)
                 strong = strong || (scored.strong && found.isNotEmpty())
                 if (!r.whole) {
@@ -1340,23 +1348,23 @@ class OfflineSearch(val index: RegionIndex) {
     }
 
     private fun view(id: Int, info: DocInfo, lang: String, terms: List<String>, countries: List<String>): View {
-        val secondary = ArrayList<String>()
-        for (k in listOf("default", "alt")) {
-            val n = info.names[k] ?: continue
-            for (part in n.split(';')) normPhrase(part).takeIf { it.isNotEmpty() }?.let { secondary += it }
-        }
+        fun list(k: String) = info.names[k]?.split(';')?.map(::normPhrase)?.filter { it.isNotEmpty() }.orEmpty()
+        val short = list("short")
+        val secondary = list("default") + list("alt") + short
         val raw = localized(info.names, lang, true)
         val name = raw?.let(::normPhrase)
         val others = ArrayList<String>()
         for ((k, v) in info.names.entries.sortedBy { it.key }) {
-            if (k == "default" || k == "alt" || k == "old" || v == raw) continue
-            val n = normPhrase(v)
-            if (n != name && n !in secondary && n !in others) others += n
+            if (k == "default" || k == "alt" || k == "old" || k == "short" || v == raw) continue
+            for (n in if (k == "official") list(k) else listOf(normPhrase(v))) {
+                if (n != name && n !in secondary && n !in others) others += n
+            }
         }
         val old = info.names["old"]?.split(';')?.map(::normPhrase).orEmpty()
         return View(
             name = name,
             secondary = secondary,
+            short = short,
             others = others,
             old = old,
             housenumber = info.housenumber?.let(::normPhrase),
@@ -1527,7 +1535,8 @@ class OfflineSearch(val index: RegionIndex) {
             var lat = index.lat(id)
             val b = p.bbox
             if (b != null && (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3])) continue
-            val info = index.info(id)?.let { if (codes) it else it.withoutCodes() } ?: continue
+            val info = index.info(id)?.let { if (codes) it else it.withoutCodes() }
+                ?.let { if (fuzzy) it.onlyTypedRight(ctx.words) else it } ?: continue
             val (k, v) = kvOf(id)
             if (!tagsPass(p.tags, k, v)) continue
             // (the code may be a word of an address elsewhere: French "de")
@@ -1546,7 +1555,15 @@ class OfflineSearch(val index: RegionIndex) {
             val terms = addresses.getOrPut(address) { terms(info) }
             val country = countries.getOrPut(info.countryCode) { countryNames(info.countryCode, p.lang) }
             for (t in terms) if (' ' in t) ctxWords.addAll(t.split(' ')) else ctxWords += t
-            val (m, corrected) = matches(ctx.words, ctx.same, ctx.lastPartial, nameWords, ctxWords, fuzzy)
+            // in other words ("st" for "saint") the names on the map decide when they have them all:
+            // "Rue Saint-Antoine", officially "rue St. Antoinne"
+            val byShown = if (!fuzzy && ctx.same.isNotEmpty() && ("short" in info.names || "official" in info.names)) {
+                val shown = wordSet((info.names - "short" - "official").values)
+                matches(ctx.words, ctx.same, ctx.lastPartial, shown, ctxWords, false).takeIf { Match.NONE !in it.first }
+            } else {
+                null
+            }
+            val (m, corrected) = byShown ?: matches(ctx.words, ctx.same, ctx.lastPartial, nameWords, ctxWords, fuzzy)
             val q = when {
                 corrected == ctx.words -> query
                 // reranked as written in the name ("bd" in "Boulevard …")
