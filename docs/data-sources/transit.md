@@ -111,6 +111,7 @@ publishers the apps name under every result (a test compares them). A new licenc
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
 zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web directory.
+`page:https://PAGE#REGEX#ADDRESS` finds the largest `(…)` of REGEX in a web page and puts it at the `{}` of ADDRESS (Tper's files have their version there).
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day.
 
