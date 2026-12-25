@@ -1257,6 +1257,48 @@ fn ids(e: &Engine, query: &str) -> Vec<u64> {
     features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
 }
 
+/// A place is found by its abbreviation and its official name, and shown with its name.
+#[test]
+fn short_and_official_names_find_a_place() {
+    let berlin = (13.341, 52.5016);
+    let with = |line: String, extra: &str| line.replace(r#""importance""#, &format!(r#""extra":{extra},"importance""#));
+    let places = vec![
+        with(dumped("de", 1, "shop=department_store", 0.41, "Kaufhaus des Westens", berlin), r#"{"short_name":"KaDeWe"}"#),
+        // its taxi rank, the only one called so on the map
+        dumped("de", 2, "amenity=taxi", 0.0001, "KaDeWe", (13.342, 52.502)),
+        // one abbreviation, three places: the best known, and another one for who is next to it
+        with(dumped("de", 3, "amenity=university", 0.5, "Technische Universität", (11.567, 48.149)), r#"{"short_name":"TUM"}"#),
+        with(dumped("de", 4, "office=company", 0.0001, "Tief- und Montagebau", (11.6, 48.2)), r#"{"short_name":"TUM"}"#),
+        dumped("de", 5, "highway=residential", 0.05, "Tumblingerstraße", (11.556, 48.126)),
+        with(dumped("de", 6, "boundary=administrative", 0.7, "Bayern", (11.4, 48.9)), r#"{"official_name":"Freistaat Bayern"}"#),
+        with(dumped("de", 7, "boundary=administrative", 0.45, "Verden (Aller)", (9.23, 52.92)), r#"{"short_name":"Verden"}"#),
+        dumped("de", 8, "tourism=artwork", 0.0001, "Verdun, Mahnmal", (11.58, 48.14)),
+        // an official name with a typo of its own
+        with(dumped("lu", 9, "place=locality", 0.05, "Rue Saint-Antoine", (6.159, 49.869)), r#"{"official_name":"rue St. Antoinne"}"#),
+        dumped("lu", 10, "place=locality", 0.05, "Rue Saint-Antoine", (5.98, 49.5)),
+    ];
+    let (_dir, e) = index_of("short-names", places);
+    let at = |(lon, lat): (f64, f64)| format!("&lon={lon}&lat={lat}&zoom=12&location_bias_scale=0.3&lang=de");
+    let munich = (11.575, 48.137);
+
+    for q in ["KaDeWe", "kadewe", "KaDeWe+"] {
+        let found = ids(&e, &format!("q={q}{}", at(berlin)));
+        assert!(found.starts_with(&[1, 2]), "{q}: {found:?}");
+    }
+    let store = first(&e, &format!("q=KaDeWe&osm_tag=shop{}", at(berlin)), false);
+    assert_eq!((&store["name"], &store["other_names"]), (&"Kaufhaus des Westens".into(), &serde_json::json!(["KaDeWe"])));
+    assert_eq!(ids(&e, &format!("q=TUM{}", at(munich)))[..2], [3, 4]);
+    assert_eq!(ids(&e, &format!("q=Freistaat+Bayern{}", at(munich)))[0], 6);
+    // in small letters all three are possible: the university and the street that starts so
+    let small = ids(&e, &format!("q=tum{}", at(munich)));
+    assert!(small[..3].contains(&3) && small[..3].contains(&5), "{small:?}");
+    // a typo in another word finds the abbreviation, but no word is corrected to a hidden name
+    assert_eq!(ids(&e, &format!("q=TUM+universitaett{}", at(munich)))[0], 3);
+    assert_eq!(ids(&e, &format!("q=Verdun{}", at(munich)))[0], 8);
+    // "St." is in one name and "Antoine" in the other: the street here still comes first
+    assert_eq!(ids(&e, &format!("q=Rue+St.+Antoine{}", at((6.16, 49.87))))[..2], [9, 10]);
+}
+
 /// More countries in the index don't take a country's own places away from who looks at it.
 #[test]
 fn places_of_other_countries() {

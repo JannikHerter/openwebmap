@@ -915,17 +915,22 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             }
             let less = w.split - if r.whole { 0.05 } else { 0.0 };
             for mut h in scored.hits {
-                if hits.iter().any(|x| x.target == h.target) {
-                    continue;
-                }
                 h.score -= less;
                 if let Some(d) = &mut h.debug {
                     d.push_str(&format!("; in other words: {rraw:?} - {less}"));
                 }
+                // (found as typed too, each word in another of its names: the better counts)
+                let typed = hits.iter().position(|x| x.target == h.target);
+                if typed.is_some_and(|i| hits[i].score >= h.score) {
+                    continue;
+                }
                 if is_house(&h) {
                     rewritten.push(h.target);
                 }
-                hits.push(h);
+                match typed {
+                    Some(i) => hits[i] = h,
+                    None => hits.push(h),
+                }
             }
             strong |= scored.strong;
             seen.extend(rfound.keys());
@@ -1297,12 +1302,12 @@ impl Idf {
 }
 
 fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
-    let mut secondary = Vec::new();
-    for k in ["default", "alt"] {
-        if let Some(n) = info.n.get(k) {
-            secondary.extend(n.split(';').map(text::norm_phrase).filter(|s| !s.is_empty()));
-        }
-    }
+    let list = |k: &str| {
+        let names = info.n.get(k).into_iter().flat_map(|n| n.split(';'));
+        names.map(text::norm_phrase).filter(|s| !s.is_empty()).collect::<Vec<String>>()
+    };
+    let short = list("short");
+    let secondary = [list("default"), list("alt"), short.clone()].concat();
     let cc = e.country(d);
     let mut country_names = Vec::new();
     if let Some(c) = e.country_names(cc) {
@@ -1315,18 +1320,21 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
     let name = localized(&info.n, lang, true).map(|n| text::norm_phrase(n));
     let mut others: Vec<String> = Vec::new();
     for (k, v) in &info.n {
-        if k == "default" || k == "alt" || k == "old" {
+        if matches!(k.as_str(), "default" | "alt" | "old" | "short") {
             continue;
         }
-        let n = text::norm_phrase(v);
-        if Some(&n) != name.as_ref() && !secondary.contains(&n) && !others.contains(&n) {
-            others.push(n);
+        let names = if k == "official" { list(k) } else { vec![text::norm_phrase(v)] };
+        for n in names {
+            if Some(&n) != name.as_ref() && !secondary.contains(&n) && !others.contains(&n) {
+                others.push(n);
+            }
         }
     }
     let old = info.n.get("old").into_iter().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
     View {
         name,
         secondary,
+        short,
         old,
         local: info.n.get("default").map(|n| text::norm_phrase(n)).filter(|n| !n.is_empty()),
         others,
@@ -1353,7 +1361,8 @@ fn rerank_street(w: &Weights, q: &rerank::Query, vw: &mut View, names: &Names) -
         .iter()
         .filter(|(k, _)| *k != "old")
         .flat_map(|(k, n)| {
-            let share = if matches!(k.as_str(), "alt" | "loc" | "reg") { 0.9 } else { 1.0 };
+            let own = matches!(k.as_str(), "alt" | "loc" | "reg" | "short" | "official");
+            let share = if own { 0.9 } else { 1.0 };
             n.split(';').map(move |n| (text::norm_phrase(n), share))
         })
         .filter(|(n, _)| !n.is_empty() && vw.street.as_ref() != Some(n))
@@ -1554,6 +1563,9 @@ fn score(
         if !codes {
             info.n.retain(|k, _| k != "iata" && k != "icao");
         }
+        if fuzzy {
+            only_typed_right(&mut info.n, &ctx.words);
+        }
         // (a house's street is this document)
         if !ctx.phrases.is_empty() {
             let names: Vec<String> = info.n.values().map(|n| format!(" {} ", text::norm_phrase(n))).collect();
@@ -1570,20 +1582,27 @@ fn score(
         // A whole word or prefix in the name wins before address words are consulted.
         // For those names, avoid building a second set from the street and every locality.
         let mut ctx_words = HashSet::new();
-        if fuzzy || !ctx.words.iter().all(|w| name_words.iter().any(|n| n.starts_with(w.as_str()))) {
+        let unseen = |k: &str| k == "short" || k == "official";
+        let shown_first = !fuzzy && !ctx.same.is_empty() && info.n.keys().any(|k| unseen(k));
+        if fuzzy || shown_first || !ctx.words.iter().all(|w| name_words.iter().any(|n| n.starts_with(w.as_str()))) {
             ctx_words = word_set(info.s.iter().flat_map(|s| s.values()));
             for t in &info.r {
                 ctx_words.extend(t.split(' ').map(str::to_string));
             }
         }
-        let (m, corrected) =
+        let (mut m, mut corrected) =
             matches(&ctx.words, &ctx.same, ctx.last_partial, &name_words, &ctx_words, fuzzy);
+        // in other words ("st" for "saint") the names on the map decide when they have them all:
+        // "Rue Saint-Antoine", officially "rue St. Antoinne"
+        if shown_first {
+            let shown = word_set(info.n.iter().filter(|(k, _)| !unseen(k)).map(|(_, n)| n));
+            let by_shown = matches(&ctx.words, &ctx.same, ctx.last_partial, &shown, &ctx_words, false);
+            if !by_shown.0.iter().any(|k| matches!(k, Match::None)) {
+                (m, corrected) = by_shown;
+            }
+        }
         // reranked as written in the name ("bd" in "Boulevard …")
-        let as_named = (!fuzzy && corrected != ctx.words).then(|| rerank::Query {
-            norm: corrected.join(" "),
-            multi_term: q.multi_term,
-            full: q.full,
-        });
+        let as_named = (!fuzzy && corrected != ctx.words).then(|| q.with(corrected.join(" ")));
         // (a house number typed is no typo of a postcode)
         let as_named = as_named.or_else(|| {
             (fuzzy && fl.hn && corrected != ctx.words).then(|| {
@@ -1593,7 +1612,7 @@ fn score(
                         w.clone_from(typed);
                     }
                 }
-                rerank::Query { norm: words.join(" "), multi_term: q.multi_term, full: q.full }
+                q.with(words.join(" "))
             })
         });
         let q = as_named.as_ref().unwrap_or(q);
@@ -1933,6 +1952,20 @@ fn airport_codes_count(p: &SearchParams) -> bool {
         || ((3..=4).contains(&q.len())
             && q.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
             && q.chars().any(|c| c.is_ascii_uppercase()))
+}
+
+/// A typo search corrects words to those of a place's names, but not to its abbreviations and
+/// official names, which nobody sees: "hhu düseldorf" is the university, but "Verdun" not the
+/// town Verden (Aller), "Verden" for short.
+fn only_typed_right(names: &mut Names, words: &[String]) {
+    for k in ["short", "official"] {
+        let Some(all) = names.remove(k) else { continue };
+        let typed = |n: &&str| text::norm_phrase(n).split(' ').all(|w| words.iter().any(|q| q == w));
+        let typed: Vec<&str> = all.split(';').filter(typed).collect();
+        if !typed.is_empty() {
+            names.insert(k.into(), typed.join(";"));
+        }
+    }
 }
 
 /// What `score` found: the hits, whether one matched well (no typo search), whether one near the
