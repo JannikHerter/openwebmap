@@ -49,7 +49,8 @@ export function FileOpener({ files, onDone }: { files: File[]; onDone: () => voi
         });
     };
     readApart(files, controller.signal).then(show, () => {
-      // another file came meanwhile
+      // (else another file came meanwhile)
+      if (!controller.signal.aborted) setState({ message: t("viewFailed") });
     });
     return () => controller.abort();
   }, [files, dispatch]);
@@ -140,7 +141,12 @@ function fit(map: MapLibreMap, shapes: Shape[], points?: LngLat[]) {
 
 /** What is in the opened file: its tracks with length and heights, its places, what to do with them. */
 export function FilePanel() {
-  const { file, fileShape } = useAppState();
+  const { file } = useAppState();
+  return file ? <Opened key={file.id} file={file} /> : null;
+}
+
+function Opened({ file }: { file: OpenFile }) {
+  const { fileShape } = useAppState();
   const map = useMap();
   const dispatch = useDispatch();
   const [message, setMessage] = useState<string>();
@@ -149,7 +155,7 @@ export function FilePanel() {
   const selected = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!map || !file || seen.has(file)) return;
+    if (!map || seen.has(file)) return;
     seen.add(file);
     fit(
       map,
@@ -161,7 +167,6 @@ export function FilePanel() {
       title.current?.focus({ preventScroll: true });
   }, [map, file]);
 
-  if (!file) return null;
   const { drawing, places, items } = file;
   const shape = drawing[fileShape ?? -1];
   return (

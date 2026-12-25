@@ -1289,8 +1289,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const options = tour ? planned : withOwnVehicle(planned, device);
       const next: AppState = {
         ...rest,
-        // (closed since)
-        view: action.snapshot.view === "file" && !state.file ? "home" : action.snapshot.view,
+        view: action.snapshot.view,
         overTrip: action.snapshot.overTrip ?? false,
         details: action.snapshot.details ?? false,
         nearbyList: action.snapshot.nearbyList,

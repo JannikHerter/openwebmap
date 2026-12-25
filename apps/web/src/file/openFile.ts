@@ -10,12 +10,16 @@ import type { Action } from "../state.tsx";
 
 /** A file somebody looks at: only in the app's memory, until it is closed. */
 export interface OpenFile extends Imported {
+  /** Another one each time: what the panel says of one file isn't said of the next. */
+  id: number;
   /** What it is called, for its headline. */
   name: string;
   drawing: Shape[];
   /** Its places that have a position, for the map and their cards. */
   places: Place[];
 }
+
+let opened = 0;
 
 /** Shows what was read of these files, with the first track selected. */
 export function openFile(files: { name: string }[], read: Imported): Action {
@@ -28,6 +32,7 @@ export function openFile(files: { name: string }[], read: Imported): Action {
     type: "openFile",
     file: {
       ...read,
+      id: ++opened,
       name: cleanName(others.length ? `${first} + ${others.length}` : first, 200),
       drawing,
       places: toSaved(exact, readSaved()).map(placeOnly),

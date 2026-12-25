@@ -227,6 +227,8 @@ function UrlSync() {
       onCopy.current = false;
       const entry = e.state as { owm?: HistorySnapshot; under?: string } | null;
       let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
+      // (closed since, or the page was loaded again)
+      if (restored.view === "file" && !now.file) restored = { ...restored, view: "home" };
       const before = { ...initialState, ...restored } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals

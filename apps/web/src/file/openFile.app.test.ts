@@ -115,6 +115,19 @@ test("the heights are the terrain's or the file's, and it says which", async () 
   await screen.findByText("The heights can’t be loaded at the moment.");
 });
 
+test("a second file has nothing of the first", async () => {
+  await openWith(recording());
+  await screen.findByRole("button", { name: "Heights: terrain model", pressed: true });
+  await click(button("Save places…"));
+  await screen.findByRole("dialog", { name: "Import places" });
+  terrain.down = true;
+  await drop(fixture("drawings/entities.gpx"));
+  await panel("entities");
+  // (its first track has the same number)
+  await screen.findByText("The heights can’t be loaded at the moment.");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("another track is selected in the list or on the map", async () => {
   const app = await openWith(fixture("drawings/shapes.kml"));
   const shown = await panel("shapes");
@@ -147,7 +160,6 @@ test("following goes by the roads near the track", async () => {
   });
   await screen.findByText("Follow on roads and paths");
   await click(button("Bike"));
-  await screen.findByText(/^Following your GPX track\./).catch(() => undefined);
   await waitFor(() => expect(app.asked(TRACE).length).toBeGreaterThan(0));
   const body = await bodyOf(app.requests.find((r) => r.url.endsWith(TRACE)) as Request);
   expect(body).toMatchObject({
@@ -225,9 +237,16 @@ test("it is there until it is closed, or the app is opened again", async () => {
 
   await drop(recording());
   await panel("recording");
+  await click(within(await panel("recording")).getByRole("button", { name: /^Hut/ }));
+  await screen.findByRole("article", { name: "Hut" });
   const again = await openApp(location.href, { keepStorage: true });
   expect(drawn(again)).toEqual([]);
+  // back from its place leads past the page the file had, not to that one again and again
+  const made = vi.spyOn(history, "pushState");
+  await goBack();
   screen.getByRole("combobox");
+  expect(screen.queryByRole("region", { name: "recording" })).toBeNull();
+  expect(made).not.toHaveBeenCalled();
 });
 
 test("a file that can't be shown says why, and what was open stays", async () => {

@@ -48,7 +48,8 @@ export function ImportDialog({
         );
     };
     readApart(files, controller.signal).then(show, () => {
-      // cancelled: the settings were left
+      // (else the settings were left)
+      if (!controller.signal.aborted) done.current(t("viewFailed"));
     });
     return () => controller.abort();
   }, [files, dispatch]);

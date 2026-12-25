@@ -76,7 +76,12 @@ export function transitLineYields(
   point: { x: number; y: number },
   view: string,
 ): boolean {
-  return view === "directions" || !!savedAt(map, point) || poiAt(map, point) !== undefined;
+  return (
+    view === "directions" ||
+    !!savedAt(map, point) ||
+    fileAt(map, point)?.item !== undefined ||
+    poiAt(map, point) !== undefined
+  );
 }
 
 /** A pin at a spot of the map, named by its coordinates until its address is known. */
