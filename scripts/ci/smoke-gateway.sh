@@ -12,6 +12,7 @@ trap 'docker rm -f "$NAME" "$NAME-tls" "$NAME-files" >/dev/null 2>&1 || true; rm
 mkdir -p "$EMPTY/none" "$EMPTY/tiles/junctions" "$EMPTY/tiles/offline"
 echo '{"regions":[]}' >"$EMPTY/tiles/offline/regions.json"
 echo '{}' >"$EMPTY/tiles/junctions/cycling-10-104.json"
+head -c 5000 /dev/urandom >"$EMPTY/tiles/basemap.pmtiles"
 if [[ -n "${GATEWAY_IMAGE:-}" ]]; then
   # the image's own Caddyfile and app; its files are copied out to compare the answers with
   IMAGE="$GATEWAY_IMAGE"
@@ -146,6 +147,25 @@ tile_cache() { # url path, expected status and Cache-Control
   got="$(curl -s -o /dev/null -w '%{http_code} %header{cache-control}' "http://$HTTP$1")"
   if [[ "$got" == "$2" ]]; then echo "ok   $1 -> $got"; else echo "FAIL $1 -> $got, not $2"; fail=1; fi
 }
+# a slice of an archive: the right bytes as a file of its own, whatever a browser's cache asks for
+slice="/tiles/basemap.pmtiles?s=1000-2999&b=x"
+tile_cache "$slice" "200 public, max-age=2592000, s-maxage=86400"
+if curl -s -H 'Range: bytes=5-6' -H 'If-Range: "x"' "http://$HTTP$slice" |
+  cmp -s - <(tail -c +1001 "$EMPTY/tiles/basemap.pmtiles" | head -c 2000); then
+  echo "ok   $slice has its bytes"
+else
+  echo "FAIL $slice has other bytes"; fail=1
+fi
+named="$(curl -s -o /dev/null -w '%header{x-owm-slice} %header{content-range}' "http://$HTTP$slice")"
+if [[ "$named" == "1000-2999 " ]]; then echo "ok   $slice names its bytes"; else
+  echo "FAIL $slice names its bytes as '$named' (with a Content-Range Firefox doesn't cache it)"; fail=1
+fi
+tile_cache "/tiles/basemap.pmtiles?s=0-1,5-6&b=x" "200 public, max-age=86400"
+# nothing hidden, such as a build that is still arriving
+mkdir -p "$EMPTY/tiles/.next"
+cp "$EMPTY/tiles/basemap.pmtiles" "$EMPTY/tiles/.next/basemap.pmtiles"
+tile_cache "/tiles/.next/basemap.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
+tile_cache "/tiles/none.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-104.json "200 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
 # the region the apps read at every start: a server with older tiles has none, no error

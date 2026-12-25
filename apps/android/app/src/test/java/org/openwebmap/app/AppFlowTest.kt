@@ -39,6 +39,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import org.openwebmap.app.data.Accent
+import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.formatDistance
@@ -2756,6 +2757,12 @@ open class AppFlowTest : AppTest() {
         enterText("numberField", "200")
         tap("numberOk")
         waitForTag("evNote")
+        // how full it is changes the estimate, not the way
+        val asked = fakeHttp().routeRequests.size
+        tap("evStart")
+        tap("evStart-50")
+        waitForText(app.getString(R.string.evArrive, java.text.NumberFormat.getPercentInstance(locale).format(0.3)))
+        assertEquals(asked, fakeHttp().routeRequests.size)
         val kwh = app.getString(R.string.energyKwh, String.format(locale, "%.1f", 6.2))
         waitForText(kwh)
         // (the route's card has the same text)
@@ -4162,6 +4169,121 @@ open class AppFlowTest : AppTest() {
                 }
             }
         }
+    }
+
+    private fun lookAt(at: LngLat) = onMap { map, _ ->
+        map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(org.maplibre.android.geometry.LatLng(at.lat, at.lon), 14.0))
+    }
+
+    /** Moves the map and waits for the answer whose photos these are; [settle] then lets the line come or stay away. */
+    private fun lookAtPhotos(at: LngLat) {
+        val asked = fakeHttp().imageryAsked.size
+        lookAt(at)
+        compose.waitUntil("the publishers asked for", 10_000) { fakeHttp().imageryAsked.size > asked }
+        settle(500)
+    }
+
+    @Test
+    fun theSatelliteCreditComesBackForANewPublisherOnly() {
+        val aachen = LngLat(6.08, 50.775)
+        val maastricht = LngLat(5.69, 50.85)
+        // the border: both, in the other order when seen from the west
+        fakeHttp().imagery = { west -> if (west < 5.9) listOf("PDOK") else if (west < 6.04) listOf("PDOK", "Land NRW") else listOf("Land NRW") }
+        app.container.settings.update { it.copy(baseLayer = BaseLayer.SATELLITE, camera = Triple(aachen.lon, aachen.lat, 14.0)) }
+        launch()
+        val credit = app.getString(R.string.imageryCredit)
+        fun gone() = compose.waitUntil("the credit behind the button", 20_000) { shown("imageryCredit") == 0 }
+        fun stays(at: LngLat) {
+            lookAtPhotos(at)
+            assertEquals("the line came back", 0, shown("imageryCredit"))
+        }
+        waitForTag("imageryCredit")
+        compose.onNodeWithTag("imageryCredit").onChildren().onFirst().assertTextEquals("$credit: Land NRW")
+        gone()
+        // the same publisher elsewhere
+        stays(LngLat(6.12, 50.775))
+
+        // another one: named, and not read out by itself
+        lookAtPhotos(maastricht)
+        val line = compose.onNodeWithTag("imageryCredit").onChildren().onFirst()
+        line.assertTextEquals("$credit: PDOK")
+        line.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        saveScreen("satellite-credit-again")
+        // back over the border at once: it neither goes nor starts to flicker
+        lookAtPhotos(aachen)
+        line.assertTextEquals("$credit: Land NRW")
+        lookAtPhotos(maastricht)
+        gone()
+
+        // both are named now, alone or together
+        stays(aachen)
+        stays(LngLat(6.0, 50.8))
+        stays(maastricht)
+        compose.onNodeWithTag("mapCredits").performClick()
+        compose.onNodeWithTag("imageryCreditInView").assertTextEquals("$credit: PDOK")
+    }
+
+    @Test
+    fun aGeneralLineStandsInForTheSatelliteCreditUntilARequestWorks() {
+        val general = app.getString(R.string.imageryCreditUnknown)
+        app.container.settings.update { it.copy(baseLayer = BaseLayer.SATELLITE, camera = Triple(COLOGNE.lon, COLOGNE.lat, 14.0)) }
+        launch()
+        waitForTag("imageryCredit")
+        val line = compose.onNodeWithTag("imageryCredit").onChildren().onFirst()
+        line.assertTextEquals(general)
+        val text = line.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertEquals(
+            listOf("https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md"),
+            text.getLinkAnnotations(0, text.length).map { (it.item as androidx.compose.ui.text.LinkAnnotation.Url).url },
+        )
+        saveScreen("satellite-credit-unknown")
+        compose.onNodeWithTag("mapCredits").performClick()
+        compose.onNodeWithTag("imageryCreditInView").assertTextEquals(general)
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+
+        // (that the app also asks again by itself: ImagerySourcesTest)
+        fakeHttp().imagery = { listOf("Land NRW") }
+        lookAt(LngLat(6.99, 50.95))
+        waitForText("${app.getString(R.string.imageryCredit)}: Land NRW")
+        compose.onNodeWithText(general).assertDoesNotExist()
+
+        // offline there are no photos, and nobody to name, though the map hasn't moved
+        fakeHttp().imagery = { null }
+        app.container.settings.update { it.copy(offline = true) }
+        compose.waitUntil(10_000) { shown("offlineBadge") == 1 }
+        settle(3_000)
+        assertEquals(0, shown("imageryCredit"))
+        compose.onNodeWithTag("mapCredits").performClick()
+        compose.onNodeWithTag("imageryCreditInView").assertDoesNotExist()
+    }
+
+    @Test
+    fun theSatelliteCreditIsBehindTheButtonOnTheWay() {
+        app.container.settings.update { it.copy(baseLayer = BaseLayer.SATELLITE) }
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        tap(hasText("Komödienstraße", substring = true))
+        waitForTag("stepPreview")
+        fun behindTheButton(what: String) {
+            compose.waitUntil(10_000) { vm().imageryNote.value?.credits == (fakeHttp().imagery(0.0)?.toSet() ?: setOf("unknown")) }
+            settle(500)
+            assertEquals("a line while $what", 0, shown("imageryCredit"))
+            compose.onNodeWithTag("mapCredits").performClick()
+            compose.onNodeWithTag("imageryCreditInView").assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.close)).performClick()
+        }
+        behindTheButton("previewing a turn")
+        fakeHttp().imagery = { listOf("Land NRW") }
+        behindTheButton("previewing a turn, with a publisher")
+        pressBack()
+        waitForTag("steps")
+        pressBack()
+        tap("startButton")
+        waitForTag("navFooter")
+        fakeHttp().imagery = { listOf("PDOK") }
+        lookAt(LngLat(5.69, 50.85))
+        behindTheButton("navigating")
     }
 
     @Test
