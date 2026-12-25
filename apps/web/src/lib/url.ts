@@ -24,6 +24,7 @@ import { incomingFromSearch } from "./incoming.ts";
  * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
  * what is shown in the panel lives in the query string:
  *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
+ *       (from the start page's search with &extent=west,north,east,south, read once)
  *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
  *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
@@ -129,6 +130,9 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
       // the category decides the icon and e.g. whether a station shows departures
       const cat = params.get("cat");
       if (cat && /^[a-z_:]+=[a-z0-9_;:-]+$/i.test(cat)) p.category = cat;
+      // chosen in the start page's search (first/search.ts): the map shows all of a town
+      const [nw, se] = (params.get("extent") ?? "").match(/[^,]+,[^,]+/g)?.map(parseLngLat) ?? [];
+      if (nw && se) p.bbox = [nw[0], se[1], se[0], nw[1]];
       return { ...initialState, view: "place", place: p };
     }
   }
@@ -312,6 +316,7 @@ export function urlFromState(state: AppState): string {
     "osm",
     "ov",
     "ovid",
+    "extent",
     "dir",
     "mode",
     "names",
@@ -396,7 +401,8 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
 export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
-  fromAlongRoute?: true;
+  overTrip?: true;
+  details?: true;
   nearbyList?: AppState["nearbyList"];
   directory?: AppState["directory"];
   fromDirectory?: true;
@@ -429,7 +435,10 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     transitTime: state.plannedTransitTime ?? state.transitTime,
   };
   if (state.place) snap.place = state.place;
-  if (state.view === "place" && state.fromAlongRoute) snap.fromAlongRoute = true;
+  if (["place", "category", "reach"].includes(state.view) && state.overTrip) {
+    snap.overTrip = true;
+    if (state.details) snap.details = true;
+  }
   if (state.view === "place" && state.directory) snap.directory = state.directory;
   if (state.view === "place" && state.fromDirectory) snap.fromDirectory = true;
   if (state.searched) snap.searched = true;

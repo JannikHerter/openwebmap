@@ -63,5 +63,7 @@ it("covers the low-emission zones and the boundaries of download.sh", () => {
   const own = filters("download.sh");
   expect(own).toContain("r/boundary=low_emission_zone");
   expect(own).toContain("r/boundary=administrative,political");
-  expect(own.flatMap(missing)).toEqual([]);
+  // (closed_ferries reads the countries' whole extracts, for the routing graph)
+  const wholeExtracts = ["w/route=ferry", "w/ferry"];
+  expect(own.filter((f) => !wholeExtracts.includes(f)).flatMap(missing)).toEqual([]);
 });

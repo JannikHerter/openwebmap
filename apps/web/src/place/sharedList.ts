@@ -24,7 +24,10 @@ export interface SharedList {
   places: SavedPlace[];
 }
 
-/** More than one person's saved places can hold (MAX_SAVED), for lists made elsewhere. */
+/**
+ * The most a link's list holds: a longer one would be cut by whoever opens it (also by the
+ * apps already released), so none is made of it. Each place is a dot of its own on the map.
+ */
 export const MAX_SHARED_PLACES = 200;
 
 /** Above this a link gets cut by some apps: Telegram splits messages at 4096 characters. */
@@ -164,8 +167,7 @@ export async function readSharedList(value: string): Promise<SharedList | undefi
 /**
  * A shared list saved as a copy: its places go into the user's list of its name (`fallbackName`
  * for a list without one), with the sharer's notes, first (the newest). Places already saved
- * stay as they are. Only as many as fit into the saved places (MAX_SAVED): the user's own are
- * never dropped.
+ * stay as they are. Only as many as fit into the saved places (MAX_SAVED).
  */
 export function withSavedCopy(
   saved: SavedPlace[],

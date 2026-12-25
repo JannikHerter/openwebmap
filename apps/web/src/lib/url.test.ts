@@ -28,6 +28,14 @@ describe("stateFromUrl (public transport)", () => {
     expect(stateFromUrl("?place=6.95,50.94&name=X&cat=<b>").place?.category).toBeUndefined();
   });
 
+  it("knows all of a town chosen in the start page's search", () => {
+    const place = "?place=9.74,52.37&name=Hannover&osm=r59418";
+    expect(stateFromUrl(`${place}&extent=9.6,52.45,9.92,52.3`).place?.bbox).toEqual([
+      9.6, 52.3, 9.92, 52.45,
+    ]);
+    expect(stateFromUrl(`${place}&extent=9.6,152.45,9.92`).place?.bbox).toBeUndefined();
+  });
+
   it("keeps a place from Overture Maps one (its source for the card, its id)", () => {
     const search =
       "?place=7.050000,50.880000&name=Praxis Mehring&ov=BrightQuery&ovid=1b7f0a4e-5c3d";

@@ -103,7 +103,7 @@ install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
 # Docker's release key (https://docs.docker.com/engine/install/debian/)
 gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc 2>/dev/null |
-  grep -q '^fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:' ||
+  grep '^fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:' >/dev/null ||
   { echo "unexpected key at download.docker.com" >&2; exit 1; }
 cat >/etc/apt/sources.list.d/docker.sources <<CONF
 Types: deb

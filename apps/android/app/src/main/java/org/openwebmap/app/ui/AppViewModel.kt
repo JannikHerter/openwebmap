@@ -50,6 +50,7 @@ import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.tooManyRequests
 import org.openwebmap.app.core.api.BikeTab
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.nearbyPlaces
@@ -94,6 +95,7 @@ import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.searchPivot
+import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.resolveTapped
 import org.openwebmap.app.core.place.OVERTURE_SOURCE
 import org.openwebmap.app.core.model.savedTapped
@@ -472,6 +474,8 @@ data class UiState(
     val selectedRoute: Int = 0,
     /** `LOADING` with routes: the ones on the screen are being replaced (options changed). */
     val routeLoad: RouteLoad = RouteLoad.IDLE,
+    /** With an `ERROR` of routes, a search or an area: the server has had enough of this connection for now. */
+    val tooManyRequests: Boolean = false,
     /** With OUTSIDE_REGION: the country without our roads, if known. */
     val outsideCountry: String? = null,
     /** With TOO_FAR: the router's limit in metres, if it named one. */
@@ -584,8 +588,20 @@ data class UiState(
     val street: StreetUi? = null,
     /** The day of the timeline on the screen (its panel). */
     val timeline: TimelineDay? = null,
+    /** The panel is beside the map (`PaneLayout.Side`), not over it. */
+    val sidePanel: Boolean = false,
+    /** The whole card of a place opened over a trip was asked for, not only the small one. */
+    val placeDetails: Boolean = false,
 ) {
     val panel: Panel get() = stack.last()
+    /** A card opened over the trip being planned, which stays on the map (web: `overTrip`). */
+    val overTrip: Boolean get() = panel == Panel.PLACE && stack.getOrNull(stack.size - 2) in ROUTE_PANELS
+    /** Such a card is a small one on the map where the trip's panel has room beside it (web: `tripCard`). */
+    val tripCard: Boolean get() = sidePanel && overTrip && !placeDetails
+    /** Whether its place can become a stop: direct rentals go from start to destination only. */
+    val takesCardStop: Boolean get() = overTrip && to != null && Panel.RENTALS !in stack
+    /** What the panel shows: beside a small card still the trip. */
+    val besideCard: UiState get() = if (tripCard) copy(stack = stack.dropLast(1)) else this
     val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = transitSearch?.suggested?.takeIf { Panel.RENTALS !in stack } ?: visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
@@ -750,7 +766,7 @@ const val AIR_REFRESH_MS = 15 * 60_000L
  */
 data class AirUi(val stations: List<AirStation>? = null, val failed: Boolean = false, val atMs: Long = 0)
 
-/** Panels of a route being planned or looked at: a tap on the map's empty spots leaves them be. */
+/** Panels of a route being planned or looked at. */
 internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, Panel.TRANSIT_TRIP)
 
 /** The reachable area's colours and the measured line's (web: ReachPanel.tsx, MeasureTool.tsx). */
@@ -832,7 +848,7 @@ private const val DESCRIPTION_WAIT_MS = 280L
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND, UNSUPPORTED_LINK }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND, UNSUPPORTED_LINK, SAVED_FULL, SAVED_NOT_STORED }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -1098,6 +1114,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // A place can open over a rental preview. Starting a new trip there replaces the
         // old directions and their detail panels together, including any pending lookup.
         if (panel == Panel.DIRECTIONS) rentalJob?.cancel()
+        // opened from the panel beside a small card, or by a tap on the map: the card closes
+        if (_ui.value.tripCard) back()
         _ui.update {
             if (panel == Panel.DIRECTIONS) it.copy(
                 stack = it.stack.filterNot { p -> p in ROUTE_PANELS } + panel, collapsed = false,
@@ -1113,6 +1131,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.panel == Panel.PLACE && directory != null) {
             if (s.place?.id == directory.venue.id) setDirectory(directory.parent)
             else showPlace(directory.venue, directory = directory)
+            return true
+        }
+        // the small card the details were opened from
+        if (s.sidePanel && s.overTrip && s.placeDetails) {
+            designJob?.cancel()
+            _ui.update { it.copy(placeDetails = false, tourDesign = null) }
             return true
         }
         // back from "Search this area" in a place's list: that list again (web: its own history page)
@@ -1659,8 +1683,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 regionSuggestions.clear()
                 _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             },
-            failed = {
-                _ui.update { it.copy(searchLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
+            failed = { e ->
+                _ui.update { it.copy(searchLoad = Load.ERROR, tooManyRequests = e.tooManyRequests, searchNeedsRegion = searchNeedsRegion()) }
             },
         )
     }
@@ -1729,13 +1753,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.tourDesign?.goal?.id != place.id) designTourTo(null)
         _ui.update {
             val stack = it.stack.filterNot { p -> p == Panel.PLACE || (replaceSearch && p == Panel.SEARCH) }
-            it.copy(stack = stack + Panel.PLACE, place = place, directory = directory, collapsed = false, following = false, query = if (replaceSearch) "" else it.query)
+            it.copy(stack = stack + Panel.PLACE, place = place, directory = directory, collapsed = false, following = false, query = if (replaceSearch) "" else it.query,
+                // (a place inside this one, from its whole card, has a whole one too; not one tapped on the map)
+                placeDetails = moveMap && it.panel == Panel.PLACE && it.placeDetails)
         }
         if (moveMap) {
             val box = place.bounds
             _camera.trySend(if (box != null) CameraCommand.Fit(box) else CameraCommand.FlyTo(place.lngLat, max(viewZoom, 15.0)))
-        } else {
+        } else if (!_ui.value.tripCard) {
             // tapped on the map: where it is stays, unless the opening sheet would cover it
+            // (a small card moves the map itself, `uncover`)
             _camera.trySend(CameraCommand.Reveal(place.lngLat))
         }
         loadPlaceExtras(place)
@@ -1761,6 +1788,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var placePoint: LngLat? = null
     private var weatherJob: Job? = null
     private var placeAirJob: Job? = null
+
+    /** The window's layout changed (OwmScreen). */
+    fun setSidePanel(beside: Boolean) = _ui.update { it.copy(sidePanel = beside) }
+
+    /** From the small card beside a trip: the place's whole card, in the trip's place. */
+    fun showPlaceDetails() = _ui.update { if (it.tripCard) it.copy(placeDetails = true) else it }
 
     private fun stopPlaceLoading() {
         placeJob?.cancel()
@@ -2057,18 +2090,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * A reported place among the saved ones, with the note's link: a reminder on this phone (a
-     * pin saved there before gets the link after its own note).
+     * pin saved there before gets the link after its own note). False when there is no room.
      */
-    fun saveReported(place: Place, note: String) = c.places.update { p ->
-        p.copy(
-            saved = withSaved(p.saved, place).map {
-                when {
-                    it.place.id != place.id || it.note?.contains(note) == true -> it
-                    it.note.isNullOrBlank() -> it.copy(note = note)
-                    else -> it.copy(note = "${it.note}\n$note".take(org.openwebmap.app.core.model.MAX_NOTE))
-                }
-            },
-        )
+    fun saveReported(place: Place, note: String): Boolean = changeSaved { saved ->
+        withSaved(saved, place)?.map {
+            when {
+                it.place.id != place.id || it.note?.contains(note) == true -> it
+                it.note.isNullOrBlank() -> it.copy(note = note)
+                else -> it.copy(note = "${it.note}\n$note".take(org.openwebmap.app.core.model.MAX_NOTE))
+            }
+        }
     }
 
     /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */
@@ -2134,19 +2165,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * A spot of the map without a label was tapped: a pin there and what is there (its address
      * arrives a moment later), as in the web app. Not zoomed out to a country (a pin "here" is
-     * a random field), and not while a route is planned or looked at (a stray tap would
-     * replace it).
+     * a random field). A route being planned stays under the card.
      */
     fun onMapTapped(at: LngLat) {
         if (_ui.value.measure != null) return measureAdd(at)
         if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
-        if (nav.value != null || viewZoom < 9.0 || _ui.value.panel in ROUTE_PANELS) return
+        if (nav.value != null || viewZoom < 9.0) return
         showPlace(pin(at), moveMap = false)
     }
 
     /** A town's name on the map: that town (searched by its name there), not a pin next to it. */
     fun onLabelTapped(name: String, at: LngLat) {
-        if (nav.value != null || _ui.value.panel in ROUTE_PANELS) return
+        if (nav.value != null) return
         val shown = Place(id = "label:%.5f,%.5f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at)
         // The name lookup below replaces the usual reverse lookup for this tap only.
         showPlace(shown, moveMap = false, lookupAddress = false)
@@ -2408,8 +2438,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                _ui.update { it.copy(categoryLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
+            } catch (e: Exception) {
+                _ui.update { it.copy(categoryLoad = Load.ERROR, tooManyRequests = e.tooManyRequests, searchNeedsRegion = searchNeedsRegion()) }
             }
         }
     }
@@ -2670,12 +2700,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- saved places -------------------------------------------------------------------------
 
-    fun toggleSaved(place: Place) = c.places.update { p ->
-        if (p.saved.any { it.place.id == place.id }) p.copy(saved = withoutSaved(p.saved, place.id))
-        else p.copy(saved = withSaved(p.saved, place))
+    init {
+        viewModelScope.launch { c.places.notStored.collect { _notices.trySend(Notice.SAVED_NOT_STORED) } }
     }
 
-    fun toggleLabel(place: Place, label: PlaceLabel) = c.places.update { it.copy(saved = withLabel(it.saved, place, label)) }
+    /** Changes the saved places. `change` gives null when there is no room: they stay, and the user is told. */
+    private fun changeSaved(change: (List<SavedPlace>) -> List<SavedPlace>?): Boolean {
+        var full = false
+        c.places.update { p ->
+            val next = change(p.saved)
+            full = next == null
+            if (next == null || next === p.saved) p else p.copy(saved = next)
+        }
+        if (full) _notices.trySend(Notice.SAVED_FULL)
+        return !full
+    }
+
+    fun toggleSaved(place: Place) = changeSaved { saved ->
+        if (saved.any { it.place.id == place.id }) withoutSaved(saved, place.id) else withSaved(saved, place)
+    }
+
+    fun toggleLabel(place: Place, label: PlaceLabel) = changeSaved { withLabel(it, place, label) }
 
     fun clearRecent() {
         val recent = places.value.recent
@@ -2729,7 +2774,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun acceptImport() {
         val offered = _importOffer.value
         _importOffer.value = emptyList()
-        // what doesn't fit into the saved places stays out (the next save would drop it again)
+        // what doesn't fit into the saved places stays out
         c.places.update { it.copy(saved = mergePlaces(it.saved, offered).saved) }
     }
 
@@ -2928,7 +2973,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The trip's pins can be moved on the map while it is planned (web: Markers.tsx, the directions view). */
-    fun canDragWaypoints(): Boolean = _ui.value.let { it.panel == Panel.DIRECTIONS && it.track == null }
+    fun canDragWaypoints(): Boolean = _ui.value.besideCard.let { it.panel == Panel.DIRECTIONS && it.track == null }
 
     /**
      * A start, stop or destination pin moved on the map (web: Markers.tsx `dragend` → placeAt):
@@ -3269,9 +3314,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 c.router.isochrone(reach.place.lngLat, reach.minutes, reach.mode, options)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 setSketch("reach", emptyList())
-                _ui.update { it.copy(reach = it.reach?.copy(load = Load.ERROR, area = emptyList())) }
+                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, area = emptyList())) }
                 return@launch
             }
             _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, area = area)) }
@@ -4040,7 +4085,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val rides = c.computeForServer(server) { c.transit.directRentals(start, to.lngLat) }
                 _ui.update { it.copy(rentals = rides, rentalLoad = Load.DONE) }
-                if (_ui.value.panel == Panel.RENTALS) fitTransit()
+                if (_ui.value.besideCard.panel == Panel.RENTALS) fitTransit()
             } catch (e: TransitException) {
                 _ui.update { it.copy(rentalLoad = if (e.noRoute) Load.DONE else Load.ERROR) }
             }
@@ -4123,7 +4168,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (found) fitTransit()
         } catch (e: TransitException) {
             val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
-            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) noRoute(outside) else RouteLoad.ERROR, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) noRoute(outside) else RouteLoad.ERROR, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
     }
 
@@ -4292,30 +4337,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(along = AlongSearch(category)) }
         val server = c.settings.serverUrl
         alongJob = viewModelScope.launch {
+            var refused = false
             val found = try {
                 c.computeForServer(server) { searchAlongRoute(c.geocoder, route.shape, category.osmTags) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                refused = e.tooManyRequests
                 null
             }
             _ui.update {
                 if (it.along?.category != category || it.route?.shape !== route.shape) it
-                else it.copy(along = AlongSearch(category, if (found == null) Load.ERROR else Load.DONE, found.orEmpty()))
+                else it.copy(tooManyRequests = refused, along = AlongSearch(category, if (found == null) Load.ERROR else Load.DONE, found.orEmpty()))
             }
         }
     }
 
     /** Adds a place found along the route as a stop, where it comes along the route (web: `insertIndex`). */
-    fun addAlongStop(found: AlongPlace) {
+    fun addAlongStop(found: AlongPlace) = addStop(found.place, found.alongM)
+
+    /** Adds the place whose card is open over the trip as a stop, and goes back to the trip. */
+    fun addCardStop(place: Place) {
+        if (!_ui.value.overTrip) return
+        designJob?.cancel()
+        stopPlaceLoading()
+        _ui.update {
+            // (the steps under the card are the old route's)
+            val stack = it.stack.filterNot { p -> p == Panel.PLACE || p == Panel.STEPS }
+            it.copy(stack = stack, place = null, placeExtras = PlaceExtras(), tourDesign = null, directory = null, collapsed = false)
+        }
+        addStop(place, _ui.value.route?.let { snapToLine(it.shape, place.lngLat) }?.alongM)
+    }
+
+    /** `alongM`: where along the route the stop comes; null (no route yet): the last stop. */
+    private fun addStop(place: Place, alongM: Double?) {
         val s = _ui.value
-        val route = s.route ?: return
         val to = s.to ?: return
         if (s.via.size >= MAX_STOPS) return
-        val start = s.routesFrom ?: s.from?.lngLat ?: route.shape.first()
-        val at = insertIndex(route.shape, listOf(start) + s.via.map { it.lngLat } + to.lngLat, found.alongM)
+        val route = s.route
+        val at = if (route == null || alongM == null) s.via.size + 1 else {
+            val start = s.routesFrom ?: s.from?.lngLat ?: route.shape.first()
+            insertIndex(route.shape, listOf(start) + s.via.map { it.lngLat } + to.lngLat, alongM)
+        }
         alongJob?.cancel()
-        _ui.update { it.copy(via = it.via.toMutableList().apply { add((at - 1).coerceIn(0, size), found.place) }, along = null) }
+        _ui.update { it.copy(via = it.via.toMutableList().apply { add((at - 1).coerceIn(0, size), place) }, along = null) }
         loadRoutes()
     }
 
@@ -4480,7 +4545,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (mode != TravelMode.CAR || !lone || routes.size < 2 || nav.value != null || _ui.value.routes !== routes) return
                     val fastest = routes.fastestRouteIndex()
                     _ui.update { it.copy(modeTimes = it.modeTimes + (currentMode to routes[fastest].timeS)) }
-                    if (fastest != 0 && _ui.value.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
+                    if (fastest != 0 && _ui.value.besideCard.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
                 }
                 val bike = if (mode == TravelMode.BIKE) comparison?.takeBike(requestedAt) else null
                 lateinit var bounds: BBox
@@ -4522,6 +4587,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         modeTimes = it.modeTimes + (currentMode to null),
                         outsideCountry = outside?.country,
                         tooFarM = e.limitM,
+                        tooManyRequests = e.tooManyRequests,
                         routeLoad = when {
                             outside != null -> RouteLoad.OUTSIDE_REGION
                             e.tooFar -> RouteLoad.TOO_FAR
@@ -4690,7 +4756,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         modeComparison = null
         trafficFeed.reset(serverChanged = false)
         resumeLiveViewer()
-        if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
+        if (_ui.value.besideCard.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
     }
 
     // ---- other apps ---------------------------------------------------------------------------
