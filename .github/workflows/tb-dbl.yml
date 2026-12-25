@@ -24,6 +24,5 @@ jobs:
       - run: |
           mkdir -p out data/transit/feeds; python3 -I scripts/data/transit-store.py restore >/dev/null
           gh release download trial-transit-countries -p be-feeds.tar -O - | tar -x; cd data/transit/feeds; ls | wc -l
-          for b in be-tec be-delijn be-stib; do for o in de.gtfs.zip nl.gtfs.zip lu.gtfs.zip fr-*.gtfs.zip; do echo "$b.gtfs.zip $o"; done; done |
-            xargs -P 4 -L 1 sh -c 'python3 -I ../../../trial/dbl.py "$0" "$1" 2027-01-12 ../../../trial/zone-be.json >"../../../out/$0-$1.txt" 2>&1'
-          cd ../../..; grep -L " 0 in both" out/*.txt | xargs -r cat; echo; grep -l Traceback out/*.txt | wc -l
+          for b in be-tec be-delijn be-stib; do python3 -I ../../../trial/dbl.py $b.gtfs.zip 2027-01-12 ../../../trial/zone-be.json de.gtfs.zip nl.gtfs.zip lu.gtfs.zip fr-*.gtfs.zip >../../../out/$b.txt 2>&1 & done; wait
+          cd ../../..; cat out/*.txt
