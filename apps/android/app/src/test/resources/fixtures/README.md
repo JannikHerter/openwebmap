@@ -6,7 +6,7 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 
 | File | Request |
 |---|---|
-| `route/zuerich-bregenz.json` | OpenWebMap gateway, 2026-12-20, Zürich HB → Bregenz Bahnhof by car with `admin_crossings: true`. Austria has a blank country code. Shape simplified to 500 m, turns and canton changes trimmed and indices adjusted for the preview. |
+| `route/zuerich-bregenz.json` | OpenWebMap gateway, 2026-12-20, Zürich HB → Bregenz Bahnhof by car with `admin_crossings: true`. Austria has a blank country code. Shape simplified to 500 m, turns and canton changes trimmed and indices adjusted for the preview. The motorway's time is made up (2100 s), for its fuel estimate. |
 | `route/koeln-car.json` | `POST /api/route/route`, car, Köln-Ehrenfeld (6.9183, 50.9512) → Koelnmesse, Deutz (6.9805, 50.9423), live traffic, English. The route of the navigation scenarios. The request without live traffic gave the same answer. |
 | `route/koeln-car-reroute.json` | the same destination from where the simulated car is after leaving that route (6.921276, 50.952444) |
 | `route/koeln-car-via-innenstadt.json` | the same trip from 30 m along the route through the city centre (a `through` point at 6.9620, 50.9360): another way to the same destination |

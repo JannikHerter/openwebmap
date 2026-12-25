@@ -17,7 +17,7 @@
         "shape": "sovjyAmyghOiof@qvJqcXevp@txE{raAee\\uvaAaaDu{cAsabAsn`AcscBrdh@awXsk\\ucJyjwAh\\cvpFvipCcfaIqgK{fqCvhhAovyEsoBap|@jza@}bqAap|@ggcFwhz@}b~@riHy`qAky\\ygjD||`@yy`@ebQoxYvfXibjA_kFifW{vZ_eKsco@ghqC",
         "maneuvers": [
           { "type": 1, "begin_shape_index": 0 },
-          { "type": 24, "begin_shape_index": 9, "street_names": ["A1"], "length": 56.815 },
+          { "type": 24, "begin_shape_index": 9, "street_names": ["A1"], "length": 56.815, "time": 2100 },
           { "type": 6, "begin_shape_index": 25 }
         ]
       }
