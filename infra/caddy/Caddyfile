@@ -80,6 +80,12 @@ http://:8080 {$OWM_SITE} {
 		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
 		-Server
 	}
+	# HSTS: a browser that was here once asks for this host over HTTPS only, for the time given
+	# (seconds). So nobody in between, a hostile Wi-Fi say, can catch the plain request before the
+	# redirect. Only over TLS, never on :8080: a proxy in front that ends TLS sends its own.
+	# A week for now, then a year: docs/hosting.md#hsts
+	@tls protocol https
+	header @tls Strict-Transport-Security "max-age=604800"
 	# The browser enforces what the app promises: no third-party requests at all, and no
 	# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
 	# (path_regexp, not path: `path` ignores case, but the files on disk don't, so /EMBED
@@ -354,6 +360,15 @@ http://:8080 {$OWM_SITE} {
 		header Content-Type application/json
 		header Cache-Control "public, max-age=3600"
 		respond `[\{"relation":["delegate_permission/common.handle_all_urls"],"target":\{"namespace":"android_app","package_name":"{$OWM_ANDROID_PACKAGE:org.openwebmap.app}","sha256_cert_fingerprints":["{$OWM_ANDROID_CERT_SHA256}"]\}\}]` 200
+	}
+
+	# security.txt, which the web build writes (apps/web/security-txt.ts). What isn't there is a
+	# 404, never the page: programs ask here and would take a 200 for a yes
+	handle /.well-known/* {
+		root * /srv/web
+		@exists file
+		header @exists Cache-Control "public, max-age=3600"
+		file_server
 	}
 
 	# The map style's sprite (apps/web/public/map-sprites/<version>, ADR 0015): part of the web
