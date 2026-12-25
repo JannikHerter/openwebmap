@@ -339,7 +339,7 @@ describe("answers come from stored facts only", () => {
     at("n4", { name: "Tacos", cuisine: "french_tacos" });
     at("n5", { name: "Bistro", cuisine: "french" });
     at("n6", { name: "Sacramento" });
-    const plates = [dish("Schnitzel", 9), dish("Nudeln", 8), dish("Suppe", 7)];
+    const plates = [dish("Schnitzel", 9), dish("Nudeln", 8), dish("Gulasch", 7)];
     at("n7", { name: "Dear" }, [...plates, dish("Frühstück groß", 18, { course: "breakfast" })]);
     const eggs = [6, 7, 8].map((p) => dish(`Frühstück ${p}`, p, { course: "breakfast" }));
     at("n8", { name: "Early" }, eggs);
@@ -617,13 +617,13 @@ describe("answers come from stored facts only", () => {
         [],
         dishes,
       );
-    const says = (more: object) => {
+    const says = (more: object, when = clock) => {
       const price = { max: 10, of: "main", currency: "EUR" };
       const stop = { find: ["amenity=restaurant"], traits: [], nearby: [], price, ...more };
       const query = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
       const { stops } = new Engine(db).answer(
         { query: query as unknown as AskQuery, around: [10, 48.4] },
-        clock,
+        when,
       );
       const unknown = stops[0]?.closest.filter((p) =>
         p.checks.some((c) => c.wish.type === "price" && c.verdict === "unknown"),
@@ -636,6 +636,18 @@ describe("answers come from stored facts only", () => {
     expect(says({})).toEqual([[], ["lunch", "monday", "noon"]]);
     expect(says({ dish: ["schnitzel"] })).toEqual([[], ["monday"]]);
     expect(says({ dish: ["kässpätzle"] })[0]).toEqual([]);
+    // (what is for lunch on workdays, nobody gets on a Saturday or a holiday, nor the dish itself)
+    for (const day of ["sa", "su"])
+      expect(says({ time: { day, at: "12:30" } })[0], day).toEqual([]);
+    const epiphany = { ...clock, now: new Date(2027, 0, 6, 10) };
+    const lunch = { traits: [{ id: "lunchMenu", optional: true }] };
+    expect(says({ ...lunch, time: { day: "today" } }, epiphany)[0]).toEqual([]);
+    expect(says({ ...lunch, time: { day: "tomorrow" } }, epiphany)[0]).toEqual(["lunch", "noon"]);
+    const masala = { dish: ["masala"], price: undefined };
+    expect(says(masala)[0]).toEqual(["noon"]);
+    expect(says({ ...masala, time: { day: "we", at: "12:30" } })[0]).toEqual(["noon"]);
+    expect(says({ ...masala, time: { day: "we", at: "19:00" } })[0]).toEqual([]);
+    expect(says({ ...masala, time: { day: "sa" } })[0]).toEqual([]);
     db.close();
   });
 

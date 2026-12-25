@@ -1645,7 +1645,12 @@ function readStop(
         stop.find = kind.find;
       } else if (both && kind.find.join() === W.EATING.join()) left.push(rawOf([p]));
       // ("Bar mit Live-Musik und Cocktails": whether it has any, nothing says)
-      else if (COCKTAILS.test(word)) left.push(rawOf([p]));
+      // (but "a bar for cocktails")
+      else if (
+        COCKTAILS.test(word) &&
+        !/^(for|fur|pour|voor)$/.test(parts[i - 1]?.words.at(-1)?.text ?? "")
+      )
+        left.push(rawOf([p]));
       else if (kind.find.some((f) => stop.find.includes(f))) continue;
       // ("nach dem Kino essen" is about both, "ein Restaurant zum Essen" isn't)
       else if (
@@ -1955,6 +1960,15 @@ function readStop(
       left.push(rawOf([p]));
       continue;
     }
+    // ("und ein Café daneben", "and a café next to it": near which place, no query can say here)
+    if (
+      has(p, "beside") &&
+      // ("playground with a café next to it")
+      !stop.nearby.length &&
+      (/^(daneben|nebenan|ernaast)$/.test(word) ||
+        (!WITH.test(word) && /^(it|them|this|that)$/.test(parts[i + 1]?.words[0]?.text ?? "")))
+    )
+      left.push(rawOf([p]));
     if (has(p, "stop") || has(p, "loc") || has(p, "beside") || has(p, "then")) continue;
     if (!p.meanings.length && lexicon.isDish(word)) {
       stop.dish = [...(stop.dish ?? []), rawOf([p])];
@@ -2466,7 +2480,8 @@ function readSpoken(
   if (
     where.is?.kind === "me" &&
     previous &&
-    /^(place|route|reach)$/.test(previous.where.kind) &&
+    // ("then lunch nearby" is near the museum of before, wherever that is)
+    (next || /^(place|route|reach)$/.test(previous.where.kind)) &&
     (kind || all.some((p) => isFare(p, words))) &&
     all.some((p) => has(p, "nearMe")) &&
     !all.some((p) => aboutMe(p) || has(p, "nearest"))

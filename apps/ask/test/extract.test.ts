@@ -5,7 +5,7 @@ import { extractHours, UNCLEAR } from "../src/extract/hours.ts";
 import { extractJsonLd } from "../src/extract/jsonld.ts";
 import { postcodes, signs, speaksOf, townsIn, trust, wordsIn } from "../src/extract/match.ts";
 import { dishWords, everyday, mentions } from "../src/extract/mentions.ts";
-import { extractMenu, mains, outdated } from "../src/extract/menu.ts";
+import { extractMenu, isMeal, mains, outdated } from "../src/extract/menu.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { readSite, withinMs } from "../src/extract/site.ts";
 import { extractTraits } from "../src/extract/traits.ts";
@@ -403,9 +403,9 @@ Gutschein 50,00 €`,
     expect(read(four, "/karte_kw52.pdf")).toEqual(all("special"));
     // (these are the opening hours)
     for (const heading of [
-      "Montag\n11.30 - 14.00 Uhr",
+      "Montag\n11.30 - 14.00 Uhr\n17.00 - 22.00 Uhr",
       "Montag\nRuhetag",
-      "Montag\nDienstag\n11.30 - 14.00 Uhr",
+      "Montag\nDienstag\n11.30 - 14.00 Uhr\n17.00 - 22.00 Uhr",
       "Montag bis Freitag",
       "Karte: mittags von 11.30 bis 14.30 Uhr und abends von 17.00 bis 21.00 Uhr",
     ])
@@ -433,8 +433,22 @@ Gutschein 50,00 €`,
       expect(read(`Willkommen\n${heading}\n${four}`), heading).toEqual(all("lunch"));
     for (const path of ["/uploads/mittagstisch.pdf", "/karte?menu=mittags-menu", "/lunch"])
       expect(read(`Karte\n${four}`, path), path).toEqual(all("lunch"));
-    for (const line of ["mittags von 11.30 bis 14.30 Uhr geöffnet", "Nachmittag ab 15 Uhr"])
+    for (const line of [
+      "mittags von 11.30 bis 14.30 Uhr, abends von 17.00 bis 22.00 Uhr",
+      "Nachmittag ab 15 Uhr",
+      "Lunch & Dinner",
+    ])
       expect(read(`Karte\n${line}\n${four}`), line).toEqual(all("other"));
+    expect(read(`Karte\nBrunch 10 - 14 Uhr\n${four}`)).toEqual(all("breakfast"));
+    expect(read(`Karte\n${four}`, "/lunch-dinner")).toEqual(all("other"));
+    // (the menu's tabs, and then its first part)
+    const tabs = `Karte\nMittagsmenü\nVorspeisen\nHauptspeisen\nDesserts\nGetränke\nDienstag bis Freitag 11:30-14:30 (nur werktags)\nDazu gibt es eine Tagessuppe\nBeilage: Reis\n${four}`;
+    expect(read(tabs)).toEqual(all("lunch"));
+    for (const usual of ["Hauptgerichte", "Unsere Speisekarte", "Diner", "Nos plats"])
+      expect(
+        read(`Karte\nMittagstisch 11:30 - 14:00 Uhr\n${four}\n${usual}\nRostbraten 24,50 €`).at(-1),
+        usual,
+      ).not.toBe("lunch");
     // (then comes the usual menu; a lunch menu with its hours has parts of its own)
     expect(read(`Karte\nMittagstisch\n${four}\nHauptgerichte\nRostbraten 24,50 €`).at(-1)).toBe(
       "main",
@@ -444,6 +458,39 @@ Gutschein 50,00 €`,
     // (a link to it above everything)
     const far = `Karte\nMittagstisch\n${"Ein Satz über uns\n".repeat(12)}${four}`;
     expect(read(far)).not.toContain("lunch");
+  });
+
+  it("knows a meal by its name, and by nothing else", () => {
+    const meal = (name: string) => isMeal({ name } as Dish);
+    for (const name of [
+      ...[
+        "Pizza Funghi",
+        "Schnitzel mit Pommes",
+        "Hähnchen-Curry",
+        "25 - Red Curry",
+        "Steak frites",
+      ],
+      ...["Käsespätzle", "Penne10,12 Amatriciana (Tomatensauce17)", "Gemüse-Maultaschen", "Döner"],
+      ...["Rinderroulade", "Zanderfilet | Salbeibutter", "Flammkuchen", "Rigatoni ai 4 Formaggi"],
+    ])
+      expect(meal(name), name).toBe(true);
+    for (const name of [
+      ...["Wodka, Holunder, Mango, Ananas & Zitrone", "vegetarisch", "#10 Krabben Cocktail"],
+      ...["Salsa Norcina Trüffelsoße mit scharfer Salami", "Ponzu-Sauce", "Obstsalat", "Pizzabrot"],
+      ...[
+        "Tomatensalat mit Thunfisch",
+        "Stellplatz/Garage",
+        "Maultaschensuppe",
+        "Spätzle mit Soße",
+      ],
+      ...[
+        "L’ultimo menù prima della pausa",
+        "Süßkartoffel-Fritten",
+        "Apfelkuchen",
+        "Tafelwasser 1 l",
+      ],
+    ])
+      expect(meal(name), name).toBe(false);
   });
 
   it("takes no season for a week, and no dish below the extras for one", () => {

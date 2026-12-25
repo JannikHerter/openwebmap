@@ -100,6 +100,10 @@ const sameDays = (value: string) =>
     })
     .join(";");
 
+/** A day on which a menu "Monday to Friday, except on holidays" is served. */
+export const isWorkday = (day: Date, { lon, lat }: { lon: number; lat: number }, h: Holidays) =>
+  parse("Mo-Fr 00:00-24:00; PH off", lon, lat, h)?.getState(at(day, "12:00")) ?? false;
+
 const KEPT = 5000;
 const parsed = new Map<string, OpeningHours | undefined>();
 /** ("sunrise-sunset" is another time in Hamburg than in Munich: by degrees, four minutes each) */

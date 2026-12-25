@@ -19,12 +19,12 @@ import { distanceLonLatM } from "@openwebmap/shared/geo";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { currencyAt, moneysOn } from "./area.ts";
 import { fold } from "./extract/match.ts";
-import { mains } from "./extract/menu.ts";
+import { isMeal, mains } from "./extract/menu.ts";
 import { type Dish, namesPerson, type Place, quote, type Source } from "./facts.ts";
 import { EDGE_M, kindsOf, NAMESAKES } from "./places.ts";
 import { type Box, type Known, type Row, type Spot, SQUARE, type Store } from "./store.ts";
 import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
-import { type After, closedForNow, type Holidays, openThen } from "./time.ts";
+import { type After, closedForNow, type Holidays, isWorkday, openThen, spansOf } from "./time.ts";
 import { TRAFFIC } from "./traffic-noise.ts";
 
 /**
@@ -263,9 +263,31 @@ export function quoteOf({ quote: own, text }: Dish, dish: string[]): string {
   return word ? quote(text, word.index, word.index + word[0].length) : own;
 }
 
+/**
+ * Whether what is on the lunch menu is served then: on workdays at noon. `undefined`: the question
+ * says too little.
+ */
+function isLunchtime(place: Known, { time, traits }: AskStop, clock: Clock): boolean | undefined {
+  const { now } = clock;
+  if (time) {
+    const holidays = clock.holidays(place.lon, place.lat);
+    if (!spansOf(time, now).every(({ from }) => isWorkday(from, place, holidays))) return false;
+    const at = time.at === "now" ? now.toTimeString().slice(0, 5) : time.at;
+    if (at) return at >= "11:00" && at <= "14:30";
+    if (time.until && time.until > "15:00") return false;
+  }
+  return traits.some((t) => t.id === "lunchMenu" && !t.not) || undefined;
+}
+const isLunch = (d: Dish) => d.course === "lunch" || AT_NOON.test(d.name);
+
 /** Never a no: a dish that isn't on the menu we read may be on another one. */
-function checkDish(place: Known, dish: string[], now: Date): Says {
-  const menu = place.dishes.filter((d) => fresh(d.seen, now));
+function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): Says {
+  const { now } = clock;
+  const known = place.dishes.filter((d) => fresh(d.seen, now));
+  // ("Ravioli am Samstagabend": what there is for lunch says nothing about that)
+  const late = isLunchtime(place, stop, clock) === false;
+  const menu = late ? known.filter((d) => !isLunch(d)) : known;
+  const only = late ? withDish(known, dish).filter(isLunch) : [];
   const found = withDish(menu, dish)[0];
   if (found) {
     const proof = { ...found, quote: quoteOf(found, dish) };
@@ -274,6 +296,7 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
   const mention = place.facts.find(
     (f) =>
       f.type === "mention" &&
+      !only.some((d) => d.url === f.url) &&
       // (of "Mango-Curry-Dip" the page's word alone is "curry")
       dish.some((w) => serves(f.value, w) && (serves(f.quote, w) || !speaks(words(f.quote), w))),
   );
@@ -363,7 +386,8 @@ const AT_NOON = /^(mittag|lunch|menu du midi|formule midi)/iu;
 const AS_SIDE =
   /(?<!\p{L})(als|as a|comme) (beilage|side|bijgerecht|accompagnement)|^(reis|pommes|brot|rice|fries) ?\//iu;
 
-function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Says {
+function checkPrice(place: Known, price: AskPrice, stop: AskStop, clock: Clock): Says {
+  const { now } = clock;
   if (price.of === "entry") {
     const free = tagSays(place, traitFromTags("free", place.tags));
     if (free?.likely) return free;
@@ -387,17 +411,14 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
   if (!paidIn || paidIn !== price.currency) return { verdict: "unknown" };
   // ("DONNERSTAG . Schnitzel 12,90 €" is no price for a Sunday)
   // (and what lunch costs is a price for lunch only)
-  const at = stop.time?.at ?? "";
-  const noon =
-    stop.traits.some((t) => t.id === "lunchMenu" && !t.not) || (at >= "11:00" && at <= "14:30");
+  const noon = isLunchtime(place, stop, clock) === true;
   const known = place.dishes.filter((d) => fresh(d.seen, now));
   const holds = (d: Dish) =>
-    d.course !== "special" &&
-    !ON_DAYS.test(d.name) &&
-    (noon || !(d.course === "lunch" || AT_NOON.test(d.name)));
-  const menu = known
-    .filter(holds)
-    .map((d) => (d.course === "lunch" ? { ...d, course: "main" as const } : d));
+    d.course !== "special" && !ON_DAYS.test(d.name) && (noon || !isLunch(d));
+  const held = known.filter(holds);
+  const menu = held.map((d) => (d.course === "lunch" ? { ...d, course: "main" as const } : d));
+  // ("Menü 2 9,40 €" at noon is one, whatever it is)
+  const lunches = new Set(menu.filter((_, i) => isLunch(held[i] as Dish)));
   if (price.of === "coffee") {
     const cups = menu.filter((d) => d.course === "coffee" && d.price >= 1 && d.price < 12);
     // ("cappuccino under €4": a plain coffee's price says nothing about that)
@@ -416,7 +437,7 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
     };
   }
   // the price of what was asked for: a vegan dish, a burger
-  let list = mains(menu);
+  let list = mains(menu).filter((d) => lunches.has(d) || isMeal(d));
   let named = false;
   const only = (keep: (d: Dish) => boolean, from: Dish[]) => {
     const some = from.filter(keep);
@@ -461,7 +482,9 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
   const some = known.some(
     (d) => !holds(d) && d.price <= price.max && d.price >= 5 && (!dish?.length || hasDish(d, dish)),
   );
-  if (!cheap.length && some) return { verdict: "unknown" };
+  // (nor what we don't know for a meal)
+  const other = !named && mains(menu).some((d) => d.price <= price.max);
+  if (!cheap.length && (some || other)) return { verdict: "unknown" };
   const verdict: Verdict = !cheap.length
     ? "no"
     : named || cheap.length >= ENOUGH || cheap.length >= list.length / 4
@@ -889,7 +912,7 @@ export class Engine {
     if (stop.dish?.length)
       out.push({
         wish: { type: "dish", dish: stop.dish },
-        ...checkDish(place, stop.dish, clock.now),
+        ...checkDish(place, stop.dish, stop, clock),
       });
     for (const trait of this.traits(place, stop.traits, clock, look)) {
       const check = inOne(trait, place, stop, clock.now);
@@ -902,7 +925,7 @@ export class Engine {
     if (stop.price)
       out.push({
         wish: { type: "price", price: stop.price },
-        ...checkPrice(place, stop.price, stop, clock.now),
+        ...checkPrice(place, stop.price, stop, clock),
       });
     if (stop.time) {
       out.push({

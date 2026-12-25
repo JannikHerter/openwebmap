@@ -1956,3 +1956,25 @@ it("drops no cocktails, no neighbour's price and no view of a town", () => {
   expect(sure("Restaurant unter 15 € neben einem Café")?.price?.of).toBe("main");
   expect(sure("bar with a view in Ulm")?.traits.map((t) => t.id)).toEqual(["view"]);
 });
+
+it("goes on beside and near what was asked before", () => {
+  for (const [question, before] of [
+    ["und ein Café daneben", "Spielplatz"],
+    ["and a café next to it", "playground"],
+    ["en een café ernaast", "speeltuin"],
+  ] as const)
+    expect(sure(question, before), question).toBeUndefined();
+  expect(sure("with a café next to it", "playground")?.nearby).toHaveLength(1);
+  expect(sure("gibt es daneben ein Café?", "Spielplatz")?.nearby).toHaveLength(1);
+  for (const [question, before, where] of [
+    ["then lunch nearby", "museum on Sunday", undefined],
+    ["danach ein Café in der Nähe", "Museum am Sonntag", undefined],
+    ["und danach ein Café in meiner Nähe", "Museum", { kind: "me" }],
+  ] as const) {
+    const { query } = parseRules(question, parseRules(before).query);
+    expect(query?.stops, question).toHaveLength(2);
+    expect(query?.stops[1]?.where, question).toEqual(where);
+    expect(query?.where.kind, question).toBe("map");
+  }
+  expect(sure("a bar for cocktails")?.find).toContain("amenity=bar");
+});
