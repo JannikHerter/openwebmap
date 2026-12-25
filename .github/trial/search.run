@@ -10,3 +10,4 @@ LIMITS=9g:2560m
 # optional: then the same with the next graph and search index ([next] in the commit's message books more time)
 NEXT=51784900034/part-routing 51784900034/part-search
 NEXT_GEOCODERS=live:342153fef065aa897ac3e4bd0b2d4f80d24abc87:300
+# (a short trial, 25 December)

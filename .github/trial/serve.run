@@ -17,3 +17,4 @@ NEXT_SPLITS=g49:9g:2560m
 PLAN_FACTOR=30
 # <name>:<commit or run id/artifact>[:<MB it keeps in memory>], see geocoder.sh
 GEOCODER=live:342153fef065aa897ac3e4bd0b2d4f80d24abc87:300
+# (a short trial, 25 December)
