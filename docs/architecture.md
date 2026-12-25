@@ -384,7 +384,9 @@ A small Node process, designed to run as a **single instance per routing graph**
    flow answers are kept per view, compressed, until a poll changes the data
    (`src/response-cache.ts`, about 24 MB of finished answers): a view over the Randstad
    costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304
-   included.
+   included. Places and transit answer `/v1/sources` in the same shape for their feeds; the
+   monitor reads all three and reports a feed that is too old
+   ([hosting.md](hosting.md#feeds-that-are-too-old)).
 
 ### Routing: Valhalla
 
@@ -580,7 +582,10 @@ a number missing there is no reason to answer with a similar street's. One of th
 the street's name ("B 96 Berln" is not every number 96 of Berlin), no longer word of the street typed
 may be missing everywhere ("Rue des Capucins 54" is not Rue des Charretiers 54), and each letter to
 correct costs 0.1.
-Two things keep the typo search affordable on an index of Europe. A last
+Three things keep the typo search affordable on an index of Europe. The words within an edit or two
+are found by walking the word list only where one can still follow; tantivy's own query also reads
+all the places next to it, four times the work. The last words found are kept, as an address asks for
+the same ones twice, for the house and for any place (`words.rs`). A last
 word of three or four letters still being typed fits hundreds of thousands of words one edit
 away ("tor": 283,000), so it is compared with the names of the places the other words found
 (up to 4,000, then the word list after all). And of "at least two of three words" only the two
@@ -596,7 +601,9 @@ How addresses are written differs by country and is one table,
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
 languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
-("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201") and the order of the parts. Only the rows of
+("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201"), streets that have a number for a name
+(`numbered`: in "1974. Sokak No:22" 1974 is no house number), the word after a quarter's name (`quarters`: "Kızıltoprak Mah." only says
+which "1974. Sokak" of a town is meant, so it is searched without it too) and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
 no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the

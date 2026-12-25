@@ -1,6 +1,17 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { type App, act, button, click, fill, openApp, screen, within } from "../test/app.tsx";
+import {
+  type App,
+  act,
+  button,
+  click,
+  fill,
+  openApp,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
+import { straightRoutes } from "../test/router.ts";
 import type { SavedPlace } from "./saved.ts";
 
 const dom: SavedPlace = {
@@ -75,4 +86,22 @@ test("in directions a click on a saved place fills the empty field with it", asy
   await click(button("Directions"));
   await clickOn(map, "Café");
   expect(screen.getAllByRole<HTMLInputElement>("combobox").map((i) => i.value)).toContain("Café");
+});
+
+test("over a planned trip a click on a saved place opens its small card, also from a whole one", async () => {
+  const { map, $ } = await openApp(
+    "/?dir=13.38,52.51;13.42,52.51&names=Origin|Destination&mode=auto#map=12/52.51/13.4",
+    { stored, routes: straightRoutes() },
+  );
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  const card = () => $(".trip-card h2")?.textContent;
+  await clickOn(map, "Café");
+  expect(card()).toBe("Café");
+  await click(button("Details"));
+  await waitFor(() => expect($(".trip-card")).toBeNull());
+  await clickOn(map, "Kölner Dom");
+  await waitFor(() => expect(card()).toBe("Kölner Dom"));
+  // the trip is still beside it
+  expect($(".route-summary")).not.toBeNull();
+  expect(new URL(location.href).searchParams.get("names")).toBe("Origin|Destination");
 });

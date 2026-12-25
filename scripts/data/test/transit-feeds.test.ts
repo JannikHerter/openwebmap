@@ -89,7 +89,7 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives the region its feeds, Czechia's three and the coaches", () => {
+  it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
       copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
@@ -98,7 +98,7 @@ describe("transit-feeds.jsonl", () => {
       "bash",
       [
         "-c",
-        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "prepare \${#TRANSIT_PREPARE[@]}"`,
+        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "merged $(printf '%s\n' "\${TRANSIT_PREPARE[@]}" | grep -c same-trips)" "prepare \${#TRANSIT_PREPARE[@]}"`,
         "_",
         join(root, "scripts/data"),
       ],
@@ -106,11 +106,26 @@ describe("transit-feeds.jsonl", () => {
     );
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
-    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp eu-blablacar-bus eu-flixbus de nl nl nl"
-        .split(" ")
-        .concat("prepare 42"),
-    );
+    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
+      ..."de nl lu ch al-tirana at-oebb cz-brno cz-pid cz-pmdp".split(" "),
+      ..."es-fgc es-madrid-bus es-madrid-interurban es-madrid-rail es-malaga es-mallorca".split(
+        " ",
+      ),
+      ..."es-metro-bilbao es-renfe es-renfe-cercanias es-valencia".split(" "),
+      ..."eu-blablacar-bus eu-flixbus".split(" "),
+      ..."fi hr-zagreb ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
+        " ",
+      ),
+      ..."it-toscana-tft it-trento lv-vivi no pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(
+        " ",
+      ),
+      ..."pl-szczecin pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(" "),
+      ..."rs-nis se si-nap sk-bratislava".split(" "),
+      // realtime
+      ..."de nl nl nl es-fgc pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      "merged 280",
+      "prepare 334",
+    ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
@@ -132,7 +147,7 @@ it("takes the coaches across borders only where the countries have eu, as coache
   );
   const without = (await run(["shell"])).out;
   expect(without).toContain("feed a|");
-  expect(without).not.toMatch(/feed c|prepare/);
+  expect(without).not.toMatch(/feed c|prepare c|--drop/);
   const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "de eu" });
   expect(out).toMatch(/^feed c\|/m);
   // whose trips the country's own file then leaves out
@@ -165,6 +180,29 @@ it("leaves another feed's trips out only while the file that has them too goes o
   expect(await on({ b: { ...long, trips: fades } }, true)).toBe(false);
   // nothing downloaded here: the list alone
   expect(await on({}, false)).toBe(true);
+});
+
+it("leaves out trips that another file has only while that file is good", async () => {
+  list({ id: "a", not_in: "b" }, { id: "b" });
+  mkdirSync(feedDir(), { recursive: true });
+  const zip = join(feedDir(), "b.gtfs.zip");
+  const on = async (st: object) => {
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify({ b: st }));
+    const { out } = await run(["shell"], { OWM_TODAY: "2026-12-24" });
+    return out.includes(`prepare a|--not-in|${zip}\n`);
+  };
+  expect(await on({ last_day: "2027-06-01" })).toBe(false); // no file
+  writeFileSync(zip, "");
+  expect(await on({ last_day: "2027-06-01" })).toBe(true);
+  expect(await on({ last_day: "2027-01-06" })).toBe(false);
+  expect(await on({ first_day: "2026-12-25", last_day: "2027-06-01" })).toBe(false);
+});
+
+it("merges trips that are the same on other days, but not of a feed with realtime data", async () => {
+  const rt = "https://a.example/rt";
+  list({ id: "a" }, { id: "b", rt }, { id: "c", rt, rt_licence: "CC-BY-4.0" });
+  const { out } = await run(["shell"]);
+  expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual(["prepare a|--same-trips|merge"]);
 });
 
 it("leaves out the feeds that wait for an answer, until it is a yes", async () => {
@@ -426,6 +464,7 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { id: "a", url: `ckan:${host}#set` },
       { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
       { id: "c", url: `saved:${host}/api/datasets/set#7` },
+      { id: "d", url: `udata:${host}#set` },
     );
     const copy = (resource_id: number, day: string) => ({
       resource_id,
@@ -447,12 +486,13 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     files["/api/3/action/package_show?id=set"] = {
       body: Buffer.from(JSON.stringify({ result: { resources } })),
     };
+    files["/api/1/datasets/set/"] = { body: Buffer.from(JSON.stringify({ resources })) };
     // (no folder for December yet)
     files["/2026/11/"] = {
       body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
     };
     files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
-    expect((await run(["download"])).out).toContain("3 up to date, 0 failed");
+    expect((await run(["download"])).out).toContain("4 up to date, 0 failed");
   });
 });
 
@@ -526,11 +566,14 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(late.out).toContain("most trips end within days");
     expect((await report("2027-01-08")).code).toBe(1);
 
+    expect((await report("2026-12-29")).out).not.toContain("that end within");
     // not when the whole file ends, as with the timetable year
     files["/a.zip"] = { body: gtfs(60, "20261201", "20270105"), date: "2026-12-24" };
     await run(["download"]);
     Object.assign(st, state());
-    expect((await report("2027-01-04")).code).toBe(0);
+    const ending = await report("2027-01-04");
+    expect(ending.code).toBe(0);
+    expect(ending.out).toMatch(/Files that end within 7 days.*: a \(2027-01-05\)/);
     expect((await report("2027-01-06")).code).toBe(1);
   });
 

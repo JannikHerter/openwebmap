@@ -11,6 +11,7 @@ import { changeSaved, readSaved } from "../place/savedStore.ts";
 import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
+import { usePanelView } from "../ui/tripCard.ts";
 import { POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
@@ -63,7 +64,7 @@ const POINTER_LAYERS = [
 
 /**
  * Public transport lines (their popup: RoutePopups) give way to a place under the click, the
- * stops on the track, and in directions to the click that fills a field: most main roads
+ * stops on the track, and in directions to the click that picks a spot: most main roads
  * carry a bus line.
  */
 export function transitLineYields(
@@ -209,9 +210,10 @@ function menuButton(label: string, onClick: () => void): HTMLButtonElement {
 export function MapInteractions() {
   const map = useMap();
   const { picking, waypoints, view, place, measure, pendingLabel } = useAppState();
+  const panelView = usePanelView();
   const dispatch = useDispatch();
-  const stateRef = useRef({ waypoints, view, place, measure, pendingLabel });
-  stateRef.current = { waypoints, view, place, measure, pendingLabel };
+  const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel });
+  stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel };
 
   // Choosing the same stop again must not revive a cancelled click's address lookup.
   const activePick = useRef<{ index: number }>(undefined);
@@ -233,11 +235,15 @@ export function MapInteractions() {
      */
     const showPin = async (lngLat: LngLat, building?: Outline) => {
       const pin = pinAt(lngLat);
-      dispatch({ type: "showPlace", place: pin });
+      dispatch({ type: "showPlace", place: pin, tapped: true });
       // a few: the building's own address isn't always the nearest point (a shop at its door)
       const nearby = await nearbyAt(lngLat, building ? 5 : 1);
       const now = stateRef.current;
-      if (now.view !== "place" || now.place?.id !== pin.id) return;
+      if (now.view !== "place" || now.place?.id !== pin.id) {
+        // added to the trip meanwhile: the stop gets the name
+        dispatch({ type: "nameWaypoint", pin, place: namedPin(pin, nearby[0]) });
+        return;
+      }
       const house = building && houseIn(nearby, building);
       if (house) {
         // saved while the lookup ran: the bookmark is that house too
@@ -262,8 +268,8 @@ export function MapInteractions() {
         close();
         routePin(lngLat, dispatch, fn);
       };
-      const { waypoints: wps, view: v } = stateRef.current;
-      const inDirections = v === "directions";
+      const { waypoints: wps, view: v, panelView: panel } = stateRef.current;
+      const inDirections = panel === "directions";
       // as a click on an empty spot: the card at once (it takes keyboard focus: MapKeyboard
       // looks for data-opens-card)
       const whatsHere = menuButton(t("whatsHere"), () => {
@@ -353,7 +359,7 @@ export function MapInteractions() {
         layers: OVERLAY_LAYERS.filter((l) => map.getLayer(l)),
       });
       if (overlays.length) return;
-      const { view: currentView, waypoints: wps } = stateRef.current;
+      const { panelView: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
       // one of the user's own places: that one, not the map's label near it
       const mine = savedAt(map, e.point);
@@ -363,10 +369,9 @@ export function MapInteractions() {
       const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
       if (onLine && !transitLineYields(map, e.point, currentView)) return;
 
-      // Directions: a click fills the next empty field (start, then destination). Filled
-      // fields are not overwritten by a stray click — use the pin buttons or drag markers.
-      if (currentView === "directions") {
-        if (!wps.includes(null)) return;
+      // Directions: a click fills the next empty field (start, then destination). With all of
+      // them filled it shows what is there, as elsewhere: the trip stays, under the card.
+      if (currentView === "directions" && wps.includes(null)) {
         const set = (place: Place): Action => ({ type: "fillNextWaypoint", basedOn: wps, place });
         if (mine) {
           dispatch(set(mine));
@@ -380,8 +385,12 @@ export function MapInteractions() {
         return;
       }
 
+      // a stop's own pin covers the spot under it
+      const target = e.originalEvent.target as Element | null;
+      if (target?.closest?.(".marker.start, .marker.via, .marker.end")) return;
+
       if (mine && !poi) {
-        dispatch({ type: "showPlace", place: mine });
+        dispatch({ type: "showPlace", place: mine, tapped: true });
         return;
       }
 
@@ -447,11 +456,16 @@ export function MapInteractions() {
           ? savedTapped(name, tapped, savedPlaces)
           : savedPlaces.find((p) => p.id === provisionalId);
         if (known && !known.id.startsWith("poi:")) {
-          dispatch({ type: "showPlace", place: known });
+          dispatch({ type: "showPlace", place: known, tapped: true });
           return;
         }
         const card = known ?? tapped;
-        dispatch({ type: "showPlace", place: card, ...(poi.named ? { lookingUp: true } : {}) });
+        dispatch({
+          type: "showPlace",
+          place: card,
+          tapped: true,
+          ...(poi.named ? { lookingUp: true } : {}),
+        });
         // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
         // address of the spot is what there is to add
         // (asked for where the label was tapped, not where a bookmark of it lies: a stop

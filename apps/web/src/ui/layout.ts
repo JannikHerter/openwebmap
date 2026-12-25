@@ -1,5 +1,12 @@
 import type { Map as MapLibreMap, PaddingOptions } from "maplibre-gl";
-import { createContext, useEffect } from "react";
+import {
+  createContext,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { direction } from "../lib/i18n.ts";
 
 /** The map buttons on phones: gap above the attribution (styles.css) and the height of all / all
@@ -19,6 +26,14 @@ const SHEET_USUAL = 0.55;
 /** Use the CSS viewport width: innerWidth rounds fractional pixels at the sheet breakpoint. */
 export const desktopQuery = () => window.matchMedia("(min-width: 768px)");
 export const isMobile = () => !desktopQuery().matches;
+
+function onDesktopChange(changed: () => void) {
+  const query = desktopQuery();
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+}
+/** `isMobile`, for what is rendered: also after the window was resized. */
+export const useIsMobile = () => useSyncExternalStore(onDesktopChange, isMobile);
 
 /** MapLibre's attribution control (bottom right, its other controls there are hidden). */
 const attributionControl = () => document.querySelector<HTMLElement>(".maplibregl-ctrl-attrib");
@@ -42,6 +57,12 @@ function panelRect(): DOMRect | undefined {
   if (!el) return undefined;
   const rect = el.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0 ? rect : undefined;
+}
+
+/** Whether the panel covers this point of the map (which fills the window). */
+export function underPanel({ x, y }: { x: number; y: number }): boolean {
+  const rect = panelRect();
+  return !!rect && x > rect.left && x < rect.right && y > rect.top && y < rect.bottom;
 }
 
 /**
@@ -181,6 +202,38 @@ export function useSheetHeight(onChange: () => void): void {
       }
     };
   }, [onChange]);
+}
+
+/**
+ * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
+ * appears, the sheet is collapsed), but not under a card opened over the trip. Nor after it, when
+ * the user had zoomed in on a part of the trip to tap there: closing the card leaves them there,
+ * until there is another trip (other `bounds`).
+ */
+export function useTripRefit(
+  map: MapLibreMap | null,
+  view: string,
+  bounds: RefObject<[number, number, number, number] | undefined>,
+  fit: (duration: number) => void,
+) {
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const zoomedIn = useRef<typeof bounds.current>(undefined);
+  useEffect(() => {
+    const b = bounds.current;
+    if (!map || !b || view !== "place") return;
+    const seen = map.getBounds();
+    zoomedIn.current = seen.contains([b[0], b[1]]) && seen.contains([b[2], b[3]]) ? undefined : b;
+  }, [map, view, bounds]);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onSheetChange = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const kept = zoomedIn.current && zoomedIn.current === bounds.current;
+      if (viewRef.current === "directions" && !kept) fit(300);
+    }, 150);
+  }, [fit, bounds]);
+  useSheetHeight(onSheetChange);
 }
 
 function observeSheet() {
