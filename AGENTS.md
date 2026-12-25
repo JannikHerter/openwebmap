@@ -323,7 +323,7 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
 1. Add a fixture of the real feed to `apps/traffic/test/fixtures/` (hand-written if the licence
    doesn't allow republishing) and list it in that folder's README.
 2. Write a pure parser + tests, then a `TrafficSource` in `apps/traffic/src/sources/`.
-3. Register it in `apps/traffic/src/main.ts`, add its id to `SourceId` in `packages/shared`.
+3. Register it in `apps/traffic/src/sources/all.ts`, add its id to `SourceId` in `packages/shared`.
 4. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
    location referencing, quirks).
 
