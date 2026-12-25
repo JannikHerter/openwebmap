@@ -24,7 +24,7 @@ index de0c9bc..74644e5 100644
    optimized_route_action.cc
    optimizer.cc
 diff --git a/src/thor/bidirectional_astar.cc b/src/thor/bidirectional_astar.cc
-index fc211bf..069ac6e 100644
+index fc211bf..afcc250 100644
 --- a/src/thor/bidirectional_astar.cc
 +++ b/src/thor/bidirectional_astar.cc
 @@ -11,6 +11,7 @@
@@ -295,11 +295,12 @@ index fc211bf..069ac6e 100644
      // Metrics (TODO - more accurate cost)
      LOG_DEBUG("path_cost::" + std::to_string(edgelabels_forward_[idx1].cost().cost +
                                               edgelabels_reverse_[idx2].cost().cost));
-@@ -1378,6 +1477,14 @@ std::vector<std::vector<PathInfo>> BidirectionalAStar::FormPath(GraphReader& gra
+@@ -1378,6 +1477,15 @@ std::vector<std::vector<PathInfo>> BidirectionalAStar::FormPath(GraphReader& gra
      if (paths.empty() || (validate_alternate_by_sharing(shared_edgeids, paths, path, max_sharing) &&
                            validate_alternate_by_stretch(paths.front(), path) &&
                            validate_alternate_by_local_optimality(path))) {
-+      if (paths.size() + 1 < desired_paths_count_) {
++      // (not for walks: a ferry on any candidate, has_ferry_ above, brings them a second pass)
++      if (paths.size() + 1 < desired_paths_count_ && mode_ != travel_mode_t::kPedestrian) {
 +        // (the path's own distances are rounded in other places)
 +        constexpr float kRounding = 1000.f;
 +        auto& on_path = on_paths.emplace_back();
