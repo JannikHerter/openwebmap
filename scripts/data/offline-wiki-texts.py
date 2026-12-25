@@ -312,14 +312,18 @@ def add_texts(
     extracts = {l: fetch_extracts(cache, l, sorted(titles), fresh, cached_only) for l, titles in sorted(per_lang.items())}
     if fill:
         return 0
+    # (a title cached without a text is known: there is none)
+    not_cached = sum(
+        qid in unknown or any(titles.get(l) and titles[l] not in extracts[l] for l in langs)
+        for langs, titles, qid in wanted.values()
+    )
+    if complete and not_cached:
+        sys.exit(f"the cache lacks {not_cached} places: nothing changed")
 
     region.execute("DROP TABLE IF EXISTS wiki")
     region.execute("CREATE TABLE wiki(id INTEGER PRIMARY KEY, z BLOB NOT NULL)")
-    n = size = not_cached = 0
-    for id, (langs, titles, qid) in sorted(wanted.items()):
-        # (a title cached without a text is known: there is none)
-        if qid in unknown or any(titles.get(l) and titles[l] not in extracts[l] for l in langs):
-            not_cached += 1
+    n = size = 0
+    for id, (langs, titles, _) in sorted(wanted.items()):
         texts = {}
         for l in langs:
             got = extracts[l].get(titles[l]) if titles.get(l) else None
@@ -330,9 +334,6 @@ def add_texts(
             region.execute("INSERT INTO wiki VALUES (?, ?)", (id, z))
             n += 1
             size += len(z)
-    if complete and not_cached:
-        region.rollback()
-        sys.exit(f"the cache lacks {not_cached} places")
     region.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('wiki_texts', ?)", (str(n),))
     region.commit()
     region.execute("VACUUM")
