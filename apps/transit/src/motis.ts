@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { get as httpGet, request as httpRequest } from "node:http";
 import { get as httpsGet, request as httpsRequest } from "node:https";
+import { setTimeout as delay } from "node:timers/promises";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
 import type { Notice } from "./notices.ts";
@@ -139,6 +140,17 @@ export interface PlanOffset {
   mode: "WALK" | "BIKE" | "CAR";
 }
 
+/** What is left of a time limit for MOTIS' answer to get here, once its search is over. */
+const ANSWER_MS = 300;
+
+/** One of several departures to the same destination (Motis.departures). */
+export interface Departure {
+  time: string;
+  /** Minutes. Without: MOTIS' longest, five days. */
+  maxTravelTime?: number | undefined;
+  fromOffsets: PlanOffset[];
+}
+
 export class MotisError extends Error {
   readonly status: number;
   readonly body: string;
@@ -154,7 +166,7 @@ export class MotisError extends Error {
  * fetch with node:http, for MOTIS: undici's (Node 24) fails an assertion that ends the process when
  * a large answer is ended by closing the connection, as MOTIS' are (no Content-Length).
  */
-const httpFetch = ((url: string, init: RequestInit = {}) =>
+export const httpFetch = ((url: string, init: RequestInit = {}) =>
   new Promise<Response>((resolve, reject) => {
     const { method = "GET", headers, body, signal } = init;
     const request = url.startsWith("https:") ? httpsRequest : httpRequest;
@@ -339,17 +351,87 @@ export class Motis {
     return [...out.values()];
   }
 
+  /**
+   * Whether MOTIS takes several departures in one request, which only our build does
+   * (scripts/data/transit-motis, nigiri.departures). Not asked again: another build comes with a
+   * new timetable, and with that this service restarts too.
+   */
+  private takesDepartures = true;
+
+  /**
+   * The trips of each departure, in the same order. `undefined`: not searched within `limitMs`.
+   * MOTIS is told about the limit: it doesn't notice when nobody waits for its answer any more.
+   */
+  async departures(
+    query: URLSearchParams,
+    departures: Departure[],
+    toOffsets: PlanOffset[],
+    limitMs: number,
+    signal?: AbortSignal,
+  ): Promise<Array<MotisItinerary[] | undefined>> {
+    const [first, ...others] = departures;
+    if (!first) return [];
+    const one = (d: Departure) => {
+      const q = new URLSearchParams(query);
+      q.set("time", d.time);
+      if (d.maxTravelTime === undefined) q.delete("maxTravelTime");
+      else q.set("maxTravelTime", String(d.maxTravelTime));
+      return q;
+    };
+    const out = new Array<MotisItinerary[] | undefined>(departures.length).fill(undefined);
+    if (limitMs < 2 * ANSWER_MS) return out;
+    const began = Date.now();
+    if (this.takesDepartures) {
+      // (the first one also as MOTIS' own parameters, for a build that knows only these)
+      const q = one(first);
+      const departuresTimeout = Math.floor(limitMs - ANSWER_MS);
+      const body = { fromOffsets: first.fromOffsets, toOffsets, departures, departuresTimeout };
+      const { itineraries, debugOutput } = await this.postPlan(q, body, signal);
+      const done = (debugOutput as { n_departures?: number } | undefined)?.n_departures;
+      if (done !== undefined) {
+        for (let i = 0; i < done; i++) out[i] = itineraries.filter((it) => it.departure === i);
+        return out;
+      }
+      this.takesDepartures = false;
+      console.warn(`${new Date().toISOString()} MOTIS takes one departure at a time: slower`);
+      out[0] = itineraries;
+    } else others.unshift(first);
+    const next = others.entries();
+    const skipped = departures.length - others.length;
+    const worker = async () => {
+      for (const [i, d] of next) {
+        const found = await this.plan(one(d), d.fromOffsets, toOffsets, signal).catch(() => null);
+        if (found) out[i + skipped] = found.itineraries;
+      }
+    };
+    const all = Promise.all(Array.from({ length: 4 }, worker));
+    // what is there by then counts
+    const late = delay(Math.max(0, began + limitMs - ANSWER_MS - Date.now()), undefined, {
+      ref: false,
+    });
+    await Promise.race([all, late]);
+    return [...out];
+  }
+
   /** POST /api/v6/plan: the query string as for GET, the offsets in the body. */
-  async plan(
+  plan(
     query: URLSearchParams,
     fromOffsets: PlanOffset[],
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
   ): Promise<MotisPlan> {
+    return this.postPlan(query, { fromOffsets, toOffsets }, signal);
+  }
+
+  private async postPlan(
+    query: URLSearchParams,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<MotisPlan> {
     const res = await this.fetch(`${this.base}/api/v6/plan?${query}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ fromOffsets, toOffsets }),
+      body: JSON.stringify(body),
       // MOTIS itself stops at routing_max_timeout_seconds (20 s)
       signal: withTimeout(signal, 30_000),
     });

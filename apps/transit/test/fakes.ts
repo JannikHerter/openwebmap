@@ -1,6 +1,6 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LatLon } from "../src/geo.ts";
-import type { Motis, MotisPlan, MotisStop, PlanOffset } from "../src/motis.ts";
+import type { Departure, Motis, MotisPlan, MotisStop, PlanOffset } from "../src/motis.ts";
 import { type ExpansionGeoJson, ExpansionTree } from "../src/tree.ts";
 import { type Costing, Valhalla } from "../src/valhalla.ts";
 
@@ -103,6 +103,11 @@ export class FakeMotis {
   async plan(query: URLSearchParams, from: PlanOffset[], to: PlanOffset[]) {
     this.lastPlan = { query, from, to };
     return this.answer(from, to);
+  }
+  departures(query: URLSearchParams, departures: Departure[], to: PlanOffset[]) {
+    return Promise.all(
+      departures.map(async (d) => (await this.plan(query, d.fromOffsets, to)).itineraries),
+    );
   }
   asMotis(): Motis {
     return this as unknown as Motis;

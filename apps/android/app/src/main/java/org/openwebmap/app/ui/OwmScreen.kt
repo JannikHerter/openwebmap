@@ -63,8 +63,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
@@ -169,7 +172,9 @@ internal fun DismissSearchKeyboard() {
  */
 @Composable
 fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
+    val state by vm.ui.collectAsStateWithLifecycle()
+    // beside a small card (TripCard) the panel and everything about it are still the trip's
+    val ui by remember { derivedStateOf(referentialEqualityPolicy()) { state.besideCard } }
     val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
     // Keep individual GPS fixes within the navigation banner, route progress and puck.
     val nav = vm.nav.collectAsStateWithLifecycle()
@@ -363,12 +368,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().testTag("root")) {
         val picking = ui.panel == Panel.OFFLINE_AREA && !navigating
         val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = navigating || picking)
+        LaunchedEffect(layout is PaneLayout.Side) { vm.setSidePanel(layout is PaneLayout.Side) }
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val windowHeight = maxHeight
         val windowWidthPx = constraints.maxWidth
         val windowHeightPx = constraints.maxHeight
         var sheetHeightPx by remember { mutableIntStateOf(0) }
         var topBarHeightPx by remember { mutableIntStateOf(0) }
+        var cardBounds by remember { mutableStateOf<Rect?>(null) }
         var navTopPx by remember { mutableIntStateOf(0) }
         var navBottomPx by remember { mutableIntStateOf(0) }
         val insets = WindowInsets.safeDrawing.asPaddingValues()
@@ -379,7 +386,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val insetTopPx = if (keepMapPadding) 0 else with(density) { insets.calculateTopPadding().roundToPx() }
         val insetBottomPx = if (keepMapPadding) 0 else with(density) { insets.calculateBottomPadding().roundToPx() }
 
-        MapSurface(mapEvents, Modifier.fillMaxSize())
+        MapSurface(mapEvents, Modifier.fillMaxSize(), followingDrive = navigating && ui.navCamera == NavCamera.FOLLOW)
         if (steps != null && turn != null) {
             val map = controller
             DisposableEffect(map, steps) {
@@ -426,7 +433,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect
             if (!ui.offline) vm.refreshRegion()
         }
-        MapEffects(controller, ui, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
+        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
         LaunchedEffect(controller, streetServer, streetView) {
@@ -778,6 +785,20 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                             footer?.invoke()
                         }
                     }
+                    val place = state.place
+                    if (state.tripCard && place != null) {
+                        TripCard(
+                            vm, state, place, prefs,
+                            // between the panel and the map buttons
+                            Modifier.align(Alignment.BottomCenter).padding(start = layout.mapStartDp.dp)
+                                .windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, end = 80.dp, bottom = 16.dp)
+                                // the map stays where it is, unless the card would hide the place
+                                .onGloballyPositioned { if (cardBounds != it.boundsInWindow()) cardBounds = it.boundsInWindow() },
+                        )
+                        LaunchedEffect(controller, place.lngLat, cardBounds) {
+                            cardBounds?.let { controller?.uncover(place.lngLat, it.left, it.top, it.right, it.bottom) }
+                        }
+                    }
                     buttons(Modifier.align(Alignment.BottomEnd).padding(start = layout.mapStartDp.dp).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), false)
                 }
                 is PaneLayout.Tabletop -> {
@@ -1041,7 +1062,7 @@ private fun MapEffects(
     val categoryShown = remember(ui.categoryPlaces, ui.nearbyHours, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {
         val markers = buildList {
             // the watched live location, with or without a trip (web: LiveView's blue dot)
             ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
@@ -1053,7 +1074,7 @@ private fun MapEffects(
                 }
                 // (web: SharedListMarkers' purple dots)
                 sharedShown.forEach { add(it.place to "shared") }
-                if (ui.panel in ROUTE_PANELS) {
+                if (ui.besideCard.panel in ROUTE_PANELS) {
                     ui.from?.let { add(it to "start") }
                     // a train plan goes from start to destination: the stops on the way are the car's
                     if (!prefs.transit) ui.via.forEach { add(it to "stop") }
@@ -1064,10 +1085,16 @@ private fun MapEffects(
                     if (!prefs.transit) ui.meetingShown(prefs.mode).forEach { add(it.place to "meet") }
                     // the suggested charging stops, before they are added (web: EvStops.tsx's green dots)
                     if (!prefs.transit) ui.ev?.stops?.forEach { add(org.openwebmap.app.core.model.Place(id = it.location.id, name = it.location.name.orEmpty(), lngLat = it.location.at) to "charge") }
+                    if (ui.tripCard) ui.place?.let { add(it to "overTrip") }
                 } else if (ui.panel == Panel.ADD_PLACE) {
                     ui.addPlace?.let { add(org.openwebmap.app.core.model.Place(id = "addPlace", name = "", lngLat = it.at) to "selected") }
                 } else if (ui.panel != Panel.MEASURE) {
-                    ui.place?.let { add(it to "selected") }
+                    if (ui.overTrip) {
+                        ui.from?.let { add(it to "start") }
+                        if (!prefs.transit) ui.via.forEach { add(it to "stop") }
+                        ui.to?.let { add(it to "destination") }
+                    }
+                    ui.place?.let { add(it to if (ui.overTrip) "overTrip" else "selected") }
                 }
             }
         }

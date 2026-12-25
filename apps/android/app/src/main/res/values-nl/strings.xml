@@ -140,6 +140,7 @@
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
     <string name="droppedPin">Gemarkeerde locatie</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Hoogteprofiel</string>
     <string name="elevationRange">Laagste punt %1$s m, hoogste %2$s m</string>
     <string name="exitNumber">Afrit %1$s</string>
@@ -150,6 +151,9 @@
     <string name="shortest">Kortste</string>
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
+    <string name="forecastHours">Komende uren</string>
+    <string name="forecastRain">Neerslag</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Verwachting: gebaseerd op gegevens van MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Vertrekpunt</string>
@@ -334,6 +338,7 @@
     <string name="saved">Opgeslagen</string>
     <string name="savedPlaces">Opgeslagen plaatsen</string>
     <string name="searchError">Zoeken is nu niet beschikbaar.</string>
+    <string name="tooManyRequests">Er kwamen te veel verzoeken van je verbinding. Wacht een minuut en probeer het dan opnieuw.</string>
     <string name="searchOfflineHint">Offline resultaten uit opgeslagen kaarten</string>
     <string name="searchRegionsPending">Resultaten uit gedownloade regio\'s · Online zoeken gaat door…</string>
     <string name="searchPlaceholder">Zoek plaatsen en adressen</string>
@@ -1051,7 +1056,9 @@
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
     <string name="transitNotIn">%1$s: openbaar vervoer is nog niet beschikbaar, de dienstregelingen ontbreken in OpenWebMap.</string>
     <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen en enkele langeafstandsbussen.</string>
-    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen de dienstregelingen van enkele regio\'s en steden opgenomen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen sommige dienstregelingen opgenomen, vaak die van enkele regio\'s en steden of alleen die van de treinen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitNoTrains">%1$s: de meeste treinen ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
+    <string name="transitNoCities">%1$s: de meeste treinen zijn opgenomen, maar in veel steden ontbreken bussen, trams en metro\'s nog. Er kan een betere verbinding zijn dan de getoonde.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>
@@ -1077,6 +1084,7 @@
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
     <string name="localTime">%1$s plaatselijke tijd</string>
+    <string name="localTimeLabel">plaatselijke tijd</string>
     <string name="localTimes">Tijden in de plaatselijke tijd van elke halte.</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

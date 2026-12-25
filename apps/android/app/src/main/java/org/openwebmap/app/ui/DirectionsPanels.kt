@@ -125,6 +125,7 @@ import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.partialTransitCoverage
+import org.openwebmap.app.core.api.TransitGap
 import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
@@ -331,7 +332,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                         ?: stringResource(R.string.outsideRoutingArea),
                 )
             ui.routeLoad == RouteLoad.ERROR ->
-                StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
+                StatusRow(ui.failed(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
             else -> StatusRow(
                 stringResource(R.string.routeNeedsLocation),
                 onRetry = { if (vm.hasLocationPermission) vm.loadRoutes() else requestLocation() },
@@ -1244,7 +1245,7 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
         when {
             along == null -> Unit
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
-            along.load == Load.ERROR -> StatusRow(stringResource(R.string.searchError), onRetry = {
+            along.load == Load.ERROR -> StatusRow(ui.failed(R.string.searchError), onRetry = {
                 vm.searchAlong(null)
                 vm.searchAlong(along.category)
             })
@@ -1772,12 +1773,17 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
     if (failed) Text(resources.getString(R.string.exportFailed), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
 }
 
-/** Says so where only some regions' and cities' timetables are there. */
+/** Says what is missing where only some timetables are there. */
 @Composable
 private fun TransitIncomplete(vm: AppViewModel, locale: Locale) {
-    val country = partialTransitCoverage(vm.transitEndpoints()) ?: return
+    val (country, gap) = partialTransitCoverage(vm.transitEndpoints()) ?: return
+    val text = when (gap) {
+        TransitGap.NO_TRAINS -> R.string.transitNoTrains
+        TransitGap.NO_CITIES -> R.string.transitNoCities
+        TransitGap.SOME -> R.string.transitIncomplete
+    }
     Text(
-        stringResource(R.string.transitIncomplete, countryName(country, locale)),
+        stringResource(text, countryName(country, locale)),
         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitIncomplete"),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

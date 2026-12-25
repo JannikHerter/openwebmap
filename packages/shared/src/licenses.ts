@@ -101,9 +101,31 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://geoportaal.maaruum.ee/opendata-licence" }),
   },
   {
+    // the Faroese Environment Agency's (its aerial photos), which ask for a link to them
+    re: /\bFøroyakort terms\b/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    }),
+  },
+  {
     // Croatia's open licence: its address register
     re: /\bOtvorena dozvola\b/gi,
     url: (m) => ({ text: m[0], url: "https://data.gov.hr/otvorena-dozvola" }),
+  },
+  {
+    // Serbia's and Strætó's in Iceland (their timetables)
+    re: /\bSODL\b/g,
+    url: (m) => ({ text: m[0], url: "https://data.gov.rs/sr/pages/legal/terms/" }),
+  },
+  {
+    // Madrid's (its timetables)
+    re: /\bCRTM open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.crtm.es/licencia-de-uso" }),
+  },
+  {
+    re: /\bStrætó open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.straeto.is/en/open-data" }),
   },
   {
     // the Italian state's (its fuel prices)
@@ -132,6 +154,15 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       text: m[0],
       url: "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos",
     }),
+  },
+  {
+    // not licences: the publishers of charging data who ask for a link to the source
+    re: /\bdigitraffic\.fi\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.digitraffic.fi/en/" }),
+  },
+  {
+    re: /\bev\.vialietuva\.lt\b/g,
+    url: (m) => ({ text: m[0], url: "https://ev.vialietuva.lt/en/data-provision" }),
   },
   {
     // not a licence either: MeteoAlarm's terms ask for this link with its warnings
