@@ -1,13 +1,12 @@
 # What the next search test measures. Copied to search.run, a push starts it (see serve-search.yml).
 TIMETABLE=trial-transit-countries/set-four.tar.zst
 MOTIS=51778831022/motis-image
-# main's images: the serve host's version on 25 December, 11:00
-OWM_VERSION=342153fef065aa897ac3e4bd0b2d4f80d24abc87
+# main's images
+OWM_VERSION=93554f3b887254c505baaf8f0332b8de87fbe107
 DAY=2027-01-04
 # <name>:<commit or run id/artifact>[:<MB it keeps in memory>] (geocoder.sh), one after another on one machine, about 30 minutes each
-GEOCODERS=live:342153fef065aa897ac3e4bd0b2d4f80d24abc87:300
+GEOCODERS=live:93554f3b887254c505baaf8f0332b8de87fbe107:300
 LIMITS=9g:2560m
 # optional: then the same with the next graph and search index ([next] in the commit's message books more time)
-NEXT=51784900034/part-routing 51784900034/part-search
-NEXT_GEOCODERS=live:342153fef065aa897ac3e4bd0b2d4f80d24abc87:300
-# (a short trial, 25 December)
+NEXT=51753090603/part-routing 51753090603/part-search
+NEXT_GEOCODERS=live:93554f3b887254c505baaf8f0332b8de87fbe107:300
