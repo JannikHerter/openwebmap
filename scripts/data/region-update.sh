@@ -369,7 +369,7 @@ can_pack() { [[ ! -e $RUN/routing.plain ]] && "$SCRIPTS/packed-files.sh" can "$D
 PREVIOUS="$DATA/valhalla-previous"
 BACK="$STATE/graph-back"      # (going back is under way)
 FORGET="A new update instead: rm $STATE/current, then a run without a step"
-WENT_BACK="$STATE/went-back"  # (from which generation: a run without a step must not put it in again)
+WENT_BACK="$STATE/went-back"  # (the generation under way then, and the one of the graph left: a run without a step must not go on)
 # (between a swap's two renames Docker can make an empty one at a reboot, for the traffic container)
 no_empty_graph() { rmdir "$DATA/valhalla" 2>/dev/null || true; }
 graph() {
@@ -411,7 +411,8 @@ graph_back() {
     [[ -d $PREVIOUS ]] ||
       fail "no data/valhalla-previous (the step basemap deletes it). From its release: GENERATION=<the one before> $0 wait graph"
     clear_stage valhalla-next
-    echo "$generation" >"$WENT_BACK"
+    if ours valhalla-next valhalla; then left="$(cut -d' ' -f2 "$(note valhalla-next)")"; fi
+    echo "$generation $left" >"$WENT_BACK"
     touch "$BACK"
   fi
   no_empty_graph
@@ -490,8 +491,9 @@ if [[ ${1:-} == disk ]]; then disk; exit; fi
 
 steps=("$@")
 ((${#steps[@]})) || steps=("${STEPS[@]}")
-if [[ $# == 0 && -n $generation && -s $WENT_BACK && $(<"$WENT_BACK") == "$generation" ]]; then
-  fail "you went back to the graph before $generation. The newer one again: the step graph. $FORGET"
+if [[ $# == 0 && -n $generation && -s $WENT_BACK && $(cut -d' ' -f1 "$WENT_BACK") == "$generation" ]]; then
+  left="$(cut -d' ' -f2 "$WENT_BACK")"
+  fail "you went back to the graph before $left. The newer one again: GENERATION=$left $0 wait graph. $FORGET"
 fi
 log "${generation:-a new generation}: ${steps[*]}"
 for step in "${steps[@]}"; do
