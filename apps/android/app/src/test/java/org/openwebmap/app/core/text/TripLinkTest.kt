@@ -11,6 +11,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingSettings
@@ -204,6 +205,11 @@ class TripLinkTest {
         assertEquals("amenity=charging_station", back.stops[2]!!.category)
         assertEquals(at, back.timeMs)
         assertEquals(300, routeOptionsFrom(back.params, back.mode, RouteOptions()).evRangeKm)
+        // how long to stay, and the times there (older versions ignore them)
+        val visit = Visit(stayMin = 45, leaveAfter = at)
+        val stay = directionsLink("https://o.example", listOf(null, dom.copy(visit = visit), berlin), TravelMode.CAR, false, RouteOptions())
+        assertTrue(stay, stay.contains("&stay=1-45&after=1-2026-12-24T08%3A00Z&mode=auto"))
+        assertEquals(listOf(null, visit, null), directionsLinkIn(stay)!!.stops.map { it?.visit })
         // a walk has no time; public transport has its mode
         assertEquals("pedestrian", directionsLinkIn(directionsLink("https://o.example", listOf(dom, berlin), TravelMode.WALK, false, RouteOptions(), at))!!.mode)
         assertFalse(directionsLink("https://o.example", listOf(dom, berlin), TravelMode.WALK, false, RouteOptions(), at).contains("at="))

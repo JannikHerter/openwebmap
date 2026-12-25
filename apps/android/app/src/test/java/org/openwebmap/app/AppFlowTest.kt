@@ -143,6 +143,7 @@ import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.ui.stopTimes
 import org.openwebmap.app.data.ThemeChoice
 import org.maplibre.geojson.Point
 import org.openwebmap.app.map.VehicleView
@@ -2742,6 +2743,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the recorded walk through Brandenburg Gate")
+    fun aStayAtAStopIsInTheArrivalAndTooLateIsSaid() {
+        fakeHttp().routeFixture = "route/berlin-walk-stop.json"
+        // to be at the Brandenburg Gate at a time long gone
+        val trip = "https://openwebmap.org/?dir=13.4136358,52.5219814;13.3777034,52.5162699;13.3392306,52.5084494" +
+            "&names=Alexanderplatz%7CBrandenburg%20Gate%7CBerlin%20Zoo&mode=pedestrian&stay=1-45&by=1-2026-01-05T10:00Z"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        waitForTag("route-0")
+        val strings = app.container.strings
+        fun stay(min: Int) = app.getString(R.string.stayFor, formatDuration(min * 60.0, strings))
+        fun atStops(min: Int) = app.getString(R.string.atStops, formatDuration(min * 60.0, strings))
+        /** What the trip takes with its stay. */
+        fun wholeTripS() = vm.ui.value.stopTimes(app.container.settings.prefs.value)!!.let { (it.last().arrive - it.first().leave) / 1000 }
+        val walkS = vm.ui.value.route!!.legTimesS.sumOf { it!! }.toLong()
+        scrollToInSheet("editStop-0").assert(hasText(stay(45), substring = true))
+        waitForTag("stopWarning")
+        saveScreen("stop-times")
+        waitForText(atStops(45))
+        assertEquals((walkS + 45 * 60).toDouble(), wholeTripS().toDouble(), 2.0)
+        val asked = tripsAsked().size
+
+        tap("editStop-0")
+        waitForTag("visitDialog")
+        saveScreen("stop-times-dialog", "visitDialog")
+        tap("arriveBy")
+        tap("stayChip")
+        tap("stay-90")
+        tap("visitDone")
+        waitForText(atStops(90))
+        compose.onNodeWithTag("editStop-0").assert(hasText(stay(90)))
+        compose.onNodeWithTag("stopWarning").assertDoesNotExist()
+        assertEquals((walkS + 90 * 60).toDouble(), wholeTripS().toDouble(), 2.0)
+        // the link has it, and a walk doesn't depend on the clock: nothing more was asked
+        assertTrue(vm.tripLink()!!.contains("stay=1-90"))
+        assertEquals(asked, tripsAsked().size)
+
+        tap("editStop-0")
+        tap("removeStopTimes")
+        compose.waitUntil(10_000) { vm.ui.value.via.single().visit == null }
+        assertEquals(walkS.toDouble(), wholeTripS().toDouble(), 2.0)
+    }
+
+    @Test
     fun aStopOnTheWayIsAskedOfTheRouterAndCanBeTakenOutAgain() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -3031,9 +3077,9 @@ open class AppFlowTest : AppTest() {
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         fakeHttp().noTransitRoute = true
-        runBlocking { phone.moveTo(LngLat(12.5683, 55.6761)) } // Copenhagen
+        runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotIn, "Denmark"))
+        waitForText(app.getString(R.string.transitNotIn, "Romania"))
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague

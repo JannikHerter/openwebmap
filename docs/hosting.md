@@ -278,6 +278,19 @@ address the gateway was asked for (`X-Forwarded-Host`, `-Proto`). If the gateway
 that the site is on HTTPS (plain HTTP from a proxy it doesn't trust), set
 `PLACES_PUBLIC_ORIGIN=https://maps.example.org` for the places service.
 
+#### HSTS
+
+Over TLS the gateway sends `Strict-Transport-Security: max-age=604800`: for a week after a visit the browser asks
+this host over HTTPS only, also when somebody types or follows an `http://` address. Without it, whoever controls
+the network (a hostile Wi-Fi) can answer that first plain request instead of our redirect. Never on `:8080`; a
+proxy that terminates TLS in front has to send the header itself.
+
+**The price**: with a broken certificate nobody who was here in that time can click the warning away, and removing the
+header doesn't help them, as they can't load a page that says so. The [monitor](#monitoring) warns 14 days before the
+certificate runs out. Hence a week at first. After a few weeks without certificate trouble, and at least one renewal,
+set `max-age=31536000` (a year) in `infra/caddy/Caddyfile`. Not `includeSubDomains` (it would bind every later
+subdomain) and not `preload` (a list built into the browsers, which takes months to leave).
+
 ### The Android app's links
 
 For the Android app to open this server's links (places, live locations) without asking, set
@@ -833,6 +846,69 @@ one line per feed with its publisher, licence, last success, last error and its 
 gone for good keeps the check down until it is switched off (e.g. `PLACES_CHARGING_BFE=0`,
 `TRAFFIC_SOURCES`) or taken out of the code.
 
+## Backup
+
+Map, routing, search and timetables are downloaded or built again. These files can't be:
+
+| What | Where | When it is lost |
+|---|---|---|
+| The Android signing key | the computer that signs the releases, `~/.config/openwebmap` ([android.md](android.md#release-signing)) | nobody can update the installed app any more, ever |
+| Settings and tokens | the box: `infra/.env`, `~/.config/openwebmap` | written again by hand, tokens requested again |
+| How full car parks and pools usually are | the box: `parking-history.json`, `venue-history.json` in `data/places-cache` | the charts start from nothing and need weeks |
+| Reports of wrong fuel prices | the box: `fuel-complaints.jsonl`, there after the first report | reports nobody has passed on yet |
+
+`scripts/backup.sh` pulls them to your own computer, into `~/openwebmap-backup`
+(`OWM_BACKUP_DIR`), as one encrypted file per run (0.4 MB for openwebmap.org on 2026-12-25). It only
+reads on the box and never deletes a backup.
+
+```bash
+scripts/backup.sh server owm@62.83.174.116
+scripts/backup.sh key                      # on the computer with the signing key, once per key
+```
+
+- **The passphrase** is all it takes to open a backup, and without it nobody can. The first run sets
+  it (at least 20 characters). Keep it in a password manager that isn't only on this computer.
+  A passphrase rather than a key file, because a key file would need a backup itself.
+- **Copy the key's backup to a second place** (another computer, a USB stick). It is encrypted, so
+  a cloud folder is fine too. On the same disk as the key it helps only against deleting it by mistake.
+- A run ends with an error when a history has shrunk to less than half since the last backup: the places service
+  starts afresh when it can't read the file. A new history is half as large as the old one after four or
+  five days, so a run later than that doesn't notice. The older backups are still there.
+- There is no timer: run it now and then, and before you change something on the box.
+- The feed archive (`data/archive`, PR #791) is copied to `~/openwebmap-backup/archive` as soon as
+  the box has one: only what is new, and not encrypted, since it is open data. What the box
+  deletes, or a file that got shorter there, stays whole in the copy.
+
+**Is it any good?** `scripts/backup.sh check <backup>` asks for the passphrase, lists the files and, for
+the signing key, opens it with the password stored next to it. The fingerprint it prints has to be the
+one in [android.md](android.md#release-signing).
+
+**Restoring.** Unpack into a new folder on your computer:
+
+```bash
+scripts/backup.sh restore ~/openwebmap-backup/server-<date>.tar.gz.gpg ~/restored
+```
+
+- *A new box* ([Setting up the server](#setting-up-the-server)), with the checkout there and before the
+  first start: `rsync -r ~/restored/openwebmap ~/restored/.config owm@<box>:`. Look at
+  `OWM_VERSION` in `infra/.env`: it is the version of the backup's day. The timers have to be installed again.
+- *Only the histories, on a running box*: stop the places service first. It saves what it has in
+  memory when it stops, over the file you just restored. With `$files` as in [Deploying](#deploying):
+
+  ```bash
+  docker compose $files --profile apps stop places          # on the box
+  rsync ~/restored/openwebmap/data/places-cache/*-history.json owm@<box>:openwebmap/data/places-cache/
+  docker compose $files --profile apps start places         # on the box; its log: "… sites loaded"
+  ```
+- *The signing key*: the two files go into `~/.config/openwebmap`. `storeFile` in
+  `android-signing.properties` is a full path: change it if the home folder has another name.
+
+Then delete `~/restored`. Without this repository, `gpg -d <backup> | tar -xz` does the same.
+
+Tried on 2026-12-25 with made-up files over a real ssh connection: the files came back
+byte for byte, the places service's code loaded the history, and a key made by `keytool` opened.
+Never tried yet: the real box and the real key.
+
 ## Embeds
 
 Other websites can show our map in an `<iframe>` (`/embed`, [ADR 0016](decisions/0016-embeddable-map.md)).
@@ -881,6 +957,9 @@ visitors one by one: if one embed draws a lot of traffic, a CDN in front of the 
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
+- Somebody who finds a hole learns from `/.well-known/security.txt` where to report it in private: GitHub's
+  "Report a vulnerability" of this repository. The web build writes the file (`apps/web/security-txt.ts`) with an
+  expiry date half a year ahead, which each new web build renews. Whoever runs a changed OpenWebMap puts their own contact there.
 - The services' own ports are bound to `127.0.0.1` in compose: Valhalla 8002, geocoder 2322,
   Photon (fallback) 2323, traffic 8090, places 8091, MOTIS 8095, transit 8096. Only the
   gateway is meant to be reachable from outside.
