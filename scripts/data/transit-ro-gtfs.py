@@ -2,7 +2,7 @@
 """Romania's official train timetable (XML) as GTFS.
 
     transit-ro-gtfs.py OUT.gtfs.zip COMPANY.xml[.gz]… [--stations transit-ro-stations.csv]
-                       [--max-missing 7] [--min-trains 67]
+                       [--max-missing 7] [--min-usual 67]
 
 S.C. Informatică Feroviară S.A. publishes one XML file per railway company on data.gov.ro, for a
 whole timetable year. This writes the files given into one GTFS zip and prints what it left out;
@@ -29,7 +29,7 @@ A stop without one there is left out and the train keeps its other stops and its
 
 The meaning of the fields is a finding, not a promise. So a file is refused when it has a kind of
 stop, a bit or a company not known here, a wait that isn't the one between its times, speeds no
-train has, or far fewer trains than usual (--min-trains, in %). Exit status 1, and no file, when that is the first
+train has, or far fewer trains than usual (--min-usual, in %). Exit status 1, and no file, when that is the first
 file, or when more than --max-missing % of the stops have no position (4.6 % in 2026/27). Another file that is refused is left out.
 """
 
@@ -46,15 +46,15 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 # the files only have the companies' codes
-# (name, address, trains on a usual day in 2026/27)
+# (name, address, and in 2026/27 the trains on a usual day and the stops of a train)
 AGENCIES = {
-    "6100826": ("CFR Călători", "https://www.cfrcalatori.ro/", 1107),
-    "227098": ("Regio Călători", "https://www.regiocalatori.ro/", 280),
-    "228389": ("Transferoviar Călători", "https://transferoviarcalatori.ro/", 231),
-    "236025": ("Softrans", "https://www.softrans.ro/", 16),
-    "236037": ("Interregional Călători", "https://data.gov.ro/dataset/mers-tren-interregional-calatori", 199),
-    "237330": ("Astra Trans Carpatic", "https://astratranscarpatic.ro/", 15),
-    "247232": ("Ferotrafic TFI", "https://data.gov.ro/dataset/mers-tren-2024-2025-ferotrafic-tfi", 20),
+    "6100826": ("CFR Călători", "https://www.cfrcalatori.ro/", 1107, 15.3),
+    "227098": ("Regio Călători", "https://www.regiocalatori.ro/", 280, 12.9),
+    "228389": ("Transferoviar Călători", "https://transferoviarcalatori.ro/", 231, 14.7),
+    "236025": ("Softrans", "https://www.softrans.ro/", 16, 10),
+    "236037": ("Interregional Călători", "https://data.gov.ro/dataset/mers-tren-interregional-calatori", 199, 15.1),
+    "237330": ("Astra Trans Carpatic", "https://astratranscarpatic.ro/", 15, 8.9),
+    "247232": ("Ferotrafic TFI", "https://data.gov.ro/dataset/mers-tren-2024-2025-ferotrafic-tfi", 20, 8.2),
 }
 # CategorieTren → name, GTFS route_type
 CATEGORIES = {
@@ -65,14 +65,21 @@ CATEGORIES = {
     "R-M": ("Regio Metropolitan", "106"),
     "R": ("Regio", "106"),
 }
-# By the timetable's last day: the night trains between Bucharest and the airport over Chitila, a second
-# set next to the usual ones over Parc Mogoșoaia, for nights when that line is closed. The files have both
-# on every day. Transferoviar's page has only the usual ones, and 7966 is 10106 to the minute.
+# By the timetable's last day, the airport's night trains that are in the files on every day next to the
+# usual ones, and leave within SPARE_S of them. Our conclusion, no publisher says so:
+# - All but 7966 run over Chitila instead of Parc Mogoșoaia. Two trains never meet between two stations of the
+#   airport's line, which looks like single track, but these would meet usual ones: 7962 and 7901, 7963 and
+#   7908, 10129 and 10102, 10130 and 10103. So they are a plan for nights when the other line is closed.
+#   Transferoviar's page doesn't have its own four.
+# - 7966 is 10106 to the minute, over Parc Mogoșoaia too: one train under two companies.
+# If that is wrong, the app shows trains that don't run on nights with the spare plan.
 SPARE = {"20271211": {"228389": {"10129", "10130", "10131", "10132", "10132A"},
                       "6100826": {"7961", "7962", "7963", "7964", "7964A", "7966"}}}
+SPARE_S = 30 * 60
 STOPS, NO_STOPS = {"C", "A"}, {"N", "T"}
 BITS = 0b100001111111111
 TWICE_S = 20 * 60
+LOOK_SHARE = 0.9  # of a company's usual trains and stops: fewer is worth a look
 MAX_BYTES = 300_000_000  # (CFR's file has 25 MB)
 BUS = ("Autobuz în locul trenului", "714")
 PUBLISHER = "S.C. Informatică Feroviară S.A."
@@ -190,17 +197,19 @@ class Train:
         self.bus, self.number = (bool(match[1]), match[2]) if match else (False, raw)
         self.raw, self.agency, self.category, self.days, self.stops = raw, agency, category, days, stops
         self.id = f"{agency}-{raw}"
+        self.spare = False
 
     def ends(self):
         return self.agency, self.bus, self.stops[0][0], self.stops[-1][0]
 
 
 def company(path, least):
-    """One file's trains, those that never run, and its first and last day and day of export."""
+    """One file's trains, those that never run, what is worth a look, and its first and last day and day
+    of export."""
     table = timetable(path)
     first, last = date(table.get("MtValabilDeLa")), date(table.get("MtValabilPinaLa"))
-    spare = SPARE.get(f"{last:%Y%m%d}", {})
-    trains, idle, spares, metres, seconds = [], [], [], 0, 0
+    spare = SPARE.get(f"{last:%Y%m%d}")
+    trains, idle, looks, metres, seconds = [], [], [], 0, 0
     # "72" before "72A"
     for train in sorted(table.iterfind("Trenuri/Tren"), key=lambda t: (len(t.get("Numar")), t.get("Numar"))):
         raw, agency = train.get("Numar"), train.get("Operator")
@@ -211,21 +220,47 @@ def company(path, least):
         seconds += stops[-1][2] - stops[0][3]
         if not days:
             idle.append(raw)
-        elif raw in spare.get(agency, ()):
-            spares.append(raw)
-        else:
-            trains.append(Train(raw, agency, train.get("CategorieTren"), days, stops))
+            continue
+        trains.append(Train(raw, agency, train.get("CategorieTren"), days, stops))
+        trains[-1].spare = raw in (spare or {}).get(agency, ())
     if not 15 < metres / max(seconds, 1) * 3.6 < 150:  # (41 to 75 km/h in 2026/27)
         raise ValueError(f"trains with {metres / max(seconds, 1) * 3.6:.0f} km/h")
-    for agency in {t.agency for t in trains}:
-        per_day = collections.Counter(d for t in trains if t.agency == agency for d in t.days)
-        typical = sorted(per_day[first + n * ONE] for n in range((last - first).days + 1))[(last - first).days // 2]
-        name, _, usual = AGENCIES[agency]
-        if typical * 100 < usual * least:
-            raise ValueError(f"{typical} trains a day of {name}, usually {usual}")
     if not trains:
         raise ValueError("no train runs")
-    return trains, idle, spares, (first, last, table.get("DataExport"))
+    for agency in sorted({t.agency for t in trains}):
+        own = [t for t in trains if t.agency == agency]
+        per_day = collections.Counter(d for t in own for d in t.days)
+        typical = sorted(per_day[first + n * ONE] for n in range((last - first).days + 1))[(last - first).days // 2]
+        name, _, *usual = AGENCIES[agency]
+        for what, is_now, was in zip(("trains a day", "stops per train"), (typical, sum(len(t.stops) for t in own) / len(own)), usual):
+            text = f"{is_now:.4g} {what} of {name}, usually {was}"
+            if is_now * 100 < was * least:
+                raise ValueError(text)
+            if is_now < was * LOOK_SHARE:
+                looks.append(text)
+        if spare is None and any(agency in entry for entry in SPARE.values()):
+            looks.append(f"{name}'s timetable until {last}: SPARE doesn't say which night trains to the airport are spare")
+    return trains, idle, looks, (first, last, table.get("DataExport"))
+
+
+def without_spares(trains):
+    """Takes the days from spare trains on which a usual one runs (SPARE). Returns what it did, and the
+    spare trains that stay on some days, as texts."""
+    usual, said, stay = collections.defaultdict(list), [], []
+    for train in trains:
+        if not train.spare and not train.bus:
+            usual[train.stops[0][0], train.stops[-1][0]].append(train)
+    for train in (t for t in trains if t.spare):
+        days = set()
+        for other in usual[train.stops[0][0], train.stops[-1][0]]:
+            if abs((train.stops[0][3] - other.stops[0][3] + DAY // 2) % DAY - DAY // 2) <= SPARE_S:
+                days |= other.days
+        if both := train.days & days:
+            said.append(f"{train.raw} on {len(both)} days")
+        train.days = train.days - days
+        if train.days:
+            stay.append(f"{train.raw} on {len(train.days)} days")
+    return said, stay
 
 
 def once(trains):
@@ -286,25 +321,28 @@ def main():
     parser.add_argument("files", nargs="+")
     parser.add_argument("--stations", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "transit-ro-stations.csv"))
     parser.add_argument("--max-missing", type=float, default=7)
-    parser.add_argument("--min-trains", type=float, default=67)
+    parser.add_argument("--min-usual", type=float, default=67)
     args = parser.parse_args()
 
     with open(args.stations, encoding="utf-8", newline="") as src:
         stations = {row["code"]: row for row in csv.DictReader(src)}
 
-    trains, idle, spares, spans, refused = [], [], [], [], []
+    trains, idle, looks, spans, refused = [], [], [], [], []
     for n, path in enumerate(args.files):
         try:
-            found, never, spare, span = company(path, args.min_trains)
+            found, never, look, span = company(path, args.min_usual)
         except (OSError, EOFError, ValueError, TypeError, AttributeError, IndexError, ET.ParseError) as error:
             if n == 0:
                 sys.exit(f"{path}: {error}")
             refused.append(f"{os.path.basename(path)}: {getattr(error, 'strerror', None) or error}")
             continue
-        trains, idle, spares = trains + found, idle + never, spares + spare
+        trains, idle, looks = trains + found, idle + never, looks + look
         spans.append(span)
     if len({t.id for t in trains}) < len(trains):
         sys.exit("a train is in the files twice")
+    spares, stay = without_spares(trains)
+    if stay:
+        looks.append(f"spare night trains without a usual one near them, kept: {', '.join(stay)}")
     doubled = once(trains)
     trains, cut = without_buses(trains)
 
@@ -376,6 +414,8 @@ def main():
     print(f"{len(trips)} trains, {len(times)} stops of theirs at {len(used)} stations, {len(services)} calendars")
     for text in refused:
         print(f"LOOK: left out {text}")
+    for text in looks:
+        print(f"LOOK: {text}")
     if new := [c for c in missing if c not in stations]:
         print(f"LOOK: stations that aren't in {os.path.basename(args.stations)}: " + ", ".join(f"{names[c]} ({c})" for c in new))
     if unknown := sorted({t.category for t in trains} - set(CATEGORIES)):

@@ -14,7 +14,8 @@ import: stations hardly move. SOURCES is a folder with
 - aiga.json      [[name, lat, lon], …]: the "Staţia …", "Halta …" and "Gara …" of the military's
                  Denumiri geografice (inspire.geomil.ro, GN_View)
 - geonames.zip   RO.zip of https://download.geonames.org/export/dump/
-- osm.jsonl      the lines of Photon's dump of Romania with "railway", see below
+- osm.jsonl      the railway lines of Photon's dump of Romania (its JSON Lines, one place each):
+                 zstdcat romania.jsonl.zst | grep -a '"railway"' >osm.jsonl
 
 OpenStreetMap is a filter here: no position is taken from it (its licence, the ODbL, doesn't fit
 the table), but it decides about others'. Points within COPY_KM of its point were probably

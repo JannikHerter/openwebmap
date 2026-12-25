@@ -23,7 +23,7 @@ function convert(xml = readFileSync(FIXTURE, "utf8"), ...args: string[]) {
   const zip = join(dir, "out.zip");
   writeFileSync(file, xml);
   // (ten trains aren't what a company usually has, and one of them stops at many halts without a position)
-  const few = ["--min-trains", "0", "--max-missing", "100"];
+  const few = ["--min-usual", "0", "--max-missing", "100"];
   const run = spawnSync("python3", ["-I", SCRIPT, ...few, zip, file, ...args], {
     encoding: "utf8",
   });
@@ -147,14 +147,65 @@ describe("transit-ro-gtfs.py", () => {
     ]);
   });
 
-  it("leaves out the spare night trains of this timetable only", () => {
-    const run = convert();
-    expect(run.stdout).toContain("spare night trains left out: 7964, 7964A\n");
-    const gtfs = read(
-      convert(readFileSync(FIXTURE, "utf8").replaceAll("20271211", "20271210")).zip,
-    );
+  it("leaves out technical stops", () => {
     // 4 minutes at Mogoșoaia (70031) are for a train the other way
+    const gtfs = read(convert().zip);
     expect(calls(gtfs, "7964")).toEqual(["01:39:00 01:39:00 69989", "02:12:00 02:12:00 10017"]);
+  });
+
+  it("leaves out a spare night train only on days when a usual one runs near it", () => {
+    const trains: Fake[] = [
+      {
+        number: "7964",
+        stops: [
+          ["1", 99, 99],
+          ["2", 132, 132],
+        ],
+      },
+      // the usual one, in January only, and one that is too late to stand in for it
+      {
+        number: "7904",
+        stops: [
+          ["1", 72, 72],
+          ["2", 97, 97],
+        ],
+        from: "20270101",
+        to: "20270131",
+      },
+      {
+        number: "7906",
+        stops: [
+          ["1", 152, 152],
+          ["2", 177, 177],
+        ],
+      },
+    ];
+    const run = convert(timetable(trains), "--stations", stations("1", "2"));
+    expect(run.stdout).toContain("spare night trains left out: 7964 on 31 days\n");
+    expect(run.stdout).toContain(
+      "LOOK: spare night trains without a usual one near them, kept: 7964 on 333 days\n",
+    );
+    const gtfs = read(run.zip);
+    expect(on(gtfs, "20270131")).toEqual({ "7904": "1 2", "7906": "1 2" });
+    expect(on(gtfs, "20270201")).toEqual({ "7906": "1 2", "7964": "1 2" });
+  });
+
+  it("asks for a look at the spare night trains of a timetable it doesn't know", () => {
+    const stops: Fake["stops"] = [
+      ["1", 99, 99],
+      ["2", 132, 132],
+    ];
+    const look = (operator: string, until: string) =>
+      convert(
+        timetable([{ number: "7964", stops, operator }], until),
+        "--stations",
+        stations("1", "2"),
+      ).stdout;
+    const text = "LOOK: CFR Călători's timetable until 2028-12-09: SPARE doesn't say";
+    expect(look("6100826", "20281209")).toContain(text);
+    expect(look("6100826", "20271211")).not.toContain("SPARE");
+    // a company that has no trains to the airport
+    expect(look("247232", "20281209")).not.toContain("SPARE");
   });
 
   it("keeps the long stops marked A", () => {
@@ -357,13 +408,42 @@ describe("transit-ro-gtfs.py", () => {
 
   it("refuses half a file, and too many stops without a position", () => {
     const xml = readFileSync(FIXTURE, "utf8");
-    const half = convert(xml, "--min-trains", "67");
+    const half = convert(xml, "--min-usual", "67");
     expect(half.status).toBe(1);
     expect(half.stderr).toContain("trains a day of CFR Călători, usually 1107");
     const lost = convert(xml, "--max-missing", "7", "--stations", stations("61092", "61080"));
     expect(lost.status).toBe(1);
     expect(lost.stderr).toContain("stops have no position, more than 7 %");
     expect(existsSync(lost.zip)).toBe(false);
+  });
+
+  it("refuses a company with far fewer trains or stops than usual, and asks for a look at a few less", () => {
+    // Ferotrafic has 20 trains a day with 8.2 stops each
+    const codes = ["1", "2", "3", "4", "5", "6", "7", "8"];
+    const ferotrafic = (trains: number) =>
+      timetable(
+        Array.from({ length: trains }, (_, n) => ({
+          number: `${n + 1}`,
+          operator: "247232",
+          stops: codes.map((code, i): [string, number, number] => [
+            code,
+            300 + n * 30 + i * 5,
+            300 + n * 30 + i * 5,
+          ]),
+        })),
+      );
+    const result = (xml: string) =>
+      convert(xml, "--min-usual", "67", "--stations", stations(...codes));
+    const usual = result(ferotrafic(20));
+    expect(usual.status).toBe(0);
+    expect(usual.stdout).not.toContain("LOOK");
+    const fewer = result(ferotrafic(15));
+    expect(fewer.status).toBe(0);
+    expect(fewer.stdout).toContain("LOOK: 15 trains a day of Ferotrafic TFI, usually 20\n");
+    // stops for passengers under another letter that we know
+    const passed = result(ferotrafic(20).replaceAll('TipOprire="C"', 'TipOprire="N"'));
+    expect(passed.status).toBe(1);
+    expect(passed.stderr).toContain("2 stops per train of Ferotrafic TFI, usually 8.2");
   });
 
   it("goes on without a smaller company's file, and says so", () => {

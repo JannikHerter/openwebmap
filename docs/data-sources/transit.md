@@ -648,17 +648,21 @@ The trains of all seven railway companies, from the official timetable: one XML 
   - *One train under two numbers:* same company, same ends, the same minute at one end and at most 20 minutes apart at the other. The number with fewer days stays, it was made for
     them: 5057 on its 49 Fridays instead of 5055, 11292 instead of 14272, 11293 instead of 14273, 11508 instead of 11506 on one day. CFR's 1786 and 16028 leave Craiova at the same minute too, but
     arrive over an hour apart by different lines: both stay.
-  - *Spare night trains to the airport:* 7961 to 7964, 7966 (CFR) and 10129 to 10132 (Transferoviar) run between 00:30 and 05:00 over Chitila, a complete second set beside the usual trains over
-    Parc Mogoșoaia. Transferoviar's page has only the usual ones, and 7966 is 10106 to the minute. We take them for the plan for nights when that line is closed and leave them out. That is a conclusion, no page
-    says so. The list (`SPARE`) holds for the timetable that ends on 2027-12-11 only: look again at the next one.
+  - *Spare night trains to the airport:* 7961 to 7964 (CFR) and 10129 to 10132 (Transferoviar) run every night between 00:30 and 04:20 over Chitila, a second set beside the usual trains over
+    Parc Mogoșoaia. We leave them out as the plan for nights when that line is closed. **That is our conclusion, no page says so.** The reasons: the usual trains never meet between two stations
+    of the airport's line all day, which looks like single track, but these would meet some of them head-on (7962 and 7901, 7963 and 7908, 10129 and 10102, 10130 and 10103), and
+    Transferoviar's page doesn't have its four. On nights when the spare plan does run, the app shows trains that don't run.
+  - *One train under two companies:* CFR's 7966 is Transferoviar's 10106 to the minute, also over Parc Mogoșoaia. We keep 10106.
+  - Both lists are in `SPARE`, by the timetable's last day. Such a train is left out only on days when a usual one between the same stations leaves within 30 minutes of it, so no night is without
+    a train. A timetable that `SPARE` doesn't know gets a `LOOK:` line.
 - **Left out** too: 27 trains that run on no day of the timetable.
 - **Buses** ("Auto 3074", `route_type` 714) stop near the stations, sometimes in another street. The files name only the station.
 - **Across the border** trains end at the first station (Lőkösháza, Biharkeresztes, Nyírábrány, Ruse, Vidin, Ungheni). Its times are Romanian too.
 - **Bikes, sleeping cars, prices:** not in the files, or in bits that nothing explains.
 - **A file that changed its form is refused:** an unknown kind of stop, bit or company, a wait that isn't the one between the times, an average speed outside 15 to 150 km/h, less than two
-  thirds of a company's usual trains (the numbers in `AGENCIES`), or over 7 % of all stops without a position (now 4.6 %). For CFR's file that ends the conversion. A smaller company's is
+  thirds of a company's usual trains a day or stops per train (the numbers in `AGENCIES`; under 90 % is a `LOOK:` line), or over 7 % of all stops without a position (now 4.6 %). For CFR's file that ends the conversion. A smaller company's is
   left out. Lines that start with `LOOK:` need somebody.
-- **Every December** the files of the next year come (in 2026 on 2 December). Check `AGENCIES` (names, usual trains) and `SPARE`. New stations are named in the output and need a row in the table.
+- **Every December** the files of the next year come (in 2026 on 2 December). Check `AGENCIES` (names, usual trains and stops) and give `SPARE` an entry for the new last day, an empty one if there are no such trains. New stations are named in the output and need a row in the table.
 
 **Positions.** The files have none. They are in `scripts/data/transit-ro-stations.csv`, one row per station with its source, and not fetched at
 import: stations hardly move, a register that is down would cost the whole country, and several sources had to be weighed. `scripts/data/transit-ro-stations.py` makes the table; its header
