@@ -18,13 +18,14 @@ jobs:
         run: |
           (cd engine && cargo --version && cargo fmt --version && cargo clippy --version) && (cd engine/tools/search-pack && cargo --version)
           use() { git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$1" -- engine/crates/owm-search engine/tools/search-pack; }
+          git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/tests/packs.rs
           use "origin/$(cat trial/new)"
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin
-          { (cd engine && cargo fmt -p owm-search --check) && (cd engine/tools/search-pack && cargo fmt --check); } || touch unformatted
-          (cd engine && cargo clippy -p owm-search --no-deps --all-features --all-targets -- -D warnings 2>&1 | tail -60) || bad=1
-          (cd engine/tools/search-pack && cargo clippy --no-deps --all-targets -- -D warnings 2>&1 | tail -60) || bad=1
-          (cd engine && cargo test -p owm-search --all-features 2>&1 | tail -60) || bad=1
-          (cd engine/tools/search-pack && cargo test --locked 2>&1 | tail -60) || bad=1
+          { (cd engine && cargo fmt -p owm-search --check) && (cd engine/tools/search-pack && cargo fmt --check); } || touch failed-format
+          (cd engine && cargo clippy -p owm-search --no-deps --all-features --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy
+          (cd engine/tools/search-pack && cargo clippy --no-deps --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy-tool
+          (cd engine && cargo test -p owm-search -p owm-store --all-features 2>&1 | tail -90) || touch failed-test
+          (cd engine/tools/search-pack && cargo test --locked 2>&1 | tail -90) || touch failed-test-tool
           for v in new old; do
             [ $v = new ] || use "$(cat trial/old)"
             (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
@@ -32,7 +33,7 @@ jobs:
             (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -30) && cp target/release/search-pack bin/$v || bad=1
           done
           (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -3); cp target/release/geocoder bin/
-          ls -l files bin; [ -z "$bad" ]
+          ls -l files bin; ls failed-* && echo "::warning::a check failed"; [ -z "$bad" ]
         shell: bash -o pipefail {0}
       - name: Both packs
         run: |
@@ -71,4 +72,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: format5, path: "times-*.json\nresult-*\ncompare.md\ndiffer.json\nfiles/build-*.txt\n*.log" }
-      - run: "[ ! -e unformatted ]"
+      - name: Did all checks pass?
+        run: "! ls failed-*"
