@@ -34,8 +34,10 @@ The list is transit-feeds.jsonl, one feed per line:
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
-                  route_type for all of it ("101": high-speed), or "sncf": by the product in
-                  SNCF's stop ids (transit-prepare-feed.py, 3.)
+                  route_type for all of it ("101": high-speed), "sncf": by the product in
+                  SNCF's stop ids, or "numbers": by the trains' numbers, "RJX 662"
+                  (transit-prepare-feed.py, 3.)
+    rail_lines    the class of single lines, and a better name for one: "F4=102,rail=2 Irish Rail"
     rail_name     the line name of the trains rail_class classes, where the file has none that
                   people know
     bus_class     the same for its plain buses (route_type 3): "200" for coaches, which are
@@ -45,6 +47,9 @@ The list is transit-feeds.jsonl, one feed per line:
                   everybody (transit-prepare-feed.py, 6.)
     filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
                   bus poles next to each other (transit-prepare-feed.py, 8.)
+    not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
+                  that one, for all their passengers, are left out here, while it's good enough to
+                  replace them (see replaces)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -104,7 +109,7 @@ LICENCES = {
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/pages/legal/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
-    "CRTM-open-data": ("CRTM", "https://www.crtm.es/licencia-de-uso"),
+    "CRTM-open-data": ("CRTM open data", "https://www.crtm.es/licencia-de-uso"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
@@ -118,6 +123,10 @@ QUESTIONS = {
     # its conditions for the ODbL want published again? Waiting: the ODbL files with a
     # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
     "transfer-times": False,
+    # Cyprus' access point asks to show its logo, not only its name, in every app that uses its data
+    # (https://www.traffic4cyprus.org.cy/pages/terms-and-conditions, read 2026-12-24). Do we? With a
+    # yes "cy" also goes into TIMETABLES (regions.sh) and into both apps' coverage lists.
+    "cynap-logo": False,
 }
 
 # a zip must at least have these
@@ -130,6 +139,8 @@ COMPARE_DAYS = 14
 RETRY_BROKEN_DAYS = 7
 # another feed's trips are left out only while the file with the same ones goes on for this long
 REPLACES_DAYS = 14
+# The report names files that end within this many days
+ENDS_SOON_DAYS = 7
 
 
 class Bad(Exception):
@@ -220,6 +231,8 @@ def shell():
             print("prepare", f"{f['id']}|--rail-class|{f['rail_class']}")
         if f.get("rail_name"):
             print("prepare", f"{f['id']}|--rail-name|{f['rail_name']}")
+        if f.get("rail_lines"):
+            print("prepare", f"{f['id']}|--rail-lines|{f['rail_lines']}")
         if f.get("bus_class"):
             print("prepare", f"{f['id']}|--bus-class|{f['bus_class']}")
         if f.get("headsigns"):
@@ -228,6 +241,9 @@ def shell():
             print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
         if f.get("filler_transfer"):
             print("prepare", f"{f['id']}|--filler-transfer|{f['filler_transfer']}")
+        other = next((g for g in feeds if g["id"] == f.get("not_in")), None)
+        if other and replaces(other, state):
+            print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])
@@ -288,17 +304,15 @@ def get(url):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    if url.startswith("data.public.lu:"):
-        return "data.public.lu"
-    return urllib.parse.urlparse(re.sub(r"^(index|ckan|saved):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|ckan|udata|saved):", "", url)).netloc
 
 
 def resolve(url):
     """Today's address of a feed's file.
 
     {timetable_year}                    in an address: the timetable year that runs today
-    data.public.lu:DATASET              the newest zip of a dataset there
     ckan:https://PORTAL#DATASET         the newest zip of a dataset on a CKAN portal
+    udata:https://PORTAL#DATASET        the same on a udata portal (Luxembourg's, Serbia's)
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
@@ -308,8 +322,9 @@ def resolve(url):
     # (the timetable year changes at midnight in Switzerland)
     now = today() if os.environ.get("OWM_TODAY") else (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).date()
     try:
-        if url.startswith("data.public.lu:"):
-            files = json.loads(get(f"https://data.public.lu/api/1/datasets/{url.split(':', 1)[1]}/"))["resources"]
+        if url.startswith("udata:"):
+            base, dataset = url[6:].split("#", 1)
+            files = json.loads(get(f"{base}/api/1/datasets/{dataset}/"))["resources"]
         elif url.startswith("ckan:"):
             base, dataset = url[5:].split("#", 1)
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
@@ -651,12 +666,19 @@ def report(out):
             live.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid,
                          "url": f.get("rt_licence_at") or f.get("licence_at"), "licence": name, "licenceUrl": licence_url,
                          "realtime": True})
+    # (not a fault: many publishers renew their files days before the end)
+    soon = sorted((state[f["id"]]["last_day"], f["id"]) for f in feeds if os.path.exists(zip_of(f["id"]))
+                  and day.isoformat() <= state.get(f["id"], {}).get("last_day", "")
+                  < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat())
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
+    if soon:
+        text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
+                 + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
     print(text, end="")

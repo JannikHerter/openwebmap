@@ -9,7 +9,7 @@
       "!**/*.md",
       "!**/*.svg",
       "!**/imagery-coverage.json",
-      "!apps/geocoder/testdata",
+      "!engine/crates/owm-search/testdata",
       "!apps/tiles/keep.json",
       "!apps/android/app/src/main/assets",
       "!apps/web/public/map-sprites",

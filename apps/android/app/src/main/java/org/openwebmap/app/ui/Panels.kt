@@ -1414,7 +1414,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OwmIcon(maneuverIcon(step.type), null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
+                OwmIcon(maneuverIcon(step.type, step.driveOnLeft), null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         tidyInstruction(withOneLanguage(step.instruction, step.streetNames, strings.language), strings.language),
@@ -1473,7 +1473,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     }.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OwmIcon(maneuverIcon(m.type), null, size = 26.dp)
+                    OwmIcon(maneuverIcon(m.type, m.driveOnLeft), null, size = 26.dp)
                     val leg = if (m.isArrival) legs.getOrNull((m.stop ?: legs.size) - 1) else null
                     val instruction = tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
                     Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
@@ -1604,6 +1604,7 @@ private fun sourceName(id: String): String = when (id) {
     "vegagerdin" -> "Vegagerðin"
     "a22" -> "Autostrada del Brennero"
     "barcelona-flow" -> "Ajuntament de Barcelona"
+    "sct" -> "Servei Català de Trànsit"
     else -> id
 }
 

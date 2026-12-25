@@ -33,7 +33,7 @@ class AddressOrderTest {
 
     @Test
     fun `knows the same orders as the geocoder's table`() {
-        val table = Json.parseToJsonElement(File("../../geocoder/src/countries.json").readText()).jsonObject
+        val table = Json.parseToJsonElement(File("../../../engine/crates/owm-search/src/countries.json").readText()).jsonObject
         assertTrue(table.size > 50)
         for ((cc, row) in table) {
             assertEquals(cc, row.jsonObject["address"]?.jsonPrimitive?.content ?: "s n, z c", addressOrder(cc))
