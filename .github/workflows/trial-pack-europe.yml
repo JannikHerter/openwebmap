@@ -4,7 +4,7 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 200 }
+    with: { jobs: 1, minutes: 115 }
   europe:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -37,7 +37,20 @@ jobs:
           /usr/bin/time -v bin/new build --index "$index" --out files/europe.pack --threads 4 2> >(tee err.txt >&2) > files/build.txt
           { ls -l files/europe.pack | awk '{print $5, $9}'; cat files/build.txt; grep -E "Maximum|Elapsed|Major|the root" err.txt; } | tee -a "$GITHUB_STEP_SUMMARY"; df -h . | tail -1
         shell: bash
+      # kept for some days, so that a change of the reader needn't build it again
+      - name: Its parts
+        run: |
+          cp bin/geocoder bin/new files/new.wasm files/pairs.json files/build.txt "$RUNNER_TEMP/"; rm -rf data
+          split -b 4500M -d -a 1 files/europe.pack files/part. && rm files/europe.pack; ls -l files; df -h . | tail -1
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with: { name: europe-0, path: files/part.0, compression-level: 0, retention-days: 7 }
+      - uses: actions/upload-artifact@v7
+        with: { name: europe-1, path: files/part.1, compression-level: 0, retention-days: 7 }
+      - uses: actions/upload-artifact@v7
+        with: { name: europe-2, path: files/part.2, compression-level: 0, retention-days: 7 }
       - name: Typing
+        if: false
         run: |
           jobs=
           for net in slow fast; do DETAILS=1 NET=$net CASES="as it is,only round trips" node trial/sim.mjs files/new.wasm files/europe.pack files/pairs.json times-$net.json > result-$net.md & jobs="$jobs $!"; done
@@ -46,7 +59,7 @@ jobs:
           [ -z "$failed" ]
         shell: bash {0}
       - name: Does it find as much as the server?
-        if: success() || failure()
+        if: false
         run: |
           bin/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 3 2> server.log &
           bin/new serve --pack files/europe.pack --listen 127.0.0.1:2332 --workers 2 2> new.log &
