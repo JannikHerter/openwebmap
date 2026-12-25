@@ -240,6 +240,21 @@ test.each([
   expect(traffic()).toBe("true");
 });
 
+test("traffic asked for while the data is still loading stays when it arrives", async () => {
+  const answer = later();
+  await openApp(AT, {
+    stored: { "map-layers": { sky: true } },
+    routes: { [PATH]: () => answer.promise },
+  });
+  const traffic = () => button("Show live traffic").getAttribute("aria-pressed");
+  await click(button("Show live traffic"));
+  expect(traffic()).toBe("false");
+  await click(button("Show live traffic"));
+  await answer.resolve(Response.json(SKY));
+  expect(traffic()).toBe("true");
+  expect(screen.queryByRole("region", { name: "Sun and shade" })).toBeNull();
+});
+
 test("while navigating the traffic is there, as sun and shade isn't", async () => {
   const app = await openApp("/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto", {
     position: [6.9603, 50.9375],

@@ -20,7 +20,8 @@ export function useTraffic() {
     mode !== "auto" && (view === "directions" || view === "navigating" || view === "reach");
   const possible = !unmotorised && !watchingLive;
   // (sun and shade draws nothing while navigating, and nothing until its table is here)
-  const sky = layers.sky && view !== "navigating" && typeof table === "object";
+  const skyOn = layers.sky && view !== "navigating";
+  const sky = skyOn && typeof table === "object";
   const hidden = possible && sky;
   return {
     /** What its buttons say. */
@@ -30,7 +31,9 @@ export function useTraffic() {
     hiddenBySky: trafficVisible && hidden,
     show: (visible: boolean) => {
       dispatch({ type: "setTrafficVisible", visible });
-      if (visible && hidden) setLayers({ sky: false });
+      // also while the table is on its way: else it would take the traffic away again
+      if (visible && possible && skyOn && table !== "none" && table !== "failed")
+        setLayers({ sky: false });
     },
   };
 }
