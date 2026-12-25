@@ -5,9 +5,12 @@
  */
 
 const AND = /^\s*(?<and>(?:(?:und|and|en|et|oder|or|of|ou|aber|but)\s+)?)/u.source;
+/** "gibt es dort auch …?", "which ones also have …?" */
+const FILLER =
+  /(?<=\s)(?:auch|also|as\s+well|aussi|[ée]galement|ook|noch|still|encore|nog|eigentlich|denn|[üu]berhaupt|actually|bitte|please|too(?=\s*(?:[?!.]|$)))(?!\p{L})\s*/giu;
 /** "geöffnet", "auf": "welche haben sonntags offen?" is about the hours. */
 const OPEN =
-  /(?<!\p{L})(ge[öo]ffnet|offen|auf|zu|geschlossen|open(ed)?|closed|geopend|dicht|gesloten|ouverte?s?|ferm[ée]e?s?)(?!\p{L})/iu;
+  /(?<!\p{L})(ge[öo]ffnet|offen|auf|zu|geschlossen|erlaubt|allowed|permitted|open(ed)?|closed|geopend|dicht|gesloten|ouverte?s?|ferm[ée]e?s?)(?!\p{L})/iu;
 /** (nobody types more, and the patterns below look at it from many sides) */
 const LONGEST = 200;
 const END = /\s*[?!.]*\s*$/u.source;
@@ -23,7 +26,7 @@ const FORMS: Array<[RegExp, string]> = [
     "mit",
   ],
   [
-    /(?:(?:which|any)(?:\s+ones?)?(?:\s+of\s+(?:them|these|those))?|(?:do|does)\s+(?:it|they|any|one|this|that|these|those|this\s+one|that\s+one)(?:\s+of\s+(?:them|these|those))?|that|who)\s+(?:has|have|got|offers?)(?:\s+got)?\s+/u,
+    /(?:(?:which|any)(?:\s+ones?)?(?:\s+of\s+(?:them|these|those))?(?:\s+that)?|(?:do|does)\s+(?:it|they|any|one|this|that|these|those|this\s+one|that\s+one)(?:\s+of\s+(?:them|these|those))?|that|who)\s+(?:has|have|got|offers?)(?:\s+got)?\s+/u,
     "with",
   ],
   [/(?:has|have)\s+(?:it|they|any(?:\s+of\s+them)?)\s+got\s+/u, "with"],
@@ -64,13 +67,19 @@ const FIRST: Array<[RegExp, string]> = [
   [/^\s*(?<kind>.{2,60}?)\s+qui\s+(?:ont|a|proposent|propose)\s+/iu, "avec"],
 ];
 
+/** "Which bakeries near a park have …": the park has nothing, and "with" would say so. */
+const BESIDE =
+  /(?<!\p{L})(near|next\s+to|close\s+to|beside|by|opposite|around|with|neben|nahe|bei[m]?|mit|naast|bij|met|pr[èe]s|proche|[àa]\s+c[ôo]t[ée]|avec|and|und|en|et)(?!\p{L})/iu;
+const NEAR_THEM = /(?<!\p{L})near(?:by)?\s+(?:them|it)\s*[?!.]*\s*$/iu;
 /** The same for a question that names the kind of place: "Hotels mit …" */
 export function kindWith(question: string): string | undefined {
   if (question.length > LONGEST || OPEN.test(question)) return undefined;
   for (const [re, by] of FIRST) {
     const m = re.exec(question);
     const rest = m ? question.slice(m[0].length) : "";
-    if (m && /\p{L}/u.test(rest)) return `${m.groups?.kind} ${by} ${rest}`;
+    const kind = m?.groups?.kind ?? "";
+    if (m && /\p{L}/u.test(rest) && !BESIDE.test(kind) && !NEAR_THEM.test(rest))
+      return `${kind} ${by} ${rest}`;
   }
   return undefined;
 }
@@ -90,8 +99,9 @@ const NEAR =
 const ANYTHING = /^(?:et)?was(?!\p{L})|^(?:some|any)thing|^iets(?!\p{L})|^quelque\s+chose/iu;
 
 /** The question with "with" for what stands in front; `undefined`: it is none of these. */
-export function asWith(question: string): Having | undefined {
-  if (question.length > LONGEST || OPEN.test(question)) return undefined;
+export function asWith(asked: string): Having | undefined {
+  if (asked.length > LONGEST || OPEN.test(asked)) return undefined;
+  const question = asked.replace(FILLER, "");
   for (const [re, by] of FORMS) {
     const m = re.exec(question);
     const rest = m ? question.slice(m[0].length) : "";

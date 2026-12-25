@@ -1006,6 +1006,20 @@ const isAfter = (parts: Piece[], i: number) =>
 /** "ohne Bar" is a hotel that has none, "keine Bar" may be one that is none. */
 const WITHOUT = /^(ohne|without|sans|zonder)$/;
 const WITH = /^(mit|with|met|avec)$/;
+/** Words that begin something of its own: "mit Kindern, wo ist ein Museum?" */
+const BEGINS =
+  /^(wo|wohin|where|waar|ist|sind|is|are|est|gibt|find\w*|such\w*|zoek\w*|cherch\w*|dann|danach|then|puis|daarna|zum|zur|ins|to|into|nach|naar|geh\w*|go)$/;
+/** "mit WLAN und Parkplatz?": whether what stands at `i` goes on with what "with" began. */
+function goesWith(parts: Piece[], i: number): boolean {
+  const led = parts.slice(0, i).findLastIndex((q) => WITH.test(q.words[0]?.text ?? ""));
+  if (led < 0) return false;
+  let j = i;
+  while (j > led && !parts[j]?.words[0]?.comma && ARTICLE.test(parts[j - 1]?.words[0]?.text ?? ""))
+    j--;
+  const link = parts[j]?.words[0];
+  const joined = link?.comma || link?.sign || AND.test(parts[j - 1]?.words.at(-1)?.text ?? "");
+  return !!joined && !parts.slice(led + 1, i).some((q) => q.words.some((w) => BEGINS.test(w.text)));
+}
 const FOODISH = new Set([...W.EATING, "shop=bakery", "shop=pastry", "shop=confectionery"]);
 /** Whether one gets something to eat there: else a cuisine is about another place. */
 const cooks = (find: string[]) =>
@@ -1592,6 +1606,19 @@ function readStop(
         left.push(rawOf([p]));
         continue;
       }
+    }
+    // "Restaurant", "mit Terrasse und Parkplatz?": the restaurant's, and no search for car parks
+    if (kind && !stop.find.length && before.length && goesWith(parts, i)) {
+      const own = ITS_OWN[kind.find.join()];
+      const close = has(next, "nearMe") || has(next, "beside");
+      // ("mit WLAN oder Parkplatz": no query can say either of them)
+      const or = joinOf(parts, i)?.by === "or" && !(own && stop.traits.at(-1)?.id === own);
+      if (!own || close || or || before.every((f) => OUTSIDE.test(f))) {
+        left.push(rawOf(close ? [p, next as Piece] : [p]));
+        if (close) i++;
+      } else if (!stop.traits.some((t) => t.id === own))
+        stop.traits.push({ id: own, ...(optional ? { optional } : {}) });
+      continue;
     }
     if (kind && !stop.find.length) {
       stop.find = kind.find;
@@ -2197,6 +2224,7 @@ function readStop(
   const itsOwn =
     before.length > 0 &&
     (said < 0 ||
+      goesWith(parts, said) ||
       // ("with kids, where is an accessible toilet?")
       parts.slice(0, said).findLastIndex((q) => WITH.test(q.words[0]?.text ?? "")) >
         parts.slice(0, said).findLastIndex((q) => {
@@ -2312,14 +2340,21 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     const { left, query } = readRules(having.text, previous, lexicon);
     const nearby = (q: AskQuery | undefined) => q?.stops.at(-1)?.nearby.length ?? 0;
     // ("Restaurant in Ulm", "gibt es dort ein Café?": in Ulm)
+    const kindOf = (q: AskQuery | undefined) => q?.stops.at(-1)?.find.join();
+    const other = !!query && kindOf(query) !== kindOf(previous);
     const inTown =
       having.there &&
-      previous.where.kind === "place" &&
-      (left.length > 0 || nearby(query) > nearby(previous));
+      ((previous.where.kind === "place" && (left.length > 0 || nearby(query) > nearby(previous))) ||
+        other);
     // (what they have never makes them another kind of place)
-    const kindOf = (q: AskQuery | undefined) => q?.stops.at(-1)?.find.join();
-    if (!having.there && query && !left.length && kindOf(query) !== kindOf(previous))
-      return { left: [question], query: { ...query, notUnderstood: [question] } };
+    const handBack = { left: [question], query: { ...previous, notUnderstood: [question] } };
+    if (!having.there && other) return handBack;
+    if (inTown) {
+      const read = readRules(question, previous, lexicon);
+      const kind = kindOf(read.query) ?? "";
+      const strays = JSON.stringify(read.query?.where) !== JSON.stringify(previous.where);
+      return strays || (ITS_OWN[kind] && kind !== kindOf(previous)) ? handBack : read;
+    }
     if (!inTown) {
       const own = (text: string) =>
         text.startsWith(`${having.by} `) ? text.slice(having.by.length + 1) : text;
@@ -2374,7 +2409,10 @@ function readSpoken(
   const talked = previous?.stops.at(-1)?.time?.at;
   // ("Frühstück bis 11 Uhr" names a time of its own like a kind of place does)
   const kind = asked.some(
-    (p) => has(p, "kind") || ["breakfast", "brunch"].includes(has(p, "trait")?.id ?? ""),
+    (p, i) =>
+      // ("mit WLAN und Parkplatz?" goes on)
+      (has(p, "kind") && !(previous && goesWith(asked, i))) ||
+      ["breakfast", "brunch"].includes(has(p, "trait")?.id ?? ""),
   );
   // "italienisch bis 1 Uhr", "warme Küche bis 1 Uhr": the same talk, or something new? But
   // "mit Hund bis 10 Uhr" only goes on: it says nothing to look for
@@ -2981,7 +3019,8 @@ function addsOn(pieces: Piece[]): boolean {
   );
   const all = pieces.slice(Math.max(0, begins));
   if (has(all[0], "not")) return true;
-  const what = all.some((p) => has(p, "kind") || has(p, "cuisine"));
+  // ("mit Frühstück und Parkplatz")
+  const what = all.some((p, i) => (has(p, "kind") && !goesWith(all, i)) || has(p, "cuisine"));
   if (!what && WITH.test(all[0]?.words[0]?.text ?? "")) return true;
   const next = all.slice(1).find((q) => !ARTICLE.test(q.words[0]?.text ?? ""));
   if (!has(next, "kind")) return false;

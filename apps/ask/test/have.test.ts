@@ -66,6 +66,11 @@ it("never makes another kind of place of those shown", () => {
   ]);
   for (const then of ["gibt es dort was in der Nähe?", "welche haben sonst noch was?"])
     expect(after("Café", then).left, then).not.toEqual([]);
+  for (const then of ["haben die WLAN und wo ist ein Park?", "hat es einen Weg in den Park?"]) {
+    const { query, left } = after("Hotel mit WLAN", then);
+    expect(left, then).toEqual([then]);
+    expect(query?.stops, then).toEqual(ask("Hotel mit WLAN").query?.stops);
+  }
 });
 
 it("leaves opening hours, towns and other questions alone", () => {
@@ -93,4 +98,77 @@ it("reads a first question about what a kind of place has", () => {
     ]);
   }
   expect(kindWith("Welche Museen haben sonntags geöffnet?")).toBeUndefined();
+});
+
+it("keeps the kind of place when a list goes on to a car park", () => {
+  for (const [first, then, traits] of [
+    ["Hotel", "mit WLAN und Parkplatz?", ["wifi", "parking"]],
+    ["Hotel", "mit Terrasse und Parkplatz?", ["outdoorSeating", "parking"]],
+    ["hotel", "with breakfast and parking?", ["breakfast", "parking"]],
+    ["hotel", "with wifi, parking?", ["wifi", "parking"]],
+    ["hotel", "is there wifi and parking there?", ["wifi", "parking"]],
+    ["hôtel", "avec wifi et un parking ?", ["wifi", "parking"]],
+    ["hotel", "met wifi en een parkeerplaats?", ["wifi", "parking"]],
+    ["hotel", "with wifi and an accessible toilet?", ["wifi", "wheelchairToilet"]],
+    ["hotel", "with kids and an accessible toilet?", ["wheelchairToilet"]],
+  ] as Array<[string, string, string[]]>) {
+    const { query } = after(first, then);
+    expect(query?.stops, then).toMatchObject([
+      { find: ["tourism=hotel"], traits: traits.map((id) => ({ id })), nearby: [] },
+    ]);
+  }
+  // what no query can say is handed back
+  for (const then of [
+    ...["mit WLAN oder Parkplatz?", "mit WLAN und Parkplatz in der Nähe?"],
+    ...["mit Kindern und einem Museum?", "mit WLAN und einem Restaurant?"],
+  ]) {
+    const { query, left } = after("Hotel", then);
+    expect(left, then).not.toEqual([]);
+    expect(query?.stops[0]?.find, then).toEqual(["tourism=hotel"]);
+  }
+  // but these go somewhere else
+  for (const [then, find] of [
+    ["mit Kindern, wo ist ein Museum?", "tourism=museum"],
+    ["mit dem Hund in den Park?", "leisure=park"],
+    ["with kids, where is an accessible toilet?", "amenity=toilets"],
+    ["ein Museum mit WLAN und Parkplatz", "tourism=museum"],
+  ] as Array<[string, string]>)
+    expect(after("Hotel", then).query?.stops[0]?.find, then).toEqual([find]);
+});
+
+it("reads the small words in between: also, too, still", () => {
+  for (const [first, then] of [
+    ["Hotel", "gibt es dort auch einen Parkplatz?"],
+    ["Hotel", "welche haben auch Parkplätze?"],
+    ["hotel", "is there also parking there?"],
+    ["hotel", "is there parking there too?"],
+    ["hotel", "any that also have parking?"],
+    ["hôtel", "il y a aussi un parking là-bas ?"],
+    ["hotel", "welke hebben ook een parkeerplaats?"],
+  ] as Array<[string, string]>) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query?.stops, then).toMatchObject([
+      { find: ["tourism=hotel"], traits: [{ id: "parking" }] },
+    ]);
+  }
+});
+
+it("keeps the town when something else is looked for there", () => {
+  for (const [then, find] of [
+    ["gibt es dort Kuchen und Kaffee?", "amenity=cafe"],
+    ["gibt es dort auch ein Café?", "amenity=cafe"],
+    ["is there also a hotel there?", "tourism=hotel"],
+  ] as Array<[string, string]>) {
+    const { query } = after("Restaurant in Ulm", then);
+    expect(query?.where, then).toMatchObject({ kind: "place", text: "Ulm" });
+    expect(query?.stops[0]?.find, then).toContain(find);
+  }
+});
+
+it("says of a place beside another only what is said of it", () => {
+  for (const question of [
+    ...["Which bakeries near a park have parking?", "which cafes have a playground near them"],
+  ])
+    expect(kindWith(question), question).toBeUndefined();
 });

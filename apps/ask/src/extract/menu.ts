@@ -288,6 +288,13 @@ const ADD_ONS =
 const AT_LUNCH =
   /^\W*(alle |unsere? ?|each |weekday |week ?day |daily |our )?(mittags?[- ]?(tisch|karte|men[uü](e|es|s|karte)?|specials?|angebote?|gerichte?|speisen?|speisekarte|essen|empfehlung(en)?|auswahl)|(business|quick|express)[- ]lunch|lunch[- ]?(men[uü](e|es|s|karte|kaart)?|specials?|deals?|time|karte|kaart|gerechten|angebote?|gerichte?|speisen|speisekarte|tisch)?|(menus?|cartes?|formules?|plats?|suggestions?) ((du |de )?midi|(du |de )?d[ée]jeuner)|(mittag|middag|noon|(le )?d[ée]jeuner)(?=\s*(\W*$|:|\(|\d|(ab|von|van|vanaf|mo|di|mi|do|fr|sa|so|ma|wo|vr|za|zo|täglich|montag|dienstag)(?!\p{L})))|(speise|menü)?karte[\s(:–-]+(mittags?|f[üu]r den mittag)(?=\W*$)|la carte du midi|middag(menu|kaart|gerechten)|midi(?=\s*(\W*$|(du|de|en) ))|(mittags|(am|zu) mittag|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)(?=\W*$))(?!\p{L})(?!\s*(und|and|en|et|&|\+|\/|-)\s*(abend|dinner|diner|d[îi]ner))|\smittags:?$/iu;
 const NOT_OPEN = /geschlossen|ruhetag|closed|gesloten|ferm[ée]/iu;
+/** "Mittag geschlossen", "Mittag Mo Ruhetag": hours. "Mittagstisch (Montag Ruhetag)" is a heading. */
+const isShut = (line: string) =>
+  NOT_OPEN.test(line) &&
+  !new RegExp(`\\([^)]*(${NOT_OPEN.source})`, "iu").test(line) &&
+  (line.search(DAY_NAME) < 0 || NOON_FIRST.test(line));
+const NOON_FIRST =
+  /^\W*((am|zu|le|the) )?(mittags?|middag|noon|lunch(time)?|midi|d[ée]jeuner)(?!\p{L}|[- ]*(men[uü]|speci|deal|kaart|karte|tisch))/iu;
 const JUST_NOON =
   /^\W*((am |zu )?mittags?|middag|noon|(le )?d[ée]jeuner|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)\W*$/iu;
 /** "/uploads/Weinkarte.pdf", "getraenke-11-22.pdf" */
@@ -512,7 +519,7 @@ export function extractMenu(doc: Doc): Dish[] {
     // (the list goes on in the next line, but a dish below it is one)
     const goesOn = hits.length > 1 || /,\s*$/.test(lines[i - 1] ?? "");
     addOns = ADD_ONS.test(line) || (addOns && hits.length > 0 && goesOn);
-    if (line.length < 60 && AT_LUNCH.test(line) && !NOT_OPEN.test(line)) {
+    if (line.length < 60 && AT_LUNCH.test(line) && !isShut(line)) {
       // ("Mittags" among the menu's other tabs)
       const isTab = JUST_NOON.test(line) && !pricedIn(i, i + 5);
       const hours = i === 0 || lines.slice(i, i + 5).some((l) => LUNCH_HOURS.test(l));
