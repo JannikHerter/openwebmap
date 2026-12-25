@@ -11,12 +11,13 @@
 
 pub mod many;
 
-use crate::cost::{Car, Live};
+use crate::cost::Live;
 use crate::data::{Data, gather};
 use crate::fast::{Fast, FastState};
 use crate::files::{Around, Parent};
 use crate::snap::{Snap, cell_of, metres, small_cell, snap};
 use crate::states::{BlockKey, Graph, INF, NONE, Roads};
+use crate::vehicle::Vehicle;
 use owm_graph::shapes::{Point, Shapes};
 use owm_store::{Job, Step, Stop, Store};
 use std::cell::RefCell;
@@ -28,7 +29,7 @@ use std::rc::Rc;
 pub struct Request {
     pub from: Point,
     pub to: Point,
-    pub car: Car,
+    pub vehicle: Vehicle,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -225,7 +226,7 @@ impl RouteJob {
                     let mut at = from.roads[f.states[0] as usize].0;
                     for i in (0..ups).rev().chain(ups..lists.len()) {
                         let (blocks, fast) = &lists[i];
-                        let kind = if *fast && self.ask.car.usual() { &mut c.fast } else { &mut c.whole };
+                        let kind = if *fast && self.ask.vehicle.usual() { &mut c.fast } else { &mut c.whole };
                         // the turn onto an arc's first road is with the road before it
                         kind.insert(at);
                         kind.extend(blocks);
@@ -300,7 +301,8 @@ impl RouteJob {
     fn begin(&self, g: &mut Graph, sides: &[(u32, u32)], leaving: bool) -> Vec<(u32, u32)> {
         let mut out = Vec::new();
         for &(road, share) in sides {
-            let along = self.ask.car.along(&g.r.lane(road), g.r.edge(road).1, Live::Unknown).min(ZERO / 2);
+            let along =
+                self.ask.vehicle.along(&g.r.lane(road), g.r.edge(road).1, Live::Unknown).min(ZERO / 2);
             let rest = ((u64::from(along) * u64::from(65536 - share)) >> 16) as u32;
             if leaving {
                 out.push((g.base(road), rest));
@@ -350,7 +352,7 @@ impl RouteJob {
                 let road = place(g.states[s as usize].road);
                 if goal.iter().any(|&(r, rest)| r == road && x + rest < ZERO) {
                     // behind us: only what comes after this road is a place we have reached
-                    g.expand(s, &self.ask.car, &no_news, &mut next);
+                    g.expand(s, &self.ask.vehicle, &no_news, &mut next);
                     next.drain(..).for_each(|(t, w)| reached.offer(t, x.saturating_add(w), NONE));
                 } else {
                     reached.offer(s, x, NONE);
@@ -362,7 +364,7 @@ impl RouteJob {
                     continue;
                 }
                 next.clear();
-                g.expand(v, &self.ask.car, &no_news, &mut next);
+                g.expand(v, &self.ask.vehicle, &no_news, &mut next);
                 for &(t, w) in &next {
                     reached.offer(t, d.saturating_add(w), v);
                 }
@@ -392,7 +394,7 @@ impl RouteJob {
             let mut i = 0;
             while let Some(&v) = states.get(i) {
                 let known = g.states.len();
-                g.expand(v, &self.ask.car, &no_news, &mut next);
+                g.expand(v, &self.ask.vehicle, &no_news, &mut next);
                 let here = |s: u32| inside[g.states[s as usize].road as usize];
                 back.extend(next.drain(..).filter(|x| here(x.0)).map(|(t, w)| (t, v, w)));
                 states.extend((known as u32..g.states.len() as u32).filter(|&s| here(s)));
@@ -434,7 +436,7 @@ impl RouteJob {
         leaving: bool,
     ) -> Vec<i64> {
         let road = |s: u32| g.states[s as usize].road;
-        let time = |way: &[u32]| roads.time(&self.ask.car, &no_news, way);
+        let time = |way: &[u32]| roads.time(&self.ask.vehicle, &no_news, way);
         let mut out: Vec<Option<i64>> = vec![None; reached.cost.len()];
         let mut way = Vec::new();
         for s in (0..reached.cost.len() as u32).filter(|&s| reached.cost[s as usize] < u32::MAX) {
@@ -597,13 +599,13 @@ impl RouteJob {
         let mut go = |g: &mut Graph, reached: &mut Reached, v: u32, d: u32, by: u32| {
             if let Some(v) = v.checked_sub(whole) {
                 next.clear();
-                g.expand(v, &self.ask.car, &no_news, &mut next);
+                g.expand(v, &self.ask.vehicle, &no_news, &mut next);
                 for &(t, w) in &next {
                     reached.offer(whole + t, d.saturating_add(w), by);
                 }
             }
             jumps.clear();
-            middle.jumps(g, v, &self.ask.car, &mut jumps);
+            middle.jumps(g, v, &self.ask.vehicle, &mut jumps);
             for j in &jumps {
                 reached.offer(j.to, d.saturating_add(j.cost), by);
             }
@@ -650,15 +652,15 @@ impl RouteJob {
 
         // of each road how long it takes, and the junction before it
         let end = way.len() - 1;
-        let car = &self.ask.car;
+        let vehicle = &self.ask.vehicle;
         let (mut times, mut waits, mut lengths) = (Vec::new(), vec![0], Vec::new());
         let road = |g: &Graph, v: u32| v.checked_sub(whole).map(|v| g.states[v as usize].road);
         for &v in &way {
             let (time, length) = match road(&g, v) {
-                Some(r) => (roads.time(car, &no_news, &[r])[0].1, roads.edge(r).1.length),
+                Some(r) => (roads.time(vehicle, &no_news, &[r])[0].1, roads.edge(r).1.length),
                 None => {
                     let f = middle.state(v);
-                    (f.time(car.top_speed), f.length)
+                    (f.time(vehicle.top_speed()), f.length)
                 }
             };
             times.push(time);
@@ -666,10 +668,10 @@ impl RouteJob {
         }
         for w in way.windows(2) {
             waits.push(match (road(&g, w[0]), road(&g, w[1])) {
-                (Some(a), Some(b)) => roads.time(car, &no_news, &[a, b])[1].0,
+                (Some(a), Some(b)) => roads.time(vehicle, &no_news, &[a, b])[1].0,
                 _ => {
                     jumps.clear();
-                    middle.jumps(&mut g, w[0], car, &mut jumps);
+                    middle.jumps(&mut g, w[0], vehicle, &mut jumps);
                     jumps.iter().filter(|j| j.to == w[1]).min_by_key(|j| j.cost).ok_or(Stop::Damaged)?.wait
                 }
             });
@@ -800,7 +802,7 @@ impl Middle {
     }
 
     /// The turns of a state that only the fast roads know.
-    fn jumps(&self, g: &mut Graph, v: u32, car: &Car, out: &mut Vec<Jump>) {
+    fn jumps(&self, g: &mut Graph, v: u32, vehicle: &Vehicle, out: &mut Vec<Jump>) {
         let count = self.count();
         let Some((b, i)) = (if v < count { Some(self.place(v)) } else { self.same(g, v) }) else { return };
         for t in self.blocks[b].turns_of(i) {
@@ -826,7 +828,11 @@ impl Middle {
                 }
                 None => self.first[c] + t.state,
             };
-            out.push(Jump { to, cost: s.along(car.top_speed).saturating_add(t.cost).min(INF), wait: t.wait });
+            out.push(Jump {
+                to,
+                cost: s.along(vehicle.top_speed()).saturating_add(t.cost).min(INF),
+                wait: t.wait,
+            });
         }
     }
 }

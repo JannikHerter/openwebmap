@@ -6,8 +6,8 @@
 use crate::dissect::{Part, components, halve};
 use crate::packs::Files;
 use owm_graph::block::BORDER;
-use owm_route::cost::Lane;
 use owm_route::states::{BlockKey, NONE};
+use owm_route::vehicle::Mode;
 use owm_store::retry;
 
 type Pairs = Vec<(u32, u32)>;
@@ -22,8 +22,8 @@ pub struct Split {
     pub cuts: Vec<Pairs>,
 }
 
-/// The junctions and which of them have a road for cars between them, each pair once.
-fn junctions(files: &mut Files, keys: &[BlockKey]) -> (Vec<u32>, Pairs, Vec<(i32, i32)>) {
+/// The junctions and which of them have an open road between them, each pair once.
+fn junctions(files: &mut Files, keys: &[BlockKey], mode: Mode) -> (Vec<u32>, Pairs, Vec<(i32, i32)>) {
     let (mut nodes, mut pairs, mut position) = (vec![0u32], Vec::new(), Vec::new());
     // a road into another block: both blocks, its place among those between them, our junction
     let mut crossings: Vec<(BlockKey, BlockKey, u32, u32)> = Vec::new();
@@ -38,7 +38,7 @@ fn junctions(files: &mut Files, keys: &[BlockKey]) -> (Vec<u32>, Pairs, Vec<(i32
         position.extend(s.positions.iter().map(|p| (10 * p.1, 10 * p.0)));
         let open = |k: u32| {
             let e = &b.edges[k as usize];
-            [e.reversed, !e.reversed].iter().any(|&r| Lane::new(d.way(&b, e.way), r).open)
+            [e.reversed, !e.reversed].iter().any(|&r| mode.lane(d.way(&b, e.way), r).open)
         };
         for (n, node) in (0..).zip(&b.nodes) {
             for k in (node.first..node.first + node.count).filter(|&k| open(k)) {
@@ -159,8 +159,8 @@ fn shrink(n: usize, pairs: Vec<(u32, u32)>) -> (Part, Vec<u32>) {
 }
 
 /// `most`: junctions of a part, dead ends and those with two roads not counted.
-pub fn split(files: &mut Files, keys: &[BlockKey], most: usize, threads: usize) -> Split {
-    let (nodes, pairs, position) = junctions(files, keys);
+pub fn split(files: &mut Files, keys: &[BlockKey], mode: Mode, most: usize, threads: usize) -> Split {
+    let (nodes, pairs, position) = junctions(files, keys, mode);
     println!("{} junctions, {} roads, now {} MB", position.len(), pairs.len(), crate::util::now_mb());
     let (g, with) = shrink(position.len(), pairs.clone());
     println!("{} of them between {} roads, now {} MB", g.ids.len(), g.head.len() / 2, crate::util::now_mb());

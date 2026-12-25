@@ -3,10 +3,11 @@
 
 use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Longer, Node, walk};
 use owm_graph::shapes::{Point, Shapes};
-use owm_route::cost::{Car, Live};
+use owm_route::cost::Live;
 use owm_route::route::many::{Many, ManyJob};
 use owm_route::route::{Request, Route, RouteJob};
 use owm_route::states::Roads;
+use owm_route::vehicle::{Mode, Vehicle};
 use owm_store::cell::{self, Key};
 use owm_store::{Job, PackWriter, Step, Trailer, retry};
 use route_build::packs::Files;
@@ -42,10 +43,13 @@ struct Town {
 }
 
 /// One direction of a way: Valhalla's words. Every way is open to cars with several people (bit 7), which many
-/// closed ones are: that must not open it to others.
+/// closed ones are: that must not open it to others. Bikes (bit 2) may use all but the largest roads, most of them also
+/// where cars may not, on a bad surface or a lane of their own.
 fn side(speed: u64, class: u64, open: bool, back: bool, residents: bool) -> [u64; 3] {
-    let access = u64::from(open) | 1 << 7 | (u64::from(back) | 1 << 7) << 12;
-    [speed | class << 54, access, u64::from(residents)]
+    let who = |open| u64::from(open) | 1 << 7 | u64::from(class > 0 && (open || class != 4)) << 2;
+    let access = who(open) | who(back) << 12;
+    let (surface, lane) = (if open { 1 } else { 4 }, class / 2);
+    [speed | class << 54 | surface << 57, access | lane << 37, u64::from(residents)]
 }
 
 /// The blocks are numbered as their keys sort: four by four, and four of those.
@@ -76,7 +80,8 @@ fn town(seed: u64) -> Town {
         ways,
         rare: vec![0],
         access: vec![0xfff],
-        rules: vec![[0, 0, 1 << 4]],
+        // for cars, and for cars and bikes
+        rules: vec![[0, 0, 1 << 4], [0, 0, 0b101 << 4]],
         admins: vec![vec![]],
     };
     let wide = if seed == WIDE { 9 } else { 1 };
@@ -183,7 +188,12 @@ fn town(seed: u64) -> Town {
                 let on = rng.below(many);
                 let then = rng.below(streets[streets[s.to][on].to].len());
                 let slots = vec![on as u8, then as u8];
-                block.longer.push(Longer { backwards: false, edge: first + k as u32, slots, rule: 0 });
+                block.longer.push(Longer {
+                    backwards: false,
+                    edge: first + k as u32,
+                    slots,
+                    rule: k as u16 % 2,
+                });
             }
             let edge = Edge {
                 to,
@@ -192,6 +202,7 @@ fn town(seed: u64) -> Town {
                 way: s.way,
                 length: s.length,
                 density: 3,
+                grade: 4 + s.length as u8 % 5,
                 restrictions,
                 heading: s.heading,
                 ..Edge::default()
@@ -230,13 +241,14 @@ fn town(seed: u64) -> Town {
 
 /// Goes along a route and looks for anything a driver may not do. Written without the engine's own rules.
 fn check(roads: &Roads, d: &Dictionary, r: &Route) {
+    let who = if roads.mode == Mode::Car { 1 } else { 1 << 2 };
     let way: Vec<u32> =
         r.roads.iter().map(|x| roads.edges[roads.find(x.0.0).unwrap() as usize] + x.0.1).collect();
     let slot = |road: u32| road - roads.road(roads.start(road).0, roads.start(road).1);
     for (i, &road) in way.iter().enumerate() {
         let (_, e) = roads.edge(road);
         let w = d.ways[e.way as usize];
-        assert_eq!(if e.reversed { w[4] } else { w[1] } & 1, 1, "against a one-way street");
+        assert_eq!(if e.reversed { w[4] } else { w[1] } & who, who, "against a one-way street");
         let Some(&next) = way.get(i + 1) else { continue };
         let (at, came) = roads.end(road).unwrap();
         assert_eq!(at, roads.start(next), "a gap");
@@ -246,6 +258,9 @@ fn check(roads: &Roads, d: &Dictionary, r: &Route) {
         }
         let (b, k) = roads.place(road);
         for x in roads.blocks[b as usize].longer.iter().filter(|x| x.edge == k) {
+            if d.rules[x.rule as usize][2] >> 4 & who == 0 {
+                continue;
+            }
             let turns: Vec<u8> = way[i + 1..].iter().take(x.slots.len()).map(|&r| slot(r) as u8).collect();
             assert_ne!(turns, x.slots, "a restriction over several roads");
         }
@@ -253,7 +268,7 @@ fn check(roads: &Roads, d: &Dictionary, r: &Route) {
 }
 
 /// The stated length is that of the drawn line, and who drives a part of the last road waits before it all the same.
-fn measure(roads: &Roads, r: &Route) {
+fn measure(roads: &Roads, vehicle: &Vehicle, r: &Route) {
     let drawn: f64 = r
         .line
         .windows(2)
@@ -264,8 +279,9 @@ fn measure(roads: &Roads, r: &Route) {
     let way: Vec<u32> =
         r.roads.iter().map(|x| roads.edges[roads.find(x.0.0).unwrap() as usize] + x.0.1).collect();
     let (_, length, time) = r.roads[way.len() - 1];
-    let (wait, _) = roads.time(&Car::default(), &|_| Live::Unknown, &way)[way.len() - 1];
-    let drive = (time - wait) * roads.lane(way[way.len() - 1]).speed / 3600;
+    let (wait, _) = roads.time(vehicle, &|_| Live::Unknown, &way)[way.len() - 1];
+    let last = way[way.len() - 1];
+    let drive = (time - wait) * vehicle.speed(&roads.lane(last), roads.edge(last).1) / 3600;
     assert!(way.len() == 1 || drive.abs_diff(length) < 2, "{length} m, {time} ms, {wait} of them before it");
 }
 
@@ -273,7 +289,7 @@ fn measure(roads: &Roads, r: &Route) {
 const WHOLE: usize = usize::MAX;
 const PARTS: usize = 150;
 
-fn build(seed: u64, part: usize) -> (Town, String) {
+fn build(seed: u64, part: usize, vehicle: Vehicle) -> (Town, String) {
     let t = town(seed);
     let folder = format!("{}/town-{seed}-{part}", env!("CARGO_TARGET_TMPDIR"));
     std::fs::create_dir_all(&folder).unwrap();
@@ -286,17 +302,20 @@ fn build(seed: u64, part: usize) -> (Town, String) {
     };
     graph::write(&source, &folder, "town", "6,49.5,6.05,49.55");
     // small cells, so that a town this size has a hierarchy, and small search blocks, so that it is a high one
-    tree::write(&folder, &tree::Options { cell: 60, kb: 0.3, fast: 200, part });
+    tree::write(&folder, &tree::Options { vehicle, cell: 60, kb: 0.3, fast: 200, part });
     (t, folder)
 }
 
 #[test]
 fn routes_are_the_best_and_break_no_rule() {
-    for (seed, part) in [WHOLE, PARTS].into_iter().flat_map(|part| (1..=3).map(move |seed| (seed, part))) {
-        let (t, folder) = build(seed, part);
+    let cars = [WHOLE, PARTS].into_iter().flat_map(|part| (1..=3).map(move |seed| (seed, part, "car")));
+    // (seeds of their own: the files of a town are in one folder)
+    for (seed, part, name) in cars.chain([(21, WHOLE, "bike-city"), (22, PARTS, "bike-road")]) {
+        let vehicle = Vehicle::named(name).unwrap();
+        let (t, folder) = build(seed, part, vehicle);
         let blocks = t.blocks.iter().map(|b| (b.key, Rc::new(b.clone()))).collect();
-        let roads = Roads::new(Rc::new(t.d.clone()), blocks);
-        let mut files = Files::open(&folder);
+        let roads = Roads::new(vehicle.mode(), Rc::new(t.d.clone()), blocks);
+        let mut files = Files::of(&folder, &vehicle);
         let mut rng = Rng(seed + 100);
         let (mut found, mut far, mut fast) = (0, 0, 0);
         for i in 0..300 {
@@ -308,7 +327,7 @@ fn routes_are_the_best_and_break_no_rule() {
             let from = near(t.at[(i * 389 + 7) % t.at.len()]);
             // every other destination is close to the start: often on its road, and behind it
             let to = if i % 2 == 0 { near(t.at[(i * 601 + 90) % t.at.len()]) } else { near(from) };
-            let ask = Request { from, to, car: Car::default() };
+            let ask = Request { from, to, vehicle };
             let got = files.ask(&mut RouteJob::new(files.data.clone(), ask.clone())).unwrap().0;
             let mut job = RouteJob::new(files.data.clone(), ask.clone());
             let truth = files.ask(&mut retry(|s| job.truth(s, &roads))).unwrap().0;
@@ -317,7 +336,7 @@ fn routes_are_the_best_and_break_no_rule() {
                 continue;
             };
             check(&roads, &t.d, got);
-            measure(&roads, got);
+            measure(&roads, &vehicle, got);
             // the hierarchy counts tenths of seconds: among nearly equal ways it may take the other one
             let slack = 100 * got.roads.len() as u32;
             assert!(
@@ -335,7 +354,7 @@ fn routes_are_the_best_and_break_no_rule() {
         }
         assert!(found > 240, "only {found} routes");
         assert!(far > 100, "only {far} by the hierarchy");
-        println!("town {seed}: {found} routes, {far} by the hierarchy, {fast} over fast roads");
+        println!("town {seed} by {name}: {found} routes, {far} by the hierarchy, {fast} over fast roads");
         assert!(fast > 60, "only {fast} over fast roads");
     }
 }
@@ -345,7 +364,7 @@ fn routes_are_the_best_and_break_no_rule() {
 fn times_to_many_places_are_those_of_the_routes() {
     // seeds of their own: the tests run at the same time
     for seed in 11..=13 {
-        let (t, folder) = build(seed, if seed == 12 { PARTS } else { WHOLE });
+        let (t, folder) = build(seed, if seed == 12 { PARTS } else { WHOLE }, Vehicle::default());
         let mut files = Files::open(&folder);
         let mut rng = Rng(seed + 300);
         let (mut some, mut close, mut waited) = (0, 0, 0);
@@ -365,21 +384,21 @@ fn times_to_many_places_are_those_of_the_routes() {
                     }
                 })
                 .collect();
-            let car = Car::default();
-            let ask = Many { from, to: to.clone(), car };
+            let vehicle = Vehicle::default();
+            let ask = Many { from, to: to.clone(), vehicle };
             let all = files.ask(&mut ManyJob::new(files.data.clone(), ask.clone())).unwrap().0;
             assert_eq!(all.len(), to.len());
 
             // and the same if another question finds the places while this one waits for them
             let mut both = Files::open(&folder);
             let data = both.data.clone();
-            both.ask(&mut RouteJob::new(data.clone(), Request { from, to: from, car })).unwrap();
+            both.ask(&mut RouteJob::new(data.clone(), Request { from, to: from, vehicle })).unwrap();
             let mut first = ManyJob::new(data.clone(), ask.clone());
             waited += usize::from(matches!(first.step(&both.store), Step::Load));
             both.ask(&mut ManyJob::new(data, Many { from: t.at[0], ..ask })).unwrap();
             assert_eq!(both.ask(&mut first).unwrap().0, all);
             for (k, (trip, to)) in all.into_iter().zip(to).enumerate() {
-                let ask = Request { from, to, car };
+                let ask = Request { from, to, vehicle };
                 let one = files.ask(&mut RouteJob::new(files.data.clone(), ask.clone())).unwrap().0;
                 let (Some(trip), Some(one)) = (trip, &one) else {
                     assert_eq!(trip.is_some(), one.is_some(), "{ask:?}");
@@ -415,13 +434,13 @@ fn times_to_many_places_are_those_of_the_routes() {
 #[test]
 fn at_a_junction_all_its_roads_count() {
     let route = |files: &mut Files, from: Point, to: Point| {
-        let ask = Request { from, to, car: Car::default() };
+        let ask = Request { from, to, vehicle: Vehicle::default() };
         let r = files.ask(&mut RouteJob::new(files.data.clone(), ask)).unwrap().0?;
         Some((r.cost, [r.line[0], r.line[r.line.len() - 1]]))
     };
     let inside = |k: usize| (k % (TOWN - 2) + 1) + (k / 7 % (TOWN - 2) + 1) * TOWN;
     for seed in [5, CLOSE] {
-        let (t, folder) = build(seed, WHOLE);
+        let (t, folder) = build(seed, WHOLE, Vehicle::default());
         let mut files = Files::open(&folder);
         let (mut compared, mut other_one) = (0, 0);
         for i in 0..60 {
@@ -455,10 +474,10 @@ fn at_a_junction_all_its_roads_count() {
 
 #[test]
 fn the_same_data_gives_the_same_files() {
-    let (_, a) = build(9, PARTS);
+    let (_, a) = build(9, PARTS, Vehicle::default());
     let read = |name: &str| std::fs::read(format!("{a}/{name}")).unwrap();
     let before = ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read);
-    build(9, PARTS);
+    build(9, PARTS, Vehicle::default());
     assert!(before == ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read));
     // and from the finished graph
     let copy = format!("{a}-copy");
@@ -523,7 +542,7 @@ fn with_block(
 /// `ROUNDS=<n> SEED=<n>`: more than usual.
 #[test]
 fn damaged_files_never_panic() {
-    let (t, folder) = build(4, WHOLE);
+    let (t, folder) = build(4, WHOLE, Vehicle::default());
     let mut whole = Files::open(&folder);
     let number = |name: &str, usual| std::env::var(name).map_or(usual, |v| v.parse().unwrap());
     let mut rng = Rng(number("SEED", 5));
@@ -559,7 +578,7 @@ fn damaged_files_never_panic() {
         let (bytes, what) = spoil(&mut whole, pack, &mut rng);
         let mut files = open(pack, &bytes);
         let to = (0..8).map(|_| t.at[rng.below(t.at.len())]).collect();
-        let ask = Many { from: t.at[rng.below(t.at.len())], to, car: Car::default() };
+        let ask = Many { from: t.at[rng.below(t.at.len())], to, vehicle: Vehicle::default() };
         let mut job = ManyJob::new(files.data.clone(), ask);
         let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| files.ask(&mut job)));
         assert!(got.is_ok(), "{what}, times");
@@ -567,7 +586,7 @@ fn damaged_files_never_panic() {
             let ask = Request {
                 from: t.at[rng.below(t.at.len())],
                 to: t.at[rng.below(t.at.len())],
-                car: Car::default(),
+                vehicle: Vehicle::default(),
             };
             let mut job = RouteJob::new(files.data.clone(), ask.clone());
             let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| files.ask(&mut job)));

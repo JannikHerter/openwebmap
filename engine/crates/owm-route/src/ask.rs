@@ -6,39 +6,48 @@
 //! ```
 //!
 //! For the times to several places at once (at most [`MOST`]), without the ways, `to` has all their coordinates.
-//! They are for the usual car: a `top_speed` is refused.
+//! They are for the usual vehicle: a `top_speed` is refused.
 //!
 //! ```text
 //! {"from": [6.1296, 49.6116], "to": [5.98, 49.4958, 6.07, 49.52]}
 //! {"release": "…", "live": null, "times": [{"time": 1409.2, "cost": 1691.9}, null]}
 //! ```
 //!
+//! `"vehicle": "bike-city"` asks for another one than a car ([`Vehicle::NAMES`]); a `top_speed` is only for cars.
+//!
 //! Places are longitude and latitude, times seconds, lengths metres, the line an encoded polyline with six digits.
 //! `route` is null if there is no way or no road near an end. A question with something this engine doesn't know
 //! (yet) is refused with `{"error": "…"}` instead of being answered as if it weren't there.
 
-use crate::cost::Car;
 use crate::data::Data;
 use crate::route::many::{Many, ManyJob, Trip};
 use crate::route::{Answer, Request, RouteJob};
+use crate::vehicle::Vehicle;
 use owm_graph::shapes::Point;
 use owm_store::{Job, Step, Store};
 use std::fmt::Write;
 use std::rc::Rc;
 
-/// A question's fields: a number, or a list of numbers.
-fn fields(text: &str) -> Option<Vec<(&str, Vec<f64>)>> {
+/// A question's fields: a text, or a number or a list of numbers.
+fn fields(text: &str) -> Option<Vec<(&str, &str, Vec<f64>)>> {
     let mut rest = text.trim().strip_prefix('{')?.strip_suffix('}')?.trim();
     let mut out = Vec::new();
     while !rest.is_empty() {
         let (name, after) = rest.strip_prefix('"')?.split_once('"')?;
         let after = after.trim_start().strip_prefix(':')?.trim_start();
-        let (list, after) = match after.strip_prefix('[') {
-            Some(l) => l.split_once(']')?,
-            None => after.split_at(after.find(',').unwrap_or(after.len())),
+        let after = if let Some(after) = after.strip_prefix('"') {
+            let (word, after) = after.split_once('"')?;
+            out.push((name, word, Vec::new()));
+            after
+        } else {
+            let (list, after) = match after.strip_prefix('[') {
+                Some(l) => l.split_once(']')?,
+                None => after.split_at(after.find(',').unwrap_or(after.len())),
+            };
+            let numbers = list.split(',').map(|v| v.trim().parse::<f64>().ok().filter(|v| v.is_finite()));
+            out.push((name, "", numbers.collect::<Option<_>>()?));
+            after
         };
-        let numbers = list.split(',').map(|v| v.trim().parse::<f64>().ok().filter(|v| v.is_finite()));
-        out.push((name, numbers.collect::<Option<_>>()?));
         rest = after.trim_start();
         if let Some(more) = rest.strip_prefix(',') {
             rest = more.trim_start();
@@ -62,9 +71,12 @@ fn point(v: &[f64]) -> Option<Point> {
 pub const MOST: usize = 100;
 
 pub fn parse(text: &str) -> Result<Many, String> {
-    let (mut from, mut to, mut car) = (None, None, Car::default());
-    for (name, v) in fields(text).ok_or("not a question")? {
+    let (mut from, mut to, mut vehicle, mut top_speed) = (None, None, Vehicle::default(), None);
+    for (name, word, v) in fields(text).ok_or("not a question")? {
         let wrong = || format!("{name} is wrong");
+        if v.is_empty() && matches!(name, "from" | "to" | "top_speed" | "now") {
+            return Err(wrong());
+        }
         match name {
             "from" => from = Some(point(&v).ok_or_else(wrong)?),
             "to" => {
@@ -73,20 +85,25 @@ pub fn parse(text: &str) -> Result<Many, String> {
             }
             "top_speed" => match v[..] {
                 // the hierarchy is made for 140 km/h: with a much lower speed it would look in the wrong places
-                [s] if (100.0..=250.0).contains(&s) => car.top_speed = s as u32,
+                [s] if (100.0..=250.0).contains(&s) => top_speed = Some(s as u32),
                 _ => return Err(wrong()),
             },
+            "vehicle" => vehicle = Vehicle::named(word).ok_or_else(wrong)?,
             // for live speeds, which this answer says it doesn't have
             "now" => {}
             _ => return Err(format!("{} is unknown", name.escape_default().to_string().replace('\\', ""))),
         }
     }
     let (from, to) = (from.ok_or("from is missing")?, to.ok_or("to is missing")?);
-    // the hierarchy's times are the usual car's, and only a route works them out again
-    if to.len() != 1 && car != Car::default() {
-        return Err("top_speed needs a single destination".into());
+    if let Some(speed) = top_speed {
+        // the hierarchy's times are the usual car's, and only a route works them out again
+        if to.len() != 1 {
+            return Err("top_speed needs a single destination".into());
+        }
+        let Vehicle::Car(car) = &mut vehicle else { return Err("top_speed is for cars".into()) };
+        car.top_speed = speed;
     }
-    Ok(Many { from, to, car })
+    Ok(Many { from, to, vehicle })
 }
 
 /// Google's encoded polyline, with six digits.
@@ -153,11 +170,17 @@ pub enum Asked {
 }
 
 impl Asked {
-    pub fn new(data: Rc<Data>, request: &[u8]) -> Self {
-        match str::from_utf8(request).map_err(|_| "not a text".into()).and_then(parse) {
-            Ok(m) => match m.to[..] {
+    /// `data`: the files for a vehicle, by its name.
+    pub fn new(data: impl Fn(&str) -> Option<Rc<Data>>, request: &[u8]) -> Self {
+        let ask = str::from_utf8(request).map_err(|_| "not a text".into()).and_then(parse);
+        let ready = ask.and_then(|m| {
+            let name = m.vehicle.name();
+            Ok((data(name).ok_or_else(|| format!("no files for {name}"))?, m))
+        });
+        match ready {
+            Ok((data, m)) => match m.to[..] {
                 [to] => {
-                    let r = Request { from: m.from, to, car: m.car };
+                    let r = Request { from: m.from, to, vehicle: m.vehicle };
                     Asked::Route(data.clone(), Box::new(RouteJob::new(data, r)))
                 }
                 _ => Asked::Times(data.clone(), Box::new(ManyJob::new(data, m))),
@@ -201,8 +224,12 @@ mod tests {
         )
         .unwrap();
         let to = vec![(5_980_000, -49_495_800)];
-        assert_eq!((r.from, r.to, r.car.top_speed), ((6_129_600, 49_611_600), to, 100));
+        assert_eq!((r.from, r.to, r.vehicle.top_speed()), ((6_129_600, 49_611_600), to, 100));
         assert_eq!(parse("{\"from\":[1,2],\"to\":[1,2,3,4]}").unwrap().to.len(), 2);
+        for name in Vehicle::NAMES {
+            let r = parse(&format!("{{\"from\":[1,2],\"vehicle\":\"{name}\",\"to\":[1,2]}}")).unwrap();
+            assert_eq!(r.vehicle.name(), name);
+        }
     }
 
     #[test]
@@ -214,7 +241,14 @@ mod tests {
             ("{\"from\":[1,99],\"to\":[1,2]}", "from is wrong"),
             ("{\"from\":[1,2],\"to\":[1,2,3]}", "to is wrong"),
             ("{\"from\":[1,2],\"to\":[1,2],\"avoid\":1}", "avoid is unknown"),
+            ("{\"from\":[1,2],\"to\":[1,2],\"avoid\":\"ferries\"}", "avoid is unknown"),
             ("{\"from\":[1,nan]}", "not a question"),
+            ("{\"from\":[1,2],\"to\":[1,2],\"vehicle\":\"boat\"}", "vehicle is wrong"),
+            ("{\"from\":[1,2],\"to\":\"here\"}", "to is wrong"),
+            (
+                "{\"from\":[1,2],\"to\":[1,2],\"top_speed\":100,\"vehicle\":\"bike-city\"}",
+                "top_speed is for cars",
+            ),
             ("{\"from\":[1,2],\"to\":[1,2,3,4],\"top_speed\":100}", "top_speed needs a single destination"),
         ];
         for (text, why) in wrong {

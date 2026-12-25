@@ -1,12 +1,15 @@
-//! Writes the packs `graph` and `hierarchy.car` of a part of a Valhalla graph, and `manifest.json` next to them.
+//! Writes the packs `graph` and `hierarchy.<vehicle>` of a part of a Valhalla graph, and `manifest.json` next to them.
 //! From a pack of `graph-pack` (`<file>.pack`) it takes all roads: the box is only noted in the manifest, and `--name`,
-//! `--block` and `--limits` are that program's.
+//! `--block` and `--limits` are that program's. The folder's own `graph.pack` stays as it is: for another vehicle.
 //!   route-build <valhalla_tiles.tar | graph.pack> <west,south,east,north> <folder> [--name release] [--block junctions]
 //!     [--cell states] [--kb size of a search block] [--fast states] [--part junctions] [--limits]
+//!     [--vehicle name]
+//! `--vehicle`: `car`, or `bike-city` and so on ([`Vehicle::NAMES`]).
 //! `--part`: works on parts of so many junctions, one after the other, which takes less memory.
 //! `--limits`: driving speeds follow the tagged speed limit. The order is kept in the folder for the next time.
 
 use graph_pack::{convert, order, valhalla};
+use owm_route::vehicle::Vehicle;
 use route_build::{graph, tree};
 use std::fs::File;
 
@@ -47,6 +50,7 @@ fn main() {
     tree::write(
         folder,
         &tree::Options {
+            vehicle: option("--vehicle").map_or(o.vehicle, |v| Vehicle::named(&v).expect("a vehicle")),
             cell: number("--cell", o.cell as usize) as u32,
             kb: number("--kb", o.kb as usize) as f32,
             fast: number("--fast", o.fast as usize) as u32,

@@ -1,11 +1,11 @@
 //! The files behind a route: unpacks their blocks and keeps those used last.
 
-use crate::cost::Car;
 use crate::fast::{self, Fast};
 use crate::files::{self, LISTS, Links, Near, PLACES_ZOOM, Part, Places};
 use crate::route::End;
 use crate::snap;
 use crate::states::{BlockKey, Roads};
+use crate::vehicle::{Mode, Vehicle};
 use owm_graph::block::{self, Block, Dictionary};
 use owm_graph::rans::Tables;
 use owm_graph::shapes::{self, Point, Shapes};
@@ -26,6 +26,7 @@ const FAR: i64 = 40;
 
 /// One release of the graph and a hierarchy made for it.
 pub struct Data {
+    mode: Mode,
     pub graph: Dataset,
     pub tree: Dataset,
     clock: Cell<u64>,
@@ -35,7 +36,7 @@ pub struct Data {
     parts: Kept<(bool, u32), Part>,
     fast: Kept<BlockKey, Fast>,
     /// The searches around destinations that were asked about, `None` where there is no road.
-    ends: Kept<(Point, Car), Option<End>>,
+    ends: Kept<(Point, Vehicle), Option<End>>,
 }
 
 /// All results, or what stopped them. Goes on after a miss, so that everything missing is asked for at once.
@@ -89,8 +90,10 @@ fn keep<K: Ord + Copy, T>(kept: &Kept<K, T>, key: K, value: T, clock: &Cell<u64>
 }
 
 impl Data {
-    pub fn new(graph: Dataset, tree: Dataset) -> Self {
+    /// `mode`: whose hierarchy `tree` is.
+    pub fn new(graph: Dataset, tree: Dataset, mode: Mode) -> Self {
         Data {
+            mode,
             graph,
             tree,
             clock: Cell::new(0),
@@ -166,12 +169,12 @@ impl Data {
     }
 
     /// The search around a destination, if it has been made: `None` in it means that there is no road.
-    pub(crate) fn end(&self, at: Point, car: Car) -> Option<Rc<Option<End>>> {
-        known(&self.ends, (at, car), &self.clock)
+    pub(crate) fn end(&self, at: Point, vehicle: Vehicle) -> Option<Rc<Option<End>>> {
+        known(&self.ends, (at, vehicle), &self.clock)
     }
 
-    pub(crate) fn keep_end(&self, at: Point, car: Car, end: Option<End>) -> Rc<Option<End>> {
-        keep(&self.ends, (at, car), end, &self.clock)
+    pub(crate) fn keep_end(&self, at: Point, vehicle: Vehicle, end: Option<End>) -> Rc<Option<End>> {
+        keep(&self.ends, (at, vehicle), end, &self.clock)
     }
 
     /// How long an arc of the hierarchy takes, in milliseconds.
@@ -224,7 +227,7 @@ impl Data {
     /// Some blocks as one graph.
     pub fn roads(&self, s: &Store, keys: &BTreeSet<BlockKey>) -> Result<Roads, Stop> {
         let blocks = gather(keys.iter().map(|&k| Ok((k, self.block(s, k)?))))?;
-        Ok(Roads::new(self.shared(s)?.0, blocks))
+        Ok(Roads::new(self.mode, self.shared(s)?.0, blocks))
     }
 
     /// `None`: the graph has nothing in this map cell.

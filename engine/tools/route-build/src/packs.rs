@@ -2,6 +2,7 @@
 
 use owm_route::data::Data;
 use owm_route::files::VERSION;
+use owm_route::vehicle::{Mode, Vehicle};
 use owm_store::{
     Built, Codec, Dataset, Job, Kind, PackWriter, Store, TRAILER, Traffic, Trailer, drive, retry,
 };
@@ -48,6 +49,11 @@ pub fn entry(name: &str, b: &Built) -> String {
     )
 }
 
+/// The name of a vehicle's pack.
+pub fn hierarchy(vehicle: &Vehicle) -> String {
+    format!("hierarchy.{}", vehicle.name())
+}
+
 /// The files of a folder, read as an app does.
 pub struct Files {
     pub store: Store,
@@ -64,18 +70,23 @@ fn field(manifest: &str, pack: &str, name: &str) -> Option<u64> {
 }
 
 impl Files {
-    /// The hierarchy may still be missing.
+    /// Those for a car.
     pub fn open(folder: &str) -> Self {
+        Self::of(folder, &Vehicle::default())
+    }
+
+    /// The hierarchy may still be missing.
+    pub fn of(folder: &str, vehicle: &Vehicle) -> Self {
         let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
         let store = Store::new(256 << 20);
         let mut files = Vec::new();
-        let sets = ["graph", "hierarchy.car"].map(|name| {
+        let sets = ["graph", &hierarchy(vehicle)].map(|name| {
             let Some(len) = field(&manifest, name, "len") else { return Dataset(Vec::new()) };
             files.push(File::open(format!("{folder}/{name}.pack")).unwrap());
             Dataset(vec![store.open(len, field(&manifest, name, "root").unwrap())])
         });
         let [graph, tree] = sets;
-        Files { store, data: Rc::new(Data::new(graph, tree)), files, loaded: vec![0; 2] }
+        Files { store, data: Rc::new(Data::new(graph, tree, vehicle.mode())), files, loaded: vec![0; 2] }
     }
 
     /// Only a graph.
@@ -88,7 +99,7 @@ impl Files {
         let graph = Dataset(vec![store.open(len, Trailer::parse(&end).unwrap().root)]);
         Files {
             store,
-            data: Rc::new(Data::new(graph, Dataset(Vec::new()))),
+            data: Rc::new(Data::new(graph, Dataset(Vec::new()), Mode::Car)),
             files: vec![file],
             loaded: vec![0; 2],
         }

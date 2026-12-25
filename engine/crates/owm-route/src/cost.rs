@@ -5,17 +5,15 @@
 use owm_graph::block::{Edge, Node, Way, side};
 use owm_graph::turns::{Arm, Turn};
 
-/// Cars, and cars with several people in them. A road only for the second kind isn't one for us (`is_hov_only`):
-/// many farm tracks have just that bit.
-const CAR: u64 = 1 | 1 << 7;
 const RAMP: u32 = 1;
 const TURN_CHANNEL: u32 = 2;
-const TRACK: u32 = 3;
-const ALLEY: u32 = 5;
-const LIVING_STREET: u32 = 10;
-const SERVICE: u32 = 11;
-const FERRY: u32 = 41;
-const RAIL_FERRY: u32 = 42;
+pub const TRACK: u32 = 3;
+pub const ALLEY: u32 = 5;
+pub const LIVING_STREET: u32 = 10;
+pub const SERVICE: u32 = 11;
+pub const STEPS: u32 = 26;
+pub const FERRY: u32 = 41;
+pub const RAIL_FERRY: u32 = 42;
 const IMPASSABLE: u32 = 7;
 /// Never passable.
 pub const CLOSED: u32 = u32::MAX / 4;
@@ -24,6 +22,9 @@ pub const CLOSED: u32 = u32::MAX / 4;
 const TURN: [u32; 8] = [500, 750, 1000, 1500, 9500, 3500, 2500, 750];
 /// Tenths, by how dense the roads are around a junction.
 const DENSITY: [u32; 16] = [10, 10, 10, 10, 10, 11, 12, 13, 14, 16, 19, 22, 25, 28, 31, 35];
+
+/// What a bad surface adds to the factor, in fortieths.
+const SURFACE: [u32; 8] = [0, 0, 0, 2, 4, 10, 20, 20];
 
 /// What the driver chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -51,7 +52,7 @@ pub enum Live {
     Closed,
 }
 
-/// One direction of a road, as far as a car cares.
+/// One direction of a road, as far as cars and bikes care.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Lane {
     pub open: bool,
@@ -66,17 +67,28 @@ pub struct Lane {
     pub class: u32,
     /// km/h
     pub speed: u32,
-    /// What a bad surface adds to the factor, in fortieths.
-    surface: u32,
+    /// 0 = smooth asphalt … 6 = a path
+    pub surface: u32,
+    pub lanes: u32,
+    /// 0 = none, 1 = shared, 2 = its own, 3 = apart from the road
+    pub cycle_lane: u32,
+    pub shoulder: bool,
+    pub truck_route: bool,
+    /// Part of a signed route for bikes.
+    pub cycle_route: bool,
+    /// Cyclists should use the path next to it.
+    pub sidepath: bool,
+    pub dismount: bool,
 }
 
 impl Lane {
-    pub fn new(way: &Way, reversed: bool) -> Self {
+    /// `access`: the bit of who wants to know whether it is open.
+    pub fn new(way: &Way, reversed: bool, access: u64) -> Self {
         let s = side(way, reversed);
         let bits = |w: u64, at: u32, n: u32| (w >> at) as u32 & ((1 << n) - 1);
         let surface = bits(s[0], 57, 3);
         Lane {
-            open: s[1] & 1 == 1 && surface != IMPASSABLE,
+            open: s[1] & access != 0 && surface != IMPASSABLE,
             destination_only: s[2] & 1 == 1,
             internal: bits(s[1], 48, 1) == 1,
             toll: bits(s[0], 60, 1) == 1,
@@ -86,13 +98,16 @@ impl Lane {
             kind: bits(s[0], 40, 6),
             class: bits(s[0], 54, 3),
             speed: bits(s[0], 0, 8).max(1),
-            surface: [0, 0, 0, 2, 4, 10, 20, 20][surface as usize],
+            surface,
+            lanes: bits(s[0], 46, 4),
+            cycle_lane: bits(s[1], 37, 2),
+            shoulder: bits(s[1], 44, 1) == 1,
+            truck_route: bits(s[0], 62, 1) == 1,
+            cycle_route: bits(s[1], 39, 1) == 1,
+            sidepath: bits(s[1], 40, 1) == 1,
+            dismount: bits(s[1], 41, 1) == 1,
         }
     }
-}
-
-pub fn passable(n: &Node) -> bool {
-    u64::from(n.access) & CAR != 0
 }
 
 /// A left turn onto a very short road inside a junction: another left turn after it is a U-turn.
@@ -129,7 +144,7 @@ impl Car {
             FERRY => 40,
             RAIL_FERRY => 112,
             _ => 34 + u32::from(e.density),
-        } + lane.surface;
+        } + SURFACE[lane.surface as usize & 7];
         if self.avoid_motorways {
             factor += [320, 160, 0, 0, 0, 0, 0, 0][lane.class as usize];
         }

@@ -1,7 +1,7 @@
 # Routes from static files
 
 The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
-Not in the apps yet. It answers the car's fastest way without live traffic, by the same rules and costs as our Valhalla.
+Not in the apps yet. It answers the fastest way by car without live traffic, and the best one for a bike, by the same rules and costs as our Valhalla.
 
 | | |
 |---|---|
@@ -15,8 +15,8 @@ Not in the apps yet. It answers the car's fastest way without live traffic, by t
 A driver has to remember things: a turn restriction that has begun, or that streets for residents are only for the end of the way. So the search doesn't run on junctions but on
 **states**: a directed road plus what is remembered (`states.rs`). All rules are in that graph, and a plain hierarchy on top of it works.
 
-The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. Its costs are those of a car
-that drives 140 km/h at most: a top speed below 100 km/h is refused, because the best way could be elsewhere.
+The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. For cars its costs are those of
+one that drives 140 km/h at most: a top speed below 100 km/h is refused, because the best way could be elsewhere.
 
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
    the route can begin or end on each of its roads, as with Valhalla.
@@ -32,6 +32,14 @@ below its lower end, `--fast`). All turns behind such shortcuts are in the secti
 search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. A lower
 top speed counts there too, but only the usual car's fast roads are compared. With a wish to avoid something it reads whole blocks everywhere.
 
+## Bikes
+
+Each vehicle has a hierarchy of its own over the same `graph.pack` (`vehicle.rs`): `car`, and the four kinds of bikes the apps offer, `bike-city`, `bike-road`, `bike-mountain` and
+`bike-electric`. A device loads only the one it needs. `bike.rs` has Valhalla's costs for cyclists in whole numbers: their speed by slope and surface, traffic, cycle lanes, hills.
+For them a street for residents isn't closed but costs more, and a turn restriction that is only for other vehicles doesn't count.
+
+These wishes are part of the hierarchy, so they can't be changed for one question: a cycling speed of one's own or avoiding ferries needs other weights, which don't exist yet.
+
 ## Times to many places
 
 For a list of search results only the times matter, not the ways (`owm-route/src/route/many.rs`). A question with several destinations (at most 100) searches from the start once, and
@@ -44,15 +52,16 @@ refused, because the hierarchy's times can't be worked out again for another spe
 
 ## Files
 
-`graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.car.pack` has the hierarchy for one kind of costs. The sections are
-described in `owm-route/src/files.rs`. Those of the routing part have **version 0: they will change, so don't ship files with them.** `manifest.json` names both packs.
+`graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.<vehicle>.pack` has the hierarchy for one vehicle. The sections are
+described in `owm-route/src/files.rs`. Those of the routing part have **version 0: they will change, so don't ship files with them.** `manifest.json` names all packs.
 
 ```bash
 cd engine
 cargo build --release -p route-build
 target/release/route-build valhalla_tiles.tar 5.7,49.4,6.6,50.2 out --name try     # west,south,east,north
-target/release/route-ask out 6.13,49.61 5.98,49.49
-target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them. With "to":[lon,lat,lon,lat,…] the times
+target/release/route-build out/graph.pack 5.7,49.4,6.6,50.2 out --vehicle bike-city         # adds a vehicle to the folder
+target/release/route-ask out 6.13,49.61 5.98,49.49                     # with --vehicle bike-city for the bike, also with all of the following
+target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them. With "to":[lon,lat,lon,lat,…] the times, for a bike with "vehicle":"bike-city" too
 target/release/route-ask out --routes 60 --truth                       # against a search over the whole graph
 target/release/route-ask out --routes 1000 --near 200 --truth          # destinations close to the start, often behind it on its road
 target/release/route-ask out --many 20 --around 5000 --here            # times to 20 places around each start, next to single routes
@@ -88,4 +97,4 @@ OWM_TILES=$PWD/out pnpm dev:web
 ```
 
 Open `/engine-lab.html` and tap the start and the destination, or add `?route=6.13,49.61;5.98,49.49`. With `?times=6.13,49.61` it shows the driving times to
-100 places around a pin that can be dragged.
+100 places around a pin that can be dragged, with `&vehicle=bike-city` both are a bike's.
