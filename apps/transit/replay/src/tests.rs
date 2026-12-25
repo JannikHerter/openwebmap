@@ -295,6 +295,22 @@ fn a_line_that_is_cut_is_not_waited_for() {
     assert_eq!(ride::adaptive(&mut Scan::new(&w), 0, 8 * hour, 2, &Model::learned(&l), true).arrival, 29_700 + 2 * hour);
 }
 
+/// The tram came 18 minutes early to where it waits, and leaves on time: nobody is there before it has left, so that a change it
+/// could be too late for doesn't lead round in circles.
+#[test]
+fn early_where_it_waits_is_not_early_after_it() {
+    let (_, mut tram) = ride_of(4, &[(3, 21_000), (0, 22_800), (1, 22_800), (2, 23_100)], true);
+    tram[1].real_arr -= 1080;
+    let mut w = World::from_trips(4, &[(4, tram)], 60);
+    w.walks[0].push((1, 240));
+    w.walks[1].push((0, 240));
+    let mut s = Scan::new(&w);
+    let here = Here { stop: 0, ready: 21_900, now: 21_900, aboard: None };
+    s.plan(here, 2, &Model::Point { buffer: 0, tight: 0.0, usual: Vec::new(), wary: None }, false, true);
+    assert_eq!(s.best(), 22_800);
+    s.narrow(Here { ready: 23_100, ..here }, 2, 10);
+}
+
 /// What is cancelled, and when one hears of it, as the converters write it down.
 #[test]
 fn a_cancellation_is_only_where_it_is_said() {

@@ -274,6 +274,11 @@ impl<'a> Scan<'a> {
     }
 
     #[cfg(test)]
+    pub fn best(&self) -> i32 {
+        self.best
+    }
+
+    #[cfg(test)]
     pub fn until(&self) -> i32 {
         until(self.best)
     }
@@ -369,7 +374,8 @@ impl<'a> Scan<'a> {
         }
         let known = trip.cut && told;
         let (call, to) = (&w.calls[c as usize], &w.calls[c as usize + 1]);
-        let arr = (to.arr + self.info[t as usize].late).max(now);
+        // (one that came early to a stop where it waits leaves on time: it isn't early at the next one)
+        let arr = (to.arr + self.info[t as usize].late).max(dep);
         let mut on = false;
         for (k, slack) in [(0, self.short), (1, maybe.max(self.short))] {
             let b = &mut self.boarded[k][t as usize];
