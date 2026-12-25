@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Trial: the runbook's update and every way back in it, with the real scripts and services, on Luxembourg's data of two builds
 set -euo pipefail
+trap 'echo "::error::line $LINENO: $BASH_COMMAND"' ERR
 export HEALTH_QUERY=Luxembourg HEALTH_FROM=49.6116,6.1319 HEALTH_TO=49.4958,5.9806
 export REGION_UPDATE_REPO=owner/map GITHUB_API=http://127.0.0.1:9100 RELEASE_URL=http://127.0.0.1:9100/web
 U=scripts/data/region-update.sh
@@ -59,7 +60,7 @@ cut_step() {
   echo "-- the step $2, killed when: $1"
   setsid "$U" "$2" >cut.txt 2>&1 & pid=$!
   until eval "$1"; do kill -0 "$pid" 2>/dev/null || { cat cut.txt; echo "::error::$2 ended before it was cut"; exit 1; }; sleep 0.01; done
-  kill -9 -- "-$pid"; wait "$pid" 2>/dev/null || true; tail -4 cut.txt; ls -d data/valhalla* data/tiles/.next/* 2>/dev/null | tr '\n' ' '; echo
+  kill -9 -- "-$pid"; wait "$pid" 2>/dev/null || true; tail -4 cut.txt; { ls -d data/valhalla* data/tiles/.next/* 2>/dev/null || true; } | tr '\n' ' '; echo
 }
 R=data/jobs/region-update/data-b
 
