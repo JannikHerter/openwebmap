@@ -115,6 +115,12 @@ describe("licenseParts", () => {
     expect(licenseUrl("Otvorena dozvola")).toBe("https://data.gov.hr/otvorena-dozvola");
   });
 
+  it("knows the licences of Serbia's, Iceland's and Madrid's timetables", () => {
+    expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
+    expect(licenseUrl("SODL")).toBe("https://data.gov.rs/sr/pages/legal/terms/");
+    expect(licenseUrl("Strætó open data")).toBe("https://www.straeto.is/en/open-data");
+  });
+
   it("knows the Overture places' licences", () => {
     expect(licenseParts("Overture Maps Foundation, Foursquare (Apache-2.0)")).toEqual([
       "Overture Maps Foundation, Foursquare (",

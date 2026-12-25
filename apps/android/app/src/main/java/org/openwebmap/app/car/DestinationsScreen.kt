@@ -58,6 +58,7 @@ class DestinationsScreen(private val env: CarEnv) : Screen(env.carContext) {
         val places = env.container.places.places.value
         val home = places.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place
         val work = places.saved.firstOrNull { it.label == PlaceLabel.WORK }?.place
+        val limit = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
         val rows = buildList {
             // first: the host cuts a long list off, and this entry must not be what goes
             add(
@@ -71,11 +72,11 @@ class DestinationsScreen(private val env: CarEnv) : Screen(env.carContext) {
             home?.let { add(placeRow(env, it, R.drawable.ic_home, carContext.getString(R.string.home))) }
             work?.let { add(placeRow(env, it, R.drawable.ic_work, carContext.getString(R.string.work))) }
             val listed = HashSet(listOfNotNull(home?.id, work?.id))
-            for (saved in places.saved) if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star))
+            for (saved in places.saved.take(limit)) if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star))
             for (recent in places.recent) if (listed.add(recent.id)) add(placeRow(env, recent, R.drawable.ic_history))
         }
         val list = ItemList.Builder()
-        rows.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)).forEach(list::addItem)
+        rows.take(limit).forEach(list::addItem)
         return listTemplate(carContext.getString(R.string.carDestinations)).setSingleList(list.build()).build()
     }
 }

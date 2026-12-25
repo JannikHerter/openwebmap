@@ -833,7 +833,7 @@ private const val DESCRIPTION_WAIT_MS = 280L
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND, UNSUPPORTED_LINK }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND, UNSUPPORTED_LINK, SAVED_FULL, SAVED_NOT_STORED }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -2058,18 +2058,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * A reported place among the saved ones, with the note's link: a reminder on this phone (a
-     * pin saved there before gets the link after its own note).
+     * pin saved there before gets the link after its own note). False when there is no room.
      */
-    fun saveReported(place: Place, note: String) = c.places.update { p ->
-        p.copy(
-            saved = withSaved(p.saved, place).map {
-                when {
-                    it.place.id != place.id || it.note?.contains(note) == true -> it
-                    it.note.isNullOrBlank() -> it.copy(note = note)
-                    else -> it.copy(note = "${it.note}\n$note".take(org.openwebmap.app.core.model.MAX_NOTE))
-                }
-            },
-        )
+    fun saveReported(place: Place, note: String): Boolean = changeSaved { saved ->
+        withSaved(saved, place)?.map {
+            when {
+                it.place.id != place.id || it.note?.contains(note) == true -> it
+                it.note.isNullOrBlank() -> it.copy(note = note)
+                else -> it.copy(note = "${it.note}\n$note".take(org.openwebmap.app.core.model.MAX_NOTE))
+            }
+        }
     }
 
     /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */
@@ -2671,12 +2669,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- saved places -------------------------------------------------------------------------
 
-    fun toggleSaved(place: Place) = c.places.update { p ->
-        if (p.saved.any { it.place.id == place.id }) p.copy(saved = withoutSaved(p.saved, place.id))
-        else p.copy(saved = withSaved(p.saved, place))
+    init {
+        viewModelScope.launch { c.places.notStored.collect { _notices.trySend(Notice.SAVED_NOT_STORED) } }
     }
 
-    fun toggleLabel(place: Place, label: PlaceLabel) = c.places.update { it.copy(saved = withLabel(it.saved, place, label)) }
+    /** Changes the saved places. `change` gives null when there is no room: they stay, and the user is told. */
+    private fun changeSaved(change: (List<SavedPlace>) -> List<SavedPlace>?): Boolean {
+        var full = false
+        c.places.update { p ->
+            val next = change(p.saved)
+            full = next == null
+            if (next == null || next === p.saved) p else p.copy(saved = next)
+        }
+        if (full) _notices.trySend(Notice.SAVED_FULL)
+        return !full
+    }
+
+    fun toggleSaved(place: Place) = changeSaved { saved ->
+        if (saved.any { it.place.id == place.id }) withoutSaved(saved, place.id) else withSaved(saved, place)
+    }
+
+    fun toggleLabel(place: Place, label: PlaceLabel) = changeSaved { withLabel(it, place, label) }
 
     fun clearRecent() {
         val recent = places.value.recent
@@ -2730,7 +2743,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun acceptImport() {
         val offered = _importOffer.value
         _importOffer.value = emptyList()
-        // what doesn't fit into the saved places stays out (the next save would drop it again)
+        // what doesn't fit into the saved places stays out
         c.places.update { it.copy(saved = mergePlaces(it.saved, offered).saved) }
     }
 

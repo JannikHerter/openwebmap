@@ -112,6 +112,13 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows the licences of Serbia's, Iceland's and Madrid's timetables`() {
+        assertEquals(listOf("CRTM open data" to "https://www.crtm.es/licencia-de-uso"), urls("CRTM (CRTM open data)"))
+        assertEquals(listOf("SODL" to "https://data.gov.rs/sr/pages/legal/terms/"), urls("Grad Beograd (SODL)"))
+        assertEquals(listOf("Strætó open data" to "https://www.straeto.is/en/open-data"), urls("ASHB (Strætó open data)"))
+    }
+
+    @Test
     fun `knows the Overture places' licences`() {
         val apache = "https://www.apache.org/licenses/LICENSE-2.0"
         assertEquals(

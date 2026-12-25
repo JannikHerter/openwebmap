@@ -1,4 +1,5 @@
 import type { WarningSeverity, WarningsResponse, WeatherWarning } from "@openwebmap/shared";
+import { type Feed, feedOf } from "../feeds.ts";
 import { type Area, areaOf, inArea, type Ring } from "./areas.ts";
 import { GEOSPHERE_WARNINGS_URL, parseGeosphere } from "./geosphere.ts";
 import type { MeteoAlarm } from "./meteoalarm.ts";
@@ -230,6 +231,12 @@ function pointsBox(points: Array<[number, number]>): Shape["bbox"] {
 }
 
 export class WarningStore {
+  private readonly status = {
+    de: feedOf("warnings-de"),
+    nl: feedOf("warnings-nl"),
+    at: feedOf("warnings-at"),
+    lu: feedOf("warnings-lu"),
+  };
   private areas: Area[] = [];
   private knmi: Area[] = [];
   /** Austria (GeoSphere) and Luxembourg (MeteoLux). */
@@ -318,6 +325,7 @@ export class WarningStore {
     });
     if (!res.ok) throw new Error(`DWD warnings: HTTP ${res.status}`);
     this.set(parseDwd((await res.json()) as { features?: DwdFeature[] }));
+    this.status.de.ok(this.areas.length);
   }
 
   /** Austria: every warning with its area, in one answer (~30 kB). */
@@ -328,6 +336,7 @@ export class WarningStore {
     });
     if (!res.ok) throw new Error(`GeoSphere warnings: HTTP ${res.status}`);
     this.geosphere = parseGeosphere((await res.json()) as Parameters<typeof parseGeosphere>[0]);
+    this.status.at.ok(this.geosphere.length);
   }
 
   /** The last answers per MeteoLux point ("lat,long"), by language. */
@@ -387,6 +396,7 @@ export class WarningStore {
       }),
     );
     if (!now.length) throw new Error(`MeteoLux warnings: ${errors.join("; ")}`);
+    this.status.lu.ok(this.meteolux.length);
     if (errors.length) throw new Error(`MeteoLux warnings, not all answered: ${errors.join("; ")}`);
   }
 
@@ -408,7 +418,8 @@ export class WarningStore {
     const files = ((await list.json()) as { files?: Array<{ filename: string }> }).files ?? [];
     const newest = files.find((f) => f.filename.endsWith(".json"));
     // KNMI publishes a new file only when the warnings change: one request a poll till then
-    if (!newest || newest.filename === this.knmiFile) return;
+    if (!newest) throw new Error("KNMI warnings: no file");
+    if (newest.filename === this.knmiFile) return this.status.nl.ok(this.knmi.length);
     const link = await this.fetchImpl(
       `${KNMI_DATASET}/files/${encodeURIComponent(newest.filename)}/url`,
       {
@@ -426,6 +437,12 @@ export class WarningStore {
     if (!file.ok) throw new Error(`KNMI warnings file: HTTP ${file.status}`);
     this.knmi = parseKnmi((await file.json()) as { warnings?: KnmiWarning[] });
     this.knmiFile = newest.filename;
+    this.status.nl.ok(this.knmi.length);
+  }
+
+  feeds() {
+    const { lu, ...others } = this.status;
+    return [...Object.values(others), ...(this.luxembourg.length ? [lu] : [])];
   }
 
   /**
@@ -438,7 +455,8 @@ export class WarningStore {
         this.knmiPause--;
         return Promise.resolve();
       }
-      return this.refreshKnmi()
+      return this.status.nl
+        .watch(() => this.refreshKnmi())
         .then(() => {
           this.knmiBackoff = 1;
           console.log(`${new Date().toISOString()} KNMI warnings: ${this.knmi.length} areas`);
@@ -456,12 +474,14 @@ export class WarningStore {
     setInterval(knmi, 600_000).unref();
     const poll = (
       name: string,
+      feed: Feed,
       refresh: () => Promise<void>,
       count: () => number | string,
       ms: number,
     ) => {
       const go = () =>
-        refresh()
+        feed
+          .watch(refresh)
           .then(() => console.log(`${new Date().toISOString()} ${name} warnings: ${count()} areas`))
           .catch((err: unknown) =>
             console.warn(`${new Date().toISOString()} ${name} warnings failed: ${String(err)}`),
@@ -472,6 +492,7 @@ export class WarningStore {
     // GeoSphere's warnings change a few times a day (its own page asks every few minutes)
     poll(
       "GeoSphere",
+      this.status.at,
       () => this.refreshGeosphere(),
       () => this.geosphere.length,
       everyS * 1000,
@@ -480,13 +501,15 @@ export class WarningStore {
     if (this.luxembourg.length)
       poll(
         "MeteoLux",
+        this.status.lu,
         () => this.refreshMeteolux(),
         () =>
           `${this.meteolux.length}${this.meteoluxUnknown ? ` (${this.meteoluxUnknown} warnings of an unknown kind left out)` : ""}`,
         600_000,
       );
     const run = () =>
-      this.refresh()
+      this.status.de
+        .watch(() => this.refresh())
         .then(() =>
           console.log(`${new Date().toISOString()} weather warnings: ${this.areas.length} areas`),
         )

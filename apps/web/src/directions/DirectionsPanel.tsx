@@ -40,7 +40,11 @@ import {
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage, partialTransitCoverage } from "../transit/coverage.ts";
+import {
+  outsideTransitCoverage,
+  partialTransitCoverage,
+  type TransitGap,
+} from "../transit/coverage.ts";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
   RentalResults,
@@ -713,6 +717,13 @@ const MODES: Array<{
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
 
+/** What to say about a country's missing timetables. */
+const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
+  noTrains: "transitNoTrains",
+  noCities: "transitNoCities",
+  some: "transitIncomplete",
+};
+
 const nameOf = (country: string) => countryName(country) ?? country.toUpperCase();
 
 /** Countries with a working live traffic feed (from the traffic service), loaded once. */
@@ -1208,7 +1219,7 @@ export function DirectionsPanel() {
       {partly && (routeStatus === "ready" || routeStatus === "no-route") ? (
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t("transitIncomplete", { country: nameOf(partly) })}</span>
+          <span>{t(TRANSIT_GAP_TEXTS[partly.gap], { country: nameOf(partly.country) })}</span>
         </p>
       ) : null}
       {mode === "transit" ? (
