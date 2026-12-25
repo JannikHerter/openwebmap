@@ -6,8 +6,9 @@ import { addTrips, isRide, type Network } from "./network.ts";
  * The trips a strategy is made of: what MOTIS finds from each change if its vehicle is missed, and
  * from there again. MOTIS goes by what is foreseen now and never names a train that has
  * left before one gets there, although it may be late too. So each change is also looked at as if one
- * got there a quarter of an hour earlier. In the replay of real days that kept 85 to 88 % of what all trips
- * of the country together win (apps/transit/replay/README.md).
+ * got there a quarter of an hour earlier. In the replay of real days that kept 77 % of what all trips
+ * of the country together win (Germany; apps/transit/replay/README.md): a search inside MOTIS that
+ * looks at all of them is to take its place.
  */
 
 const MIN = 60_000;

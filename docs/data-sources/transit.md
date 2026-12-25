@@ -1787,7 +1787,8 @@ It means: take this connection for as long as its changes work out, and the best
 
 1. **The trips** (`search.ts`): what MOTIS finds from each change a minute after the vehicle has left, and from there again, up to four times and from
    60 places. MOTIS goes by what is foreseen now, so it never names a train that has left before one gets there, although that one may be late too. So
-   each change is also looked at as of a quarter of an hour before one gets there.
+   each change is also looked at as of a quarter of an hour before one gets there. In the replay of real days in Germany this kept 77 % (64 to 91) of what
+   looking at all trips wins. We had asked for 80, so a search inside MOTIS is to take its place before an app asks for it.
 2. **How late they are** (`delays.ts`, `delay-curves.json`): the chance of each delay by country, kind of vehicle, how late it is now and how far ahead the stop is.
    Measured for the same places and days as [how often a change fails](#missed-changes), but learned from the first of the two months only; elsewhere the guess that is described there. Made by
    `apps/transit/replay/delay_curves.py`. It includes that some vehicles don't run at all.
