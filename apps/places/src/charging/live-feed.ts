@@ -14,6 +14,7 @@ import { createInflateRaw } from "node:zlib";
 import type { ChargeLocation } from "@openwebmap/shared";
 import { type Feed, feedOf, type PlacesFeedId } from "../feeds.ts";
 import { firstEntry } from "../weather/mosmix.ts";
+import { inTurn } from "./in-turn.ts";
 import { IrveStateParser, IrveStationParser } from "./irve.ts";
 import { applyStates, type PointState, timeOf } from "./live-states.ts";
 import type { OcpdbSite } from "./ocpdb.ts";
@@ -265,21 +266,19 @@ function pricesOf(prices: Prices, party: string | undefined): Pick<Prices, "get"
   return { get: (id) => prices.get(`${party}/${id}`) };
 }
 
-/** After a failed download of the sites: again in an hour, or soon while there are none. */
+/**
+ * After a failed download of the sites: again in an hour, then in two, four … up to a day (France's file
+ * is 133 MB); while there are none in ten minutes, up to an hour.
+ */
 const RETRY_S = 3600;
 const FIRST_RETRY_S = 600;
 /** Room for a download that is slow or starts late. */
 const LATE_MS = 60_000;
 const MAX_UNPACKED = 200 << 20;
-const CACHE_MAX_AGE_MS = 7 * 86_400_000;
-
-/** One download and parse at a time over all these feeds: two at once add their peaks. */
-let turn: Promise<unknown> = Promise.resolve();
-function inTurn<T>(job: () => Promise<T>): Promise<T> {
-  const next = turn.then(job);
-  turn = next.catch(() => {});
-  return next;
-}
+/** Sites this old are better than none: Switzerland's file was empty for a week before we saw it. */
+const SITES_MAX_AGE_MS = 30 * 86_400_000;
+/** Counts stay this long without news, however often a feed is asked. */
+const MIN_STATES_MAX_AGE_MS = 15 * 60_000;
 
 export class LiveFeed {
   private readonly spec: LiveFeedSpec;
@@ -289,11 +288,13 @@ export class LiveFeed {
   private readonly fetchImpl: typeof fetch;
   private readonly cacheDir: string | undefined;
   private sites: OcpdbSites | undefined;
-  /** When the sites were downloaded, when to do it again, when the states were (ms). */
+  /** When the sites were downloaded, and when to do it again (ms). */
   private sitesAt = 0;
   private due = 0;
-  private statesAt = 0;
   private busy = false;
+  private failures = 0;
+  /** The sites that are shown with counts, and when their states were downloaded. */
+  private counted: { sites: OcpdbSites; at: number; matched: number } | undefined;
   private readonly status: { sites: Feed; live: Feed };
 
   constructor(
@@ -315,10 +316,10 @@ export class LiveFeed {
 
   /**
    * Counts from a feed that stopped answering, or a file nobody writes any more, look live: they
-   * go after two polls without news.
+   * go after two polls without news, but not within a quarter of an hour.
    */
   private get maxAgeMs(): number {
-    return this.spec.statesEveryS * 3000 + LATE_MS;
+    return Math.max(MIN_STATES_MAX_AGE_MS, this.spec.statesEveryS * 3000 + LATE_MS);
   }
 
   private readonly load: Load = async (url, parser) => {
@@ -344,14 +345,20 @@ export class LiveFeed {
     await this.spec.sites(this.load, (station) => collector.add(station));
     const sites = collector.finish();
     const before = this.sites?.added ?? 0;
-    // half a file parses too (a CSV has no end): the last good one stays
-    if (!sites.added || sites.added < before / 2)
-      throw new Error(`only ${sites.added} sites, before ${before}`);
+    // an empty or halved list is an outage or a file cut off (a CSV has no end): the last good one
+    // stays, for a month; a smaller one that lasts as long is the truth
+    const old = Date.now() - this.sitesAt > SITES_MAX_AGE_MS;
+    if (!sites.added || (sites.added < before / 2 && !old))
+      throw new Error(
+        before
+          ? `the list has only ${sites.added} sites, keeping the ${before} of ${new Date(this.sitesAt).toISOString()}`
+          : "the list has no sites",
+      );
+    if (sites.added < before * 0.9) this.warn(`only ${sites.added} sites now, before ${before}`);
     if (collector.misplaced)
       this.log(`${collector.misplaced} stations outside ${this.spec.country}`);
     this.sites = sites;
     this.sitesAt = Date.now();
-    this.statesAt = 0;
     this.status.sites.ok(sites.added);
     await this.save(sites);
   }
@@ -374,9 +381,10 @@ export class LiveFeed {
     );
     if (at - written > this.maxAgeMs)
       throw new Error(`states from ${new Date(written).toISOString()}`);
-    const known = applyStates(sites, states);
-    if (!known) throw new Error("no charge point has a state");
-    this.statesAt = at;
+    // (checked before the last states are overwritten)
+    const least = this.counted ? Math.ceil(this.counted.matched / 2) : 1;
+    const { known, matched } = applyStates(sites, states, at, least);
+    this.counted = { sites, at, matched };
     let dataAt = 0;
     for (const s of states) if (s.at <= at && s.at > dataAt) dataAt = s.at;
     this.status.live.ok(known, { dataAt });
@@ -388,6 +396,7 @@ export class LiveFeed {
     if (!this.served().includes(country)) {
       if (this.sites) this.store.drop(source);
       this.sites = undefined;
+      this.counted = undefined;
       this.due = 0;
       return;
     }
@@ -396,10 +405,12 @@ export class LiveFeed {
       try {
         await this.status.sites.watch(() => this.refreshSites());
         this.due = this.sitesAt + this.spec.sitesEveryS * 1000;
+        this.failures = 0;
         this.log(`${this.sites?.added} sites, ${this.sites?.pointCount} charge points`);
       } catch (err) {
-        this.due = Date.now() + (this.sites ? RETRY_S : FIRST_RETRY_S) * 1000;
-        this.warn(err);
+        const [first, most] = this.sites ? [RETRY_S, 86_400] : [FIRST_RETRY_S, RETRY_S];
+        this.due = Date.now() + Math.min(first * 2 ** this.failures++, most) * 1000;
+        this.warn(`failed: ${String(err)}`);
       }
     }
     const { sites } = this;
@@ -407,11 +418,24 @@ export class LiveFeed {
     try {
       await this.status.live.watch(() => this.refreshStates());
     } catch (err) {
-      this.warn(err);
+      this.warn(`failed: ${String(err)}`);
     }
-    const live = Date.now() - this.statesAt <= this.maxAgeMs;
-    if (!live) applyStates(sites, []);
-    this.store.set(source, sites, new Date(live ? this.statesAt : this.sitesAt));
+    // new sites whose states didn't come: the old ones have no counts to keep
+    if (this.counted?.sites !== sites) this.counted = undefined;
+    this.store.set(source, sites, new Date(this.counted?.at ?? this.sitesAt));
+    this.dropOldCounts();
+  }
+
+  /** Also between the polls: one can wait for its turn, or for a slow server. */
+  private dropOldCounts(): void {
+    const { counted } = this;
+    if (!counted || Date.now() - counted.at <= this.maxAgeMs) return;
+    this.counted = undefined;
+    applyStates(counted.sites, []);
+    this.store.set(this.spec.source, counted.sites, new Date(this.sitesAt));
+    this.warn(
+      `no states since ${new Date(counted.at).toISOString()}: ${counted.sites.added} sites without counts`,
+    );
   }
 
   private file(): string | undefined {
@@ -442,13 +466,13 @@ export class LiveFeed {
     }
   }
 
-  /** The sites of the last download, up to a week old; their states come with the first poll. */
+  /** The sites of the last download, up to a month old; their states come with the first poll. */
   private loadCached(): void {
     const file = this.file();
     if (!file || !existsSync(file)) return;
     try {
       const at = statSync(file).mtimeMs;
-      if (Date.now() - at > CACHE_MAX_AGE_MS) return;
+      if (Date.now() - at > SITES_MAX_AGE_MS) return;
       const sites = new OcpdbSites();
       const parser = items<OcpdbSite>("sites", (site) => sites.addSite(site));
       readInPieces(file, (piece) => parser.push(piece));
@@ -469,8 +493,8 @@ export class LiveFeed {
     console.log(`${new Date().toISOString()} charging ${this.spec.source}: ${msg}`);
   }
 
-  private warn(err: unknown): void {
-    console.warn(`${new Date().toISOString()} charging ${this.spec.source} failed: ${String(err)}`);
+  private warn(msg: string): void {
+    console.warn(`${new Date().toISOString()} charging ${this.spec.source}: ${msg}`);
   }
 
   /** None while the country isn't served: a feed that is listed and never asked looks dead. */
@@ -483,18 +507,15 @@ export class LiveFeed {
       // a slow server: no second turn in the queue meanwhile
       if (this.busy) return;
       this.busy = true;
-      void inTurn(async () => {
-        // nor next to the store's big files (the German register: 85 MB while it is parsed)
-        await this.store.downloads;
-        await this.poll();
-      })
-        .catch((err: unknown) => this.warn(err))
+      void inTurn(() => this.poll())
+        .catch((err: unknown) => this.warn(`failed: ${String(err)}`))
         .finally(() => {
           this.busy = false;
         });
     };
     run();
     setInterval(run, this.spec.statesEveryS * 1000).unref();
+    setInterval(() => this.dropOldCounts(), LATE_MS).unref();
   }
 }
 

@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { namesOf } from "../src/charging/irve.ts";
+import { IrveStationParser, namesOf } from "../src/charging/irve.ts";
 import { LIVE_FEEDS, LiveFeed } from "../src/charging/live-feed.ts";
 import { applyStates, type PointState, quietMs, timeOf } from "../src/charging/live-states.ts";
+import { notPublic } from "../src/charging/not-public.ts";
 import { type OcpiTariff, ocpiPrice, ocpiStation } from "../src/charging/ocpi.ts";
 import { isIn, type Point, SiteCollector } from "../src/charging/site-collector.ts";
 import { ChargingStore } from "../src/charging/store.ts";
@@ -128,6 +129,62 @@ describe("France (IRVE)", () => {
     expect(namesOf("Freshmile | FR*FR1", "x", "x/LLJ6X0IPNKG1Y8")).toEqual({
       operator: "Freshmile",
     });
+  });
+
+  it("doesn't know the power of a Type 2 socket that is given a fast charger's", () => {
+    const powerOf = (kw: string, ccs = "false") => {
+      const plugs: Record<string, number> = {};
+      const parser = new IrveStationParser((s) => {
+        for (const p of s.points[0]?.plugs ?? []) plugs[p.plug] = p.powerKw;
+      });
+      parser.push(
+        Buffer.from(
+          `id_pdc_itinerance,consolidated_longitude,consolidated_latitude,prise_type_2,prise_type_combo_ccs,puissance_nominale\nFRABCE1,2,48,true,${ccs},${kw}\n`,
+        ),
+      );
+      parser.end();
+      return plugs;
+    };
+    expect(powerOf("22.08")).toEqual({ type2: 22 });
+    expect(powerOf("43.47")).toEqual({ type2: 43 });
+    expect(powerOf("300")).toEqual({ type2: 0 });
+    expect(powerOf("300", "true")).toEqual({ ccs: 300, type2: 0 });
+  });
+});
+
+describe("names of sites that aren't for everyone", () => {
+  it("leaves out staff's, tenants' and test devices", () => {
+    for (const name of [
+      "IKEA CHÂTRES - PARKING COLLABORATEURS",
+      "CNPE CATTENOM - FARADAY 1 - SALARIES",
+      "ORY EX - Parking PRO 4 (Réservé exclusivement aux Taxis et VTC)",
+      "[PRIVEE] HOTEL DE VILLE",
+      "Mitarbeiterparkplatz 1",
+      "Parkplatz 44 (Privat)",
+      "Ladestation (öffentlich nicht zugänglich)",
+      "Testumgebung swisscharge.ch",
+      "test2",
+      "INT_Demo",
+      "Businesspark Gwatt Intern 4",
+      "Henkilökunta",
+    ])
+      expect(notPublic(name), name).toBe(true);
+  });
+
+  it("keeps the others, whatever the word is part of", () => {
+    for (const name of [
+      "La Teste-de-Buch - Parking du Port",
+      "Hôpital Privé de Provence",
+      "MOBIVE | Saint-Privat | Rue des Tilleuls",
+      "JOYA Clienia Privatklinik Schlössli",
+      "IKEA BREST - COLLABORATEURS & CLIENTS",
+      "Borne Visiteurs / Collaborateurs",
+      "Privat und Öffentlich",
+      "NCT Test Centre",
+      "TESTO - FORBACH",
+      "MOBIVE | Astaffort | Parking Plateau",
+    ])
+      expect(notPublic(name), name).toBe(false);
   });
 });
 
@@ -302,11 +359,10 @@ describe("OCPI access points", () => {
   });
 });
 
+type Parts = Array<[type: string, price: number, vat?: number, restrictions?: object]>;
+
 describe("ad-hoc prices from OCPI tariffs", () => {
-  const tariff = (
-    components: Array<[type: string, price: number, vat?: number, restrictions?: object]>,
-    more: Partial<OcpiTariff> = {},
-  ) =>
+  const tariff = (components: Parts, more: Partial<OcpiTariff> = {}) =>
     ocpiPrice({
       currency: "EUR",
       elements: components.map(([type, price, vat, restrictions]) => ({
@@ -324,6 +380,9 @@ describe("ad-hoc prices from OCPI tariffs", () => {
     expect(tariff([["ENERGY", 0.1992, 25.5]])).toEqual({ currency: "EUR", kWh: 0.25 });
     // 0.42 with a rate of 6 % would be 0.4452: probably gross already
     expect(tariff([["ENERGY", 0.42, 6]])).toBeNull();
+    // the same operator's 0.5 makes 0.53, but only by chance
+    expect(tariff([["ENERGY", 0.5, 6]])).toBeNull();
+    expect(tariff([["ENERGY", 0.4245, 6]])).toEqual({ currency: "EUR", kWh: 0.45 });
     expect(tariff([["ENERGY", 0.52]])).toBeNull();
     expect(tariff([["ENERGY", 0.52]], { tax_included: "NO" })).toBeNull();
   });
@@ -386,6 +445,56 @@ describe("ad-hoc prices from OCPI tariffs", () => {
     // a contract's, and one without elements (Lithuania has some)
     expect(tariff([["ENERGY", 0.2]], { ...gross, type: "REGULAR" })).toBeUndefined();
     expect(tariff([], gross)).toBeNull();
+  });
+
+  it("names none next to a minimum price", () => {
+    const energy = (min_price: OcpiTariff["min_price"]) =>
+      tariff([["ENERGY", 0.3]], { tax_included: "YES", min_price });
+    expect(energy({ before_taxes: 0.5, after_taxes: 0.6275 })).toBeNull();
+    expect(energy("0.5000")).toBeNull();
+    for (const none of [null, 0, "0.0000", { before_taxes: 0 }])
+      expect(energy(none)).toEqual({ currency: "EUR", kWh: 0.3 });
+  });
+
+  it("takes the first price that holds, and a fee after some free hours as one that begins later", () => {
+    const gross = { tax_included: "YES" };
+    const price = { currency: "EUR", kWh: 0.5 };
+    const tariffs: Array<[Parts, unknown]> = [
+      [
+        [
+          ["ENERGY", 0.5],
+          ["TIME", 0, 0, { min_duration: 0, max_duration: 14400 }],
+          ["TIME", 3],
+        ],
+        price,
+      ],
+      // free at night only: neither "€0.05/min" nor none
+      [
+        [
+          ["ENERGY", 0.5],
+          ["TIME", 0, 0, { start_time: "22:00", end_time: "06:00" }],
+          ["TIME", 3],
+        ],
+        null,
+      ],
+      // Evlink: a price with dates that hold, then 0.001 for "none of the above"
+      [
+        [
+          ["ENERGY", 0.5, 0, { start_date: "2026-10-19", end_date: "2031-10-19" }],
+          ["ENERGY", 0.001],
+        ],
+        price,
+      ],
+      [
+        [
+          ["ENERGY", 0.5, 0, { start_time: "07:00", end_time: "18:00" }],
+          ["ENERGY", 0.001],
+        ],
+        null,
+      ],
+      [[["ENERGY", 0.5, 0, { end_date: "2026-12-26" }]], { currency: "EUR", kWh: 0.5 }],
+    ];
+    for (const [parts, expected] of tariffs) expect(tariff(parts, gross)).toEqual(expected);
   });
 
   it("shows none on a plug whose ad-hoc tariffs disagree or can't be read", () => {
@@ -618,6 +727,66 @@ describe("polling", () => {
     }
     serve([]);
     expect(status()).toEqual([]);
+  });
+
+  it("keeps the counts when an answer has no states, or hardly any", async () => {
+    let answer: unknown;
+    const { feed, sites } = setUp("tii", (url) =>
+      answer && url.endsWith("dynamic") ? Response.json(answer) : undefined,
+    );
+    await feed.poll();
+    const before = sites();
+    const whole = JSON.parse(read("ocpi-ie-dynamic.json").toString());
+    const first = whole.cpo[0];
+    const few = {
+      ...first,
+      locations: [{ ...first.locations[0], evses: first.locations[0].evses.slice(0, 1) }],
+    };
+    for (const wrong of [{ cpo: [] }, { error: "busy" }, { cpo: [few] }]) {
+      answer = wrong;
+      await feed.poll();
+      expect(sites()).toEqual(before);
+    }
+    vi.setSystemTime(NOW + 20 * 60_000);
+    await feed.poll();
+    expect(counted(sites())).toBe(0);
+  });
+
+  it("drops old counts also while a poll hangs", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval"], now: NOW });
+    let hangs = false;
+    const { feed, sites } = setUp("tii", (url) => {
+      if (hangs && url.endsWith("dynamic")) throw new Error("timed out");
+      return undefined;
+    });
+    feed.start();
+    await vi.waitFor(() => expect(counted(sites())).toBeGreaterThan(0), { timeout: 30_000 });
+    hangs = true;
+    vi.advanceTimersByTime(20 * 60_000);
+    expect(counted(sites())).toBe(0);
+  }, 60_000);
+
+  it("asks for a list that stays too short less and less often, a day apart at most", async () => {
+    let cut = false;
+    const { feed, sites, asked } = setUp("irve", (url) =>
+      cut && url.includes("statique")
+        ? new Response(new Uint8Array(read("irve-static.csv").subarray(0, 2700)))
+        : undefined,
+    );
+    await feed.poll();
+    cut = true;
+    asked.length = 0;
+    for (let hour = 24; hour < 24 + 5 * 24; hour++) {
+      vi.setSystemTime(NOW + hour * 3_600_000);
+      await feed.poll();
+    }
+    // after 0, 1, 3, 7, 15, 31, 55, 79 and 103 hours
+    expect(asked.filter((u) => u.includes("statique"))).toHaveLength(9);
+    expect(sites().length).toBeGreaterThan(3);
+    // after a month the short list is the truth
+    vi.setSystemTime(NOW + 32 * 86_400_000);
+    await feed.poll();
+    expect(sites()).toHaveLength(1);
   });
 
   it("keeps the sites when the next file is cut short, and has them after a restart", async () => {

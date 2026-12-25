@@ -1,4 +1,5 @@
 import { type PointState, timeOf } from "./live-states.ts";
+import { notPublic } from "./not-public.ts";
 import { CsvRows, evseKey, looksLikeId, looksLikePerson, type PieceParser } from "./parse.ts";
 import { clean, type OnStation, type Plug } from "./site-collector.ts";
 
@@ -60,9 +61,9 @@ function plugsOf(field: (name: string) => string): Plug[] {
   const dcKw = kw < 3 ? 0 : kw;
   if (has("combo_ccs")) plugs.push({ plug: "ccs", powerKw: dcKw, dc: true });
   if (has("chademo")) plugs.push({ plug: "chademo", powerKw: dcKw, dc: true });
-  const dc = plugs.length > 0;
-  if (has("2"))
-    plugs.push({ plug: "type2", powerKw: dc && (kw > MAX_AC_KW || !dcKw) ? 0 : kw, dc: false });
+  // (157 sites have 150, 300 or 720 kW and only a Type 2 socket)
+  const unknown = kw > MAX_AC_KW || (plugs.length > 0 && !dcKw);
+  if (has("2")) plugs.push({ plug: "type2", powerKw: unknown ? 0 : kw, dc: false });
   if (!plugs.length) plugs.push({ plug: "other", powerKw: kw, dc: false });
   return plugs;
 }
@@ -70,7 +71,7 @@ function plugsOf(field: (name: string) => string): Plug[] {
 /**
  * The static file (133 MB: parsed as it arrives). Left out: chargers a site keeps for its own customers
  * or staff ("Accès réservé" in a customers' car park; elsewhere that flag says nothing, Electra, IONITY
- * and Indigo set it for all of theirs) and ones only for two-wheelers (the flag counts up to 7.4 kW
+ * and Indigo set it for all of theirs), ones whose name says so and ones only for two-wheelers (the flag counts up to 7.4 kW
  * AC: ENGIE sets it for its 150 kW chargers too).
  */
 export class IrveStationParser extends CsvTable {
@@ -85,6 +86,7 @@ export class IrveStationParser extends CsvTable {
           field("implantation_station") === "Parking privé réservé à la clientèle"
         )
           return;
+        if (notPublic(field("nom_station"))) return;
         const plugs = plugsOf(field);
         if (
           field("station_deux_roues").toLowerCase() === "true" &&

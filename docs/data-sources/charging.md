@@ -27,7 +27,6 @@ credit line.
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, UTF-8 with BOM, older files Windows-1252, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
 | CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `Reserved` / `OutOfService` / `Unknown` / `EvseNotFound` | See [Switzerland](#switzerland). ~20,000 charge points, ~5,200 public sites. |
 | BE | Eco-Movement's AFIR API for transportdata.be (`nap-be.eco-movement.com/datex2/v1/locations`, bearer token) | CC BY 4.0, attribution "Eco-Movement" | ❌ static: plugs, power, ad-hoc prices | See [Belgium](#belgium). 17,100 sites, 71,000 charge points (2026-12-14). |
-
 | FR | "Base nationale des IRVE" (transport.data.gouv.fr): one CSV for the charge points, one for the states | Licence Ouverte 2.0 | ✅ per charge point | See [National access points](#national-access-points). 40,500 sites, 182,000 charge points, 48 % with a state. |
 | FI | Fintraffic's AFIR API (`afir.digitraffic.fi`) | CC BY 4.0 | ✅ per charge point, and ad-hoc prices | [National access points](#national-access-points). 5,500 sites, 33,900 charge points. |
 | LT | Via Lietuva (`ev.vialietuva.lt`, OCPI 2.3.0) | CC BY 4.0 | ✅ per charge point, few prices | [National access points](#national-access-points). 1,760 sites, 5,800 charge points. |
@@ -286,13 +285,23 @@ are believed) and `site-collector.ts` (which charge points are one site).
 Only Greece names an interval (static once a day, dynamic every 10 minutes). France writes its
 static file every night, Fintraffic its files every minute; TII asks not to poll excessively.
 Five minutes is as often as we ask the Dutch feed. Together: ~46 MB an hour for the states and
-~160 MB a day for the sites, ~11 s of CPU an hour. The five wait for each other and for the
-Dutch, Luxembourg and German files, so no two big files are parsed at once.
+~160 MB a day for the sites, ~11 s of CPU an hour. All feeds that come as whole files take turns
+(`in-turn.ts`: these, the Dutch, the Luxembourg and the German register), so no two big files are
+parsed at once. The OCPDB and Eco-Movement don't wait: they read page by page, over an hour or so.
 
 A feed runs only while its country is served (`servedCountries()`), and its sites go when it no
 longer is. `PLACES_CHARGING_IRVE=0`, `…_FINTRAFFIC`, `…_VIALIETUVA`, `…_TII` and `…_YME` switch one
-off. The parsed sites are kept on disk (`charging-<id>.json`, at most 7 days), without a state
-until the first poll. A file with fewer than half of the sites we have is taken for cut off.
+off. The parsed sites are kept on disk (`charging-<id>.json`, at most 30 days), without a state
+until the first poll.
+
+**When a feed breaks.** An empty list, or one with fewer than half of the sites we have, is taken
+for an outage: the last good sites stay, for up to 30 days, also over a restart, and the log says so
+with both numbers and the date of the sites we keep. The list is asked for again after an hour, then
+two, four … up to a day. After 30 days a shorter list is believed; an empty one never. A list with
+less than 90 % of the sites is taken, and logged. The same goes for states: an answer with fewer than
+half of the charge points that the last one had is refused, and when nothing better comes the counts
+go after three intervals (at least a quarter of an hour). Both show as failures in `/v1/sources`
+([hosting.md](../hosting.md#feeds-that-are-too-old)): a line for the sites and one for the states.
 
 **What counts as a state** (measured in the files of 2026-12-25):
 
@@ -307,26 +316,31 @@ until the first poll. A file with fewer than half of the sites we have is taken 
 - A time more than 10 minutes in the future isn't believed (Lithuania has some in 2031).
 - Times without a zone are local time in France and Lithuania, UTC in Greece. For France: the
   charge points that have the same report in both forms differ by exactly one hour, two in summer.
-- When the polls fail, or the file's own date gets old, the counts go after three intervals.
+- When the polls fail, or the file's own date gets old, the counts go (above).
 
 **Sites:** stations of one operator within 25 m are one site. Positions must lie in the country (or
 within ~1.5 km of our simplified border); swapped coordinates are swapped back. A household socket
 next to a standard plug isn't counted, nor are two identical sockets on one charge point.
 Locations with `publish: false`, planned and removed charge points are left out, and sites whose
-names say they are for staff or tests. Persons who run one or two chargers aren't named.
+names say that they are for staff, tenants or tests (`not-public.ts`: "PARKING COLLABORATEURS",
+"Mitarbeiterparkplatz", "Testumgebung", but not "Visiteurs / Collaborateurs"). Persons who run one or
+two chargers aren't named.
 
 **Prices** need to be ad hoc, unconditional, and certain to include VAT: `tax_included` is `YES`, or
-the net price and the VAT rate give whole cents (Greece: 0.4245 + 6 % = 0.45). Most tariffs in
+the net price isn't a whole number of cents and with the VAT rate becomes one (Greece: 0.4245 + 6 % =
+0.45). Greece's EVR writes 0.41, 0.50 and 0.65 with a rate of 6 %. Those are gross prices, and 0.50 would
+have become 0.53 by chance. A tariff with a minimum price has none either. Most tariffs in
 Ireland and Lithuania say neither. They look gross but some are net: ESB's fee of 27.52 an hour is
 the €0.50 a minute on its website without VAT. Those have no price. A fee under a condition leaves the
-tariff without a price, except one that begins after some time, as for the OCPDB.
+tariff without a price, except one that begins after some time, as for the OCPDB ("free for the first
+4 hours, then 3.00 an hour" is such a one).
 
 | 2026-12-25, ~08:15 UTC | FR | FI | LT | IE | GR |
 |---|---|---|---|---|---|
-| Sites | 40,498 | 5,488 | 1,759 | 1,280 | 4,279 |
-| Charge points | 182,216 | 33,898 | 5,772 | 4,091 | 10,208 |
-| … with a live state | 48 % | 95 % | 99.7 % | 96 % | 83 % |
-| Sites with a price | 0 | 48 % | 10 % | 5 % | 36 % |
+| Sites | 40,460 | 5,484 | 1,759 | 1,280 | 4,273 |
+| Charge points | 181,829 | 33,880 | 5,772 | 4,091 | 10,146 |
+| … with a live state | 48 % | 95 % | 99.7 % | 96 % | 84 % |
+| Sites with a price | 0 | 48 % | 9 % | 5 % | 35 % |
 
 ### France
 
@@ -339,7 +353,8 @@ tariff without a price, except one that begins after some time, as for the OCPDB
 - Left out: "Accès réservé" in a car park for customers only (elsewhere the flag says nothing: Electra,
   IONITY and Indigo set it for all of theirs), chargers for two-wheelers only (the flag counts up to
   7.4 kW AC), and 860 stations outside metropolitan France, most of them overseas.
-- The file has one power per charge point: next to a DC plug, a Type 2 plug's power isn't known.
+- The file has one power per charge point: next to a DC plug, a Type 2 plug's power isn't known, nor
+  where the file says 150, 300 or 720 kW and only Type 2 (157 sites).
 - Prices are free text only, so there are none. Tariffs come with version 3 of the schema (June 2027).
 - 273 pairs of sites within 15 m have the same plugs under two operator codes and are probably listed twice.
 

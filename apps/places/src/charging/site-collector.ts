@@ -41,7 +41,7 @@ export const clean = (v: unknown, max = 200) =>
  */
 const own = (text: string) => Buffer.from(text).toString();
 
-/** Stations of one owner this close to a site's first one belong to that site (as BFE's). */
+/** Stations of one owner this close to a site's first one belong to that site. */
 const SITE_RADIUS_M = 25;
 /** ~110 m north-south and at least 38 m east-west up to 70° N: neighbours are in the 3 × 3 cells. */
 const CELL = 0.001;
@@ -86,6 +86,8 @@ export class SiteCollector {
     if (!site) return;
     const { connectors } = site.loc;
     for (const { id, plugs } of station.points) {
+      // (France lists two twice)
+      if (site.evses.some((e) => e.id === id)) continue;
       // a household socket next to a standard plug is no extra place to charge
       const standard = plugs.filter((p) => p.plug !== "other");
       const groups: number[] = [];

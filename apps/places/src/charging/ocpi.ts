@@ -1,10 +1,11 @@
 import type { ChargePrice, PlugType } from "@openwebmap/shared";
 import { type PointState, timeOf } from "./live-states.ts";
+import { notPublic } from "./not-public.ts";
 import { sameOperator } from "./ocpdb.ts";
 import { clean, type Plug, type Station } from "./site-collector.ts";
 
 /**
- * Locations, states and tariffs in OCPI's shape, as the access points of Lithuania (2.3.0), Ireland
+ * Locations, states and tariffs in OCPI's shape, as Switzerland and Lithuania (2.3.0), Ireland
  * (2.2.1 with the operators around it), Greece and Finland (Digitraffic: the same names in camelCase in
  * GeoJSON) give them. Pure, fixtures in test/fixtures/ocpi-*. The OCPDB has fields and prices of its own
  * (ocpdb.ts). Feed texts are untrusted (kept as plain strings).
@@ -41,6 +42,8 @@ export interface OcpiEvse {
 }
 
 export interface OcpiLocation {
+  id?: string;
+  country_code?: string;
   party_id?: string;
   /** false: an operator's own chargers, not to be shown. */
   publish?: boolean;
@@ -50,6 +53,8 @@ export interface OcpiLocation {
   city?: string | null;
   coordinates?: { latitude?: string | number; longitude?: string | number };
   operator?: { name?: string } | null;
+  /** Who runs it for the operator. */
+  suboperator?: { name?: string } | null;
   evses?: OcpiEvse[];
 }
 
@@ -64,10 +69,6 @@ function powerOf(c: OcpiConnector): number {
   }
   return w >= 10_000 ? Math.round(w / 1000) : Math.round(w / 100) / 10;
 }
-
-/** Sites for an operator's own staff and test devices, by what their names say (Finland has some). */
-const NOT_PUBLIC =
-  /\b(staff|personnel|henkilökun\p{L}+|henkilöst\p{L}+|yksityi\p{L}+|private|testi|test (laturi|charger|simulator|station))\b|\btest$/iu;
 
 /** Fillers for an unknown address. */
 const known = (text: string | undefined) =>
@@ -84,8 +85,9 @@ export function ocpiStation(
 ): Station | undefined {
   const name = known(clean(raw.name));
   if (raw.publish === false) return undefined;
-  if (name && NOT_PUBLIC.test(name)) return undefined;
-  const operator = known(clean(raw.operator?.name));
+  if (name && notPublic(name)) return undefined;
+  // "Migrol AG | Hauptkonto Elektro"
+  const operator = known(clean(raw.operator?.name?.split(" | ")[0]));
   const station: Station = {
     owner: `${raw.party_id ?? ""}/${operator ?? ""}`,
     lngLat: [
@@ -118,7 +120,10 @@ export function ocpiStation(
   const place = [known(clean(raw.postal_code)), known(clean(raw.city))].filter(Boolean).join(" ");
   // "Pramonės pr. 4e, 51326 Kaunas, Lithuania" has the city already
   const street = known(clean(raw.address));
-  const whole = street && raw.city && street.toLowerCase().includes(raw.city.trim().toLowerCase());
+  const has = (part: string | null | undefined) =>
+    !!part?.trim() && !!street?.toLowerCase().includes(part.trim().toLowerCase());
+  // (Switzerland's "Parkstrasse 6, 3906 Saas-Fee, Schweiz" has its canton as the city)
+  const whole = street && (has(raw.city) || has(raw.postal_code));
   const address = whole ? street : [street, place].filter(Boolean).join(", ");
   if (address) station.address = address;
   return station;
@@ -167,6 +172,8 @@ export interface OcpiTariff {
   type?: string | null;
   /** 2.3.0: YES, NO, N/A; earlier versions don't say. */
   tax_included?: string | null;
+  /** The least a session costs: a number, or with and without taxes. */
+  min_price?: number | string | Record<string, unknown> | null;
   elements?: Array<{
     price_components?: OcpiPriceComponent[];
     restrictions?: Record<string, unknown> | null;
@@ -175,8 +182,14 @@ export interface OcpiTariff {
 
 const DAY_S = 86_400;
 
-/** The restrictions of a tariff element that can keep it from applying ("00:00–23:59" can't). */
-function limits(restrictions: Record<string, unknown> | null | undefined): Set<string> {
+/**
+ * The restrictions of a tariff element that can keep it from applying ("00:00–23:59" can't, nor
+ * dates that began and don't end within a week: the tariffs are read again long before).
+ */
+function limits(
+  restrictions: Record<string, unknown> | null | undefined,
+  now: number,
+): Set<string> {
   const r = restrictions ?? {};
   const out = new Set<string>();
   const time = (v: unknown) => String(v).slice(0, 5);
@@ -189,6 +202,8 @@ function limits(restrictions: Record<string, unknown> | null | undefined): Set<s
       if (time(r.start_time) === "00:00") continue;
     } else if (key.startsWith("min_") && Number(v) === 0) continue;
     else if (key === "max_duration" && Number(v) >= DAY_S) continue;
+    else if (key === "start_date" && Date.parse(String(v)) <= now - DAY_S * 1000) continue;
+    else if (key === "end_date" && Date.parse(String(v)) > now + 7 * DAY_S * 1000) continue;
     out.add(key);
   }
   return out;
@@ -201,14 +216,16 @@ const wholeCents = (price: number) => Math.abs(price * 100 - Math.round(price * 
 /**
  * What a price is with VAT, or undefined when the tariff doesn't say so for certain. OCPI's prices are
  * net, but many operators enter what the driver pays. A net price with its rate counts when that
- * makes a whole number of cents (0.1992 + 25.5 % = 0.25; 0.26 + 21 % = 0.3146 was probably gross
- * already). Without a rate and without "tax included" nothing is certain: ESB's €27.52 an hour is its
- * €0.50 a minute net, though its energy prices look like gross ones.
+ * makes a whole number of cents and it wasn't one before (0.1992 + 25.5 % = 0.25). Greece's EVR writes
+ * 0.41, 0.50 and 0.65 with a rate of 6 %: gross prices, of which 0.50 becomes 0.53 by chance. Without
+ * a rate and without "tax included" nothing is certain: ESB's €27.52 an hour is its €0.50 a minute
+ * net, though its energy prices look like gross ones.
  */
 function grossOf(price: number, vat: OcpiPriceComponent["vat"], included: unknown) {
   if (included === "YES" || included === true || price === 0) return price;
   const rate = vat === null || vat === undefined || vat === "" ? 0 : Number(vat);
-  if (!(rate > 0 && rate < 50)) return undefined;
+  if (!(rate > 0 && rate < 50) || Math.abs(price * 100 - Math.round(price * 100)) < 0.001)
+    return undefined;
   const gross = price * (1 + rate / 100);
   return wholeCents(gross) ? gross : undefined;
 }
@@ -219,17 +236,25 @@ function grossOf(price: number, vat: OcpiPriceComponent["vat"], included: unknow
  * OCPDB; any other fee with a condition (€0.30 a session from the first kWh on) leaves the tariff without
  * a price (null), rather than one too low. Undefined: not an ad-hoc tariff.
  */
-export function ocpiPrice(t: OcpiTariff): ChargePrice | null | undefined {
-  return t.type && t.type !== "AD_HOC_PAYMENT" ? undefined : (adHocPrice(t) ?? null);
+export function ocpiPrice(t: OcpiTariff, now = Date.now()): ChargePrice | null | undefined {
+  return t.type && t.type !== "AD_HOC_PAYMENT" ? undefined : (adHocPrice(t, now) ?? null);
 }
 
-function adHocPrice(t: OcpiTariff): ChargePrice | undefined {
+function adHocPrice(t: OcpiTariff, now: number): ChargePrice | undefined {
   if (!/^[A-Z]{3}$/.test(t.currency ?? "")) return undefined;
+  // a price we can't say in a line ("at least €0.63")
+  const least = t.min_price;
+  const amounts = least && typeof least === "object" ? Object.values(least) : [least];
+  if (amounts.some((amount) => Number(amount) > 0)) return undefined;
   const energy: number[] = [];
   let minute: number | undefined;
   let session: number | undefined;
+  // OCPI: of each kind of price, the first element whose restrictions hold applies
+  let energyDone = false;
+  let freeAtFirst = false;
+  const freeSometimes = { TIME: false, FLAT: false };
   for (const el of t.elements ?? []) {
-    const limited = limits(el.restrictions);
+    const limited = limits(el.restrictions, now);
     if (limited.has("reservation")) continue;
     for (const pc of el.price_components ?? []) {
       const price = Number(pc.price ?? Number.NaN);
@@ -237,9 +262,14 @@ function adHocPrice(t: OcpiTariff): ChargePrice | undefined {
       if (pc.type === "ENERGY") {
         // one that depends on the power or the amount isn't a price per time of day
         if ([...limited].some((k) => /_(kwh|power|current)$/.test(k))) return undefined;
+        if (energyDone && !limited.size) continue;
         const gross = grossOf(price, pc.vat, t.tax_included);
         if (gross === undefined) return undefined;
-        energy.push(Math.round(gross * 100) / 100);
+        const shown = Math.round(gross * 100) / 100;
+        // Evlink's 0.001 for "none of the above" isn't free charging
+        if (!shown && price) return undefined;
+        energy.push(shown);
+        if (!limited.size) energyDone = true;
       } else if (pc.type === "TIME" || pc.type === "FLAT") {
         // €0.0001 a session (Stuart Energy) is none
         const none = price < (pc.type === "TIME" ? 0.05 : 0.001);
@@ -247,12 +277,21 @@ function adHocPrice(t: OcpiTariff): ChargePrice | undefined {
           if (pc.type === "TIME") minute ??= 0;
           else session ??= 0;
         }
+        if (none && limited.size) {
+          // free for the first hours (Switzerland), or at night, or for some amount
+          if (pc.type === "TIME" && limited.size === 1 && limited.has("max_duration"))
+            freeAtFirst = true;
+          else freeSometimes[pc.type] = true;
+        }
         if (none) continue;
         if (limited.size) {
           if (pc.type === "TIME" && limited.has("min_duration")) continue;
           return undefined;
         }
         if ((pc.type === "TIME" ? minute : session) !== undefined) continue;
+        if (freeSometimes[pc.type]) return undefined;
+        // the same as a fee that begins after a while
+        if (pc.type === "TIME" && freeAtFirst) continue;
         const gross = grossOf(price, pc.vat, t.tax_included);
         if (gross === undefined) return undefined;
         // `TIME` is per hour. One that rounds to €0.00 a minute would read as none

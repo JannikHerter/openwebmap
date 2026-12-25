@@ -15,6 +15,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip, gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
 import { type Feed as FeedState, feedOf, type PlacesFeedId } from "../feeds.ts";
+import { inTurn } from "./in-turn.ts";
 import { sameOperator } from "./ocpdb.ts";
 import { cellId, cellX, cellY, PackedLocations } from "./packed.ts";
 import {
@@ -252,9 +253,6 @@ export class ChargingStore {
     delete this.fetched[source];
   }
 
-  /** Settled when the downloads queued so far are done. */
-  downloads: Promise<void> = Promise.resolve();
-
   /** A source's data changed in place (live states): now is its fetch time. */
   touch(source: ChargeLocation["source"], at = new Date()): void {
     this.fetched[source] = at.toISOString();
@@ -474,8 +472,7 @@ export class ChargingStore {
         // a slow server holds up the others: no second turn in the queue meanwhile
         if (waiting) return;
         waiting = true;
-        this.downloads = this.downloads
-          .then(() => this.statusOf(feed).watch(() => this.refresh(feed)))
+        void inTurn(() => this.statusOf(feed).watch(() => this.refresh(feed)))
           .then(() => log(`${count()} locations`))
           .catch((err: unknown) =>
             console.warn(

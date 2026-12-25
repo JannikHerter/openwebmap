@@ -34,12 +34,20 @@ export const quietMs = (points: number) => Math.min(24, Math.max(1, 2400 / point
 
 /**
  * Puts a feed's full list of states in place of the earlier ones and returns how many charge
- * points have one now. No state (and so no count on the card, never a wrong "free") for: a charge
+ * points have one now (`known`) and how many were in the list (`matched`). No state (and so no count on the card, never a wrong "free") for: a charge
  * point missing in the list, one with a time ahead of the clock, an operator that stopped reporting
  * (`quietMs`), and one that has been free or busy for two weeks. A charge point listed twice (France)
  * has its newer report, of two from the same second the one that isn't "free".
+ *
+ * Throws, and leaves the earlier states, when fewer than `least` of our charge points are in the list
+ * or none has a state to believe: an empty answer, an error with status 200, half a file.
  */
-export function applyStates(sites: OcpdbSites, states: PointState[], now = Date.now()): number {
+export function applyStates(
+  sites: OcpdbSites,
+  states: Iterable<PointState>,
+  now = Date.now(),
+  least = 0,
+): { known: number; matched: number } {
   const best = new Map<number, PointState>();
   const owners = new Map<string, { points: number; newest: number }>();
   for (const s of states) {
@@ -56,18 +64,25 @@ export function applyStates(sites: OcpdbSites, states: PointState[], now = Date.
     if (!seen || s.at > seen.at || (s.at === seen.at && seen.status === "AVAILABLE"))
       best.set(point, s);
   }
-  let known = 0;
-  for (let point = 0; point < sites.pointCount; point++) {
-    const s = best.get(point);
-    const owner = s && owners.get(s.owner);
-    const believed =
-      s &&
+  const matched = best.size;
+  if (matched < least) throw new Error(`states of only ${matched} charge points, not ${least}`);
+  const believed = new Map<number, PointState>();
+  for (const [point, s] of best) {
+    const owner = owners.get(s.owner);
+    if (
       owner &&
       now - owner.newest <= quietMs(owner.points) &&
-      (now - s.at <= EXPIRES_MS || LASTS.has(s.status ?? ""));
-    if (sites.setStatus(point, believed ? s.status : undefined, believed ? s.at : 0)) known++;
+      (now - s.at <= EXPIRES_MS || LASTS.has(s.status ?? ""))
+    )
+      believed.set(point, s);
   }
-  return known;
+  if (least && !believed.size) throw new Error("no charge point has a current state");
+  let known = 0;
+  for (let point = 0; point < sites.pointCount; point++) {
+    const s = believed.get(point);
+    if (sites.setStatus(point, s?.status, s?.at ?? 0)) known++;
+  }
+  return { known, matched };
 }
 
 /** Offsets by zone and hour: a feed has thousands of times in a few hundred hours. */
