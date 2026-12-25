@@ -70,6 +70,7 @@ export type View =
   | "category"
   | "traffic"
   | "settings"
+  | "saved"
   | "reach"
   | "hikes"
   | "addPlace"
@@ -110,7 +111,10 @@ export interface AppState {
   fromAlongRoute?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
   nearbyList?: NearbyList;
-  /** The venue directory to restore, or a result with its venue immediately behind it. */
+  /**
+   * The venue directory to restore, or a result with its venue immediately behind it. A place
+   * opened from a list of saved places has that list behind it too (`fromDirectory`).
+   */
   directory?: DirectoryFilters;
   fromDirectory?: boolean;
   /** This card's place was picked in the search (map/QuietPois.tsx). */
@@ -188,6 +192,8 @@ export interface AppState {
   /** A trip planned for later that is being driven now: its time, to return to afterwards. */
   plannedTransitTime?: TransitTime;
   trafficVisible: boolean;
+  /** View "saved": the open list, "" for the places on none. Unset: all the lists. */
+  savedList?: string;
   /** "Reachable within" view: travel time in minutes (around `place`, by `mode`). */
   reachMinutes: number;
   /** Points of the distance measurement while measuring (map clicks add points). */
@@ -259,6 +265,8 @@ export type Action =
   | { type: "showBrand"; brand: BrandMatch; anchor?: Place }
   | { type: "showTraffic" }
   | { type: "showSettings" }
+  /** The saved places by list, or one list (place/SavedPanel.tsx). */
+  | { type: "showSaved"; list?: string }
   | { type: "openDirections"; to?: Place; from?: Place }
   | { type: "openNavigation"; link: NavigationLink }
   | { type: "importDirections"; trip?: TripImport }
@@ -520,6 +528,7 @@ function home(state: AppState): AppState {
     areaFrom: _from,
     picking: _picking,
     brand: _brand,
+    savedList: _list,
     nearbyIntent: _intent,
     addPlace: _addPlace,
     ...rest
@@ -744,6 +753,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "traffic" };
     case "showSettings":
       return { ...state, view: "settings" };
+    case "showSaved":
+      return { ...state, view: "saved", savedList: action.list };
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
       waypoints[action.index] = action.place;
@@ -1102,6 +1113,7 @@ export function reducer(state: AppState, action: Action): AppState {
         areaFrom: _from,
         picking: _picking,
         brand: _brand,
+        savedList: _list,
         nearbyIntent: _intent,
         // the lookups of the card of then: a restored card waits only for PlaceView's own
         lookingUp: _lookingUp,
@@ -1134,6 +1146,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.areaCenter) next.areaCenter = action.snapshot.areaCenter;
       if (action.snapshot.areaFrom) next.areaFrom = action.snapshot.areaFrom;
       if (action.snapshot.brand) next.brand = action.snapshot.brand;
+      if (action.snapshot.savedList !== undefined) next.savedList = action.snapshot.savedList;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
       const tour = action.snapshot.beforeTour;

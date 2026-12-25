@@ -1,6 +1,7 @@
 import { distanceM } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import { isTransitStop } from "../transit/stops.ts";
+import { cleanName, listsOf, withLists } from "./lists.ts";
 
 /** Home and work: one place each, reached from the home screen in one tap. */
 export type PlaceLabel = "home" | "work";
@@ -8,9 +9,13 @@ export type PlaceLabel = "home" | "work";
 /** A saved place with what the user added to it (stored on this device only). */
 export interface SavedPlace extends Place {
   note?: string;
-  /** Name of the user's list ("Holiday 2027"); unset = the general list. */
+  /** Name of the user's list ("Holiday 2027"); unset = on no list. All of them: `listsOf`. */
   list?: string;
+  /** The further lists of a place that is on several (lists.ts). */
+  moreLists?: string[];
   label?: PlaceLabel;
+  /** The user's own word for the place ("Mum", "🏋️ Gym") instead of `label`: one or the other. */
+  ownLabel?: string;
 }
 
 /**
@@ -19,7 +24,7 @@ export interface SavedPlace extends Place {
  */
 export const MAX_SAVED = 3000;
 export const MAX_NOTE = 1000;
-export const MAX_LIST_NAME = 60;
+export const MAX_OWN_LABEL = 40;
 
 /**
  * Saves a place (first in the list) unless it is saved already. Undefined when the list is
@@ -30,26 +35,34 @@ export function withSaved(saved: SavedPlace[], place: Place): SavedPlace[] | und
   return saved.length < MAX_SAVED ? [place, ...saved] : undefined;
 }
 
-/** Changes the note or list of a saved place; empty text removes it. */
-export function withDetails(
-  saved: SavedPlace[],
-  id: string,
-  details: { note?: string; list?: string },
-): SavedPlace[] {
+/** Changes the note of a saved place; empty text removes it. */
+export function withNote(saved: SavedPlace[], id: string, text: string): SavedPlace[] {
+  const note = text.trim().slice(0, MAX_NOTE);
+  if ((saved.find((p) => p.id === id)?.note ?? "") === note) return saved;
   return saved.map((p) => {
     if (p.id !== id) return p;
-    const next: SavedPlace = { ...p };
-    if (details.note !== undefined) {
-      const note = details.note.trim().slice(0, MAX_NOTE);
-      if (note) next.note = note;
-      else delete next.note;
-    }
-    if (details.list !== undefined) {
-      const list = details.list.replace(/\s+/g, " ").trim().slice(0, MAX_LIST_NAME);
-      if (list) next.list = list;
-      else delete next.list;
-    }
-    return next;
+    const { note: _note, ...rest } = p;
+    return note ? { ...rest, note } : rest;
+  });
+}
+
+/**
+ * The user's own label for a place (saving it if needed), instead of home or work; empty text
+ * removes it. Undefined when there is no room to save it.
+ */
+export function withOwnLabel(
+  saved: SavedPlace[],
+  place: Place,
+  text: string,
+): SavedPlace[] | undefined {
+  const ownLabel = cleanName(text, MAX_OWN_LABEL);
+  const next = ownLabel ? withSaved(saved, place) : saved;
+  return next?.map((p) => {
+    if (p.id !== place.id) return p;
+    const { ownLabel: _own, ...rest } = p;
+    if (!ownLabel) return rest;
+    const { label: _label, ...unlabelled } = rest;
+    return { ...unlabelled, ownLabel };
   });
 }
 
@@ -71,27 +84,14 @@ export function withLabel(
     });
   }
   return withSaved(saved, place)?.map((p) => {
-    if (p.id === place.id) return { ...p, label };
+    if (p.id === place.id) {
+      const { ownLabel: _own, ...rest } = p;
+      return { ...rest, label };
+    }
     if (p.label !== label) return p;
     const { label: _label, ...rest } = p;
     return rest;
   });
-}
-
-/** The user's list names, in the order they first appear. */
-export function listNames(saved: SavedPlace[]): string[] {
-  return [...new Set(saved.flatMap((p) => (p.list ? [p.list] : [])))];
-}
-
-/** Saved places by list: the general list first, then the named ones. */
-export function groupByList(saved: SavedPlace[]): Array<{ list?: string; places: SavedPlace[] }> {
-  const general = saved.filter((p) => !p.list);
-  const groups: Array<{ list?: string; places: SavedPlace[] }> = general.length
-    ? [{ places: general }]
-    : [];
-  for (const list of listNames(saved))
-    groups.push({ list, places: saved.filter((p) => p.list === list) });
-  return groups;
 }
 
 const plainName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -273,7 +273,8 @@ export function savedTapped(label: string, tapped: Place, saved: Place[]): Place
 /**
  * A place saved under a provisional id (a label tapped on the map, before the search index
  * said what it is) becomes the place it turned out to be. Saved under that place already: the
- * one entry stays, with its label, note and list (or the provisional one's, where it has none).
+ * one entry stays, with its label and note (or the provisional one's, where it has none) and the
+ * lists of both.
  */
 export function withResolved(
   saved: SavedPlace[],
@@ -282,19 +283,24 @@ export function withResolved(
 ): SavedPlace[] {
   const provisional = saved.find((p) => p.id === provisionalId);
   if (!provisional || provisionalId === place.id) return saved;
-  const { id: _id, name: _name, lngLat: _lngLat, ...added } = provisional;
+  const added = addedTo(provisional);
   const existing = saved.find((p) => p.id === place.id);
-  if (!existing)
-    return saved.map((p) => (p.id === provisionalId ? { ...place, ...pick(added) } : p));
-  const merged: SavedPlace = { ...pick(added), ...existing };
-  return saved.filter((p) => p.id !== provisionalId).map((p) => (p === existing ? merged : p));
+  if (!existing) return saved.map((p) => (p === provisional ? { ...place, ...added } : p));
+  const { label: _label, ownLabel: _own, ...unlabelled } = added;
+  const merged = withLists(
+    { ...(existing.label || existing.ownLabel ? unlabelled : added), ...existing },
+    [...listsOf(existing), ...listsOf(provisional)],
+  );
+  return saved.filter((p) => p !== provisional).map((p) => (p === existing ? merged : p));
 }
 
-/** What the user added to a saved place (its label, note and list), nothing of the place. */
-function pick(p: Partial<SavedPlace>): Partial<SavedPlace> {
+/** What the user added to a saved place (its label, note and lists), nothing of the place. */
+function addedTo(p: SavedPlace): Partial<SavedPlace> {
   return {
     ...(p.label ? { label: p.label } : {}),
+    ...(p.ownLabel ? { ownLabel: p.ownLabel } : {}),
     ...(p.note ? { note: p.note } : {}),
     ...(p.list ? { list: p.list } : {}),
+    ...(p.moreLists ? { moreLists: p.moreLists } : {}),
   };
 }

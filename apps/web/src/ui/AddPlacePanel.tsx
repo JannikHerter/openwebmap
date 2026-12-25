@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
-import { type SavedPlace, withDetails, withSaved } from "../place/saved.ts";
+import { type SavedPlace, withNote, withSaved } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
 import { type AddPlace, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
@@ -139,7 +139,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
                 const before = prev.find((p) => p.id === id);
                 if (!before) return withSaved(prev, reported);
                 const note = before.note ? `${before.note}\n${savedNote}` : savedNote;
-                return withDetails(prev, id, { note });
+                return withNote(prev, id, note);
               });
             }}
           >

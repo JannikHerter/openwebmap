@@ -142,7 +142,7 @@ export function SharedListSection() {
   const { list } = current;
   const keys = new Set(saved.map(placeKey));
   const isSaved = (p: SavedPlace) => keys.has(placeKey(p));
-  const allSaved = list.places.every(isSaved);
+  const allSaved = withSavedCopy(saved, list, t("sharedList")).saved === saved;
   const n = list.places.length;
   return (
     <section className="place-list shared-list" aria-label={t("sharedList")}>
@@ -195,7 +195,7 @@ export function SharedListSection() {
               list,
               text: copy.skipped
                 ? t("sharedListFull", { n: copy.added, skipped: copy.skipped })
-                : t("sharedListSaved", { name: list.name || t("sharedList"), n: copy.added }),
+                : t("sharedListSaved", { name: copy.name, n: copy.added }),
             });
           }}
         >

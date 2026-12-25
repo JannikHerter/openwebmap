@@ -1,0 +1,180 @@
+import type { SavedPlace } from "./saved.ts";
+
+/*
+ * The user's own lists of saved places. A list is its name and nothing else: it exists as long as
+ * a place carries the name, so there is no second record to keep in step with the places, and the
+ * name is all that a file, a link or an older version of the app has to know about it. Its icon is
+ * the emoji the name starts with ("🏖️ Holiday 2027").
+ *
+ * A place has its first list in `list` (all that the versions before December 2026 know) and any
+ * further ones in `moreLists`. Read them with `listsOf`, write them with `withLists`. The Android
+ * app's core/model/Lists.kt does the same.
+ */
+
+export const MAX_LIST_NAME = 60;
+/** More lists than anyone puts a place on: a crafted file can't make one place huge. */
+const MAX_LISTS = 50;
+
+/** A name as it is kept: one space between words, no longer than `max`; empty for none. */
+export const cleanName = (text: string, max = MAX_LIST_NAME): string =>
+  text.replace(/\s+/g, " ").trim().slice(0, max).trim();
+
+const PICTURE =
+  "(?:[\\u{1F000}-\\u{1FAFF}\\u2600-\\u27BF\\u231A\\u231B\\u23E9-\\u23F3\\u2B1B\\u2B1C\\u2B50\\u2B55]|[\\u2190-\\u2BFF](?=\\uFE0F))";
+const SHAPE = `${PICTURE}[\\uFE0F\\u{1F3FB}-\\u{1F3FF}]{0,2}[\\u{E0020}-\\u{E007F}]*`;
+/** A flag, a keycap, or a picture with its skin tone, joined to others (a family). */
+const EMOJI = new RegExp(
+  `^(?:[\\u{1F1E6}-\\u{1F1FF}]{2}|[#*0-9]\\uFE0F?\\u20E3|${SHAPE}(?:\\u200D${SHAPE})*)`,
+  "u",
+);
+
+/** The emoji a list's name (or a label) starts with, and the words after it. */
+export function splitEmoji(name: string): { emoji?: string; text: string } {
+  const emoji = EMOJI.exec(name)?.[0];
+  return emoji ? { emoji, text: name.slice(emoji.length).trim() } : { text: name };
+}
+
+/** The lists a place is on; none: it is only among the saved places. */
+export const listsOf = (p: Pick<SavedPlace, "list" | "moreLists">): string[] => [
+  ...new Set([...(p.list ? [p.list] : []), ...(p.moreLists ?? [])]),
+];
+
+/** The place on exactly these lists. */
+export function withLists(p: SavedPlace, lists: string[]): SavedPlace {
+  const { list: _list, moreLists: _more, ...rest } = p;
+  const [list, ...moreLists] = [...new Set(lists)].slice(0, MAX_LISTS);
+  return { ...rest, ...(list ? { list } : {}), ...(moreLists.length ? { moreLists } : {}) };
+}
+
+/** The user's list names, in the order they first appear. */
+export function listNames(saved: SavedPlace[]): string[] {
+  return [...new Set(saved.flatMap(listsOf))];
+}
+
+/** Saved places by list: those on no list first, then the named ones. A place can be in several. */
+export function groupByList(saved: SavedPlace[]): Array<{ list?: string; places: SavedPlace[] }> {
+  const groups = new Map<string | undefined, SavedPlace[]>([[undefined, []]]);
+  for (const p of saved) {
+    const lists = listsOf(p);
+    for (const list of lists.length ? lists : [undefined]) {
+      const places = groups.get(list);
+      if (places) places.push(p);
+      else groups.set(list, [p]);
+    }
+  }
+  return [...groups].flatMap(([list, places]) =>
+    places.length ? [{ ...(list ? { list } : {}), places }] : [],
+  );
+}
+
+/**
+ * The list a typed or imported name means: the one of `names` with the same words, whatever the
+ * case ("holiday" is "🏖️ Holiday", but "🎿 Holiday" is another list), else a new one of that name.
+ * Undefined for an empty name.
+ */
+export function listNamed(names: string[], typed: string): string | undefined {
+  const name = cleanName(typed);
+  if (!name) return undefined;
+  if (names.includes(name)) return name;
+  const { emoji, text } = splitEmoji(name);
+  const same = names.find((n) => {
+    const other = splitEmoji(n);
+    return (
+      text !== "" &&
+      other.text.toLowerCase() === text.toLowerCase() &&
+      (!emoji || !other.emoji || emoji === other.emoji)
+    );
+  });
+  return same ?? name;
+}
+
+/** Puts a saved place on a list, or takes it off. */
+export function withOnList(
+  saved: SavedPlace[],
+  id: string,
+  list: string,
+  on: boolean,
+): SavedPlace[] {
+  return saved.map((p) => {
+    if (p.id !== id) return p;
+    const others = listsOf(p).filter((l) => l !== list);
+    return withLists(p, on ? [...others, list] : others);
+  });
+}
+
+/**
+ * Takes a place off a list (undefined: the places on none). On no other list and without a label
+ * it isn't saved any more.
+ */
+export function withoutPlace(saved: SavedPlace[], id: string, list?: string): SavedPlace[] {
+  return saved.flatMap((p) => (p.id === id ? offList(p, list, true) : [p]));
+}
+
+function offList(p: SavedPlace, list: string | undefined, andPlace: boolean): SavedPlace[] {
+  const lists = listsOf(p).filter((l) => l !== list);
+  if (andPlace && !lists.length && (list === undefined || !(p.label || p.ownLabel))) return [];
+  return [withLists(p, lists)];
+}
+
+/**
+ * Renames a list (its emoji is part of the name). The name of another list: the two become one.
+ * `name` is what the list is called afterwards.
+ */
+export function withRenamedList(
+  saved: SavedPlace[],
+  from: string,
+  to: string,
+): { saved: SavedPlace[]; name: string } {
+  const others = listNames(saved).filter((n) => n !== from);
+  const name = listNamed(others, to);
+  if (!name || name === from) return { saved, name: from };
+  return {
+    name,
+    saved: saved.map((p) => {
+      const lists = listsOf(p);
+      return lists.includes(from)
+        ? withLists(
+            p,
+            lists.map((l) => (l === from ? name : l)),
+          )
+        : p;
+    }),
+  };
+}
+
+/**
+ * Deletes a list. Its places stay saved, or go with it (`andPlaces`), except those that are on
+ * another list or have a label.
+ */
+export function withoutList(saved: SavedPlace[], list: string, andPlaces: boolean): SavedPlace[] {
+  return saved.flatMap((p) => (listsOf(p).includes(list) ? offList(p, list, andPlaces) : [p]));
+}
+
+/**
+ * Takes back what a change made of the places (`before` → `after`), and only that: what was saved
+ * or changed since (`now`) stays. A removed place goes back where it was, a changed one gets its
+ * lists back. A Home or Work given to another place meanwhile stays there.
+ */
+export function withUndone(
+  now: SavedPlace[],
+  before: SavedPlace[],
+  after: SavedPlace[],
+): SavedPlace[] {
+  const kept = new Map(after.map((p) => [p.id, p]));
+  const next = new Map(now.map((p) => [p.id, p]));
+  const labels = new Set(now.flatMap((p) => p.label ?? []));
+  const removed: Array<{ at: number; place: SavedPlace }> = [];
+  for (const [at, p] of before.entries()) {
+    const current = next.get(p.id);
+    const changed = kept.get(p.id);
+    if (current) {
+      if (changed && changed !== p) next.set(p.id, withLists(current, listsOf(p)));
+    } else if (!changed) {
+      const { label, ...rest } = p;
+      removed.push({ at, place: label && labels.has(label) ? rest : p });
+    }
+  }
+  const places = [...next.values()];
+  for (const { at, place } of removed) places.splice(Math.min(at, places.length), 0, place);
+  return places;
+}
