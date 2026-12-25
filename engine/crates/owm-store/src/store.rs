@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::crc::crc32;
-use crate::sort::sort;
 use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
+use crate::sort::sort;
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
