@@ -191,6 +191,7 @@ start() {
   [[ -z ${REGION_BBOX:-} ]] || inputs+=("bbox=$REGION_BBOX")
   mkdir -p "$STATE/$new"
   release start "$repo" "$new" "$STATE/$new/state.json" "${inputs[@]}"
+  rm -f "$STATE/went-back"
   generation=$new RUN="$STATE/$new"
   echo "$generation" >"$STATE/current"
 }
@@ -340,12 +341,16 @@ PACKED_GRAPH=('lower-bounds/*.bounds' valhalla_tiles.tar)
 plain_next() { echo "Run this again: the graph then arrives plain (to try packing again: rm $RUN/routing.plain)"; }
 can_pack() { [[ ! -e $RUN/routing.plain ]] && "$SCRIPTS/packed-files.sh" can "$DATA/valhalla-next"; }
 PREVIOUS="$DATA/valhalla-previous"
-BACK="$STATE/graph-back" # (going back is under way)
+BACK="$STATE/graph-back"      # (going back is under way)
+WENT_BACK="$STATE/went-back"  # (and done: a run without a step must not put the newer one in again)
+# (between a swap's two renames Docker can make an empty one at a reboot, for the traffic container)
+no_empty_graph() { rmdir "$DATA/valhalla" 2>/dev/null || true; }
 graph() {
   local packing=()
   [[ ! -e $BACK ]] || fail "going back to the previous graph was cut: run the step graph-back again first"
   # (a swap cut while it deleted the previous graph, a run cut while it deleted a wrong one)
   drop "$DATA/valhalla-old.deleted" "$DATA/valhalla-next.deleted"
+  no_empty_graph
   # A swap cut before the new graph's health check passed: swap-staged.sh deletes the previous
   # one only after it. Back to that (Valhalla may be stopped, or without our limits), then the
   # whole swap again.
@@ -368,6 +373,7 @@ graph() {
     fail "the packed graph can't be mounted or isn't the release's: deleted. $(plain_next)"
   fi
   swap STAGED_ROUTING_INPUTS="$(field routing_inputs)" KEEP_PREVIOUS_GRAPH=1 bash "$SCRIPTS/swap-staged.sh" "$ROOT" routing
+  rm -f "$WENT_BACK"
 }
 
 # Back to data/valhalla-previous. A cut one goes on: $BACK is there until the old graph answers.
@@ -376,8 +382,9 @@ graph_back() {
     [[ -d $PREVIOUS ]] ||
       fail "no data/valhalla-previous (the step basemap deletes it). From its release: GENERATION=<the one before> $0 wait graph"
     clear_stage valhalla-next
-    touch "$BACK"
+    touch "$BACK" "$WENT_BACK"
   fi
+  no_empty_graph
   [[ ! -d $PREVIOUS ]] || mv -T "$PREVIOUS" "$DATA/valhalla-old"
   if [[ -d $DATA/valhalla-old ]]; then
     bash "$SCRIPTS/build-routing.sh" rollback
@@ -389,11 +396,12 @@ graph_back() {
   rm -f "$RUN/graph.done"
   bash "$SCRIPTS/swap-staged.sh" "$ROOT" check-routing || fail "the previous graph is back in data/valhalla, but Valhalla doesn't answer"
   rm -f "$BACK"
-  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): the step graph puts it in again"
+  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): the step graph puts it in again, the step start begins a new update"
 }
 
 # The room that deleting it gives back: not that of files with another link (a copy in data/keep)
-freed_by() { find "$1" -type f -links 1 -printf '%b\n' | awk '{ n += $1 } END { printf "%.0f", n * 512 }'; }
+# (-xdev: not the files of a packed graph's mounted image, only the image)
+freed_by() { find "$1" -xdev -type f -links 1 -printf '%b\n' | awk '{ n += $1 } END { printf "%.0f", n * 512 }'; }
 
 # drop_previous_graph [<the Protomaps build that comes next>]
 drop_previous_graph() {
@@ -450,6 +458,9 @@ if [[ ${1:-} == disk ]]; then disk; exit; fi
 
 steps=("$@")
 ((${#steps[@]})) || steps=("${STEPS[@]}")
+if [[ $# == 0 && -e $WENT_BACK ]]; then
+  fail "you went back to the previous graph. The newer one again: the step graph. A new update: the step start"
+fi
 log "${generation:-a new generation}: ${steps[*]}"
 for step in "${steps[@]}"; do
   if [[ -n $generation && -f $RUN/$step.done && $# == 0 ]]; then continue; fi

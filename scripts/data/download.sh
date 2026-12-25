@@ -480,6 +480,8 @@ prepare_tiles() {
 # "tiles-check": would "tiles" work, and fit?
 check_tiles() {
   prepare_tiles
+  # (as slim_basemap: an outline's extract lies next to its smaller copy for a while)
+  if [[ -n $TILES_REGION && ${SLIM_BASEMAP:-1} != 0 ]]; then local EXTRACT_COPY_PERCENT=90; fi
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" "$area"
 }
 
