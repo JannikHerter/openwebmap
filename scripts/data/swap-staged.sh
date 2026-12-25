@@ -367,6 +367,7 @@ swap_dir() {
   log "data/$1${STAGED:-.next} → data/$1 ($(du -shx "$next" | cut -f1))"
   # MOTIS maps its files into memory, like Valhalla the graph (build-routing.sh packs that one)
   if [[ $service == motis && -x $PACKED ]]; then
+    # shellcheck disable=SC2046 # a list of files
     run "$PACKED" pack "$next" $(cd "$next" && ls -- *.bin 2>/dev/null) || echo "WARNING: the timetables stay unpacked" >&2
   fi
   run drop "$live.old" || return 1

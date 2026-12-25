@@ -15,6 +15,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip, gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
 import { type Feed as FeedState, feedOf, type PlacesFeedId } from "../feeds.ts";
+import { inTurn } from "./in-turn.ts";
 import { sameOperator } from "./ocpdb.ts";
 import { cellId, cellX, cellY, PackedLocations } from "./packed.ts";
 import {
@@ -246,6 +247,12 @@ export class ChargingStore {
     }
   }
 
+  /** Forgets a source: its country is no longer on our map. */
+  drop(source: ChargeLocation["source"]): void {
+    this.bySource.delete(source);
+    delete this.fetched[source];
+  }
+
   /** A source's data changed in place (live states): now is its fetch time. */
   touch(source: ChargeLocation["source"], at = new Date()): void {
     this.fetched[source] = at.toISOString();
@@ -453,7 +460,6 @@ export class ChargingStore {
    * two big files parsed at once add up at the start of the service, when all are due.
    */
   start(feeds = FEEDS): void {
-    let last = Promise.resolve();
     // all of them at once: one missing from /v1/sources counts as switched off
     for (const feed of feeds) this.statusOf(feed);
     for (const feed of feeds) {
@@ -466,8 +472,7 @@ export class ChargingStore {
         // a slow server holds up the others: no second turn in the queue meanwhile
         if (waiting) return;
         waiting = true;
-        last = last
-          .then(() => this.statusOf(feed).watch(() => this.refresh(feed)))
+        void inTurn(() => this.statusOf(feed).watch(() => this.refresh(feed)))
           .then(() => log(`${count()} locations`))
           .catch((err: unknown) =>
             console.warn(

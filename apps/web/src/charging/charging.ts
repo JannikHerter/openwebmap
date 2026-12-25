@@ -6,7 +6,7 @@ import { locale, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { SOURCES_PARAM } from "./sources.ts";
 
-/** Live charging locations in a bbox (our places service: NL, LU, DE, CH, BE). */
+/** Live charging locations in a bbox (our places service: docs/data-sources/charging.md). */
 export async function fetchCharging(
   [w, s, e, n]: [number, number, number, number],
   signal?: AbortSignal,
