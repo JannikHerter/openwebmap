@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 5
+  asked: 6
   GH_TOKEN: ${{ github.token }}
   OSM_DATE: 261219
   REFERENCE_RUN: 51631320862
@@ -30,18 +30,13 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@v7
         with:
-          ref: t3/own-addresses-postcode-towns
+          ref: t3/own-addresses-hamlets
           persist-credentials: false
-      # the search of main, and the same with more names for villages that belong to a town
+      # the search of main, the same commit as in the runs before
       - uses: actions/checkout@v7
         with:
           ref: b87204e31ab7b1c8184665a42cb5a4a196d1156e
           path: main
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          ref: t3/search-village-names
-          path: names
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -71,8 +66,6 @@ jobs:
         working-directory: engine
       - run: cargo build --release --locked
         working-directory: main/apps/geocoder
-      - run: cargo build --release --locked
-        working-directory: names/apps/geocoder
       # (a publisher's server can be slow: before the long steps)
       - run: scripts/data/download-addresses.sh be-wal be-bru be-vlg; ls -l data/addresses/jsonl
       - name: Our records
@@ -95,14 +88,12 @@ jobs:
           zstd -dc data/photon/belgium.jsonl.zst | build dump main
           zstd -dc reference/dump.jsonl.zst | build import main
           build ours main < ours.jsonl
-          zstd -dc data/photon/belgium.jsonl.zst | build dump-names names
-          build ours-names names < ours.jsonl; du -sb index-* | tee out/sizes.txt
+          du -sb index-* | tee out/sizes.txt
       - name: The same questions to all
         run: |
           engines=(); port=2401
-          for i in dump import ours dump-names ours-names; do
-            bin=main; case $i in *-names) bin=names;; esac
-            $bin/apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+          for i in dump import ours; do
+            main/apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
             curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
             engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
           done
@@ -111,8 +102,29 @@ jobs:
           node apps/geocoder/eval/landmarks.ts --out all.jsonl | tail -1
           grep '"country":"be"' all.jsonl > out/landmarks.jsonl
           # drawn from our records in the same way: what is right in the questions above is what the dump says
-          mkdir -p drawn; zstd -q -T0 ours.jsonl -o drawn/belgium.jsonl.zst
+          # (the question maker reads a line's start and end only: the fields in the dump's order first)
+          cat > dump-order.py <<'P'
+          """Our records with their fields in the order GraphHopper's dumps have them: the eval's question makers read a line's
+          start and end only (apps/geocoder/eval/dump.ts). stdin -> stdout. Moves the address behind the names, nothing else."""
+          import json, sys
+          FIRST = ["place_id", "object_type", "object_id", "osm_type", "osm_id", "osm_key", "osm_value", "categories", "rank_address", "address_type",
+                   "importance", "names", "name", "housenumber"]
+          LAST = ["address", "extra", "postcode", "country_code", "centroid", "bbox", "geometry"]
+          def ordered(place):
+              middle = [k for k in place if k not in FIRST and k not in LAST]
+              return {k: place[k] for k in FIRST + middle + LAST if k in place}
+          for line in sys.stdin.buffer:
+              row = json.loads(line)
+              if row["type"] == "Place":
+                  row["content"] = [ordered(p) for p in row["content"]]
+              sys.stdout.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+          P
+          mkdir -p drawn; split -n l/4 ours.jsonl part.
+          for f in part.a?; do python3 -I dump-order.py < "$f" | zstd -q -3 > "drawn/$f.zst" & made+=($!); done
+          for m in "${made[@]}"; do wait "$m"; done
+          cat drawn/part.a?.zst > drawn/belgium.jsonl.zst; rm part.a? drawn/part.a?.zst
           node apps/geocoder/eval/gen-europe.ts --dumps drawn --files belgium --n 300 --out out/from-ours.jsonl | tail -3
+          [ "$(wc -l < out/from-ours.jsonl)" -gt 1000 ]
           for s in europe from-ours four landmarks; do
             node apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"
             { echo '```'; cat "out/$s.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -153,7 +165,7 @@ jobs:
               for source, c in sorted(n.items()):
                   print(f"{engine:12} {source} n {c['n']}  first is there {100 * c['there'] / c['n']:.1f} %, in five {100 * c['in five'] / c['n']:.1f} %, first is a house {c['house']}, a street {c['street']}, elsewhere {c['elsewhere']}, nothing {c['nothing']}")
           P
-          python3 -I pc-town.py dump,import,ours,dump-names,ours-names data/addresses/jsonl/be-*.jsonl | tee out/pc-town.txt
+          python3 -I pc-town.py dump,import,ours data/addresses/jsonl/be-*.jsonl | tee out/pc-town.txt
           { echo '```'; cat out/pc-town.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Addresses of the registers
         run: |
@@ -162,7 +174,7 @@ jobs:
           jq -c '.city.default = (.loc // .city.default)' out/register-town.jsonl > out/register-post.jsonl
           jq -c '.city.default = (.pc // "") + " " + .city.default' out/register-post.jsonl > out/register-postcode.jsonl
           port=2401
-          for i in dump import ours dump-names ours-names; do
+          for i in dump import ours; do
             for s in town post postcode; do
               echo "== $i, $s"
               node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples "out/register-$s.jsonl" --out "out/register-$s-$i.json"
