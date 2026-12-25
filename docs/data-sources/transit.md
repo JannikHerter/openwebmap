@@ -628,7 +628,9 @@ stay complete (but for the stay-seated groups nigiri can't unroll, see
 [CH](#opentransportdataswiss-ch), DELFI's filler times to change, see [DE](#delfi-de), and the
 stops of a collection's other networks, `only_agencies`),
 and the rows that are kept are copied byte for byte, but for the class and name of trains
-([what we change](transit-timetable.md#what-we-change)). Two exceptions, each
+([what we change](transit-timetable.md#what-we-change)). Empty lines are left out of every file:
+MOTIS stops reading a file at the first one, without a word, so the rows after it would be
+missing (the import's log says how many a feed has). Two exceptions, each
 with a line in the import's log: trips that a stay-seated transfer (type 4) names are kept
 whenever they run (MOTIS joins a vehicle's trips differently without them), and a feed
 none of whose trips runs in those days (next year's timetable as a feed of its own) is
