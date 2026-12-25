@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   DATE: 261219
   REFERENCE_RUN: 51631320862
   REFERENCE: reference-belgium-261219
@@ -29,7 +29,7 @@ jobs:
       - name: Room
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
-          sudo apt-get install -y --no-install-recommends osmium-tool > /dev/null
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y --no-install-recommends osmium-tool > /dev/null
       - name: The extracts, as one
         run: |
           mkdir -p ~/in/pbf; cd ~/in/pbf
