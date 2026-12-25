@@ -199,6 +199,12 @@ build_pistes() {
     -o ways.opl --overwrite
   node "$ROOT/scripts/data/pistes.ts" "$OUT/relations.opl" "$OUT/ways.opl" \
     "$OUT/areas.geojsonseq" "$OUT"
+  # (a flat country has none, and tippecanoe fails without a feature)
+  if [[ ! -s $OUT/pistes.geojsonl && ! -s $OUT/areas.geojsonl && ! -s $OUT/lifts.geojsonl ]]; then
+    echo "no pistes or lifts in this region: no pistes.pmtiles"
+    rm -f "$DATA/tiles/pistes.pmtiles"
+    return
+  fi
   # (nothing dropped: a gap in a piste would be wrong, and the fullest tile has 30 kB)
   tiles -o pistes.mbtiles -Z9 -z14 --simplification=4 --force -L pistes:pistes.geojsonl \
     -L areas:areas.geojsonl -L lifts:lifts.geojsonl

@@ -71,6 +71,8 @@ running `build-offline.sh`, an older one answers 404 for the file and the region
 
 ## A server or region without them
 
+A region without a single piste or lift (Malta) gets no archive: `build-overlays.sh` says so and goes on.
+
 Both apps work with a server whose data is older than this layer, and say so:
 
 - **Web**: asks once whether the archive is there (`HEAD`). A 404 is "No data for this area yet",

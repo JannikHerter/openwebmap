@@ -81,7 +81,7 @@ it("goes on without cells, the previous build's included, when they can't be wri
   expect(r.out.trimEnd().split("\n").at(-1)).toContain(WARNING);
   expect(existsSync(tiles("junctions"))).toBe(false);
   expect(readFileSync(tiles("junctions-cycling.json"), "utf8")).toBe("[]");
-  for (const f of ["overlays", "pois", "boundaries", "pistes"])
+  for (const f of ["overlays", "pois", "boundaries"])
     expect(readFileSync(tiles(`${f}.pmtiles`), "utf8")).toBe("new\n");
 });
 
@@ -101,6 +101,22 @@ it("builds single parts, each without the others' files", () => {
   expect(existsSync(tiles("carparks.json"))).toBe(true);
   expect(existsSync(tiles("overlays.pmtiles"))).toBe(false);
   expect(readFileSync(join(root, "docker.log"), "utf8")).not.toContain("routes");
+});
+
+it("goes on without the pistes where the region has none", () => {
+  writeFileSync(tiles("pistes.pmtiles"), "another region's");
+  const flat = build("pistes", "carparks");
+  expect(flat.code, flat.out).toBe(0);
+  expect(existsSync(tiles("pistes.pmtiles"))).toBe(false);
+  expect(existsSync(tiles("carparks.json"))).toBe(true);
+
+  writeFileSync(
+    join(root, "data/overlays/ways.opl"),
+    "w1 Taerialway=gondola Nn1x10.0y47.0,n2x10.1y47.1\n",
+  );
+  const alpine = build("pistes");
+  expect(alpine.code, alpine.out).toBe(0);
+  expect(readFileSync(tiles("pistes.pmtiles"), "utf8")).toBe("new\n");
 });
 
 it("joins only when every layer is there, and refuses a part it doesn't know", () => {
