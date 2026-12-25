@@ -804,6 +804,11 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
   GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
   Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
   forecast.
+- The layers that are on are in the address behind the view (`#map=…&layers=satellite,contours`,
+  `map/layers.ts`), so a copied link shows them. Whoever opens it sees them for that visit, and
+  their own choice stays stored as it was; the picker says so and goes back to it. A name an older
+  version doesn't know is ignored. The Android app ignores the part. A plain map adds nothing, so
+  such a link keeps the receiver's own layers. Not in the link: traffic switched off.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 

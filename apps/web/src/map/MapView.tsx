@@ -28,7 +28,7 @@ import { DEFAULT_VIEW } from "./defaultView.ts";
 import { guardHashWrites } from "./hashGuard.ts";
 import { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { keepLastView } from "./lastView.ts";
-import { readMapLayers, useMapLayers } from "./layers.ts";
+import { layerNames, linkLayers, readMapLayers, useMapLayers } from "./layers.ts";
 import { openLastView } from "./openLastView.ts";
 import { addPill } from "./pill.ts";
 import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
@@ -134,6 +134,8 @@ function MapStyle({
     };
   }, [map, region]);
   const [layers] = useMapLayers();
+  const link = layerNames(layers);
+  useEffect(() => linkLayers(link), [link]);
   const [detail] = useMapDetail();
   const lite = isLite(detail, map.getCanvas());
   const dark = useDark();

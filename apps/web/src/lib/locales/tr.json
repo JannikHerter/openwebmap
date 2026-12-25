@@ -654,6 +654,8 @@
   "layer3d": "3B",
   "layersBase": "Harita türü",
   "layersOverlays": "Harita ayrıntıları",
+  "layersFromLink": "Bu katmanlar bir bağlantıdan geldi ve kaydedilmez.",
+  "layersOwn": "Katmanlarımı göster",
   "imageryNote": "Ulusal ve eyalet harita kurumlarının hava fotoğrafları yakınlaştırma düzeyi 11'den itibaren, daha uzakta uydu görüntüleri (Copernicus Sentinel-2). Saarland'da henüz hava fotoğrafı yok.",
   "imageryCredit": "Görüntüler",
   "imageryCreditUnknown": "Hava ve uydu görüntüleri: kaynaklara bakın",

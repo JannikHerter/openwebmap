@@ -2,7 +2,7 @@ import type { ImagerySourcesResponse } from "@openwebmap/shared";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
-import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
+import { IMAGERY_YEARS, useMapLayers, useOwnLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { IMAGERY_FROM, IMAGERY_SOURCES } from "../map/style.ts";
 import { useSky } from "../sky/table.ts";
@@ -24,6 +24,7 @@ export function LayersPanel({
   onToggle3d: () => void;
 }) {
   const [layers, setLayers] = useMapLayers();
+  const showOwn = useOwnLayers();
   const traffic = useTraffic();
   // only a server with the tiles offers it
   const sky = typeof useSky(true) === "object";
@@ -180,6 +181,14 @@ export function LayersPanel({
           <Icon name="close" />
         </button>
       </div>
+      {showOwn ? (
+        <p className="layers-note">
+          {t("layersFromLink")}{" "}
+          <button type="button" className="link-button" onClick={showOwn}>
+            {t("layersOwn")}
+          </button>
+        </p>
+      ) : null}
       <h3 className="layers-title">{t("layersBase")}</h3>
       <div className="layers-base">
         {(["map", "satellite"] as const).map((base) => (

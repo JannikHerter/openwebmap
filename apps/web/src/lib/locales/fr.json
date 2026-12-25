@@ -654,6 +654,8 @@
   "layer3d": "3D",
   "layersBase": "Type de carte",
   "layersOverlays": "Détails de la carte",
+  "layersFromLink": "Ces couches viennent d'un lien et ne sont pas enregistrées.",
+  "layersOwn": "Afficher mes couches",
   "imageryNote": "Photos aériennes des instituts géographiques nationaux et régionaux à partir du niveau de zoom 11, images satellite (Copernicus Sentinel-2) en vue plus large. Pas encore de photos aériennes en Sarre.",
   "imageryCredit": "Imagerie",
   "imageryCreditUnknown": "Photos aériennes et images satellite : voir les crédits",

@@ -142,6 +142,12 @@ class IncomingTest {
         assertEquals(LngLat(4.35, 50.85), coordinatesInLink("https://maps.apple.com/?ll=50.85,4.35&q=Grand-Place"))
         assertEquals(LngLat(6.13, 49.61), coordinatesInLink("https://www.openstreetmap.org/?mlat=49.61&mlon=6.13#map=17/49.61/6.13"))
         assertEquals(LngLat(4.4025, 51.2194), coordinatesInLink("https://www.openstreetmap.org/#map=15/51.2194/4.4025"))
+        // the web app's links name its layers behind the view: not read here
+        assertEquals(LngLat(4.4025, 51.2194), coordinatesInLink("https://openwebmap.org/#map=15/51.2194/4.4025&layers=satellite2018,contours"))
+        val place = "https://openwebmap.org/?place=4.4025,51.2194&name=MAS"
+        assertEquals(placeLinkIn(place), placeLinkIn("$place#map=15/51.2194/4.4025&layers=satellite"))
+        val trip = "https://openwebmap.org/?dir=4.4,51.2;4.5,51.3&mode=bicycle"
+        assertEquals(directionsLinkIn(trip), directionsLinkIn("$trip#map=15/51.2194/4.4025&layers=satellite"))
         assertEquals(LngLat(4.89, 52.37), coordinatesInLink("https://www.google.com/maps/dir/?api=1&destination=52.37%2C4.89"))
         assertEquals(LngLat(4.89, 52.37), coordinatesInLink("https://osmand.net/map?pin=52.37,4.89#15/52.37/4.89"))
     }

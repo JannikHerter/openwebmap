@@ -57,7 +57,7 @@ function firstView(): Camera | undefined {
   let [lon, lat] = DEFAULT_VIEW.center;
   if (location.hash) {
     const [, z, y, x] =
-      /^#map=(\d+\.?\d*)\/(-?\d+\.?\d*)\/(-?\d+\.?\d*)$/.exec(location.hash) ?? [];
+      /^#map=(\d+\.?\d*)\/(-?\d+\.?\d*)\/(-?\d+\.?\d*)(?:&layers=|$)/.exec(location.hash) ?? [];
     if (!z) return;
     [zoom, lat, lon] = [Number(z), Number(y), Number(x)];
   }
@@ -109,6 +109,7 @@ function start(texts: Record<string, Texts>) {
   // never a picture of another place, or of another map
   const map =
     isBrought(camera) &&
+    !/satellite|terrain|globe/.test(location.hash) &&
     !(layers && (layers.globe || layers.terrain || (layers.base ?? "map") !== "map"));
 
   const theme = stored("theme");

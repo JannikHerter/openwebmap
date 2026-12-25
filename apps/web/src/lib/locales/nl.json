@@ -654,6 +654,8 @@
   "layer3d": "3D",
   "layersBase": "Kaarttype",
   "layersOverlays": "Kaartdetails",
+  "layersFromLink": "Deze lagen komen uit een link en worden niet opgeslagen.",
+  "layersOwn": "Mijn lagen tonen",
   "imageryNote": "Luchtfoto's van de nationale en regionale karteringsdiensten vanaf zoomniveau 11, verder uitgezoomd satellietbeelden (Copernicus Sentinel-2). In Saarland nog geen luchtfoto's.",
   "imageryCredit": "Luchtfoto",
   "imageryCreditUnknown": "Lucht- en satellietfoto's: zie bronvermelding",

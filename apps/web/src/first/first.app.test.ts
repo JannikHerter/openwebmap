@@ -113,6 +113,7 @@ test.each([
   ["a view of the world", { url: "/#map=2/50.94/6.95" }],
   ["the last visit's view", { stored: { "last-view": "15.00/50.94000/6.95000" } }],
   ["aerial images", { stored: { "map-layers": { base: "satellite" } } }],
+  ["a link's aerial images", { url: "/#map=5.6/51.3/8.6&layers=radar,satellite" }],
 ] as Array<[string, Start]>)("has only the search box for %s, and no picture", async (_, start) => {
   await openPage(start);
   await waitFor(() => expect(window.__owmFirst?.painted).toBe(true));
@@ -142,7 +143,7 @@ test("the last visit's view near the default one is drawn at once", async () => 
 });
 
 test("reopens near the default view where it was left", async () => {
-  await openPage({ url: "/#map=6.1/51.6/9.1" });
+  await openPage({ url: "/#map=6.1/51.6/9.1&layers=radar" });
   expect(camera().zoom).toBeCloseTo(6.1);
   expect(camera().center[0]).toBeCloseTo(9.1);
   expect(camera().center[1]).toBeCloseTo(51.6);

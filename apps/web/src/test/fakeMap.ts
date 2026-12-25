@@ -236,13 +236,12 @@ export class FakeMap extends Evented {
   };
   private hash() {
     const { lng, lat } = this.center;
-    // like MapLibre's, next to what else is there
-    const others = location.hash
-      .slice(1)
-      .split("&")
-      .filter((p) => p && !p.startsWith("map="));
     const view = `map=${+this.zoom.toFixed(2)}/${+lat.toFixed(5)}/${+lng.toFixed(5)}`;
-    return `#${[...others, view].join("&")}`;
+    // like MapLibre's: in its place, next to what else is there
+    const parts = location.hash.slice(1).split("&").filter(Boolean);
+    const at = parts.findIndex((p) => p.startsWith("map="));
+    parts.splice(at < 0 ? parts.length : at, 1, view);
+    return `#${parts.join("&")}`;
   }
   private writeHash = () => history.replaceState(history.state, "", this.hash());
 

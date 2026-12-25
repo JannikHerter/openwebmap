@@ -654,6 +654,8 @@
   "layer3d": "3D",
   "layersBase": "Map type",
   "layersOverlays": "Map details",
+  "layersFromLink": "These layers came with a link and aren't saved.",
+  "layersOwn": "Show my layers",
   "imageryNote": "Aerial photos of the national and state mapping agencies from zoom level 11, satellite images (Copernicus Sentinel-2) further out. No aerial photos in Saarland yet.",
   "imageryCredit": "Imagery",
   "imageryCreditUnknown": "Aerial and satellite images: see credits",
