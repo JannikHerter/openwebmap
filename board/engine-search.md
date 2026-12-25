@@ -153,6 +153,18 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
 - **What typing costs in Europe** (74 addresses and names all over Europe, letter by letter, nothing loaded before, same run): first letter 394 kB (contract 325; the root is 213 of it), each further letter 54 kB in the middle and 473 at 95 %, a whole search 2.8 MB in the middle, 9.0 at 95 %.
   After the review (run 51811573074, `reviewed.md`, `reviewed-loads.txt`): the same 8 / 43 lost, pasted 1,025 kB, typing 3,360 kB a search on average. Not comparable with the 3,610 above: 18 of the 74 typed questions are others (`variants.mjs` draws them in the order the server answers; fix that before comparing traffic between runs).
   For Benelux with the small pack a first search was 638 kB. **Traffic is what is left to do for Europe, not quality.**
+- **Format 6** (`t3/search-own-checksums`, on #1070; Europe's pack: run 51826265035): made for less traffic. Computed from the real root of Europe's format 5 pack (`europe/root/`: `an.mjs` needs `tail.bin`, the last 400 kB of the artifact `europe-2`, which `curl -r` can fetch alone since it isn't compressed):
+
+  | the root, kB packed | format 5 | format 6 |
+  |---|---|---|
+  | countries and kinds | 17.6 | 17.6 |
+  | 4,101 areas | 97.8 | 54.5 |
+  | 640 one-letter nodes | 11.7 | 9.0 |
+  | 2,979 pages of the tree | 37.1 | 9.3 |
+  | 3,999 pages of addresses' words | 45.4 | 12.9 |
+  | all | 213 | about 105 |
+
+  1. A checksum stands in its block, not in every link to it (213 -> 143.5). 2. A page's key is cut to what tells it from the page before (-23). 3. The areas' numbers stand in columns (-9). 4. Each part has its own tables of codes (-4).
 - Module: 199,386 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
 - `main` moved on: #884 has it since 25 December (0 of 35,611 answers differ, run 51796544815). For the pack that means new names (`short`, `official`) and `house_parts` for Turkish quarters: check the reader and writer when the stack follows.
 
