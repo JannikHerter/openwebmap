@@ -568,11 +568,16 @@ Gutschein 50,00 €`,
       ...["Falafel Bowl (nicht vegan)", "Falafel Teller not vegan", "Linsenbowl niet vegan"],
       ...["Linsencurry non vegan", "Gemüsecurry leider nicht vegan möglich"],
       ...["Linseneintopf (nicht vegetarisch)", "Nudelpfanne vegan: nein"],
+      ...["Linsentopf weder vegan noch glutenfrei", "Bohnentopf vegan nicht möglich"],
+      ...["Erbsensuppe (vegan? nein)"],
     ];
     expect(menu(...no)).toEqual(no.map(() => [false, false]));
     expect(
-      menu("Linsen vegetarisch, nicht vegan", "Veganes Curry", "Bowl vegan", "Reis vegan"),
-    ).toEqual([[false, true], ...[1, 2, 3].map(() => [true, true])]);
+      menu(
+        ...["Linsen vegetarisch, nicht vegan", "Lasagne vegetarian non-vegan"],
+        ...["Veganes Curry", "Bowl vegan, nicht scharf", "Reis vegan"],
+      ),
+    ).toEqual([[false, true], [false, true], ...[1, 2, 3].map(() => [true, true])]);
   });
 
   it("doesn't take a closed noon for a lunch menu", () => {
@@ -608,6 +613,9 @@ Gutschein 50,00 €`,
       ...["Mittagskarte (an Feiertagen geschlossen)", "Menu du midi (fermé jours fériés)"],
       ...["Mittagstisch (Küche ab 14 Uhr geschlossen)", "Lunchkaart (gesloten op feestdagen)"],
       ...["Mittagskarte an Feiertagen geschlossen", "Mittagstisch, montags geschlossen"],
+      ...["Mittagskarte – abends geschlossen", "Menu du midi, fermé le soir"],
+      ...["Mittagstisch - an den Wochenenden geschlossen", "Lunch menu, evenings closed"],
+      ...["Mittagstisch, 24.12. bis 6.1. geschlossen", "Lunchkaart, 's avonds gesloten"],
     ];
     const evening = [
       ...["Abends", "Abends 17:30 - 22:00 Uhr.", "Abends Di - Sa 17:30 - 22:00 Uhr", "Dinner"],

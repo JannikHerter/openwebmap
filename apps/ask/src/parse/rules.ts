@@ -679,6 +679,9 @@ const DRINK =
 const POURED =
   /^(cocktails?|longdrinks?|drinks?|bier|biere|beers?|biertje|pints?|wein|weine|wines?|vin|vins|wijn|wijntje|aperol|spritz)$/;
 const IN_THE_OPEN = /^(im freien|drau(ss|ß)en|outside|outdoors?|buiten|dehors|en plein air)$/;
+/** What one does at a table. */
+const AT_TABLES =
+  /^(sitz\w*|sit|sitting|zit|zitten|asseoir|assis|trink\w*|drink\w*|boire|ess\w*|eat\w*|eten|manger|speis\w*|lunch\w*|dinner|dine|dining|diner)$/;
 const SEATED = /ice_cream|bakery|pastry|confectionery|biergarten|coffee/;
 const ALL_IN_THE_OPEN =
   /^((und|and|en|et|oder|or|lieber|liever|rather|plutot|auch|aber|but|maar|mais) )*(im freien|draussen|outside|outdoors?|buiten|dehors|en plein air)\W*$/;
@@ -2214,6 +2217,20 @@ function readStop(
   // "Italian on Friday night": the English night begins with the evening, only bars wait for it
   const night = parts.findIndex((q) => /^(night|nights)$/.test(q.words[0]?.text ?? ""));
   // ("pizza" after a pub is about places to eat)
+  // ("Schwimmbad", "welche sind draußen?": the water. "draußen essen": the tables)
+  const out = stop.traits.findIndex((t) => t.id === "outdoorSeating");
+  const wet = (stop.find.length ? stop.find : before).includes("sport=swimming");
+  const inTheAir = parts.some(
+    (q) => has(q, "trait") && IN_THE_OPEN.test(q.words.map((w) => w.text).join(" ")),
+  );
+  const fed =
+    stop.cuisine ||
+    stop.dish ||
+    time.kitchen ||
+    stop.traits.some((t) => t.id !== "outdoorSeating" && FOOD_TRAITS.has(t.id)) ||
+    parts.some((q) => q.words.some((w) => AT_TABLES.test(w.text)));
+  if (out >= 0 && wet && inTheAir && !fed)
+    stop.traits[out] = { ...(stop.traits[out] as AskTrait), id: "outdoor" };
   const aboutFood =
     stop.cuisine || stop.dish || time.kitchen || stop.traits.some((t) => FOOD_TRAITS.has(t.id));
   const base = stop.find.length ? stop.find : aboutFood ? W.EATING : before;
@@ -2384,8 +2401,19 @@ function inTheOpen(question: string, previous: AskQuery): RulesResult | undefine
   return { query: { ...previous, notUnderstood }, left };
 }
 
+/** "as well as" is an "and", and what is shown stays the person's words. */
 export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
-  const question = asked.replace(/(?<=\S)\s+as\s+well\s+as\s+(?=\S)/giu, " and ");
+  const phrase = /(?<!\S)as\s+well\s+as(?=\s+\S)/iu.exec(asked)?.[0];
+  if (!phrase) return parseOne(asked, previous, lexicon);
+  const { left, query } = parseOne(asked.replaceAll(phrase, "and"), previous, lexicon);
+  const own = (text: string) =>
+    asked.includes(text) ? text : text.replace(/(?<!\S)and(?!\S)/u, phrase);
+  return {
+    left: left.map(own),
+    ...(query ? { query: { ...query, notUnderstood: query.notUnderstood.map(own) } } : {}),
+  };
+}
+function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   // "which ones have a car park?" is about the places shown: "with a car park?"
   const having = previous?.stops.length ? asWith(question) : undefined;
   if (having && previous) {
@@ -2803,10 +2831,15 @@ function readSpoken(
     previous &&
     stops.length > 1 &&
     first.find.join() === W.EATING.join() &&
-    WITH.test(lead?.words[0]?.text ?? "") &&
-    !led.some((p) => has(p, "kind") || has(p, "cuisine") || isDish(p, words))
+    !led.some((p) => has(p, "kind")) &&
+    // ("Pizza, danach ins Kino", "Frühstück, dann ein Museum" may be another plan)
+    (WITH.test(lead?.words[0]?.text ?? "") ||
+      !led.some(
+        (p) => has(p, "cuisine") || isDish(p, words) || MEALS.has(has(p, "trait")?.id as TraitId),
+      ))
   )
     return handedBack(question, previous);
+  if (previous && stops.length === 1 && isLater(all, words)) return handedBack(question, previous);
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more || guessed);
   const next = !!previous && isNext(all);
   // ("Museum in Ulm", "und ein Café in der Nähe?")
@@ -3019,6 +3052,34 @@ function startsAnew(all: Piece[]): boolean {
   return ![1, 2, 3].some((n) => GO_ON.has(words.slice(0, n).join(" ")));
 }
 
+/** "Terrasse, abends eine Bar", "quiet and tonight a cinema": what is wished first isn't the bar's. */
+function isLater(all: Piece[], lexicon: Lexicon): boolean {
+  const kindAt = all.findIndex((p) => has(p, "kind"));
+  const isWhen = (p?: Piece) => !!p && (!!has(p, "part") || !!has(p, "day"));
+  let at = kindAt;
+  while (at > 0 && !all[at]?.words[0]?.comma) {
+    const word = all[at - 1]?.words[0]?.text ?? "";
+    if (!isWhen(all[at - 1]) && !ARTICLE.test(word) && !BEGINS.test(word)) break;
+    at--;
+  }
+  const front = all.slice(0, Math.max(at, 0));
+  const comma = !!all[at]?.words[0]?.comma;
+  // ("mit Hund, morgen ein Museum": who comes along does so there)
+  const along = (p: Piece) =>
+    comma &&
+    WITH.test(front[0]?.words[0]?.text ?? "") &&
+    /^(dogs|wheelchair)$/.test(has(p, "trait")?.id ?? "");
+  return (
+    all.slice(Math.max(at, 0), kindAt).some(isWhen) &&
+    (comma || AND.test(front.at(-1)?.words.at(-1)?.text ?? "")) &&
+    front.some((p) => !!has(p, "trait") && !along(p)) &&
+    !front.some((p) => has(p, "cuisine") || isDish(p, lexicon))
+  );
+}
+
+const AFTERWARDS = folded(
+  /^((und|and|en|et) )?((danach|anschlie(ß|ss)end|hinterher|afterwards?|after that|daarna|ensuite|apres( ca)?)|(dann|then|dan|puis)( noch)? (was|etwas|irgendwo\p{L}*|something|somewhere|iets|ergens|quelque (chose|part))) (?!(doch|lieber|eben|statt|rather|instead|liever|toch|plutot) )/u,
+);
 /** "und danach ins Kino": another stop. But "dann lieber ein Café" is another wish. */
 function isNext(all: Piece[]): boolean {
   const at = all.findIndex((p) => !GO_ON.has(p.words.map((w) => w.text).join(" ")));
@@ -3028,6 +3089,9 @@ function isNext(all: Piece[]): boolean {
     const trait = has(p, "trait")?.id;
     return trait ? MEALS.has(trait) : speaks(p) && !has(p, "then");
   };
+  // ("und danach was Veganes": somewhere else, wherever that is)
+  const talk = all.flatMap((p) => p.words.map((w) => w.text)).join(" ");
+  if (AFTERWARDS.test(talk)) return true;
   if (all.some((p) => has(p, "trait")) && !all.some(somewhere)) return false;
   return !all.some((p) =>
     /^(doch|lieber|eben|halt|statt\w*|rather|instead|liever|toch|plutot)$/.test(
@@ -3306,7 +3370,12 @@ function merge(
     traits: [
       ...traits.filter(
         // ("Freibad", "lieber drinnen?")
-        (t) => !more.traits.some((m) => m.id === t.id || (m.id === "indoor" && t.id === "outdoor")),
+        (t) =>
+          !more.traits.some(
+            (m) =>
+              m.id === t.id ||
+              (m.id === "indoor" && (t.id === "outdoor" || (rather && t.id === "outdoorSeating"))),
+          ),
       ),
       ...more.traits,
     ],

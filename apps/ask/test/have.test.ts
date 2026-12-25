@@ -269,6 +269,17 @@ it("doesn't take eating outside after a pool for the pool's water", () => {
     ["zwembad", "waar kan ik buiten eten?"],
   ] as Array<[string, string]>)
     expect(after(first, then).query?.stops[0]?.traits, then).toEqual([{ id: "outdoorSeating" }]);
+  for (const [first, then] of [
+    ["Schwimmbad", "welche sind draußen?"],
+    ["Schwimmbad", "morgen draußen?"],
+    ["Schwimmbad", "draußen schwimmen"],
+    ["swimming pool", "which ones are outside?"],
+    ["zwembad", "buiten op zondag"],
+    ["piscine", "dehors avec les enfants"],
+  ] as Array<[string, string]>)
+    expect(after(first, then).query?.stops, then).toMatchObject([
+      { find: ask(first).query?.stops[0]?.find, traits: [{ id: "outdoor" }] },
+    ]);
   expect(after("Freibad", "lieber drinnen").query?.stops[0]?.traits).toEqual([{ id: "indoor" }]);
 });
 
@@ -278,16 +289,47 @@ it("reads 'as well as' as 'and'", () => {
     ["with a terrace and a playground?", "with a terrace as well as a playground?"],
   ] as Array<[string, string]>)
     expect(after("hotel", other), other).toEqual(after("hotel", and));
+  // (and shows the person's own words)
+  const own = "with wifi as well as parking, then a museum";
+  expect(after("hotel", own).left).toEqual([own]);
 });
 
 it("doesn't make any place to eat of a hotel with a terrace", () => {
   for (const then of [
     ...["mit Terrasse, danach ein Museum", "with breakfast and then a museum"],
     ...["avec une terrasse, puis un musée", "met ontbijt en daarna een museum"],
+    ...["Terrasse, danach ein Museum", "vegan, danach eine Bar", "mit Pizza, danach ins Kino"],
   ]) {
     const { query, left } = after("Hotel in Ulm", then);
     expect(left, then).toEqual([then]);
     expect(query?.stops, then).toMatchObject([{ find: ["tourism=hotel"], traits: [] }]);
     expect(query?.where, then).toMatchObject({ text: "Ulm" });
   }
+});
+
+it("adds a stop for what comes afterwards", () => {
+  for (const then of ["und danach was Veganes", "danach was Veganes", "and then something vegan"]) {
+    const { query, left } = after("Kino", then);
+    expect(left, then).toEqual([]);
+    expect(query?.stops, then).toMatchObject([
+      { find: ["amenity=cinema"], traits: [] },
+      { traits: [{ id: "vegan" }] },
+    ]);
+  }
+  expect(after("cinema", "and then something quiet").left).toEqual(["and then something quiet"]);
+  // (still the same restaurant)
+  expect(after("Restaurant", "und dann noch vegan").query?.stops).toHaveLength(1);
+});
+
+it("doesn't look for the terrace at the bar in the evening", () => {
+  for (const then of ["mit Terrasse, abends eine Bar", "ruhig und abends ins Kino"]) {
+    const { query, left } = after("Hotel", then);
+    expect(query?.stops[0]?.find).toEqual(["tourism=hotel"]);
+    expect(left).toEqual([then]);
+  }
+  for (const then of ["mit Kindern, heute Abend ein Restaurant", "mit Hund, morgen ein Restaurant"])
+    expect(after("Museum", then), then).toMatchObject({
+      query: { stops: [{ find: ["amenity=restaurant"] }] },
+      left: [],
+    });
 });

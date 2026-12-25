@@ -691,6 +691,10 @@ describe("answers come from stored facts only", () => {
       ["free", { "diet:gluten_free": "yes" }, [dish("Pizza glutenfrei", 13)]],
       ["base", { "diet:gluten_free": "yes" }, [dish("Pizza mit glutenfreiem Boden", 13)]],
       ["no", { "diet:gluten_free": "yes" }, [dish("Pizza Diavolo (nicht glutenfrei)", 12)]],
+      ["both", { "diet:gluten_free": "yes" }, [dish("Pizza Verdura (vegan und glutenfrei)", 12)]],
+      ["dough", { "diet:gluten_free": "yes" }, [dish("Pizza avec pâte sans gluten", 12)]],
+      ["milk", { "diet:gluten_free": "yes" }, [dish("Pizza ohne Milch, glutenfrei", 12)]],
+      ["plus", { "diet:gluten_free": "yes" }, [dish("Pizza & glutenfreies Dessert", 12)]],
       ["beer", { "diet:gluten_free": "yes" }, [dish("Pizza Tonno mit glutenfreiem Bier", 12)]],
     ] as Array<[string, Record<string, string>, Dish[]]>)
       db.add(
@@ -712,7 +716,7 @@ describe("answers come from stored facts only", () => {
     };
     expect(fits("burger", "vegan")).toEqual(["always", "monday", "noon"]);
     expect(fits("burger", "vegan", { day: "su", at: "19:00" })).toEqual(["always"]);
-    expect(fits("pizza", "glutenFree")).toEqual(["base", "free"]);
+    expect(fits("pizza", "glutenFree")).toEqual(["base", "both", "dough", "free", "milk"]);
     db.close();
   });
 
