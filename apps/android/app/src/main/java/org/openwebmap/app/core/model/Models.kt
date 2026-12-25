@@ -119,6 +119,10 @@ data class RouteOptions(
     val speeds: Map<TravelMode, Double> = emptyMap(),
     /** Car: an electric car's range on a full battery in km (0 = not electric). */
     val evRangeKm: Int = 0,
+    /** Percent in its battery at the start: today's, so not remembered once the app is closed. */
+    @kotlinx.serialization.Transient val evStartPct: Int = 100,
+    /** Percent that must be left at every charger and at the destination. */
+    val evReservePct: Int = 20,
     /** On a car trip planned ahead: route around closures scheduled for that time. */
     val avoidPlanned: Boolean = false,
     /** Public transport: shared bikes, scooters and cars (GBFS) before, after or instead of the connections. */
@@ -150,9 +154,16 @@ data class RouteOptions(
         return speeds[mode]?.takeIf { it >= range.first && it <= range.last }
     }
 
+    fun withBatteryOf(o: RouteOptions) =
+        copy(evRangeKm = o.evRangeKm, evStartPct = o.evStartPct, evReservePct = o.evReservePct, wheelchair = o.wheelchair)
+
     /** An electric car (its energy in kWh, charging stops when the range doesn't do). */
     val electric: Boolean get() = vehicle == Vehicle.CAR && evRangeKm > 0
 }
+
+/** Steps of five: nobody knows their battery better. The links take the same ones (web: valhalla.ts). */
+val EV_START_PCT = 10..100 step 5
+val EV_RESERVE_PCT = 5..50 step 5
 
 /** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
 data class ManeuverSign(

@@ -1,6 +1,7 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { fetchChargingAlong } from "../charging/charging.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
+import type { RouteOptions } from "./valhalla.ts";
 
 /** A charger to stop at, and where it lies along the route. */
 export interface ChargingStop {
@@ -11,8 +12,6 @@ export interface ChargingStop {
 
 /** Fast charging: what a long trip needs. */
 const MIN_POWER_KW = 50;
-/** Arrive with some range left, and don't stop for the last few kilometres. */
-export const EV_USABLE = 0.8;
 const MAX_DETOUR_M = 1500;
 /** Chargers this far from the route are looked at (the detour check decides). */
 const ALONG_M = 2000;
@@ -39,34 +38,91 @@ export class ChargersUnavailableError extends Error {
   override name = "ChargersUnavailableError";
 }
 
+/** The battery on this trip, in metres of range. Match Android's Ev.kt. */
+export interface Battery {
+  fullM: number;
+  /** What is in it at the start. */
+  startM: number;
+  /** What must be left at every charger and at the destination. */
+  reserveM: number;
+}
+
+export function batteryOf({
+  evRangeKm,
+  evStartPct,
+  evReservePct,
+}: Pick<RouteOptions, "evRangeKm" | "evStartPct" | "evReservePct">): Battery {
+  const fullM = evRangeKm * 1000;
+  return { fullM, startM: (fullM * evStartPct) / 100, reserveM: (fullM * evReservePct) / 100 };
+}
+
+/** Above this share of a full battery every car charges slowly. */
+const FAST_SHARE = 0.8;
+const SLOW_KW = 50;
+
+/**
+ * How far the car gets without going below the reserve: from the start, and after charging to
+ * where it gets slow or to the top. With less at the start than twice the reserve, half of it
+ * may be used: a car at 15 % that should keep 20 % still has to get to a charger.
+ */
+function reaches({ fullM, startM, reserveM }: Battery) {
+  return {
+    start: startM - Math.min(reserveM, startM / 2),
+    fast: fullM * FAST_SHARE - reserveM,
+    full: fullM - reserveM,
+  };
+}
+
+/** Whether the trip needs no charging. */
+export const rangeCovers = (totalM: number, battery: Battery) => totalM <= reaches(battery).start;
+
 /** Battery use for the time estimate (kWh per km, a mid-size car on a motorway). */
 const KWH_PER_KM = 0.2;
 
+export interface Charge {
+  /** Shares of a full battery on arrival and when driving on. */
+  arrive: number;
+  leave: number;
+  /** Missing when the charger's power isn't known. */
+  minutes?: number;
+}
+
 /**
- * About how long each stop takes, charging what the next leg needs (the car starts with
- * `usableM` of range and charges up to that at most): the last stop before the destination
- * is often a short top-up. At the charger's power (capped at 150 kW: few cars charge faster
- * on average) and 85 % efficiency.
+ * The battery at each stop and at the destination, charging what the next leg needs and the
+ * reserve: the last stop before the destination is often a short top-up. At the charger's power
+ * (capped at 150 kW: few cars charge faster on average, and much slower near the top) and 85 %
+ * efficiency.
  */
-export function chargingMinutes(
+export function chargePlan(
   stops: { alongM: number; powerKw?: number }[],
   totalM: number,
-  usableM: number,
-): (number | undefined)[] {
-  let left = usableM;
+  battery: Battery,
+): { stops: Charge[]; arrive: number } {
+  const { fullM, startM, reserveM } = battery;
+  let left = startM;
   let at = 0;
-  return stops.map((s, i) => {
-    left -= s.alongM - at;
-    at = s.alongM;
-    const next = (stops[i + 1]?.alongM ?? totalM) - s.alongM;
-    const chargeM = Math.min(usableM - left, Math.max(0, next - left));
-    left += chargeM;
-    if (chargeM <= 0) return 0;
+  const driveTo = (m: number) => {
+    left = Math.max(0, left - (m - at));
+    at = m;
+    return left / fullM;
+  };
+  const charged = stops.map(({ alongM, powerKw }, i): Charge => {
+    const arrive = driveTo(alongM);
+    const from = left;
+    const next = (stops[i + 1]?.alongM ?? totalM) - alongM;
+    left = Math.max(from, Math.min(fullM, next + reserveM));
+    const leave = left / fullM;
+    if (left === from) return { arrive, leave, minutes: 0 };
     // The energy needed is known even at a manual stop without a charging rate.
-    if (!s.powerKw) return undefined;
-    const kwh = (chargeM / 1000) * KWH_PER_KM;
-    return Math.max(5, Math.round((kwh / (Math.min(s.powerKw, 150) * 0.85)) * 60));
+    if (!powerKw) return { arrive, leave };
+    const slowFrom = Math.max(from, fullM * FAST_SHARE);
+    const slowM = Math.max(0, left - slowFrom);
+    const hours = (m: number, kw: number) =>
+      ((m / 1000) * KWH_PER_KM) / (Math.min(powerKw, kw) * 0.85);
+    const minutes = (hours(left - from - slowM, 150) + hours(slowM, SLOW_KW)) * 60;
+    return { arrive, leave, minutes: Math.max(5, Math.round(minutes)) };
   });
+  return { stops: charged, arrive: driveTo(totalM) };
 }
 
 /** Faster chargers first: a 150 kW charger saves more time than driving on to a 50 kW one. */
@@ -135,72 +191,92 @@ export function pickCharger(
   return best;
 }
 
+/** The stretch of the route from `fromM` to `toM` as lines the service takes, one request each. */
+function linesAlong(shape: LngLat[], cum: number[], fromM: number, toM: number): LngLat[][] {
+  const pieces: LngLat[][] = [];
+  let piece: LngLat[] = [];
+  let pieceFrom = fromM;
+  let lastAt = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < shape.length; i++) {
+    const at = cum[i] ?? 0;
+    if (at < fromM || at > toM) continue;
+    if (at - lastAt < POINT_EVERY_M && cum[i + 1] !== undefined && (cum[i + 1] ?? 0) <= toM)
+      continue;
+    lastAt = at;
+    piece.push(shape[i] as LngLat);
+    if (at - pieceFrom >= PIECE_M) {
+      pieces.push(piece);
+      piece = [shape[i] as LngLat];
+      pieceFrom = at;
+    }
+  }
+  if (piece.length >= 2) pieces.push(piece);
+  return pieces;
+}
+
 /**
- * Charging stops for an electric car with `rangeKm` on a full battery, leaving fully
- * charged (a simple plan: no consumption model, no state of charge). Empty if the range
- * covers the trip, undefined if no fast charger could be found for a stretch.
+ * Charging stops for an electric car (a simple plan: the same use everywhere). Empty if the
+ * battery covers the trip, undefined if no fast charger could be found for a stretch.
  */
 export async function planChargingStops(
   shape: LngLat[],
-  rangeKm: number,
+  battery: Battery,
   signal?: AbortSignal,
   /** Charging stations already on the route (metres along it): the car charges there. */
   chargedAt: number[] = [],
 ): Promise<ChargingStop[] | undefined> {
   const cum = cumulative(shape);
   const total = cum[cum.length - 1] ?? 0;
-  const reach = rangeKm * 1000 * EV_USABLE;
+  const reach = reaches(battery);
   const stops: ChargingStop[] = [];
   const charged = [...chargedAt].sort((a, b) => a - b);
   let from = 0;
-  while (total - from > reach) {
+  let usual = reach.start;
+  let most = reach.start;
+  let held = battery.startM;
+  while (total - from > most) {
     // a stop the user already added within reach: charge there and go on from it (with some
     // slack: driving to it is a small detour the straight projection doesn't see)
-    const existing = charged.filter((a) => a > from && a <= from + reach * 1.15).at(-1);
+    const existing = charged
+      .filter((a) => a > from && a <= from + Math.min(most * 1.15, held))
+      .at(-1);
     if (existing !== undefined) {
       from = existing;
-      continue;
-    }
-    // look in the last 40 % before the range runs out; for the last stop, only where the rest
-    // of the trip is within range from there
-    const last = total - from <= 2 * reach;
-    const windowFrom = Math.max(from + reach * 0.6, last ? total - reach : 0);
-    const windowTo = from + reach;
-    // that stretch as a line, in pieces the service takes (one request each, not one per
-    // few km)
-    const pieces: LngLat[][] = [];
-    let piece: LngLat[] = [];
-    let pieceFrom = windowFrom;
-    let lastAt = Number.NEGATIVE_INFINITY;
-    for (let i = 0; i < shape.length; i++) {
-      const at = cum[i] ?? 0;
-      if (at < windowFrom || at > windowTo) continue;
-      if (at - lastAt < POINT_EVERY_M && cum[i + 1] !== undefined && (cum[i + 1] ?? 0) <= windowTo)
-        continue;
-      lastAt = at;
-      piece.push(shape[i] as LngLat);
-      if (at - pieceFrom >= PIECE_M) {
-        pieces.push(piece);
-        piece = [shape[i] as LngLat];
-        pieceFrom = at;
+    } else {
+      // look in the last 40 % before the range runs out; for the last stop, only where the rest
+      // of the trip is within range from there
+      const last = total - from <= usual + reach.fast;
+      const best = Math.max(from + usual * 0.6, last ? total - reach.fast : 0);
+      const windows: { from: number; to: number; prefer: "far" | "middle" }[] = [
+        { from: best, to: from + usual, prefer: last ? "middle" : "far" },
+        // none there: rather charge slowly to the top and get further, then stop early
+        { from: from + usual, to: from + most, prefer: "far" },
+        { from: from ? from + usual * 0.1 : 0, to: best, prefer: "far" },
+      ];
+      let stop: ChargingStop | undefined;
+      for (const w of windows) {
+        if (w.to <= w.from) continue;
+        const answers = await Promise.all(
+          linesAlong(shape, cum, w.from, w.to).map((line) =>
+            fetchChargingAlong(line, signal, MIN_POWER_KW, ALONG_M).catch((err: unknown) => {
+              if ((err as Error).name === "AbortError") throw err;
+              return undefined;
+            }),
+          ),
+        );
+        const found = answers.flatMap((r) => r?.locations ?? []);
+        stop = pickCharger(found, shape, cum, w.from, w.to, w.prefer);
+        if (stop) break;
+        // nothing found because the service didn't answer is not "no charger there"
+        if (answers.includes(undefined)) throw new ChargersUnavailableError();
       }
+      if (!stop) return undefined;
+      stops.push(stop);
+      from = stop.alongM;
     }
-    if (piece.length >= 2) pieces.push(piece);
-    const answers = await Promise.all(
-      pieces.map((line) =>
-        fetchChargingAlong(line, signal, MIN_POWER_KW, ALONG_M).catch((err: unknown) => {
-          if ((err as Error).name === "AbortError") throw err;
-          return undefined;
-        }),
-      ),
-    );
-    const found = answers.flatMap((r) => r?.locations ?? []);
-    const stop = pickCharger(found, shape, cum, windowFrom, windowTo, last ? "middle" : "far");
-    // nothing found because the service didn't answer is not "no charger there"
-    if (!stop && answers.some((a) => a === undefined)) throw new ChargersUnavailableError();
-    if (!stop) return undefined;
-    stops.push(stop);
-    from = stop.alongM;
+    usual = reach.fast;
+    most = reach.full;
+    held = battery.fullM;
   }
   return stops;
 }

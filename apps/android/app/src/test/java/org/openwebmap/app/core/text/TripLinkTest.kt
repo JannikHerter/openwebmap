@@ -176,6 +176,18 @@ class TripLinkTest {
     }
 
     @Test
+    fun `an electric car's link keeps the charge its stops were planned with, or the usual one`() {
+        fun options(params: Map<String, String>) =
+            routeOptionsFrom(params, "auto", RouteOptions(evStartPct = 60)).let { it.evStartPct to it.evReservePct }
+        assertEquals(45 to 10, options(mapOf("ev" to "250", "evs" to "45", "evr" to "10")))
+        assertEquals(100 to 20, options(mapOf("ev" to "250")))
+        assertEquals(100 to 20, options(mapOf("ev" to "250", "evs" to "0", "evr" to "abc")))
+        val goal = Place("n2", "Berlin", LngLat(13.4, 52.5))
+        val link = directionsLink("https://o.example", listOf(null, goal), TravelMode.CAR, false, RouteOptions(evRangeKm = 250, evStartPct = 45, evReservePct = 10), null)
+        assertTrue(link, link.contains("ev=250&evs=45&evr=10"))
+    }
+
+    @Test
     fun `makes links the web app and the phone read the same trip from`() {
         val dom = Place("w1", "Kölner Dom", LngLat(6.9583, 50.9413), osmType = "way", osmId = 1)
         val ionity = Place("c1", "Ionity", LngLat(9.0, 51.5), category = "amenity=charging_station")

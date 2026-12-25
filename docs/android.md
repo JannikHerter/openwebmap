@@ -250,7 +250,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   [why](accessibility.md#wheelchair-routes-what-they-check-and-what-they-dont); the same setting
   as step-free walks in public transport). A car route shows a
   rough [fuel and CO₂ estimate](#car-energy-estimates) for petrol, diesel or a petrol hybrid, or the
-  energy of an electric car with its range: then fast chargers to stop at when the range
+  energy of an electric car with its range: then fast chargers to stop at when its charge
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
   "Optimise stop order" (Valhalla's `optimized_route`).
@@ -616,11 +616,11 @@ What to know before changing it:
 ### Car energy estimates
 
 Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
-locally. Changing between fuels updates the estimates without requesting a new route,
+locally. Changing between fuels, or an electric car's range and charge, updates the estimates without requesting a new route,
 changing its speed cap or reordering alternatives. With several routes, `routeEnergy`
 (`core/api/RouteEnergy.kt`, web `directions/routeEnergy.ts`) compares them with the
 selected one and points out the one that uses least. Shared links still carry an electric
-range when set. Electric takes precedence over the stored fuel and uses the existing kWh
+range when set, and its charge at the start. Electric takes precedence over the stored fuel and uses the existing kWh
 estimate and charging planner.
 
 Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's

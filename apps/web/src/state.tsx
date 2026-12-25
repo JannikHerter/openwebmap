@@ -348,8 +348,11 @@ export type Action =
 
 const OPTIONS_KEY = "route-options";
 
-/** Route options (vehicle, bike type, avoid …) are remembered on this device. */
-export function storeRouteOptions(options: RouteOptions): void {
+/**
+ * Route options (vehicle, bike type, avoid …) are remembered on this device, but not how full
+ * the battery is: tomorrow's trips start with another charge.
+ */
+export function storeRouteOptions({ evStartPct: _, ...options }: RouteOptions): void {
   writeStored(OPTIONS_KEY, options);
 }
 
@@ -464,8 +467,14 @@ export function tripKey(state: AppState): string {
  */
 export function routeRequestKey(state: AppState): string {
   const { waypoints, mode, options, transitTime } = state;
-  // Fuel and battery range only change estimates and charging stops along the current route.
-  const { evRangeKm: _range, carFuel: _fuel, ...street } = options;
+  // Fuel and battery only change estimates and charging stops along the current route.
+  const {
+    evRangeKm: _range,
+    evStartPct: _start,
+    evReservePct: _reserve,
+    carFuel: _fuel,
+    ...street
+  } = options;
   // Empty fields pause RouteController. Once complete, MOTIS receives just the endpoints.
   const points = waypoints.map((w) => w?.lngLat ?? null);
   const endpointsOnly = mode === "transit" && points.length > 2 && !points.includes(null);

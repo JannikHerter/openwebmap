@@ -6,12 +6,13 @@ import org.openwebmap.app.core.nav.stopsAlong
 import org.openwebmap.app.core.api.rangeCovers
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
-import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.Battery
+import org.openwebmap.app.core.api.battery
+import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.alongOf
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.ui.MAX_STOPS
 import org.openwebmap.app.core.api.planChargingStops
-import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.ChargersUnavailableException
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.constraints.ConstraintManager
@@ -175,7 +176,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 }).take(limit)
                 // Measure each alternative once on the worker. The template, the charging
                 // action and Start all use the same leg ends, even after a failed retry.
-                val plans = if (options.electric) routes.map { charging(it, chargers, options.evRangeKm) } else emptyList()
+                val plans = if (options.electric) routes.map { charging(it, chargers, options.battery) } else emptyList()
                 State.Ready(routes, options, here, chargers, server, plans)
             }
             if (preview.routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
@@ -203,7 +204,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     /** One alternative's charging stops, the minutes to show and start with, and any remaining gap. */
     private data class Charging(val stops: List<ChargingStop>, val minutes: List<Int>, val needsMore: Boolean)
 
-    private fun charging(route: Route, chargers: List<ChargingStop>, rangeKm: Int): Charging {
+    private fun charging(route: Route, chargers: List<ChargingStop>, battery: Battery): Charging {
         // Use the line's length as in the planner, which can differ from the route summary.
         val total = if (route.shape.isEmpty()) route.lengthM else lineLength(route.shape)
         // The leg ends mark the exact stops. Fall back to the nearest point of the line.
@@ -213,8 +214,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 c.copy(alongM = reached?.getOrNull(i) ?: alongOf(route.shape, c.location.at))
             }.sortedBy { it.alongM }
         }
-        val minutes = chargingMinutes(stops, total, rangeKm * 1000 * EV_USABLE)
-        return Charging(stops, minutes, !rangeCovers(total, rangeKm, stops.map { it.alongM }))
+        val minutes = chargePlan(stops, total, battery).minutes
+        return Charging(stops, minutes, !rangeCovers(total, battery, stops.map { it.alongM }))
     }
 
     /**
@@ -243,7 +244,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             }
             val added = try {
                 container.computeForServer(s.server) {
-                    planChargingStops(container.charging, route.shape, s.options.evRangeKm, on.map { it.alongM }, s.server)
+                    planChargingStops(container.charging, route.shape, s.options.battery, on.map { it.alongM }, s.server)
                 }
             } catch (e: CancellationException) {
                 throw e
