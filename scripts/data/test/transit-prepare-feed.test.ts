@@ -899,6 +899,37 @@ describe("transit-prepare-feed.py", () => {
     expect(kept()).toHaveLength(4);
   });
 
+  it("leaves out trips that people stay on from one to the next only if one trip there has them all", () => {
+    const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";
+    const at = (trip: string, hour: number, ...stops: string[]) =>
+      stops.map((s, i) => `${trip},${hour}:${i}0:00,${hour}:${i}0:00,${s},${i}\n`).join("");
+    const file = (trips: string, times: string) => ({
+      "calendar.txt": FILES["calendar.txt"],
+      "routes.txt": "route_id,agency_id,route_short_name,route_type\nr,A,S9,2\n",
+      "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\na,A,48,17\nb,B,49,17\nc,C,50,17\n",
+      "trips.txt": `route_id,service_id,trip_id,block_id\n${trips}`,
+      "stop_times.txt": head + times,
+    });
+    // at 8 the other file has the second part only, at 9 both in one trip, at 10 in two trips
+    const other = feed(
+      file(
+        "r,now,1,\nr,now,2,\nr,now,3,\nr,now,4,\n",
+        at("1", 8, "a", "b", "c").split("\n").slice(1).join("\n") +
+          at("2", 9, "a", "b", "c") +
+          at("3", 10, "a", "b") +
+          "4,10:10:00,10:10:00,b,1\n4,10:20:00,10:20:00,c,2\n",
+      ),
+      "other",
+    );
+    const parts = [8, 9, 10].map((h) => [
+      `r,now,${h}a,${h}\nr,now,${h}b,${h}\n`,
+      `${at(`${h}a`, h, "a", "b")}${h}b,${h}:10:00,${h}:10:00,b,1\n${h}b,${h}:20:00,${h}:20:00,c,2\n`,
+    ]);
+    const zip = feed(file(parts.map((p) => p[0]).join(""), parts.map((p) => p[1]).join("")));
+    run(zip, "--first-day", "2026-12-10", "--days", "10", "--not-in", other);
+    expect(out("trips.txt").match(/\d+[ab]/g)).toEqual(["8a", "8b", "10a", "10b"]);
+  });
+
   it("keeps all trips when the other file can't be read", () => {
     const zip = feed(FILES);
     const other = join(dirname(zip), "broken.gtfs.zip");
