@@ -1060,7 +1060,7 @@
   "hoursOpen": "Açık",
   "hoursAlways": "24 saat",
   "hoursIncomplete": "Lütfen günleri ve iki saati de seçin.",
-  "hoursOverlap": "Bu saatler çakışıyor. Lütfen saatleri kontrol edin.",
+  "hoursOverlap": "Bu saatler çakışıyor veya sırayla değil. Lütfen saatleri kontrol edin.",
   "hoursTag": "Notta:",
   "hoursUnknown": "Açılış saatleri bilinmeyen günler",
   "hoursBefore": "Haritadaki şimdiye kadarki açılış saatleri",

@@ -124,7 +124,8 @@ function readTimes(text: string): Span[] | undefined {
 
 /**
  * The week of a value the picker can show completely. Undefined for everything else (seasons,
- * sunset, comments, school holidays, rules that mean something else than they seem to).
+ * sunset, comments, school holidays, rules that mean something else than they seem to). A night
+ * belongs to the day it begins on, also where a later rule would cut it at midnight (ADR 0006).
  */
 export function readHours(value: string): Week | undefined {
   const week: Week = Array(8).fill(undefined);
@@ -234,7 +235,8 @@ export function pickedHours(blocks: Block[], before?: string): PickedHours {
       hours.push([from, to <= from ? to + DAY_MIN : to]);
     }
     if (!days.length) return { ...none, problem: "incomplete" };
-    for (const d of days) week[d] = inOrder(hours);
+    // (not sorted: after 20:00-00:30, "01:00-04:00" is meant for the next day, not this morning)
+    for (const d of days) week[d] = hours;
   }
   if (overlaps(week)) return { ...none, problem: "overlap" };
   const value = writeHours(week);

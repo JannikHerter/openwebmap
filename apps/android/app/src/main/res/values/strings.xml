@@ -1072,7 +1072,7 @@
     <string name="hoursOther">Other hours on other days</string>
     <string name="hoursRemove">Remove</string>
     <string name="hoursIncomplete">Please pick the days and both times.</string>
-    <string name="hoursOverlap">These hours overlap. Please check the times.</string>
+    <string name="hoursOverlap">These hours overlap or are not in order. Please check the times.</string>
     <string name="hoursTag">In the note:</string>
     <string name="hoursUnknown">Opening hours not known for</string>
     <string name="hoursBefore">Opening hours on the map so far</string>

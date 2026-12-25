@@ -102,7 +102,8 @@ private fun readTimes(text: String): List<HoursSpan>? {
 
 /**
  * The week of a value the picker can show completely. Null for everything else (seasons, sunset,
- * comments, school holidays, rules that mean something else than they seem to).
+ * comments, school holidays, rules that mean something else than they seem to). A night belongs to
+ * the day it begins on, also where a later rule would cut it at midnight (ADR 0006).
  */
 fun readHours(value: String): PickedWeek? {
     val week = MutableList<List<HoursSpan>?>(8) { null }
@@ -195,7 +196,8 @@ fun pickedHours(blocks: List<HoursBlock>, before: String? = null): PickedHours {
             HoursSpan(from, if (to <= from) to + DAY_MIN else to)
         }
         if (days.isEmpty()) return PickedHours(problem = HoursProblem.INCOMPLETE)
-        for (d in days) week[d] = if (kind == HoursKind.ALWAYS) listOf(HoursSpan(0, DAY_MIN)) else hours.sortedBy { it.from }
+        // (not sorted: after 20:00-00:30, "01:00-04:00" is meant for the next day, not this morning)
+        for (d in days) week[d] = if (kind == HoursKind.ALWAYS) listOf(HoursSpan(0, DAY_MIN)) else hours
     }
     if (overlaps(week)) return PickedHours(problem = HoursProblem.OVERLAP)
     val value = writeHours(week)

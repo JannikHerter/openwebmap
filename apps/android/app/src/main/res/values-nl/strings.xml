@@ -1056,7 +1056,7 @@
     <string name="hoursOther">Andere tijden op andere dagen</string>
     <string name="hoursRemove">Verwijderen</string>
     <string name="hoursIncomplete">Kies de dagen en beide tijden.</string>
-    <string name="hoursOverlap">Deze tijden overlappen elkaar. Controleer de tijden.</string>
+    <string name="hoursOverlap">Deze tijden overlappen elkaar of staan niet op volgorde. Controleer de tijden.</string>
     <string name="hoursTag">In de melding:</string>
     <string name="hoursUnknown">Openingstijden niet bekend voor</string>
     <string name="hoursBefore">Openingstijden tot nu toe op de kaart</string>

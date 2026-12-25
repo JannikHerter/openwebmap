@@ -1063,7 +1063,7 @@
     <string name="hoursOther">D\'autres horaires d\'autres jours</string>
     <string name="hoursRemove">Supprimer</string>
     <string name="hoursIncomplete">Choisissez les jours et les deux heures.</string>
-    <string name="hoursOverlap">Ces horaires se chevauchent. Vérifiez les heures.</string>
+    <string name="hoursOverlap">Ces horaires se chevauchent ou ne sont pas dans l\'ordre. Vérifiez les heures.</string>
     <string name="hoursTag">Dans la note :</string>
     <string name="hoursUnknown">Horaires inconnus pour</string>
     <string name="hoursBefore">Horaires jusqu\'ici sur la carte</string>

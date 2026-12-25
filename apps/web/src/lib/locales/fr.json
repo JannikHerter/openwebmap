@@ -1060,7 +1060,7 @@
   "hoursOpen": "Ouvert",
   "hoursAlways": "24h/24",
   "hoursIncomplete": "Choisissez les jours et les deux heures.",
-  "hoursOverlap": "Ces horaires se chevauchent. Vérifiez les heures.",
+  "hoursOverlap": "Ces horaires se chevauchent ou ne sont pas dans l'ordre. Vérifiez les heures.",
   "hoursTag": "Dans la note :",
   "hoursUnknown": "Horaires inconnus pour",
   "hoursBefore": "Horaires jusqu'ici sur la carte",

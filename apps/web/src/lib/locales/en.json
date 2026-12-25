@@ -1060,7 +1060,7 @@
   "hoursOpen": "Open",
   "hoursAlways": "24 hours",
   "hoursIncomplete": "Please pick the days and both times.",
-  "hoursOverlap": "These hours overlap. Please check the times.",
+  "hoursOverlap": "These hours overlap or are not in order. Please check the times.",
   "hoursTag": "In the note:",
   "hoursUnknown": "Opening hours not known for",
   "hoursBefore": "Opening hours on the map so far",

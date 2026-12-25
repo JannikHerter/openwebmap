@@ -100,6 +100,11 @@ opening_hours=Mo-Fr 07:00-18:00; Sa 08:00-13:00
 - **Nights.** `Fr 18:00-02:00; Sa …` closes the bar at midnight by OpenStreetMap's specification, since a
   rule replaces its whole day. So hours after a night are added with a comma (`Tu-Th 18:00-01:00, Fr-Sa
   18:00-02:00`), and a closed day after a night comes first (`Su off; Mo-Sa 18:00-02:00`).
+  When we *read* the map's hours, such a cut is ignored: many bars are tagged with `;`, the specification
+  itself says the result "was probably not intended", and showing them as "too detailed" would shut the
+  picker for them. The person sees "until 02:00, the next day", and the note has both values.
+  Times of one day are taken in the order they are picked: a break after midnight can't be written, the
+  form asks to check the times.
 - **The service is unchanged**: the note is ordinary text within its limits. When hours that differ on
   every day and long words don't fit 1000 characters together, the form says so instead of cutting.
 

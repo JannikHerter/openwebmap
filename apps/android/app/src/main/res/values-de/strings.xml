@@ -1056,7 +1056,7 @@
     <string name="hoursOther">Andere Zeiten an anderen Tagen</string>
     <string name="hoursRemove">Entfernen</string>
     <string name="hoursIncomplete">Bitte die Tage und beide Uhrzeiten auswählen.</string>
-    <string name="hoursOverlap">Diese Zeiten überschneiden sich. Bitte die Uhrzeiten prüfen.</string>
+    <string name="hoursOverlap">Diese Zeiten überschneiden sich oder sind nicht in der richtigen Reihenfolge. Bitte die Uhrzeiten prüfen.</string>
     <string name="hoursTag">Im Hinweis:</string>
     <string name="hoursUnknown">Öffnungszeiten nicht bekannt für</string>
     <string name="hoursBefore">Öffnungszeiten bisher auf der Karte</string>

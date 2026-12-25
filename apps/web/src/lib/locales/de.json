@@ -1060,7 +1060,7 @@
   "hoursOpen": "Geöffnet",
   "hoursAlways": "24 Stunden",
   "hoursIncomplete": "Bitte die Tage und beide Uhrzeiten auswählen.",
-  "hoursOverlap": "Diese Zeiten überschneiden sich. Bitte die Uhrzeiten prüfen.",
+  "hoursOverlap": "Diese Zeiten überschneiden sich oder sind nicht in der richtigen Reihenfolge. Bitte die Uhrzeiten prüfen.",
   "hoursTag": "Im Hinweis:",
   "hoursUnknown": "Öffnungszeiten nicht bekannt für",
   "hoursBefore": "Öffnungszeiten bisher auf der Karte",

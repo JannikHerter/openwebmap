@@ -1060,7 +1060,7 @@
   "hoursOpen": "Open",
   "hoursAlways": "24 uur",
   "hoursIncomplete": "Kies de dagen en beide tijden.",
-  "hoursOverlap": "Deze tijden overlappen elkaar. Controleer de tijden.",
+  "hoursOverlap": "Deze tijden overlappen elkaar of staan niet op volgorde. Controleer de tijden.",
   "hoursTag": "In de melding:",
   "hoursUnknown": "Openingstijden niet bekend voor",
   "hoursBefore": "Openingstijden tot nu toe op de kaart",

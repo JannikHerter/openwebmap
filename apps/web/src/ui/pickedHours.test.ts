@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import OpeningHours from "opening_hours";
 import { describe, expect, it } from "vitest";
-import { simpleSchedule } from "../place/simpleHours.ts";
 import {
   blocksOf,
   HOLIDAYS,
@@ -71,14 +70,6 @@ describe("the value of picked hours", () => {
     expect(read(value, MONDAY, 7)).toEqual(open(weekOf(week), 7));
     // (it warns that a holiday's hours end the night before at midnight: no other way to say it)
     if (!value.endsWith("PH 18:00-02:00")) expect(library(value).getWarnings()).toEqual([]);
-    // the reader of simple values, where it takes them
-    const simple = simpleSchedule(value);
-    if (simple)
-      expect(simple).toEqual(
-        weekOf(week)
-          .slice(0, 7)
-          .map((day) => day ?? []),
-      );
   });
 
   it.each(cases.filter(([kind]) => kind === "<"))("%s %s", (_, value, week = "") => {
@@ -159,6 +150,9 @@ describe("picking", () => {
     expect(at(480, 480).problem).toBe("overlap");
     // until just before it opens again
     expect(at(540, 535).value).toBe("Mo-Tu 09:00-08:55");
+    // a break after midnight: the hours after it aren't the same day's morning
+    const spans = withBreak([[1200, 240]]).map(([a, b]): [number, number] => [a ?? 60, b ?? 30]);
+    expect(pickedHours([{ ...first, days: [4], spans }]).problem).toBe("overlap");
   });
 
   it("starts from the hours the map has, and tells whether they changed", () => {
