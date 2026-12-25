@@ -28,6 +28,19 @@ pub fn first_item(tag: &str) -> Option<u64> {
 impl Views {
     pub const NONE: Views = Views { of: BTreeMap::new(), by_rules: false };
 
+    /// Trial: all of the file, 34 million items.
+    pub fn all(file: impl BufRead) -> io::Result<Views> {
+        let mut of = BTreeMap::new();
+        for line in file.lines() {
+            let line = line?;
+            let Some((id, n)) = line.split_once(',') else { continue };
+            if let (Some(id), Ok(n)) = (item(id), n.trim().parse()) {
+                of.insert(id, n);
+            }
+        }
+        Ok(Views { of, by_rules: std::env::var_os("OWM_IMPORTANCE").is_some_and(|v| v == "rules") })
+    }
+
     /// `wanted`: only these are kept, the file has 34 million. `file`: QRank's lines, "Q64,123456".
     pub fn read(wanted: impl Iterator<Item = u64>, file: impl BufRead) -> io::Result<Views> {
         let mut views: BTreeMap<u64, u64> = wanted.map(|q| (q, 0)).collect();

@@ -78,7 +78,10 @@ fn main() -> ExitCode {
         ["records", dir, out @ ..] if out.len() <= 2 => (|| {
             let mut store = Store::open(Path::new(dir))?;
             if store.kv.records != Some(living::VERSION) {
-                living::build(&mut store, &SETTINGS)?;
+                // trial: page views from a file
+                let file = std::env::var("OWM_VIEWS").unwrap_or("/dev/null".into());
+                let views = importance::Views::all(BufReader::with_capacity(1 << 20, File::open(file)?))?;
+                living::build(&mut store, &living::Settings { home: "", views: &views })?;
                 store.kv.commit()?;
             }
             let time = out.get(1).unwrap_or(&"");
