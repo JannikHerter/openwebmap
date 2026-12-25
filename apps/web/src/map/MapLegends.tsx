@@ -1,7 +1,8 @@
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useDark } from "../lib/theme.ts";
 import { useAppState } from "../state.tsx";
-import { LayerLegend, LegendKey } from "../ui/LayerLegend.tsx";
+import { LayerLegend } from "../ui/LayerLegend.tsx";
+import { LegendKey } from "../ui/LegendKey.tsx";
 import { useDrawnState, useWholeZoom } from "./layerState.ts";
 import { useMapLayers } from "./layers.ts";
 import { LEGEND_LAYERS, type LegendLayerId } from "./legend.ts";

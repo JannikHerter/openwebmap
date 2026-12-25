@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { keyAt } from "../ui/LayerLegend.tsx";
+import { keyAt } from "../ui/LegendKey.tsx";
 import { LEGEND_LAYERS, type LegendLayer, type MapLook } from "./legend.ts";
 import { buildStyle } from "./style.ts";
 

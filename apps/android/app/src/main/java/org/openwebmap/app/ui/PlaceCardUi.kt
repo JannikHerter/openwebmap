@@ -33,6 +33,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,13 +55,21 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.NOTE_MAX
 import org.openwebmap.app.core.api.NOTE_MIN
 import org.openwebmap.app.core.api.NoteResult
 import org.openwebmap.app.core.api.parseMenuLink
+import org.openwebmap.app.core.api.MAX_NICKNAME
+import org.openwebmap.app.core.api.MAX_OPINION
+import org.openwebmap.app.core.api.OwnReview
 import org.openwebmap.app.core.api.PlaceReview
+import org.openwebmap.app.core.api.ReviewChange
+import org.openwebmap.app.core.api.ReviewOriginal
 import org.openwebmap.app.core.api.ReviewsResponse
+import org.openwebmap.app.core.api.filledStars
 import org.openwebmap.app.core.api.ratingToStars
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
@@ -244,8 +254,6 @@ fun StarButtons(
 /** A star to tap, in its 48 dp target. */
 private val STAR_SIZE = 28.dp
 
-/** How many of five stars are filled: 0 is one star, 100 is five (web: PlaceReviews' `filledStars`). */
-fun filledStars(rating: Double): Int = ratingToStars(rating).roundToInt().coerceIn(1, 5)
 
 /** A rating as five small stars, read as `label` (web: PlaceReviews' `Stars`). */
 @Composable
@@ -271,11 +279,21 @@ private fun reviewMeta(r: PlaceReview, locale: Locale): String {
 
 /** Open reviews of a place, and writing one (web: PlaceReviews). The texts are plain text. */
 @Composable
-fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
+fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse, server: String) {
     val locale = LocalConfiguration.current.locales[0]
     // null: not writing; 0: writing; 1–5: started by tapping that many stars
     var writing by rememberSaveable(place.id) { mutableStateOf<Int?>(null) }
-    var published by rememberSaveable(place.id) { mutableStateOf(false) }
+    // the review of this phone in the form instead (a ReviewEdit as JSON: it survives turning the phone)
+    var editing by rememberSaveable(place.id) { mutableStateOf<String?>(null) }
+    val edit = remember(editing) { editing?.let { Json.decodeFromString<ReviewEdit>(it) } }
+    // what was just done here (a string resource)
+    var done by rememberSaveable(place.id) { mutableStateOf<Int?>(null) }
+    val ownKeys by produceState(emptySet<String>(), data) { value = vm.ownReviewKeys().kids }
+    fun changed(what: Int) {
+        writing = null
+        editing = null
+        done = what
+    }
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("placeReviews")) {
         if (data.count > 0) {
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -289,9 +307,12 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
             if (data.reviews.isEmpty()) {
                 Text(stringResource(R.string.noReviews), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            // this phone's own first: they must be among the few shown to be edited
+            val (own, others) = data.reviews.partition { it.id != null && it.kid in ownKeys }
+            val reviews = own + others
             // The service sends up to ten recent reviews. Search them all, not just the preview.
             var query by remember(place.id, data.reviews) { mutableStateOf("") }
-            val written = data.reviews.count { !it.opinion.isNullOrBlank() }
+            val written = reviews.count { !it.opinion.isNullOrBlank() }
             if (written >= 2) {
                 OutlinedTextField(
                     value = query,
@@ -308,7 +329,7 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                 )
             }
             val term = normalizeQuery(query)
-            val visible = if (term.isEmpty()) data.reviews.take(3) else data.reviews.filter {
+            val visible = if (term.isEmpty()) reviews.take(3) else reviews.filter {
                 term in normalizeQuery(it.opinion.orEmpty())
             }
             if (term.isNotEmpty() && visible.isEmpty()) {
@@ -318,13 +339,14 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            for (r in visible) {
+            for (r in visible) key(r.id ?: r) {
                 Column(Modifier.padding(top = 6.dp)) {
                     r.rating?.let { rating ->
                         val label = starsLabel((ratingToStars(rating.toDouble()) * 10).roundToInt() / 10.0, locale)
                         Stars(filledStars(rating.toDouble()), label)
                     }
                     r.opinion?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    if (r.photos.isNotEmpty()) ReviewPhotos(r.photos, server) { vm.reviewPhoto(it, server) }
                     val credit = licensed("${data.source} · ${r.license ?: data.license}", r.url)
                     val modified = if (r.modified) stringResource(R.string.reviewModified) else null
                     val line = buildAnnotatedString {
@@ -333,15 +355,32 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                         append(credit)
                     }
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val id = r.id
+                    val kid = r.kid
+                    if (edit != null && edit.review.id == id) {
+                        ReviewForm("${place.id} $id", initialStars = null, edit.original, vm.reviewNickname, onCancel = { editing = null }) { change ->
+                            when (vm.editReview(place, edit, change)) {
+                                EditResult.PUBLISHED -> changed(R.string.reviewChanged)
+                                EditResult.UNCHANGED -> editing = null
+                                EditResult.FAILED -> return@ReviewForm false
+                            }
+                            true
+                        }
+                    } else if (id != null && kid != null && kid in ownKeys) {
+                        OwnReviewActions(vm, place, OwnReview(id, kid), onEdit = { editing = Json.encodeToString(it) }) { changed(R.string.reviewDeleted) }
+                    }
                 }
             }
         }
+        done?.let {
+            Text(stringResource(it), Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("reviewDone"))
+        }
         when {
-            writing != null -> ReviewForm(vm, place, initialStars = writing?.takeIf { it > 0 }, onCancel = { writing = null }, onPublished = {
-                writing = null
-                published = true
-            })
-            published -> Text(stringResource(R.string.reviewThanks), Modifier.padding(top = 8.dp).testTag("reviewThanks"))
+            writing != null -> ReviewForm(place.id, writing?.takeIf { it > 0 }, original = null, vm.reviewNickname, onCancel = { writing = null }) { (stars, opinion, nickname) ->
+                vm.reviewNickname = nickname.trim()
+                vm.publishReview(place, stars, opinion, nickname).also { if (it) changed(R.string.reviewThanks) }
+            }
+            done == R.string.reviewThanks -> Unit
             data.count > 0 -> TextButton(onClick = { writing = 0 }, Modifier.testTag("writeReview")) {
                 Text(stringResource(R.string.writeReview))
             }
@@ -358,16 +397,31 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
     }
 }
 
-/** Stars and a few words, signed on the phone and published openly (web: ReviewForm). */
+/**
+ * Stars and a few words, signed on the phone and published openly (web: ReviewForm): a new review,
+ * or the edit of one (`original`). `about`: what the form is for; another one starts afresh.
+ * `publish`: false when it failed.
+ */
 @Composable
-private fun ReviewForm(vm: AppViewModel, place: Place, initialStars: Int?, onCancel: () -> Unit, onPublished: () -> Unit) {
+private fun ReviewForm(
+    about: String,
+    initialStars: Int?,
+    original: ReviewOriginal?,
+    lastNickname: String,
+    onCancel: () -> Unit,
+    publish: suspend (ReviewChange) -> Boolean,
+) {
     val locale = LocalConfiguration.current.locales[0]
     val scope = rememberCoroutineScope()
-    var stars by rememberSaveable(place.id) { mutableStateOf(initialStars) }
-    var opinion by rememberSaveable(place.id) { mutableStateOf("") }
-    var nickname by rememberSaveable { mutableStateOf(vm.reviewNickname) }
+    var stars by rememberSaveable(about) { mutableStateOf(original?.rating?.let(::filledStars) ?: initialStars) }
+    var opinion by rememberSaveable(about) { mutableStateOf(original?.opinion.orEmpty()) }
+    // the name last used, for a new review; an edit keeps the one the review has
+    var nickname by rememberSaveable(about) { mutableStateOf(original?.nickname ?: lastNickname) }
+    // (a review written with another app may have longer ones)
+    val maxOpinion = maxOf(MAX_OPINION, original?.opinion.orEmpty().length)
+    val maxNickname = maxOf(MAX_NICKNAME, original?.nickname.orEmpty().length)
     // idle, sending, failed, empty
-    var state by rememberSaveable(place.id) { mutableStateOf("idle") }
+    var state by rememberSaveable(about) { mutableStateOf("idle") }
     Column(Modifier.padding(top = 8.dp).testTag("reviewForm")) {
         Text(stringResource(R.string.reviewRating), style = MaterialTheme.typography.labelLarge)
         Row {
@@ -389,7 +443,7 @@ private fun ReviewForm(vm: AppViewModel, place: Place, initialStars: Int?, onCan
         }
         OutlinedTextField(
             value = opinion,
-            onValueChange = { opinion = it.take(500) },
+            onValueChange = { opinion = it.take(maxOpinion) },
             label = { Text(stringResource(R.string.reviewOpinion)) },
             minLines = 3,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -397,7 +451,7 @@ private fun ReviewForm(vm: AppViewModel, place: Place, initialStars: Int?, onCan
         )
         OutlinedTextField(
             value = nickname,
-            onValueChange = { nickname = it.take(40) },
+            onValueChange = { nickname = it.take(maxNickname) },
             label = { Text(stringResource(R.string.reviewNickname)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("reviewNickname"),
@@ -410,7 +464,13 @@ private fun ReviewForm(vm: AppViewModel, place: Place, initialStars: Int?, onCan
         )
         if (state == "failed" || state == "empty") {
             Text(
-                stringResource(if (state == "failed") R.string.reviewFailed else R.string.reviewNeedsRating),
+                stringResource(
+                    when {
+                        state == "empty" -> R.string.reviewNeedsRating
+                        original != null -> R.string.reviewChangeFailed
+                        else -> R.string.reviewFailed
+                    },
+                ),
                 Modifier.padding(top = 4.dp).testTag("reviewError"),
                 color = MaterialTheme.colorScheme.error,
             )
@@ -423,14 +483,11 @@ private fun ReviewForm(vm: AppViewModel, place: Place, initialStars: Int?, onCan
                         return@Button
                     }
                     state = "sending"
-                    vm.reviewNickname = nickname.trim()
-                    scope.launch {
-                        if (vm.publishReview(place, stars, opinion, nickname)) onPublished() else state = "failed"
-                    }
+                    scope.launch { if (!publish(ReviewChange(stars, opinion, nickname))) state = "failed" }
                 },
                 enabled = state != "sending",
                 modifier = Modifier.testTag("reviewPublish"),
-            ) { Text(stringResource(R.string.reviewPublish)) }
+            ) { Text(stringResource(if (original != null) R.string.reviewSave else R.string.reviewPublish)) }
             TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
     }

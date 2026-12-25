@@ -14,12 +14,16 @@ import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { useAppState } from "../state.tsx";
-import { type KeyItem, LayerLegend, LegendKey, useFolded } from "../ui/LayerLegend.tsx";
+import { LayerLegend, useFolded } from "../ui/LayerLegend.tsx";
+import type { KeyItem } from "../ui/LegendKey.tsx";
 import { onOpenStreetPhotos } from "./open.ts";
 import { DOT_ZOOM, watchViewpoints } from "./viewpoints.ts";
 
 /** The place card has the viewer's code too: App fetches both once the map has drawn. */
 export const StreetViewer = lazyNamed(() => import("./StreetViewer.tsx"), "StreetViewer");
+
+/** This layer's code is in the first load; the key's code and styles needn't be. */
+const LegendKey = lazyNamed(() => import("../ui/LegendKey.tsx"), "LegendKey");
 
 const SOURCE = "owm-street-photos";
 const DOTS = "owm-street-viewpoints";
