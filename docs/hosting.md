@@ -78,8 +78,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   - The live heap of traffic is in `/v1/sources` (`memory.heap.used_heap_size`, after a poll;
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
     segments: raise the cap when adding countries or another NDW-sized source. Places
-    keeps the charging feeds outside the heap: ~55 MB for all of them, the live states of
-    Germany's 147,000 charge points included.
+    keeps the charging feeds outside the heap: ~80 MB for all of them, with the state
+    tables of ~380,000 charge points.
   - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~770 MB.
     Before the flow sources openwebmap.org's traffic container already reached its old 832 MB
     limit (3,491 reclaims at the limit in four days, no OOM; research/2026-12-server-limits.md).
@@ -193,8 +193,9 @@ page cache for the routing tiles).
 | places | 768 MB | `PLACES_MEMORY` |
 | transit | 768 MB | `TRANSIT_MEMORY` |
 | gateway | 128 MB | `GATEWAY_MEMORY` |
+| limits | 32 MB | `LIMITS_MEMORY` |
 
-Together 15.45 GB, ~0.55 GB for the OS. Transit needs the 768 MB for the hiking routes of
+Together 15.47 GB, ~0.53 GB for the OS. Transit needs the 768 MB for the hiking routes of
 hikes by public transport: with the earlier, larger route index it took 344 MB at start and
 430 MB with three discoveries at once ([memory](data-sources/transit.md#hikes)). Why hard limits: a container's limit covers its
 process memory and the page cache **it brought in**, so a service that reads a lot can only
@@ -316,7 +317,7 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   elevation profiles come from the graph, not from the elevation tiles; since ADR 0017 the
   box has none. The hiking Stages of hikes by public transport take their heights from the
   terrain archive, like the weather card; `/height` only where it has none.) The
-  file now gives Valhalla 2.94 GB, transit 768 MB (the hiking routes) and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
+  file now gives Valhalla 2.94 GB, transit 768 MB (the hiking routes) and traffic 768 MB (7.5 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
 
@@ -578,9 +579,9 @@ outside the heap (`apps/places/src/charging/packed.ts`):
 - the German charge points' states are a table (`ocpdb-sites.ts`): a poll changes a number,
   and a site's free counts are written into its text when somebody asks for it;
 - the files are parsed as they arrive, straight into that form. The German register's rows
-  wait as text until its end. The Dutch, Luxembourg and German register files are downloaded
-  one after the other; the German live states, Switzerland and Eco-Movement keep timers of
-  their own;
+  wait as text until its end. The feeds that come as whole files are downloaded
+  one after the other (`in-turn.ts`); the German live states and Eco-Movement, read page by
+  page, keep timers of their own;
 - `--max-semi-space-size=16`: V8 let new objects take ~130 MB before it looked for garbage.
 
 Measured in a container with 768 MB, 2 CPUs and the feeds of 2026-12-23. "Three times" is every
@@ -599,9 +600,27 @@ snapshot in between), and cost a quarter less CPU (0.58 instead of 0.80 ms a map
 whole service, started with production's caches, held 42 MB of heap and 45 MB of buffers
 after 75 s instead of 228 MB of heap.
 
+Since 2026-12-25 France, Finland, Lithuania, Ireland and Greece are in it too (53,300 sites, 236,000
+charge points, [charging.md](data-sources/charging.md#national-access-points)). The whole service,
+started with the caches of the others and downloading these five, on a desktop with the settings above:
+
+| Whole service | Without the five | With them |
+|---|---|---|
+| Kept after a garbage collection (heap + buffers) | 111 MB | 133 MB |
+| Peak RSS in the first minute | 292 MB | 486 MB |
+
+Switzerland's new API (2026-12-25, 6,060 sites) replaced files that had been empty for a week. The whole
+service with everything on, measured twice like the table: **149 MB** kept (heap + buffers), 256 and
+276 MB of RSS when idle, a peak of **435 MB** in the first minute with six feeds downloaded, of the
+container's 768 MB.
+
+The peak is France's file, once a day: 133 MB, parsed as it arrives, but its rows aren't sorted by
+station, so the sites (~100 MB of heap) wait for its end. _Not measured_: the German snapshot at the
+same time. `PLACES_CHARGING_IRVE=0` takes France out of a small box.
+
 In the service come on top: ~45 MB of other live heap, more than half of it the copy of the
 region's reviews (24 MB), and the radar images while someone watches them (up to ~110 MB). So
-the limit of 768 MB has room for about three times today's charging data.
+the limit of 768 MB had room for about three times the charging data of 2026-12-23.
 
 To see it on the box: `docker stats`, and `docker inspect -f '{{.RestartCount}}'` of the
 places container. A kill is in the host's `journalctl -k | grep -i oom`.
@@ -857,15 +876,14 @@ top-level site, so our app's visitors don't bring these along, but further views
 site reuse them (bundle and sprite immutable, tiles a day, fonts a week). At 1 Gbit/s that is
 well over a million cold embed views a day; the route in an embed costs nothing (its line is in
 the snippet, no Valhalla request). The snippet asks for `loading="lazy"`, so a map below the
-fold isn't loaded until it is scrolled to. There's no per-IP limit on `/tiles` yet: if one
-embed draws a lot of traffic, a rate limit on `/tiles` (Caddy or Cloudflare) or a CDN in front
-of the static files is the answer.
+fold isn't loaded until it is scrolled to. The [limits per client](#limits-per-client) count its
+visitors one by one: if one embed draws a lot of traffic, a CDN in front of the static files is the answer.
 
 ## Protecting the free service
 
-- Behind Cloudflare: a rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan
-  has one rule; e.g. 240 requests / minute / IP: a search round is up to three requests, one per keystroke pause). This is the real protection against people
-  using our servers as a free API.
+- Routing, search and tiles have [limits per client](#limits-per-client), counted by the `limits` container.
+  They stop one script, not an attack from many addresses: that needs something in front of the server
+  (Cloudflare's rate-limiting rule, one on the free plan, for `/api/route`, `/api/search` and `/api/transit`).
 - The places service limits each client itself (`apps/places/src/limits.ts`, by the same
   client key as notes and live sharing, see below): place lookups (media,
   reviews, street photos) to a burst of 60 then 1 / s, tiles and images to a burst of 1,200
@@ -874,7 +892,7 @@ of the static files is the answer.
 - The traffic service limits each client the same way (`apps/traffic/src/server.ts`): its
   `/v1` requests to a burst of 180 then 3 / s, and the sources list (the Traffic panel) on its
   own to 60 then 1 / s, so map moves don't take the panel's list away.
-- These per-client limits (places, traffic, transit) count clients on the local or private
+- These per-client limits (`limits`, places, traffic, transit) count clients on the local or private
   network too. Never set `RATE_LIMIT_PRIVATE_CLIENTS=0` on a server: it is for development
   machines, whose e2e tests are all one client. On a box with Docker's userland proxy, every
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
@@ -903,6 +921,29 @@ of the static files is the answer.
   vehicles costs Valhalla a few seconds of CPU: the transit service runs at most three at a
   time and 16 plans overall (64 more wait, then 503); a rate limit on `/api/transit` still
   helps.
+
+### Limits per client
+
+Before the gateway passes on a request to `/api/route`, `/api/search` or `/tiles`, it asks the `limits`
+container ([ADR 0030](decisions/0030-limits-per-client.md), `apps/geocoder/src/limits.rs`) whether this client may. Each client has three
+buckets of points that fill up again by the second, and a request costs more the more work it is:
+
+| Variable (`infra/.env`) | Default: points at once / back per second | A point is about |
+|---|---|---|
+| `LIMIT_ROUTE` | `3000/100` | 20 ms of one of the router's threads (a short route: 5) |
+| `LIMIT_SEARCH` | `2400/80` | one search |
+| `LIMIT_TILES` | `10000/200` | one tile, or 1 MB of a download |
+
+After a change: `docker compose … up -d limits`. All clients then start with full buckets.
+
+- **Is somebody being refused?** `docker compose … logs limits` has a line for every minute in which it happened:
+  `refused in the last minute: route 412, search 0, tiles 0 (clients: 1)`. Never an address: one that the server
+  never writes down can't leak. One client with hundreds is a script. Many clients with a few each means that the limits are
+  too low, or that the gateway takes many visitors for one ([below](#client-addresses-behind-a-cdn)).
+- **Without the container** the map works, without limits: the gateway goes on when it gets no answer. To switch the
+  limits off, stop it (`docker compose … stop limits`).
+- `scripts/ci/smoke-limits.ts` checks what the gateway asks and does (CI runs it), `node scripts/bench/limits.ts` lets a
+  script loose on a gateway on your machine, with and without the limits. Never try that on openwebmap.org.
 
 ## Updating data
 
@@ -960,7 +1001,7 @@ box: region-update.sh ──start──► GitHub: region-data.yml
                                             └─► search (with "places" and the job "registers")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
-     search → layers → terrain → basemap + graph → offline regions
+     search → layers → terrain → graph → (you look at it) → basemap → offline regions
 ```
 
 - **One generation.** The job `plan` picks the newest day of which Geofabrik has every
@@ -1010,11 +1051,30 @@ look at the disk:
 
 ```bash
 rm -rf data/keep
-df -h data    # with the 48 countries in service: 110 GB free for a plain graph (PACK_GRAPH=0), 90 for a packed one
+df -h data    # with the 48 countries in service: 70 GB free (estimate; the table below)
 ```
 
 With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
 as they were, those swapped in before it are new ([what each step needs](#disk-during-an-update)).
+
+A copy of links (`cp -al`) of the live graph in `data/keep` holds the previous graph on the disk after its step: then the
+basemap has no room. The graph needs no such copy, the update keeps the previous one itself (next paragraph).
+
+**The update stops once, for you.** After the step `graph` the new routing graph is live and the previous one waits in
+`data/valhalla-previous`. A run without a step then ends with exit code 10. Look at routes and load for some hours, then one of:
+
+```bash
+scripts/data/region-update.sh basemap offline   # goes on: deletes the previous graph, then downloads the basemap
+scripts/data/region-update.sh graph-back        # back to the previous graph, no download
+```
+
+`basemap` deletes the previous graph only when Valhalla answers a route on the new one, everything the download needs is there,
+and the basemap fits after the deletion. It says what it deletes and how much that frees. `DROP_PREVIOUS_GRAPH=1` in the settings file: a run doesn't stop
+(for the timer).
+
+From the graph's swap to the basemap's, the new graph and the old map are live together. Nothing reads both by id: the apps draw
+routes, traffic and junctions by their coordinates, live traffic and rental walks follow the graph's build, the shields come with
+the basemap, and the offline regions read their own copies until the step `offline`. A road that is new in OSM can be in a route before the map shows it.
 
 **Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
 again unless it was complete, and a swap that was cut before its health check is taken back and
@@ -1023,11 +1083,21 @@ graph's swap can leave Valhalla stopped until then. When the run on GitHub faile
 (after two restarts of its failed jobs), the update stops and the next start begins a new run.
 
 **Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
-itself. Later, fetch the release before (they are at `/releases` on GitHub):
+itself. The graph: `region-update.sh graph-back`, until the step `basemap`. Later, fetch the release before (they are at
+`/releases` on GitHub, the newest two), all of it or named steps:
 
 ```bash
 GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh
+GENERATION=data-20261203-2004 scripts/data/region-update.sh wait graph   # only the routing graph
 ```
+
+Afterwards the next run without a step would go on with that older release. To begin a new update instead,
+forget it: `rm data/jobs/region-update/current`, then a run without a step. (After `graph-back` a run without a step refuses by itself.) The graph you left is still in
+`data/valhalla-previous` then: delete it first when you don't want it any more (`scripts/data/packed-files.sh drop
+data/valhalla-previous`), or the new update stops at its step `graph`.
+
+The graph alone needs the free disk of its row in the table below, because the graph you leave stays until the end. The previous basemap isn't in a release. Until the step `offline` has
+listed new regions, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
 
 **What the token can do**: start, cancel and delete this repository's workflow runs and
 caches and turn workflows off. No code, no secrets. The run it starts is main's workflow.
@@ -1081,19 +1151,19 @@ generation under way.
 | `search` | the index | 4 GB | 20 GB, measured |
 | `layers` | our layers | 1 GB | 4 GB, measured (3.8 GB) |
 | `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
-| `map`, first | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields | 11 GB | 39 GB |
-| `map`, then | the same still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 38 GB (the graph's measured) |
-| the same with `PACK_GRAPH=0` | the graph and its bounds plain | 11 + 19 GB | 39 + 60 GB (the graph's measured) |
-| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 11 + 22 GB | 39 + 85 GB (without that room they stay plain) |
-| `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
+| `graph` | the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 10 GB (measured) | 38 GB (measured) |
+| the same with `PACK_GRAPH=0` | the graph and its bounds plain | 19 GB | 60 GB (measured) |
+| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 22 GB | 85 GB (without that room they stay plain) |
+| `basemap` | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields; the previous graph is deleted before | 11 GB | 39 GB |
+| `offline` | the packed routing tiles, then one region at a time: its old search file goes when the new one is listed | 4 GB | 15 GB |
 
 (Seven countries: the box on 2026-12-23. Europe: the sizes in
 [rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).)
 
-The peak is in `map`, while the graph arrives next to the new basemap and both live ones: for Europe ~250 of
-the 323 GB that can be used _(estimate)_. The Android app's offline regions are recipes that read the
-basemap they were made from through a hard link, so the previous one stays until `offline` has
-listed the new regions. Taken all at once, as `remote-build.sh` stages them, it would be ~330 GB.
+Until December 2026 the graph arrived next to the new basemap, which took 39 GB more. Now the peak is in `graph` with a plain graph, and in `offline`: the Android app's offline
+regions are recipes that read the basemap they were made from through a hard link, so the previous one (38 GB) stays until `offline` has
+listed all the new regions. (A run that is cut leaves some regions new and the others as they were; both work, the next run builds
+them all.) Taken all at once, as `remote-build.sh` stages them, the disk would hold ~330 GB.
 The sum, part by part, and what to leave out if it gets too tight:
 [rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).
 

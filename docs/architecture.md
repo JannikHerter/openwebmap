@@ -41,6 +41,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   chips work while it downloads; the views behind a click (directions, place card, settings,
   navigation …) are lazy chunks too (`src/lib/lazy.ts`); the place card and directions load
   in idle time after the map has drawn, so the first click doesn't wait for them.
+- **The start map** (`src/first`, [ADR 0024](decisions/0024-start-map-in-the-page.md)): on a phone the
+  page itself brings the default view's map and a search box that finds places, drawn before
+  any file of the app has arrived. The app's map and search box take over in the same place
+  (`src/first/handover.ts`). `first-plugin.ts` puts it into `index.html` and writes its scripts'
+  hashes for the gateway's Content-Security-Policy (`first-csp.txt`).
 - **Tile loading** (`src/map/pmtiles.ts`): every range request gets its byte range in the
   URL (`?r=<from>-<to>`). Chrome lets one request per URL at a time through its HTTP cache,
   so with one URL for all of the archive the tiles of a view loaded one after another. Above
@@ -66,7 +71,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   chain's own places carries the word ("praxis" in Cologne: the doctors, not Dutch DIY stores
   70 km away, at any zoom), and only those up to 100 km beyond the nearest (`chainLeads`, `nearStores` in `search/photon.ts`).
   "Nearby" categories ask its tag search around the place; for charging stations the
-  live feeds (NL, LU, DE, CH) are added, since many stations have no name in OSM and are missing
+  live feeds (docs/data-sources/charging.md) are added, since many stations have no name in OSM and are missing
   from the search index.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
   (`speed_types` incl. `current`) and without, to show "X min slower due to traffic". The
@@ -436,6 +441,15 @@ are Nominatim's:
   the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
   Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
   never shown), so "Ermou" finds "Ερμού".
+- Abbreviations and official names (OSM's `short_name` and `official_name`, which Photon's dump
+  has among a place's extra tags, not its names) are names to search by, name keys `short` and
+  `official`, never shown: "KaDeWe" finds the Kaufhaus des Westens, "HHU" the university. A
+  short name counts like the exact name. Only one of up to 4 letters that isn't typed in capitals
+  counts like the start of a name, because "ber" or "tum" can be the start of a longer word
+  (`rerank.rs`, `short_start` in the weights). A typo isn't corrected to them, only to names people
+  see ("Verdun" isn't the town Verden (Aller), `short_name` "Verden"). The answer
+  has them as `other_names`, because the apps put what is called as typed first (`mergeResults`):
+  without them only the best-known place would come before those that show the abbreviation.
 - House numbers are no text documents (in Photon they are 80 % of the index): they are
   records in `hn.bin`, grouped under their street and looked up by number once the street
   matched. A street whose houses name it but that has no named way of its own becomes a
@@ -730,6 +744,16 @@ building; format 3 should take less than half of the index and a fifth of that d
 documents, 114 M house numbers, a 15 GB index, built on GitHub runners in 34.5 min (4 GB of its own memory)
 and 50 min (2.3 GB, a slower machine) ([research/2026-12-search-index-europe.md](research/2026-12-search-index-europe.md)).
 
+### Limits per client (`geocoder limits`)
+
+What one client may ask of routing, search and the map's tiles (ADR 0030,
+[hosting.md](hosting.md#limits-per-client)). The gateway asks this small server before it passes such a request on, and
+hands its 429 to the client. Everything else, an error or no answer too, lets the request pass. A request costs points by
+how much work it is (`cost` in `apps/geocoder/src/limits.rs`: a new kind of question to the router needs a price there).
+It is in the geocoder's binary for its HTTP server, and a container of its own (`limits`). The web app throws `TooManyRequests` for a
+429 (`src/lib/http.ts`), the Android app `TooManyRequestsException`, and both say so; pieces of the map are asked for again after
+`Retry-After` (`fetchPatiently`; MapLibre Native does that itself).
+
 ### Map layers: aerial imagery and terrain
 
 - **Satellite**: open orthophotos of the national/state mapping agencies, fetched and cached
@@ -791,6 +815,13 @@ router's `admins`, a stop's id.
 A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around DE, NL, BE and
 LU). One static file,
 cacheable by any CDN; no tile server process.
+
+### OSM as a store that takes changes (`engine/tools/owm-living`, not in use yet)
+
+A command line program that keeps OSM's data by place, takes OSM's change files into it and redraws only the
+map tiles that look different after them. Its rule: a store that took changes equals, byte by byte, one
+built from nothing (`owm-living compare`). It is the first part of taking edits over within minutes instead of
+once a month ([ADR 0028](decisions/0028-osm-as-a-store-that-takes-changes.md)).
 
 ## Data flow of a traffic report
 

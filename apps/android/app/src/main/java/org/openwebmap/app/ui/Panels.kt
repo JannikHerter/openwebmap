@@ -218,7 +218,7 @@ internal fun PanelContent(
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
-        Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
+        Panel.REACH -> ui.reach?.let { ReachPanel(vm, it, ui.failed(R.string.reachError)) }
         Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it, measureTarget) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
@@ -243,6 +243,10 @@ fun PanelHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Un
         actions()
     }
 }
+
+/** What a panel says after an `ERROR`: `other`, unless the server has had enough of this connection for now. */
+@Composable
+fun UiState.failed(other: Int): String = stringResource(if (tooManyRequests) R.string.tooManyRequests else other)
 
 @Composable
 fun StatusRow(text: String, loading: Boolean = false, onRetry: (() -> Unit)? = null) {
@@ -533,7 +537,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 }
                 when {
                     ui.searchLoad == Load.ERROR -> item {
-                        StatusRow(stringResource(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
+                        StatusRow(ui.failed(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
                         if (ui.searchNeedsRegion) OfflineMapsLink(vm)
                     }
                     ui.searchLoad == Load.DONE && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.noResults)) }
@@ -1117,7 +1121,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
         when (ui.categoryLoad) {
             Load.LOADING -> StatusRow(stringResource(R.string.searching), loading = true)
             Load.ERROR -> {
-                StatusRow(stringResource(R.string.searchError), onRetry = { vm.retryCategory() })
+                StatusRow(ui.failed(R.string.searchError), onRetry = { vm.retryCategory() })
                 if (ui.searchNeedsRegion) OfflineMapsLink(vm)
             }
             Load.DONE -> when {

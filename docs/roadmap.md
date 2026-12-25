@@ -106,7 +106,7 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   feed once the new year's file is out (until the change, days after the old file's end have
   no Swiss trips: from mid-October in the 60-day window; data-sources/transit.md#opentransportdataswiss-ch)
 - Offline routing and search for saved areas
-- E2E tests (Playwright) in CI against a tiny test region
+- E2E tests (Playwright) in CI against a tiny test region (`quickstart.yml` sets one up every week, no e2e tests run on it yet)
 
 ## Later
 - Opt-in anonymous probe data from navigating users (k-anonymous edge speeds) — the only way
