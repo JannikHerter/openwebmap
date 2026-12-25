@@ -16,7 +16,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein and parts of Czechia (Prague, Brno, Plzeň).
+  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus and parts of fifteen more countries
+  (listed below).
   Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
 - **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
@@ -41,7 +42,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   GeoSphere Austria, MeteoLux; MeteoSwiss through EUMETNET's MeteoAlarm), also along your route,
   and a forecast on every place card (DWD, and MET Norway where DWD has no station near). (KNMI
   needs a free API key in production: the anonymous one's quota is shared.)
-- **EV charging**: live availability (NL, LU, DE, CH), the German charger register, Belgium's
+- **EV charging**: live availability (NL, LU, DE, CH, FR, FI, LT, IE, GR), the German charger register, Belgium's
   charge points and prices, filters for
   plug type and fast charging, and charging stops planned on long drives.
 - **Outdoors and indoors**: hiking and cycling route networks, indoor floor plans with a
@@ -64,8 +65,10 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
-Luxembourg, Switzerland, Liechtenstein and parts of Czechia and France (not the local transport of
-Paris, Lyon and Toulouse). Live traffic: Germany, the Netherlands, Belgium
+Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland and Cyprus, and parts of Austria (ÖBB's trains), France (not the local transport of
+Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (Bratislava), Slovenia (not the city
+buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Bulgaria (Sofia), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon's region), Italy and Poland (some cities, no trains), and long-distance
+coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
 (Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
 **much better in the Netherlands than in Germany for now**, see below.
 
@@ -89,6 +92,9 @@ the routing engine's live traffic memory.
 | Meten-in-Vlaanderen | BE (Flanders) | Measured speeds of ~1,250 loop detector cross-sections on the motorways, every minute (Modellicentie Gratis Hergebruik) |
 | GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
 | MobiData BW | DE (Baden-Württemberg) | Roadworks and closures on federal, state, district and municipal roads; the police's traffic reports (closures, jams, accidents) (dl-de/by-2-0) |
+| Baustelleninformationssystem Sachsen | DE (Saxony) | Closures and roadworks on federal, state, district and municipal roads (CC BY 4.0) |
+| Landesbetrieb Straßenwesen Brandenburg | DE (Brandenburg) | Closures and roadworks on federal, state and some district roads (dl-de/by-2-0) |
+| LBV.SH | DE (Schleswig-Holstein) | Closures and roadworks on federal, state, district and municipal roads (CC BY 4.0) |
 | Polizei Hamburg | DE (Hamburg) | The police's traffic reports: closures, roadworks, jams, accidents in Hamburg and on the motorways around it (dl-de/by-2-0) |
 | Freie und Hansestadt Hamburg (BVM) | DE (Hamburg and the north) | Verkehrslage: the traffic state (four levels) of ~20,000 road segments every 5 minutes, Hamburg's streets and the motorways to Bremen, Hannover, Lübeck and Flensburg (dl-de/by-2-0) |
 
@@ -96,7 +102,7 @@ the routing engine's live traffic memory.
 
 | | 🇳🇱 Netherlands | 🇩🇪 Germany |
 |---|---|---|
-| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg and Hamburg |
+| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg, Brandenburg, Hamburg, Saxony and Schleswig-Holstein |
 | Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities (2026-11-20) | ⚠️ traffic levels (four classes, km/h estimated) only for Hamburg and the motorways from it to Bremen, Hannover, Lübeck and Flensburg (~20,000 segments in the feed, 2026-12-06); jam reports from the police in Baden-Württemberg and Hamburg; no measured flow elsewhere yet (the few motorway jam warnings from INRIX are off by default, ADR 0010) |
 | City streets | ✅ travel times + municipal closures | ⚠️ Hamburg's traffic state; closures and police reports in Baden-Württemberg and Hamburg |
 
@@ -130,19 +136,32 @@ More in [docs/architecture.md](docs/architecture.md).
 
 ## Getting started
 
-Requirements: Node ≥ 24, pnpm, Docker with Compose, ~75 GB free disk (~100 GB with public
-transport), 16 GB RAM (32 GB with public transport).
+**To change the web app** you need Node ≥ 24 and pnpm, no Docker and no map data. The app on your
+machine asks openwebmap.org for the map, search and routes:
 
 ```bash
 pnpm install
-scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, terrain, fonts (~20 GB)
-scripts/data/import-geocoder.sh # build the search index (~20 min)
-scripts/data/build-routing.sh   # build the routing graph (~25 min) and start Valhalla
-pnpm infra:up                   # Valhalla, geocoder, MOTIS + transit service, gateway
-pnpm dev:traffic                # traffic service
-pnpm dev:places                 # places service (photos, imagery, radar, EV, live sharing)
-pnpm dev:web                    # http://localhost:5173
+OWM_GATEWAY=https://openwebmap.org pnpm dev:web   # http://localhost:5173
 ```
+
+It is one small server for everybody: fine for looking at your change, not for load tests or
+downloads in bulk.
+
+**To run all of it yourself, start with one small country.** This needs Linux on x86-64, Docker with
+Compose, 5 GB of free disk and 4 GB of free memory for Luxembourg. It downloads 2 GB and takes about
+5 minutes on four cores with a fast connection:
+
+```bash
+scripts/quickstart.sh lu        # http://localhost:8080
+```
+
+It says first how much it will download, and stops when disk or memory are too small. Any country in
+[scripts/data/regions.sh](scripts/data/regions.sh) works (`si`, `be`, …); add `--dry-run` to see only the sizes.
+Public transport isn't part of it ([what is, and how to go on](docs/development.md#one-country)).
+
+**All 48 countries** are more than 100 GB of downloads and several times that on the disk while the data
+is built: too much for most PCs. `scripts/data/download.sh` without `OWM_COUNTRIES` starts exactly that
+([several countries, step by step](docs/development.md#first-time-setup)).
 
 Full guide: [docs/development.md](docs/development.md). Hosting it publicly:
 [docs/hosting.md](docs/hosting.md).

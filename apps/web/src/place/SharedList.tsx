@@ -4,11 +4,11 @@ import { t, tn } from "../lib/i18n.ts";
 import { MAX_QR_LENGTH } from "../lib/transfer.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
-import { useAppState, useDispatch } from "../state.tsx";
+import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { fitPadding } from "../ui/layout.ts";
+import { fitPlaces } from "../ui/layout.ts";
 import { QrCode } from "../ui/QrDialog.tsx";
 import type { SavedPlace } from "./saved.ts";
 import { readSaved, useSaved } from "./savedStore.ts";
@@ -220,11 +220,11 @@ export function SharedListSection() {
 export function SharedListMarkers() {
   const map = useMap();
   const current = useSharedList();
-  const { view } = useAppState();
+  const state = useAppState();
   const dispatch = useDispatch();
   const list = current?.status === "ready" ? current.list : undefined;
   const fromLink = current?.status === "ready" && current.fromLink;
-  const visible = Boolean(list) && view !== "directions" && view !== "navigating";
+  const visible = Boolean(list) && !tripShown(state) && state.view !== "navigating";
 
   useEffect(() => {
     if (!map || !list || !visible) return;
@@ -250,26 +250,7 @@ export function SharedListMarkers() {
   useEffect(() => {
     if (!map || !list || !fromLink || shown.current === list) return;
     shown.current = list;
-    const lons = list.places.map((p) => p.lngLat[0]);
-    const lats = list.places.map((p) => p.lngLat[1]);
-    const [w, e, s, n] = [
-      Math.min(...lons),
-      Math.max(...lons),
-      Math.min(...lats),
-      Math.max(...lats),
-    ];
-    // (also a single place: clear of the list's card, like a wider list)
-    map.fitBounds(
-      [
-        [w, s],
-        [e, n],
-      ],
-      {
-        ...fitPadding(map, 60),
-        maxZoom: Math.max(map.getZoom(), 15),
-        duration: 0,
-      },
-    );
+    fitPlaces(map, list.places, 0);
   }, [map, list, fromLink]);
 
   return null;

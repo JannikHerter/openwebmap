@@ -597,10 +597,7 @@
     <string name="airMeasuredAt">Målt kl. %1$s</string>
     <string name="airLatest">Seneste måling kl. %1$s</string>
     <string name="airOld">Blege prikker: måling ældre end 2 timer</string>
-    <string name="airUnavailable">Luftkvalitet er ikke tilgængelig lige nu.</string>
     <string name="layerRadar">Regnradar</string>
-    <string name="radarUnavailable">Regnradaren kan ikke indlæses lige nu.</string>
-    <string name="radarFramesLoading">Indlæser regnradaren…</string>
     <string name="radarNow">Nu</string>
     <string name="radarForecast">prognose</string>
     <string name="radarForecastArea">kun Centraleuropa</string>
@@ -952,8 +949,6 @@
     <string name="previousPhoto">Forrige foto</string>
     <string name="nextPhoto">Næste foto</string>
     <string name="layerStreetPhotos">Gadefotos</string>
-    <string name="streetPhotosZoomIn">Zoom ind for at se, hvor der er gadefotos.</string>
-    <string name="streetPhotosHint">Tryk på en blå linje for at se gadefotos. Zoom ind, og tryk på en prik for et foto eller en ring for et panorama.</string>
     <string name="layerContours">Højdekurver</string>
     <string name="noTrafficDelay">Ingen kendte forsinkelser ifølge livetrafikdata</string>
     <string name="avoidsAClosure">Undgår en vejspærring</string>

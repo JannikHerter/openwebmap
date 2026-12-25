@@ -45,7 +45,10 @@ export type SourceId =
   | "vegagerdin"
   | "a22"
   | "barcelona-flow"
-  | "sct";
+  | "sct"
+  | "saxony"
+  | "brandenburg"
+  | "schleswig-holstein";
 
 export type TrafficEventKind =
   | "closure"
@@ -130,21 +133,50 @@ export interface FlowSegment {
   geometry: LineStringGeometry;
 }
 
-export interface SourceStatus {
-  id: SourceId;
+/**
+ * A data feed one of our services reads, and how it is doing: a line of `/v1/sources`, in the
+ * same shape from the traffic, places and transit services. scripts/monitor/check.sh tells the
+ * operator about a feed that is older than its limit (docs/hosting.md#monitoring).
+ */
+export interface FeedStatus {
+  id: string;
   name: string;
+  /** ISO code in upper case; "EU" for a feed of several countries. */
   country: string;
   publisher: string;
   license: string;
   attribution: string;
   homepage: string;
-  provides: Array<"events" | "flow" | "closures">;
+  /** What we take from it: "events", "warnings", "fuel" … */
+  provides: string[];
   /** How often the source is polled, in seconds. */
   pollIntervalS: number;
+  /** Without news for longer than this, the feed counts as dead; a day when not given. */
+  maxAgeS?: number;
+  /** The same for `dataAt`, where the publisher changes its data less often; else `maxAgeS`. */
+  maxDataAgeS?: number;
+  /** Not kept over a restart of the service (the feeds with a copy on disk have its time). */
   lastSuccessAt?: string;
   lastAttemptAt?: string;
   lastError?: string;
+  /**
+   * The newest time in the data itself, where the publisher gives one: a feed that answers
+   * with the same old file is dead too.
+   */
+  dataAt?: string;
   itemCount: number;
+  /** How many feeds this line stands for, when it is a group; `itemCount` of them work. */
+  feedCount?: number;
+}
+
+/** `/v1/sources` of the places and transit services. */
+export interface FeedsResponse {
+  sources: FeedStatus[];
+}
+
+export interface SourceStatus extends FeedStatus {
+  id: SourceId;
+  provides: Array<"events" | "flow" | "closures">;
   /** Items that could be matched to the road network (and are used for routing). */
   matchedCount: number;
   /**
@@ -383,6 +415,12 @@ export interface PlaceMediaResponse {
 
 export interface PlaceReview {
   license: string;
+  /** The review's signature, that of its first version: what an edit or a deletion names. */
+  id?: string;
+  /** The key that signed it (PEM on one line): the device that has this key wrote it. */
+  kid?: string;
+  /** Photos the reviewer added, through the image proxy, under the review's licence. */
+  photos?: Array<{ url: string; label?: string }>;
   /** The review on Mangrove. */
   url?: string;
   /** The service shortened or reformatted the review. */
@@ -392,6 +430,20 @@ export interface PlaceReview {
   opinion?: string;
   nickname?: string;
   date?: string;
+}
+
+/**
+ * GET /v1/reviews/original/:id: the latest version of a review as its author signed it. An edit
+ * replaces all of it, so the author's device starts from this and leaves the rest as it is.
+ */
+export interface ReviewOriginal {
+  /** When this version was signed (Unix seconds). */
+  iat: number;
+  /** 0–100 */
+  rating?: number;
+  opinion?: string;
+  images?: Array<{ src: string; label?: string }>;
+  metadata: Record<string, string | number | boolean>;
 }
 
 export interface ReviewsResponse {
@@ -511,9 +563,21 @@ export interface ChargeLocation {
    * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
    * bnetza: the German register (locations, no live state); bfe: Switzerland's charging
    * points with their live state (Swiss Federal Office of Energy); ecomovement: Belgium's
-   * charge points from Eco-Movement's AFIR API (no live state).
+   * charge points from Eco-Movement's AFIR API (no live state); irve, fintraffic, vialietuva,
+   * tii, yme: the access points of France, Finland, Lithuania, Ireland and Greece (live state).
    */
-  source: "ndw" | "chargy" | "ocpdb" | "bnetza" | "bfe" | "ecomovement";
+  source:
+    | "ndw"
+    | "chargy"
+    | "ocpdb"
+    | "bnetza"
+    | "bfe"
+    | "ecomovement"
+    | "irve"
+    | "fintraffic"
+    | "vialietuva"
+    | "tii"
+    | "yme";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
@@ -605,7 +669,7 @@ export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
 /**
- * One station's own prices (FR, IT, PT: the state's open data; DE: MTS-K, once we are an
+ * One station's own prices (ES, FR, IT, PT: the state's open data; DE: MTS-K, once we are an
  * approved consumer information service).
  */
 export interface FuelStation {
@@ -622,7 +686,7 @@ export interface FuelStation {
   country?: string;
   /**
    * When the station last changed a price (ISO). The open feeds' times are the station's own
-   * clock with its offset: "2026-12-18T10:08+01:00".
+   * clock with its offset: "2026-12-18T10:08+01:00". Spain's is the file's, in Madrid's time.
    */
   updated?: string;
   /** The prices reported earlier than `updated`, each with its time. */
@@ -807,6 +871,53 @@ export interface WarningsResponse {
   fetched?: string;
 }
 
+/** Polygons, each an outer ring and its holes, as polylines of `WARNINGS_MAP_PRECISION`. */
+export type WarningShape = string[][];
+
+/** Decimal places of the areas in `WarningsMapResponse` (about 100 m). */
+export const WARNINGS_MAP_PRECISION = 3;
+
+/** A warning for the map: without its texts, which `/v1/warnings/areas?id=` has. */
+export interface MapWarning
+  extends Pick<
+    WeatherWarning,
+    "id" | "group" | "severity" | "source" | "onset" | "expires" | "issuer" | "issued"
+  > {
+  /** Its simplified area: an index into `shapes`. */
+  shape: number;
+}
+
+/**
+ * A country whose warnings the map can't show, or not all of them: an empty map there doesn't
+ * mean that there is no warning.
+ */
+export interface WarningGap {
+  /** ISO code in lower case. */
+  country: string;
+  /**
+   * `none`: no service we read. `areas`: it has warnings now whose area we don't have (or may
+   * not pass on). `old`: its service hasn't answered lately.
+   */
+  why: "none" | "areas" | "old";
+  shape: WarningShape;
+}
+
+/** `/v1/warnings/map`: all warnings in force or ahead, with simplified areas. */
+export interface WarningsMapResponse {
+  warnings: MapWarning[];
+  shapes: WarningShape[];
+  gaps: WarningGap[];
+  /** When each publisher last answered; MeteoAlarm: the oldest of the countries that count. */
+  checked: Partial<Record<WeatherWarning["source"], string>>;
+}
+
+/** `/v1/warnings/areas?id=…`: warnings with their texts, and their areas as published. */
+export interface WarningAreasResponse {
+  warnings: WeatherWarning[];
+  /** GeoJSON `MultiPolygon` coordinates, for each area of the warnings asked for. */
+  areas: Position[][][][];
+}
+
 // --- weather forecast (/api/places/v1/forecast) ------------------------------------------
 
 /** What the sky does in an hour or a day, for an icon and a word (from DWD's `ww` codes, MET Norway's symbols). */
@@ -824,8 +935,8 @@ export type ForecastSky =
 
 export interface ForecastHour {
   /**
-   * ISO time of the values: the temperature at that time; precipitation and the sky are of
-   * the hour before it (as MOSMIX's `RR1c`, `ww`).
+   * ISO time of the values: the temperature and the wind at that time; precipitation and the
+   * sky are of the hour before it (as MOSMIX's `RR1c`, `ww`).
    */
   time: string;
   tempC: number;

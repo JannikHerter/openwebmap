@@ -60,7 +60,7 @@ for (const dist of dists)
 const upstream = (args.get("upstream") ?? "https://openwebmap.org").replace(/\/$/, "");
 const delay = Number(args.get("delay") ?? 40);
 
-/** Per request (method, URL, range, body): the upstream's answer, shared by all builds. */
+/** Per request (method, URL, range, accepted encodings, body): the upstream's answer, shared by all builds. */
 const cache = new Map<string, Promise<Answer>>();
 const stats = dists.map(() => ({ requests: 0, fromCache: 0, fromUpstream: 0, upstreamErrors: 0 }));
 
@@ -119,7 +119,12 @@ async function handle(
   try {
     answer = BACKEND.test(path)
       ? await backend(req, side)
-      : buildFile(dist, path, /\bbr\b/.test(String(req.headers["accept-encoding"] ?? "")));
+      : buildFile(
+          dist,
+          path,
+          /\bbr\b/.test(String(req.headers["accept-encoding"] ?? "")),
+          req.headers["if-none-match"],
+        );
   } catch (e) {
     answer = { status: 502, headers: {}, body: Buffer.from(String(e)) };
   }

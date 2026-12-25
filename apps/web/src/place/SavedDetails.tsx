@@ -12,6 +12,7 @@ import {
   withOwnLabel,
 } from "./saved.ts";
 import { useSaved } from "./savedStore.ts";
+import "./savedDetails.css";
 
 const LABELS: Array<{ id: PlaceLabel; icon: string; text: "labelHome" | "labelWork" }> = [
   { id: "home", icon: "home", text: "labelHome" },

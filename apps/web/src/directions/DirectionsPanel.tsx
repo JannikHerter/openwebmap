@@ -19,6 +19,7 @@ import {
   formatDuration,
   formatSpan,
   formatTimeAt,
+  sameDay,
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
@@ -29,6 +30,7 @@ import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import { countryName, type Place } from "../search/photon.ts";
+import { SunNote, sunText, useRouteSun } from "../sky/RouteSun.tsx";
 import {
   activeTrack,
   routeRequestKey,
@@ -40,7 +42,11 @@ import {
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage, partialTransitCoverage } from "../transit/coverage.ts";
+import {
+  outsideTransitCoverage,
+  partialTransitCoverage,
+  type TransitGap,
+} from "../transit/coverage.ts";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
   RentalResults,
@@ -58,8 +64,8 @@ import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
 import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
-import { EnergyLine, EvStops } from "./EvStops.tsx";
-import { EV_USABLE } from "./ev.ts";
+import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
+import { batteryOf, rangeCovers } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
 import { PinRoute } from "./PinnedRoutes.tsx";
@@ -68,6 +74,7 @@ import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import { missedStop } from "./routeDetails.ts";
 import { routeEnergy } from "./routeEnergy.ts";
+import { StopTimes } from "./StopTimes.tsx";
 import { TurnPreview } from "./TurnPreview.tsx";
 import {
   type BikeType,
@@ -80,6 +87,7 @@ import {
   type RouteOptions,
   routeLimitM,
   routeSpeed,
+  routeTimes,
   SPEED_RANGE,
   type StreetMode,
   speedApplies,
@@ -90,6 +98,7 @@ import {
   truckDimension,
   type Vehicle,
 } from "./valhalla.ts";
+import { isFixed, waitedS } from "./visits.ts";
 import { type LegLabel, Waypoints } from "./Waypoints.tsx";
 
 /** The quickest of a list of connections (seconds), if any. */
@@ -185,6 +194,7 @@ function CarEngineField({ options }: { options: RouteOptions }) {
           />
         </label>
       ) : null}
+      {options.evRangeKm > 0 ? <ChargeFields options={options} /> : null}
     </>
   );
 }
@@ -673,7 +683,9 @@ function OptimizeStops() {
     mode === "transit" ||
     invalidTruck(mode, options) ||
     waypoints.length < 4 ||
-    !waypoints.every(Boolean)
+    !waypoints.every(Boolean) ||
+    // the shortest order knows nothing of the times to be somewhere
+    waypoints.slice(1, -1).some((w) => isFixed(w?.visit))
   )
     return null;
   const places = waypoints as Place[];
@@ -712,6 +724,13 @@ const MODES: Array<{
   { mode: "bicycle", icon: "bike", label: "bike" },
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
+
+/** What to say about a country's missing timetables. */
+const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
+  noTrains: "transitNoTrains",
+  noCities: "transitNoCities",
+  some: "transitIncomplete",
+};
 
 const nameOf = (country: string) => countryName(country) ?? country.toUpperCase();
 
@@ -1012,6 +1031,10 @@ export function DirectionsPanel() {
   const dispatch = useDispatch();
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
+  const sunAlong = useRouteSun(
+    routes,
+    routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") && !state.outing,
+  );
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
   const fastest = choices?.fastest ?? fastestIndex(routes);
   const times = route?.legTimesS;
@@ -1086,13 +1109,27 @@ export function DirectionsPanel() {
   // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
   // says when, so the summary leaves "Arrival" out
   const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
+  // (a walk or ride leaves now, whatever time was chosen for the car)
+  const visits = waypoints.map((w) => w?.visit ?? null);
+  const when = { ...(mode === "auto" ? transitTime : { arriveBy: false }), visits };
+  const timed =
+    route && routeStatus === "ready" && !outingRoute && times?.length === waypoints.length - 1;
+  const stopTimes = timed ? routeTimes(route, when, Date.now()) : undefined;
+  const stayS = waitedS(stopTimes ?? []);
   const arrival =
-    route && !outingRoute ? (route.departAt ?? Date.now()) + route.timeS * 1000 : undefined;
+    route && !outingRoute
+      ? (stopTimes?.at(-1)?.arrive ?? (route.departAt ?? Date.now()) + route.timeS * 1000)
+      : undefined;
   // each end on its own clock: Germany to Finland arrives on Finnish time
   const zoneAt = useZoneAt();
   const [startZone, endZone] = [shape?.[0], shape?.at(-1)].map((p) =>
     p ? zoneAt(p) : REGION_TIME_ZONE,
   ) as [string, string];
+  /** The day too when a stay moves the arrival to another one. */
+  const arrivalTime = (at: number) =>
+    stayS && !sameDay([route?.departAt ?? Date.now(), startZone], [at, endZone])
+      ? formatDateTimeAt(at, endZone)
+      : formatTimeAt(at, endZone);
 
   // the car tab says what drives: "Truck" with truck routing on
   const modeLabel = (mode: TravelMode, label: (typeof MODES)[number]["label"]) => {
@@ -1156,6 +1193,9 @@ export function DirectionsPanel() {
       </div>
 
       <Waypoints optimize={<OptimizeStops />} legs={legs} />
+      {mode !== "transit" && !state.outing && !following ? (
+        <StopTimes waypoints={waypoints} times={stopTimes} day={when.time ?? Date.now()} />
+      ) : null}
 
       <RouteToolbar mode={mode} options={options} />
       {/* a running share can always be stopped here; with a route it sits with the route's
@@ -1186,9 +1226,11 @@ export function DirectionsPanel() {
         <p className="status error" role="alert">
           {!navigator.onLine
             ? t("routeOffline")
-            : mode === "transit"
-              ? t("transitError")
-              : t("routeError")}{" "}
+            : state.tooManyRequests
+              ? t("tooManyRequests")
+              : mode === "transit"
+                ? t(state.transitBusy ? "transitBusy" : "transitError")
+                : t("routeError")}{" "}
           <button type="button" className="link-button" onClick={refresh}>
             {t("tryAgain")}
           </button>
@@ -1206,7 +1248,7 @@ export function DirectionsPanel() {
       {partly && (routeStatus === "ready" || routeStatus === "no-route") ? (
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t("transitIncomplete", { country: nameOf(partly) })}</span>
+          <span>{t(TRANSIT_GAP_TEXTS[partly.gap], { country: nameOf(partly.country) })}</span>
         </p>
       ) : null}
       {mode === "transit" ? (
@@ -1243,6 +1285,9 @@ export function DirectionsPanel() {
                     {energy?.tenths[i] && r.via.length ? " · " : null}
                     {r.via.length ? t("viaRoads", { roads: r.via.join(", ") }) : null}
                   </span>
+                ) : null}
+                {sunAlong.sun[i] ? (
+                  <span className="route-via">{sunText(sunAlong.sun[i])}</span>
                 ) : null}
                 {saving?.index === i ? (
                   <span className="route-via fact ok">
@@ -1289,9 +1334,12 @@ export function DirectionsPanel() {
               {arrival ? (
                 <span className={routes.length === 1 ? "muted" : "route-summary-main one-line"}>
                   <span>
-                    {route.departAt !== undefined
-                      ? formatSpan([route.departAt, startZone], [arrival, endZone], "–")
-                      : t("arriveAround", { time: formatTimeAt(arrival, endZone) })}
+                    {route.departAt === undefined
+                      ? t("arriveAround", { time: arrivalTime(arrival) })
+                      : stayS
+                        ? `${formatTimeAt(route.departAt, startZone)} – ${arrivalTime(arrival)}`
+                        : formatSpan([route.departAt, startZone], [arrival, endZone], "–")}
+                    {stayS >= 60 ? ` · ${t("atStops", { duration: formatDuration(stayS) })}` : null}
                   </span>
                   {/* several routes, the list scrolled away: which one Start is for. Drawn
                       before the time, left out where both don't fit on the line (the bar
@@ -1303,13 +1351,16 @@ export function DirectionsPanel() {
                   ) : null}
                 </span>
               ) : null}
-              {electric && route.lengthM > options.evRangeKm * 1000 * EV_USABLE ? (
+              {electric && !rangeCovers(route.lengthM, batteryOf(options)) ? (
                 <span className="muted small">{t("evDrivingOnly")}</span>
               ) : null}
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
                   {t("viaRoads", { roads: route.via.join(", ") })}
                 </span>
+              ) : null}
+              {routes.length === 1 && sunAlong.sun[0] ? (
+                <span className="muted route-summary-via">{sunText(sunAlong.sun[0])}</span>
               ) : null}
               {detour ? (
                 <span className="route-detour">
@@ -1365,6 +1416,7 @@ export function DirectionsPanel() {
               alternative={selectedRoute !== (choices?.fastest ?? 0)}
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
+            {sunAlong.credit ? <SunNote credit={sunAlong.credit} /> : null}
             <div className="route-facts">
               <TrafficSummary route={route} detour={!!detour} />
               {mode === "auto" &&
@@ -1373,6 +1425,7 @@ export function DirectionsPanel() {
               !route.timeRestricted &&
               !route.passesClosure &&
               !options.avoidPlanned &&
+              !visits.slice(1, -1).some(isFixed) &&
               routeSpeed(mode, options) === undefined ? (
                 <DepartureComparison
                   key={`${routeRequestKey(state)}:${route.departAt ?? "now"}`}
@@ -1386,7 +1439,7 @@ export function DirectionsPanel() {
                   fuel={options.vehicle === "car" ? options.carFuel : "petrol"}
                 />
               ) : null}
-              {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
+              {electric ? <EvStops route={route} options={options} /> : null}
               {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
               {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
                 <MissedStop

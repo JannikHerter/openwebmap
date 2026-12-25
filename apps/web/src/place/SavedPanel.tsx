@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { t, tn } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { fitPlaces } from "../ui/layout.ts";
 import { ListIcon } from "./ListIcon.tsx";
 import {
   groupByList,
@@ -14,7 +16,9 @@ import {
 import { PlaceRows } from "./PlaceList.tsx";
 import { removePlace } from "./removePlace.ts";
 import { ShareListDialog } from "./SharedList.tsx";
+import { renameHidden, useHiddenLists } from "./savedOnMap.ts";
 import { changeSaved, changeWithUndo, readSaved, useSaved } from "./savedStore.ts";
+import "./savedPanel.css";
 
 /** The saved places by list: all the lists, or the one that is open (`savedList`). */
 export function SavedPanel() {
@@ -29,6 +33,7 @@ const titleOf = (list: string | undefined) =>
 function Lists() {
   const [saved] = useSaved();
   const dispatch = useDispatch();
+  const [hidden, setHidden] = useHiddenLists();
   const groups = groupByList(saved);
   return (
     <section className="saved-panel" aria-label={t("savedPlaces")}>
@@ -48,6 +53,16 @@ function Lists() {
                   <span className="result-address">{tn("sharedListPlaces", places.length)}</span>
                 </span>
               </button>
+              <button
+                type="button"
+                className="icon-button small list-eye"
+                aria-pressed={!hidden.includes(list ?? "")}
+                aria-label={t("listOnMapNamed", { name: titleOf(list) })}
+                title={t("listOnMap")}
+                onClick={() => setHidden(list ?? "", !hidden.includes(list ?? ""))}
+              >
+                <Icon name={hidden.includes(list ?? "") ? "eyeOff" : "eye"} size={18} />
+              </button>
             </li>
           ))}
         </ul>
@@ -60,7 +75,10 @@ function Lists() {
 }
 
 function List({ list }: { list: string }) {
+  const map = useMap();
   const [saved] = useSaved();
+  const [hidden, setHidden] = useHiddenLists();
+  const onMap = !hidden.includes(list);
   const dispatch = useDispatch();
   const [task, setTask] = useState<"rename" | "delete" | "share">();
   const places = saved.filter((p) => (list ? listsOf(p).includes(list) : !listsOf(p).length));
@@ -83,6 +101,24 @@ function List({ list }: { list: string }) {
       </p>
       {places.length ? (
         <div className="saved-actions">
+          <button
+            type="button"
+            className={`chip-button${onMap ? " active" : ""}`}
+            aria-pressed={onMap}
+            onClick={() => setHidden(list, onMap)}
+          >
+            <Icon name={onMap ? "eye" : "eyeOff"} size={16} /> {t("listOnMap")}
+          </button>
+          <button
+            type="button"
+            className="chip-button"
+            onClick={() => {
+              setHidden(list, false);
+              if (map) fitPlaces(map, places);
+            }}
+          >
+            <Icon name="map" size={16} /> {t("listZoom")}
+          </button>
           {list ? (
             <button
               type="button"
@@ -171,9 +207,11 @@ function RenameList({ list, onDone }: { list: string; onDone: (name: string) => 
     const names = new Set(readSaved().flatMap(listsOf));
     change(readSaved());
     // the name of another list: the two become one, which only "Undo" can part again
-    if (result.name !== list && names.has(result.name))
+    const merged = result.name !== list && names.has(result.name);
+    if (merged)
       changeWithUndo(t("listsMerged", { from: titleOf(list), name: titleOf(result.name) }), change);
     else if (!changeSaved(change)) return;
+    renameHidden(list, result.name, merged);
     onDone(result.name);
   };
 
