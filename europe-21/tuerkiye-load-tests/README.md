@@ -16,3 +16,9 @@ To repeat: branch `t3/europe-serve-timetables`, copy `.github/trial/serve.env.ex
 `search.env.example` to `search.run` (search, `[next]` in the commit message), change what is needed, push. `[smoke]` in the
 message tries the steps for a minute with a small graph. The runs' inputs expire: the MOTIS image on 1 January, the parts
 of run 51753090603 on 28 December (then use the release's).
+
+## Lanes and speed limits (`lines`, run 51835353486)
+
+In both tests their 95 % was 5 to 8 times as long with the 49. Reason: the saved requests carry lines of routes from an older map
+(OSM of 22 December). 44 of 500 no longer fit the graph of the 49 (OSM of 24 December), and Valhalla matches those the slow way
+(54 ms in the middle, 8.5 ms with a fresh line). So build the request sets anew when the graphs are of different dates.

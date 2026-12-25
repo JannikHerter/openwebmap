@@ -1,0 +1,16 @@
+lanes, saved lines                           n  254  middle    5.0  95 %   43.9  slowest  114.9 ms
+  … that fit the graph                       n  234  middle    4.9  95 %    8.1  slowest   19.6 ms
+  … that do not fit the graph                n   20  middle   71.9  95 %  114.9  slowest  114.9 ms
+  answers: {True: 254}
+lanes, fresh lines                           n  254  middle    4.8  95 %   10.1  slowest   82.4 ms
+  … that fit the graph                       n  253  middle    4.8  95 %    9.9  slowest   21.7 ms
+  … that do not fit the graph                n    1  middle   82.4  95 %   82.4  slowest   82.4 ms
+  answers: {True: 254}
+speed limits, saved lines                    n  246  middle    2.5  95 %   42.5  slowest  128.6 ms
+  … that fit the graph                       n  222  middle    2.4  95 %    4.0  slowest    4.9 ms
+  … that do not fit the graph                n   24  middle   47.3  95 %  123.8  slowest  128.6 ms
+  answers: {True: 246}
+speed limits, fresh lines                    n  246  middle    2.4  95 %    6.8  slowest   70.3 ms
+  … that fit the graph                       n  245  middle    2.4  95 %    6.4  slowest   13.3 ms
+  … that do not fit the graph                n    1  middle   70.3  95 %   70.3  slowest   70.3 ms
+  answers: {True: 246}
