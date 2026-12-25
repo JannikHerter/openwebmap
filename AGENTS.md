@@ -117,7 +117,8 @@ scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's lo
 scripts/dev/wait-http.sh <url>           # wait until a dev server answers
 ```
 
-First-time data setup is described in `docs/development.md`.
+First-time data setup is described in `docs/development.md`. `scripts/quickstart.sh <country>` does it for one
+country; never run it on this machine, it is for a computer without a stack (`quickstart.yml` runs it on GitHub).
 
 In a fresh git worktree run `scripts/dev/setup-worktree.sh` first: it installs the
 dependencies and links the big `data/` folders to the main checkout's, so the data stays
