@@ -751,7 +751,7 @@ One that ends in CRLF it takes for a row without values. The import's log says h
 MOTIS would not have read.
 
 **Same trips.** Many files have a trip of its own for Mondays to Thursdays, for Fridays and for
-Boxing Day, all with the same calls. In a feed without realtime data the script makes one of them
+Boxing Day, all with the same calls. In a feed whose trips no realtime data names the script makes one of them
 (`--same-trips merge`). With the 424 feeds of 2026-12-25, this and the shapes below made the
 timetable 1.1 GB smaller (6.4 → 5.4 GB, `tt.bin` 3.7 → 3.1 GB), and the import takes 2 to 6 minutes
 longer. All rides of 278 feeds were compared day by day, with their calls: none lost, none new.

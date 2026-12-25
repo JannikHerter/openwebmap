@@ -646,7 +646,8 @@ def first_trip(message):
             if (kind == 3 or kind == 4 and any(k == 1 for k, _ in message_fields(part))
                     or kind == 5 and any(k == 5 and any(j == 4 for j, _ in message_fields(about))
                                          for k, about in message_fields(part))):
-                return dict(message_fields(entity)).get(1, b"").decode(errors="replace") or "?"
+                # (the publisher's own text, for our log and report)
+                return re.sub(r"[^\w.:-]", "_", dict(message_fields(entity)).get(1, b"").decode(errors="replace"))[:80] or "?"
     if not header:
         raise ValueError("no GTFS-RT message")
     return None
@@ -654,8 +655,11 @@ def first_trip(message):
 
 def look_for_trips(feeds, state):
     """Reads the realtime of the feeds that are merged although they have some (rt_trips), and notes it
-    for good if a message names a trip. (An answer that can't be read changes nothing.)"""
+    if a message names a trip, until the list no longer says so. (An answer that can't be read changes
+    nothing.)"""
     for f in feeds:
+        if f.get("rt_trips") is not False and state.get(f["id"], {}).pop("rt_names_trips", None):
+            save_state(state)
         for url in realtime(f) if f.get("rt_trips") is False and not names_trips(f, state) else ():
             try:
                 entity = first_trip(get(url))

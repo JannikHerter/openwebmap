@@ -1221,7 +1221,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 print(f"    shapes.txt: {shapes[1]} of {shapes[0]} shapes are used and no copies")
             if same_trips and first_day and (n := merge_days(part, lo, hi)):
                 print(f"    {n} trips left out: another one is the same and runs on their days too now")
-        except (KeyError, ValueError, IndexError, csv.Error) as e:
+        except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
             print(f"    the shapes or trips that are the same stay as they are: {e!r}")
         for name in os.listdir(part):
             if name.endswith(".new"):
