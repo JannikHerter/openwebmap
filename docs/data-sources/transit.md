@@ -217,12 +217,25 @@ it). The legal notices link to the page too.
   the board's trains. That one gets the others' further origin and destination, alerts, and platform if it has none. With
   two live reports all listings stay. With the number twice in one file (DELFI's RJX 260 to Salzburg and to München) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
+  **A long-distance train may be there up to 40 minutes apart**, when only one file knows of work on the track: it is listed
+  once, at the time in the file with most of the board's trains (usually the country's own), or the earliest time if none has twice as many as the other. (At a station in neither file's country that is a guess: of EC 115 at Ljubljana
+  it keeps Austria's 16:55, not Germany's 16:45. Slovenia's own file says 16:45 too, but has the number only in the line's name, so its row
+  isn't compared and stays beside the other.) On 2026-12-29, 2027-01-12 and
+  2027-01-23 we compared all numbers at the 459 stations that such trains reach: 64 were in two countries' files at one station, 2 to 34 minutes apart
+  (ICE 121 Amsterdam – Frankfurt at Köln, ICE 71 at Basel Bad Bf, the TGV 9563, Eurostar 9414), and by their routes each was one train, never two.
+  Both listings stay if both files are of one country (two operators there may use a number for two trains), if they go in opposite directions, if a file has the
+  number twice, or if one has a live report: it may be about the other time. Also if they are on two pages of a board. Not caught: a train that the file with the new time
+  has shortened. The board then shows the old destination of the other file, as it does for two files with the same time; the trip's own page ends where the train does.
+  "Further" is as the crow flies. When the two ends are at least 50 km from each other but about as far from here, that says nothing (from Berlin the border at Padborg
+  is further than København): then the longer way from first to last stop decides.
+  On whole-day boards of these three days at the 116 places with trains of two files, 190 second listings went, no train was lost and no other row changed.
   On timetable-only boards of 2026-12-29 at 22 stations (Luxembourg, Basel, Geneva, Saarbrücken, Czechia and
-  France; not checked: NL, BE, AT, SI; Denmark [later](#denmark-lithuania-sofia-and-cyprus)) 230 of 6,531 train departures were such second listings (44 of 515
+  France; NL, BE, AT, SI and Denmark came with the later comparison above) 230 of 6,531 train departures were such second listings (44 of 515
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
   that is regional in one file and long-distance in the other (railjets at Praha-Holešovice). Searches need no such rule: in 36 in France and across its borders MOTIS
   offered no connection twice. On boards of arrivals (12 stations, 2026-12-28 17:00, 150 trains each) most second listings were of trains that end there: 23 in
-  Luxembourg, 10 in Strasbourg, 8 in Saarbrücken.
+  Luxembourg, 10 in Strasbourg, 8 in Saarbrücken. The rules are the same there, by the time of arrival: at Basel SBB the ICE from Hamburg
+  arrives at 16:19 in DELFI's file and at 16:21 in the Swiss one.
 - **Buses and trams that two countries' files have** are listed once too. All of this has to be the same: the
   mode, the line ("T3" and "3"), this stop (150 m), the time at the first stop and here (a minute), and either the
   trip's own number (four digits or more, few files have one) or the first and last stop (within 500 m). The number helps with SNCF's
@@ -645,8 +658,8 @@ Read, counted and tried on 2026-12-24 and 25 (Tuesday, 12 January 2027):
   31 turn round in Malmö or at the airport (from København H 22:42, 23:44 and 00:26 run, 23:14 and 00:08 don't), 12 at København H instead of Østerport. It looks like
   work on the track that Denmark's file doesn't know: the operator's own word counts, better than a train that may not run. On 7 March six trains lack a stop or the end.
 - **DSB's trains to Hamburg and Prague** are in Germany's file only in parts, split at Padborg, and Prague's at Děčín too. So Denmark's whole trains stay.
-  Six of them (RJ 382, 384 and 385, ECE 390, 394 and 396) are on some German boards twice, about ten listings a day at Hamburg Hbf, Altona, Berlin Hbf, Schleswig,
-  Dresden-Neustadt and Bad Schandau: the two files' departures there differ by 2 to 10 minutes, and the board joins listings within one. The boards at
+  Six of them (RJ 382, 384 and 385, ECE 390, 394 and 396) leave some German stations 2 to 10 minutes apart in the two files, about ten times a day (Hamburg Hbf, Altona,
+  Berlin Hbf, Schleswig, Dresden-Neustadt, Bad Schandau): the board lists them once (see "Trains that two countries' files have" above), mostly at the time in Germany's file. The boards at
   83 places in Copenhagen and the countries around (5 and 9 January) lost no departure.
 - **Size:** the four make the timetable 0.3 GB bigger (5.4 → 5.7 GB, `tt.bin` 3.1 → 3.2 GB). All of the 434 feeds together import in 13 min.
 - **Classes:** `RJ` is high-speed, `ECE`, `IC` and `ICL` (InterCityLyn) are long-distance, the others regional: `rail_lines`.
@@ -1201,7 +1214,9 @@ parameters and answer format, so the app didn't change.
   one `/route`. Start and destination points that land on a road tunnel or a ferry line
   are placed off it first (a point next to the Reichstag landed on a supply tunnel).
   A tree takes 15–50 ms, placing ~150 stops on it ~10 ms; both sides in parallel, cached
-  for a minute (the app asks for a quick and a full plan of the same trip).
+  for a minute (the app asks for a quick and a full plan of the same trip). Valhalla sends trees as
+  protocol buffers (`format: "pbf"`): the same edges, times and coordinates (to 0.1 m) as GeoJSON in a fifth of
+  the bytes, and less than half the wait.
 - **Longer walks** than the 15 min the apps ask for are offered when they are worth it:
   [below](#longer-walks).
 - **Wheelchair:** with `pedestrianProfile=WHEELCHAIR` (the app's "Wheelchair: step-free
@@ -1349,6 +1364,19 @@ one's page covers.
   that puts [walks between stops](#walks-between-stops) right, then this one, which only looks at the first
   21 hours then. What isn't done by then is left out. The apps wait 15 s. ([Missed changes](#missed-changes)
   are looked at after that, for up to 2.5 s more.)
+- **Side by side:** a plan needs up to four kinds of answers from MOTIS, and only waits where one depends on
+  another. The trees for 45 min on foot start with the first search. When that is done, three things start at once:
+  the search that puts walks between stops right, the one for longer walks (its page is known then) and the
+  look-up of what [missed changes](#missed-changes) cost for the trips so far. The first of the three may change the plain
+  trips. If that changes what the others would ask (one more change allowed, another train), only that is
+  asked again. If the first search took over 1 s for the time of day, the longer walks wait for the plain trips as before:
+  they might be left out. Three plans at most do this at once, the others compute the trees when it is their turn.
+  Each search still waits for [its turn](#how-many-searches-at-once). Measured 2026-12-25 on the Europe timetable, one
+  plan at a time: 11 trips of 80 to 650 km took 6.2 s together instead of 11.3 s (a busy 12-core PC, fastest of 5
+  each, in turns), 13 trips 122–675 ms each instead of 174–992 ms (GitHub's runner, medians), with the same answers.
+  With four plans always at once on 4 cores it gains nothing (1.02 and 1.04 s on average): MOTIS is busy anyway. MOTIS'
+  work is the same for most plans; where the first of the three changes the trips, some look-ups were for nothing (at most 5 %
+  more search time over 72 plans).
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 
