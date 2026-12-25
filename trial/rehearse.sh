@@ -91,7 +91,11 @@ if [[ $1 == small ]]; then
   switch localhost/openwebmap-motis:broken .upload broken; wait $pid; code $? 1 "$OUT/broken.log"; end; expect old
   [[ ! -d $T/live.failed ]] || mv -T $T/live.failed $T/live.upload
   begin "7. switched for good: the usual name, an ordinary deploy (up -d), then the next daily upload"
-  there last; docker tag $NEW $USUAL; $COMPOSE up -d --no-deps motis transit gateway valhalla 2>&1 | tail -4; until plan; do sleep 1; done; end; expect new
+  python3 -I trial/readme.py there >"$OUT/there.sh"; python3 -I trial/readme.py back >"$OUT/back.sh"; cat "$OUT/there.sh" | sed 's/^/   | /'
+  docker tag $NEW localhost/openwebmap-motis:times; docker tag $OLD localhost/openwebmap-motis:before-times
+  bash "$OUT/there.sh"; grep -q '^switched$' $T/switch.log || { echo "   !!! not switched"; bad=1; cat $T/switch.log; }; expect new
+  bash "$OUT/back.sh"; grep -q '^back$' $T/switch.log || { echo "   !!! not back"; bad=1; cat $T/switch.log; }; expect old; mv -T $T/live.before $T/live.upload
+  bash "$OUT/there.sh"; $COMPOSE up -d --no-deps motis transit gateway valhalla 2>&1 | tail -4; until plan; do sleep 1; done; end; expect new
   date -Is >$T/build/data/.import-done
   begin "   the next daily upload"; UPLOAD_SSH=$PWD/trial/fake-ssh.sh scripts/data/upload-transit.sh here /dev/null /dev/null >/dev/null
   TRANSIT_REFRESH=upload scripts/data/refresh-transit.sh >"$OUT/daily.log" 2>&1; code $? 0 "$OUT/daily.log"; end; expect new
