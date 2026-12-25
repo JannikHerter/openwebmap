@@ -96,7 +96,7 @@ class AndroidStrings(private val context: Context, private val settings: Setting
     }
 
     /** "20 min", on the map. */
-    fun minutesShort(minutes: Int): String = context.getString(R.string.minutesShort, minutes)
+    fun minutesShort(minutes: Int): String = context.getString(R.string.minutesShort, minutes.toString())
 
     override fun stopReached(name: String): String = context.getString(R.string.stopReached, name)
 
