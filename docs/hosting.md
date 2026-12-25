@@ -904,7 +904,7 @@ box: fetch, check, swap  ◄──https──┘
   does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
   job `registers` are fetched by another runner in the same run (`registers-again`,
   [addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)). The release stays a draft until every
-  part is in it. The next one deletes all but the newest two.
+  part is in it. The newest three stay: the one just built, the one in service and one more to go back to.
 - **On the box** `region-update.sh` takes one part after the other: check the disk, download
   (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
   its health checks, delete the previous version. A failed check puts the previous version back
