@@ -186,7 +186,7 @@ fn flow_cutter(
     }
     let dbg = n > 200_000 && std::env::var("OWM_DBG").is_ok();
     let t0 = std::time::Instant::now();
-    let limit = (best.lock().unwrap().0 * n as f64 / 2.0).min(1e9) as usize;
+    let limit = (best.lock().unwrap().0 * n as f64 / 2.0).ceil().min(1e9) as usize;
     let (mut flow, sweeps) = c.max_flow(&ord[..t], &ord[n - t..], limit);
     drop(ord);
     if flow > limit {
