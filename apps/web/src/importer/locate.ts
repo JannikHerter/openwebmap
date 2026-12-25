@@ -48,6 +48,9 @@ function called(name: string, p: Place): boolean {
   });
 }
 
+const isPartOfTown = (p: Place): boolean =>
+  /^place=(?:borough|suburb|quarter|neighbourhood|city_block)$/.test(p.category ?? "");
+
 /** Zero inside a place's own area: a town is where its name is, and everywhere around it. */
 function awayFrom(at: LngLat, p: Place): number {
   const [w, s, e, n] = p.bbox ?? [0, 0, 0, 0];
@@ -70,6 +73,8 @@ export function placeNamed(
     Math.min(errorM, p.tags?.wikidata ? errorM : p.tags?.brand ? BRANCH_M : NEAR_M);
   const named = found.filter((p) => called(name, p) && awayFrom(hint, p) <= errorM);
   const near = named.filter((p) => awayFrom(hint, p) <= within(p));
+  // the quarter or the sight it is called after, which the search may know by another name
+  if (near.some(isPartOfTown)) return undefined;
   // not a stop or a street named after the place
   const isSight = (p: Place) => !isTransitStop(p) && !p.category?.startsWith("highway=");
   const sights = near.filter(isSight);

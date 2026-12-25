@@ -287,7 +287,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 
   "Look up positions" asks our own search for the last two, after saying what is sent
   (`locate.ts`): the name near the hint, or the house of the address. A place counts as found only
-  if nothing else of that name could be meant. Places with exact coordinates are not looked up at
+  if nothing else of that name could be meant: not one of several branches, and not a quarter,
+  which often shares its name with the sight in it (the Sagrada Família). Places with exact coordinates are not looked up at
   the import. The card of one asks the search when it is opened, and has the opening hours and
   the rest then. Our own GPX export keeps what GPX has no field for (further lists, home and
   work, the OSM id) in `<extensions>` as `owm:` elements, and the first list in `<type>`, where

@@ -62,6 +62,16 @@ describe("the place of a name near a Google link's cell", () => {
     expect(placeNamed("Volksgarten", HINT, [street, stop, park, kiosk])).toBe(park);
     expect(placeNamed("Volksgarten", HINT, [stop])).toBe(stop);
   });
+
+  it("isn't guessed between a quarter and what it is called after", () => {
+    const wikidata = { tags: { wikidata: "Q1" } };
+    const quarter = at(100, "Volksgarten", { category: "place=quarter", ...wikidata });
+    const stop = at(100, "Volksgarten", { category: "highway=bus_stop" });
+    expect(placeNamed("Volksgarten", HINT, [quarter])).toBeUndefined();
+    expect(placeNamed("Volksgarten", HINT, [quarter, stop])).toBeUndefined();
+    const park = at(500, "Volksgarten", { category: "leisure=park", ...wikidata });
+    expect(placeNamed("Volksgarten", HINT, [quarter, park])).toBeUndefined();
+  });
 });
 
 it("finds a house only with its street, number and town", () => {
