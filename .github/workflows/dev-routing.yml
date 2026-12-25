@@ -35,7 +35,9 @@ permissions:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: "${{ inputs.minutes }}" }
+    with:
+      jobs: 1
+      minutes: ${{ fromJSON(inputs.minutes) }}
 
   long-routes:
     needs: slots
