@@ -524,21 +524,31 @@ def trips_in(z, other, keep, lo, hi, metres=None):
 def routes_left_out(z, drop, only, lines=()):
     """The route_ids of the agencies named in `drop` and of the `lines` ("LINE@agency"), and with `only`
     those of all the other agencies."""
-    named = {r.get("agency_id", ""): trim(r.get("agency_name", "")) for r in read_rows(z, "agency.txt")}
+    named = {}
+    for r in read_rows(z, "agency.txt"):
+        agency, name = trim(r.get("agency_id", "")), trim(r.get("agency_name", ""))
+        # (the routes don't tell which of the two they are: maybe one that must not come in)
+        if only and (name in only) != (named.setdefault(agency, name) in only):
+            raise ValueError(f"{name} and {named[agency]} have the same agency_id")
+        named[agency] = name
     if missing := {*drop, *only} - {*named.values()}:
         print(f"    no agency is named {', '.join(sorted(missing))} any more: see its line in transit-feeds.jsonl")
     if only and not {*only} & {*named.values()}:
         raise ValueError("none of the agencies to import is in the feed")
     ids = {i for i, name in named.items() if name in drop or (only and name not in only)}
     # (with `only` also a route whose agency isn't in the file)
-    left, found = set(), set()
+    left, found, kept = set(), set(), False
     for r in read_rows(z, "routes.txt"):
-        agency = r.get("agency_id", "")
+        agency = trim(r.get("agency_id", ""))
         line = f"{trim(r.get('route_short_name', ''))}@{named.get(agency)}"
         if line in lines:
             found.add(line)
         if agency in ids or line in lines or (only and agency not in named):
             left.add(r["route_id"])
+        else:
+            kept = True
+    if only and not kept:
+        raise ValueError("the agencies to import have no route")
     if missing := {*lines} - found:
         print(f"    no line is {', '.join(sorted(missing))} any more: see `replaces_lines` in transit-feeds.jsonl")
     return left
@@ -793,7 +803,7 @@ def class_of(name):
 def lines_of(text, option="--rail-lines", types=r"2|1\d\d"):
     """{line: (route_type, its new name or None)} of --rail-lines. "Ex #": a class with a train's number."""
     lines = {}
-    for part in text.split(","):
+    for part in map(str.strip, text.split(",")):
         line, _, to = part.partition("=")
         cls, _, name = to.partition(" ")
         if not line or not re.fullmatch(types, cls):
@@ -820,6 +830,7 @@ def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=
         return changed
     rt, rid = head.index("route_type"), head.index("route_id")
     name = head.index("route_short_name") if "route_short_name" in head else rid
+    gone = {*(bus_lines or ())}
     for line in src:
         r = fields(line)
         if len(r) > rid and r[rid] != trim(r[rid]):
@@ -829,7 +840,8 @@ def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=
         bus = bus_class
         if bus_lines and trim(r[name] if len(r) == len(head) else "") in bus_lines:
             bus = bus_lines[trim(r[name])][0]
-        if bus and len(r) == len(head) and r[rt] == "3":
+            gone.discard(trim(r[name]))
+        if bus and len(r) == len(head) and trim(r[rt]) == "3":
             r[rt] = bus
             changed.append(r[name].strip())
             dst.write(csv_line(r, line))
@@ -868,6 +880,8 @@ def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=
             if by_number and name != rid:
                 r[name] = short if cls == "2" else ""
             dst.write(csv_line(r, line))
+    if gone:
+        print(f"    no line is {', '.join(sorted(gone))} any more: see `bus_lines` in transit-feeds.jsonl")
     return changed
 
 

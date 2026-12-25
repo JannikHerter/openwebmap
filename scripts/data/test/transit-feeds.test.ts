@@ -94,6 +94,14 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
+  it("takes only the bus companies from the file that has a copy of CP's trains", () => {
+    // (CP gives no licence for its timetable)
+    const only = feeds.find((f) => f.id === "pt-tamega-e-sousa")?.only_agencies ?? [];
+    expect(only).toHaveLength(4);
+    for (const name of only) expect(name).toMatch(/Transporte/);
+    expect(only.join()).not.toMatch(/\bCP\b|comboios/i);
+  });
+
   it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
