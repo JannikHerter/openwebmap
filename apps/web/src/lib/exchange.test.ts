@@ -76,7 +76,12 @@ describe("place export/import", () => {
       note: "Meet at platform 1",
     };
     const backup = parsePlaces(toGeoJSON([station]));
-    expect(mergePlaces([station], backup)).toEqual({ saved: [station], added: 0, skipped: 0 });
+    expect(mergePlaces([station], backup)).toEqual({
+      saved: [station],
+      added: 0,
+      updated: 0,
+      skipped: 0,
+    });
 
     // Same name, coordinates and number, but a way is distinct from a node.
     const way: Place = {
@@ -96,6 +101,7 @@ describe("place export/import", () => {
     expect(mergePlaces(saved, [...backup, way, way, ...backup])).toEqual({
       saved: [...saved, way],
       added: 1,
+      updated: 0,
       skipped: 0,
     });
   });

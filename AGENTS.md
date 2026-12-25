@@ -9,7 +9,7 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 (DATEX II national access points, motorway operators) is matched onto the OSM road network
 and fed into the router, so routes avoid closures and jams.
 
-Current region: **48 countries of Europe**, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current region: **49 countries of Europe**, all but Belarus, Georgia, Russia and Ukraine
 (see `scripts/data/regions.sh` and docs/rollout-europe.md#which-countries).
 
 ## Repository layout
@@ -84,6 +84,7 @@ pnpm translations       # what the languages that may miss texts miss (docs/i18n
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web speed [<A> <B>] [--only=load]   # is my build slower than main, and where? Counted, right on a busy machine too (docs/development.md#is-my-build-slower)
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out <f.json>   # how long people wait for search, routes, trips …; --compare two runs (docs/development.md#what-do-users-wait-for)
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
 pnpm --filter @openwebmap/web bench <urlA> <urlB>   # the same in real time, only for drawing and frame times and on a quiet machine (docs/development.md#in-real-time-bench)
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
