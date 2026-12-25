@@ -195,9 +195,10 @@ describe("GbfsPoller", () => {
       return inner(...a);
     };
     await poller.pollDue();
-    expect(at.length).toBe(21);
+    // (three times the seven files, but the two that systems may share only once)
+    expect(at.length).toBe(17);
     // (a timer may be late, never more than its rounding early)
-    expect((at.at(-1) as number) - (at[0] as number)).toBeGreaterThanOrEqual(20 * 40 - 5);
+    expect((at.at(-1) as number) - (at[0] as number)).toBeGreaterThanOrEqual(16 * 40 - 5);
   });
 
   it("sends a feed's header with every request, and to nobody else", async () => {
@@ -215,6 +216,65 @@ describe("GbfsPoller", () => {
       new Set(server.calls.filter((c) => c.url.includes(host)).map((c) => c.headers["X-Client"]));
     expect(sent("esel.ac")).toEqual(new Set(["somebody-app"]));
     expect(sent("nextbike.net")).toEqual(new Set([undefined]));
+  });
+
+  it("asks once for a file that several systems list, however many they are", async () => {
+    const feeds = ["a", "b", "c"].map((id) => ({
+      id,
+      url: `https://gbfs.example.org/${id}/gbfs.json`,
+    }));
+    let types = 0;
+    let known = 0;
+    let version = 1;
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const [, id = "", file] = new URL(url).pathname.split("/");
+      const json = (data: unknown, ttl: number, headers = {}) =>
+        new Response(JSON.stringify({ last_updated: 0, ttl, version: "2.3", data }), { headers });
+      if (id === "all.json") {
+        types++;
+        const etag = `"${version}"`;
+        if (new Headers(init?.headers).get("If-None-Match") === etag) {
+          known++;
+          return new Response(null, { status: 304 });
+        }
+        const vehicle_types = Array.from({ length: version }, (_, i) => ({
+          vehicle_type_id: `t${i}`,
+          form_factor: "bicycle",
+          propulsion_type: "human",
+        }));
+        return json({ vehicle_types }, 300, { etag });
+      }
+      if (file === "gbfs.json") {
+        const files = [
+          { name: "vehicle_types", url: "https://gbfs.example.org/all.json" },
+          { name: "station_status", url: `https://gbfs.example.org/${id}/station_status.json` },
+        ];
+        return json({ en: { feeds: files } }, 60);
+      }
+      return json({ stations: [] }, 60);
+    }) as typeof globalThis.fetch;
+    const { clock, store, poller } = setup(feeds, { fetch });
+    await poller.pollDue();
+    expect(types).toBe(1);
+    expect(store.status().map((s) => s.error)).toEqual([undefined, undefined, undefined]);
+    for (let i = 0; i < 4; i++) {
+      clock.advance(61);
+      await poller.pollDue();
+    }
+    expect(types).toBe(1);
+    // the ttl is over: one asks for all, whether or not it has changed
+    clock.advance(61);
+    await poller.pollDue();
+    expect([types, known]).toEqual([2, 1]);
+    version = 2;
+    clock.advance(301);
+    await poller.pollDue();
+    expect([types, known]).toEqual([3, 1]);
+    clock.advance(301);
+    await poller.pollDue();
+    expect([types, known]).toEqual([4, 2]);
+    expect(store.status().map((s) => s.error)).toEqual([undefined, undefined, undefined]);
   });
 
   it("looks for a live file's new address when the old one is gone", async () => {

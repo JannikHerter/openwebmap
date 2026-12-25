@@ -7,6 +7,8 @@
 //   they are. Then the files that say how many vehicles there are now come first, the ones that
 //   hardly change (LIVE has the others) not before staticIntervalS.
 // - hostGapMs lies between two requests to one host, except for the feeds somebody waits for.
+// - Systems of one operator may list the same file (Ecovelo's 27 have one vehicle_types.json). It is
+//   asked for once in its ttl, not once for each of them (ask()).
 // - Conditional requests: If-None-Match with the ETag, else If-Modified-Since with
 //   Last-Modified; a 304 keeps the parsed data. The validators of a response are kept only
 //   once it parsed, so a broken file is fetched again in full instead of answered with 304.
@@ -135,6 +137,17 @@ export function leftOut(
   };
 }
 
+/** The last answer for one address. */
+interface Shared {
+  answer: Promise<Fetched>;
+  /** What it was asked with: a 304 says something only to those who have the same. */
+  etag?: string;
+  lastModified?: string;
+  /** When it came, and until when nobody asks again (ms). */
+  at: number;
+  until: number;
+}
+
 interface Fetched {
   text: string;
   etag?: string;
@@ -155,6 +168,9 @@ const RULES = new Set<FeedFileName>([
   "station_status",
   "geofencing_zones",
 ]);
+/** The files that systems share, small enough to keep for the others. */
+const SHARED = new Set<FeedFileName>(["system_information", "vehicle_types"]);
+const MAX_SHARED_CHARS = 64 * 1024;
 const MAX_REDIRECTS = 5;
 /** The store deletes a status a little early (DROP_EVERY_S), and an answer takes its time. */
 const FORGET_MARGIN_S = 30;
@@ -258,6 +274,7 @@ export class GbfsPoller {
   private budget = 0;
   /** When the next request may go to a host (ms). */
   private readonly hostNext = new Map<string, number>();
+  private readonly shared = new Map<string, Shared>();
 
   constructor(opts: GbfsPollerOptions) {
     this.opts = {
@@ -429,6 +446,47 @@ export class GbfsPoller {
       await delay(at - now(), undefined, { signal: this.abort.signal }).catch(() => {});
   }
 
+  /** get(), or another feed's answer for the same address while that is within its ttl. */
+  private async ask(s: FileState, f: FeedState, name: FeedFileName): Promise<Fetched> {
+    if (!SHARED.has(name) || f.cfg.headers) return this.get(s, f, LIVE.has(name));
+    const now = this.opts.now();
+    for (const [url, o] of this.shared) if (o.until <= now) this.shared.delete(url);
+    const { etag, lastModified } = s;
+    const known = this.shared.get(s.url);
+    if (known) {
+      try {
+        return await known.answer;
+      } catch (e) {
+        const same = known.etag === etag && known.lastModified === lastModified;
+        if (!(e instanceof NotModified) || same) throw e;
+      }
+    }
+    const o: Shared = {
+      answer: this.get(s, f),
+      ...(etag && { etag }),
+      ...(lastModified && { lastModified }),
+      at: now,
+      until: Number.POSITIVE_INFINITY,
+    };
+    this.shared.set(s.url, o);
+    let chars = 0;
+    try {
+      const res = await o.answer;
+      chars = res.text.length;
+      return res;
+    } finally {
+      o.at = this.opts.now();
+      o.until = chars > MAX_SHARED_CHARS ? 0 : o.at + this.opts.minIntervalS * 1000;
+    }
+  }
+
+  /** Keeps the answer for the others as long as its ttl says, now that it is parsed. */
+  private keepShared(s: FileState): void {
+    const o = this.shared.get(s.url);
+    if (o?.until)
+      o.until = o.at + Math.max(this.opts.minIntervalS, Math.min(s.ttlS ?? 0, MAX_TTL_S)) * 1000;
+  }
+
   /**
    * GET with conditional headers, size cap and timeout; redirects only to URLs allowed for the
    * feed. Throws NotModified on 304.
@@ -569,7 +627,7 @@ export class GbfsPoller {
       if (!s || (onlyLive && !live) || this.abort.signal.aborted) continue;
       if (this.dueAt(f, s, live) > this.opts.now()) continue;
       try {
-        const res = await this.get(s, f, live);
+        const res = await this.ask(s, f, name);
         const digest = hash("sha1", res.text);
         if (digest === s.digest) {
           keepValidators(s, res);
@@ -585,6 +643,7 @@ export class GbfsPoller {
         s.ttlS = r.ttlS;
         s.lastUpdated = r.lastUpdated;
         this.succeeded(s);
+        this.keepShared(s);
         changed = true;
       } catch (e) {
         if (e instanceof NotModified) {
@@ -593,6 +652,7 @@ export class GbfsPoller {
           if (name === "station_status") f.parsed = { ...f.parsed, stationStatusAt: at };
           else if (live) f.parsed = { ...f.parsed, vehicleStatusAt: at };
           this.succeeded(s);
+          this.keepShared(s);
           changed = true;
           continue;
         }

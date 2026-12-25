@@ -1090,7 +1090,8 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   (stations' status, vehicles) are waited for, before the plan takes one of the three slots for rentals.
 - Files are never asked for before their `ttl` is over, and at most once a minute; the ones that hardly
   change (stations, types, zones) at most once an hour. Conditional requests where the
-  publisher has them.
+  publisher has them. A file that several systems list (one `vehicle_types.json` for Ecovelo's 27) is
+  asked for once for all of them.
 - **Vélib' in Paris** is the one exception: its files say a `ttl` of an hour, and its record on
   [data.gouv.fr](https://www.data.gouv.fr/datasets/velib-velos-et-bornes-disponibilite-temps-reel)
   "Ces jeux de données sont actualisés chaque minute selon la norme GBFS 1.0". The numbers do change
