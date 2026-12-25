@@ -138,6 +138,7 @@ import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.FilterGroup
+import org.openwebmap.app.core.model.FilterOption
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_ROW_MEDIA
 import org.openwebmap.app.core.model.NearbyAttr
@@ -1389,6 +1390,7 @@ private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
     }
     val margin = with(LocalDensity.current) { 32.dp.roundToPx() }
     val inView = Modifier.onPlaced { it.positionInParent().x.toInt().let { x -> chipOn = x..x + it.size.width + margin } }
+    fun inViewIfOn(o: FilterOption) = if (o.filter in ui.nearbyFilters) inView else Modifier
     val chips = @Composable {
         if (ui.categoryRanked) FilterChip(
             selected = ui.nearestFirst,
@@ -1397,15 +1399,15 @@ private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
             modifier = Modifier.testTag("nearestFirst"),
         )
         val (kindsAndBrands, others) = options.partition { it.filter.group == FilterGroup.KIND || it.filter.group == FilterGroup.BRAND }
-        for (o in kindsAndBrands) if (!o.more) NearbyFilterChip(vm, ui, o.filter, inView)
+        for (o in kindsAndBrands) if (!o.more) NearbyFilterChip(vm, ui, o.filter, inViewIfOn(o))
         if (more > 0) DisclosureChip(
             stringResource(R.string.moreBrands, more), allBrands,
             onClick = { allBrands = !allBrands },
             modifier = Modifier.testTag("moreBrands"),
             chevron = true,
         )
-        if (allBrands) for (o in kindsAndBrands) if (o.more) NearbyFilterChip(vm, ui, o.filter, inView)
-        for (o in others) NearbyFilterChip(vm, ui, o.filter, inView)
+        if (allBrands) for (o in kindsAndBrands) if (o.more) NearbyFilterChip(vm, ui, o.filter, inViewIfOn(o))
+        for (o in others) NearbyFilterChip(vm, ui, o.filter, inViewIfOn(o))
     }
     // one row that scrolls; with all brands open they wrap, to be found at a glance
     val row = Modifier.fillMaxWidth().testTag("nearbyFilters")
@@ -1414,15 +1416,14 @@ private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
 }
 
 @Composable
-private fun NearbyFilterChip(vm: AppViewModel, ui: UiState, filter: NearbyFilter, whenOn: Modifier) {
+private fun NearbyFilterChip(vm: AppViewModel, ui: UiState, filter: NearbyFilter, modifier: Modifier = Modifier) {
     val label = nearbyFilterLabel(filter, vm.strings.language) ?: return
     FilterChip(
         selected = filter in ui.nearbyFilters,
         onClick = { vm.toggleNearbyFilter(filter) },
         // (a feed may name a company in full)
         label = { Text(label, Modifier.widthIn(max = 240.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        modifier = (if (filter in ui.nearbyFilters) whenOn else Modifier)
-            .testTag("nearbyFilter_${filter.group.name.lowercase()}_${filter.value}"),
+        modifier = modifier.testTag("nearbyFilter_${filter.group.name.lowercase()}_${filter.value}"),
     )
 }
 
