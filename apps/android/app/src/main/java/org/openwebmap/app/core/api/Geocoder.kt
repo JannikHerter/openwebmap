@@ -44,6 +44,7 @@ internal data class PhotonProperties(
     val housenumber: String? = null,
     val street: String? = null,
     val street_names: List<String>? = null,
+    val other_names: List<String>? = null,
     val postcode: String? = null,
     val city: String? = null,
     val district: String? = null,
@@ -159,6 +160,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
         addr = PlaceAddr(p.street, p.housenumber, p.postcode, p.city ?: p.locality)
             .takeIf { it.street != null || it.housenumber != null || it.postcode != null || it.city != null },
         streetNames = p.street_names.orEmpty(),
+        otherNames = p.other_names.orEmpty(),
         category = if (p.osm_key != null && p.osm_value != null) "${p.osm_key}=${p.osm_value}" else null,
         osmType = if (hasOsm) osmType else null,
         osmId = if (hasOsm) p.osm_id else null,
@@ -383,8 +385,12 @@ fun mergeResults(
     val words = q.split(SPACES).filter { it.isNotEmpty() }
     val nativeName = native.associate { it.id to name(it) }
     fun allWords(n: String) = words.all { wholeWord(n, it) }
+    // … or the query is its abbreviation or official name ("KaDeWe"), one of up to 4 letters only in
+    // capitals, as the geocoder ranks them ("tum" can be the start of a street's name)
+    val abbreviation = q.length > 4 || query.none { it.isLowerCase() }
     fun hasWord(p: Place) = q.length >= 2 &&
-        (allWords(name(p)) || nativeName[p.id]?.let(::allWords) == true)
+        (allWords(name(p)) || nativeName[p.id]?.let(::allWords) == true ||
+            (abbreviation && p.otherNames.any { normalize(it) == q }))
     fun wellKnown(p: Place) = p.tags["wikidata"] != null && !isStreet(p)
     fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     // parts of a station (platforms, entrances, the railway "site") come after the station
@@ -557,6 +563,7 @@ class Geocoder(
     private val lang: String get() = language().takeIf { it in SEARCH_LANGUAGES } ?: "default"
 
     private fun HttpResponse.checkedData(): PhotonResponse {
+        checkShare()
         if (!ok) throw ApiException("search failed: HTTP $status")
         return try {
             searchData()
@@ -728,6 +735,7 @@ class Geocoder(
             } ?: emptyList())
         val res = serverOnly.get("/api/search/brand", params)
         if (res.status == 404) return emptyList()
+        res.checkShare()
         if (!res.ok) throw ApiException("brand search failed: HTTP ${res.status}")
         val data = try {
             lenientJson.decodeFromString<PhotonResponse>(res.body)

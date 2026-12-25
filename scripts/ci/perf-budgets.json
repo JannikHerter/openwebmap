@@ -2,6 +2,11 @@
   "$comment": "Performance budgets, checked by CI's budgets job (scripts/ci/perf-budgets.ts, docs/development.md#performance-budgets). A metric fails when it's more than its budget plus the tolerance (a fraction of the budget). Raise a budget only in a commit of its own, with the reason in the PR.",
   "tolerance": 0.02,
   "metrics": {
+    "web.initial.page": {
+      "budget": 65000,
+      "unit": "bytes",
+      "what": "The page itself, Brotli, with the start map in it (ADR 0024): each 1 kB is 5 ms before the first map at 1.6 Mbit/s"
+    },
     "web.initial.js": {
       "budget": 597000,
       "unit": "bytes",
@@ -13,13 +18,13 @@
       "what": "Stylesheets of the first load, Brotli"
     },
     "web.initial.files": {
-      "budget": 12,
+      "budget": 13,
       "unit": "count",
       "tolerance": 0,
-      "what": "JS and CSS files of the first load: requests before the map can start"
+      "what": "JS and CSS files of the first load: requests before the map can start. One, of 200 bytes, waits for the start map's first frame (ADR 0024)"
     },
     "web.app.total": {
-      "budget": 1368000,
+      "budget": 1379000,
       "unit": "bytes",
       "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
     },

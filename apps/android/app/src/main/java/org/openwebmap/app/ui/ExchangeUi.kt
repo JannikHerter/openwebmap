@@ -56,8 +56,8 @@ import org.openwebmap.app.core.text.transferLink
 import java.io.IOException
 import java.time.LocalDate
 
-/** Files bigger than this are no list of saved places (web: the same 10 MB). */
-private const val MAX_IMPORT_BYTES = 10_000_000
+/** Bigger files are no list of saved places: MAX_SAVED of them with long notes stay below (web: the same). */
+private const val MAX_IMPORT_BYTES = 20_000_000
 
 /**
  * Settings → "Your data": saved places as a GeoJSON or GPX file, a link that carries them to
@@ -98,7 +98,6 @@ fun DataSettings(vm: AppViewModel) {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        // a few MB at most; anything bigger is not a list of saved places
                         val out = java.io.ByteArrayOutputStream()
                         val buffer = ByteArray(64 * 1024)
                         while (out.size() <= MAX_IMPORT_BYTES) {
@@ -129,8 +128,13 @@ fun DataSettings(vm: AppViewModel) {
         // (the web app shows a QR code for a phone to scan; the phone shares the link instead)
         TextButton(
             onClick = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, transferLink(saved, prefs.serverUrl))
-                context.startActivity(Intent.createChooser(send, null))
+                val link = transferLink(saved, prefs.serverUrl)
+                if (link == null) {
+                    message = resources.getString(R.string.transferTooLong)
+                } else {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+                    context.startActivity(Intent.createChooser(send, null))
+                }
             },
             enabled = saved.isNotEmpty() && prefs.serverUrl.isNotEmpty(),
             modifier = Modifier.testTag("transferSend"),
@@ -162,7 +166,7 @@ fun ImportOfferDialog(vm: AppViewModel) {
     val offer by vm.importOffer.collectAsStateWithLifecycle()
     val places by vm.places.collectAsStateWithLifecycle()
     if (offer.isEmpty()) return
-    // what doesn't fit into the saved places stays out (the next save would drop it again)
+    // what doesn't fit into the saved places stays out
     val skipped = mergePlaces(places.saved, offer).skipped
     AlertDialog(
         onDismissRequest = vm::dismissImport,

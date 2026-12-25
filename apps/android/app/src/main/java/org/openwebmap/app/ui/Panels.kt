@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -202,6 +203,8 @@ internal fun PanelContent(
                 vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
                 tour = ui.tourDesign?.takeIf { it.goal.id == place.id },
+                // (public transport goes from start to destination only)
+                stops = ui.via.size.takeIf { ui.takesCardStop && !prefs.transit },
             )
         }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
@@ -216,7 +219,7 @@ internal fun PanelContent(
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
-        Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
+        Panel.REACH -> ui.reach?.let { ReachPanel(vm, it, ui.failed(R.string.reachError)) }
         Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it, measureTarget) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
@@ -241,6 +244,10 @@ fun PanelHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Un
         actions()
     }
 }
+
+/** What a panel says after an `ERROR`: `other`, unless the server has had enough of this connection for now. */
+@Composable
+fun UiState.failed(other: Int): String = stringResource(if (tooManyRequests) R.string.tooManyRequests else other)
 
 @Composable
 fun StatusRow(text: String, loading: Boolean = false, onRetry: (() -> Unit)? = null) {
@@ -533,7 +540,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 }
                 when {
                     ui.searchLoad == Load.ERROR -> item {
-                        StatusRow(stringResource(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
+                        StatusRow(ui.failed(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
                         if (ui.searchNeedsRegion) OfflineMapsLink(vm)
                     }
                     ui.searchLoad == Load.DONE && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.noResults)) }
@@ -645,6 +652,8 @@ private fun PlacePanel(
     nearbyChips: Boolean,
     extras: PlaceExtras?,
     tour: TourDesign?,
+    /** The stops of the trip under the card, if it can take this place as one. */
+    stops: Int?,
 ) {
     val context = LocalContext.current
     val serverUrl = prefs.serverUrl
@@ -702,7 +711,7 @@ private fun PlacePanel(
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
         val reservation = remember(place) { reservationUrl(place) }
         PlaceKind(place, language, hasReservationLink = reservation != null)
-        PlaceActions(vm, place, entry, tour != null, serverUrl)
+        PlaceActions(vm, place, entry, tour != null, serverUrl, stops)
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
         // the list and a private note, once it is saved (web: SavedDetails)
@@ -882,7 +891,7 @@ private fun PlacePanel(
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
         extras?.warnings?.let { WeatherWarnings(it, language, zoneAt(place.lngLat)) }
-        extras?.forecast?.let { forecast -> ForecastSection(forecast) }
+        extras?.forecast?.let { forecast -> ForecastSection(forecast, place.id, zoneAt(place.lngLat)) }
         extras?.air?.let { AirQualityRow(it, locale, zoneAt(place.lngLat)) }
         // the shops and services inside (web: AtThisPlace)
         extras?.inside?.let { inside ->
@@ -903,15 +912,30 @@ private fun PlacePanel(
 /** Photos, weather, departures and GPS fixes can arrive independently. None changes these buttons. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, designingTour: Boolean, serverUrl: String) {
+private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, designingTour: Boolean, serverUrl: String, stops: Int?) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Button(onClick = { vm.directionsTo(place) }, Modifier.testTag("directionsButton")) {
+        val directions: @Composable RowScope.() -> Unit = {
             OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
             Text(stringResource(R.string.directions), Modifier.padding(start = 8.dp))
+        }
+        // opened while a trip is planned: a stop of it (web: PlaceCard's "Add stop")
+        if (stops != null) {
+            Button(onClick = { vm.addCardStop(place) }, Modifier.testTag("addCardStop"), enabled = stops < MAX_STOPS) {
+                OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
+                Text(stringResource(R.string.addStop), Modifier.padding(start = 8.dp))
+            }
+            OutlinedButton(
+                onClick = { vm.directionsTo(place) },
+                Modifier.testTag("directionsButton"),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                content = directions,
+            )
+        } else {
+            Button(onClick = { vm.directionsTo(place) }, Modifier.testTag("directionsButton"), content = directions)
         }
         if (place.id == PARKED_ID) {
             OutlinedButton(
@@ -1100,7 +1124,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
         when (ui.categoryLoad) {
             Load.LOADING -> StatusRow(stringResource(R.string.searching), loading = true)
             Load.ERROR -> {
-                StatusRow(stringResource(R.string.searchError), onRetry = { vm.retryCategory() })
+                StatusRow(ui.failed(R.string.searchError), onRetry = { vm.retryCategory() })
                 if (ui.searchNeedsRegion) OfflineMapsLink(vm)
             }
             Load.DONE -> when {

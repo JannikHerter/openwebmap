@@ -70,6 +70,11 @@ class LicensesTest {
             ),
             urls("Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)"),
         )
+        assertEquals(
+            listOf("digitraffic.fi" to "https://www.digitraffic.fi/en/", "CC BY 4.0" to "https://creativecommons.org/licenses/by/4.0/"),
+            urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified"),
+        )
+        assertEquals("https://ev.vialietuva.lt/en/data-provision", urls("Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified").first().second)
     }
 
     @Test
@@ -94,6 +99,10 @@ class LicensesTest {
             listOf("Estonian open data licence" to "https://geoportaal.maaruum.ee/opendata-licence"),
             urls("Estonian open data licence"),
         )
+        assertEquals(
+            listOf("Føroyakort terms" to "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"),
+            urls("Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)"),
+        )
     }
 
     @Test
@@ -109,6 +118,13 @@ class LicensesTest {
         assertEquals(listOf("Licence Ouverte 2.0" to ouverte), urls("adresse.data.gouv.fr (Licence Ouverte 2.0)"))
         assertEquals(listOf("Licence Ouverte / Open Licence version 2.0" to ouverte), urls("Licence Ouverte / Open Licence version 2.0"))
         assertEquals(listOf("Otvorena dozvola" to "https://data.gov.hr/otvorena-dozvola"), urls("Adrese INSPIRE (Otvorena dozvola)"))
+    }
+
+    @Test
+    fun `knows the licences of Serbia's, Iceland's and Madrid's timetables`() {
+        assertEquals(listOf("CRTM open data" to "https://www.crtm.es/licencia-de-uso"), urls("CRTM (CRTM open data)"))
+        assertEquals(listOf("SODL" to "https://data.gov.rs/sr/pages/legal/terms/"), urls("Grad Beograd (SODL)"))
+        assertEquals(listOf("Strætó open data" to "https://www.straeto.is/en/open-data"), urls("ASHB (Strætó open data)"))
     }
 
     @Test

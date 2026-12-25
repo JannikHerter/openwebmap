@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
-import { type SavedPlace, useSaved, withDetails, withSaved } from "../place/saved.ts";
+import { type SavedPlace, withDetails, withSaved } from "../place/saved.ts";
+import { useSaved } from "../place/savedStore.ts";
 import { type AddPlace, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import {

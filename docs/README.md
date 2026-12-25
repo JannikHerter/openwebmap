@@ -15,11 +15,13 @@
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
 - [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
+- [data-sources/street-sky.md](data-sources/street-sky.md) — sun and shade on the streets
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text
 - [data-sources/time-zones.md](data-sources/time-zones.md) — which clock a place keeps: source, licence, lookup, how exact
+- [data-sources/coverage.md](data-sources/coverage.md) — which country has which data (timetables, traffic, photos, …), generated from the code
 - [data-sources/licence-requests.md](data-sources/licence-requests.md) — open licence questions and who was asked, registrations (Mobilithek)
 - [roadmap.md](roadmap.md)
 - [decisions/](decisions/) — architecture decision records (ADRs)

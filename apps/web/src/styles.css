@@ -1098,6 +1098,48 @@ details[open] > summary:not(.plain)::after {
   overflow-x: auto;
 }
 
+/* a place opened beside the directions (place/TripCard.tsx), on big screens: centred at the bottom
+   of the map, between the panel and the map buttons, above the scale and the credits */
+.trip-card {
+  position: absolute;
+  z-index: 2;
+  inset-inline: calc(var(--panel-width) + 28px) calc(var(--controls-space) + 8px);
+  bottom: 64px;
+  max-width: 380px;
+  margin-inline: auto;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+/* the radar's time bar and other notes stand there too: above them (the higher one ends at 160px) */
+.app:has(.radar-bar) .trip-card {
+  bottom: 172px;
+}
+
+/* sun and shade's bar is higher, and stands above the radar's and the air quality's */
+.app:has(.sky-bar) .trip-card {
+  bottom: 200px;
+}
+
+.app:has(.sky-bar:is(.above-radar, .above-air)) .trip-card {
+  bottom: 350px;
+}
+
+.trip-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.trip-card h2 {
+  font-size: 1.15em;
+}
+
+.trip-card .place-actions {
+  margin: 12px 0 0;
+}
+
 .chips-wrap:has(> .place-actions) .chips-more {
   top: 3px;
 }
@@ -2612,6 +2654,11 @@ details[open] > summary:not(.plain)::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 40'%3E%3Cpath d='M15 39C15 39 2 23 2 14a13 13 0 0 1 26 0c0 9-13 25-13 25z' fill='%23dc2626' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='15' cy='14' r='5' fill='%23fff'/%3E%3C/svg%3E");
 }
 
+/* a spot looked at while a trip is planned: blue, the red pin is the destination */
+.marker.pin.over-trip {
+  filter: hue-rotate(220deg);
+}
+
 .marker.start {
   width: 18px;
   height: 18px;
@@ -3999,6 +4046,37 @@ details[open] > summary:not(.plain)::after {
   font-size: 0.9em;
 }
 
+/* a place that couldn't be saved, or that the browser may delete */
+.saved-notice {
+  position: absolute;
+  z-index: 31;
+  inset-block-start: 72px;
+  inset-inline: 16px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: fit-content;
+  max-width: 520px;
+  margin-inline: auto;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font-size: 0.9em;
+}
+
+.saved-notice p {
+  margin: 0;
+}
+
+/* on the map, beside the panel */
+@media (min-width: 768px) {
+  .saved-notice {
+    inset-inline-start: calc(var(--panel-width) + 28px);
+  }
+}
+
 .radar-bar {
   position: absolute;
   z-index: 2;
@@ -4385,8 +4463,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 .forecast-hours {
+  /* (holds the visually hidden words: without it they would widen the page, not the row) */
+  position: relative;
   display: flex;
-  gap: 4px;
+  gap: 8px;
   list-style: none;
   margin: 8px 0 4px;
   padding: 0;
@@ -4401,6 +4481,12 @@ details[open] > summary:not(.plain)::after {
   min-width: 44px;
   /* "11:00 م" on one line; the row scrolls */
   white-space: nowrap;
+}
+
+.forecast-value {
+  /* a dry hour keeps the line, so that the wind stays in its row */
+  min-block-size: 1lh;
+  font-size: 0.9em;
 }
 
 .forecast-days {
@@ -4437,6 +4523,11 @@ details[open] > summary:not(.plain)::after {
 .air-quality p {
   margin-block: 4px 0;
   margin-inline: 18px 0;
+}
+
+/* one long text: it wraps between the icon and the arrow */
+.sun-outside summary {
+  flex-wrap: nowrap;
 }
 
 .air-dot {
@@ -4545,7 +4636,82 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+/* sun and shade on the streets: a time slider over the three colours */
+.radar-bar.sky-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px 12px;
+}
+
+/* the radar's bar is one line high, the air quality's legend about four */
+.radar-bar.sky-bar.above-radar {
+  bottom: 116px;
+}
+
+.radar-bar.sky-bar.above-air {
+  bottom: 162px;
+}
+
+.radar-bar.sky-bar.above-radar.above-air {
+  bottom: 214px;
+}
+
+.app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
+  bottom: 188px;
+}
+
+.sky-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sky-time input {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+}
+
+.sky-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8em;
+}
+
+.sky-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sky-swatch {
+  width: 18px;
+  height: 5px;
+  border-radius: 3px;
+}
+
 @media (width < 768px) {
+  .radar-bar.sky-bar.above-radar {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
+  }
+
+  .radar-bar.sky-bar.above-air {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 150px);
+  }
+
+  .radar-bar.sky-bar.above-radar.above-air {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 202px);
+  }
+
+  .app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 176px);
+  }
+
   .radar-bar.air-legend.above-radar {
     bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
   }
