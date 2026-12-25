@@ -205,7 +205,9 @@ private fun VisitDialog(place: Place, visit: Visit?, arrive: Long, strings: AppS
             }
         },
         confirmButton = {
-            TextButton({ onDone(Visit(stayMin, leaveAfter, arriveBy).takeUnless { it == Visit() }) }, Modifier.testTag("visitDone")) {
+            // (the planned time to charge isn't one the driver set, unless they changed it)
+            val planned = place.visit?.stayMin == null && stayMin == visit?.stayMin
+            TextButton({ onDone(Visit(stayMin.takeUnless { planned }, leaveAfter, arriveBy).takeUnless { it == Visit() }) }, Modifier.testTag("visitDone")) {
                 Text(stringResource(R.string.done))
             }
         },
