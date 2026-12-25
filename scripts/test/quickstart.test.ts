@@ -116,14 +116,14 @@ esac`,
   );
   write(join(bin, "pnpm"), note("pnpm"));
   write(join(tmp, "dump"), DUMP);
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args], {
-      cwd: root,
-    });
-  git("init", "-q", "-b", "main");
-  git("add", "-A");
-  git("commit", "-qm", "a");
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+  commit();
 });
+function commit() {
+  const author = ["-c", "user.name=t", "-c", "user.email=t@example.org"];
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  execFileSync("git", [...author, "commit", "-qm", "a"], { cwd: root });
+}
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 function quickstart(args = ["lu"], env: Record<string, string> = {}) {
@@ -200,11 +200,16 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     expect(again).not.toContain("to download");
     // nor compiling what was changed since
     write(join(tmp, "images"), "");
-    write(join(root, "infra/docker-compose.yml"), "services: { mine: {} }\n");
+    write(join(root, "infra/valhalla/Dockerfile"), "FROM newer\n");
+    commit();
     write(join(tmp, "calls"), "");
     expect(quickstart(FORCE).text).toContain("programs: kept");
     expect(calls()).not.toContain(" build geocoder");
     expect(calls()).not.toContain("data/build-routing.sh");
+    // the new router gets a graph of its own when CI has built it
+    write(join(tmp, "registry"), "");
+    expect(quickstart(FORCE).code).toBe(0);
+    expect(calls()).toContain("data/build-routing.sh");
   });
 
   it("--dry-run shows the sizes and changes nothing", () => {

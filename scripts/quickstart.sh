@@ -223,10 +223,11 @@ run() { # name, command …
   summary+=("$(printf '%-9s %d:%02d min' "$name" $(((SECONDS - started) / 60)) $(((SECONDS - started) % 60)))")
 }
 # step <name> <key> <output> <command …>: not again while its key is the same and its output there
+kept=0 # 1: the programs are older than the checkout. They build nothing, so that newer ones will
 step() {
   local name=$1 key=$2 output=$3
   shift 3
-  if [[ -e $output && -f $STATE/$name && $(<"$STATE/$name") == "$key" ]]; then
+  if [[ -e $output && -f $STATE/$name ]] && { ((kept)) || [[ $(<"$STATE/$name") == "$key" ]]; }; then
     log "$name: done already"
     return
   fi
@@ -288,8 +289,9 @@ if [[ -n $have ]]; then
 elif [[ -n $commit ]]; then
   run programs pull_images "$commit"
 elif ((ready && build == 0)) && docker image inspect openwebmap/{valhalla,geocoder,traffic,places,tiles}:local >/dev/null 2>&1; then
-  log "programs: kept, although the services' code is another now. To build one:" \
-    "docker compose -f infra/docker-compose.yml up -d --build <service>"
+  kept=1
+  log "programs: kept, although the services' code is another now. To build all, and their data: --build." \
+    "One: docker compose -f infra/docker-compose.yml up -d --build <service>"
 else
   ((build)) || log "no images of these services from CI: building them here (10 to 30 min the first time)"
   run programs build_images
@@ -314,7 +316,7 @@ step fonts 1 "$DATA/assets/fonts" scripts/data/download.sh assets
 step roads "$country" "$osm_file" scripts/data/download.sh osm
 step addresses "$country" "$DATA/photon/${dump##*/}.jsonl.zst" scripts/data/download.sh photon
 # (a warning only: nobody's quickstart should wait for a publisher's server)
-((ready)) || scripts/data/download.sh lez >"$LOGS/quickstart-zones.log" 2>&1 ||
+((ready)) && [[ -s $DATA/tiles/lez.geojson ]] || scripts/data/download.sh lez >"$LOGS/quickstart-zones.log" 2>&1 ||
   echo "WARNING: no low-emission zones (data/logs/quickstart-zones.log)"
 
 export TILES_IMAGE=openwebmap/tiles:local
