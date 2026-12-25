@@ -149,7 +149,7 @@ export function createApp(
     parking?: ParkingStore;
     /** How busy other places are, from their operators' open counts. */
     occupancy?: Pick<OccupancyStore, "snapshot">;
-    /** Fuel prices: official caps (BE, LU) and station prices (FR, IT, PT; DE: MTS-K). */
+    /** Fuel prices: official caps (BE, LU) and station prices (ES, FR, IT, PT; DE: MTS-K). */
     fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
     fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
