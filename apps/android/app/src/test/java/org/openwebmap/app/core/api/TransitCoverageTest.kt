@@ -26,9 +26,12 @@ class TransitCoverageTest {
     fun `knows Austrian cities`() {
         // Wien, Salzburg, Innsbruck, Bregenz, Graz
         val austrian = listOf(LngLat(16.3725, 48.2083), LngLat(13.055, 47.8095), LngLat(11.3933, 47.2692), LngLat(9.7471, 47.5031), LngLat(15.4395, 47.0707))
-        for (p in austrian) assertEquals("$p", "at", outsideTransitCoverage(listOf(p)))
+        for (p in austrian) {
+            assertEquals("$p", "at", partialTransitCoverage(listOf(p))) // ÖBB's trains only
+            assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
+        }
         // a trip from München to Salzburg: the Austrian end counts
-        assertEquals("at", outsideTransitCoverage(listOf(LngLat(11.5583, 48.1402), austrian[1])))
+        assertEquals("at", partialTransitCoverage(listOf(LngLat(11.5583, 48.1402), austrian[1])))
     }
 
     @Test
@@ -48,5 +51,9 @@ class TransitCoverageTest {
         assertEquals("is", partialTransitCoverage(listOf(reykjavik))) // Strætó's buses only
         assertEquals("cy", outsideTransitCoverage(listOf(LngLat(33.3823, 35.1856)))) // Nicosia: waits for an answer
         assertEquals("lt", outsideTransitCoverage(listOf(LngLat(25.2797, 54.6872)))) // Vilnius
+        // Helsinki, Oslo, Stockholm, Dublin: the whole country
+        val whole = listOf(LngLat(24.9414, 60.1713), LngLat(10.7523, 59.9109), LngLat(18.0581, 59.3301), LngLat(-6.2471, 53.3532))
+        assertEquals(null, outsideTransitCoverage(whole))
+        assertEquals(null, partialTransitCoverage(whole))
     }
 }

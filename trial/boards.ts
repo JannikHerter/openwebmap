@@ -2,6 +2,7 @@
 // our own board code (apps/transit/src/departures.ts): is every departure of today's boards there, and none twice?
 import { readFileSync, writeFileSync } from "node:fs";
 import { departures } from "../apps/transit/src/departures.ts";
+import { nameTrains } from "../apps/transit/src/names.ts";
 const [today = "", neu = "", zone = "", out = "", ...days] = process.argv.slice(2);
 const RAIL = new Set(["REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "SUBURBAN", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL"]);
 const n = (s?: string) => (s ?? "").replace(/^\D*0*(?=\d)/, "").toLowerCase();
@@ -15,7 +16,8 @@ async function board(port: string, [la, lo]: number[], day: string) {
   const r = await fetch(`http://127.0.0.1:${port}/api/v6/stoptimes?${q}`);
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   const end = Date.parse(`${day}T03:00:00Z`) + 79200000; // (n=1 brings the next one, however late, when the day has none)
-  return ((await r.json()) as any).stopTimes.filter((x: any) => x.place.scheduledDeparture && at(x) < end);
+  const rows = ((await r.json()) as any).stopTimes; nameTrains(rows);
+  return rows.filter((x: any) => x.place.scheduledDeparture && at(x) < end);
 }
 function twice(rows: any[]) {
   const o: [any, any][] = [], by = new Map<number, any[]>();

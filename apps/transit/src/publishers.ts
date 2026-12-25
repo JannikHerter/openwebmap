@@ -28,6 +28,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://urbani.tirana.al",
   },
   {
+    name: "ÖBB-Personenverkehr AG",
+    licence: "CC BY 4.0",
+    url: "https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~",
+  },
+  {
     name: "KORDIS JMK, Data Brno",
     licence: "CC BY 4.0",
     url: "https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about",
@@ -51,6 +56,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Flixbus France",
     licence: "ODbL 1.0",
     url: "https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1",
+  },
+  {
+    name: "Fintraffic",
+    licence: "CC BY 4.0",
+    url: "https://www.digitraffic.fi/en/terms-of-service/",
   },
   {
     name: "COMMUNAUTE DE COMMUNES COEUR DE MAURIENNE ARVAN",
@@ -1083,6 +1093,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
   },
   {
+    name: "National Transport Authority (Ireland)",
+    licence: "CC BY 4.0",
+    url: "https://www.transportforireland.ie/transitData/PT_Data.html",
+  },
+  {
     name: "Based on data from ASHB (Strætó)",
     licence: "Strætó open data",
     url: "https://www.straeto.is/en/open-data",
@@ -1093,6 +1108,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.gov.lv/dati/lv/dataset?q=gtfs",
   },
   {
+    name: "Entur",
+    licence: "NLOD 2.0",
+    url: "https://developer.entur.org/stops-and-timetable-data",
+  },
+  {
     name: "Grad Beograd",
     licence: "SODL",
     url: "https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/",
@@ -1101,6 +1121,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Grad Niš",
     licence: "SODL",
     url: "https://data.gov.rs/sr/datasets/javni-prevoz-i-gtfs/",
+  },
+  {
+    name: "Trafiklab (Samtrafiken)",
+    licence: "CC0",
+    url: "https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/",
   },
   {
     name: "Družba za upravljanje javnega potniškega prometa (DUJPP), file corrected by derp-si",

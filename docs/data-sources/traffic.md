@@ -955,6 +955,11 @@ on 2026-11-20 its 22 records were all informational (the one "0 operational lane
 is the years-old A3 layout, see above), and all 22 lines map-match cleanly when tried
 directly (matched length within 1 % of the feed geometry).
 
+`lastError` has the reason of a failed fetch: `fetch failed (UND_ERR_CONNECT_TIMEOUT)` is a host that
+doesn't answer. Node gives each address of a host but the last only 250 ms, too little for
+www.gencat.cat (IPv4 after 1.4 s from the server, IPv6 never), so the service waits 4 s
+(`src/connect.ts`). It was the only one with that problem among 153 hosts of our services (2026-12-24).
+
 ## Verifying
 
 ```bash

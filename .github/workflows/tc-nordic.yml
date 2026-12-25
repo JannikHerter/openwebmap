@@ -1,0 +1,84 @@
+name: Trial - timetables of groups 2 and 3, the first pull request
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/nordic.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+  NOW: de nl be lu at ch li cz fr eu sk si hr rs al lv is
+  NEW: fi no se ie gb pt es it pl
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 45 }
+  set:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # drafts (the kept feeds, the trial's timetables) can't be read or written with less
+    permissions: { contents: write }
+    strategy: { fail-fast: false, matrix: { set: [nordic] } }
+    env: { TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}", SET: "${{ matrix.set }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      - name: Feeds and room
+        run: |
+          mkdir -p out kept; docker load -qi motis.tar; rm motis.tar
+          # this morning's files of today's countries (read only, never "save"), and the new ones
+          python3 -I scripts/data/transit-store.py restore; cp data/transit/feeds/state.json store.json
+          gh release download trial-transit-countries -p new-feeds.tar -O - | tar -x; mv new-state.json n1.json
+          gh release download trial-transit-countries -p 'g23-feeds.tar.*' -D k; cat k/g23-feeds.tar.* | tar -x; rm -r k; mv new-state.json n2.json
+          python3 -I - <<'P'
+          import json
+          s = json.load(open("store.json")); n = {**json.load(open("n1.json")), **json.load(open("n2.json"))}; print(len(s), "kept,", len(n), "new"); s.update(n); json.dump(s, open("data/transit/feeds/state.json", "w"))
+          P
+          # only the files this set needs: they decide how much room is made
+          c="$NOW fi no se ie"; echo "TRANSIT_COUNTRIES=$c" >>"$GITHUB_ENV"
+          export TRANSIT_COUNTRIES="$c"; python3 -I - <<'P' | while read -r f; do rm -f "$f"; done
+          import glob, json, os
+          c = os.environ["TRANSIT_COUNTRIES"].split(); on = {f["id"] for f in map(json.loads, filter(str.strip, open("scripts/data/transit-feeds.jsonl"))) if f["country"] in c and not f.get("off")}
+          for p in glob.glob("data/transit/feeds/*.gtfs.zip"):
+              if os.path.basename(p)[:-9] not in on: print(p)
+          P
+          ls data/transit/feeds | wc -l; scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; scripts/ci/runner-disk.sh
+      - name: Import
+        run: |
+          c="$TRANSIT_COUNTRIES"; s=$SECONDS
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >out/import.log || { tail -60 out/import.log; exit 1; }
+          D=data/transit/build/data
+          { echo "== $SET ($c): $((SECONDS - s)) s, $(du -sm $D | cut -f1) MB, tt.bin $(stat -c %s $D/tt.bin)"; grep -E '==> motis import|broken|peak|heap' out/import.log || true; } | tee out/summary.txt
+          python3 -I scripts/data/transit-feeds.py report >out/report.md || true; head -40 out/report.md
+          cp $D/config.yml out/config.yml; cp $D/merge_stats.json out/ 2>/dev/null || true
+          grep -cE '^    [a-z0-9-]+:$' $D/config.yml | tee -a out/summary.txt; ls -l $D | awk '$5 > 50000000 {print $9, int($5 / 1e6), "MB"}' | tee -a out/summary.txt
+          sudo mv $D "kept/$SET"; sudo chown -R "$(id -u)" "kept/$SET"; sudo umount data/transit/build/feeds 2>/dev/null || true; sudo rm -rf /owm-feeds.img data/transit/build/feeds; df -h . | tail -1
+      - name: Look
+        run: |
+          python3 -I - "kept/$SET/config.yml" <<'P'
+          import re, sys
+          f = sys.argv[1]; t = open(f).read(); open(f.replace("config.yml", "config-rt.yml"), "w").write(t)
+          open(f, "w").write(re.sub(r"^      rt:\n(?:        .*\n?)+", "", t, flags=re.M))
+          P
+          docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/kept/$SET:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
+          timeout 600 python3 -I trial/look.py 8095 out/look.json g23 >out/look.txt 2>&1 || tail -5 out/look.txt
+          gh release download trial-transit-countries -p 'set-now.tar.zst.*' -D n; cat n/* | tar -C kept --zstd -x; rm -r n
+          docker run -d --name now -u "$(id -u):$(id -g)" -p 127.0.0.1:8096:8080 -v "$PWD/kept/now:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:8096/api/v1/health --timeout 200
+          timeout 900 node trial/boards.ts 8096 8095 trial/zone-nordic.json out/boards.json 2027-01-05 2027-01-12 >out/boards.txt 2>&1 || tail -5 out/boards.txt; cut -c1-300 out/boards.txt | head -30
+          docker rm -f look now >/dev/null
+      - name: Keep the timetable for the measurements (a draft release, never published)
+        run: |
+          tar -C kept -I 'zstd -T0 -6' -cf - "$SET" | split -b 1900M -d -a 1 - "set-$SET.tar.zst."; ls -la ./*.zst.* | tee -a out/summary.txt; gh release upload trial-transit-countries set-"$SET".tar.zst.* --clobber
+      - if: ${{ !cancelled() }}
+        run: cat out/summary.txt >>"$GITHUB_STEP_SUMMARY"
+      # logs and a few answers, no timetable
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "set-${{ matrix.set }}", path: out, retention-days: 1 }

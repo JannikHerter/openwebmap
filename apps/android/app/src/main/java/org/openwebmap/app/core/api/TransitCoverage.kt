@@ -7,10 +7,11 @@ import org.openwebmap.app.core.geo.countryAt
 private val TIMETABLES = setOf(
     "de", "nl", "lu", "ch", "li", "cz", "fr",
     "sk", "si", "hr", "rs", "al", "lv", "is",
+    "fi", "no", "se", "ie", "at",
 )
 
 /** Of those, the ones where the open timetables are only some regions' and cities'. */
-private val PARTLY = setOf("cz", "fr", "sk", "si", "hr", "rs", "al", "lv", "is")
+private val PARTLY = setOf("cz", "fr", "sk", "si", "hr", "rs", "al", "lv", "is", "at")
 
 /*
  * Port of apps/web/src/transit/coverage.ts. The country of the first waypoint without local timetables.

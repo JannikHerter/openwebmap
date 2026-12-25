@@ -164,6 +164,11 @@ import would never run.
 | `al-tirana` | [Municipality of Tirana](https://urbani.tirana.al) | [Tirana's buses](#seven-small-countries) | CC BY-SA 4.0 | when it changes | not used |
 | `lv-vivi` | [Autotransporta direkcija](https://data.gov.lv/dati/lv/dataset?q=gtfs) | [Latvia's trains](#seven-small-countries) | CC0 1.0 | when it changes | not used |
 | `is` | [Strætó](https://www.straeto.is/en/open-data) | [Iceland](#seven-small-countries): Strætó's buses in Reykjavik and the country | its own terms: free, "Based on data from ASHB" | when it changes | not used |
+| `fi` | [Fintraffic](https://www.digitraffic.fi/en/terms-of-service/) | [Finland](#finland-norway-sweden-ireland-and-öbb): everything, 192 operators | CC BY 4.0 | daily | none open |
+| `no` | [Entur](https://developer.entur.org/stops-and-timetable-data) | [Norway](#finland-norway-sweden-ireland-and-öbb): everything | NLOD 2.0 | daily | not used |
+| `se` | [Trafiklab](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/) (GTFS Sverige 2, the archive that needs no key) | [Sweden](#finland-norway-sweden-ireland-and-öbb): everything, on to Copenhagen and Oslo | CC0 1.0 | daily | needs a key |
+| `ie`, `ie-ferries` | [National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html) | [Ireland](#finland-norway-sweden-ireland-and-öbb): everything, trains to Belfast | CC BY 4.0 | when it changes | needs a key |
+| `at-oebb` | [ÖBB-Personenverkehr](https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~) | [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb), no city transport | CC BY 4.0 | a file a year | not used |
 | `eu-flixbus` | [FlixBus](https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1), from transport.data.gouv.fr | FlixBus in all of Europe, FlixTrain: [coaches across borders](transit-timetable.md#coaches-across-borders) | ODbL 1.0 | when it changes | published, not used yet |
 | `eu-blablacar-bus` | [BlaBlaCar Bus](https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen), from transport.data.gouv.fr | Its coaches in all of Europe | ODbL 1.0 | daily, with the rides on sale | published, not used yet |
 
@@ -550,6 +555,34 @@ only the trains', and the apps say so under a result (`PARTLY` in the coverage l
 - **Off:** Lithuania's and Sofia's files, whose licence we couldn't read at the publisher (the portal answers 403, the
   page shows a CAPTCHA), and Latvia's buses: the server answers GitHub's runners, where the import runs, with 403.
 
+### Finland, Norway, Sweden, Ireland and ÖBB
+
+National files with every operator, so for the first four countries the apps show no note. Read, counted and tried
+on 2026-12-24 (Tuesday, 12 January 2027):
+
+| | Trips a day | Trains | Not in it |
+|---|---|---|---|
+| FI | 58,200 | VR's 1,222 | |
+| NO | 74,400 | 2,054, all operators | |
+| SE | 130,400 | 4,199, all operators | |
+| IE | 25,400 with the ferries | 880 | Northern Ireland but the trains to Belfast: its file is no longer on the publisher's page |
+| AT | 6,800 | ÖBB's 6,296, Montafonerbahn's 58 | the cities, Postbus, Westbahn (partly in DELFI's file): `PARTLY` |
+
+- **Names and classes.** Norway's long-distance lines are F4 to F7, Ireland's lines are all called "rail" (now "Irish Rail"):
+  `rail_lines` in the list. ÖBB's lines are codes ("A3") that trains of several classes share, but every train's number has its
+  class: `"rail_class": "numbers"`, and the apps show "RJX 662". Sweden has the number of a long-distance train as its line ("385"), which
+  the apps would call "ICE 385": the transit service puts the operator before it, "SJ 385" (`apps/transit/src/names.ts`).
+- **Trains that two files have.** Norway's file has 112 of Sweden's (SJ, Öresundståg, Snälltåget), without numbers and none
+  longer: they are left out while Sweden's file is good, and Vy's four Göteborg trains from Sweden's file (`replaces`). DELFI has 717 of ÖBB's,
+  607 with the same number: the boards show those once. Of the others most are night trains whose parts have numbers of their own.
+- **Two trains, one departure:** ÖBB's coupled trains (RJX 162 and RJX 562 between Vienna and Innsbruck) are two trains with two destinations, and stay two.
+- **Sweden's licence** names "Data from the GTFS Sverige 2 API". We take the file from the publisher's open archive of the same
+  data, which is one version behind the one that a free key gets.
+- **Finland's licence** is the one of all of Fintraffic's open data; the page with the file doesn't name one.
+- **To book ahead:** Sweden's file has 4,261 trips of shared taxis (`route_type` 1501), most only on request. The apps don't say so yet, as for
+  Germany's on-call buses.
+- **None is `required`:** if one can't be loaded, the import goes on without it.
+
 ### Occupancy forecasts at departure
 
 The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
@@ -587,7 +620,7 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
-| **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has the trains of the DE feed |
+| **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb) and those of the DE feed |
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 | **Golemio GTFS-RT** (Prague realtime) | Delays, positions, alerts. All 1,408 trips of a snapshot matched the timetable (2026-12-23) | The [documentation](https://api.golemio.cz/docs/openapi/) asks for a personal key, though the server answers without one | Register for a free key, then the fetch needs a header; or ask Golemio whether the feed may be read without |
 
@@ -1747,7 +1780,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
 - **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
-  Latvia, Iceland:** only [a part](#seven-small-countries).
+  Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
 - **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in

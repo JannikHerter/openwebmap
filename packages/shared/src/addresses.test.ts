@@ -32,7 +32,10 @@ describe("address order", () => {
 
   it("knows the same orders as the geocoder's table", () => {
     const table = JSON.parse(
-      readFileSync(new URL("../../../apps/geocoder/src/countries.json", import.meta.url), "utf8"),
+      readFileSync(
+        new URL("../../../engine/crates/owm-search/src/countries.json", import.meta.url),
+        "utf8",
+      ),
     ) as Record<string, { address?: string }>;
     expect(Object.keys(table).length).toBeGreaterThan(50);
     for (const [cc, row] of Object.entries(table))

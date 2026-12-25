@@ -14,34 +14,11 @@
 //!   geocoder brand --index DIR 'q=ikea&lat=48.2&lon=9.5'  (one /brand request)
 //!   geocoder stats --index DIR   (where the text index's bytes are: postings per field and term length)
 
-mod at_least;
-mod brand;
-mod build;
-mod conflate;
-mod countries;
-mod dump;
-#[cfg(test)]
-mod e2e_tests;
-mod engine;
-mod extsort;
-mod format;
-mod names;
-mod offline;
-mod query;
-mod rerank;
-mod scratch;
-mod search;
-mod server;
-mod store;
-mod streets;
-mod text;
-mod translit;
-mod venues;
-mod wire;
-
 use std::io::{self, BufReader};
 use std::path::PathBuf;
 use std::sync::Arc;
+
+use openwebmap_geocoder::{build, conflate, engine, offline, server, venues};
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
