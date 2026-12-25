@@ -43,11 +43,13 @@ jobs:
             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
           done | zstd -dc --long=31 | tar -x -C data
           index=$(dirname "$(find data -name docs.bin | head -1)"); echo "index=$index" >> "$GITHUB_ENV"
-          for v in new old; do
-            bin/$v build --index "$index" --out files/$v.pack --bbox 2.5,49.4,9.5,53.6 --threads 4 2> err.txt > files/build-$v.txt || { tail err.txt; exit 1; }
-            tail -4 err.txt; bin/$v ask --pack files/$v.pack '/api?q=Utrecht&limit=1' | head -c 1200
+          for v in new old; do # (at the same time: 2 threads each)
+            {
+            bin/$v build --index "$index" --out files/$v.pack --bbox 2.5,49.4,9.5,53.6 --threads 2 2> err-$v.txt > files/build-$v.txt || { tail err-$v.txt; exit 1; }
+            tail -4 err-$v.txt; bin/$v ask --pack files/$v.pack '/api?q=Utrecht&limit=1' | cut -c1-1200; } &
           done
-          { ls -l files/*.pack | awk '{print $5, $9}'; diff files/build-old.txt files/build-new.txt; true; } | tee -a "$GITHUB_STEP_SUMMARY"
+          wait; [ -s files/new.pack ] && [ -s files/old.pack ]
+          { ls -l files/*.pack | awk '{print $5, $9}'; diff files/build-old.txt files/build-new.txt || true; } | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       - name: Measure
         run: |
