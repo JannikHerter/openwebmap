@@ -24,6 +24,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -71,8 +72,8 @@ function tarEntry(name: string, content: Buffer) {
   return Buffer.concat([h, content, Buffer.alloc((512 - (content.length % 512)) % 512)]);
 }
 
-/** Publishes a generation; `change` replaces files in it. */
-function publish(name = GENERATION, change: Record<string, string> = {}) {
+/** Publishes a generation; `change` replaces files in it, `only`: a release of these parts. */
+function publish(name = GENERATION, change: Record<string, string> = {}, only?: string[]) {
   const parts: Record<string, Record<string, string>> = {
     layers: {
       "tiles/overlays.pmtiles": "new overlays",
@@ -94,6 +95,7 @@ function publish(name = GENERATION, change: Record<string, string> = {}) {
   const described: Record<string, unknown> = {};
   mkdirSync(join(root, "web", name), { recursive: true });
   for (const [part, files] of Object.entries(parts)) {
+    if (only && !only.includes(part)) continue;
     const list = [];
     const tar = [];
     for (const [path, original] of Object.entries(files)) {
@@ -574,21 +576,73 @@ it("leaves another job's stage alone", async () => {
   expect(read("geocoder/index.next/data")).toBe("built here");
 });
 
-it("downloads the map again after somebody went back to a copy of the previous one", async () => {
+it("fetches map and layers again after somebody went back to a copy of the previous ones", async () => {
   publish();
+  // the runbook's copy: links to the files, made before the update, put back with cp -alf
+  write("data/tiles/region.json", "be");
+  mkdirSync(data("keep"));
+  const kept = ["basemap.pmtiles", "region.json", "overlays.pmtiles"];
+  for (const f of kept) linkSync(data(`tiles/${f}`), data(`keep/${f}`));
   const steps = await run(["wait", "search", "layers", "graph", "basemap"], { GENERATION });
   expect(steps.code, steps.out).toBe(0);
-  const downloads = () => log().match(/^tiles 20261223/gm)?.length;
-  expect(downloads()).toBe(1);
-  // the same step again has nothing to do
-  expect((await run(["basemap"])).code).toBe(0);
-  expect(downloads()).toBe(1);
-  rmSync(data("tiles/basemap.pmtiles"));
-  write("data/tiles/basemap.pmtiles", "kept basemap");
-  const again = await run(["basemap"]);
+  const downloads = () =>
+    [/^tiles 20261223/gm, /^GET .*layers\.tar/gm].map((r) => log().match(r)?.length);
+  expect(downloads()).toEqual([1, 1]);
+  // the same steps again have nothing to do
+  expect((await run(["layers", "basemap"])).code).toBe(0);
+  expect(downloads()).toEqual([1, 1]);
+  await promisify(execFile)("cp", ["-alf", `${data("keep")}/.`, data("tiles/")]);
+  expect(read("tiles/basemap.pmtiles")).toBe("old basemap");
+  const again = await run(["layers", "basemap"]);
   expect(again.code, again.out).toBe(0);
-  expect(downloads()).toBe(2);
+  expect(downloads()).toEqual([2, 2]);
   expect(read("tiles/basemap.pmtiles")).toBe("new basemap\n");
+  expect(read("tiles/region.json")).toBe("be lu\n");
+  expect(read("tiles/overlays.pmtiles")).toBe("new overlays");
+});
+
+it("goes forward again after steps of an older release in between", async () => {
+  const before = "data-20261123-1200";
+  publish(before, { "valhalla-next/valhalla_tiles.tar": "graph of the release before" });
+  publish();
+  const kept = { DROP_PREVIOUS_GRAPH: "" };
+  const there = await run(["wait", "search", "layers", "graph"], { GENERATION, ...kept });
+  expect(there.code, there.out).toBe(0);
+  // back with the search alone, then with the graph: the message names the release it belongs to
+  expect((await run(["wait", "search"], { GENERATION: before, ...kept })).code).toBe(0);
+  const back = await run(["graph-back"], kept);
+  expect(back.code, back.out).toBe(0);
+  expect(back.out).toContain(`GENERATION=${GENERATION} `);
+  // the shields' builder came with the layers, into a folder that is gone since
+  const forward = await run([], { GENERATION, DROP_PREVIOUS_GRAPH: "1" });
+  expect(forward.code, forward.out).toBe(0);
+  expectInService();
+});
+
+it("takes a release of the search index alone, and goes back, without touching the rest", async () => {
+  publish();
+  const steps = ["wait", "search", "layers", "terrain", "graph", "basemap"];
+  const whole = await run(steps, { GENERATION });
+  expect(whole.code, whole.out).toBe(0);
+  const rest = ["valhalla/valhalla_tiles.tar", "tiles/overlays.pmtiles", "tiles/basemap.pmtiles"];
+  const files = [...rest, "tiles/terrain.pmtiles", "tiles/region.json"];
+  const inodes = () => files.map((f) => statSync(data(f)).ino);
+  const live = inodes();
+  const newer = "data-search-20261226";
+  publish(newer, { "geocoder/index/data": "newer index" }, ["search"]);
+  writeFileSync(join(root, "log"), "");
+  const taken = await run(["wait", "search"], { GENERATION: newer });
+  expect(taken.code, taken.out).toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  // the regions are cut from it, for the same countries
+  const offline = await run(["offline"]);
+  expect(offline.code, offline.out).toBe(0);
+  expect(log()).toContain("build-offline.sh");
+  const back = await run(["wait", "search"], { GENERATION });
+  expect(back.code, back.out).toBe(0);
+  expect(read("geocoder/index/data")).toBe("new index");
+  expect(inodes()).toEqual(live);
+  expect(log()).not.toMatch(/GET .*(layers|routing)\.tar|^tiles|terrain|build-routing/m);
 });
 
 it("starts no second build of a release, or next to one that still runs", async () => {
@@ -602,7 +656,13 @@ it("starts no second build of a release, or next to one that still runs", async 
   expect(taken.code, taken.out).toBe(0);
   expect(read("geocoder/index/data")).toBe("new index");
   expect(log()).not.toContain("dispatch");
-  // after it a new update may begin, but only one
+  // not in the middle of that one either: the rest of it would be lost
+  const half = await run(["start"]);
+  expect(half.code).toBe(1);
+  expect(half.out).toContain(`${GENERATION} is under way`);
+  expect(log()).not.toContain("dispatch");
+  // once it is forgotten a new update may begin, but only one
+  rmSync(data("jobs/region-update/current"));
   const next = await run(["start"]);
   expect(next.code, next.out).toBe(0);
   const building = read("jobs/region-update/current").trim();

@@ -14,6 +14,7 @@ import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
 import { firstMap } from "./first-plugin.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
+import { securityContact } from "./security-txt.ts";
 import { isFollowing } from "./src/lib/languages.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 import { thirdPartyLicenses } from "./third-party-licenses.ts";
@@ -290,6 +291,7 @@ export default defineConfig({
     listAppFiles(),
     firstMap(),
     thirdPartyLicenses(),
+    securityContact(),
     precompress(),
     checkoutEndpoint(),
     localTiles(process.env.OWM_TILES),
