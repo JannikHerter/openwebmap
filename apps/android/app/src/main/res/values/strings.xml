@@ -413,6 +413,20 @@
     <string name="ifMissedNone">If you miss %1$s: no other connection within a day</string>
     <string name="ifMissedMidnight">No later connection arrives before midnight.</string>
     <string name="ifMissedLongDistance">If a delay or cancellation is the reason, you may then go on by IC or ICE even with a ticket for local transport only, such as the Deutschlandticket: buy a ticket and claim up to €120 back.</string>
+    <string name="tripLive">Live times, as of %1$s</string>
+    <string name="tripPartlyLive">Live times for part of the trip, as of %1$s</string>
+    <string name="tripNotLive">No live times, only the timetable (as of %1$s)</string>
+    <string name="tripStale">Couldn\'t update the times. They are from %1$s.</string>
+    <string name="tripDepartureChanged">%1$s now leaves %2$s at %3$s instead of %4$s.</string>
+    <string name="tripPlatform">%1$s leaves from %2$s.</string>
+    <string name="tripPlatformChanged">%1$s now leaves from %2$s instead of %3$s.</string>
+    <string name="tripArrivalChanged">You now arrive at %1$s instead of %2$s.</string>
+    <string name="tripChangeFails">The change in %1$s no longer works: %2$s leaves at %3$s, but you can only be there at %4$s.</string>
+    <string name="tripRideCancelled">%1$s from %2$s is cancelled.</string>
+    <string name="tripStopSkipped">%1$s doesn\'t stop in %2$s.</string>
+    <string name="tripGoOnWith">Take %1$s at %2$s instead: you arrive at %3$s.</string>
+    <string name="tripSearchAgain">Find other connections</string>
+    <string name="tripNoTimeToChange">Not enough time to change</string>
     <string name="stepFree">Step-free</string>
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>
@@ -852,8 +866,44 @@
     <string name="exportGPX">Export saved places (GPX)</string>
     <string name="transferSend">Send to another device</string>
     <string name="transferTooLong">Too many places for a link. Use the file export instead.</string>
-    <string name="importPlaces">Import places (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s places imported.</string>
+    <string name="importPlaces">Import places</string>
+    <string name="importHint">From Google Maps, choose “Saved” and “Maps (your places)” at takeout.google.com, then pick the ZIP file here. Files from other apps work too: KML, KMZ, GPX, GeoJSON, or CSV with coordinates.</string>
+    <string name="importReading">Reading the file…</string>
+    <plurals name="importReady">
+        <item quantity="one">%d place ready</item>
+        <item quantity="other">%d places ready</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d place only roughly known</item>
+        <item quantity="other">%d places only roughly known</item>
+    </plurals>
+    <string name="importRoughHint">The file only says which area they are in. They can be a few kilometres off, so they are imported only if you tick them.</string>
+    <string name="importRoughAddress">Approximate position</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d place without a position</item>
+        <item quantity="other">%d places without a position</item>
+    </plurals>
+    <string name="importMissingHint">They are not imported. You can search for them and save them yourself.</string>
+    <string name="importAll">Select all</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">The file has no exact position for %d place. OpenWebMap’s own search can look for it. For that, its name, address and rough area are sent to our server, but not your notes or lists. Google is not asked.</item>
+        <item quantity="other">The file has no exact position for %d places. OpenWebMap’s own search can look for them. For that, their names, addresses and rough areas are sent to our server, but not your notes or lists. Google is not asked.</item>
+    </plurals>
+    <string name="importLookup">Look up positions</string>
+    <string name="importLookingUp">Looking up %1$s of %2$s…</string>
+    <string name="importLookupStop">Stop</string>
+    <string name="importLookupFailed">The search can’t be reached at the moment.</string>
+    <plurals name="importSave">
+        <item quantity="one">Import %d place</item>
+        <item quantity="other">Import %d places</item>
+    </plurals>
+    <string name="importShapes">Lines, tracks and areas in the file can’t be saved as places.</string>
+    <string name="importTooBig">A file is too big to read. For Google Takeout, choose only “Saved” and “Maps (your places)”.</string>
+    <string name="importDamaged">Part of a file couldn’t be read, so places may be missing. If it is a ZIP file, unpack it and choose the files in it.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d place imported.</item>
+        <item quantity="other">%d places imported.</item>
+    </plurals>
     <string name="importNone">No new places found in this file.</string>
     <string name="importFull">Your saved places are full (%1$s at most): %2$s imported, %3$s didn\'t fit.</string>
     <string name="transferTitle">Places from another device</string>

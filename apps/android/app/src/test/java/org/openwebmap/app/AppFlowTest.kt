@@ -49,11 +49,15 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
+import org.openwebmap.app.core.importer.ImportReview
+import org.openwebmap.app.core.importer.PickedFile
+import org.openwebmap.app.core.importer.cellCenter
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.TravelMode
@@ -61,6 +65,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
@@ -516,8 +521,50 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("reviewDeleteConfirm").performClick()
         waitForText(app.getString(R.string.reviewDeleted))
         assertEquals("urn:maresi:$id" to "delete", desk.sent.last().let { it.getString("sub") to it.getString("action") })
+        waitForText("Not mine.")
         compose.onNodeWithText("Worth the climb.").assertDoesNotExist()
-        compose.onNodeWithText("Not mine.").assertExists()
+    }
+
+    @Test
+    fun aPublishedReviewIsConfirmedWithoutTheOldListWhileTheNewOneLoadsAndWhenItFails() {
+        val http = fakeHttp()
+        ReviewDesk(http)
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("museum", "Museum", COLOGNE, category = "tourism=museum"), lookupAddress = false) }
+        tap("writeReview")
+        tap("reviewStar2")
+        enterText("reviewOpinion", "As it was.")
+        tap("reviewPublish")
+        waitForText("As it was.")
+
+        tap("reviewEdit")
+        waitForTag("reviewForm")
+        enterText("reviewOpinion", "As it is.", replace = true)
+        val slow = CompletableDeferred<Boolean>()
+        http.reviewsHeld = slow
+        tap("reviewPublish")
+        // before the list has answered
+        waitForText(app.getString(R.string.reviewChanged))
+        compose.onNodeWithText("As it was.").assertDoesNotExist()
+        scrollToInSheet("placeReviews")
+        saveScreen("review-changed-list-loading")
+        slow.complete(true)
+        waitForText("As it is.")
+        compose.onNodeWithText(app.getString(R.string.reviewChanged)).assertExists()
+
+        http.reviewsHeld = CompletableDeferred(false)
+        tap("reviewDelete")
+        waitForText(app.getString(R.string.reviewDeleteAsk))
+        compose.onNodeWithTag("reviewDeleteConfirm").performClick()
+        waitForText(app.getString(R.string.reviewDeleted))
+        compose.onNodeWithText("As it is.").assertDoesNotExist()
+
+        // another place has nothing of it
+        http.reviewsHeld = null
+        compose.runOnIdle { model.showPlace(Place("tower", "Tower", COLOGNE, category = "tourism=attraction"), lookupAddress = false) }
+        waitForText("Not mine.")
+        compose.onNodeWithTag("reviewDone").assertDoesNotExist()
     }
 
     @Test
@@ -2424,6 +2471,125 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aGoogleTakeoutListIsReviewedLookedUpAndSaved() {
+        // (made up: a cell near Cologne's cathedral, 0x47bf259169cc9da1)
+        val list = """
+            Title,Note,URL,Tags,Comment
+            Café Beispiel,Window seat,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x1,,
+            Nirgendwo,,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x2,,
+            Ohne Ort,,https://maps.app.goo.gl/abcdefgh,,
+        """.trimIndent()
+        val exact = """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[6.95,50.93]},"properties":{"name":"Aussicht"}}]}"""
+        val near = checkNotNull(cellCenter("47bf259169cc9da1"))
+        fun feature(name: String, id: Int, at: LngLat) =
+            """{"geometry":{"coordinates":[${at.lon},${at.lat}]},"properties":{"name":"$name","osm_type":"N","osm_id":$id,"osm_key":"amenity","osm_value":"cafe","extra":{"opening_hours":"24/7"}}}"""
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val recorded = fakeHttp()
+        val server = object : Http by recorded {
+            override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
+                if (path != "/api/search/api") return recorded.get(path, query)
+                val name = query.first { it.first == "q" }.second.also(asked::add)
+                val found = when (name) {
+                    "Café Beispiel" -> feature(name, 11, near)
+                    "Aussicht" -> feature(name, 12, LngLat(6.95, 50.93))
+                    else -> ""
+                }
+                return HttpResponse(200, """{"type":"FeatureCollection","features":[$found]}""")
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, httpOverride = server, locationOverride = FakeLocation(COLOGNE), onlineOverride = true,
+                offlineDirOverride = File(app.cacheDir, "offline-test"),
+            ).also { it.askForNotifications = false }
+        }
+        fun saved() = app.container.places.places.value.saved
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        scrollToInSheet("importPlaces")
+        // the system's file picker is not part of the app: what it hands over
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.importFiles { listOf(PickedFile("Köln.csv") { list.byteInputStream() }, PickedFile("a.geojson") { exact.byteInputStream() }) }
+        }
+        waitForTag("importDialog")
+        // nothing is asked or saved before the user says so, and rough places are not ticked
+        waitForText(app.resources.getQuantityString(R.plurals.importSave, 1, 1))
+        saveScreen("import-review", "importDialog")
+        assertEquals(emptyList<String>(), asked)
+        compose.onNodeWithTag("importLookup").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(app.resources.getQuantityString(R.plurals.importSave, 2, 2)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(setOf("Café Beispiel", "Nirgendwo"), asked.toSet())
+        saveScreen("import-looked-up", "importDialog")
+        assertEquals(emptyList<SavedPlace>(), saved())
+        compose.onNodeWithTag("importSave").performClick()
+        compose.waitUntil(5_000) { saved().size == 2 }
+        waitForText(app.resources.getQuantityString(R.plurals.importedN, 2, 2))
+        val cafe = saved().first { it.place.name == "Café Beispiel" }
+        assertEquals("N11", cafe.place.id)
+        assertEquals("Köln" to "Window seat", cafe.list to cafe.note)
+
+        // the one with a position in the file: the search is asked for it when its card opens
+        val bare = saved().first { it.place.name == "Aussicht" }
+        assertTrue(bare.place.id.startsWith("pin:"))
+        assertFalse("Aussicht" in asked)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.showPlace(bare.place) }
+        compose.waitUntil(10_000) { saved().any { it.place.id == "N12" } }
+        assertEquals("N12", vm.ui.value.place?.id)
+        assertEquals(2, saved().size)
+    }
+
+    @Test
+    fun placesOfAHalfReadZipCanBeSavedWhenTheLookupFindsNothing() {
+        val recorded = fakeHttp()
+        val server = object : Http by recorded {
+            override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
+                if (path == "/api/search/api") HttpResponse(200, """{"type":"FeatureCollection","features":[]}""") else recorded.get(path, query)
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, httpOverride = server, locationOverride = FakeLocation(COLOGNE), onlineOverride = true,
+                offlineDirOverride = File(app.cacheDir, "offline-test"),
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        val list = "Title,Note,URL\nNirgendwo,,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x2"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.importFiles {
+                listOf(
+                    PickedFile("Köln.csv") { list.byteInputStream() },
+                    PickedFile("Trip.csv") { "name,lat,lon\nAussicht,50.93,6.95".byteInputStream() },
+                    PickedFile("gone.zip") { throw java.io.IOException() },
+                )
+            }
+        }
+        waitForTag("importDialog")
+        waitForText(app.getString(R.string.importDamaged))
+        compose.onNodeWithTag("importLookup").performClick()
+        // looked up: the offer to do so is gone, and what was ready still is
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("importLookup").fetchSemanticsNodes().isEmpty() && vm.fileImport.value.let { it is AppViewModel.FileImport.Review && it.review.lookup == ImportReview.Lookup.Done } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("importSave") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        saveScreen("import-damaged", "importDialog")
+        compose.onNodeWithTag("importSave").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.map { it.place.name } == listOf("Aussicht") }
+    }
+
+    @Test
+    fun aFileWithoutPlacesSaysSo() {
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.importFiles { listOf(PickedFile("holiday.jpg") { byteArrayOf(1, 2, 3).inputStream() }) } }
+        waitForTag("importOutcome")
+        scrollToInSheet("importOutcome").assertTextContains(app.getString(R.string.importNone))
+    }
+
+    @Test
     fun aPlaceGoesOnSeveralListsAndGetsTheUsersOwnLabel() {
         val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
         val cafe = Place("node/1", "Café Reichard", LngLat(6.9566, 50.9413))
@@ -3423,6 +3589,63 @@ open class AppFlowTest : AppTest() {
         waitForTag("itinerary-0")
         waitForTag("transitWalk")
     }
+
+    @Test
+    fun anOpenConnectionFollowsItsTrains() {
+        val rb = "20261120_18:52_de_3485890759"
+        val ice = "20261120_12:00_de_3486155551"
+        val next = "20261120_15:47_de_3485575715"
+        fakeHttp().runsLate = mapOf(rb to 0, ice to 6)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        // the list alone asks for nothing
+        clock("17:47")
+        assertEquals(emptyList<String>(), fakeHttp().runsAsked.toList())
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.tripLive, at("17:47")))
+        assertEquals(setOf(rb, ice), fakeHttp().runsAsked.toSet())
+        assertEquals(0, shown("tripFails"))
+        waitForText(app.getString(R.string.tripDepartureChanged, "ICE 118", "Köln Messe/Deutz Bf", at("18:04"), at("17:58")))
+        waitForText(app.getString(R.string.tripArrivalChanged, at("18:32"), at("18:26")))
+        saveScreen("transit-live")
+        // a minute later the first train is late: the ICE leaves too soon, the next one doesn't
+        pressBack()
+        waitForTag("itinerary-0")
+        clock("17:49")
+        fakeHttp().runsLate = mapOf(rb to 12, ice to 6, next to 3)
+        fakeHttp().runsAsked.clear()
+        tap("itinerary-0")
+        waitForTag("tripFails")
+        assertEquals(setOf(rb, ice, next), fakeHttp().runsAsked.toSet())
+        waitForText(app.getString(R.string.tripChangeFails, "Köln Messe/Deutz Bf", "ICE 118", at("18:04"), at("18:08")))
+        saveScreen("transit-live-fails")
+        scrollToInSheet("noTimeToChange")
+        saveScreen("transit-live-fails-change")
+        // nothing answers: the times stay, and say how old they are
+        pressBack()
+        waitForTag("itinerary-0")
+        clock("17:51")
+        fakeHttp().runsLate = emptyMap()
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.tripStale, at("17:49")))
+        assertEquals(1, shown("tripFails"))
+        val searches = fakeHttp().planQueries.size
+        tap("tripSearchAgain")
+        waitForTag("itinerary-0")
+        compose.waitUntil("a new search", 5_000) { fakeHttp().planQueries.size > searches }
+    }
+
+    private fun ofThatDay(utc: String) = java.time.Instant.parse("2026-11-20T$utc:00Z").toEpochMilli()
+
+    private fun clock(utc: String) {
+        app.container.clock = { ofThatDay(utc) }
+    }
+
+    private fun at(utc: String) = clockTime(app, ofThatDay(utc))
 
     @Test
     fun publicTransportListsConnectionsAndOpensOne() {

@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.importer.parsePlaces
 import org.openwebmap.app.core.model.SavedPlace
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer

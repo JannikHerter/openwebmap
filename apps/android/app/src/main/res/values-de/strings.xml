@@ -399,6 +399,20 @@
     <string name="ifMissedNone">Falls Sie %1$s verpassen: keine andere Verbindung innerhalb eines Tages</string>
     <string name="ifMissedMidnight">Keine spätere Verbindung kommt noch vor Mitternacht an.</string>
     <string name="ifMissedLongDistance">Ist eine Verspätung oder ein Ausfall der Grund, dürfen Sie dann auch mit einem reinen Nahverkehrsticket wie dem Deutschlandticket mit IC oder ICE weiterfahren: Fahrkarte kaufen und bis zu 120 € erstatten lassen.</string>
+    <string name="tripLive">Live-Zeiten, Stand %1$s</string>
+    <string name="tripPartlyLive">Live-Zeiten für einen Teil der Fahrt, Stand %1$s</string>
+    <string name="tripNotLive">Keine Live-Zeiten, nur der Fahrplan (Stand %1$s)</string>
+    <string name="tripStale">Die Zeiten konnten nicht aktualisiert werden. Sie sind von %1$s.</string>
+    <string name="tripDepartureChanged">%1$s fährt in %2$s jetzt um %3$s statt um %4$s ab.</string>
+    <string name="tripPlatform">%1$s fährt von %2$s ab.</string>
+    <string name="tripPlatformChanged">%1$s fährt jetzt von %2$s statt von %3$s ab.</string>
+    <string name="tripArrivalChanged">Sie kommen jetzt um %1$s statt um %2$s an.</string>
+    <string name="tripChangeFails">Der Umstieg in %1$s klappt nicht mehr: %2$s fährt um %3$s ab, Sie können aber erst um %4$s dort sein.</string>
+    <string name="tripRideCancelled">%1$s ab %2$s fällt aus.</string>
+    <string name="tripStopSkipped">%1$s hält nicht in %2$s.</string>
+    <string name="tripGoOnWith">Nehmen Sie stattdessen %1$s um %2$s: Ankunft %3$s.</string>
+    <string name="tripSearchAgain">Andere Verbindungen suchen</string>
+    <string name="tripNoTimeToChange">Zu wenig Zeit zum Umsteigen</string>
     <string name="stepFree">Stufenlos</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>
@@ -837,8 +851,44 @@
     <string name="exportGPX">Gespeicherte Orte exportieren (GPX)</string>
     <string name="transferSend">An anderes Gerät senden</string>
     <string name="transferTooLong">Zu viele Orte für einen Link. Nutzen Sie stattdessen den Datei-Export.</string>
-    <string name="importPlaces">Orte importieren (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s Orte importiert.</string>
+    <string name="importPlaces">Orte importieren</string>
+    <string name="importHint">Aus Google Maps: Wählen Sie auf takeout.google.com „Gespeichert“ und „Maps (Meine Orte)“ und öffnen Sie die ZIP-Datei hier. Auch Dateien anderer Apps gehen: KML, KMZ, GPX, GeoJSON oder CSV mit Koordinaten.</string>
+    <string name="importReading">Datei wird gelesen …</string>
+    <plurals name="importReady">
+        <item quantity="one">%d Ort bereit</item>
+        <item quantity="other">%d Orte bereit</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d Ort nur ungefähr bekannt</item>
+        <item quantity="other">%d Orte nur ungefähr bekannt</item>
+    </plurals>
+    <string name="importRoughHint">Die Datei nennt nur die Gegend. Diese Orte können einige Kilometer daneben liegen und werden nur importiert, wenn Sie sie ankreuzen.</string>
+    <string name="importRoughAddress">Ungefähre Position</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d Ort ohne Position</item>
+        <item quantity="other">%d Orte ohne Position</item>
+    </plurals>
+    <string name="importMissingHint">Sie werden nicht importiert. Sie können selbst nach ihnen suchen und sie speichern.</string>
+    <string name="importAll">Alle auswählen</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">Für %d Ort enthält die Datei keine genaue Position. Die eigene Suche von OpenWebMap kann ihn suchen. Dafür gehen Name, Adresse und ungefähre Gegend an unseren Server, aber nicht Ihre Notizen und Listen. Google wird nicht gefragt.</item>
+        <item quantity="other">Für %d Orte enthält die Datei keine genaue Position. Die eigene Suche von OpenWebMap kann sie suchen. Dafür gehen Namen, Adressen und ungefähre Gegenden an unseren Server, aber nicht Ihre Notizen und Listen. Google wird nicht gefragt.</item>
+    </plurals>
+    <string name="importLookup">Positionen suchen</string>
+    <string name="importLookingUp">%1$s von %2$s gesucht …</string>
+    <string name="importLookupStop">Anhalten</string>
+    <string name="importLookupFailed">Die Suche ist gerade nicht erreichbar.</string>
+    <plurals name="importSave">
+        <item quantity="one">%d Ort importieren</item>
+        <item quantity="other">%d Orte importieren</item>
+    </plurals>
+    <string name="importShapes">Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.</string>
+    <string name="importTooBig">Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.</string>
+    <string name="importDamaged">Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d Ort importiert.</item>
+        <item quantity="other">%d Orte importiert.</item>
+    </plurals>
     <string name="importNone">In dieser Datei wurden keine neuen Orte gefunden.</string>
     <string name="importFull">Ihre gespeicherten Orte sind voll (höchstens %1$s): %2$s importiert, %3$s passten nicht mehr.</string>
     <string name="transferTitle">Orte von einem anderen Gerät</string>

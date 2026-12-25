@@ -343,6 +343,9 @@ function besideStore(p: Place, chain: string[]): boolean {
 /** Stores beyond this many times the nearest one's distance (+ 30 km, at most + 100 km) aren't suggested. */
 const STORE_SPREAD = 3;
 
+/** A place called what was typed counts as around the map up to here, also beyond the view: in the country the next doctor is 24 km away. */
+const AROUND_KM = 100;
+
 /** A store this near (and in the view) leads whatever else is called so, at any zoom. */
 const NEAR_STORE_KM = 15;
 
@@ -519,8 +522,15 @@ export function mergeResults(
 ): Place[] {
   const q = normalize(query.trim());
   const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
+  // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
+  const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global
-    .filter((p) => MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q)
+    .filter(
+      (p) =>
+        MAJOR_KINDS.has(p.kind ?? "") &&
+        normalize(p.name) === q &&
+        (accents(p.name) || !accents(query.trim())),
+    )
     .slice(0, 2);
   const others = global
     .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
@@ -563,9 +573,16 @@ export function mergeResults(
       : 0;
   // within a group, places near the view before far ones (Photon's bias can still put Halle's
   // Hauptbahnhof before Cologne's), then Photon's order
-  const score = (p: Place) => (hasWord(p) ? 2 : 0) + (hasWord(p) && wellKnown(p) ? 1 : 0);
+  const around = (p: Place) =>
+    near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
+  // A well-known place far away stays behind those around the map the geocoder ranked before it:
+  // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
+  const firstAround = biased.findIndex((p) => hasWord(p) && !isStreet(p) && around(p));
+  const wellKnownHere = (p: Place, i: number) =>
+    wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
+  const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
   const ranked = biased
-    .map((p, i) => ({ p, i, s: score(p) - part(p) * 2, far: near(p) ? 0 : 1 }))
+    .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
     .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
     .map(({ p }) => p);
   const free = (p: Place | undefined) => !!p && !lead.includes(p) && !exact.includes(p);
@@ -574,7 +591,11 @@ export function mergeResults(
   // Cathedral", which our word match can't see)
   const top = global[0] && wellKnown(global[0]) && free(global[0]) ? global[0] : undefined;
   const exactFar = global.find((p) => normalize(p.name) === q && wellKnown(p) && free(p));
-  const nearWord = biased.filter((p) => hasWord(p) && !isStreet(p) && near(p));
+  const nearWord = biased.some((p) => hasWord(p) && !isStreet(p) && near(p));
+  // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
+  // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
+  const localWord = (p: Place) =>
+    nearWord || (firstAround >= 0 && !hasWord(p) && normalize(p.name).includes(q));
   // the well-known place named exactly so in its own language, as the UI names it if we can
   const nativeHit = native.find((p) => normalize(p.name) === q && wellKnown(p));
   const shown = nativeHit && [...global, ...biased].find((p) => p.id === nativeHit.id);
@@ -582,9 +603,9 @@ export function mergeResults(
   const strong = nativeLandmark ?? top;
   const landmark =
     // in the view anyway, or nothing near the view has that word: what the user means
-    strong && ((!!view && near(strong)) || !nearWord.length)
+    strong && ((!!view && near(strong)) || !localWord(strong))
       ? strong
-      : exactFar && !nearWord.length
+      : exactFar && !nearWord
         ? exactFar
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
