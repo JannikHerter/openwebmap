@@ -1523,7 +1523,8 @@ fn score(
     // less from 8 letters on, nothing from 12: that is hardly the start of another name
     let short_name = 1.0 - ramp(qlen as f64, 8.0, 4.0);
     // on a wide map all in view is near
-    let far_spot_km = bias.map_or(w.far_km, |b| b.radius.clamp(w.far_spot_km, w.far_km));
+    // (no `clamp`: its panic's text, with the limits in it, takes 7 kB of the module)
+    let far_spot_km = bias.map_or(w.far_km, |b| b.radius.max(w.far_spot_km).min(w.far_km));
     // what a little-known place loses for being far away while the word may go on, unless the
     // query names its city ("aok hof")
     let far_typed = |km: f64, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {

@@ -16,7 +16,6 @@ fn put(m: &mut Map<String, Value>, k: &str, v: Option<&String>) {
     }
 }
 
-/// (`json!` of a list takes all of serde's writing with it, 5 kB to download)
 fn texts(list: Vec<&str>) -> Value {
     Value::Array(list.into_iter().map(Value::from).collect())
 }
