@@ -846,7 +846,8 @@ class OfflineSearch(val index: RegionIndex) {
             run(pool(intersect(each, oneName), false), 1, false, W.K_GLOBAL, W.K_LOCAL)
         }
         // postcodes typed with a city or a street: the postcode itself
-        for (at in index.rules.postcodes(ctx.query)) {
+        val postcodes = index.rules.postcodes(ctx.query)
+        for (at in postcodes) {
             // (written in one or not, whatever the index has)
             val parts = words.subList(at.first, at.last + 1)
             val one = sets.nameWord(parts.joinToString(""))
@@ -864,7 +865,10 @@ class OfflineSearch(val index: RegionIndex) {
             val oneName = unionAll(rest.map(sets::namePrefixOrSame))
             val streets = intersect(each, oneName).filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
             val ok = pool(streets, true)
-            val complete = run(ok, 0, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
+            // (streets with the postcode typed before those that only fit without it: of the many
+            // "Kerkstraat" that have a number 2, the one in 1910)
+            val withPostcode = postcodes.any { rest.containsAll(words.slice(it)) }
+            val complete = run(ok, if (withPostcode) 1 else 0, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
             if (hasBias && !complete) {
                 val (lon, lat) = p.bias!!
                 addFound(found, firstIn(ok, cellsAroundN(lon, lat, 12, 2), W.K_LOCAL * 2), W.K_LOCAL * 2, 0, true)

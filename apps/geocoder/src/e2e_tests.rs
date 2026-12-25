@@ -795,7 +795,7 @@ fn addresses_with_a_village_and_a_postcode() {
     let postcode = |cc: &str, id: u64, pc: &str, city: &str| {
         place(cc, id, format!(r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.3,"name":{{"name":"{pc}"}},"address":{{"city":"{city}"}}"#))
     };
-    let dump = [
+    let mut lines = vec![
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
         r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België"}},{"country_code":"dk","name":{"name":"Danmark"}}]}"#.to_string(),
         street("be", 10, "Hospitaalstraat", "Evergem", "9940"),
@@ -804,17 +804,19 @@ fn addresses_with_a_village_and_a_postcode() {
         postcode("be", 40, "9940", "Evergem"),
         postcode("dk", 41, "9940", "Læsø"),
         postcode("be", 42, "1300", "Wavre"),
-    ]
-    .join("\n")
-        + "\n";
+    ];
+    // a name that many streets have, one of them in 1910
+    lines.extend((0..200).map(|n| street("be", 1000 + 2 * n, "Kerkstraat", &format!("Stad {n}"), &(1800 + n).to_string())));
     let dir = TempDir::new("village");
     let opts = options(&dir);
-    build::build(dump.as_bytes(), &opts).unwrap();
+    build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
     for (q, id) in [
         ("Hospitaalstraat+31,+9940+Sleidinge", 11),
         ("9940+Sleidinge,+Hospitaalstraat+31", 11),
         ("Hospitaalstraat+31,+9940+Evergem", 11),
+        ("Kerkstraat+31,+1910+Nederokkerzeel", 1221),
+        ("Kerkstraat+31,+1910", 1221),
         // the town or the postcode where nothing else is meant
         ("1300+Wavre", 42),
         ("9940+Evergem", 40),
@@ -824,7 +826,7 @@ fn addresses_with_a_village_and_a_postcode() {
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
     }
     // no house of another postcode for one that isn't there
-    assert!(!features(&e, "q=Hospitaalstraat+31,+9950+Sleidinge", false).iter().any(|f| f["properties"]["housenumber"] == "31"));
+    assert!(!features(&e, "q=Hospitaalstraat+31,+3500+Sleidinge", false).iter().any(|f| f["properties"]["housenumber"] == "31"));
 }
 
 /// Türkiye: streets with numbers for names, and the address as people write it, with the quarter

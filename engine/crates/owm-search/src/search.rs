@@ -696,7 +696,8 @@ fn gather(
     }
     // postcodes typed with a city or a street ("97080 Würzburg"): the postcode itself
     let query = ctx.query();
-    for (i, n) in e.rules().postcodes(&query) {
+    let postcodes = e.rules().postcodes(&query);
+    for &(i, n) in &postcodes {
         for country in std::iter::once(None).chain(ctx.home.map(Some)) {
             if let Some(ids) = g.missing.now(e.postcodes(&words[i..i + n], country, 5))? {
                 add(&mut g.found, ids, 3, false);
@@ -714,7 +715,10 @@ fn gather(
         // hidden streets too
         let streets = |words: Vec<_>| Ask { streets: true, ..ctx.ask(words) };
         let any = Ask { one_in_name: true, ..streets(ctx.needs(rest, Part::Anywhere)) };
-        let complete = g.run(any.clone(), 0, k_global / 2, k_local * 2)?;
+        // (streets with the postcode typed before those that only fit without it: of the many
+        // "Kerkstraat" that have a number 2, the one in 1910)
+        let with_postcode = postcodes.iter().any(|&(i, n)| words[i..i + n].iter().all(|w| rest.contains(w)));
+        let complete = g.run(any.clone(), u8::from(with_postcode), k_global / 2, k_local * 2)?;
         // common street names ("Gartenstraße"): the streets within ~15 km, not just the most
         // important of a wide area
         if let (Some((lon, lat)), true, false) = (p.bias, ctx.has_bias, complete) {

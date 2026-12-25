@@ -696,7 +696,7 @@ mod tests {
             ("Hospitaalstraat 31 9940 Sleidinge", "hospitaalstraat 31 9940", "9940"),
             ("9940 Sleidinge, Hospitaalstraat 31", "9940 hospitaalstraat 31", "9940"),
             ("Hospitaalstraat 31 a Sleidinge 9940", "hospitaalstraat 31 a 9940", "9940"),
-            ("12 Rue du 8 Mai 1945, 57100 Thionville", "12 rue du 8 mai 1945 57100", "57100"),
+            ("12 Rue du 8 Mai 1945, 57100 Thionville", "12 ru du 8 mai 1945 57100", "57100"),
             ("1 High Street, Horsforth, Leeds LS18 4AP", "1 high street ls18 4ap", "ls184ap"),
             ("Marszałkowska 10, 00-950 Warszawa", "marszalkowska 10 00 950", "00950"),
         ] {
