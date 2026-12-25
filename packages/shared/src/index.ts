@@ -823,7 +823,7 @@ export interface AirQualityResponse {
 
 /** One measuring station with a recent reading (the map layer, /v1/air/stations). */
 export interface AirStation {
-  /** Unique across sources, e.g. "uba:2201", "ircel:1234". */
+  /** Unique across sources, e.g. "uba:2201", "ircel:1234", "uk-air:Belfast Centre". */
   id: string;
   name: string;
   lon: number;

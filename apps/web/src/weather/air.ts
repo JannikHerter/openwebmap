@@ -1,8 +1,22 @@
 import type { AirStation } from "@openwebmap/shared";
 import { distanceM } from "../lib/geo.ts";
-import type { MessageKey } from "../lib/i18n.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
 import type { View } from "../ui/AreaCard.tsx";
 import type { LayerState } from "../ui/LayerLegend.tsx";
+
+/** The networks this app credits, as both requests name them (the server leaves out the rest). */
+export const AIR_SOURCES = "sources=uba,ircel,uk-air";
+
+const SOURCE_NAMES: Record<string, MessageKey> = {
+  Umweltbundesamt: "airAttribution",
+  "IRCEL-CELINE": "airAttributionBe",
+};
+
+/** Who measured it, with the licence; a publisher without a text of ours as the server names it. */
+export function airCredit({ source, license }: { source: string; license: string }): string {
+  const key = SOURCE_NAMES[source];
+  return `${key ? t(key) : source} (${license})`;
+}
 
 /** The five levels of UBA's air quality index (0 very good … 4 very poor). */
 export const AIR_LEVELS: MessageKey[] = [

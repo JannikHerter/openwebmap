@@ -594,7 +594,7 @@
     <string name="airAttributionBe">IRCEL-CELINE (Agenzia interregionale belga per l\'ambiente)</string>
     <string name="attrAir">Qualità dell\'aria:</string>
     <string name="airLegend">Indice di qualità dell\'aria, da molto buona a molto scarsa</string>
-    <string name="airLayerNote">Misurata ogni ora dalle stazioni in Germania e Belgio. Tra una stazione e l\'altra non viene stimato nulla.</string>
+    <string name="airLayerNote">Misurata ogni ora dalle stazioni di misurazione. Tra una stazione e l\'altra non viene stimato nulla.</string>
     <string name="airMeasuredAt">Misurata alle %1$s</string>
     <string name="airLatest">Ultima misurazione alle %1$s</string>
     <string name="airOld">Punti sbiaditi: misurazione di oltre 2 ore fa</string>

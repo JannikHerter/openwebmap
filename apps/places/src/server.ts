@@ -172,7 +172,7 @@ export function createApp(
     /** The newest Android app release; without it /v1/android/latest answers 404. */
     android?: Pick<AndroidReleases, "latest" | "releasesPage">;
     /** Air quality providers (one per country); the nearest station wins. */
-    air?: Array<Pick<AirQualityStore, "at" | "recent">>;
+    air?: Array<Pick<AirQualityStore, "at" | "recent"> & { id: string }>;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
@@ -833,13 +833,25 @@ export function createApp(
     });
   }
 
-  /** Air quality at the nearest measuring station (DE, BE; hourly), or `{}` if none is close. */
+  /**
+   * The networks a client can credit (`?sources=uba,ircel,uk-air`). One that names none is an app
+   * from before UK-AIR, which would show British values under the Umweltbundesamt's name.
+   */
+  const creditedAir = (q: string | undefined) => {
+    const sources = (q ?? "uba,ircel").split(",");
+    return (deps.air ?? []).filter((store) => sources.includes(store.id));
+  };
+
+  /**
+   * Air quality at the nearest measuring station (DE, BE, GB; hourly), or `{}` if none is close.
+   * `?sources=`: see `creditedAir`.
+   */
   app.get("/v1/air", (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
     if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
       return c.json({ error: "lat and lon required" }, 400);
-    const air = (deps.air ?? [])
+    const air = creditedAir(c.req.query("sources"))
       .map((store) => store.at(lon, lat))
       .reduce<AirQuality | undefined>(
         (best, a) => (a && (!best || a.distanceM < best.distanceM) ? a : best),
@@ -850,12 +862,14 @@ export function createApp(
   });
 
   /**
-   * Every station with a reading from the last four hours (DE, BE), for the map layer. From
-   * the hourly polls above: no request to the publishers. Small (~540 stations, ~20 kB
-   * compressed), so the whole region in one answer the HTTP caches can share.
+   * Every station with a reading from the last four hours (DE, BE, GB), for the map layer. From
+   * the hourly polls above: no request to the publishers. Small (~690 stations, ~24 kB
+   * compressed), so the whole region in one answer the HTTP caches can share. `?sources=`: see
+   * `creditedAir`.
    */
   app.get("/v1/air/stations", (c) => {
-    const body: AirStationsResponse = { stations: (deps.air ?? []).flatMap((s) => s.recent()) };
+    const stations = creditedAir(c.req.query("sources")).flatMap((s) => s.recent());
+    const body: AirStationsResponse = { stations };
     c.header("cache-control", "public, max-age=600");
     return c.json(body);
   });

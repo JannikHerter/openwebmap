@@ -344,7 +344,7 @@
   "airAttributionBe": "IRCEL-CELINE (belgijska międzyregionalna agencja środowiska)",
   "attrAir": "Jakość powietrza:",
   "airLegend": "Indeks jakości powietrza, od bardzo dobrej do bardzo złej",
-  "airLayerNote": "Pomiary co godzinę na stacjach w Niemczech i Belgii. Pomiędzy nimi nic nie jest szacowane.",
+  "airLayerNote": "Pomiary co godzinę na stacjach pomiarowych. Pomiędzy nimi nic nie jest szacowane.",
   "airMeasuredAt": "Pomiar: {time}",
   "airLatest": "Najnowszy pomiar: {time}",
   "airOld": "Wyblakłe kropki: pomiar starszy niż 2 godziny",

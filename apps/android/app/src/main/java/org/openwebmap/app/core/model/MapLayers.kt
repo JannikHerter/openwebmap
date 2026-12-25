@@ -36,7 +36,7 @@ data class MapLayers(
     val imageryYear: Int = 0,
     /** Where open street-level photos exist (Panoramax); a tap on one opens the nearest. */
     val streetPhotos: Boolean = false,
-    /** Air quality measured at stations (Germany, Belgium): a dot per station. */
+    /** Air quality measured at stations (Germany, Belgium, UK): a dot per station. */
     val air: Boolean = false,
     /** Official weather warnings as areas in the colour of their severity. */
     val warnings: Boolean = false,

@@ -326,7 +326,7 @@
   "airAttributionBe": "IRCEL-CELINE (Agencia Interregional de Medio Ambiente de Bélgica)",
   "attrAir": "Calidad del aire:",
   "airLegend": "Índice de calidad del aire, de muy buena a muy mala",
-  "airLayerNote": "Medida cada hora en estaciones de Alemania y Bélgica. Entre ellas no se estima nada.",
+  "airLayerNote": "Medida cada hora en las estaciones. Entre ellas no se estima nada.",
   "airMeasuredAt": "Medido: {time}",
   "airLatest": "Última medición: {time}",
   "airOld": "Puntos atenuados: medición de hace más de 2 horas",

@@ -326,7 +326,7 @@
   "airAttributionBe": "IRCEL-CELINE (Belgiens interregionala miljöbyrå)",
   "attrAir": "Luftkvalitet:",
   "airLegend": "Luftkvalitetsindex, från mycket bra till mycket dålig",
-  "airLayerNote": "Uppmätt varje timme vid stationer i Tyskland och Belgien. Inget uppskattas däremellan.",
+  "airLayerNote": "Uppmätt varje timme vid mätstationer. Inget uppskattas däremellan.",
   "airMeasuredAt": "Uppmätt {time}",
   "airLatest": "Senaste mätvärde {time}",
   "airOld": "Bleka punkter: mätvärde äldre än 2 timmar",

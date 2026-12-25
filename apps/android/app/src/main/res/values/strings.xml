@@ -723,7 +723,7 @@
     <string name="airAttributionBe">IRCEL-CELINE (Belgian Interregional Environment Agency)</string>
     <string name="attrAir">Air quality:</string>
     <string name="airLegend">Air quality index, from very good to very poor</string>
-    <string name="airLayerNote">Measured at stations in Germany and Belgium, hourly. Nothing is estimated between them.</string>
+    <string name="airLayerNote">Measured hourly at stations. Nothing is estimated between them.</string>
     <string name="airMeasuredAt">Measured %1$s</string>
     <string name="airLatest">Latest reading %1$s</string>
     <string name="airOld">Faded dots: reading older than 2 hours</string>

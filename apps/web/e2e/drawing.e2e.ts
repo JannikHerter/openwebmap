@@ -76,7 +76,7 @@ test.describe(() => {
       source: "Umweltbundesamt",
       license: "dl-de/by-2-0",
     };
-    await page.route("**/api/places/v1/air/stations", (route) =>
+    await page.route("**/api/places/v1/air/stations?*", (route) =>
       route.fulfill({ json: { stations: [station] } }),
     );
     await page.goto("/#map=15/52.373/4.893");

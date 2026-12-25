@@ -594,7 +594,7 @@
     <string name="airAttributionBe">IRCEL-CELINE (belgická meziregionální agentura pro životní prostředí)</string>
     <string name="attrAir">Kvalita ovzduší:</string>
     <string name="airLegend">Index kvality ovzduší, od velmi dobré po velmi špatnou</string>
-    <string name="airLayerNote">Měřeno každou hodinu na stanicích v Německu a Belgii. Mezi nimi se nic neodhaduje.</string>
+    <string name="airLayerNote">Měřeno každou hodinu na měřicích stanicích. Mezi nimi se nic neodhaduje.</string>
     <string name="airMeasuredAt">Změřeno %1$s</string>
     <string name="airLatest">Poslední měření %1$s</string>
     <string name="airOld">Vybledlé body: měření starší než 2 hodiny</string>

@@ -89,6 +89,7 @@ const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<
   air: {
     be: "whole",
     de: "whole",
+    gb: "whole",
   },
 };
 

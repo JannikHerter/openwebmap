@@ -5,7 +5,7 @@ import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatTime, formatTimeAt } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { t } from "../lib/i18n.ts";
 import { isDark } from "../lib/theme.ts";
 import { zoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
@@ -19,6 +19,8 @@ import { LayerLegend, LegendScale } from "../ui/LayerLegend.tsx";
 import {
   AIR_COLORS,
   AIR_LEVELS,
+  AIR_SOURCES,
+  airCredit,
   airState,
   isOldReading,
   newestReading,
@@ -31,11 +33,6 @@ const AIR_LAYER = "owm-air-stations";
 const RADAR_LAYER = "owm-radar";
 /** The stations are polled hourly by the places service; a quarter hour is fresh enough. */
 const REFRESH_MS = 15 * 60_000;
-
-const SOURCE_NAMES: Record<string, MessageKey> = {
-  Umweltbundesamt: "airAttribution",
-  "IRCEL-CELINE": "airAttributionBe",
-};
 
 function el(tag: string, className?: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
@@ -65,10 +62,9 @@ function stationPopup(s: AirStation): HTMLElement {
     root.append(
       el("div", "muted", s.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")),
     );
-  const source = SOURCE_NAMES[s.source];
   // the licence's name links to its text (LicensedText.tsx); the feed's texts stay text
   const credit = el("div", "source");
-  for (const part of licenseParts(`${source ? t(source) : s.source} (${s.license})`)) {
+  for (const part of licenseParts(airCredit(s))) {
     if (typeof part === "string") credit.append(part);
     else {
       const a = el("a", undefined, part.text) as HTMLAnchorElement;
@@ -96,7 +92,7 @@ function addLayer(map: maplibregl.Map) {
   map.addSource(SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
-    attribution: `${t("attrAir")} Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")})`,
+    attribution: `${t("attrAir")} Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")}), Defra UK-AIR (${licenseLink("OGL 3.0")})`,
   });
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addLayer(
@@ -127,7 +123,7 @@ function addLayer(map: maplibregl.Map) {
 }
 
 /**
- * Air quality layer: the index measured at each station (Umweltbundesamt, IRCEL-CELINE), a dot
+ * Air quality layer: the index measured at each station (Umweltbundesamt, IRCEL-CELINE, UK-AIR), a dot
  * per station in the index colour. Only measurements: nothing is drawn between stations, so
  * the map doesn't show a model as if it were measured (docs/data-sources/weather.md).
  */
@@ -149,7 +145,7 @@ export function AirQualityLayer() {
     controller.current?.abort();
     const c = new AbortController();
     controller.current = c;
-    fetch("/api/places/v1/air/stations", { signal: withTimeout(c.signal) })
+    fetch(`/api/places/v1/air/stations?${AIR_SOURCES}`, { signal: withTimeout(c.signal) })
       .then((r) => {
         if (!r.ok) throw new Error(`air: HTTP ${r.status}`);
         return r.json() as Promise<AirStationsResponse>;

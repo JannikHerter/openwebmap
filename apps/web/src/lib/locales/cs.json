@@ -335,7 +335,7 @@
   "airAttributionBe": "IRCEL-CELINE (belgická meziregionální agentura pro životní prostředí)",
   "attrAir": "Kvalita ovzduší:",
   "airLegend": "Index kvality ovzduší, od velmi dobré po velmi špatnou",
-  "airLayerNote": "Měřeno každou hodinu na stanicích v Německu a Belgii. Mezi nimi se nic neodhaduje.",
+  "airLayerNote": "Měřeno každou hodinu na měřicích stanicích. Mezi nimi se nic neodhaduje.",
   "airMeasuredAt": "Změřeno {time}",
   "airLatest": "Poslední měření {time}",
   "airOld": "Vybledlé body: měření starší než 2 hodiny",

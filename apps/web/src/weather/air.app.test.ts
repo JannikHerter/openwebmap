@@ -38,6 +38,7 @@ test("air quality layer: a dot per station, a legend, and what was measured on c
   expect(legend).toContain("Nothing is estimated between them");
   const credit = map.getSource("owm-air").attribution;
   expect(credit).toContain("IRCEL-CELINE");
+  expect(credit).toContain("Defra UK-AIR");
   expect(credit).toContain('href="https://www.govdata.de/dl-de/by-2-0"');
 
   await press("Escape"); // the layer picker

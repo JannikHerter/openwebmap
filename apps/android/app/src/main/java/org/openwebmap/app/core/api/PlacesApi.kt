@@ -403,6 +403,9 @@ private const val MEDIA_RETRY_MS = 2_000L
 private const val WEATHER_DIGITS = 4
 private const val AIR_DIGITS = 5
 
+/** The air quality networks this app credits; the server leaves out the rest (web: air.ts). */
+private const val AIR_SOURCES = "uba,ircel,uk-air"
+
 class PlacesApi(private val http: Http, private val language: () -> String) {
     private suspend fun request(path: String, query: List<Pair<String, String>>, server: String?, preferAsync: Boolean = false): HttpResponse? =
         try {
@@ -502,13 +505,13 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     suspend fun warningAreas(ids: List<String>): WarningAreas? =
         get<WarningAreas>("/api/places/v1/warnings/areas", ids.take(50).map { "id" to it })
 
-    /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
+    /** The air quality at the nearest measuring station (Germany, Belgium, UK); null without one. */
     suspend fun air(at: LngLat): AirQuality? =
-        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.air
+        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS), "sources" to AIR_SOURCES))?.air
 
-    /** The stations with a recent reading (Germany, Belgium); null when the service has no answer. */
+    /** The stations with a recent reading (Germany, Belgium, UK); null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
-        get<AirStationsResponse>("/api/places/v1/air/stations", emptyList())?.stations
+        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("sources" to AIR_SOURCES))?.stations
 
     /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
     suspend fun radarFrames(): RadarFrames? =

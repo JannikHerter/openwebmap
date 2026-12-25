@@ -1,0 +1,510 @@
+{
+  "8": [
+    {
+      "id": "329",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/8 1005 - Liverpool Speke-Nitrogen dioxide (air), Liverpool Speke-Nitrogen dioxide (air)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 1005,
+          "label": "Liverpool Speke-Nitrogen dioxide (air)"
+        },
+        "geometry": {
+          "coordinates": [53.34633, -2.8443329999063485, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 0.383
+      },
+      "parameters": {
+        "procedure": {
+          "id": "1005",
+          "label": "1005 - Liverpool Speke-Nitrogen dioxide (air)"
+        }
+      }
+    },
+    {
+      "id": "61",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/8 759 - Belfast Centre-Nitrogen dioxide (air), Belfast Centre-Nitrogen dioxide (air)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 759,
+          "label": "Belfast Centre-Nitrogen dioxide (air)"
+        },
+        "geometry": {
+          "coordinates": [54.59965, -5.9288329998058655, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 5.355
+      },
+      "parameters": {
+        "procedure": {
+          "id": "759",
+          "label": "759 - Belfast Centre-Nitrogen dioxide (air)"
+        }
+      }
+    },
+    {
+      "id": "4171",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/8 7658 - York Bootham-Nitrogen dioxide (air), York Bootham-Nitrogen dioxide (air)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 785704,
+          "label": "York Bootham-Nitrogen dioxide (air)"
+        },
+        "geometry": {
+          "coordinates": [53.967513000000004, -1.0865139999641753, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": -99.0
+      },
+      "parameters": {
+        "procedure": {
+          "id": "7658",
+          "label": "7658 - York Bootham-Nitrogen dioxide (air)"
+        }
+      }
+    },
+    {
+      "id": "103",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/8 800 - Brighton Preston Park-Nitrogen dioxide (air), Brighton Preston Park-Nitrogen dioxide (air)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 800,
+          "label": "Brighton Preston Park-Nitrogen dioxide (air)"
+        },
+        "geometry": {
+          "coordinates": [50.840836, -0.1475719999951331, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 6.885
+      },
+      "parameters": {
+        "procedure": {
+          "id": "800",
+          "label": "800 - Brighton Preston Park-Nitrogen dioxide (air)"
+        }
+      }
+    },
+    {
+      "id": "5412",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/8 GB_StationProcess_missingProcess, GB_SamplingFeature_missingFOI",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 9999999999,
+          "label": "GB_SamplingFeature_missingFOI"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 10.71
+      },
+      "parameters": {
+        "procedure": {
+          "id": "9999999999",
+          "label": "GB_StationProcess_missingProcess"
+        }
+      }
+    }
+  ],
+  "7": [
+    {
+      "id": "331",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/7 1006 - Liverpool Speke-Ozone (air), Liverpool Speke-Ozone (air)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 1006,
+          "label": "Liverpool Speke-Ozone (air)"
+        },
+        "geometry": {
+          "coordinates": [53.34633, -2.8443329999063485, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 68.253
+      },
+      "parameters": {
+        "procedure": {
+          "id": "1006",
+          "label": "1006 - Liverpool Speke-Ozone (air)"
+        }
+      }
+    },
+    {
+      "id": "63",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/7 758 - Belfast Centre-Ozone (air), Belfast Centre-Ozone (air)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 758,
+          "label": "Belfast Centre-Ozone (air)"
+        },
+        "geometry": {
+          "coordinates": [54.59965, -5.9288329998058655, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 60.071
+      },
+      "parameters": {
+        "procedure": {
+          "id": "758",
+          "label": "758 - Belfast Centre-Ozone (air)"
+        }
+      }
+    },
+    {
+      "id": "105",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/7 801 - Brighton Preston Park-Ozone (air), Brighton Preston Park-Ozone (air)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 801,
+          "label": "Brighton Preston Park-Ozone (air)"
+        },
+        "geometry": {
+          "coordinates": [50.840836, -0.1475719999951331, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 56.678
+      },
+      "parameters": {
+        "procedure": {
+          "id": "801",
+          "label": "801 - Brighton Preston Park-Ozone (air)"
+        }
+      }
+    },
+    {
+      "id": "5089",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/7 9928 - York Bootham-Ozone (air), York Bootham-Ozone (air)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 787438,
+          "label": "York Bootham-Ozone (air)"
+        },
+        "geometry": {
+          "coordinates": [53.967513000000004, -1.0865139999641753, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": -99.0
+      },
+      "parameters": {
+        "procedure": {
+          "id": "9928",
+          "label": "9928 - York Bootham-Ozone (air)"
+        }
+      }
+    },
+    {
+      "id": "5452",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/7 GB_StationProcess_missingProcess, GB_SamplingFeature_missingFOI",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 9999999999,
+          "label": "GB_SamplingFeature_missingFOI"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 62.665
+      },
+      "parameters": {
+        "procedure": {
+          "id": "9999999999",
+          "label": "GB_StationProcess_missingProcess"
+        }
+      }
+    }
+  ],
+  "5": [
+    {
+      "id": "5215",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/5 10620 - Brighton Preston Park-Particulate matter less than 10 micro m (aerosol), Brighton Preston Park-Particulate matter less than 10 micro m (aerosol)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 788102,
+          "label": "Brighton Preston Park-Particulate matter less than 10 micro m (aerosol)"
+        },
+        "geometry": {
+          "coordinates": [50.840836, -0.1475719999951331, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 4.4
+      },
+      "parameters": {
+        "procedure": {
+          "id": "10620",
+          "label": "10620 - Brighton Preston Park-Particulate matter less than 10 micro m (aerosol)"
+        }
+      }
+    },
+    {
+      "id": "2185",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/5 7109 - Liverpool Speke-Particulate matter less than 10 micro m (aerosol), Liverpool Speke-Particulate matter less than 10 micro m (aerosol)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 1007,
+          "label": "Liverpool Speke-Particulate matter less than 10 micro m (aerosol)"
+        },
+        "geometry": {
+          "coordinates": [53.34633, -2.8443329999063485, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 0.966
+      },
+      "parameters": {
+        "procedure": {
+          "id": "7109",
+          "label": "7109 - Liverpool Speke-Particulate matter less than 10 micro m (aerosol)"
+        }
+      }
+    },
+    {
+      "id": "1930",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/5 7502 - Belfast Centre-Particulate matter less than 10 micro m (aerosol), Belfast Centre-Particulate matter less than 10 micro m (aerosol)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 762,
+          "label": "Belfast Centre-Particulate matter less than 10 micro m (aerosol)"
+        },
+        "geometry": {
+          "coordinates": [54.59965, -5.9288329998058655, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 1.6
+      },
+      "parameters": {
+        "procedure": {
+          "id": "7502",
+          "label": "7502 - Belfast Centre-Particulate matter less than 10 micro m (aerosol)"
+        }
+      }
+    },
+    {
+      "id": "2378",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/5 7608 - York Bootham-Particulate matter less than 10 micro m (aerosol), York Bootham-Particulate matter less than 10 micro m (aerosol)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 1185,
+          "label": "York Bootham-Particulate matter less than 10 micro m (aerosol)"
+        },
+        "geometry": {
+          "coordinates": [53.967513000000004, -1.0865139999641753, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": -99.0
+      },
+      "parameters": {
+        "procedure": {
+          "id": "7608",
+          "label": "7608 - York Bootham-Particulate matter less than 10 micro m (aerosol)"
+        }
+      }
+    },
+    {
+      "id": "5451",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/5 GB_StationProcess_missingProcess, GB_SamplingFeature_missingFOI",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 9999999999,
+          "label": "GB_SamplingFeature_missingFOI"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 1.1
+      },
+      "parameters": {
+        "procedure": {
+          "id": "9999999999",
+          "label": "GB_StationProcess_missingProcess"
+        }
+      }
+    }
+  ],
+  "6001": [
+    {
+      "id": "4812",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/6001 10621 - Brighton Preston Park-Particulate matter less than 2.5 micro m (aerosol), GB_SamplingFeature_missingFOI",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 9999999999,
+          "label": "GB_SamplingFeature_missingFOI"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 2.642
+      },
+      "parameters": {
+        "procedure": {
+          "id": "10621",
+          "label": "10621 - Brighton Preston Park-Particulate matter less than 2.5 micro m (aerosol)"
+        }
+      }
+    },
+    {
+      "id": "2189",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/6001 7152 - Liverpool Speke-Particulate matter less than 2.5 micro m (aerosol), Liverpool Speke-Particulate matter less than 2.5 micro m (aerosol)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 1009,
+          "label": "Liverpool Speke-Particulate matter less than 2.5 micro m (aerosol)"
+        },
+        "geometry": {
+          "coordinates": [53.34633, -2.8443329999063485, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 1.0
+      },
+      "parameters": {
+        "procedure": {
+          "id": "7152",
+          "label": "7152 - Liverpool Speke-Particulate matter less than 2.5 micro m (aerosol)"
+        }
+      }
+    },
+    {
+      "id": "1934",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/6001 7503 - Belfast Centre-Particulate matter less than 2.5 micro m (aerosol), Belfast Centre-Particulate matter less than 2.5 micro m (aerosol)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 763,
+          "label": "Belfast Centre-Particulate matter less than 2.5 micro m (aerosol)"
+        },
+        "geometry": {
+          "coordinates": [54.59965, -5.9288329998058655, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 0.943
+      },
+      "parameters": {
+        "procedure": {
+          "id": "7503",
+          "label": "7503 - Belfast Centre-Particulate matter less than 2.5 micro m (aerosol)"
+        }
+      }
+    },
+    {
+      "id": "2379",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/6001 7609 - York Bootham-Particulate matter less than 2.5 micro m (aerosol), York Bootham-Particulate matter less than 2.5 micro m (aerosol)",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 1186,
+          "label": "York Bootham-Particulate matter less than 2.5 micro m (aerosol)"
+        },
+        "geometry": {
+          "coordinates": [53.967513000000004, -1.0865139999641753, "NaN"],
+          "type": "Point"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": -99.0
+      },
+      "parameters": {
+        "procedure": {
+          "id": "7609",
+          "label": "7609 - York Bootham-Particulate matter less than 2.5 micro m (aerosol)"
+        }
+      }
+    },
+    {
+      "id": "5439",
+      "label": "http://dd.eionet.europa.eu/vocabulary/aq/pollutant/6001 GB_StationProcess_missingProcess, GB_SamplingFeature_missingFOI",
+      "uom": "ug.m-3",
+      "station": {
+        "properties": {
+          "id": 9999999999,
+          "label": "GB_SamplingFeature_missingFOI"
+        },
+        "type": "Feature"
+      },
+      "lastValue": {
+        "timestamp": 1798200000000,
+        "value": 0.755
+      },
+      "parameters": {
+        "procedure": {
+          "id": "9999999999",
+          "label": "GB_StationProcess_missingProcess"
+        }
+      }
+    }
+  ]
+}

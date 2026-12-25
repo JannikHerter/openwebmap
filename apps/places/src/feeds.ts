@@ -328,6 +328,16 @@ const INFO = {
     provides: ["air-quality"],
     pollIntervalS: HOUR,
   },
+  "uk-air": {
+    name: "UK-AIR",
+    country: "GB",
+    publisher: "Department for Environment, Food & Rural Affairs (Defra)",
+    license: "OGL 3.0",
+    attribution: "© Crown copyright Defra via uk-air.defra.gov.uk",
+    homepage: "https://uk-air.defra.gov.uk/data/about_sos",
+    provides: ["air-quality"],
+    pollIntervalS: 30 * MINUTE,
+  },
   "warnings-de": {
     ...DWD,
     name: "DWD weather warnings",

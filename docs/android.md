@@ -387,8 +387,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   around it, with a time bar to pick or play the frames; asked again every five minutes (web:
   `weather/RadarLayer.tsx`).
 - **Air quality** (layers menu): a dot per measuring station in the index colour (Germany,
-  Belgium; `/api/places/v1/air/stations`), faded where the reading is over two hours old, a
-  legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
+  Belgium, the United Kingdom; `/api/places/v1/air/stations`), faded where the reading is over two
+  hours old, a legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
   every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
 - **Weather warnings** (layers menu): their areas in the colour of the severity, now and for the
   next two days, countries without areas hatched; a tap zoomed out shows what holds there.
