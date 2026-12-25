@@ -462,8 +462,42 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       layers: "OI.OrthoimageCoverage",
     },
   },
+  {
+    id: "fo",
+    regions: ["FO"],
+    name: "Umhvørvisstovan (Faroese Environment Agency)",
+    // the source line its terms prescribe: agency, dataset, that it is the web service, and a
+    // link to the terms (packages/shared/src/licenses.ts)
+    attribution:
+      "Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)",
+    license: "Føroyakort terms",
+    licenseUrl: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    url: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    upstream: {
+      kind: "wms",
+      // its capabilities don't list EPSG:3857, but it answers in it
+      url: "https://gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer",
+      // the photos; 2 and 3 draw outlines of the flights over them
+      layers: "1",
+    },
+  },
   // The photos of the next three go on beyond the border to the end of their sheets, so they
   // lie below their neighbours' that are cut at it; the newest first.
+  {
+    // the year in the id gives new photos a cache folder of their own: the old ones never show
+    id: "pt-2025",
+    regions: ["PT"],
+    name: "Direção-Geral do Território",
+    attribution: "Ortofotos 2025: Direção-Geral do Território (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2025",
+    upstream: {
+      kind: "wms",
+      url: "https://geo.dgterritorio.gov.pt/wms/ortos2025",
+      layers: "Ortos2025-RGB",
+    },
+  },
   {
     id: "es",
     regions: ["ES"],
@@ -477,21 +511,6 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://www.ign.es/wms-inspire/pnoa-ma",
       layers: "OI.OrthoimageCoverage",
-      collar: "black",
-    },
-  },
-  {
-    id: "pt",
-    regions: ["PT"],
-    name: "Direção-Geral do Território",
-    attribution: "Ortofotos 2018: Direção-Geral do Território (CC BY 4.0)",
-    license: "CC BY 4.0",
-    licenseUrl: CC_BY,
-    url: "https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2018",
-    upstream: {
-      kind: "wms",
-      url: "https://geo.dgterritorio.gov.pt/wms/ortos2018",
-      layers: "Ortos2018-RGB",
       collar: "black",
     },
   },

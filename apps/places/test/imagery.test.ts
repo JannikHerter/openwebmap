@@ -73,7 +73,8 @@ describe("tile → source", () => {
     expect(pick(7.421, 43.731)).toBe("fr"); // Monaco: on IGN's photos too
     expect(pick(-3.7, 40.4)).toBe("es"); // Madrid
     expect(pick(2.65, 39.57)).toBe("es"); // Palma, on Mallorca
-    expect(pick(-9.14, 38.72)).toBe("pt"); // Lisboa
+    expect(pick(-9.14, 38.72)).toBe("pt-2025"); // Lisboa
+    expect(pick(-6.77, 62.01)).toBe("fo"); // Tórshavn
     expect(pick(14.42, 50.088)).toBe("cz"); // Praha
     expect(pick(24.745, 59.437)).toBe("ee"); // Tallinn
     expect(pick(22.49, 58.25)).toBe("ee"); // Kuressaare, on Saaremaa
@@ -151,7 +152,7 @@ describe("tile → layers", () => {
   it("at a country's border, both countries' photos", () => {
     expect(layers(7.795, 48.575)).toEqual(["fr (transparent)", "de-bw (transparent)"]); // Kehl
     expect(layers(-1.79, 43.345)).toEqual(["fr (transparent)", "es (transparent)"]); // Irun
-    expect(layers(-8.65, 42.05)).toEqual(["pt (transparent)", "es (transparent)"]); // Tui
+    expect(layers(-8.65, 42.05)).toEqual(["es (transparent)", "pt-2025 (transparent)"]); // Tui
     expect(layers(12.19, 50.32, 14)).toContain("cz (transparent)"); // Aš
   });
 
