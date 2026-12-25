@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
   OSM_DATE: 261219
   REFERENCE_RUN: 51631320862
@@ -34,27 +34,31 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # what comes from other servers first: runners often can't reach them (GitHub's cache may have lost it meanwhile)
+      - uses: actions/cache@v6
+        id: extract
+        with:
+          path: map.osm.pbf
+          key: extract-europe/belgium-261219
+      - if: steps.extract.outputs.cache-hit != 'true'
+        run: curl -fsSL -A osm-replication-client --retry 6 --retry-delay 60 --retry-all-errors -o map.osm.pbf https://download.geofabrik.de/europe/belgium-261219.osm.pbf
+      - run: |
+          echo "4f715b5867dc5eb2462059ce8c6ec9ac  map.osm.pbf" | md5sum -c
+          mkdir -p data/valhalla; cp map.osm.pbf data/valhalla/region.osm.pbf
+          scripts/data/download.sh photon
+          gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference; ls -l reference data/photon
+      # page views (CC0), one download for all runs
+      - uses: actions/cache@v6
+        id: qrank
+        with:
+          path: qrank.csv.gz
+          key: qrank-2026-12
+      - if: steps.qrank.outputs.cache-hit != 'true'
+        run: curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
       - run: cargo build --release --locked -p owm-places -p owm-living
         working-directory: engine
       - run: cargo build --release --locked
         working-directory: apps/geocoder
-      # the extract that address-reference.yml kept: runners often can't reach Geofabrik
-      - uses: actions/cache/restore@v6
-        with:
-          path: map.osm.pbf
-          key: extract-europe/belgium-261219
-          fail-on-cache-miss: true
-      - run: |
-          echo "4f715b5867dc5eb2462059ce8c6ec9ac  map.osm.pbf" | md5sum -c
-          mkdir -p data/valhalla; mv map.osm.pbf data/valhalla/region.osm.pbf
-          scripts/data/download.sh photon
-          gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference; ls -l reference data/photon
-      # page views (CC0), one download for all runs
-      - uses: actions/cache/restore@v6
-        with:
-          path: qrank.csv.gz
-          key: qrank-2026-12
-          fail-on-cache-miss: true
       - name: Our records
         run: |
           set -o pipefail; mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g
