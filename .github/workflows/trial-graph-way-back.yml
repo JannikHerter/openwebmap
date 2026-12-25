@@ -36,7 +36,7 @@ jobs:
           for c in $(git rev-list --first-parent HEAD); do
             if docker manifest inspect ghcr.io/jannikherter/openwebmap/valhalla:$c >/dev/null 2>&1; then V=$c; break; fi
           done
-          printf 'OWM_IMAGES=ghcr.io/jannikherter/openwebmap\nOWM_VERSION=%s\nPACK_GRAPH=0\nVALHALLA_MEMORY=9g\n' "$V" >infra/.env
+          printf 'OWM_IMAGES=ghcr.io/jannikherter/openwebmap\nOWM_VERSION=%s\nPACK_GRAPH=0\nVALHALLA_MEMORY=9g\nUID=%s\nGID=%s\n' "$V" "$(id -u)" "$(id -g)" >infra/.env
           mkdir -p data/valhalla data/tiles
           gh run download 51720904095 -n routing-luxembourg -D data/valhalla
           source scripts/data/regions.sh
@@ -76,14 +76,14 @@ jobs:
         run: |
           source t.sh
           setsid bash scripts/data/region-update.sh graph >cut.log 2>&1 &
-          until [[ -d data/valhalla-old && -d data/valhalla ]]; do sleep 0.1; done
+          until [[ -d data/valhalla-old && -d data/valhalla ]]; do kill -0 $! || { cat cut.log; exit 1; }; sleep 0.1; done
           kill -9 -- -$(pgrep -f "region-update.sh graph" | head -1); sleep 1
           tail -3 cut.log; ls -d data/valhalla*
           s=$SECONDS; bash scripts/data/region-update.sh graph; echo "AFTER THE CUT: $((SECONDS - s)) s"
           show "the release's graph live"; test -s data/valhalla-previous/valhalla_tiles.tar
       - name: The basemap's step (only Luxembourg's map) deletes the previous graph
         run: |
-          source t.sh
+          source t.sh; npm i -g pnpm@12 >/dev/null; pnpm install --frozen-lockfile --silent
           python3 -I - data/jobs/region-update/$GENERATION/generation.json <<'P'
           import json, sys
           g = json.load(open(sys.argv[1])); g["bbox"] = "5.7,49.4,6.6,50.2"; json.dump(g, open(sys.argv[1], "w"))
