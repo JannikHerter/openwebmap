@@ -127,7 +127,7 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
 
   So a larger `anywhere` is cheap, more areas are not. **Proven: a word in more than 64 areas keeps none of them** ("london: 518900 in 0, cut"; `AREAS` in `words.rs`): the pack doesn't know where London is.
   Also: words that a hyphen joins ("sa220", "plainesurmer") are in the pack, but the search doesn't use them; the densest word isn't always the town ("Tankstelle mit Shop, Budoradz").
-- **The repair:** `t3/search-word-areas` (on #934, no PR yet; 87 tests, fmt and clippy pass): the writer keeps the 64 areas with most of such a word's places if they have half of them; the reader looks for joined words, tries the words after the last comma as the town too,
+- **The repair: #1070** (`t3/search-word-areas`, on #934; tests, fmt and clippy pass, run 51821477026; reviewed): the writer keeps the 64 areas with most of such a word's places if they have half of them; the reader looks for joined words, tries the words after the last comma as the town too,
   looks in more areas (`wide_areas`) only if no place has all words; `anywhere` 256 kB. Measured on the old pack, without the towns' areas (run 51769053758): correct questions lost **31 -> 15**, misspelt ones 45 -> 46 to 49.
 
   | variant | correct lost | misspelt lost | pasted, mean / 95 % kB |
@@ -153,7 +153,7 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
 - **What typing costs in Europe** (74 addresses and names all over Europe, letter by letter, nothing loaded before, same run): first letter 394 kB (contract 325; the root is 213 of it), each further letter 54 kB in the middle and 473 at 95 %, a whole search 2.8 MB in the middle, 9.0 at 95 %.
   After the review (run 51811573074, `reviewed.md`, `reviewed-loads.txt`): the same 8 / 43 lost, pasted 1,025 kB, typing 3,360 kB a search on average. Not comparable with the 3,610 above: 18 of the 74 typed questions are others (`variants.mjs` draws them in the order the server answers; fix that before comparing traffic between runs).
   For Benelux with the small pack a first search was 638 kB. **Traffic is what is left to do for Europe, not quality.**
-- Module: 198,719 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
+- Module: 199,386 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
 - `main` moved on: #884 has it since 25 December (0 of 35,611 answers differ, run 51796544815). For the pack that means new names (`short`, `official`) and `house_parts` for Turkish quarters: check the reader and writer when the stack follows.
 
 ## All of Europe: the estimate before
