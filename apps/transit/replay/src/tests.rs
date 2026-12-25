@@ -149,7 +149,11 @@ fn nobody_beats_foresight() {
             assert!(ride::adaptive(&mut s, 2, 21_600, 3, m, false).arrival >= want.min(108_000), "seed {seed}");
         }
         assert!(ride::follow(&mut s, 2, 21_600, 3, &models[0]).arrival >= want.min(108_000), "seed {seed}");
-        let asked = [ride::follow(&mut s, 2, 21_600, 3, &models[2]).arrival, ride::paper(&mut s, 2, 21_600, 3, &models[2]).arrival];
+        let asked = [
+            ride::follow(&mut s, 2, 21_600, 3, &models[2]).arrival,
+            ride::paper(&mut s, 2, 21_600, 3, &models[2]).arrival,
+            ride::among(&mut s, 2, 21_600, 3, &models[2], false, 5).arrival,
+        ];
         assert!(asked.iter().all(|a| *a >= want.min(108_000)), "seed {seed}: {asked:?}");
     }
 }

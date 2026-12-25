@@ -101,6 +101,12 @@ pub struct Scan<'a> {
     pub off: Vec<bool>,
     /// per call: whoever sits in the trip gets off there, by the last plan
     exit: Vec<bool>,
+    /// `narrowed`: only the trips of `net` are looked at
+    narrowed: bool,
+    only: Vec<bool>,
+    net: Vec<u32>,
+    /// the news of this time, for a search that starts later
+    known: Option<i32>,
     pub best: i32,
     best_way: (u32, u32),
     pub scans: u64,
@@ -148,6 +154,10 @@ impl<'a> Scan<'a> {
             stay: Vec::new(),
             off: Vec::new(),
             exit: vec![false; w.calls.len()],
+            narrowed: false,
+            only: vec![false; trips],
+            net: Vec::new(),
+            known: None,
             best: NEVER,
             best_way: (NO, NO),
             scans: 0,
@@ -268,7 +278,8 @@ impl<'a> Scan<'a> {
         self.clear();
         self.scans += 1;
         let (w, now) = (self.w, here.now);
-        self.news(now);
+        let known = self.known.unwrap_or(now);
+        self.news(known);
         self.end_walk[dest as usize] = 0;
         w.walks[dest as usize].iter().for_each(|(s, t)| self.end_walk[*s as usize] = *t);
         for k in 0..2 {
@@ -317,7 +328,7 @@ impl<'a> Scan<'a> {
             if dep > until(self.best) {
                 break;
             }
-            self.forward(model, dep, c, now, maybe);
+            self.forward(model, dep, c, known, maybe);
         }
         self.side = side;
         self.main = main;
@@ -334,7 +345,7 @@ impl<'a> Scan<'a> {
         let t = w.trip_of[c as usize];
         let trip = &w.trips[t as usize];
         let told = trip.told <= now;
-        if trip.extra && !told {
+        if (trip.extra && !told) || (self.narrowed && !self.only[t as usize]) {
             return;
         }
         if matches!(model, Model::Point { wary: Some(_), .. }) && self.goes(model, c, trip, now).0 == 0.0 {
@@ -634,6 +645,43 @@ impl<'a> Scan<'a> {
             };
             (p >= least && go).then_some((*t, p))
         })
+    }
+
+    /// From now on only the trips that `most` ordinary searches find: the first arrival, the ones that leave after it, and from each change
+    /// the way on if it is missed, and so on. What was found before on this trip stays: a train that is a little late now looks as if its
+    /// change were lost, and mostly it isn't. 0: all trips again.
+    pub fn narrow(&mut self, here: Here, dest: u32, most: usize) {
+        self.narrowed = false;
+        if most == 0 {
+            self.net.drain(..).for_each(|t| self.only[t as usize] = false);
+            return;
+        }
+        let plain = Model::Point { buffer: 0, tight: 0.0, usual: Vec::new(), wary: None };
+        let mut found = Vec::new();
+        let mut asked = std::collections::HashSet::new();
+        let mut todo = std::collections::VecDeque::from([(here, 0)]);
+        self.known = Some(here.now);
+        for _ in 0..most {
+            let Some((at, later)) = todo.pop_front() else { break };
+            self.plan(at, dest, &plain, false, true);
+            let way = self.way(at.stop);
+            for (i, (on, off)) in way.iter().enumerate() {
+                found.extend([on, off].map(|c| self.w.trip_of[*c as usize]));
+                let call = &self.w.calls[*on as usize];
+                let leaves = call.dep + self.info[self.w.trip_of[*on as usize] as usize].late.max(0);
+                // missed: one is where the ride before ended, or still at the start
+                let from = if i == 0 { at.stop } else { self.w.calls[way[i - 1].1 as usize].stop };
+                let now = leaves + 1;
+                if (i > 0 || later < 4) && asked.insert((from, now)) {
+                    todo.push_back((Here { now, stop: from, ready: now, aboard: None }, if i == 0 { later + 1 } else { 0 }));
+                }
+            }
+        }
+        self.known = None;
+        found.extend(here.aboard.map(|c| self.w.trip_of[c as usize]));
+        found.iter().for_each(|t| self.only[*t as usize] = true);
+        self.net.extend(found);
+        self.narrowed = true;
     }
 
     /// The next stop after this call where the last plan gets off.

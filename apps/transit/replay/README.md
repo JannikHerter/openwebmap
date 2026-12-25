@@ -174,6 +174,17 @@ win is the difference between `today` and `strategy`. Judged by the minutes, eac
 - In between: both.
 - `once` against `once_guess`: what measured delays are worth to an app that doesn't follow.
 
+## Can the server find the strategy? (rules of 25 December 2026, 3:35, before the run)
+
+`strategy` looks at every vehicle of the country. MOTIS doesn't do that; it answers ordinary searches, several in one request. `net10` and `net30` weigh only
+the trips that 10 or 30 ordinary searches find (the first arrival, those that leave after it, from each change the way on if it is missed, and so on), and those found
+earlier on the same trip. On the try-out days, new questions (seed 7):
+
+- One of them keeps **nine tenths or more** of what `strategy` wins against `today`: the service can build the strategy from MOTIS' answers.
+- Neither does: the service needs a search of its own.
+
+`NET=1` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules.
+
 ## Data
 
 - Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss

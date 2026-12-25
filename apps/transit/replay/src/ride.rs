@@ -26,6 +26,11 @@ pub struct Trace {
 
 /// Decides anew at every stop and every few minutes.
 pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, spread: bool) -> Trace {
+    among(s, from, start, dest, model, spread, 0)
+}
+
+/// The same among the trips that so many ordinary searches find, each time anew (0: among all).
+pub fn among(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, spread: bool, searches: usize) -> Trace {
     let w: &World = s.w;
     let mut trace = Trace { arrival: GIVE_UP, ..Trace::default() };
     let mut here = Here { now: start, stop: from, ready: start, aboard: None };
@@ -33,6 +38,7 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
         if here.now >= GIVE_UP {
             break;
         }
+        s.narrow(here, dest, searches);
         s.plan(here, dest, model, spread && step == 0, false);
         if step == 0 && spread {
             trace.by = s.by(here, model, &[0.5, 0.8, 0.9, 0.95]);
@@ -101,6 +107,7 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
                 continue;
             }
             let leave = last || {
+                s.narrow(at, dest, searches);
                 s.plan(at, dest, model, false, false);
                 looked = now;
                 off = Some(std::mem::take(&mut s.off));
@@ -119,6 +126,7 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
         trace.took.push((on, c));
         here = Here { now, stop: w.calls[c as usize].stop, ready: now + 60, aboard: None };
     }
+    s.narrow(here, dest, 0);
     trace
 }
 
