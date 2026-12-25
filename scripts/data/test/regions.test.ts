@@ -94,6 +94,7 @@ describe("regions.sh", () => {
         countries: codes?.split(" "),
         bounds: box?.split(",").map(Number),
         roadLimitM: limit,
+        mapDate: "2026-12-08",
       });
     }
   });
