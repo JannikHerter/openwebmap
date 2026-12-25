@@ -13,6 +13,7 @@ import { useMapLayers } from "../map/layers.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
+import { useMovingParked } from "../parking/parked.ts";
 import { useAppState } from "../state.tsx";
 import { LayerLegend, useFolded } from "../ui/LayerLegend.tsx";
 import type { KeyItem } from "../ui/LegendKey.tsx";
@@ -87,8 +88,10 @@ export function StreetPhotosLayer({ browsing }: { browsing: boolean }) {
   const map = useMap();
   const [layers] = useMapLayers();
   const { measure, picking, view } = useAppState();
+  const movingParked = useMovingParked();
   const selecting = useRef(false);
-  selecting.current = Boolean(measure) || picking !== undefined || view === "addPlace";
+  selecting.current =
+    Boolean(measure) || picking !== undefined || view === "addPlace" || movingParked;
   const [open, setOpen] = useState<{
     lngLat: LngLat;
     selected?: StreetPicture | StreetPictureRef;
