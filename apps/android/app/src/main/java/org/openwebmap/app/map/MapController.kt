@@ -77,6 +77,8 @@ import org.openwebmap.app.core.model.AIR_COLORS
 import org.openwebmap.app.core.model.isOldReading
 import org.openwebmap.app.core.model.mapAirStations
 import org.openwebmap.app.core.model.IndoorFeature
+import org.openwebmap.app.core.model.Polygons
+import org.openwebmap.app.core.model.WARNING_COLORS
 import org.openwebmap.app.core.model.farFrom
 import org.openwebmap.app.core.model.levelsOf
 import org.openwebmap.app.core.model.otherFloorPois
@@ -251,6 +253,11 @@ private const val SRC_RADAR = "owm-radar"
 private const val SRC_RADAR_AROUND = "owm-radar-around"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
+private const val SRC_WARNINGS = "owm-warnings"
+private const val SRC_WARNING_GAPS = "owm-warnings-gaps"
+/** The area as published, of the warnings that were tapped. */
+private const val SRC_WARNINGS_EXACT = "owm-warnings-exact"
+private const val LAYER_WARNING_EDGES = "owm-warnings-edges"
 private const val LAYER_RADAR = "owm-radar"
 private const val LAYER_RADAR_AROUND = "owm-radar-around"
 
@@ -662,6 +669,7 @@ class MapController(
                 if (layers.indoor) syncIndoor(loaded)
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
+                if (warnings != null) syncWarnings(loaded)
                 if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
                 syncLayerStates(fresh = true)
@@ -917,6 +925,54 @@ class MapController(
             style.getLayer(LABELS_START_LAYER) != null -> style.addLayerBelow(layer, LABELS_START_LAYER)
             else -> style.addLayer(layer)
         }
+    }
+
+    private var warnings: WarningShapes? = null
+    private var warningAreas = FeatureCollection.fromFeatures(emptyList<Feature>())
+
+    /** The weather warnings layer (web: weather/WarningsLayer.tsx): areas in their severity's colour. Null: off. */
+    fun setWarnings(shapes: WarningShapes?) {
+        if (shapes === warnings) return
+        warnings = shapes
+        style?.let(::syncWarnings)
+    }
+
+    /** The tapped warnings' areas as published, as a dashed line. */
+    fun setWarningAreas(areas: List<Polygons>) {
+        warningAreas = FeatureCollection.fromFeatures(areas.map { Feature.fromGeometry(multiPolygon(it)) })
+        style?.getSourceAs<GeoJsonSource>(SRC_WARNINGS_EXACT)?.setGeoJson(warningAreas)
+    }
+
+    private fun syncWarnings(style: Style) {
+        val shapes = warnings
+        if (shapes == null) {
+            for (layer in listOf(SRC_WARNINGS_EXACT, LAYER_WARNING_EDGES, SRC_WARNINGS, SRC_WARNING_GAPS)) style.removeLayer(layer)
+            for (source in listOf(SRC_WARNINGS_EXACT, SRC_WARNINGS, SRC_WARNING_GAPS)) style.removeSource(source)
+            return
+        }
+        val existing = style.getSourceAs<GeoJsonSource>(SRC_WARNINGS)
+        if (existing != null) {
+            existing.setGeoJson(shapes.warnings)
+            style.getSourceAs<GeoJsonSource>(SRC_WARNING_GAPS)?.setGeoJson(shapes.gaps)
+            return
+        }
+        style.addSource(GeoJsonSource(SRC_WARNING_GAPS, shapes.gaps))
+        style.addSource(GeoJsonSource(SRC_WARNINGS, shapes.warnings))
+        style.addSource(GeoJsonSource(SRC_WARNINGS_EXACT, warningAreas))
+        style.addImage(SRC_WARNING_GAPS, hatchBitmap())
+        val color = match(get("level"), literal(WARNING_COLORS[0]), *WARNING_COLORS.mapIndexed { i, c -> stop(i, c) }.toTypedArray())
+        val outline = if (styleKind == MapStyleKind.LIGHT) "#1f2937" else "#f9fafb"
+        val layers = listOf(
+            FillLayer(SRC_WARNING_GAPS, SRC_WARNING_GAPS).withProperties(PropertyFactory.fillPattern(SRC_WARNING_GAPS)),
+            FillLayer(SRC_WARNINGS, SRC_WARNINGS).withProperties(PropertyFactory.fillColor(color), PropertyFactory.fillOpacity(0.35f)),
+            // (the more severe, the wider: not by colour alone)
+            LineLayer(LAYER_WARNING_EDGES, SRC_WARNINGS)
+                .withProperties(lineColor(color), lineWidth(interpolate(linear(), get("level"), stop(0, 1f), stop(2, 3f)))),
+            LineLayer(SRC_WARNINGS_EXACT, SRC_WARNINGS_EXACT).withProperties(lineColor(outline), lineWidth(2f), lineDasharray(arrayOf(2f, 1f))),
+        )
+        // under the rain radar, the air quality dots and the labels, whichever came first
+        val below = listOf(LAYER_RADAR_AROUND, LAYER_RADAR, LAYER_AIR, LABELS_START_LAYER).firstOrNull { style.getLayer(it) != null }
+        for (layer in layers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
     }
 
     private var styleKind = MapStyleKind.LIGHT

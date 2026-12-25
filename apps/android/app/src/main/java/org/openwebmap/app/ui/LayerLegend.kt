@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,6 +76,8 @@ internal class LegendCard(
     /** "Try again", offered when the layer failed. */
     val onRetry: (() -> Unit)? = null,
     val tag: String = "legend-$id",
+    /** The legend stays in every state: it has controls, like the time to look at. */
+    val always: Boolean = false,
     val body: (@Composable () -> Unit)? = null,
 )
 
@@ -135,7 +138,7 @@ internal fun LegendContent(card: LegendCard, onFold: (() -> Unit)?) {
         if (card.state == LayerState.Failed && card.onRetry != null) {
             TextButton(card.onRetry, Modifier.padding(start = 14.dp)) { Text(stringResource(R.string.tryAgain)) }
         }
-        val explains = card.state == null || card.state == LayerState.Loading || card.state is LayerState.Old
+        val explains = card.always || card.state == null || card.state == LayerState.Loading || card.state is LayerState.Old
         if (explains && card.body != null) Box(Modifier.padding(end = 12.dp, bottom = 10.dp)) { card.body.invoke() }
     }
 }
@@ -215,13 +218,14 @@ private fun KeySwatch(swatch: Swatch, onPhotos: Boolean) {
     }
 }
 
-/** An ordered scale with a name per colour. `label`: what it measures, for screen readers. */
+/** An ordered scale with a name per colour (one more: hatched). `label`: what it measures, for screen readers. */
 @Composable
 internal fun LegendSteps(label: String, colors: List<Color>, steps: List<String>) {
     Row(Modifier.semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         steps.forEachIndexed { i, step ->
             Column(Modifier.weight(1f)) {
-                ScaleSwatch(colors[i], Modifier.fillMaxWidth().height(8.dp))
+                val size = Modifier.fillMaxWidth().height(8.dp)
+                colors.getOrNull(i)?.let { ScaleSwatch(it, size) } ?: HatchSwatch(size)
                 Text(step, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -233,6 +237,20 @@ internal fun LegendSteps(label: String, colors: List<Color>, steps: List<String>
 internal fun ScaleSwatch(color: Color, modifier: Modifier) {
     val shape = RoundedCornerShape(4.dp)
     Box(modifier.background(color, shape).border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), shape))
+}
+
+/** The grey diagonals of an area without data, as the map hatches it. */
+@Composable
+private fun HatchSwatch(modifier: Modifier) {
+    val grey = Color(0xFF6B7280)
+    Canvas(modifier.clip(RoundedCornerShape(4.dp)).border(1.dp, grey, RoundedCornerShape(4.dp))) {
+        val step = 6.dp.toPx()
+        var x = 0f
+        while (x < size.width + size.height) {
+            drawLine(grey, Offset(x, 0f), Offset(x - size.height, size.height), 1.5.dp.toPx())
+            x += step
+        }
+    }
 }
 
 /** An ordered scale without names: one band of colours between the names of its two ends. */

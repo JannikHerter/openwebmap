@@ -390,6 +390,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Belgium; `/api/places/v1/air/stations`), faded where the reading is over two hours old, a
   legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
   every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
+- **Weather warnings** (layers menu): their areas in the colour of the severity, now and for the
+  next two days, countries without areas hatched; a tap zoomed out shows what holds there.
+  Asked again every 4 minutes while the app is on the screen, not offline and not while
+  navigating (web: `weather/WarningsLayer.tsx`; `ui/WarningsLayer.kt`,
+  `core/model/WarningsMap.kt`, [weather.md](data-sources/weather.md#on-the-map)).
 - **Legends and states of the map layers** (`ui/LayerLegend.kt`, `ui/MapLegends.kt`,
   `core/model/LayerState.kt`): a card for each layer that is on, with its colours and why the
   map shows nothing of it, foldable to a button; the web app's parts, described in
