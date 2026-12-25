@@ -87,7 +87,7 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `it-2024` | Italy: Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise | AGEA (Agenzia per le Erogazioni in Agricoltura) | WMTS `geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_2024/ImageServer/WMTS`, `GoogleMapsCompatible` (row before column), JPEG inside, transparent PNG at the edges, z0–18 | CC BY 4.0 (see below) | Ortofoto 2024: AGEA (CC BY 4.0) | 20 cm |
 | `it-2023` | Italy: Trentino-Alto Adige, Friuli-Venezia Giulia, Umbria, Lazio with the Vatican, Campania, Basilicata | AGEA | the same with `2023` | CC BY 4.0 (see below) | Ortofoto 2023: AGEA (CC BY 4.0) | 20 cm |
 | `it-2022` | Italy: Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna | AGEA | the same with `2022` | CC BY 4.0 (see below) | Ortofoto 2022: AGEA (CC BY 4.0) | 20 cm |
-| `pt-2025` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2025`, `Ortos2025-RGB` | CC BY 4.0 (see below) | Ortofotos 2025: Direção-Geral do Território (CC BY 4.0) | 25 cm, flown 2025 |
+| `pt-2025` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2025`, `Ortos2025-RGB` | CC BY 4.0 (see below) | Fonte: Direção-Geral do Território (DGT), Ortofotos 2025 (CC BY 4.0) | 25 cm, flown 2025 |
 | `es` | Spain with the Balearics, Ceuta and Melilla | IGN (PNOA) | WMS `www.ign.es/wms-inspire/pnoa-ma`, `OI.OrthoimageCoverage` | CC BY 4.0 (see below) | PNOA CC BY 4.0 scne.es (the wording the service asks for) | 25–50 cm |
 | `fr` | European France with Corsica, Monaco | IGN | WMS `data.geopf.fr/wms-r/wms`, `ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO`, from z19 `ORTHOIMAGERY.ORTHOPHOTOS` | Licence Ouverte 2.0 (see below) | BD ORTHO® © IGN 2026 (Licence Ouverte 2.0) | 20 cm |
 
@@ -110,8 +110,14 @@ cache and proxy) with the source named:
   4.0", with the right to "kopírovat, distribuovat, šířit"; view services must name the source
   as "ČÚZK, [rok]".
 - **Portugal**: DGT's [record of the 2025 photos](https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2025)
-  has the licence CC BY (`https://creativecommons.org/licenses/by/4.0/` in its RDF) and lists this WMS, whose
-  capabilities say "no conditions apply". Its [open data page](https://www.dgterritorio.gov.pt/dados-abertos)
+  lists this WMS (whose capabilities say "no conditions apply") and has the licence `cc-by`. Its
+  constraints, in the [portal's API](https://dados.gov.pt/api/1/datasets/ortofotos-25-cm-portugal-continental-2025/):
+  "Licença de utilização - CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Em qualquer
+  utilização ou divulgação da informação, deve ser atribuída a respetiva autoria à Direção-Geral do
+  Território (DGT), através da menção «Fonte: Direção-Geral do Território (DGT)», acompanhada da
+  referência à licença CC BY 4.0 e da indicação de eventuais alterações efetuadas à informação."
+  The credit has that line. We change nothing in the photos: at the border a tile is put together
+  with Spain's. DGT's [open data page](https://www.dgterritorio.gov.pt/dados-abertos)
   says of downloads: "A informação geográfica descarregada do Centro de Dados está sujeita a
   uma licença de utilização CC-BY 4.0, que permite a utilização livre e gratuita dos dados".
 - **Faroe Islands**: the agency's [terms](https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english):
@@ -120,7 +126,15 @@ cache and proxy) with the source named:
   commercial and non-commercial use". They prescribe the source line ("Data from the Faroese
   Environment Agency, Umhvørvisstovan:", the dataset, "webservice"), want a copy of or a link to the
   terms with it, and forbid use that looks like the agency's endorsement. "Føroyakort terms" in the
-  credit is that link.
+  credit is that link. One more condition (read 2026-12-25): "ensure that "The Faroese Environment
+  Agency, Umhvørvisstovan" appears on the front page of the service, if other sources are also
+  mentioned on the front page". Our front page is the map: while it shows the agency's photos, their
+  credit names the agency beside the other publishers in view (the Android app shows credits for 5
+  seconds when the satellite map is switched on, then only behind its ⓘ button). The
+  [legal notice](../../apps/web/public/legal-notice.html), in all six languages, always names it,
+  with the source line and the link to the terms. With the satellite map off, the map's own credits
+  don't name it (they do name OpenStreetMap, among others): we read the condition as being about the
+  data that is shown.
 - **Italy**: AGEA's records of the photos of
   [2022](https://data.europa.eu/data/datasets/agea-oi-ortoimmagini-m004),
   [2023](https://data.europa.eu/data/datasets/agea-oi-ortoimmagini-m005) and
