@@ -119,16 +119,16 @@ nothing found|at|Wien|zzyzx blörgh 12
 nothing found|es|Madrid|kjhgfdsa qwpoei
 `;
 
-// a kind of place near the map's middle (nearbyStep): countries | city | tag
+// a kind of place near the map's middle (nearbyStep): countries | city | its tags (categories.ts)
 const NEARBY = `
 de|Berlin|amenity:pharmacy
 de|München|shop:bakery
-nl|Utrecht|shop:supermarket
-at|Graz|shop:supermarket
+nl|Utrecht|shop:supermarket,shop:convenience,shop:greengrocer
+at|Graz|shop:supermarket,shop:convenience,shop:greengrocer
 ch|Bern|amenity:restaurant
 fr|Paris|amenity:pharmacy
 pl|Warszawa|amenity:pharmacy
-se|Umeå|shop:supermarket
+se|Umeå|shop:supermarket,shop:convenience,shop:greengrocer
 `;
 
 /** Typed letter by letter. The biased question of every letter counts, the first one everybody waits for. */
@@ -300,7 +300,7 @@ export function questions(seven: boolean, time: string): Question[] {
   for (const [kind, countries, from, text] of rows(TYPED))
     if (here(countries)) put(kind, "search", `${text} (${from})`, typed(text, city(from)));
 
-  for (const [countries, name, tag] of rows(NEARBY) as unknown as [string, string, string][]) {
+  for (const [countries, name, tags] of rows(NEARBY) as unknown as [string, string, string][]) {
     if (!here(countries)) continue;
     const [lon, lat] = city(name);
     const q = new URLSearchParams({
@@ -309,11 +309,11 @@ export function questions(seven: boolean, time: string): Question[] {
       radius: "1",
       limit: "50",
       lang: "de",
-      osm_tag: tag,
       radius_steps: "3,8,20",
       min_results: "20",
     });
-    put("category nearby", "search", `${tag} (${name})`, `/api/search/reverse?${q}`);
+    for (const tag of tags.split(",")) q.append("osm_tag", tag);
+    put("category nearby", "search", `${tags.split(",")[0]} (${name})`, `/api/search/reverse?${q}`);
   }
 
   const cities = EUROPE.filter((c) => here(c.country) && !["ua", "by"].includes(c.country));

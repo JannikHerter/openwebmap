@@ -78,10 +78,11 @@ internet between. Milliseconds: the first round, then the middle and slowest 5 %
 | map tile | 24 | 60 | 56 | 63 |
 
 ¹ The index fell out of memory during the run ([below](#the-index-falls-out-of-memory)). The same 83 searches had been asked twice just before it, so their first
-round shows search from memory. The letters weren't, so theirs doesn't.
+round shows search from memory. The letters and "what is here" weren't, so theirs doesn't.
 
 The questions were corrected after this run (150 m instead of 300 m and today's board for departures, all charging sources, traffic as
-the map asks for it, the height profile of long bike rides, categories by their tag). So don't compare those rows with a later run.
+the map asks for it, the height profile of long bike rides, border crossings of all routes, Wien–Bratislava instead of Gdańsk–Warszawa,
+categories by their tags). So don't compare those rows with a later run.
 
 ### The index falls out of memory
 

@@ -203,6 +203,8 @@ async function main() {
       const file = JSON.parse(readFileSync(f, "utf8")) as { at: string; answers: Answer[] };
       return { label: basename(f, ".json"), answers: file.answers };
     });
+    if (new Set(files.map((f) => f.label)).size < files.length)
+      throw new Error("--compare: two files of the same name, their columns would be too");
     console.log(table(merge(files), opts.fastest));
     return;
   }

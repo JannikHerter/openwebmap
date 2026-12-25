@@ -1114,6 +1114,7 @@ node scripts/bench/waits.ts --region seven --rounds 8 --fastest --only search,ro
 - **Reading the table:** a question's time is the middle of its rounds without the first, a row has the middle and the
   slowest 5 % of its questions (the slowest one if there are fewer than 20), and the middle of the first rounds in brackets.
   `scatter` says how far two rounds of the same question lie apart: a smaller difference says nothing.
+- **Failed answers are only counted, not timed.** With failures, don't trust a faster time: the slowest questions may be missing.
 - **On a busy machine** use `--fastest` and 8 rounds or more: other work makes an answer slower, never faster. It
   hides what a cache does, so look at the middle too when a service remembers its last answers.
 - **Neither round is surely "from memory" on the server:** the search index and the routing graph are much bigger than its
