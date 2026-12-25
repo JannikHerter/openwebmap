@@ -1,0 +1,99 @@
+name: Trial - our own addresses for all served countries
+# All twelve countries in one store, as the data scripts would make them: how long, how much memory and room. Then only
+# Belgium's records against the import of Belgium alone: with the neighbours' borders in the data, what of the differences
+# at the extract's edge is left?
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-twelve.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  DATE: 261219
+  REFERENCE_RUN: 51631320862
+  REFERENCE: reference-belgium-261219
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 300 }
+  twelve:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+          sudo apt-get install -y --no-install-recommends osmium-tool > /dev/null
+      - name: The extracts, as one
+        run: |
+          mkdir -p ~/in/pbf; cd ~/in/pbf
+          cat > sums <<'S'
+          77f19bf875ebdd64bb527f2aa1455eb7  germany.osm.pbf
+          354480fc31d1c23c838c0c93b97a878d  netherlands.osm.pbf
+          4f715b5867dc5eb2462059ce8c6ec9ac  belgium.osm.pbf
+          f1d56220210756fac9fb61113aff7a48  luxembourg.osm.pbf
+          455d54f8c39f438f27302095357675d2  austria.osm.pbf
+          73c6740615860471ad949c701241751c  liechtenstein.osm.pbf
+          f959b997bc58490adfad19393bc714d0  switzerland.osm.pbf
+          dd9156d772b208390e6ea38b4a27fa83  france.osm.pbf
+          f426845977c629d7d047205935389a63  monaco.osm.pbf
+          beff58ab01346de67fb6d4d20eebbbdb  denmark.osm.pbf
+          ee1a23cf5e2e0de75c6003c6435b13db  czech-republic.osm.pbf
+          bfbccec3c5110da7b51429cc87d8820b  slovenia.osm.pbf
+          S
+          while read -r _ f; do
+            curl -fsSL -A osm-replication-client --retry 6 --retry-delay 60 --retry-all-errors -o "$f" "https://download.geofabrik.de/europe/${f%.osm.pbf}-$DATE.osm.pbf"
+          done < sums
+          md5sum -c sums
+          time osmium merge --no-progress -o ../map.osm.pbf ./*.osm.pbf; cd ..; rm -r pbf; ls -l map.osm.pbf; df -h /
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-postcode-areas
+          persist-credentials: false
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: address-large-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --locked -p owm-places -p owm-living
+        working-directory: engine
+      - name: The store and its records
+        run: |
+          set -o pipefail
+          mkdir -p out ours; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g; nproc
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          timed "the store" $b/owm-living build ~/in/map.osm.pbf store 1024 | tail -12
+          rm ~/in/map.osm.pbf; df -h /
+          timed "all records" $b/owm-places records store 2>&1 | tail -20 | tee out/records.txt
+          $b/owm-living info store | tee out/store.txt; du -sh store; df -h /
+          timed "writing them out" $b/owm-places records store - | tee >(zstd -q -T2 -o ours/all.jsonl.zst) | grep -aoE '"country_code":"[a-z]{2}"' | sort | uniq -c | sort -rn > out/countries.txt
+          sleep 5; ls -l ours; head -30 out/countries.txt
+          # (postcodes nowhere: at the edge a neighbour's areas are whole, but not its border)
+          zstd -dc ours/all.jsonl.zst | grep -a '"osm.place.postcode"' > out/postcodes.jsonl
+          grep -avcE '"country_code":"[a-z]{2}"' out/postcodes.jsonl | sed 's/$/ postcodes without a country/' | tee -a out/countries.txt
+          grep -avE '"country_code":"[a-z]{2}"' out/postcodes.jsonl | head -20 || true
+          zstd -q --rm out/postcodes.jsonl
+      - name: Belgium's against its import
+        run: |
+          set -o pipefail
+          gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference
+          zstd -dc reference/dump.jsonl.zst | grep -a -E '"country_code":"be"|^\{"type":"(Nominatim|Country)' > reference/be.jsonl
+          zstd -dc ours/all.jsonl.zst | grep -a -E '"country_code":"be"|^\{"type":"(Nominatim|Country)' > ours/be.jsonl; wc -l reference/be.jsonl ours/be.jsonl
+          engine/target/release/owm-places score ours/be.jsonl reference/be.jsonl out/differences.tsv | tee out/score.txt
+          zstd -10 -q --rm out/differences.tsv
+      - if: always()
+        run: |
+          { echo '```'; cat out/times.txt out/records.txt out/store.txt out/countries.txt out/score.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-twelve
+          path: out/
+          retention-days: 30
