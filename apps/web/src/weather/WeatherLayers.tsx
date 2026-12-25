@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { ErrorBoundary } from "../ui/ErrorBoundary.tsx";
@@ -6,21 +6,36 @@ import { ErrorBoundary } from "../ui/ErrorBoundary.tsx";
 const RadarLayer = lazyNamed(() => import("./mapLayers.ts"), "RadarLayer");
 const AirQualityLayer = lazyNamed(() => import("./mapLayers.ts"), "AirQualityLayer");
 
-/** Rain radar and air quality: their code comes with the first, and stays to clear the map after it. */
+/** Rain radar and air quality: their code comes with the first use. */
 export function WeatherLayers() {
   const [{ radar, air }] = useMapLayers();
-  const [used, setUsed] = useState({ radar, air });
-  if ((radar && !used.radar) || (air && !used.air))
-    setUsed({ radar: radar || used.radar, air: air || used.air });
   return (
     <>
-      <ErrorBoundary>{used.radar ? <RadarLayer /> : null}</ErrorBoundary>
-      <ErrorBoundary>{used.air ? <AirQualityLayer /> : null}</ErrorBoundary>
+      <OnceUsed on={radar}>
+        <RadarLayer />
+      </OnceUsed>
+      <OnceUsed on={air}>
+        <AirQualityLayer />
+      </OnceUsed>
     </>
   );
 }
 
-/** Someone reaches for the layer picker. */
+/**
+ * A layer from its first use on: it stays when it is switched off, to clear the map. If its code
+ * couldn't be loaded, switching it off takes the message away and switching it on tries again.
+ */
+function OnceUsed({ on, children }: { on: boolean; children: ReactNode }) {
+  const [used, setUsed] = useState(on);
+  const [failed, setFailed] = useState(false);
+  if (on !== used && (on || failed)) {
+    setUsed(on);
+    setFailed(false);
+  }
+  return used ? <ErrorBoundary onFail={() => setFailed(true)}>{children}</ErrorBoundary> : null;
+}
+
+/** Someone reaches for the layer picker, or the map is drawn and the browser idle. */
 export function preloadWeatherLayers() {
   void RadarLayer.preload();
   void AirQualityLayer.preload();

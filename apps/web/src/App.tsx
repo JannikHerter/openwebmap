@@ -78,8 +78,8 @@ const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation")
 
 /**
  * Fetches the views most visits open soon: a category's places, whose chips are on the first
- * screen, once MapLibre is there; a place's card, street photos and directions once the map has
- * drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
+ * screen, once MapLibre is there; a place's card, street photos, directions and the weather layers
+ * once the map has drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
  * SearchChips and SearchBar get a head start.
  */
 function PreloadViews() {
@@ -94,6 +94,8 @@ function PreloadViews() {
         void PlaceCard.preload();
         void StreetViewer.preload();
         void DirectionsPanel.preload();
+        // switched on during navigation after a deploy, their old file would be gone: a reload ends it
+        preloadWeatherLayers();
       });
     };
     map.once("idle", preload);
