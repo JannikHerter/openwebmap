@@ -144,6 +144,8 @@ build, update-region) only there: through the links they change what the Docker 
   warnings as errors. Strings live in `res/values*/strings.xml`: a new one needs English, German,
   Dutch and French.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.
+- Name an action in a workflow by commit, with the version as a comment
+  (docs/development.md#pinned-actions). Dependencies are updated by one Dependabot pull request a week.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).
 - Feed parsers are **pure functions** with unit tests against fixtures in

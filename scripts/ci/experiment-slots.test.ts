@@ -71,6 +71,7 @@ it("every workflow is a known one or takes experiment slots", () => {
     "maplibre.yml",
     "merge-train.yml",
     "region-data.yml",
+    "security-scan.yml",
     "transit-import.yml",
     "web-e2e.yml",
     "web-perf.yml",
