@@ -1,5 +1,7 @@
 """rides.py A B: two unpacked copies of a feed. Every (day, all a passenger sees of the trip and its calls) of A must be in B and the other way round."""
 import collections, csv, datetime as dt, hashlib, io, os, sys
+# the columns of trips.txt that nigiri reads (trip.cc), without the ids: nobody sees the others
+READ = {"route_id", "trip_headsign", "trip_short_name", "direction_id", "shape_id", "bikes_allowed", "cars_allowed", "wheelchair_accessible", "pickup_type", "trip_route_type", "ticketing_trip_id", "ticketing_type"}
 W = "monday tuesday wednesday thursday friday saturday sunday".split(); LO, HI = dt.date(2026, 12, 18), dt.date(2027, 3, 2)
 def rows(d, n):
     p = os.path.join(d, n)
@@ -26,7 +28,7 @@ def load(d):
     pts = {}
     for r in rows(d, "shapes.txt"): i = r.pop("shape_id"); pts[i] = hashlib.blake2b(pts.get(i, b"") + repr(sorted(r.items())).encode(), digest_size=8).digest()
     for r in rows(d, "trips.txt"):
-        t = r.pop("trip_id"); s = r.pop("service_id"); [r.pop(c, 0) for c in ("vehicle_journey_code", "exceptional", "x_trip_desc", "x_shape_id_order")]; b = r.pop("block_id", "")
+        t = r.pop("trip_id"); s = r.pop("service_id"); b = r.pop("block_id", ""); r = {c: v for c, v in r.items() if c in READ}
         if "shape_id" in r: r["shape_id"] = pts.get(r["shape_id"], r["shape_id"] and "none")
         c = sorted(calls.pop(t, []))
         if not c: continue
