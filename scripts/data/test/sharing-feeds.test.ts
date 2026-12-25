@@ -26,14 +26,17 @@ interface Entry {
   url: string;
   country: string;
   credit: { name: string; licence: string; url: string };
+  docks?: boolean;
+  every?: number;
   header?: string;
 }
 const json = (env?: Record<string, string>) => JSON.parse(run(["json"], env).out) as Entry[];
+const withHeader = () => JSON.parse(run(["json-header"]).out) as Entry[];
 
 const systems = readFileSync(join(SCRIPTS, "sharing-feeds.jsonl"), "utf8")
   .trim()
   .split("\n")
-  .map((l) => JSON.parse(l) as Record<string, string>);
+  .map((l) => JSON.parse(l) as Record<string, string> & { docks?: true; every?: number });
 
 describe("sharing-feeds.jsonl", () => {
   it("says for every system where it is, its licence and where that was read, and whom to name", () => {
@@ -45,6 +48,7 @@ describe("sharing-feeds.jsonl", () => {
       expect(s.credit?.trim(), id).toBeTruthy();
       // share-alike: ODbL only with the French access point's conditions
       // (docs/data-sources/transit.md#licences-of-the-sharing-systems)
+      if (s.every) expect(s.every_at, id).toMatch(/^https:\/\//);
       if (s.licence?.startsWith("ODbL"))
         expect(s.licence_at, id).toMatch(/^https:\/\/transport\.data\.gouv\.fr\/datasets\//);
     }
@@ -54,7 +58,7 @@ describe("sharing-feeds.jsonl", () => {
 
   it("names an operator once for all its systems, with a licence the apps can link", () => {
     const byName = new Map<string, Set<string>>();
-    for (const { id, credit } of json()) {
+    for (const { id, credit } of [...json(), ...withHeader()]) {
       expect(licenseUrl(credit.licence), id).toMatch(/^https:/);
       byName.set(credit.name, (byName.get(credit.name) ?? new Set()).add(JSON.stringify(credit)));
     }
@@ -73,32 +77,37 @@ describe("sharing-feeds.jsonl", () => {
     expect(json({ REGION_COUNTRIES: "li" })).toEqual([]);
   });
 
-  it("gives MOTIS no system that needs a header, and the service its name", () => {
-    const entur = json().filter((s) => s.header);
+  it("has the systems that need a header only where an older service doesn't look", () => {
+    const entur = withHeader();
     expect(new Set(entur.map((s) => s.header))).toEqual(new Set(["ET-Client-Name"]));
+    expect(json().filter((s) => s.header || s.url.includes("entur"))).toEqual([]);
     expect(entur.every((s) => s.url.startsWith("https://api.entur.io/"))).toBe(true);
     const lines = run(["shell"]).out.trim().split("\n");
-    expect(lines.length).toBe(json().length - entur.length);
+    expect(lines.length).toBe(json().length);
     expect(lines.join("\n")).not.toContain("entur");
     expect(lines.every((l) => l.split("|").length === 4)).toBe(true);
   });
 });
 
 describe("sharing-feeds.py check", () => {
-  const check = (feeds: unknown) => {
-    const file = join(dir, "gbfs-feeds.json");
-    writeFileSync(file, JSON.stringify(feeds));
-    return run(["check", file]);
+  const check = (feeds: unknown, header?: unknown) => {
+    const files = [join(dir, "gbfs-feeds.json"), join(dir, "gbfs-header-feeds.json")] as const;
+    writeFileSync(files[0], JSON.stringify(feeds));
+    rmSync(files[1], { force: true });
+    if (header !== undefined) writeFileSync(files[1], JSON.stringify(header));
+    return run(["check", ...files]);
   };
   it("takes its own list, a part of it and one from before the credits", () => {
     const all = json();
+    expect(check(all, withHeader()).code).toBe(0);
+    expect(check(all, []).code).toBe(0);
     expect(check(all).code).toBe(0);
     expect(check([]).code).toBe(0);
-    expect(check(all.filter((s) => !s.header).map(({ id, url }) => ({ id, url }))).code).toBe(0);
+    expect(check(all.map(({ id, url }) => ({ id, url }))).code).toBe(0);
   });
   it("refuses any address, header or field it doesn't know", () => {
     const [a] = json();
-    const entur = json().find((s) => s.header);
+    const [entur] = withHeader();
     const { header: _, ...bare } = entur as Entry;
     for (const bad of [
       { ...a, url: "https://elsewhere.example/gbfs.json" },
@@ -106,13 +115,17 @@ describe("sharing-feeds.py check", () => {
       { ...a, id: [1] },
       { ...a, header: "Authorization" },
       { ...a, more: 1 },
+      { ...a, every: 60 },
       bare, // it would be asked without its header
+      entur, // the same, by an older service
       null,
     ]) {
       const r = check([bad]);
       expect(r.code, JSON.stringify(bad)).toBe(1);
       expect(r.err).toContain("is not a feed this box lists");
     }
+    for (const bad of [bare, { ...entur, header: "Authorization" }, a])
+      expect(check([], [bad]).err).toContain("gbfs-header-feeds.json: ");
     expect(check([a, a]).err).toContain("an id twice");
     expect(check({}).err).toContain("not a list");
   });

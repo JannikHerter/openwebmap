@@ -78,7 +78,7 @@ for f in feeds:
 if len({f["id"] for f in feeds}) != len(feeds):
     sys.exit(f"{name}: an id twice")
 ' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}" &&
-    python3 -I "$ROOT/scripts/data/sharing-feeds.py" check "$1/gbfs-feeds.json"
+    python3 -I "$ROOT/scripts/data/sharing-feeds.py" check "$1/gbfs-feeds.json" "$1/gbfs-header-feeds.json"
 }
 
 # "refresh-transit.sh check <data dir>": only these checks, on an import made elsewhere (the
