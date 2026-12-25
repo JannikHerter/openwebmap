@@ -6,12 +6,15 @@ defaults: { run: { shell: bash } }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 80 }
+    with: { jobs: 2, minutes: 240 }
   ways:
     needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    # (one runner's disk doesn't hold all the steps' downloads after each other)
+    strategy: { fail-fast: false, matrix: { include: [{ slot: 0, steps: terrain }, { slot: 1, steps: search layers graph }] } }
+    name: "${{ matrix.steps }}"
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 300
     env:
       GH_TOKEN: "${{ github.token }}"
       GH_REPO: "${{ github.repository }}"
@@ -20,6 +23,8 @@ jobs:
       OWM_IMAGES: ghcr.io/jannikherter/openwebmap
       OWM_VERSION: 66698897046c840186b56022247320fcc275e88e
       BASEMAP: 20261224.pmtiles
+      GEN: data-europe49-20261225
+      STEPS: "${{ matrix.steps }}"
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -32,4 +37,4 @@ jobs:
         run: docker ps -a; docker logs openwebmap-places-1 2>&1 | tail -30 || true; docker logs openwebmap-valhalla-1 2>&1 | tail -20 || true; df -h .
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: quiet, path: quiet.txt, retention-days: 14, if-no-files-found: ignore }
+        with: { name: "quiet-${{ matrix.slot }}", path: quiet.txt, retention-days: 14, if-no-files-found: ignore }
