@@ -107,7 +107,9 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb cz-brno cz-pid cz-pmdp eu-blablacar-bus eu-flixbus".split(" "),
+      ..."de nl lu ch al-tirana at-oebb cz-brno cz-pid cz-pmdp eu-blablacar-bus eu-flixbus".split(
+        " ",
+      ),
       ..."fi hr-zagreb ie ie-ferries is lv-vivi no rs-beograd rs-beograd-suburban".split(" "),
       ..."rs-nis se si-nap sk-bratislava de nl nl nl".split(" "),
       "prepare 52",
