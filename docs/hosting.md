@@ -943,7 +943,7 @@ look at the disk:
 
 ```bash
 rm -rf data/keep
-df -h data    # with the 48 countries in service: 75 GB free (estimate; the table below)
+df -h data    # with the 48 countries in service: 70 GB free (estimate; the table below)
 ```
 
 With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
@@ -1047,14 +1047,15 @@ generation under way.
 | the same with `PACK_GRAPH=0` | the graph and its bounds plain | 19 GB | 60 GB (measured) |
 | the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 22 GB | 85 GB (without that room they stay plain) |
 | `basemap` | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields; the previous graph is deleted before | 11 GB | 39 GB |
-| `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
+| `offline` | the packed routing tiles, then one region at a time: its old search file goes when the new one is listed | 4 GB | 15 GB |
 
 (Seven countries: the box on 2026-12-23. Europe: the sizes in
 [rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).)
 
 Until December 2026 the graph arrived next to the new basemap, which took 39 GB more. Now the peak is in `graph` with a plain graph, and in `offline`: the Android app's offline
 regions are recipes that read the basemap they were made from through a hard link, so the previous one (38 GB) stays until `offline` has
-listed the new regions. Taken all at once, as `remote-build.sh` stages them, the disk would hold ~330 GB.
+listed all the new regions. (A run that is cut leaves some regions new and the others as they were; both work, the next run builds
+them all.) Taken all at once, as `remote-build.sh` stages them, the disk would hold ~330 GB.
 The sum, part by part, and what to leave out if it gets too tight:
 [rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).
 

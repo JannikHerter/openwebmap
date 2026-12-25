@@ -11,6 +11,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -508,6 +509,93 @@ PY
     expect(fewer.status).not.toBe(0);
     expect(fewer.stderr).toContain("0 texts, the region the app offers now has 10");
     expect(readFileSync(catalog, "utf8")).toBe(now);
+  }, 90_000);
+
+  it("lists each region when it is built and removes its older files then", () => {
+    const root = join(dir, "one-by-one");
+    const out = join(root, "data/tiles/offline");
+    mkdirSync(join(root, "data/geocoder/index"), { recursive: true });
+    writeFileSync(join(root, "data/geocoder/index/meta.json"), "{}");
+    // the geocoder's container; before the second region it notes what is on the disk
+    writeFileSync(
+      join(root, "docker"),
+      `#!/bin/bash
+set -eu
+while [[ "$1" != offline ]]; do shift; done
+if [[ $7 == two ]]; then ls data/tiles/offline >before-two; [[ -z $FAIL ]] || exit 1; fi
+python3 -I - "data/tiles/offline/$(basename "$9")" "$5" "$7" <<'PY'
+import json, sqlite3, sys, zlib
+file, box, rid = sys.argv[1:]
+db = sqlite3.connect(file)
+db.execute("CREATE TABLE meta(k, v)")
+meta = {"format": "2", "region": rid, "bbox": json.dumps(list(map(float, box.split(",")))), "docs": "1", "word_block": "16", "doc_block": "16"}
+db.executemany("INSERT INTO meta VALUES (?,?)", meta.items())
+for name in "rec doc hn part pc nw npx cw cpx wl rev tri".split():
+    db.execute(f"CREATE TABLE {name}(i,z,b,id,j,s,w,k,n,p,c,d,t)")
+db.execute("INSERT INTO rec(i,z) VALUES (0,?)", [zlib.compress(bytes(16))])
+db.execute("INSERT INTO doc(b,z) VALUES (0,?)", [zlib.compress(b'{}\\n')])
+db.commit()
+PY
+`,
+      { mode: 0o755 },
+    );
+    const build = (env: Record<string, string> = {}) =>
+      spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), "luxembourg", "two"], {
+        env: {
+          PATH: `${root}:${process.env.PATH}`,
+          GEOCODER_IMAGE: "test",
+          OFFLINE_WIKI: "0",
+          OFFLINE_ROOT: root,
+          REGION: `two\tTwo\t${BBOX}`,
+          BASEMAP: join(dir, "basemap.pmtiles"),
+          VALHALLA_TILES_TAR: join(dir, "valhalla_tiles.tar"),
+          FAIL: "",
+          ...env,
+        },
+        encoding: "utf8",
+        timeout: 30_000,
+      });
+    const listed = () =>
+      JSON.parse(readFileSync(join(out, "regions.json"), "utf8")).regions as {
+        id: string;
+        built: string;
+      }[];
+    const files = (list: string[], id: string) => list.filter((f) => f.startsWith(`${id}.`));
+    const first = build();
+    expect(first.status, first.stdout + first.stderr).toBe(0);
+    const [lux, two] = listed();
+    expect([lux?.id, two?.id]).toEqual(["luxembourg", "two"]);
+    const complete = files(readdirSync(out), "luxembourg").length;
+
+    // the second region fails: the first is new, the second as it was, both with all their files
+    const cut = build({ FAIL: "1" });
+    expect(cut.status).not.toBe(0);
+    const after = listed();
+    expect(after.map((r) => r.id)).toEqual(["luxembourg", "two"]);
+    expect(after[0]?.built).not.toBe(lux?.built);
+    expect(after[1]).toEqual(two);
+    // the first one's older files were gone before the second one's were cut
+    const then = files(readFileSync(join(root, "before-two"), "utf8").split("\n"), "luxembourg");
+    expect(then).toHaveLength(complete);
+    expect(then.every((f) => f.startsWith(`luxembourg.${after[0]?.built}.`))).toBe(true);
+    expect(existsSync(join(out, `two.${two?.built}.search.sqlite`))).toBe(true);
+
+    // a list that got lost: the regions not built yet are in the next one all the same
+    rmSync(join(out, "regions.json"));
+    expect(build({ FAIL: "1" }).status).not.toBe(0);
+    after[0] = listed()[0] as (typeof after)[0];
+    expect(listed()[1]).toEqual(two);
+
+    // no room: nothing is cut, the list stays
+    const full = build({ DISK_MARGIN_GB: "9999999" });
+    expect(full.status).not.toBe(0);
+    expect(full.stderr).toContain("not enough disk for luxembourg");
+    expect(listed()).toEqual(after);
+
+    const again = build({ DISK_MARGIN_GB: "0" });
+    expect(again.status, again.stdout + again.stderr).toBe(0);
+    expect(files(readdirSync(out), "two")).toHaveLength(complete);
+    expect(files(readdirSync(out), "luxembourg")).toHaveLength(complete);
   }, 90_000);
 
   // (shown as skipped where the pmtiles tool isn't installed; CI's check job installs it)

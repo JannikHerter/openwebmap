@@ -30,7 +30,8 @@
 # <build> is the time of the build and a random part (20261128T130623Z3f9a1c0b: no two
 # servers' builds share a name). A build's files never change: the app
 # continues a download that was cut off by asking for the rest of the same file, which must
-# not be another build's. Older builds are removed once the list names the new one.
+# not be another build's. A region's older builds are removed as soon as the list names its new
+# one, right after it is built: a run that is cut leaves some regions new and the others as they were.
 #
 #   scripts/data/build-offline.sh              # all regions of offline-regions.tsv
 #   scripts/data/build-offline.sh nederland    # only these
@@ -75,7 +76,8 @@
 #      none yet) or 0 (search files without texts),
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it), PACK_JOBS (processes
 #      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
-#      recipes), VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
+#      recipes), DISK_MARGIN_GB (free disk that has to stay: stops before a region that needs it),
+#      VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
 set -euo pipefail
 # OFFLINE_ROOT selects the checkout holding the data and the geocoder image
 # settings. Always read the region list and helper scripts beside this script.
@@ -314,6 +316,21 @@ PY
   exit 0
 fi
 
+# DISK_MARGIN_GB: stops before what could leave less than that free
+room_for() { # <bytes> <what>
+  local free
+  [[ -n ${DISK_MARGIN_GB:-} ]] || return 0
+  free="$(df -B1 --output=avail "$OUT" | tail -n 1)"
+  ((free >= $1 + DISK_MARGIN_GB * 1000000000)) || {
+    echo "not enough disk for $2: about $(($1 / 1000000)) MB, $((free / 1000000)) MB free, of which $DISK_MARGIN_GB GB stay free. The regions listed so far stay" >&2
+    exit 1
+  }
+}
+# <region>: its files now, those that are no recipes (nearly all of it is the search file)
+region_bytes() {
+  find -H "$OUT" -maxdepth 1 -type f -name "$1.*" -printf '%s\n' | awk '{ n += $1 } END { printf "%.0f", n }'
+}
+
 # the main archives the builds are cut from, named after their size and time (the same name for
 # the same archive): the maps linked, the routing graph's tiles packed once
 ROUTING_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$TILES_TAR" "$OUT/.sources" routing)
@@ -324,70 +341,25 @@ POIS_SRC=""
 # packing the whole graph first would cost one region's build its 2.9 GB and 15 minutes)
 if [[ $OFFLINE_FILES == 0 ]] && [[ ! -s $ROUTING_SRC.packed || ! -s $ROUTING_SRC.packed.idx ]]; then
   echo "==> packing the routing tiles of $(basename "$ROUTING_SRC") once for all regions"
+  # (Europe's packed to 37 %)
+  room_for $(($(stat -Lc %s "$TILES_TAR") * 40 / 100)) "the packed routing tiles"
   nice -n 10 python3 "$scripts/offline-virtual.py" store "$TILES_TAR" "$ROUTING_SRC"
 fi
 export ROUTING_SRC MAP_SRC POIS_SRC
 
-completed=()
-while IFS=$'\t' read -r id name bbox country; do
-  [[ -z $id ]] && continue
-  if (($# > 0)) && [[ ! " $* " == *" $id "* ]]; then continue; fi
-  [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "not a region id: $id" >&2; exit 1; }
-  # the time and a random part: two servers' builds of one second are never of one name (the
-  # app takes files of the name it is downloading as that build's)
-  build=$(date -u +%Y%m%dT%H%M%SZ)$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
-  echo "==> $id ($name, $bbox), build $build"
-  # the routing tiles first (as recipes, see above): the build counts once its map is there
-  files="$OUT/$id.$build"
-  python3 "$scripts/offline-virtual.py" routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual"
-  [[ $OFFLINE_FILES != 0 ]] || python3 "$scripts/offline-virtual.py" packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
-  cut_search "$id" "$build" "$bbox"
-  with_pois=0
-  if [[ -n $POIS_SRC ]]; then
-    python3 "$scripts/offline-virtual.py" pois "$POIS_SRC" "$bbox" "$POIS_MAXZOOM" "$files.pois.pmtiles.virtual"
-    if [[ -s $files.pois.pmtiles.virtual ]]; then with_pois=1; fi
-  fi
-  python3 "$scripts/offline-virtual.py" map "$MAP_SRC" "$bbox" "$MAP_MAXZOOM" "$files.pmtiles.virtual.part"
-  if [[ $OFFLINE_FILES != 0 ]]; then
-    if [[ $with_pois == 1 ]]; then
-      nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.pois.pmtiles.virtual" "$files.pois.pmtiles"
-      rm "$files.pois.pmtiles.virtual"
-    fi
-    # the files themselves, out of the recipes (the map still as .part: see below)
-    nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.routing.tar.virtual" "$files.routing.tar"
-    rm "$files.routing.tar.virtual"
-    pack_routing "$id" "$build"
-    nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.pmtiles.virtual.part" "$files.pmtiles.part"
-    rm "$files.pmtiles.virtual.part"
-  fi
-  # what this build was cut with, beside it: the list takes the box from here, never from a
-  # line of offline-regions.tsv edited since
-  python3 - "$name" "$bbox" "$with_pois" "$country" "$OUT/$id.$build.json" <<'PY'
-import json, sys
-_, name, box, pois, country, path = sys.argv
-with open(path, "w", encoding="utf-8") as f:
-    json.dump({"name": name, "bbox": list(map(float, box.split(","))), "pois": pois == "1",
-               **({"country": country} if country else {})}, f, ensure_ascii=False)
-PY
-  if [[ $OFFLINE_FILES != 0 ]]; then
-    mv "$files.pmtiles.part" "$files.pmtiles"
-  else
-    mv "$files.pmtiles.virtual.part" "$files.pmtiles.virtual"
-  fi
-  completed+=("$id.$build")
-done <<<"$regions"
-check_search_source
-
 # the list for the app: the newest complete build of each region, how large, and from when;
-# then away with the builds it no longer names
+# then away with the builds it no longer names. With a region: only its entry and its older builds
+# (each region as soon as it is built, so that its old and new search file are there twice, not
+# those of all regions). Without: the whole list, and the archives no listed build reads.
 # (the archives of this run stay, also when no build was made of them; with
 # OFFLINE_FILES=1 nothing needs them)
 keep_sources=("$ROUTING_SRC" "$MAP_SRC" ${POIS_SRC:+"$POIS_SRC"})
 [[ $OFFLINE_FILES == 0 ]] || keep_sources=()
-python3 -I - "$scripts/offline-virtual.py" "$OUT" "$regions" "${completed[*]}" "${keep_sources[@]}" <<'PY'
+publish() { # <region or ""> <the builds of this run>
+  python3 -I - "$scripts/offline-virtual.py" "$OUT" "$regions" "$1" "$2" "${keep_sources[@]}" <<'PY'
 import glob, json, os, re, runpy, sys
 fmt = runpy.run_path(sys.argv[1])["search_format"]
-out, definitions, completed, *sources_now = sys.argv[2:]
+out, definitions, only, completed, *sources_now = sys.argv[2:]
 current = dict(pair.split(".", 1) for pair in completed.split())
 def fsize(path):
     # a file, or its recipe (offline-virtual.py: the size is in its first line)
@@ -402,7 +374,10 @@ lines = definitions.splitlines()
 try:
     before = json.load(open(f"{out}/regions.json", encoding="utf-8"))["regions"]
 except (OSError, ValueError, KeyError):
-    before = []
+    before = None
+# (no list to add to: all regions from what is on the disk, as without a region)
+alone = only and before is not None
+before = before or []
 named = {line.split("\t")[0] for line in lines}
 # what the list said of each build: a build's box and name are those it was cut with, also
 # when offline-regions.tsv has been edited since (only a new build takes the new box)
@@ -411,6 +386,9 @@ lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) f
 regions, keep, gone = [], {"regions.json"}, []
 for line in lines:
     rid, name, bbox = line.split("\t")[:3]
+    if alone and rid != only:
+        regions += [r for r in before if r["id"] == rid]
+        continue
     # Check the exact output from this run. A clock adjustment or a second
     # build in the same second can put a stale build last in filename order.
     builds = [current[rid]] if rid in current else sorted(
@@ -486,9 +464,16 @@ removed = 0
 ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|pois\.pmtiles|routing\.tar|routing\.tar\.gz|search\.sqlite|json)(\.virtual)?")
 for path in glob.glob(f"{out}/*"):
     name = os.path.basename(path)
+    if only and not name.startswith(only + "."):
+        continue
     if os.path.isfile(path) and ours.fullmatch(name) and name not in keep:
         os.remove(path)
         removed += 1
+if only:
+    if gone:
+        sys.exit(f"{only}: its new search index is missing or damaged")
+    print(f"    listed, {removed} older file(s) removed")
+    sys.exit()
 # the main archives no listed build is cut from any more (an older graph or map, kept for the
 # builds of before: they go now, and their space with them); those of this run stay
 used = {os.path.abspath(p) for p in sources_now if p.endswith(".pmtiles")}
@@ -509,3 +494,61 @@ print(f"==> {len(regions)} region(s) in {out}/regions.json" + (f", {removed} old
 if gone:
     sys.exit("listed search indexes missing or changed (build these regions anew): " + " ".join(gone))
 PY
+}
+
+completed=()
+while IFS=$'\t' read -r id name bbox country; do
+  [[ -z $id ]] && continue
+  if (($# > 0)) && [[ ! " $* " == *" $id "* ]]; then continue; fi
+  [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "not a region id: $id" >&2; exit 1; }
+  # the time and a random part: two servers' builds of one second are never of one name (the
+  # app takes files of the name it is downloading as that build's)
+  # (what it has now stays until the new build is listed. Three times: adding the texts rewrites
+  # the search file through a copy)
+  room_for $(($(region_bytes "$id") * 3)) "$id"
+  build=$(date -u +%Y%m%dT%H%M%SZ)$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+  echo "==> $id ($name, $bbox), build $build"
+  # the routing tiles first (as recipes, see above): the build counts once its map is there
+  files="$OUT/$id.$build"
+  python3 "$scripts/offline-virtual.py" routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual"
+  [[ $OFFLINE_FILES != 0 ]] || python3 "$scripts/offline-virtual.py" packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
+  cut_search "$id" "$build" "$bbox"
+  with_pois=0
+  if [[ -n $POIS_SRC ]]; then
+    python3 "$scripts/offline-virtual.py" pois "$POIS_SRC" "$bbox" "$POIS_MAXZOOM" "$files.pois.pmtiles.virtual"
+    if [[ -s $files.pois.pmtiles.virtual ]]; then with_pois=1; fi
+  fi
+  python3 "$scripts/offline-virtual.py" map "$MAP_SRC" "$bbox" "$MAP_MAXZOOM" "$files.pmtiles.virtual.part"
+  if [[ $OFFLINE_FILES != 0 ]]; then
+    if [[ $with_pois == 1 ]]; then
+      nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.pois.pmtiles.virtual" "$files.pois.pmtiles"
+      rm "$files.pois.pmtiles.virtual"
+    fi
+    # the files themselves, out of the recipes (the map still as .part: see below)
+    nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.routing.tar.virtual" "$files.routing.tar"
+    rm "$files.routing.tar.virtual"
+    pack_routing "$id" "$build"
+    nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.pmtiles.virtual.part" "$files.pmtiles.part"
+    rm "$files.pmtiles.virtual.part"
+  fi
+  # what this build was cut with, beside it: the list takes the box from here, never from a
+  # line of offline-regions.tsv edited since
+  python3 - "$name" "$bbox" "$with_pois" "$country" "$OUT/$id.$build.json" <<'PY'
+import json, sys
+_, name, box, pois, country, path = sys.argv
+with open(path, "w", encoding="utf-8") as f:
+    json.dump({"name": name, "bbox": list(map(float, box.split(","))), "pois": pois == "1",
+               **({"country": country} if country else {})}, f, ensure_ascii=False)
+PY
+  if [[ $OFFLINE_FILES != 0 ]]; then
+    mv "$files.pmtiles.part" "$files.pmtiles"
+  else
+    mv "$files.pmtiles.virtual.part" "$files.pmtiles.virtual"
+  fi
+  check_search_source
+  publish "$id" "$id.$build"
+  completed+=("$id.$build")
+done <<<"$regions"
+check_search_source
+
+publish "" "${completed[*]}"
