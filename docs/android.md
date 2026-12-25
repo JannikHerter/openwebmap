@@ -223,7 +223,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
   now, at a time or arrive by one, step-free walks, local and regional transport only, earlier
-  and later connections). A walk of
+  and later connections; an open one follows its trains,
+  [An open connection](data-sources/transit.md#an-open-connection)). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
   as the server names them with the answer (`TransitCredits`) and link to its page with all of

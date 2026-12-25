@@ -59,6 +59,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
@@ -3402,6 +3403,63 @@ open class AppFlowTest : AppTest() {
         waitForTag("itinerary-0")
         waitForTag("transitWalk")
     }
+
+    @Test
+    fun anOpenConnectionFollowsItsTrains() {
+        val rb = "20261120_18:52_de_3485890759"
+        val ice = "20261120_12:00_de_3486155551"
+        val next = "20261120_15:47_de_3485575715"
+        fakeHttp().runsLate = mapOf(rb to 0, ice to 6)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        // the list alone asks for nothing
+        clock("17:47")
+        assertEquals(emptyList<String>(), fakeHttp().runsAsked.toList())
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.tripLive, at("17:47")))
+        assertEquals(setOf(rb, ice), fakeHttp().runsAsked.toSet())
+        assertEquals(0, shown("tripFails"))
+        waitForText(app.getString(R.string.tripDepartureChanged, "ICE 118", "Köln Messe/Deutz Bf", at("18:04"), at("17:58")))
+        waitForText(app.getString(R.string.tripArrivalChanged, at("18:32"), at("18:26")))
+        saveScreen("transit-live")
+        // a minute later the first train is late: the ICE leaves too soon, the next one doesn't
+        pressBack()
+        waitForTag("itinerary-0")
+        clock("17:49")
+        fakeHttp().runsLate = mapOf(rb to 12, ice to 6, next to 3)
+        fakeHttp().runsAsked.clear()
+        tap("itinerary-0")
+        waitForTag("tripFails")
+        assertEquals(setOf(rb, ice, next), fakeHttp().runsAsked.toSet())
+        waitForText(app.getString(R.string.tripChangeFails, "Köln Messe/Deutz Bf", "ICE 118", at("18:04"), at("18:08")))
+        saveScreen("transit-live-fails")
+        scrollToInSheet("noTimeToChange")
+        saveScreen("transit-live-fails-change")
+        // nothing answers: the times stay, and say how old they are
+        pressBack()
+        waitForTag("itinerary-0")
+        clock("17:51")
+        fakeHttp().runsLate = emptyMap()
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.tripStale, at("17:49")))
+        assertEquals(1, shown("tripFails"))
+        val searches = fakeHttp().planQueries.size
+        tap("tripSearchAgain")
+        waitForTag("itinerary-0")
+        compose.waitUntil("a new search", 5_000) { fakeHttp().planQueries.size > searches }
+    }
+
+    private fun ofThatDay(utc: String) = java.time.Instant.parse("2026-11-20T$utc:00Z").toEpochMilli()
+
+    private fun clock(utc: String) {
+        app.container.clock = { ofThatDay(utc) }
+    }
+
+    private fun at(utc: String) = clockTime(app, ofThatDay(utc))
 
     @Test
     fun publicTransportListsConnectionsAndOpensOne() {
