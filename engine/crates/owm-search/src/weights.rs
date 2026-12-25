@@ -88,6 +88,10 @@ pub struct Weights {
     /// text_exact, the full importance for a prefix). The Tübingen theatre once called "Löwen"
     /// (importance 0.35, 70 km away) came before the hotel "Löwen" at the map's centre.
     pub old_exact: f64,
+    /// reranker score of a query that is a short name of a few letters (short_name) typed in small
+    /// letters: as a name that starts with it, or "ber" and "ham" would find what is abbreviated so
+    /// before Berlin and Hamburg. In capitals, and longer ("kadewe"): as an exact name (0.95).
+    pub short_start: f64,
     /// a place in another country than the map's centre loses this much of its location score,
     /// in full from 100 km on: zoomed out, "Saint-Denis" 200 km away counts as near as the one
     /// 20 km away, and there is one in every country around
@@ -149,6 +153,7 @@ impl Default for Weights {
             strong_near: 0.3,
             local_exact: 0.999,
             old_exact: 0.9,
+            short_start: 0.8,
             abroad: 0.3,
             abroad_weak: 0.25,
             far_typed: 0.5,
@@ -206,6 +211,7 @@ impl Weights {
                     "strong_near" => w.strong_near = v,
                     "local_exact" => w.local_exact = v,
                     "old_exact" => w.old_exact = v,
+                    "short_start" => w.short_start = v,
                     "abroad" => w.abroad = v,
                     "abroad_weak" => w.abroad_weak = v,
                     "far_typed" => w.far_typed = v,

@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { box, button, click, openApp, screen, waitFor } from "../test/app.tsx";
+import { box, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
 import { askedRouter, straightRoutes } from "../test/router.ts";
 
 const isochrone = {
@@ -59,4 +59,24 @@ test("a place's card opens the reachable view, Back returns to it; a failure is 
   await waitFor(() => expect(app.$(".reach .status.error")).not.toBeNull());
   await click(app.$(".search-bar button[aria-label=Back]"));
   screen.getByRole("article", { name: "Kölner Dom" });
+});
+
+test("too many requests from here: the panel says so, not that the service is down", async () => {
+  const refused = () => Response.json({ error: "too many requests, try later" }, { status: 429 });
+  await openApp(`/?reach=${DOM}&mode=bicycle&min=15`, {
+    routes: {
+      "/api/route/isochrone": refused,
+      "/api/route/route": refused,
+      "/api/search/api": refused,
+    },
+  });
+  const said = /too many requests from your connection/;
+  expect((await screen.findByText(said)).closest(".reach")).not.toBeNull();
+  await click(button("Directions from here"));
+  await fill(box("Destination"), "Bonn");
+  expect((await screen.findByRole("alert")).textContent).toMatch(said);
+  await openApp("/?dir=6.958300,50.941300;7.1,50.73&mode=auto", {
+    routes: { "/api/route/route": refused },
+  });
+  expect((await screen.findByRole("alert")).textContent).toMatch(/too many.*Try again/s);
 });

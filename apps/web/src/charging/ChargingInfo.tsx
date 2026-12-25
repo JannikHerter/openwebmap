@@ -23,6 +23,11 @@ const SOURCES: Record<ChargeLocation["source"], string> = {
   bnetza: "Bundesnetzagentur (CC BY 4.0)",
   bfe: 'Bundesamt für Energie BFE, "Ladestationen für Elektroautos" (Opendata BY ASK)',
   ecomovement: "Eco-Movement (CC BY 4.0)",
+  irve: "Base nationale IRVE, transport.data.gouv.fr (Licence Ouverte 2.0)",
+  fintraffic: "Fintraffic / digitraffic.fi (CC BY 4.0), modified",
+  vialietuva: "Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified",
+  tii: "Transport Infrastructure Ireland (CC BY 4.0), modified",
+  yme: "Υπουργείο Υποδομών και Μεταφορών / data.gov.gr (CC BY 4.0), modified",
 };
 
 /** "Source: …" for the lists and the EV planner, each publisher once (the terms ask for it). */
@@ -34,7 +39,7 @@ export function isChargingStation(place: Place): boolean {
   return place.category === "amenity=charging_station";
 }
 
-/** Live availability for a charging station (NL, LU, DE, CH feeds; BE without live state), refreshed every minute. */
+/** Live availability for a charging station (docs/data-sources/charging.md; BE without live state), refreshed every minute. */
 export function ChargingInfo({ place }: { place: Place }) {
   const [loc, setLoc] = useState<ChargeLocation | undefined>();
   const [fetched, setFetched] = useState<string | undefined>();

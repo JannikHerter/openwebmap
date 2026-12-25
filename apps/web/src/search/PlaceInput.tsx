@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { LngLat } from "../lib/geo.ts";
+import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
@@ -189,7 +190,7 @@ export function PlaceInput({
   const [stores, setStores] = useState<Place[]>([]);
   /** `brand` as of the last answer, for a choice made before the next render (Enter early). */
   const brandRef = useRef<BrandMatch | undefined>(undefined);
-  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | Failure>("idle");
   const [focused, setFocused] = useState(false);
   /** Still as `quietFocus` left it: the suggestions stay closed. */
   const [quiet, setQuiet] = useState(quietFocus);
@@ -364,7 +365,8 @@ export function PlaceInput({
             else if (first) void chooseRef.current(first);
           }
         } catch (err) {
-          if ((err as Error).name !== "AbortError" && id === sent.current) setStatus("error");
+          if ((err as Error).name !== "AbortError" && id === sent.current)
+            setStatus(failureOf(err));
         } finally {
           if (searches.get(key) === request) searches.delete(key);
         }
@@ -455,7 +457,11 @@ export function PlaceInput({
     for (const [i, p] of ownMatches.entries()) {
       if (p.isPin || p.kind !== "city" || p.category !== "boundary=administrative") continue;
       if (fresh) ownMatches[i] = results.find((r) => r.id === p.id) ?? p;
-      else if (!matchesValue && status !== "error" && p.name.toLocaleLowerCase() === query) {
+      else if (
+        !matchesValue &&
+        (status === "idle" || status === "loading") &&
+        p.name.toLocaleLowerCase() === query
+      ) {
         ownMatches.length = i;
         break;
       }
@@ -831,9 +837,13 @@ export function PlaceInput({
               {t("noResults")}
             </div>
           ) : null}
-          {status === "error" ? (
+          {status === "error" || status === "too-many" ? (
             <div className="result-status error" role="alert">
-              {navigator.onLine ? t("searchError") : t("searchOffline")}
+              {status === "too-many"
+                ? t("tooManyRequests")
+                : navigator.onLine
+                  ? t("searchError")
+                  : t("searchOffline")}
             </div>
           ) : null}
           {/* also below results: the one searched for may not be among them */}
