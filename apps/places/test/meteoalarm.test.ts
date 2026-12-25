@@ -331,6 +331,11 @@ describe("polling MeteoAlarm", () => {
     expect(await store.loadAreas()).toBe(2);
     await store.poll(DURING);
     expect(at(store)).toEqual(["meteoalarm:coded:0"]);
+    // EUMETNET's outline is not passed on: the map doesn't draw it and says that one is missing
+    const all = new WarningStore("test", impl, [], { store, own: [], asked: [] });
+    expect(all.onMap(["ch"], ["meteoalarm"], DURING).warnings).toEqual([]);
+    expect(all.areasOf(["meteoalarm:coded:0"], DURING).areas).toEqual([]);
+    expect(store.mapFeeds(DURING)).toMatchObject([{ country: "ch", missing: true }]);
   });
 });
 

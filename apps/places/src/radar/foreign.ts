@@ -1,3 +1,4 @@
+import { feedOf, type OnDemand } from "../feeds.ts";
 import { type ForeignLayers, type RainClasses, rainClasses } from "./composite.ts";
 import {
   NOWCAST_MAX_OFFSET,
@@ -54,6 +55,7 @@ class Quiet extends Error {}
  * someone looks at the radar (the frames are made then), each file once.
  */
 export class ForeignRadar {
+  private readonly status = { ch: feedOf("radar-ch"), at: feedOf("radar-at") };
   private readonly fetchImpl: typeof fetch;
   private readonly userAgent: string;
   private readonly rzc = new Map<number, RainClasses | { failedAt: number; gap: boolean }>();
@@ -66,6 +68,20 @@ export class ForeignRadar {
   constructor(userAgent: string, fetchImpl: typeof fetch = globalThis.fetch) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
+  }
+
+  onDemand(): OnDemand[] {
+    const { ch, at } = this.status;
+    return [
+      {
+        feed: ch,
+        ask: async () => {
+          // (a file is out within RZC_LATE_MS)
+          if (!(await this.swiss(Date.now() - RZC_LATE_MS))) throw new Error("no composite");
+        },
+      },
+      { feed: at, ask: () => this.austria(Date.now()) },
+    ];
   }
 
   /**
@@ -202,8 +218,10 @@ export class ForeignRadar {
         }
         const grid = rainClasses(parseRzc(body));
         this.keep(this.rzc, t, grid, MAX_RZC);
+        this.status.ch.ok(1, { dataAt: t });
         return grid;
       } catch (err) {
+        this.status.ch.fail(err);
         console.warn(`radar: MeteoSwiss ${new Date(t).toISOString()}: ${(err as Error).message}`);
         this.keep(this.rzc, t, { failedAt: Date.now(), gap: false }, MAX_RZC);
         return "error";
@@ -294,6 +312,7 @@ export class ForeignRadar {
         });
         const step = steps.get(t);
         if (step) {
+          this.status.at.ok(steps.size, { dataAt: step.run });
           // (a step of an older run doesn't replace a newer one's: an answer read earlier)
           for (const [k, s] of steps)
             if ((this.steps.get(k)?.run ?? Number.NEGATIVE_INFINITY) <= s.run)
@@ -313,6 +332,7 @@ export class ForeignRadar {
     } catch (err) {
       // (a metadata failure remembered: no step failed, nothing to wait for once it's back)
       if (err instanceof Quiet) return undefined;
+      this.status.at.fail(err);
       console.warn(`radar: GeoSphere ${new Date(t).toISOString()}: ${(err as Error).message}`);
       this.keep(this.failedSteps, t, Date.now(), MAX_STEPS);
       return undefined;

@@ -29,9 +29,12 @@ Before the import, per file
    only the networks without a usable file of their own are taken, with their stops
    (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
-   the class of a long-distance train. Two more ways (`rail_class`): all plain rail in the file of an operator
-   that has only such trains, and in SNCF's file the class of the product that the stop ids name.
-   There a line with trains of two classes, or trains and coaches, becomes two lines. Eurostar's and
+   the class of a long-distance train. Three more ways (`rail_class`): all plain rail in the file of an operator
+   that has only such trains, in SNCF's file the class of the product that the stop ids name, and in ÖBB's
+   the class before the train's number ("RJX 662", which becomes the line's name).
+   There a line with trains of two classes, or trains and coaches, becomes two lines. Where a file says it by
+   line, the list names the lines and their class, with a name if theirs says nothing (`rail_lines`: Norway's
+   F4 to F7, Ireland's "rail"). Eurostar's and
    Trenitalia's trains get those names for a line name too (`rail_name`): the files have "NLAMA -> FRPNO"
    and "Milano Centrale/Paris-Gare-de-Lyon". SNCF's file has the train numbers in the column for the
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
@@ -39,7 +42,8 @@ Before the import, per file
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
    column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
    by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
-   One that names places stays as it is ("7h05 NIORT - LA ROCHELLE").
+   One that names places stays as it is ("7h05 NIORT - LA ROCHELLE"). One that is only blanks counts as none, also
+   where a stop has one of its own: Rome's metro then shows the direction of the train.
    DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
    all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
    for a line name.
@@ -48,8 +52,13 @@ Before the import, per file
    MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
    stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
+5. In files without realtime data, trips that are the same in everything but their days become one trip that
+   runs on all of these days, under the id of the one that ends last. In all files the ways on the map (`shapes.txt`) that
+   no trip uses, or that are another one's copy, are left out
+   ([details](transit.md#import-memory)).
 
-Everything else is copied byte for byte: stops, their names and coordinates, times.
+Everything else is copied byte for byte (stops, their names and coordinates, times), only empty lines
+are left out: MOTIS can stop reading the file there.
 
 In the import ([MOTIS](https://github.com/motis-project/motis) 2.11.4, open source, with the
 settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes; its loader is
@@ -160,8 +169,8 @@ pairs of stops, without a time. The list is fixed: a file that gets a `transfers
 
 ## What CC BY-SA asks
 
-Two timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
-(`si-nap`) and Tirana's (`al-tirana`). Section 4 b makes a database with a substantial part of theirs
+Three timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
+(`si-nap`), Tirana's (`al-tirana`) and Rome's (`it-roma`). Section 4 b makes a database with a substantial part of theirs
 "Adapted Material" as far as our own rights in it go, "but not its individual contents". So the credits page
 says that our own rights in the merged timetable are under CC BY-SA 4.0, and that the publishers' data
 stays under their licences, as soon as such a timetable is loaded. The owner decided that on 2026-12-23.
