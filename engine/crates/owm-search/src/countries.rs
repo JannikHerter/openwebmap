@@ -614,8 +614,18 @@ mod tests {
     /// `Country::new` leaves out what it doesn't know: a slip in the table would go unseen.
     #[test]
     fn the_table_has_only_known_fields() {
-        const LISTS: [&str; 8] =
-            ["postcodes", "languages", "omit", "kinds", "same", "glued", "blocks", "flats"];
+        const LISTS: [&str; 10] = [
+            "postcodes",
+            "languages",
+            "omit",
+            "kinds",
+            "same",
+            "glued",
+            "blocks",
+            "flats",
+            "numbered",
+            "quarters",
+        ];
         let table: BTreeMap<String, BTreeMap<String, Value>> = serde_json::from_str(TABLE).unwrap();
         assert_eq!(table.len(), super::table().len());
         for (cc, row) in table {
