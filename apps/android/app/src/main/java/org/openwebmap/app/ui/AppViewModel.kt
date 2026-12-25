@@ -1686,7 +1686,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** A search result (or saved or recent place) was chosen. */
-    fun choose(place: Place) {
+    fun choose(chosen: Place) {
+        // (a recent or saved one may have been a stop: its times were that trip's)
+        val place = chosen.copy(visit = null)
         val target = _ui.value.searchTarget.takeIf { _ui.value.panel == Panel.SEARCH } ?: SearchTarget.EXPLORE
         if (!place.isPin) c.recordRecent(place)
         if (target != SearchTarget.EXPLORE && chooseSharedStop(place)) return
@@ -1706,9 +1708,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 back()
                 _ui.update {
                     val i = it.viaIndex
-                    // (a stop of an earlier trip can be among the recent places)
-                    val stop = place.copy(visit = null)
-                    val via = if (i != null && i in it.via.indices) it.via.toMutableList().apply { set(i, stop) } else it.via + stop
+                    val via = if (i != null && i in it.via.indices) it.via.toMutableList().apply { set(i, place) } else it.via + place
                     it.copy(via = via.take(MAX_STOPS), viaIndex = null)
                 }
                 loadRoutes()
@@ -3988,7 +3988,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setVisit(index: Int, visit: Visit?) {
         val s = _ui.value
         if (index !in s.via.indices || s.via[index].visit == visit) return
-        _ui.update { it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }) }
+        // (an order being looked up is of the trip before)
+        _ui.update { it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }, optimizeLoad = Load.IDLE) }
         // the walk and the ride take as long whenever they go, and a time to be there by moves a
         // departure only on the way to an arrival: nothing to ask the router
         fun asked(v: Visit?) = if (s.arriveBy) v ?: Visit() else (v ?: Visit()).copy(arriveBy = null)
@@ -4336,7 +4337,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun laterDepartures(server: String, options: RouteOptions, fromMs: Long, nearby: List<Int>): Map<Long, Double?> {
         val points = tripPoints()
-        val waitsS = staysS(_ui.value.visits)
+        val waitsS = staysS(_ui.value.visits(prefs.value))
         return c.computeForServer(server) { c.router.laterDepartures(points, options, fromMs, nearby, waitsS) }
     }
 
@@ -4515,7 +4516,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             showRoutes(ready, bounds, selected)
                         }
                         c.ensureServer(server)
-                    }, bikeTab = bike, visits = s.visits)
+                    }, bikeTab = bike, visits = s.visits(prefs.value))
                 }
                 updateRoutes(preview.routes)
                 // Keep only a finished choice that is still the one on the screen: every route

@@ -2696,7 +2696,7 @@ open class AppFlowTest : AppTest() {
         fun stay(min: Int) = app.getString(R.string.stayFor, formatDuration(min * 60.0, strings))
         fun atStops(min: Int) = app.getString(R.string.atStops, formatDuration(min * 60.0, strings))
         /** What the trip takes with its stay. */
-        fun wholeTripS() = vm.ui.value.stopTimes()!!.let { (it.last().arrive - it.first().leave) / 1000 }
+        fun wholeTripS() = vm.ui.value.stopTimes(app.container.settings.prefs.value)!!.let { (it.last().arrive - it.first().leave) / 1000 }
         val walkS = vm.ui.value.route!!.legTimesS.sumOf { it!! }.toLong()
         scrollToInSheet("editStop-0").assert(hasText(stay(45), substring = true))
         waitForTag("stopWarning")

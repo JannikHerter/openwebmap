@@ -25,6 +25,7 @@ import org.openwebmap.app.core.api.speedLimitAt
 import org.openwebmap.app.core.api.stopShapeIndices
 import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.api.timesAhead
+import org.openwebmap.app.core.api.visitsOf
 import org.openwebmap.app.core.api.waits
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
@@ -39,6 +40,7 @@ import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
@@ -242,20 +244,27 @@ data class NavState(
      * location"; web: Navigation.tsx `toTrip`).
      */
     val toTrip: Boolean = false,
-    /** Kept across reroutes, which start partway through the trip with an unknown battery level. */
-    val chargingMinutesLeft: Int = if (route.mode.motorised && options.electric) {
-        (1 until waypoints.lastIndex).sumOf { waypoints[it].chargingMinutes }
-    } else 0,
     /** How many of the stops are still to come. */
     val stopsAhead: Int = max(0, waypoints.size - 2),
 ) {
     val muted: Boolean get() = voiceMode == VoiceMode.MUTED
 
+    private val drivingS: Double get() = progress?.remainingS ?: route.timeS
+
+    private val electric: Boolean get() = route.mode.motorised && options.electric
+
+    /** As planned, also after a reroute: it starts partway through the trip with an unknown battery level. */
+    val chargingMinutesLeft: Int
+        get() = if (electric) waypoints.dropLast(1).takeLast(stopsAhead).sumOf { it.chargingMinutes } else 0
+
     val remainingS: Double
-        get() = if (arrived) 0.0 else (progress?.remainingS ?: route.timeS) + chargingMinutesLeft * 60
+        get() = if (arrived) 0.0 else drivingS + chargingMinutesLeft * 60
+
+    /** What the trip does at each of these waypoints. */
+    fun visitsAt(places: List<Place>): List<Visit?> = visitsOf(places, electric)
 
     /** When the trip is at the stops still ahead and the destination, from here (the first one). */
-    fun timesAhead(now: Long): List<StopTime> = timesAhead(remainingS, route.legTimesS, waypoints.map { it.visit }, stopsAhead, now)
+    fun timesAhead(now: Long): List<StopTime> = timesAhead(drivingS, route.legTimesS, visitsAt(waypoints), stopsAhead, now)
 
     /** When it arrives: what is left to drive and to charge, and the stays at the stops ahead. */
     fun arrivesAt(now: Long): Long = if (arrived) now else timesAhead(now).last().arrive
@@ -696,11 +705,6 @@ class NavigationSession(
             positions = stops,
         )
 
-        if (reachedStops > reachedBefore && s.chargingMinutesLeft > 0) {
-            val minutes = (reachedBefore + 1..reachedStops).sumOf { trip[it].chargingMinutes }
-            s = s.copy(chargingMinutesLeft = s.chargingMinutesLeft - minutes)
-        }
-
         s = s.copy(stopsAhead = max(0, s.stopsAhead - (reachedStops - reachedBefore)))
 
         // Not only along the route: an off-route fix snaps to the end too (300 m past the
@@ -961,7 +965,7 @@ class NavigationSession(
             try {
                 val route = router.liveRoute(
                     waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", headingDeg, reroute = true,
-                    waitsS = staysS(waypoints.map { it.visit }),
+                    waitsS = staysS(s.visitsAt(waypoints)),
                 )
                 retries = 0
                 // a stop reached on the detour while the router worked: not one to go back to
@@ -1061,7 +1065,7 @@ class NavigationSession(
         val route = try {
             router.liveRoute(
                 waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", s.fix?.let(::heading),
-                waitsS = staysS(waypoints.map { it.visit }),
+                waitsS = staysS(s.visitsAt(waypoints)),
             )
         } catch (e: CancellationException) {
             throw e

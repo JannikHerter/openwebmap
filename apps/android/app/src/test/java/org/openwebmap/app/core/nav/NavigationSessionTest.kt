@@ -409,6 +409,19 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `the time to charge is spent at the charger, not on the way to the stop before it`() = navTest {
+        val hour = 3_600_000L
+        val drive = route.copy(timeS = 3 * 3600.0, legTimesS = listOf(3600.0, 3600.0, 3600.0))
+        val shop = start.copy(name = "Shop", lngLat = onRoute(1_500.0), visit = Visit(leaveAfter = 2 * hour))
+        val charger = start.copy(name = "Charger", lngLat = onRoute(3_000.0), plannedChargingMinutes = 30)
+        session.start(drive, listOf(start, shop, charger, goal), RouteOptions(evRangeKm = 140))
+        assertEquals(
+            listOf(0L to 0L, hour to 2 * hour, 3 * hour to 7 * hour / 2, 9 * hour / 2 to 9 * hour / 2),
+            state.timesAhead(0).map { it.arrive to it.leave },
+        )
+    }
+
+    @Test
     fun `the arrival has the stays ahead in it, and a reroute asks with them`() = navTest {
         val drive = route.copy(legTimesS = listOf(route.timeS / 2, route.timeS / 2))
         val shop = start.copy(name = "Shop", lngLat = onRoute(3_000.0), visit = Visit(stayMin = 45))

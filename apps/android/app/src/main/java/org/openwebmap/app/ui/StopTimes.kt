@@ -38,6 +38,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.StopTime
 import org.openwebmap.app.core.api.routeTimes
+import org.openwebmap.app.core.api.visitsOf
 import org.openwebmap.app.core.api.waits
 import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
@@ -51,23 +52,27 @@ import org.openwebmap.app.core.text.nextChange
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.simpleSchedule
+import org.openwebmap.app.data.Prefs
 import java.time.ZoneId
 
 private val STAYS = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, MAX_STAY_MIN)
 
 /** What happens at each waypoint of the trip on the screen. */
-internal val UiState.visits: List<Visit?> get() = listOf(null) + via.map { it.visit } + null
+internal fun UiState.visits(prefs: Prefs): List<Visit?> {
+    val electric = !prefs.transit && prefs.mode == TravelMode.CAR && (linkOptions ?: prefs.routing).electric
+    return listOf(null) + visitsOf(via, electric) + null
+}
 
 /**
  * When the route on the screen is at each waypoint (web: DirectionsPanel.tsx `stopTimes`); null
  * where the router didn't say how long each leg takes, and for an Outing's Tour, which starts
  * when its Approach arrives.
  */
-internal fun UiState.stopTimes(now: Long = System.currentTimeMillis()): List<StopTime>? {
+internal fun UiState.stopTimes(prefs: Prefs, now: Long = System.currentTimeMillis()): List<StopTime>? {
     val route = route?.takeIf { outing == null && activeTrack == null && it.legTimesS.size == via.size + 1 } ?: return null
     // (a walk or ride leaves now, whatever time was chosen for the car)
     val planned = tripTime?.takeIf { route.mode == TravelMode.CAR }?.let { PlannedTime(it, arriveBy) }
-    return routeTimes(route, visits, planned, now)
+    return routeTimes(route, visits(prefs), planned, now)
 }
 
 /** Seconds at the stops altogether. */
@@ -87,18 +92,19 @@ internal fun arrivalClock(context: Context, times: List<StopTime>?, otherwise: L
  * wrong: too late, or the place is closed. A destination has only the warnings (web: StopTimes.tsx).
  */
 @Composable
-internal fun StopTimes(vm: AppViewModel, ui: UiState) {
+internal fun StopTimes(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val to = ui.to ?: return
     val context = LocalContext.current
-    val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes() else null
-    val day = ui.tripTime ?: System.currentTimeMillis()
+    val visits = ui.visits(prefs)
+    val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes(prefs) else null
+    val day = ui.tripTime?.takeIf { prefs.mode == TravelMode.CAR } ?: System.currentTimeMillis()
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag("stopTimes")) {
         (ui.via + to).forEachIndexed { i, place ->
             val zone = zoneAt(place.lngLat)
             val time = times?.getOrNull(i + 1)
             if (i < ui.via.size) {
-                val summary = summary(place.visit, context, zone, day, vm.strings)
+                val summary = summary(visits[i + 1], context, zone, day, vm.strings)
                 val label = stringResource(R.string.stopTimesAt, place.name)
                 FlowRow(
                     Modifier.fillMaxWidth().testTag("stopTime-$i"),
@@ -129,7 +135,7 @@ internal fun StopTimes(vm: AppViewModel, ui: UiState) {
     val index = editing ?: return
     val place = ui.via.getOrNull(index)
     if (place == null) editing = null
-    else VisitDialog(place, times?.getOrNull(index + 1)?.arrive ?: day, vm.strings, onDismiss = { editing = null }) {
+    else VisitDialog(place, visits[index + 1], times?.getOrNull(index + 1)?.arrive ?: day, vm.strings, onDismiss = { editing = null }) {
         editing = null
         vm.setVisit(index, it)
     }
@@ -167,11 +173,11 @@ private fun rounded(at: Long) = (at + 299_999) / 300_000 * 300_000
 
 /** How long to stay at a stop, and the times there, on the clock of the place. */
 @Composable
-private fun VisitDialog(place: Place, arrive: Long, strings: AppStrings, onDismiss: () -> Unit, onDone: (Visit?) -> Unit) {
+private fun VisitDialog(place: Place, visit: Visit?, arrive: Long, strings: AppStrings, onDismiss: () -> Unit, onDone: (Visit?) -> Unit) {
     val zone = zoneAt(place.lngLat)
-    var stayMin by rememberSaveable { mutableStateOf(place.visit?.stayMin) }
-    var arriveBy by rememberSaveable { mutableStateOf(place.visit?.arriveBy) }
-    var leaveAfter by rememberSaveable { mutableStateOf(place.visit?.leaveAfter) }
+    var stayMin by rememberSaveable { mutableStateOf(visit?.stayMin) }
+    var arriveBy by rememberSaveable { mutableStateOf(visit?.arriveBy) }
+    var leaveAfter by rememberSaveable { mutableStateOf(visit?.leaveAfter) }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("visitDialog"),

@@ -233,13 +233,19 @@ class NavigationBannerTest {
         val clock = DateFormat.getTimeInstance(DateFormat.SHORT, Locale.forLanguageTag(container.strings.locale))
             .apply { timeZone = TimeZone.getTimeZone("Europe/Berlin") }
         fun eta() = clock.format(Date(System.currentTimeMillis() + (total * 1000).toLong()))
-        state = driving.copy(progress = driving.progress!!.copy(remainingS = drive), chargingMinutesLeft = 58)
+        fun charger(minutes: Int) = goal.copy(id = "charger$minutes", plannedChargingMinutes = minutes)
+        state = driving.copy(
+            progress = driving.progress!!.copy(remainingS = drive),
+            waypoints = listOf(driving.waypoints.first(), charger(49), charger(9), goal),
+            options = RouteOptions(evRangeKm = 140),
+            stopsAhead = 2,
+        )
         val before = eta()
         show()
         compose.onNodeWithText(formatDuration(total, container.strings), substring = true).assertIsDisplayed()
         // The minute may have changed while the footer was drawn.
         compose.onNodeWithTag("navEta").assert(hasText(before, substring = true) or hasText(eta(), substring = true))
-        state = state.copy(chargingMinutesLeft = 9)
+        state = state.copy(stopsAhead = 1)
         compose.onNodeWithText(formatDuration(drive + 9 * 60, container.strings), substring = true).assertIsDisplayed()
     }
 

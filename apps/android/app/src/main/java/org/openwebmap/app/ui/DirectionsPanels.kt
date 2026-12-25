@@ -220,7 +220,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        if (!prefs.transit && ui.outing == null && ui.activeTrack == null) StopTimes(vm, ui)
+        if (!prefs.transit && ui.outing == null && ui.activeTrack == null) StopTimes(vm, ui, prefs)
         val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
         ModeTabs(prefs, ui.modeTimes, comparing, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
@@ -1131,7 +1131,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.routeDim(dim).animateContentSize()) {
         // (a trip with stops has one route)
-        val times = ui.stopTimes()
+        val times = ui.stopTimes(prefs)
         val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
         val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
         val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
@@ -1567,7 +1567,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).routeDim(dim)) {
                     // a trip planned ahead arrives after its own departure, not after now
-                    val arrival = arrivalClock(context, ui.stopTimes(), (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong(), route.endZone)
+                    val arrival = arrivalClock(context, ui.stopTimes(prefs), (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong(), route.endZone)
                     // one line, as the web app's: the time first, then how far and when it arrives
                     Row(Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom) {
                         Text(

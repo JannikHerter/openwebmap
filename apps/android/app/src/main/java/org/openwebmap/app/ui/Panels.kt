@@ -1453,7 +1453,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     val start = steps.departure
                     if (steps.comparing && start != null) {
                         val later = steps.later
-                        val stayS = staysS(ui.visits).sum()
+                        val stayS = staysS(ui.visits(prefs)).sum()
                         DepartureRow(drive, start, drive.timeS, strings, stayS, selected = true)
                         if (later == null) StatusRow(stringResource(R.string.loading), loading = true)
                         else for ((departure, seconds) in later) DepartureRow(drive, departure, seconds, strings, stayS)

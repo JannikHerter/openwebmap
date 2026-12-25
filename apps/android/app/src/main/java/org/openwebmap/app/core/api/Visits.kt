@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import org.openwebmap.app.core.model.MAX_STAY_MIN
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.Visit
 import java.time.Instant
@@ -15,6 +16,16 @@ import kotlin.math.roundToInt
  * When a trip is at each of its stops (a port of the web app's directions/visits.ts). A stop's
  * visit belongs to the place in the list of stops, so it moves with it.
  */
+
+/**
+ * What the trip does at each of `places`: what was set there, and the planned charging of an
+ * electric car (core/api/Ev.kt; the web app doesn't keep it with the stop) where no stay was.
+ */
+fun visitsOf(places: List<Place>, electric: Boolean): List<Visit?> = places.map { place ->
+    val visit = place.visit
+    if (!electric || place.plannedChargingMinutes == 0 || visit?.stayMin != null) visit
+    else (visit ?: Visit()).copy(stayMin = place.plannedChargingMinutes)
+}
 
 /** Arrival and departure at a waypoint (epoch ms). */
 data class StopTime(
