@@ -19,19 +19,19 @@ const WEBSITE =
   /website|webseite|videos?\b|formular|internetseite|internetauftritt|screenreader|bfsg|bitv|wcag|inhalte|erkl[äa]rung|dokument|pdf|accessibility statement|toegankelijkheidsverklaring/i;
 
 const FEAST =
-  "(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|weihnacht\\p{L}*|heilig(morgen|abend)|silvester|neujahr\\p{L}*|muttertag|vatertag|valentinstag|christmas|easter|new year|(mother|father).?s day|no[ëe]l|p[âa]ques|kerst(mis)?|pasen)(?!\\p{L})";
+  "(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|weihnacht\\p{L}*|heilig(morgen|abend)|silvester|neujahr\\p{L}*|muttertag|vatertag|valentinstag|christmas|easter|new year|(mother|father).?s day|no[ëe]l|p[âa]ques|kerst(mis)?|pasen|pfingst(en|\\p{L}*)|pentec[ôo]te|pinksteren|moederdag|vaderdag|f[êe]te des (m|p)[èe]res)(?!\\p{L})";
 /** "Osterbrunch", "Christmas breakfast" */
 const COMPOUND =
-  "((oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|valentins(tags)?)-?|christmas |valentine.?s (day )?|easter |new year.?s (day |eve )?|(mother|father).?s day |kerst|paas)";
+  "((oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|pfingst\\p{L}*|moederdag|vaderdag|valentins(tags)?)[- ]?|christmas |valentine.?s (day )?|easter ((sun|mon|satur)day |weekend )?|new year.?s (day |eve )?|(mother|father).?s day |kerst|paas)";
 /** "Jeden Sonntag Brunch": on other days, too. */
 const SERIES =
-  "(täglich|daily|dagelijks|jede[nrs]? (\\S+ )?(tag|morgen|vormittag|wochenende|(mon|diens|donners|frei|sams|sonn|feier)tag|mittwoch|sonnabend)|every ((?!easter|christmas)\\S+ )?(day|morning|weekend|(mon|tues|wednes|thurs|fri|satur|sun)day)|(tous les|chaque) (jours?|matins?|week-?ends?|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?)|elke (dag|ochtend|(maan|dins|woens|donder|vrij|zater|zon)dag)|(mon|diens|donners|frei|sams|sonn)tags|mittwochs|(mon|tues|wednes|thurs|fri|satur|sun)days|le dimanche|(mo|mon|ma|lun)[.]?\\s*([-–]|bis|to|tot)\\s*\\p{L}+)";
+  "(täglich|daily|dagelijks|jede[nrs]? (\\S+ )?(tag|morgen|vormittag|wochenende|werktag|wochentag|(mon|diens|donners|frei|sams|sonn|feier)tag|mittwoch|sonnabend)|every ((?!easter|christmas)\\S+ )?(day|morning|weekend|weekday|(mon|tues|wednes|thurs|fri|satur|sun)day)|(tous les|chaque) (jours?|matins?|week-?ends?|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?)|elke (dag|ochtend|werkdag|weekdag|(maan|dins|woens|donder|vrij|zater|zon)dag)|(mon|diens|donners|frei|sams|sonn)tags|mittwochs|(mon|tues|wednes|thurs|fri|satur|sun)days|le dimanche|(mo|mon|ma|lun)[.]?\\s*([-–]|bis|to|tot)\\s*\\p{L}+)";
 /** "closed on Christmas Day", "am Neujahrstag erst ab 10 Uhr", "an Ostern geschlossen": on other days there is one. */
 const closedThen = (meal: string) =>
   `((closed|geschlossen|zu|ferm[ée]\\p{L}*|gesloten) (am|an|on|at|over|à|op|le|le jour de) (\\S+ )?${FEAST}|${FEAST}( \\p{L}+)? (geschlossen|closed|gesloten|ferm[ée])|(?<!(${meal})\\S* (am|an|on|at|zu|op|à) )${FEAST} (erst|only from|pas vanaf))`;
 /** "Weißwurstfrühstück am Heiligmorgen", "Osterbrunch": on one day of the year, if no others are said. */
 const onceAYear = (meal: string) =>
-  `^(?!.*(?<!\\p{L})${SERIES}(?!\\p{L})).*(${COMPOUND}(${meal})|(${meal})\\S* (de|du|van|voor|met) (${FEAST}|la f[êe]te des))|^(?!.*(?<!\\p{L})(${SERIES}|auch|außer|immer|also|except|aussi|sauf|ook|behalve)(?!\\p{L}))(?!.*${closedThen(meal)}).*(?<!\\p{L})(am|an|zum|zu|on|at|for|à|op|jede[nrs]?|every|chaque|elke) (\\S+ )?${FEAST}`;
+  `^(?!.*(?<!\\p{L})${SERIES}(?!\\p{L})).*(${COMPOUND}(${meal})|(${meal})\\S* (de|du|van|voor|met) (${FEAST}|la f[êe]te des))|^(?!.*(?<!\\p{L})(${SERIES}|auch|außer|immer|also|except|aussi|sauf|ook|behalve)(?!\\p{L}))(?!.*${closedThen(meal)}).*(?<!\\p{L})(am|an|zum|zu|on|at|for|à|op|jede[nrs]?|every|chaque|elke) (\\S+ )?${FEAST}|(?<!\\p{L})${FEAST}[^:]{0,20}:\\s`;
 
 const RULES: Partial<Record<TraitId, Rule>> = {
   quiet: {
@@ -74,7 +74,8 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     ),
   },
   brunch: {
-    yes: /\bbrunch/i,
+    // ("Sonntagsbrunch", but a "Geburtstagsbrunch" is somebody's own)
+    yes: /(?<!\p{L})((sonntags?|samstags?|wochenend|familien|langschläfer|schlemmer|jazz)-?)?brunch/iu,
     no: /kein(en)? brunch/i,
     not: new RegExp(onceAYear("brunch"), "iu"),
   },

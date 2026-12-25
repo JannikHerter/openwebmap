@@ -1240,6 +1240,16 @@ describe("traits", () => {
       ...["Oster-Brunch im Saal", "Muttertags-Brunch", "Brunch zum Valentinstag"],
     ])
       expect(traits(once), once).toEqual({});
+    for (const once of [
+      ...["Easter Sunday brunch", "Muttertag: Brunch von 10 bis 14 Uhr", "Brunch an Pfingsten"],
+      ...["Brunch am Pfingstsonntag", "Brunch op Moederdag", "Muttertag: Frühstücksbuffet 19,90 €"],
+      ...["Neujahrsbrunch", "Geburtstagsbrunch"],
+    ])
+      expect(traits(once), once).toEqual({});
+    expect(traits("Unser Sonntagsbrunch")).toEqual({ brunch: true });
+    expect(traits("Breakfast every weekday, Christmas breakfast on 25 December")).toEqual({
+      breakfast: true,
+    });
     expect(traits("Easter brunch, and brunch every Sunday")).toEqual({ brunch: true });
     expect(traits("Breakfast 7-10 am, closed on Christmas Day")).toEqual({ breakfast: true });
     expect(traits("Unser Frühstück gibt es am Neujahrstag erst ab 10 Uhr")).toEqual({

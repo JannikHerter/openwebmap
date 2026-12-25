@@ -750,3 +750,85 @@ it("keeps the kitchen when a dish is asked for a day or a price", () => {
   const french = after("Restaurant à Ulm", "il y a des restaurants italiens ?");
   expect(french).toMatchObject({ left: [], query: { where: { kind: "place" } } });
 });
+
+it("takes what is missed for a wish", () => {
+  for (const [no, yes] of [
+    ["Gibt es kein veganes Restaurant in Ulm?", "Gibt es ein veganes Restaurant in Ulm?"],
+    ["Gibt es hier kein Café mit Terrasse?", "Gibt es hier ein Café mit Terrasse?"],
+    ["Gibt es in Ulm keinen Italiener?", "Gibt es in Ulm einen Italiener?"],
+    ["Is there no Italian restaurant in Ulm?", "Is there any Italian restaurant in Ulm?"],
+    ["Aren't there any vegan restaurants in Ulm?", "Are there any vegan restaurants in Ulm?"],
+    ["Il n'y a pas de restaurant végan à Ulm ?", "Il y a un restaurant végan à Ulm ?"],
+    ["Zijn er geen cafés met terras in Ulm?", "Zijn er cafés met terras in Ulm?"],
+    [
+      "Gibt es keine veganen und keine vegetarischen Restaurants?",
+      "Gibt es vegane und vegetarische Restaurants?",
+    ],
+  ] as Array<[string, string]>) {
+    expect(ask(no).left, no).toEqual([]);
+    expect(ask(no).query, no).toEqual(ask(yes).query);
+  }
+  for (const then of ["gibt es kein veganes?", "is there no vegan one?", "there's no vegan one"])
+    expect(after("Restaurant in Ulm", then).query?.stops[0]?.traits, then).toEqual([
+      { id: "vegan" },
+    ]);
+  // (a real "no", and what nobody misses)
+  for (const no of [
+    ...["Gibt es Restaurants in Ulm, die nicht vegan sind?", "Restaurant in Ulm, nicht vegan"],
+    ...["Restaurant in Ulm, but not vegan"],
+  ])
+    expect(ask(no).query?.stops[0]?.traits, no).toEqual([{ id: "vegan", not: true }]);
+  expect(after("Restaurant in Ulm", "kein Italiener").query?.stops[0]?.not?.cuisine).toBeTruthy();
+  expect(after("Restaurant in Ulm", "gibt es keine Musik?").left).toEqual(["keine", "Musik"]);
+  // (what is left stays the person's words)
+  expect(ask("Gibt es in Ulm keinen Kinderarzt?").left.join(" ")).not.toMatch(/einen(?<!keinen)/);
+});
+
+it("still compares when more is wished", () => {
+  for (const then of [
+    ...["günstiger, ruhig und mit Frühstück", "etwas günstiger, gutes Frühstück"],
+    ...["ein bisschen günstiger", "a bit cheaper", "un peu moins cher", "iets goedkoper"],
+  ])
+    expect(after("Hotel in Ulm", then), then).toMatchObject({
+      left: [],
+      query: { than: "cheaper", stops: [{ find: ["tourism=hotel"] }], where: { kind: "place" } },
+    });
+});
+
+it("holds a coffee's price against no meal", () => {
+  const price = (first: string, then: string) => after(first, then).query?.stops.at(-1)?.price?.max;
+  for (const [first, then] of [
+    ["Kaffee unter 3 Euro", "und ein Restaurant?"],
+    ["coffee under €3", "and dinner?"],
+    ["lunch under €12", "and coffee?"],
+    ["Pizza unter 10 Euro", "lieber Eis"],
+  ] as Array<[string, string]>)
+    expect(price(first, then), then).toBeUndefined();
+  expect(price("Café unter 4 Euro", "mit Terrasse")).toBe(4);
+  expect(price("Pizza unter 10 Euro", "lieber Burger")).toBe(10);
+});
+
+it("reads a French price in front of the place", () => {
+  expect(ask("Un restaurant à moins de 15 euros près de la gare").query).toEqual(
+    ask("Un restaurant près de la gare à moins de 15 euros").query,
+  );
+  expect(ask("Est-ce qu'il y a un restaurant à Ulm ?").left).toEqual([]);
+});
+
+it("knows two steps and two o'clock from two people", () => {
+  expect(after("restaurant à deux pas d'ici", "moins de 15 euros").left).toEqual([]);
+  expect(after("lunch voor twee uur in Ulm", "onder 15 euro").left).toEqual([]);
+  expect(after("dinner for two", "under 20 euros per person").left).toEqual(["per", "person"]);
+});
+
+it("reads a question that only repeats itself in no time", () => {
+  // (a pattern with two ways to read "hier" would take years, and run into Vitest's limit)
+  for (const [start, again, end] of [
+    ["gibt es ", "hier ", "kein"],
+    ["gibt es ", "in der hier ", "kein"],
+    ["is there ", "in the here ", "no"],
+    ["il n'y a ", "ici à la ", "pas"],
+    ["", "und ,  ", "gibt es"],
+  ] as Array<[string, string, string]>)
+    expect(ask(start + again.repeat(35) + end).left.length).toBeGreaterThanOrEqual(0);
+});

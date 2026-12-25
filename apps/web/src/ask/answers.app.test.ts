@@ -309,13 +309,13 @@ test("cheaper, and under ten: the lower one counts", async () => {
 test("words nobody understood stay here: only that there are some goes out", async () => {
   const app = await ask(
     "A quiet place that aunt Ida likes",
-    service(byRules(asks({ notUnderstood: ["aunt Ida likes"] }))),
+    service(byRules(asks({ notUnderstood: ["aunt Ida likes"], together: "with the family" }))),
   );
   await screen.findByText("No source tells us: aunt Ida likes");
   await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(1));
   const [request] = await sent<AskAnswerRequest>(app, ANSWER);
   expect(request).toMatchObject({ unsure: true, query: { notUnderstood: [] } });
-  expect(JSON.stringify(request)).not.toContain("Ida");
+  expect(JSON.stringify(request)).not.toMatch(/Ida|family/);
 });
 
 const MOTHER = {

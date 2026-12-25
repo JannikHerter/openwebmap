@@ -283,6 +283,7 @@ function Question({ asked }: { asked: Asked }) {
               where: { kind: "map" },
               // (words nobody understood are the user's own)
               notUnderstood: [],
+              together: undefined,
               stops: compared(query, before).stops.map(({ where: _where, ...stop }, i) => {
                 const day = ownDay(query, i) ? undefined : (at.stops?.[i]?.day ?? at.day);
                 return {
