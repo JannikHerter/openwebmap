@@ -1,4 +1,6 @@
 import { expect, it, vi } from "vitest";
+import { phoneCameraBounds } from "../config.ts";
+import { servedRegion } from "../lib/servedRegion.ts";
 
 // The Android app's 3D view: the page its WebView runs, with a stub for its copy of MapLibre.
 const PAGE = new URL("../../../android/app/src/main/assets/terrain/", import.meta.url).pathname;
@@ -42,19 +44,14 @@ it("the Android app's 3D view opens anywhere in the served region, with the worl
   // The North Cape, right at the edge of a region that reaches further than the first countries
   const port = { postMessage: vi.fn() };
   const start = new MessageEvent("message", {
-    data: "25.78,71.17,12,0,61,-24.6,34.5,34.7,71.2",
+    data: `25.78,71.17,12,0,61,${servedRegion().bounds}`,
   });
   Object.defineProperty(start, "ports", { value: [port] });
   window.dispatchEvent(start);
   await vi.waitFor(() => expect(maps).toHaveLength(1));
   const map = maps[0] as StubMap;
   expect(map.options.center).toEqual([25.78, 71.17]);
-  // The region and its own size again on every side (web: phoneCameraBounds)
-  const [[west, south], [east, north]] = map.options.maxBounds as [number[], number[]];
-  expect(west).toBeCloseTo(-83.9);
-  expect(south).toBeCloseTo(-2.2);
-  expect(east).toBeCloseTo(94);
-  expect(north).toBe(85);
+  expect(map.options.maxBounds).toEqual(phoneCameraBounds());
 
   const look = (...view: number[]) => {
     map.view = view;
