@@ -2387,9 +2387,33 @@ function readSpoken(
     !/(^| )(mit|with|met|avec|there|dort|daar)( |$)/.test(talk);
   // "vegan" after a café is about the café, what it says to look for is only our guess
   const named = kind || first.name || first.cuisine || first.dish || first.time?.kitchen;
-  // "what can we do there?" after a hotel wants no hotels
-  if (!named && (DO_WHAT.test(talk) || (before.some((f) => STAYS.test(f)) && ANY_NEAR.test(talk))))
-    left.push(question);
+  // "was kann man dort machen?" after a hotel wants no hotels, and what names nothing at all says
+  // nothing about them
+  const wished = first.traits.length + first.nearby.length > 0 || !!first.not;
+  const about =
+    wished || !!first.time || !!first.price || !!sort || !!than || !!back.back || comparing;
+  const vain =
+    DO_WHAT.test(talk) ||
+    (!wished && GO_WHERE.test(talk)) ||
+    (!!previous && !about && (!where.is || ASKS_WHAT.test(talk)));
+  if (!named && vain && !left.length) left.push(question);
+  // "Restaurant, das nach zehn noch offen hat" is about the evening. A bakery isn't, and what has
+  // lunch may not be
+  const late = clock.still && clock.at && stops.find((s) => s.time?.at === clock.at);
+  if (clock.still && late) {
+    const kinds = late.find.length ? late.find : before;
+    const traits = [
+      ...late.traits,
+      ...(late.find.length ? [] : (previous?.stops.at(-1)?.traits ?? [])),
+    ];
+    const dines =
+      kinds.join() === W.EATING.join() || (kinds.length > 0 && kinds.every((f) => DINES.test(f)));
+    if (!dines || traits.some((t) => DAYTIME.has(t.id))) {
+      left.push(clock.still);
+      const { at: _at, ...rest } = late.time ?? { day: "today" };
+      late.time = rest;
+    }
+  }
   const guessed = !named && before.some((f) => W.EATING.includes(f) || STAYS.test(f));
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more || guessed);
   const next = !!previous && isNext(all);
@@ -2408,7 +2432,13 @@ function readSpoken(
   }
   // ("where can I park there?" after "a restaurant in Ulm")
   const aim =
-    where.is ?? (goesOn || next || RIGHT_THERE.test(question) ? previous?.where : undefined);
+    where.is ??
+    (goesOn ||
+    next ||
+    RIGHT_THERE.test(question) ||
+    (SOMEWHERE.test(talk) && (kind || all.some((p) => isFare(p, words))))
+      ? previous?.where
+      : undefined);
   if (back.back && aim?.kind !== "reach") left.push(back.words ?? back.back);
   if (previous && next) {
     const { than: _than, ...earlier } = previous;
@@ -2525,12 +2555,27 @@ const RIGHT_THERE =
 const SOMEWHERE =
   /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|bekomm|krieg|find|ist)|where (can|could|do|is|to)|waar (kan|kunnen|is|vind)|ou (trouver|manger|prendre|acheter|peut|puis))/;
 const HAS = /(^| )(hat|haben|has|have|heeft|hebben)( |$)/i;
-/** "was können wir danach machen?", "what is there to do nearby?" */
-const DO_WHAT =
-  /(^| )(was (.* )?(machen|mache|unternehmen)|what (.* )?(to|can|could|should|shall|we|i|you|one) do)( |$)/;
-/** "what's nearby?", "is there anything nearby?" */
-const ANY_NEAR =
-  /^((und|and|en) )?(was|what|wat|is there any|is there some|are there any|gibt es (et)?was)(?!.* (essen|trinken|eat|drink|eten|drinken)( |$)).* (nahe|nearby|close by|around here|buurt)$/;
+const TO_DO =
+  "machen|mache|unternehmen|sehen|anschauen|ansehen|angucken|besichtigen|besuchen|erleben|do|see|visit|explore|faire|voir|visiter|doen|zien|bezoeken|bekijken";
+/** "was können wir danach machen?", "anything to do nearby?", "que voir à proximité ?" */
+const DO_WHAT = folded(
+  new RegExp(
+    `^((und|and|en|et|gibt es|is there|are there|zijn er|is er) )*(was|etwas|what|anything|something|things|wat|iets|que|qu|quoi) (.* )?(${TO_DO})( |$)`,
+  ),
+);
+/** "where can we go afterwards?", "wo gehen wir danach hin?" */
+const GO_WHERE = folded(
+  new RegExp(
+    `^((und|and|en|et) )*(wo|wohin|where|waar|ou) (.* )?(${TO_DO}|go|shop|gehen|hin|hingehen|gaan|heen|naartoe|aller)( |$)`,
+  ),
+);
+/** "what's nearby?", "gibt es dort was?" (but "what about Ulm?") */
+const ASKS_WHAT = folded(
+  /(^| )(was(?! ist mit)|what(?! about)|wat|anything|wo|where|waar|ou|que|qu|quoi)( |$)/,
+);
+/** Where one eats in the evening. */
+const DINES = /^amenity=(restaurant|fast_food|food_court|biergarten)$/;
+const DAYTIME = new Set<TraitId>(["breakfast", "brunch", "lunchMenu", "cake"]);
 /** "is there a playground nearby?" */
 const IS_THERE = folded(
   /^((und|and|en|et) )?(gibt|gibts|was|wo|welche[rs]?|ist|sind|kann|konnen|is|are|can|could|what|which|where|zijn|waar|wat|welke|kan|kunnen|y a|il y a|est ce qu|ou|que|quels?|quelles?|peut|puis) /,

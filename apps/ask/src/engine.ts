@@ -289,7 +289,7 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
 const BETWEEN = /^(gibt|es|auch|gerne|ist|sind|is|are|also|available|as|ook|aussi)$/i;
 /** "auch vegan möglich", "vegan, vegetarisch oder klassisch": about the dish before it. */
 const ONLY_DIET =
-  /^\s*((auch|also|ook|aussi) )?(vegan|vegetar|veggie)\p{L}*([\s,/&]+(auch|möglich|erhältlich|und|oder|and|or|en|of|et|ou|available|possible|mogelijk|option|optie|(vegan|vegetar|veggie|glutenfre|laktosefre|lactosevrij|klassisch|classic)\p{L}*))*[\s.!*]*$/iu;
+  /^\s*((auch|also|ook|aussi) )?(vegan|vegetar|veggie)\p{L}*([\s,/&]+(auch|auf|on|op|sur|möglich|erhältlich|verfügbar|bestellbar|lieferbar|wunsch|anfrage|request|demande|aanvraag|verkrijgbaar|disponible|und|oder|and|or|en|of|et|ou|available|possible|mogelijk|scharf|spicy|(variant|version|versie|option|optie|vegan|vegetar|veggie|glutenfre|laktosefre|lactosevrij|klassisch|classic)\p{L}*))*[\s.!*]*$/iu;
 const DIET = { vegan: /^vegan/i, vegetarian: /^(vegan|vegetar|veggie)/i };
 /**
  * "Veganer Döner", "vegan cake": a vegan bowl next to a döner with meat is none. One line has to

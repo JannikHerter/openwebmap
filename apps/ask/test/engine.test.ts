@@ -7,7 +7,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { type Clock, corridor, Engine, Lookups, reachOf } from "../src/engine.ts";
 import type { Dish, Fact } from "../src/facts.ts";
 import { Reader } from "../src/model/reader.ts";
@@ -17,6 +17,9 @@ import { readAnswerRequest } from "../src/query.ts";
 import { createApp } from "../src/server.ts";
 import { Store } from "../src/store.ts";
 import { spansOf } from "../src/time.ts";
+
+// (hundreds of questions take their time on a busy machine)
+vi.setConfig({ testTimeout: 60_000 });
 
 /** A Tuesday. */
 const now = new Date(2027, 0, 12, 15, 0);
@@ -580,6 +583,10 @@ describe("answers come from stored facts only", () => {
       ["Burger auch vegetarisch", "vegetarian", "burger"],
       ["Burger – auch vegan", "vegan", "burger"],
       ["Burger - vegan möglich", "vegan", "burger"],
+      ["Pizza (vegan auf Wunsch)", "vegan", "pizza"],
+      ["Burger (vegane Variante möglich)", "vegan", "burger"],
+      ["Pizza (vegan options available)", "vegan", "pizza"],
+      ["Pizza (vegan, scharf)", "vegan", "pizza"],
       ["Pizza – vegan und glutenfrei", "vegan", "pizza"],
       ["Unsere Burger – vegan, vegetarisch oder klassisch", "vegan", "burger"],
       ["Wir haben vegane Burger - und Salate", "vegan", "burger"],

@@ -39,6 +39,8 @@ export interface TakenClock {
   optional?: boolean;
   /** The end was taken as typed, without knowing: "10 Uhr", not "22 Uhr" or "10 pm". */
   vague?: boolean;
+  /** "nach zehn noch offen": 22:00 in a restaurant, for a bakery nobody knows. */
+  still?: string;
   /** Where in the question the hours stand that were understood. */
   said: Array<{ index: number; text: string; as: "at" | "until" }>;
   /** Hours nobody can place: a second one, or an eight that an evening elsewhere may mean. */
@@ -116,10 +118,8 @@ export const FOR_MANY =
   /(?<!\p{L})(?:for|für|voor|pour)\s+(?:um|gegen|etwa|around|about|rond|vers)\s*$/iu;
 /** With one of these a twelve may be midnight. */
 const EVENING = /abend|nacht(?!isch|smarkt)|avond|evening|night(?!club)|soir|nuit|dinner|dîner/iu;
-const STILL =
-  /(?<!\p{L})(noch|nog|still|encore)\s+(auf|offen|geöffnet|open|ouvert\p{L}*)(?!\p{L})/iu;
-const EATS =
-  /restaurant|gasthaus|gaststätte|essen(?!z)|\beat|\beten|manger|dîner|küche|kitchen|keuken/iu;
+/** "das nach zehn noch offen hat", "where can I still eat after ten?", but "noch ein Café" */
+const STILL = /(?<!^\P{L}*(?:(?:und|and|en|et)\s+)?)(?<!\p{L})(?:noch|nog|still|encore)(?!\p{L})/iu;
 const isStill = (before: string, text: string) =>
   /(?<!\p{L})(nach|na|after|past|après)\s*$/iu.test(before) &&
   STILL.test(text) &&
@@ -256,10 +256,10 @@ export function takeClock(text: string, talked?: string): TakenClock {
         h = wait(typed) <= wait(typed + 12) ? typed : typed + 12;
       } else if (BREAKFAST.test(after))
         h = (part && part !== "morning") || typed < 5 ? undefined : typed;
-      // "ein Restaurant, das nach zehn noch offen hat" is about the evening, a bakery on Sunday
-      // isn't, and a bar may close at five
-      else if (!until && !part && typed > 4 && typed < 12 && isStill(before, text))
-        h = late || EATS.test(text) ? typed + 12 : undefined;
+      else if (!until && !part && typed > 4 && typed < 12 && isStill(before, text)) {
+        h = typed + 12;
+        if (!EVENING.test(text) && (talked ?? "") < "18:00") out.still = m[0].trim();
+      }
       // "4 Uhr morgens", but "vormittags bis 1 Uhr"
       else if (behind === "morning") h = typed < 12 ? typed : undefined;
       else if (until && typed < 5 && FORENOON.test(before.slice(0, lead?.index))) h = typed + 12;

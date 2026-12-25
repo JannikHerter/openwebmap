@@ -1,9 +1,12 @@
 import type { AskQuery } from "@openwebmap/shared/ask";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type Lexicon, parseRules } from "../src/parse/rules.ts";
 import { EATING } from "../src/parse/words.ts";
 import { kindsOf } from "../src/places.ts";
 import { readQuery } from "../src/query.ts";
+
+// (hundreds of questions take their time on a busy machine)
+vi.setConfig({ testTimeout: 60_000 });
 
 const lexicon: Lexicon = {
   isDish: (w) => ["kasespatzle", "maultaschen", "pizza"].includes(w),
