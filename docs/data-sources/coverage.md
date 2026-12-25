@@ -183,7 +183,7 @@ What the columns mean, and what ◐ stands for:
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
   the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them
-  can be placed on the map (not those for the sea, say), or no real one was seen yet (Belgium, Ireland, Romania).
+  can be placed on the map (not those for the sea, say), or no real one was seen yet.
 
 Low-emission zones come from OpenStreetMap everywhere ([lez.md](lez.md)). Street photos, place
 photos and reviews are Europe-wide too, as far as people have added them.
