@@ -240,7 +240,9 @@ import org.openwebmap.app.core.outing.stageTrip
 import org.openwebmap.app.core.text.routeOptionsFrom
 import org.openwebmap.app.core.text.toGPXRoute
 import org.openwebmap.app.map.Sketch
+import org.openwebmap.app.core.api.RideFacts
 import org.openwebmap.app.core.api.RoadBreakdown
+import org.openwebmap.app.core.api.rideFacts
 import org.openwebmap.app.core.api.zonesOnRoute
 import org.openwebmap.app.core.api.OwnReview
 import org.openwebmap.app.core.api.ReviewChange
@@ -1977,6 +1979,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (c.offlineActive) return null
         return try {
             c.computeForServer(server) { c.router.roadBreakdown(route, hikeDifficulty) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** The shown ride with nothing avoided, for the line that says what the options change (web: RoadBreakdown.tsx `UsualRide`). */
+    suspend fun usualRide(waypoints: List<LngLat>, options: RouteOptions, server: String): RideFacts? {
+        if (c.offlineActive) return null
+        return try {
+            val ride = c.computeForServer(server) { c.router.usualRide(waypoints, options) }
+            ride?.let { r -> roadBreakdown(r, server)?.let { rideFacts(r, it) } }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

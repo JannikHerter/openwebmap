@@ -118,6 +118,19 @@ class TripLinkTest {
     }
 
     @Test
+    fun `keeps what a ride avoids`() {
+        val quiet = RouteOptions(bikeType = BikeType.EBIKE, avoidBusyRoads = true, avoidUnpaved = true)
+        val p = routeOptionParams(quiet, "bicycle")
+        assertEquals(listOf("bike" to "ebike", "avoid" to "busy,unpaved"), p)
+        assertEquals(quiet, routeOptionsFrom(p.toMap(), "bicycle", RouteOptions()))
+        // a link that avoids nothing says so
+        assertEquals(RouteOptions(bikeType = BikeType.GRAVEL), routeOptionsFrom(mapOf("bike" to "gravel"), "bicycle", quiet))
+        // what the bike or the mode doesn't offer isn't in the link
+        assertEquals(listOf("bike" to "gravel", "avoid" to "busy"), routeOptionParams(quiet.copy(bikeType = BikeType.GRAVEL), "bicycle"))
+        assertEquals(emptyList<Pair<String, String>>(), routeOptionParams(quiet, "pedestrian"))
+    }
+
+    @Test
     fun `keeps 'route around planned closures'`() {
         val p = routeOptionParams(RouteOptions(avoidPlanned = true), "auto").toMap()
         assertEquals("planned", p["avoid"])

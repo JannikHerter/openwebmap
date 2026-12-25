@@ -76,8 +76,10 @@ import { routeEnergy } from "./routeEnergy.ts";
 import { TurnPreview } from "./TurnPreview.tsx";
 import {
   type BikeType,
+  canAvoidUnpaved,
   costingOptions,
   fetchModeDuration,
+  hasBikeWishes,
   hasSteps,
   invalidTruck,
   optimizeStopOrder,
@@ -112,6 +114,7 @@ const VEHICLES: Array<{ id: Vehicle; label: MessageKey; short: MessageKey }> = [
 const BIKES: Array<{ id: BikeType; label: MessageKey }> = [
   { id: "city", label: "bikeCity" },
   { id: "road", label: "bikeRoad" },
+  { id: "gravel", label: "bikeGravel" },
   { id: "mountain", label: "bikeMountain" },
   { id: "ebike", label: "bikeEbike" },
 ];
@@ -120,7 +123,11 @@ const BIKES: Array<{ id: BikeType; label: MessageKey }> = [
 function avoidKeys(
   mode: StreetMode,
   options: RouteOptions,
-): Array<"avoidTolls" | "avoidHighways" | "avoidFerries"> {
+): Array<"avoidTolls" | "avoidHighways" | "avoidFerries" | "avoidBusyRoads" | "avoidUnpaved"> {
+  if (mode === "bicycle")
+    return canAvoidUnpaved(options)
+      ? ["avoidBusyRoads", "avoidUnpaved", "avoidFerries"]
+      : ["avoidBusyRoads", "avoidFerries"];
   if (mode !== "auto") return ["avoidFerries"];
   return options.vehicle === "scooter"
     ? ["avoidTolls", "avoidFerries"]
@@ -395,6 +402,9 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           {t(key)}
         </label>
       ))}
+      {avoid.includes("avoidUnpaved") && options.avoidUnpaved ? (
+        <p className="hint">{t("surfaceGuessed")}</p>
+      ) : null}
     </div>
   );
 }
@@ -1504,6 +1514,11 @@ export function DirectionsPanel() {
               hikeDifficulty={
                 mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"
                   ? options.hikeDifficulty
+                  : undefined
+              }
+              wishes={
+                mode === "bicycle" && routeStatus === "ready" && hasBikeWishes(options)
+                  ? { waypoints, options }
                   : undefined
               }
             />

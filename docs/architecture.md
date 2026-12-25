@@ -109,6 +109,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   With tertiary roads too, 80 instead of 52 walks asked for a way round, for 7 more that got one.
   The check costs one round trip before the first route shows (1 to 2 kB compressed; the road
   labels then need no request of their own) and on average 3 requests more per walk, most of them for alternatives.
+- **Bike options** (web and Android, `bikeWishes`): a gravel bike, "Avoid busy roads" (`use_roads` 0) and,
+  for city and electric bikes, "Avoid unpaved ways": the road bike's rules for surfaces at the bike's own
+  speed, because Valhalla's `avoid_bad_surfaces` alone changes 3 of 71 trips. They are wishes, and an unknown surface is
+  guessed. So below the route a line compares it with the usual one (time, main roads, unpaved, climb), which takes one
+  more route and one more look at its roads, only while an option is on. No switch for hills: 2 % less climb.
+  Measured: [2026-12-bike-options.md](research/2026-12-bike-options.md).
 - **Route alternatives** for cars are mostly our own (`src/directions/alternatives.ts`).
   Valhalla answers a request with `date_time` (needed for live traffic) with its
   time-dependent one-way A*, which computes no alternates below `max_timedep_distance`
@@ -127,7 +133,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   alternates where its searches find them (about half of the test trips); when it gives one
   route, the app asks with the same spots (kept nearer the ends and junctions) and with the
   trip weighed another way, two requests more: by bike along main roads (`use_roads` 1:
-  Berlin → Potsdam "via B1", Google's other route) and on quiet ways (`use_roads` 0), on foot
+  Berlin → Potsdam "via B1", Google's other route) and on quiet ways (`use_roads` 0; neither when the rider avoids
+  busy roads), on foot
   with a stronger preference for footpaths or sidewalks (`reweighed`). The same rules pick, on a finer scale: by
   bike at least 500 m of road of its own, on foot a fifth of the walk (300 m to 2 km).
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"

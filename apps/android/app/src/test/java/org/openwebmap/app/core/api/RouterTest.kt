@@ -1405,6 +1405,7 @@ class RouterTest {
         assertEquals("""{"bicycle":{"use_ferry":0.5,"bicycle_type":"Road","use_roads":0.6}}""", bike(BikeType.ROAD))
         assertEquals("""{"bicycle":{"use_ferry":0.5,"bicycle_type":"Mountain","avoid_bad_surfaces":0.0}}""", bike(BikeType.MOUNTAIN))
         assertEquals("""{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid","cycling_speed":22,"use_hills":0.8}}""", bike(BikeType.EBIKE))
+        assertEquals("""{"bicycle":{"use_ferry":0.5,"bicycle_type":"Cross","avoid_bad_surfaces":0.0}}""", bike(BikeType.GRAVEL))
         // the vehicle is the car tab's: a bike stays a bike
         assertEquals("bicycle", costingFor(TravelMode.BIKE, RouteOptions(vehicle = Vehicle.TRUCK)))
     }
@@ -2327,6 +2328,30 @@ class RouterTest {
         // Köln → Amsterdam alone (210 km) is asked
         http.on("/api/route/route") { ok(fixture("route/koeln-walk-de.json")) }
         assertTrue(router.routes(listOf(dom, amsterdam), TravelMode.WALK, RouteOptions()).isNotEmpty())
+    }
+
+    @Test
+    fun `a ride that avoids busy roads or unpaved ways, as the web app's`() {
+        fun ask(o: RouteOptions) = costingOptions(TravelMode.BIKE, o, live = false).getValue("bicycle").toString()
+        val both = RouteOptions(avoidBusyRoads = true, avoidUnpaved = true)
+        // surfaces weigh as for a road bike, at the bike's own speed
+        assertEquals("""{"use_ferry":0.5,"bicycle_type":"Road","cycling_speed":18,"avoid_bad_surfaces":0.5}""", ask(both.copy(avoidBusyRoads = false)))
+        assertEquals(
+            """{"use_ferry":0.5,"bicycle_type":"Road","cycling_speed":22,"use_hills":0.8,"avoid_bad_surfaces":0.5,"use_roads":0.0}""",
+            ask(both.copy(bikeType = BikeType.EBIKE)),
+        )
+        assertEquals(
+            """{"use_ferry":0.5,"bicycle_type":"Road","cycling_speed":15.0,"avoid_bad_surfaces":0.5,"use_roads":0.0}""",
+            ask(both.copy(speeds = mapOf(TravelMode.BIKE to 15.0))),
+        )
+        // not offered for the other bikes
+        assertEquals("""{"use_ferry":0.5,"bicycle_type":"Cross","avoid_bad_surfaces":0.0,"use_roads":0.0}""", ask(both.copy(bikeType = BikeType.GRAVEL)))
+        assertEquals("""{"use_ferry":0.5,"bicycle_type":"Road","use_roads":0.25}""", ask(both.copy(bikeType = BikeType.ROAD)))
+        // the router has no lower bounds for them
+        for (o in listOf(both, both.copy(avoidUnpaved = false), RouteOptions(bikeType = BikeType.GRAVEL))) {
+            assertEquals(300_000.0, routeLimitM(TravelMode.BIKE, o), 0.0)
+        }
+        assertEquals(450_000.0, routeLimitM(TravelMode.BIKE, RouteOptions(bikeType = BikeType.ROAD, avoidUnpaved = true)), 0.0)
     }
 
     @Test

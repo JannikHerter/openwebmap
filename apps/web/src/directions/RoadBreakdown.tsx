@@ -1,12 +1,21 @@
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
+import { formatDuration } from "../lib/format.ts";
 import { cumulative, pointAlong } from "../lib/geo.ts";
 import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
+import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type Breakdown, fetchRoadBreakdown, type RoadBreakdown } from "./routeDetails.ts";
-import { coversRoute, isMotorised, type Route, recentRoute } from "./valhalla.ts";
+import {
+  coversRoute,
+  fetchUsualRide,
+  isMotorised,
+  type Route,
+  type RouteOptions,
+  recentRoute,
+} from "./valhalla.ts";
 
 const LABELS: Record<string, MessageKey> = {
   paved: "surfacePaved",
@@ -98,10 +107,13 @@ const breakdowns = new WeakMap<
 export function RoadBreakdownChart({
   route,
   hikeDifficulty,
+  wishes,
 }: {
   route: Route;
   /** Set on a hike: its SAC limit. */
   hikeDifficulty?: number;
+  /** Set on a ride that avoids something: the trip, to compare it with the usual way. */
+  wishes?: BikeTrip;
 }) {
   const [data, setData] = useState<RoadBreakdown | undefined>();
   const { id, shape, costing, maneuvers, lengthM } = route;
@@ -129,6 +141,8 @@ export function RoadBreakdownChart({
     return () => controller.abort();
   }, [id, shape, costing, maneuvers, lengthM, hikeDifficulty]);
   useRouteSignals(route, data?.signals);
+  // (here, not in the line: another alternative of the same trip has the same usual ride)
+  const usual = useUsualRide(id === "track" ? undefined : wishes);
   if (!data) return null;
   const motorised = isMotorised(route.costing);
   return (
@@ -139,6 +153,7 @@ export function RoadBreakdownChart({
           <span>{tn("trafficLights", data.signals.length)}</span>
         </p>
       ) : null}
+      {usual ? <UsualRide now={rideFacts(route, data)} usual={usual} /> : null}
       <SegmentedBar
         title={t("roadTypes")}
         parts={data.roads}
@@ -150,6 +165,79 @@ export function RoadBreakdownChart({
         <Difficulty hardest={data.hardestSac} parts={data.difficulty} />
       ) : null}
     </div>
+  );
+}
+
+interface BikeTrip {
+  waypoints: Array<Place | null>;
+  options: RouteOptions;
+}
+
+/** What tells two rides apart: seconds, and metres on main roads, off asphalt and uphill. */
+function rideFacts({ timeS, elevation }: Route, { roads, surface }: RoadBreakdown) {
+  const of = (parts: Breakdown, ...keys: string[]) =>
+    parts.reduce((sum, p) => sum + (keys.includes(p.key) ? p.meters : 0), 0);
+  return {
+    timeS,
+    mainM: of(roads, "main"),
+    unpavedM: of(surface, "compacted", "unpaved"),
+    climbM: elevation?.ascentM,
+  };
+}
+
+type RideFacts = ReturnType<typeof rideFacts>;
+
+/** The trip's ride with nothing avoided, asked for once per trip. */
+function useUsualRide(wishes: BikeTrip | undefined) {
+  const [usual, setUsual] = useState<RideFacts>();
+  const trip = wishes && JSON.stringify([wishes.waypoints.map((w) => w?.lngLat), wishes.options]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: trip stands for the wishes
+  useEffect(() => {
+    setUsual(undefined);
+    if (!wishes) return;
+    const { waypoints, options } = wishes;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const stops = waypoints.flatMap((w) => (w ? [w.lngLat] : []));
+    fetchUsualRide(stops, options, signal)
+      .then(async (ride) => {
+        const its = ride && (await fetchRoadBreakdown(ride, signal));
+        if (its && !signal.aborted) setUsual(rideFacts(ride, its));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [trip]);
+  return usual;
+}
+
+/**
+ * What avoiding busy roads or unpaved ways changes on this trip. The options are wishes: on 28
+ * of 71 test trips the usual way was the quiet one already, on others it costs a detour.
+ */
+function UsualRide({ now, usual }: { now: RideFacts; usual: RideFacts }) {
+  const { formatDistance } = useDistances();
+  const change = (
+    by: number,
+    least: number,
+    format: (value: number) => string,
+    label?: MessageKey,
+  ) =>
+    Math.abs(by) < least
+      ? []
+      : [`${label ? `${t(label)} ` : ""}${by < 0 ? "−" : "+"}${format(Math.abs(by))}`];
+  const changes = [
+    ...change(now.timeS - usual.timeS, 30, formatDuration),
+    ...change(now.mainM - usual.mainM, 100, formatDistance, "roadMain"),
+    ...change(now.unpavedM - usual.unpavedM, 100, formatDistance, "surfaceNotPaved"),
+    ...(now.climbM === undefined || usual.climbM === undefined
+      ? []
+      : change(now.climbM - usual.climbM, 10, (m) => `${m} m`, "climb")),
+  ].join(" · ");
+  return (
+    <p className="fact usual-ride">
+      <Icon name="bike" size={16} />
+      <span>{changes ? t("comparedToUsual", { changes }) : t("likeUsual")}</span>
+    </p>
   );
 }
 

@@ -53,12 +53,16 @@ export function supportsEco(vehicle: Vehicle): boolean {
 }
 
 /** Bike profile; mapped to Valhalla's bicycle_type + cycling_speed. */
-export type BikeType = "city" | "road" | "mountain" | "ebike";
+export type BikeType = "city" | "road" | "gravel" | "mountain" | "ebike";
 
 export interface RouteOptions {
   avoidTolls: boolean;
   avoidHighways: boolean;
   avoidFerries: boolean;
+  /** Bike: quiet ways rather than main and fast roads. */
+  avoidBusyRoads: boolean;
+  /** City and electric bikes (`canAvoidUnpaved`): asphalt rather than gravel and dirt. */
+  avoidUnpaved: boolean;
   vehicle: Vehicle;
   /** null while a truck dimension needs correcting. Never route with a substitute. */
   truckHeightM: number | null;
@@ -147,6 +151,8 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   avoidTolls: false,
   avoidHighways: false,
   avoidFerries: false,
+  avoidBusyRoads: false,
+  avoidUnpaved: false,
   vehicle: "car",
   truckHeightM: 4,
   truckWeightT: 18,
@@ -618,10 +624,35 @@ export function isMotorised(costing: string): boolean {
 const BIKE: Record<BikeType, Record<string, unknown>> = {
   city: { bicycle_type: "Hybrid" },
   road: { bicycle_type: "Road", use_roads: 0.6 },
+  // between city and mountain bike: takes gravel and forest roads as they come
+  gravel: { bicycle_type: "Cross", avoid_bad_surfaces: 0 },
   mountain: { bicycle_type: "Mountain", avoid_bad_surfaces: 0 },
   // pedelecs assist up to 25 km/h; hills matter much less
   ebike: { bicycle_type: "Hybrid", cycling_speed: 22, use_hills: 0.8 },
 };
+
+/** A road bike keeps to asphalt anyway; who takes a gravel or mountain bike wants the opposite. */
+export function canAvoidUnpaved({ bikeType }: RouteOptions): boolean {
+  return bikeType === "city" || bikeType === "ebike";
+}
+
+/**
+ * What the bike's options change (measured: docs/research/2026-12-bike-options.md). Valhalla's
+ * `avoid_bad_surfaces` alone changes nothing for a city bike: only the road bike's rules
+ * count gravel as bad. With the bike's own speed they do what the option says.
+ */
+function bikeWishes(o: RouteOptions): Record<string, unknown> {
+  return {
+    ...(canAvoidUnpaved(o) &&
+      o.avoidUnpaved && {
+        bicycle_type: "Road",
+        cycling_speed: BIKE_KPH[o.bikeType],
+        avoid_bad_surfaces: 0.5,
+      }),
+    // (0 would send a road bike over four times as much gravel)
+    ...(o.avoidBusyRoads && { use_roads: o.bikeType === "road" ? 0.25 : 0 }),
+  };
+}
 
 /** Valhalla `costing_options` for a request (exported for isochrones and stop optimisation). */
 export function costingOptions(mode: StreetMode, options: RouteOptions, live: boolean) {
@@ -653,7 +684,12 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
   const speed = routeSpeed(mode, o);
   if (mode === "bicycle")
     return {
-      bicycle: { use_ferry: ferry, ...BIKE[o.bikeType], ...(speed && { cycling_speed: speed }) },
+      bicycle: {
+        use_ferry: ferry,
+        ...BIKE[o.bikeType],
+        ...bikeWishes(o),
+        ...(speed && { cycling_speed: speed }),
+      },
     };
   if (o.wheelchair) return { pedestrian: { use_ferry: ferry, type: "wheelchair" } };
   return {
@@ -1369,6 +1405,34 @@ export async function fetchLiveRoute(
   return route;
 }
 
+/** Whether an option of the bike's (`bikeWishes`) is on. */
+export function hasBikeWishes(o: RouteOptions): boolean {
+  return o.avoidBusyRoads || (o.avoidUnpaved && canAvoidUnpaved(o));
+}
+
+/** The same ride without `bikeWishes`, to say what they change. Nobody waits for it. */
+export async function fetchUsualRide(
+  waypoints: LngLat[],
+  options: RouteOptions,
+  signal: AbortSignal,
+): Promise<Route | undefined> {
+  const usual = { ...options, avoidBusyRoads: false, avoidUnpaved: false };
+  const { trip } = await request(
+    waypoints,
+    "bicycle",
+    usual,
+    false,
+    "single",
+    signal,
+    undefined,
+    [],
+    true,
+    true,
+    { elevation: true, speculative: true },
+  );
+  return trip && toRoute(trip, "usual", "bicycle");
+}
+
 /** A quick return to a bike or walking route while comparing modes. Never extended on use. */
 export function recentRoute(requested: number, now: number): boolean {
   return now >= requested && now - requested < 60_000;
@@ -1728,7 +1792,7 @@ async function moreAlternatives(
     });
   const answers = await Promise.all([
     ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
-    ...reweighed(mode).map((weights) => ask([], weights)),
+    ...reweighed(mode, options.avoidBusyRoads).map((weights) => ask([], weights)),
   ]);
   const borders = await bordersFor(answers.map((data) => data?.trip));
   // Some probes may have finished just before the user changed the trip. Decoding
@@ -1862,16 +1926,25 @@ const COSTING_LIMIT_M: Record<string, number | undefined> = {
  * A ride beyond this is a search of seconds even with the router's lower bounds (ADR 0023), so
  * only someone who opens the Bike tab gets one, without the extra searches for alternatives. The
  * router refuses it when the bounds don't fit (`required_beyond` in valhalla-limits.sh): they
- * are made for Valhalla's speeds of the four bikes (km/h) and help from 0.85 to 1.4 times that.
+ * are made for four of the bikes at Valhalla's speeds (km/h), help from 0.85 to 1.4 times that,
+ * and don't know the gravel bike or a ride with `bikeWishes`.
  */
 const FAR_RIDE_M = 300_000;
-const BIKE_KPH: Record<BikeType, number> = { city: 18, ebike: 22, road: 25, mountain: 16 };
+const BIKE_KPH: Record<BikeType, number> = {
+  city: 18,
+  ebike: 22,
+  road: 25,
+  gravel: 20,
+  mountain: 16,
+};
 
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
 export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
   const usual = BIKE_KPH[options.bikeType] ?? BIKE_KPH.city;
   const speed = (mode === "bicycle" && routeSpeed(mode, options)) || usual;
   if (speed < 0.85 * usual || speed > 1.4 * usual) return FAR_RIDE_M;
+  if (mode === "bicycle" && (options.bikeType === "gravel" || hasBikeWishes(options)))
+    return FAR_RIDE_M;
   return COSTING_LIMIT_M[costingFor(mode, options)] ?? servedRegion().roadLimitM;
 }
 

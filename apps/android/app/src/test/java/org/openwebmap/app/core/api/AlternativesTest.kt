@@ -567,6 +567,8 @@ class AlternativesTest {
         assertEquals(recorded, reweighed(TravelMode.BIKE))
         assertEquals(2, reweighed(TravelMode.WALK).size)
         assertEquals(emptyList<Map<String, Double>>(), reweighed(TravelMode.CAR))
+        // who avoids busy roads isn't offered them, and has the quiet way already
+        assertEquals(emptyList<Map<String, Double>>(), reweighed(TravelMode.BIKE, avoidBusyRoads = true))
     }
 
     @Test

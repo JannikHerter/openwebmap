@@ -43,6 +43,8 @@ Options looked at:
   hardly differ on the roads of a long route, and one for each of the apps' four kinds of bike. One file for all
   bikes would have to hold for the cheapest of them on every road, and the search looked at six times as many
   roads with it. `apps/web`'s `valhalla.test.ts` checks that the profiles are still the ones the apps send.
+  The gravel bike and rides that avoid busy roads or unpaved ways came later and have none
+  ([why not yet](../research/2026-12-bike-options.md#left-open)).
 - **A request uses a file if none of its options makes a road cheaper** than in the file's profile (`NothingCheaper`):
   avoiding motorways, tolls or ferries, a truck's size, excluded places all fit. For a rider who is faster than the
   profile the bounds are scaled. Everything else is searched as before. Beyond the old limits

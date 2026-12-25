@@ -533,7 +533,12 @@ export function pickAlternatives<T extends RouteGeometry>(
  * these weigh the cost of a way, not the speed on it. Weights tried without effect on the
  * test trips (scripts/alternatives-compare.ts --mode=…): `use_hills` 0 and `use_living_streets` 1.
  */
-export function reweighed(mode: AlternativeMode): Array<Record<string, unknown>> {
+export function reweighed(
+  mode: AlternativeMode,
+  /** The rider avoids busy roads: the first is no choice then, the second (nearly) the route itself. */
+  avoidBusyRoads = false,
+): Array<Record<string, unknown>> {
+  if (mode === "bicycle" && avoidBusyRoads) return [];
   if (mode === "bicycle") return [{ use_roads: 1 }, { use_roads: 0 }];
   if (mode === "pedestrian")
     return [

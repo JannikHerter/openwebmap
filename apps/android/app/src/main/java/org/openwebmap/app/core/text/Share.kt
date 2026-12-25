@@ -52,7 +52,7 @@ private fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toStr
 /**
  * The route options that change the route, so a shared wheelchair, truck or road-bike route
  * opens as one (web: url.ts `routeOptionParams`): `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`,
- * `rent=1`, `avoid=tolls,highways,ferries,planned`, `ev=400`, `eco=1`.
+ * `rent=1`, `avoid=tolls,highways,ferries,planned,busy,unpaved`, `ev=400`, `eco=1`.
  */
 fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>> {
     val p = ArrayList<Pair<String, String>>()
@@ -62,6 +62,8 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
         "highways".takeIf { car && o.avoidHighways },
         "ferries".takeIf { mode != "transit" && o.avoidFerries },
         "planned".takeIf { car && o.avoidPlanned },
+        "busy".takeIf { mode == "bicycle" && o.avoidBusyRoads },
+        "unpaved".takeIf { mode == "bicycle" && o.avoidUnpaved && o.canAvoidUnpaved },
     )
     if (car && o.vehicle != Vehicle.CAR) p += "veh" to o.vehicle.name.lowercase(Locale.ROOT)
     if (car && o.vehicle == Vehicle.TRUCK) {
@@ -121,7 +123,13 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
             )
         }
     }
-    if (mode == "bicycle") o = o.copy(bikeType = BikeType.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["bike"] } ?: BikeType.CITY)
+    if (mode == "bicycle") {
+        o = o.copy(
+            bikeType = BikeType.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["bike"] } ?: BikeType.CITY,
+            avoidBusyRoads = "busy" in avoid,
+            avoidUnpaved = "unpaved" in avoid,
+        )
+    }
     if (mode == "pedestrian" || mode == "transit") o = o.copy(wheelchair = params["wc"] == "1")
     if (mode == "pedestrian") o = o.copy(walkType = if (params["walk"] == "hike") WalkType.HIKE else WalkType.WALK)
     // a plain walk says nothing about a hike's limit: the device's own stays

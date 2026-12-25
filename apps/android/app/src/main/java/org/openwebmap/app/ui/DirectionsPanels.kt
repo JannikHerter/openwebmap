@@ -395,7 +395,7 @@ private fun activeOptions(prefs: Prefs): Int {
             o.vehicle == Vehicle.CAR && (o.electric || prefs.carFuel != CarFuel.PETROL),
             o.vehicle.supportsEco && o.eco,
         )
-        TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
+        TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY, o.avoidBusyRoads, o.avoidUnpaved && o.canAvoidUnpaved)
         TravelMode.WALK -> listOf(prefs.wheelchair, !prefs.wheelchair && o.walkType == WalkType.HIKE)
     }.count { it } + listOf(o.avoidFerries, prefs.routing.routeSpeed(prefs.mode) != null).count { it }
 }
@@ -680,6 +680,7 @@ internal val BikeType.label: Int
     get() = when (this) {
         BikeType.CITY -> R.string.bikeCity
         BikeType.ROAD -> R.string.bikeRoad
+        BikeType.GRAVEL -> R.string.bikeGravel
         BikeType.MOUNTAIN -> R.string.bikeMountain
         BikeType.EBIKE -> R.string.bikeEbike
     }
@@ -770,8 +771,14 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     )
                 }
             }
-            TravelMode.BIKE -> ChoiceChip(stringResource(o.bikeType.label), o.bikeType != BikeType.CITY, BikeType.entries.map { it to stringResource(it.label) }, "bikeType") {
-                vm.setOptions(o.copy(bikeType = it))
+            TravelMode.BIKE -> {
+                ChoiceChip(stringResource(o.bikeType.label), o.bikeType != BikeType.CITY, BikeType.entries.map { it to stringResource(it.label) }, "bikeType") {
+                    vm.setOptions(o.copy(bikeType = it))
+                }
+                FilterChip(o.avoidBusyRoads, { vm.setOptions(o.copy(avoidBusyRoads = !o.avoidBusyRoads)) }, { Text(stringResource(R.string.avoidBusyRoads)) })
+                if (o.canAvoidUnpaved) {
+                    FilterChip(o.avoidUnpaved, { vm.setOptions(o.copy(avoidUnpaved = !o.avoidUnpaved)) }, { Text(stringResource(R.string.avoidUnpaved)) })
+                }
             }
             TravelMode.WALK -> {
                 val hike = !prefs.wheelchair && o.walkType == WalkType.HIKE
@@ -807,6 +814,14 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
             )
         }
         if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
+    }
+    if (!prefs.transit && prefs.mode == TravelMode.BIKE && o.avoidUnpaved && o.canAvoidUnpaved) {
+        Text(
+            stringResource(R.string.surfaceGuessed),
+            Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     when (editing) {
         null -> Unit
@@ -1202,7 +1217,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             val o = prefs.routing
             val hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE
             if (!ui.offline && ui.routeServer == prefs.serverUrl) {
-                RoadBreakdownChart(vm, route, locale, prefs.serverUrl, hikeDifficulty = if (hike) o.hikeDifficulty else null)
+                val trip = vm.tripPoints().takeIf { enabled && route.mode == TravelMode.BIKE && o.hasBikeWishes && ui.track == null && it.size > 1 }
+                RoadBreakdownChart(
+                    vm, route, locale, prefs.serverUrl, strings, hikeDifficulty = if (hike) o.hikeDifficulty else null, avoiding = trip?.let { it to o },
+                )
             }
         }
         ui.route?.let { route ->

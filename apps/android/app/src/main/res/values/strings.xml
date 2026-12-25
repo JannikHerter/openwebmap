@@ -97,6 +97,9 @@
     <string name="atm">Cash machines</string>
     <string name="attribution">Map data © OpenStreetMap contributors, Overture Maps Foundation</string>
     <string name="avoidFerries">Avoid ferries</string>
+    <string name="avoidBusyRoads">Avoid busy roads</string>
+    <string name="avoidUnpaved">Avoid unpaved ways</string>
+    <string name="surfaceGuessed">Where OpenStreetMap doesn\'t state the surface, we guess it from the kind of way.</string>
     <string name="avoidHighways">Prefer to avoid motorways</string>
     <string name="avoidTolls">Avoid tolls</string>
     <string name="back">Back</string>
@@ -120,6 +123,9 @@
     <string name="clearRecent">Clear</string>
     <string name="clearSearch">Clear search</string>
     <string name="climbAndDescent">%1$s m up · %2$s m down</string>
+    <string name="climb">Climb</string>
+    <string name="comparedToUsual">Compared with the usual route: %1$s</string>
+    <string name="likeUsual">Much the same as the usual route</string>
     <string name="close">Close</string>
     <string name="closedAhead">Road closed ahead: new route</string>
     <string name="closedAheadSpoken">The road ahead is closed. Taking another route.</string>
@@ -578,6 +584,7 @@
     <string name="vehicleTruck">Truck / large camper</string>
     <string name="bikeCity">City / trekking bike</string>
     <string name="bikeRoad">Road bike</string>
+    <string name="bikeGravel">Gravel bike</string>
     <string name="bikeMountain">Mountain bike</string>
     <string name="bikeEbike">E-bike (pedelec)</string>
     <string name="wheelchairAvoidSteps">Wheelchair: avoid steps</string>
@@ -968,6 +975,7 @@
     <string name="surfaceCompacted">Gravel / compacted</string>
     <string name="surfaceUnpaved">Unpaved</string>
     <string name="surfaceUnknown">Unknown</string>
+    <string name="surfaceNotPaved">Gravel and unpaved</string>
     <string name="roadCycleway">Cycleways &amp; paths</string>
     <string name="roadQuiet">Quiet roads</string>
     <string name="roadMain">Main roads</string>
