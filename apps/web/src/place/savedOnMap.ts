@@ -34,11 +34,14 @@ export function setListHidden(list: string, hide: boolean) {
   writeStored(HIDDEN, hide ? [...others, list] : others);
 }
 
-/** A renamed list stays switched off. One that became part of another is as that one is. */
+/**
+ * A renamed list stays as it was, on or off. One that became part of another is as that one is
+ * (and its own name is kept: "Undo" brings the list back).
+ */
 export function renameHidden(from: string, to: string, merged: boolean) {
-  const hidden = readStored(HIDDEN, NONE);
-  // (the old name may stay behind: "Undo" brings the list back as it was)
-  if (hidden.includes(from) && !merged) writeStored(HIDDEN, [...hidden, to]);
+  if (merged || from === to) return;
+  setListHidden(to, readStored(HIDDEN, NONE).includes(from));
+  setListHidden(from, false);
 }
 
 /** Forgets lists that are gone, so that a new one of an old name is shown. */

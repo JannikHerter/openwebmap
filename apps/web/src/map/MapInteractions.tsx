@@ -181,6 +181,23 @@ export function poiAt(map: maplibregl.Map, point: { x: number; y: number }): Map
   return best;
 }
 
+/**
+ * A place that was saved as a bare label of the map (offline), as that label: a click still asks
+ * the search index for it, to become the place it is.
+ */
+function savedLabel(p: Place): MapPoi | undefined {
+  if (!p.id.startsWith("poi:")) return undefined;
+  const kind = p.category?.split("=")[1];
+  const overture = p.tags?.[OVERTURE_SOURCE];
+  return {
+    name: p.name,
+    lngLat: p.lngLat,
+    named: p.name !== kindLabel(p.category),
+    ...(kind ? { kind } : {}),
+    ...(overture ? { overture } : {}),
+  };
+}
+
 function menuButton(label: string, onClick: () => void): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
@@ -340,7 +357,7 @@ export function MapInteractions() {
       if (currentView === "navigating") return;
       // one of the user's own places: that one, not the map's label near it
       const mine = savedAt(map, e.point);
-      const poi = mine ? undefined : poiAt(map, e.point);
+      const poi = mine ? savedLabel(mine) : poiAt(map, e.point);
       // a public transport line under the click: its popup, unless the line gives way
       const lines = TRANSIT_CLICK_LAYERS.filter((l) => map.getLayer(l));
       const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
@@ -363,7 +380,7 @@ export function MapInteractions() {
         return;
       }
 
-      if (mine) {
+      if (mine && !poi) {
         dispatch({ type: "showPlace", place: mine });
         return;
       }

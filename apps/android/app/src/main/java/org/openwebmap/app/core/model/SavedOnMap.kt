@@ -35,11 +35,14 @@ fun placesShown(saved: List<SavedPlace>, hidden: Set<String>): List<ShownPlace> 
 }
 
 /**
- * The switched-off lists after a list was renamed: it stays switched off. One that became part of
- * another (`merged`) is as that one is. (The old name may stay behind: "Undo" brings the list back.)
+ * The switched-off lists after a list was renamed: it stays as it was, on or off. One that became
+ * part of another (`merged`) is as that one is (and its own name is kept: "Undo" brings the list back).
  */
-fun hiddenAfterRename(hidden: Set<String>, from: String, to: String, merged: Boolean): Set<String> =
-    if (from in hidden && !merged) hidden + to else hidden
+fun hiddenAfterRename(hidden: Set<String>, from: String, to: String, merged: Boolean): Set<String> = when {
+    merged || from == to -> hidden
+    from in hidden -> hidden - from + to
+    else -> hidden - to
+}
 
 /** Without the lists that are gone, so that a new one of an old name is shown. */
 fun tidyHidden(hidden: Set<String>, saved: List<SavedPlace>): Set<String> {

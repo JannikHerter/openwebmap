@@ -36,7 +36,8 @@ class SavedOnMapTest {
 
     @Test
     fun aRenamedListStaysSwitchedOffAndOneThatIsGoneIsForgotten() {
-        assertEquals(setOf("Food", "🍽️ Food"), hiddenAfterRename(setOf("Food"), "Food", "🍽️ Food", merged = false))
+        assertEquals(setOf("🍽️ Food"), hiddenAfterRename(setOf("Food"), "Food", "🍽️ Food", merged = false))
+        assertEquals(emptySet<String>(), hiddenAfterRename(setOf("Food"), "Fod", "Food", merged = false))
         assertEquals(setOf("Food"), hiddenAfterRename(setOf("Food"), "Food", "Holiday", merged = true))
         assertEquals(setOf(""), hiddenAfterRename(setOf(""), "Food", "Holiday", merged = false))
         assertEquals(setOf("", "🍽️ Food"), tidyHidden(setOf("", "Food", "🍽️ Food"), listOf(place("a", "Köln", "🍽️ Food"))))

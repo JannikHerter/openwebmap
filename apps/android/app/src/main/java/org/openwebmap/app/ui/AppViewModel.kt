@@ -2176,9 +2176,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A saved place on the map: that one, with what the user wrote on it. */
     fun onSavedTapped(id: String) {
         if (nav.value != null) return
-        val mine = places.value.saved.firstOrNull { it.place.id == id } ?: return
+        val mine = places.value.saved.firstOrNull { it.place.id == id }?.place ?: return
+        // saved as a bare label of the map (offline): still asked of the index, to become the place it is
+        if (id.startsWith("poi:")) return onPoiTapped(mine.name, mine.lngLat, mine.category?.substringAfter('='), mine.tags[OVERTURE_SOURCE])
         placeJob?.cancel()
-        showPlace(mine.place, moveMap = false)
+        showPlace(mine, moveMap = false)
     }
 
     /** A named place of the basemap was tapped: its entry in the search index, if it has one. */

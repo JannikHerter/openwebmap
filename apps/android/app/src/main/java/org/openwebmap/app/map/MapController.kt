@@ -2098,7 +2098,10 @@ class MapController(
             map.queryRenderedFeatures(box, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR, LAYER_EVENT_LINES).firstOrNull()
                 ?.getStringProperty("id")?.let { return MapTap.Event(it) }
         }
-        if (saved.isNotEmpty()) {
+        // (a tap right on another place's icon means that one, also with a saved place beside it)
+        val onSaved = saved.isNotEmpty() &&
+            (map.queryRenderedFeatures(point, LAYER_SAVED, LAYER_SAVED_NAMES).isNotEmpty() || map.queryRenderedFeatures(point, *POI_LAYERS).isEmpty())
+        if (onSaved) {
             // (their icons are close together in a town: the one nearest to the finger)
             map.queryRenderedFeatures(box, LAYER_SAVED, LAYER_SAVED_NAMES).minByOrNull { f ->
                 val at = f.geometry() as? Point ?: return@minByOrNull Double.MAX_VALUE
