@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +45,7 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.Request
@@ -1690,6 +1692,63 @@ class RouterTest {
         assertNull(routeRequests().single().json["date_time"])
     }
 
+    /** Two legs of 10 and 15 minutes: the drive, or its short answer without directions. */
+    private fun answerLegs(times: List<Double> = listOf(600.0, 900.0)) = http.on("/api/route/route") { request ->
+        if (request.json["directions_type"].text == "none") {
+            ok("""{"trip":{"summary":{"length":6,"time":${times.sum()}},"legs":[${times.joinToString(",") { """{"shape":"??okhB?","summary":{"length":3,"time":$it}}""" }}]}}""")
+        } else {
+            val root = fixtureJson("route/koeln-car-stop.json")
+            val trip = root["trip"]!!.jsonObject
+            val legs = trip["legs"]!!.jsonArray.mapIndexed { i, leg ->
+                JsonObject(leg.jsonObject + ("summary" to Json.parseToJsonElement("""{"length":3,"time":${times[i]}}""")))
+            }
+            val summary = JsonObject(trip["summary"]!!.jsonObject + ("time" to JsonPrimitive(times.sum())))
+            ok(JsonObject(root + ("trip" to JsonObject(trip + ("legs" to JsonArray(legs)) + ("summary" to summary)))).toString())
+        }
+    }
+
+    private val Request.waiting get() = json["locations"]!!.jsonArray.map { it.jsonObject["waiting"].text?.toInt() ?: 0 }
+
+    private suspend fun plan(visit: Visit, planned: PlannedTime? = null) = router.preview(
+        listOf(ehrenfeld, hauptbahnhof, messe), TravelMode.CAR, RouteOptions(), planned, visits = listOf(null, visit, null),
+    ).routes.single()
+
+    @Test
+    fun `a stay is waiting time in the one request for the drive`() = runTest {
+        answerLegs()
+        plan(Visit(stayMin = 45))
+        // the drive, and as ever its comparison without traffic
+        assertEquals(listOf(true, false), routeRequests().map { it.live })
+        assertTrue(routeRequests().all { it.waiting == listOf(0, 2700, 0) })
+        http.requests.clear()
+        val route = plan(Visit(stayMin = 45), PlannedTime(ten, arriveBy = true))
+        assertEquals(listOf(0, 2700, 0), routeRequests().single().waiting)
+        assertEquals(ten - (1500 + 2700) * 1000, route.departAt)
+        // a walk has no clock
+        http.requests.clear()
+        router.preview(listOf(ehrenfeld, hauptbahnhof, messe), TravelMode.WALK, RouteOptions(), visits = listOf(null, Visit(stayMin = 45), null))
+        assertTrue(routeRequests().none { it.waiting.any { s -> s > 0 } })
+    }
+
+    @Test
+    fun `a time not to leave before asks for the legs first, once for a trip`() = runTest {
+        answerLegs()
+        val leave = Visit(leaveAfter = ten + 3_600_000)
+        plan(leave, PlannedTime(ten))
+        assertEquals(listOf("none", null), routeRequests().map { it.json["directions_type"].text })
+        // there after ten minutes, on after an hour
+        assertEquals(listOf(listOf(0, 0, 0), listOf(0, 3000, 0)), routeRequests().map { it.waiting })
+        http.requests.clear()
+        plan(leave.copy(leaveAfter = ten + 7_200_000), PlannedTime(ten))
+        assertEquals(listOf(0, 6600, 0), routeRequests().single().waiting)
+        // a time to be there by moves a departure only on the way to an arrival
+        http.requests.clear()
+        plan(Visit(arriveBy = ten), PlannedTime(ten))
+        assertEquals(listOf(0, 0, 0), routeRequests().single().waiting)
+        val route = plan(Visit(arriveBy = ten), PlannedTime(ten + 7_200_000, arriveBy = true))
+        assertEquals(ten - 600_000, route.departAt)
+    }
+
     /** A closure scheduled on the first route's shape (points 10 to 14), one the router applies then. */
     private fun closureOnRoute(routable: Boolean = true, id: String = "w1"): String {
         val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15)
@@ -2440,6 +2499,10 @@ class RouterTest {
         val pieces = http.requests.map { decodePolyline(it.json["encoded_polyline"].text!!, 6) }
         assertEquals(listOf(shape.take(3), shape.drop(2)), pieces)
         assertEquals("""{"type":1,"value":"2026-12-03T08:10"}""", http.requests[1].json["date_time"].toString())
+        // after an hour at the stop the second piece departs an hour later, the drive takes as long
+        http.requests.clear()
+        assertEquals(1_500.0, router.liveTimeS(shape, TravelMode.CAR, RouteOptions(), stops, eight, listOf(3600))!!, 1e-9)
+        assertEquals("""{"type":1,"value":"2026-12-03T09:10"}""", http.requests[1].json["date_time"].toString())
     }
 
     @Test

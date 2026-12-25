@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.api.visitParams
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.DEFAULT_HIKE_DIFFICULTY
@@ -159,6 +160,7 @@ fun directionsLink(
     q += "names" to stops.joinToString("|") { w -> if (w == null || w.isMyLocation) "" else w.name }
     val charging = stops.indices.filter { i -> i > 0 && i < stops.size - 1 && stops[i]?.category == "amenity=charging_station" }
     if (charging.isNotEmpty()) q += "chg" to charging.joinToString(",")
+    q += visitParams(stops.map { it?.visit })
     q += "mode" to m
     q += routeOptionParams(options, m)
     val withOuting = outing?.takeIf { m == "pedestrian" || m == "bicycle" }
