@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 4
+  asked: 5
   GH_TOKEN: ${{ github.token }}
   OSM_DATE: 261219
   REFERENCE_RUN: 51631320862
@@ -19,7 +19,7 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 60 }
+    with: { jobs: 1, minutes: 80 }
   belgium:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -32,7 +32,12 @@ jobs:
         with:
           ref: t3/own-addresses-postcode-towns
           persist-credentials: false
-      # the search with more names for villages that belong to a town
+      # the search of main, and the same with more names for villages that belong to a town
+      - uses: actions/checkout@v7
+        with:
+          ref: b87204e31ab7b1c8184665a42cb5a4a196d1156e
+          path: main
+          persist-credentials: false
       - uses: actions/checkout@v7
         with:
           ref: t3/search-village-names
@@ -65,8 +70,8 @@ jobs:
       - run: cargo build --release --locked -p owm-places -p owm-living
         working-directory: engine
       - run: cargo build --release --locked
-        working-directory: apps/geocoder
-      - run: cargo fmt --check || true; cargo test --release --locked && cargo build --release --locked
+        working-directory: main/apps/geocoder
+      - run: cargo build --release --locked
         working-directory: names/apps/geocoder
       # (a publisher's server can be slow: before the long steps)
       - run: scripts/data/download-addresses.sh be-wal be-bru be-vlg; ls -l data/addresses/jsonl
@@ -84,19 +89,19 @@ jobs:
           set -o pipefail
           eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
           build() {
-            ${2:-.}/apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+            $2/apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
               --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
           }
-          zstd -dc data/photon/belgium.jsonl.zst | build dump
-          zstd -dc reference/dump.jsonl.zst | build import
-          build ours < ours.jsonl
+          zstd -dc data/photon/belgium.jsonl.zst | build dump main
+          zstd -dc reference/dump.jsonl.zst | build import main
+          build ours main < ours.jsonl
           zstd -dc data/photon/belgium.jsonl.zst | build dump-names names
           build ours-names names < ours.jsonl; du -sb index-* | tee out/sizes.txt
       - name: The same questions to all
         run: |
           engines=(); port=2401
           for i in dump import ours dump-names ours-names; do
-            bin=.; case $i in *-names) bin=names;; esac
+            bin=main; case $i in *-names) bin=names;; esac
             $bin/apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
             curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
             engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
@@ -105,10 +110,51 @@ jobs:
           node apps/geocoder/eval/gen.ts --dumps data/photon --countries be --out out/four.jsonl | tail -3
           node apps/geocoder/eval/landmarks.ts --out all.jsonl | tail -1
           grep '"country":"be"' all.jsonl > out/landmarks.jsonl
-          for s in europe four landmarks; do
+          # drawn from our records in the same way: what is right in the questions above is what the dump says
+          mkdir -p drawn; zstd -q -T0 ours.jsonl -o drawn/belgium.jsonl.zst
+          node apps/geocoder/eval/gen-europe.ts --dumps drawn --files belgium --n 300 --out out/from-ours.jsonl | tail -3
+          for s in europe from-ours four landmarks; do
             node apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"
             { echo '```'; cat "out/$s.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
+      - name: Postcode and town of the registers
+        run: |
+          cat > pc-town.py <<'P'
+          # "4920 Aywaille" as the registers have it: is the first answer a place or a postcode where these addresses are?
+          import collections, json, math, random, sys, urllib.parse, urllib.request
+          def far(a, b):
+              return math.hypot((a[0] - b[0]) * math.cos(math.radians(a[1])), a[1] - b[1]) * 111320
+          asked = []
+          for path in sys.argv[2:]:
+              at, all_of = collections.defaultdict(list), collections.Counter()
+              for line in open(path):
+                  a = json.loads(line)
+                  if not a.get("pc"): continue
+                  all_of[a["pc"]] += 1
+                  for town in {a["city"]["default"], a.get("loc") or a["city"]["default"]}:
+                      at[a["pc"], town].append((a["lon"], a["lat"]))
+              pairs = sorted(k for k, v in at.items() if len(v) >= 20 and len(v) * 10 >= all_of[k[0]])
+              for pc, town in random.Random(1).sample(pairs, min(400, len(pairs))):
+                  spots = at[pc, town]
+                  middle = (sum(p[0] for p in spots) / len(spots), sum(p[1] for p in spots) / len(spots))
+                  wide = sorted(far(p, middle) for p in spots)[len(spots) * 9 // 10]
+                  asked.append((path.split("/")[-1][:6], f"{pc} {town}", middle, max(2000, 1.5 * wide)))
+          out = open("out/pc-town.jsonl", "w")
+          for i, engine in enumerate(sys.argv[1].split(",")):
+              n = collections.defaultdict(collections.Counter)
+              for source, q, middle, wide in asked:
+                  url = f"http://127.0.0.1:{2401 + i}/api?" + urllib.parse.urlencode({"q": q, "limit": 5})
+                  found = json.load(urllib.request.urlopen(url))["features"]
+                  kind = lambda f: "postcode" if f["properties"].get("osm_value") == "postcode" else f["properties"].get("type")
+                  right = lambda f: kind(f) not in ("house", "street") and far(f["geometry"]["coordinates"], middle) <= wide
+                  first = "nothing" if not found else kind(found[0]) if kind(found[0]) in ("house", "street") else "there" if right(found[0]) else "elsewhere"
+                  n[source]["n"] += 1; n[source][first] += 1; n[source]["in five"] += any(map(right, found))
+                  json.dump([engine, source, q, first, [[kind(f), f["properties"].get("name"), f["properties"].get("postcode"), f["properties"].get("city"), round(far(f["geometry"]["coordinates"], middle))] for f in found[:3]]], out, ensure_ascii=False); out.write("\n")
+              for source, c in sorted(n.items()):
+                  print(f"{engine:12} {source} n {c['n']}  first is there {100 * c['there'] / c['n']:.1f} %, in five {100 * c['in five'] / c['n']:.1f} %, first is a house {c['house']}, a street {c['street']}, elsewhere {c['elsewhere']}, nothing {c['nothing']}")
+          P
+          python3 -I pc-town.py dump,import,ours,dump-names,ours-names data/addresses/jsonl/be-*.jsonl | tee out/pc-town.txt
+          { echo '```'; cat out/pc-town.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Addresses of the registers
         run: |
           # as "street number municipality", then with the town of the post, then with the postcode too
@@ -133,3 +179,10 @@ jobs:
           name: address-belgium
           path: out/
           retention-days: 30
+      - run: ls -l drawn
+      - uses: actions/upload-artifact@v7
+        with:
+          name: own-belgium-261219-newest
+          path: drawn/belgium.jsonl.zst
+          compression-level: 0
+          retention-days: 7
