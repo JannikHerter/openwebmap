@@ -7,103 +7,153 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <!-- table: node scripts/data/coverage.ts -->
 
 <table>
-<tr><th>Country</th><th>Timetables</th><th>Delays</th><th>Shared bikes</th><th>Closures</th><th>Speeds</th><th>Aerial photos</th><th>Charging</th><th>Fuel prices</th><th>Parking</th><th>Air</th><th>Warnings</th><th>Rain radar</th></tr>
-<!-- -->
-<tr><td>Albania</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>◐</td></tr>
-<!-- -->
-<tr><td>Andorra</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Austria</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Belgium</td><td>–</td><td>–</td><td>◐</td><td>◐</td><td>◐</td><td>✅</td><td>◐</td><td>◐</td><td>◐</td><td>✅</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Bosnia &amp; Herzegovina</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Bulgaria</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>◐</td></tr>
-<!-- -->
-<tr><td>Croatia</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Cyprus</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
-<!-- -->
-<tr><td>Czechia</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Denmark</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Estonia</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Faroe Islands</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
-<!-- -->
-<tr><td>Finland</td><td>✅</td><td>–</td><td>–</td><td>✅</td><td>✅</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>France</td><td>◐</td><td>◐</td><td>–</td><td>◐</td><td>◐</td><td>✅</td><td>◐</td><td>✅</td><td>–</td><td>–</td><td>◐</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Germany</td><td>✅</td><td>◐</td><td>◐</td><td>◐</td><td>◐</td><td>◐</td><td>◐</td><td>–</td><td>◐</td><td>✅</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Gibraltar</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Greece</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
-<!-- -->
-<tr><td>Guernsey</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Hungary</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Iceland</td><td>◐</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Ireland</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Isle of Man</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Italy</td><td>◐</td><td>–</td><td>–</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>◐</td></tr>
-<!-- -->
-<tr><td>Jersey</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Kosovo</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>◐</td></tr>
-<!-- -->
-<tr><td>Latvia</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>◐</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Liechtenstein</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Lithuania</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Luxembourg</td><td>✅</td><td>–</td><td>◐</td><td>◐</td><td>◐</td><td>✅</td><td>✅</td><td>◐</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Malta</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Moldova</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Monaco</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Montenegro</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Netherlands</td><td>✅</td><td>✅</td><td>–</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>–</td><td>◐</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>North Macedonia</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
-<!-- -->
-<tr><td>Norway</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Poland</td><td>◐</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Portugal</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Romania</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>San Marino</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Serbia</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Slovakia</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Slovenia</td><td>◐</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Spain</td><td>◐</td><td>◐</td><td>–</td><td>◐</td><td>◐</td><td>✅</td><td>–</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Sweden</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Switzerland</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>United Kingdom</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>✅</td><td>✅</td></tr>
-<!-- -->
-<tr><td>Vatican City</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
+<tr>
+<th>Country</th><th>Timetables</th><th>Delays</th><th>Shared bikes</th><th>Closures</th><th>Speeds</th><th>Aerial photos</th><th>Charging</th><th>Fuel prices</th><th>Parking</th><th>Air</th><th>Warnings</th><th>Rain radar</th>
+</tr>
+<tr>
+<td>Albania</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
+</tr>
+<tr>
+<td>Andorra</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Austria</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Belgium</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Bosnia &amp; Herzegovina</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Bulgaria</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
+</tr>
+<tr>
+<td>Croatia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Cyprus</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Czechia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Denmark</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Estonia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Faroe Islands</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Finland</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>France</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Germany</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Gibraltar</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Greece</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Guernsey</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Hungary</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Iceland</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Ireland</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Isle of Man</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Italy</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
+</tr>
+<tr>
+<td>Jersey</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Kosovo</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
+</tr>
+<tr>
+<td>Latvia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Liechtenstein</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Lithuania</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Luxembourg</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Malta</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Moldova</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Monaco</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Montenegro</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Netherlands</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>North Macedonia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Norway</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Poland</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Portugal</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Romania</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>San Marino</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Serbia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Slovakia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Slovenia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Spain</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Sweden</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Switzerland</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>United Kingdom</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Vatican City</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
 </table>
 
 <!-- /table -->
@@ -125,7 +175,8 @@ What the columns mean, and what ◐ stands for:
 - **Closures**: closures, queues and roadworks that the router knows; **Speeds**: measured speeds or
   traffic states. ◐ some roads, regions or cities ([traffic.md](traffic.md)).
 - **Aerial photos** from zoom 11 on. ◐ some regions only. Further out, Sentinel-2 shows a box
-  around all of them, up to a degree beyond, so not the far north ([imagery.md](imagery.md)).
+  around all of them; which countries it misses is in
+  [imagery.md](imagery.md#further-out-sentinel-2-zoom-510).
 - **Charging**: ✅ says whether a charger is free, ◐ only some of them do, or none
   ([charging.md](charging.md)).
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).

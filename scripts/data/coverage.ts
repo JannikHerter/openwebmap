@@ -25,26 +25,28 @@ export const DOC = join(ROOT, "docs/data-sources/coverage.md");
 /** `part`: some regions, cities, roads or operators only, or not everything the column says. */
 type Cell = "whole" | "part" | undefined;
 
+// The lists below: one entry per line, sorted, so that two pull requests rarely add at the same place.
+
 /** The traffic sources that aren't for (nearly) all main roads of their country, and where they are. */
 const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
+  a22: "Brenner motorway",
   autobahn: "motorways",
-  "bw-roadworks": "Baden-Württemberg",
-  "bw-incidents": "Baden-Württemberg",
-  hamburg: "Hamburg",
-  "hamburg-flow": "Hamburg",
-  verkeerscentrum: "Flanders",
-  gipod: "Flanders",
-  miv: "Flanders",
-  cita: "motorways",
-  "cita-flow": "motorways",
+  "barcelona-flow": "Barcelona",
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
   "bordeaux-flow": "Bordeaux",
+  "bw-incidents": "Baden-Württemberg",
+  "bw-roadworks": "Baden-Württemberg",
+  cita: "motorways",
+  "cita-flow": "motorways",
+  gipod: "Flanders",
+  hamburg: "Hamburg",
+  "hamburg-flow": "Hamburg",
+  miv: "Flanders",
   "rennes-flow": "Rennes",
-  "strasbourg-flow": "Strasbourg",
-  a22: "Brenner motorway",
-  "barcelona-flow": "Barcelona",
   sct: "Catalonia",
+  "strasbourg-flow": "Strasbourg",
+  verkeerscentrum: "Flanders",
 };
 
 /**
@@ -54,23 +56,37 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
  * parking: `part` = some cities, or only some of the car parks of a national source.
  */
 const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
-  sharing: { de: "part", be: "part", lu: "part" },
-  charging: {
-    nl: "whole",
-    lu: "whole",
-    ch: "whole",
-    li: "whole",
-    fi: "whole",
-    lt: "whole",
-    ie: "whole",
-    gr: "whole",
-    de: "part",
-    fr: "part",
+  sharing: {
     be: "part",
+    de: "part",
+    lu: "part",
   },
-  fuel: { be: "part", lu: "part" },
-  parking: { de: "part", nl: "part", be: "part" },
-  air: { de: "whole", be: "whole" },
+  charging: {
+    be: "part",
+    ch: "whole",
+    de: "part",
+    fi: "whole",
+    fr: "part",
+    gr: "whole",
+    ie: "whole",
+    li: "whole",
+    lt: "whole",
+    lu: "whole",
+    nl: "whole",
+  },
+  fuel: {
+    be: "part",
+    lu: "part",
+  },
+  parking: {
+    be: "part",
+    de: "part",
+    nl: "part",
+  },
+  air: {
+    be: "whole",
+    de: "whole",
+  },
 };
 
 /**
@@ -78,16 +94,16 @@ const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<
  * their area by a code, and we may not use its outlines yet (weather.md#meteoalarm).
  */
 const WARNING_OUTLINES: Record<string, Cell> = {
+  ad: "whole",
+  ch: "whole",
+  ee: "whole",
+  fr: "part",
+  gb: "whole",
+  li: "whole",
+  lv: "part",
   no: "whole",
   se: "whole",
-  ch: "whole",
-  li: "whole",
-  gb: "whole",
-  ee: "whole",
   si: "whole",
-  ad: "whole",
-  fr: "part",
-  lv: "part",
 };
 
 /**
@@ -95,15 +111,15 @@ const WARNING_OUTLINES: Record<string, Cell> = {
  * Less than a tenth missing doesn't count (Serbia, Moldova).
  */
 const RADAR_GAPS: Record<string, Cell> = {
-  it: "part",
-  bg: "part",
   al: "part",
-  xk: "part",
-  gr: undefined,
-  mk: undefined,
+  bg: "part",
   cy: undefined, // outside the composite
   fo: undefined,
+  gr: undefined,
+  it: "part",
+  mk: undefined,
   va: undefined,
+  xk: "part",
 };
 
 function regionLists(): { served: string[]; timetables: string[] } {
@@ -212,23 +228,22 @@ const SIGN = { whole: "✅", part: "◐" } as const;
 const START = "<!-- table: node scripts/data/coverage.ts -->";
 const END = "<!-- /table -->";
 
-/** Between two rows, always the same. */
-const GAP = "<!-- -->";
-
 export function table(rows = coverage()): string {
   const names = new Intl.DisplayNames(["en"], { type: "region" });
-  const line = (tag: string, cells: string[]) =>
-    `<tr>${cells.map((c) => `<${tag}>${c}</${tag}>`).join("")}</tr>`;
+  // The <tr> and </tr> lines never change: git merges changes in two rows only with such lines between them.
+  const row = (cells: string[]) => ["<tr>", cells.join(""), "</tr>"];
   return [
     "<table>",
-    line("th", ["Country", ...COLUMNS]),
+    ...row(["Country", ...COLUMNS].map((c) => `<th>${c}</th>`)),
     ...rows
       .map((r) => ({ name: names.of(r.country.toUpperCase()) ?? r.country, cells: r.cells }))
       .sort((a, b) => a.name.localeCompare(b.name, "en"))
-      .flatMap((r) => [
-        GAP,
-        line("td", [r.name.replace("&", "&amp;"), ...r.cells.map((c) => (c ? SIGN[c] : "–"))]),
-      ]),
+      .flatMap((r) =>
+        row([
+          `<td>${r.name.replace("&", "&amp;")}</td>`,
+          ...r.cells.map((c) => `<td align="center">${c ? SIGN[c] : "–"}</td>`),
+        ]),
+      ),
     "</table>",
   ].join("\n");
 }
