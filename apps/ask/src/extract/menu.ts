@@ -291,8 +291,8 @@ const NOT_OPEN = /geschlossen|ruhetag|closed|gesloten|ferm[ée]/iu;
 /** "Mittag geschlossen", "Mittag Mo Ruhetag": hours. "Mittagstisch (Montag Ruhetag)" is a heading. */
 const isShut = (line: string) =>
   NOT_OPEN.test(line) &&
-  !new RegExp(`\\([^)]*(${NOT_OPEN.source})`, "iu").test(line) &&
-  (line.search(DAY_NAME) < 0 || NOON_FIRST.test(line));
+  (line.search(DAY_NAME) < 0 ||
+    (NOON_FIRST.test(line) && !new RegExp(`\\([^)]*(${NOT_OPEN.source})`, "iu").test(line)));
 const NOON_FIRST =
   /^\W*((am|zu|le|the) )?(mittags?|middag|noon|lunch(time)?|midi|d[ée]jeuner)(?!\p{L}|[- ]*(men[uü]|speci|deal|kaart|karte|tisch))/iu;
 const JUST_NOON =

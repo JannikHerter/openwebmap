@@ -417,6 +417,10 @@ function pieces(asked: Token[]): Piece[] {
     let found: Meaning[] | undefined;
     for (; n > 0; n--) {
       const some = tokens.slice(i, i + n);
+      // ("mit WLAN, kostenlosem Parkplatz": no free wifi)
+      const [thing] = tokens.slice(i + n);
+      if (thing && !thing.comma && some.some((t, k) => k > 0 && t.comma))
+        if (meaningsOf([thing.text])?.some((m) => m.is === "kind" || m.is === "trait")) continue;
       found = meaningsOf(
         some.map((t) => t.text),
         some.map((t) => t.raw),
@@ -1009,16 +1013,44 @@ const WITH = /^(mit|with|met|avec)$/;
 /** Words that begin something of its own: "mit Kindern, wo ist ein Museum?" */
 const BEGINS =
   /^(wo|wohin|where|waar|ist|sind|is|are|est|gibt|find\w*|such\w*|zoek\w*|cherch\w*|dann|danach|then|puis|daarna|zum|zur|ins|to|into|nach|naar|geh\w*|go)$/;
+/** "schöner", "sauber": what a thing is like, and nothing to look for. */
+const NICE = folded(
+  /^(sch[öo]n|nett|gut|toll|gro(ß|ss)|klein|eigen|sauber|sicher|nice|good|great|big|large|small|own|clean|safe|secure|schone?|mooie?|goede?|grote?|veilige?|bon|bonne|beau|belle|joli|grand|petit|propre|s[ûu]r)(e[mnrs]?|es|s)?$/u,
+);
+/** The first of the words that say what the thing at `i` is like: "with | free parking". */
+function likeFrom(parts: Piece[], i: number): number {
+  let j = i;
+  while (j > 0 && !parts[j]?.words[0]?.comma && !parts[j]?.words[0]?.sign) {
+    const front = parts[j - 1] as Piece;
+    const trait = has(front, "trait")?.id;
+    const like = trait
+      ? ADJECTIVES.has(trait)
+      : !front.meanings.length || NICE.test(front.words[0]?.text ?? "");
+    if (!like) break;
+    j--;
+  }
+  return j;
+}
 /** "mit WLAN und Parkplatz?": whether what stands at `i` goes on with what "with" began. */
 function goesWith(parts: Piece[], i: number): boolean {
   const led = parts.slice(0, i).findLastIndex((q) => WITH.test(q.words[0]?.text ?? ""));
   if (led < 0) return false;
-  let j = i;
+  let j = likeFrom(parts, i);
+  // ("mit kostenlosem Parkplatz")
+  const like = j < i;
   while (j > led && !parts[j]?.words[0]?.comma && ARTICLE.test(parts[j - 1]?.words[0]?.text ?? ""))
     j--;
   const link = parts[j]?.words[0];
-  const joined = link?.comma || link?.sign || AND.test(parts[j - 1]?.words.at(-1)?.text ?? "");
-  return !!joined && !parts.slice(led + 1, i).some((q) => q.words.some((w) => BEGINS.test(w.text)));
+  const between = parts.slice(led + 1, i);
+  // ("mit Kindern, ein Museum?" is another place, "mit WLAN, Museum?" isn't)
+  const kind = has(parts[i], "kind")?.find.join();
+  const comma = !!link?.comma && (!kind || !!ITS_OWN[kind] || between.some(speaks));
+  const joined =
+    comma ||
+    link?.sign ||
+    AND.test(parts[j - 1]?.words.at(-1)?.text ?? "") ||
+    (like && j - 1 === led);
+  return !!joined && !between.some((q) => q.words.some((w) => BEGINS.test(w.text)));
 }
 const FOODISH = new Set([...W.EATING, "shop=bakery", "shop=pastry", "shop=confectionery"]);
 /** Whether one gets something to eat there: else a cuisine is about another place. */
@@ -1185,6 +1217,11 @@ function readStop(
       // "near a café": articles in between
       for (let j = i + 1; j < parts.length && j <= i + 3; j++) {
         const q = parts[j] as Piece;
+        // ("mit Kindern, ein Museum?": who comes along, and then a place)
+        if (WITH.test(p.words[0]?.text ?? "") && j > i + 1) {
+          const [front, one] = [parts[j - 1]?.words[0]?.text ?? "", q.words[0]];
+          if (one?.comma || AND.test(one?.text ?? "") || CHILDREN.test(front)) return undefined;
+        }
         if (has(q, "kind")) return j;
         if (!has(q, "stop")) return undefined;
       }
@@ -1613,6 +1650,14 @@ function readStop(
       const close = has(next, "nearMe") || has(next, "beside");
       // ("mit WLAN oder Parkplatz": no query can say either of them)
       const or = joinOf(parts, i)?.by === "or" && !(own && stop.traits.at(-1)?.id === own);
+      // ("mit kostenlosem Parkplatz": the parking is to be free, not the hotel)
+      for (const q of parts.slice(likeFrom(parts, i), i)) {
+        const like = has(q, "trait")?.id;
+        const at = stop.traits.findIndex((t) => t.id === like);
+        if (at < 0) continue;
+        stop.traits.splice(at, 1);
+        left.push(rawOf([q]));
+      }
       if (!own || close || or || before.every((f) => OUTSIDE.test(f))) {
         left.push(rawOf(close ? [p, next as Piece] : [p]));
         if (close) i++;
@@ -3254,6 +3299,7 @@ function merge(
     ...(than === "closer" && where ? { sort: "distance" } : than ? { than } : {}),
     // (a day out elsewhere has another end)
     ...(aim.kind === "reach" && (back ?? was) ? { back: back ?? was } : {}),
-    notUnderstood: [...new Set([...previous.notUnderstood, ...left])],
+    // ("Zoo mit Rutsche", "und ein Café?": the slide was the zoo's)
+    notUnderstood: [...new Set([...(apart ? [] : previous.notUnderstood), ...left])],
   };
 }

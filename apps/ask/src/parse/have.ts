@@ -29,6 +29,17 @@ const FORMS: Array<[RegExp, string]> = [
     /(?:(?:which|any)(?:\s+ones?)?(?:\s+of\s+(?:them|these|those))?(?:\s+that)?|(?:do|does)\s+(?:it|they|any|one|this|that|these|those|this\s+one|that\s+one)(?:\s+of\s+(?:them|these|those))?|that|who)\s+(?:has|have|got|offers?)(?:\s+got)?\s+/u,
     "with",
   ],
+  // "is there one there that has …?", "gibt es eins mit …?"
+  [
+    /(?:is|are)\s+there\s+(?:one|ones|any|some)(?:\s+(?:there|of\s+(?:them|these|those)))?\s+(?:(?:that|which)\s+(?:has|have|offers?)|with)\s+/u,
+    "with",
+  ],
+  [
+    /gibt\s+es\s+(?:(?:da|dort)\s+)?(?:eine?[rs]?|welche)(?:\s+(?:da|dort|davon))?\s+mit\s+/u,
+    "mit",
+  ],
+  [/(?:is|zijn)\s+er\s+(?:(?:daar)\s+)?(?:een|eentje)(?:\s+daar)?\s+met\s+/u, "met"],
+  [/(?:il\s+)?y\s+en\s+a(?:-t-il)?\s+(?:une?\s+)?avec\s+/u, "avec"],
   [/(?:has|have)\s+(?:it|they|any(?:\s+of\s+them)?)\s+got\s+/u, "with"],
   [/(?:welke|wie)(?:\s+(?:daarvan|van\s+(?:deze|die|hen)))?\s+(?:hebben|heeft)\s+/u, "met"],
   [

@@ -558,7 +558,7 @@ Gutschein 50,00 €`,
   });
 
   it("doesn't take a closed noon for a lunch menu", () => {
-    for (const shut of ["Mittag geschlossen", "Mittag Mo Ruhetag", "Mittags geschlossen"]) {
+    for (const shut of ["Mittag geschlossen", "Mittag Mo Ruhetag", "Mittagstisch (geschlossen)"]) {
       const text = `Karte\n${shut}\nRostbraten 24,50 €\nZanderfilet 21,50 €\nLammhaxe 23,50 €\nRumpsteak 26,50 €\nGulasch 18,50 €`;
       const courses = extractMenu(doc(text, { url: "https://gasthof.example/karte" }));
       expect(courses.length, shut).toBeGreaterThan(0);

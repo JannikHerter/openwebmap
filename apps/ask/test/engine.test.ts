@@ -661,6 +661,38 @@ describe("answers come from stored facts only", () => {
     expect(says({ ...masala, time: { day: "we", at: "12:30" } })[0]).toEqual(["noon"]);
     expect(says({ ...masala, time: { day: "we", at: "19:00" } })[0]).toEqual([]);
     expect(says({ ...masala, time: { day: "sa" } })[0]).toEqual([]);
+    // (the dish of one day proves nothing about another, and we don't know whose day it is)
+    const salad = { dish: ["schnitzel mit salat"], price: undefined };
+    expect(says(salad)[0]).toEqual(["monday"]);
+    expect(says({ ...salad, time: { day: "we", at: "12:30" } })[0]).toEqual([]);
+    db.close();
+  });
+
+  it("doesn't take a dish on a page that changes every day for that of a day", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    for (const [id, page] of [
+      ["weekly", "https://weekly.example/mittagstisch/"],
+      ["always", "https://always.example/speisekarte/"],
+    ] as Array<[string, string]>)
+      db.add(
+        {
+          ...{ id, lon: 10, lat: 48.4 },
+          tags: { amenity: "restaurant", name: id, opening_hours: "10:00-23:00" },
+        },
+        [{ type: "mention", value: "maultaschen", quote: "Maultaschen", url: page, seen }],
+      );
+    const fits = (time?: object) => {
+      const stop = { find: ["amenity=restaurant"], traits: [], nearby: [], dish: ["maultaschen"] };
+      const query = { stops: [{ ...stop, time }], where: { kind: "map" }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer(
+        { query: query as unknown as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      return stops[0]?.fits.map((p) => p.id).sort();
+    };
+    expect(fits()).toEqual(["always", "weekly"]);
+    expect(fits({ day: "we", at: "12:30" })).toEqual(["always"]);
     db.close();
   });
 

@@ -374,6 +374,9 @@ function promises(key: string, tag: string, dish: string): boolean {
 
 const isDoner = (word: string) => /^d(ö|oe?)ner$/iu.test(word);
 
+/** "/mittagstisch/", "/wochenkarte.pdf": the page has other dishes every day or week. */
+const CHANGES =
+  /mittag|lunch|midi(?![a-z])|wochen|tages(karte|men|gericht|angebot|essen)|weekly|daily|speiseplan|[-_/]kw[-_ ]?\d/i;
 /** Never a no: a dish that isn't on the menu we read may be on another one. */
 function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): Says {
   const { now } = clock;
@@ -382,7 +385,9 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
   const late = isLunchtime(place, stop, clock) === false;
   // (nor the evening's about noon)
   const early = isEarly(place, stop, clock);
-  const other = (d: Dish) => (late && isLunch(d)) || (early && d.course === "dinner");
+  // (nor Monday's lunch about a Tuesday: whose day a dish is, we don't know)
+  const some = (d: Dish) => !!stop.time && (d.course === "special" || ON_DAYS.test(d.name));
+  const other = (d: Dish) => (late && isLunch(d)) || (early && d.course === "dinner") || some(d);
   const menu = known.filter((d) => !other(d));
   const only = withDish(known, dish).filter(other);
   const found = withDish(menu, dish)[0];
@@ -394,6 +399,7 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
     (f) =>
       f.type === "mention" &&
       !only.some((d) => d.url === f.url) &&
+      !(stop.time && CHANGES.test(f.url)) &&
       // (of "Mango-Curry-Dip" the page's word alone is "curry")
       dish.some((w) => serves(f.value, w) && (serves(f.quote, w) || !speaks(words(f.quote), w))),
   );

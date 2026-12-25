@@ -172,3 +172,69 @@ it("says of a place beside another only what is said of it", () => {
   ])
     expect(kindWith(question), question).toBeUndefined();
 });
+
+it("tells who comes along from what a place should have", () => {
+  for (const [then, find] of [
+    ["mit Kindern, ein Museum?", "tourism=museum"],
+    ["und mit den Kindern ein Museum?", "tourism=museum"],
+    ["with kids, a museum?", "tourism=museum"],
+    ["and with kids a museum?", "tourism=museum"],
+    ["avec des enfants, un musée ?", "tourism=museum"],
+    ["met kinderen, een museum?", "tourism=museum"],
+  ] as Array<[string, string]>) {
+    const { query, left } = after("Restaurant", then);
+    expect(left, then).toEqual([]);
+    expect(query?.stops, then).toMatchObject([{ find: [find], nearby: [] }]);
+  }
+});
+
+it("keeps the kind of place when the car park is to be free", () => {
+  for (const [then, wish, left] of [
+    ["mit kostenlosem Parkplatz?", "parking", ["kostenlosem"]],
+    ["mit WLAN und einem kostenlosen Parkplatz?", "parking", ["kostenlosen"]],
+    ["mit WLAN, kostenlosem Parkplatz?", "parking", ["kostenlosem"]],
+    ["with free parking?", "parking", ["free"]],
+    ["is there one with free parking?", "parking", ["free"]],
+    ["with a terrace and accessible parking?", "parking", ["accessible"]],
+    ["met terras en schone toiletten?", "toilets", []],
+  ] as Array<[string, string, string[]]>) {
+    const read = after("Hotel", then);
+    expect(read.left, then).toEqual(left);
+    expect(read.query?.stops[0]?.find, then).toEqual(["tourism=hotel"]);
+    expect(
+      read.query?.stops[0]?.traits.map((t) => t.id),
+      then,
+    ).toContain(wish);
+    expect(
+      read.query?.stops[0]?.traits.map((t) => t.id),
+      then,
+    ).not.toContain("free");
+  }
+  // (the wifi may be free)
+  expect(after("Hotel", "mit WLAN, kostenlos?").left).toEqual([]);
+});
+
+it("asks for one that has it", () => {
+  for (const then of [
+    ...["is there one there that has parking?", "are there any that have parking?"],
+    ...[
+      "is there one with parking?",
+      "gibt es eins mit Parkplatz?",
+      "is er een met parkeerplaats?",
+    ],
+  ])
+    expect(after("Hotel", then).query?.stops, then).toMatchObject([
+      { find: ["tourism=hotel"], traits: [{ id: "parking" }] },
+    ]);
+});
+
+it("ends a French place's name in front of the verb", () => {
+  const { query, left } = ask("Quels restaurants près de la gare ont une terrasse ?");
+  expect(left).toEqual([]);
+  expect(query?.where).toMatchObject({ text: "gare" });
+});
+
+it("forgets what it didn't understand about another kind of place", () => {
+  expect(after("Zoo mit Rutsche", "und ein Café?").query?.notUnderstood).toEqual([]);
+  expect(after("Restaurant mit Rutsche", "mit WLAN?").query?.notUnderstood).toEqual(["Rutsche"]);
+});
