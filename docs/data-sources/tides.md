@@ -23,9 +23,11 @@ is dangerous, so every doubt ends in no answer: a card without tides is normal.
 
 Never shown: tides we computed ourselves, the end of an old prediction (less than a day left),
 anything after a gap in the data or a low missing between two highs (it happens: Dukegat and Knock
-lacked one each in the night to 1 January 2027), also when that is the very next one, and predictions of a publisher
-who hasn't answered for two weeks. A station that is missing from a new answer still counts as the
-nearest where it was, with nothing to show, and its neighbours reach no further than before.
+lacked one each in the night to 1 January 2027), also when that is the very next one (so the one
+before it has to be known: after a first start, some German stations wait up to a few hours for it),
+and predictions of a publisher who hasn't answered for two weeks. A station that is missing from a
+new answer still counts as the nearest where it was, with nothing to show, and its neighbours reach
+no further than before.
 
 ## Publishers
 

@@ -94,15 +94,17 @@ export function withReach<S extends TideStation>(
   return stations.map((s) => {
     if ((rangeOf(s.events) ?? 0) < MIN_RANGE_CM) return { ...s, reachM: 0 };
     let steepest: number | undefined;
-    // a neighbour without predictions may be the one that kept the reach short
+    // a neighbour that can't be compared now may be the one that kept the reach short
     let most = MAX_REACH_M;
     for (const o of stations) {
       if (o === s) continue;
       const apart = distanceLonLatM(s.lon, s.lat, o.lon, o.lat);
       if (apart > NEIGHBOUR_M) continue;
-      if (!o.events.length) most = Math.min(most, s.reachM ?? LONE_REACH_M);
       const shift = shiftMin(s, o);
-      if (shift === undefined) continue;
+      if (shift === undefined) {
+        most = Math.min(most, s.reachM ?? LONE_REACH_M);
+        continue;
+      }
       steepest = Math.max(steepest ?? 0, shift / Math.max(apart, MIN_STEP_M));
     }
     const reachM = steepest === undefined ? LONE_REACH_M : maxShiftMin / steepest;

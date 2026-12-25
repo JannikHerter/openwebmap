@@ -141,7 +141,7 @@ describe("the publishers' formats", () => {
       tzone: "0",
       dst: "0",
       refcode: "cd",
-      fromtime: "2026-12-25T00:00",
+      fromtime: "2026-12-24T00:00",
     });
   });
 
@@ -215,6 +215,15 @@ describe("which station a place may show", () => {
     const alone = [gauge("alone", 0, tide()), gauge("far", 60, tide(90))];
     expect(nameAt(alone, 4.5)).toBe("alone");
     expect(nameAt(alone, 5.5)).toBeUndefined();
+  });
+
+  it("reaches no further than before while a neighbour can't be compared", () => {
+    const [inside, outside] = [gauge("in", 0, tide()), gauge("out", 5, tide(88))];
+    const { reachM } = withReach([inside, outside])[0] as { reachM: number };
+    expect(reachM).toBeLessThan(1000);
+    // its predictions ended weeks ago
+    const old = { ...outside, events: tide(88, 300, NOW - 60 * DAY) };
+    expect(withReach([{ ...inside, reachM }, old])[0]?.reachM).toBe(reachM);
   });
 
   it("shows no tide of less than a metre, nor the next station's instead", () => {
@@ -295,6 +304,8 @@ describe("the next highs and lows", () => {
     const at = Date.parse("2026-12-25T18:00:00Z");
     expect(nextEvents(tide(), at)?.[0]).toMatchObject({ high: false });
     expect(nextEvents(events, at)).toBeUndefined();
+    // nor can it be told without the one before
+    expect(nextEvents(tide().slice(5), at)).toBeUndefined();
   });
 
   it("are nothing when the prediction is about to end, is over or hasn't begun", () => {
@@ -412,6 +423,24 @@ describe("the service", () => {
     expect(await store.at(-9.05, 53.27)).toBeUndefined();
   });
 
+  it("remembers the last tide when a new answer starts with the next one", async () => {
+    let events = tide(0, 300, NOW - DAY, 120);
+    const { store, clock } = setup(["ie"], () => table(events));
+    await store.refresh();
+    clock.now += 8 * DAY;
+    events = events.filter(([t]) => t >= clock.now);
+    await store.refresh();
+    const next = (await store.at(-9.05, 53.27))?.events[0];
+    expect(Date.parse(next?.time ?? "")).toBe(events[0]?.[0]);
+    // the next one is missing: two highs or two lows in a row
+    clock.now += 8 * DAY;
+    events = tide(0, 300, NOW - DAY, 120)
+      .filter(([t]) => t >= clock.now)
+      .slice(1);
+    await store.refresh();
+    expect(await store.at(-9.05, 53.27)).toBeUndefined();
+  });
+
   it("shows nothing near a station that is missing now, nor its neighbour's tide instead", async () => {
     dir = mkdtempSync(join(tmpdir(), "tides-"));
     // two sides of a lock: 600 m and 88 minutes apart, and one down the coast
@@ -479,7 +508,7 @@ describe("the service", () => {
   it("asks Norway's publisher for the place itself, once per place", async () => {
     const xml = file("kartverket-bergen.xml");
     const { store, asked, clock } = setup(["no"], norway(xml));
-    clock.now = Date.parse("2026-12-25T00:00:00Z");
+    clock.now = Date.parse("2026-12-25T05:00:00Z");
     expect(await store.at(5.3221, 60.3971)).toMatchObject({
       station: "Bergen",
       distanceM: 138,
@@ -499,7 +528,7 @@ describe("the service", () => {
     const { store, clock } = setup(["no"], (url) =>
       fails || url.includes("stationlist") ? undefined : file("kartverket-adjusted.xml"),
     );
-    clock.now = Date.parse("2026-12-25T00:00:00Z");
+    clock.now = Date.parse("2026-12-25T05:00:00Z");
     await expect(store.at(13.58, 68.27)).rejects.toThrow("503");
     fails = false;
     // the fixture has three events: too few to show

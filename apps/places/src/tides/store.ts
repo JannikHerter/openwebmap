@@ -64,7 +64,8 @@ export interface TideOptions {
 
 /**
  * The events from `now` on, for as long as they are shown and come in turn without a gap;
- * undefined when those are too few, or when the next one may be missing.
+ * undefined when those are too few, or when the next one may be missing: without the one before it
+ * nobody can tell.
  */
 export function nextEvents(events: readonly TideMoment[], now: number): TideEvent[] | undefined {
   const shown: TideMoment[] = [];
@@ -73,7 +74,7 @@ export function nextEvents(events: readonly TideMoment[], now: number): TideEven
     const before = last;
     last = e;
     if (e[0] < now) continue;
-    if (e[0] - (before?.[0] ?? now) > MAX_GAP_MS || e[1] === before?.[1]) break;
+    if (!before || e[0] - before[0] > MAX_GAP_MS || e[1] === before[1]) break;
     if (e[0] - now > SHOWN_MS) break;
     shown.push(e);
   }
@@ -165,7 +166,13 @@ export class TideStore {
           this.loaded.set(source.feed, {
             at: now,
             stations: [
-              ...stations.map((s) => ({ ...s, reachM: known.get(s.id)?.reachM })),
+              ...stations.map((s) => {
+                const { events = [], reachM } = known.get(s.id) ?? {};
+                // Germany's answer often starts with the next one (`nextEvents` needs the last)
+                const last = events.findLast((e) => e[0] < now);
+                const starts = last && (s.events[0]?.[0] ?? 0) >= now;
+                return { ...s, reachM, events: starts ? [last, ...s.events] : s.events };
+              }),
               ...before.filter((s) => !there.has(s.id)).map((s) => ({ ...s, events: [] })),
             ],
           });
@@ -191,8 +198,9 @@ export class TideStore {
       }),
     );
     const reaches = new Map(this.stations.map((s) => [s.id, s.reachM]));
-    for (const { stations } of this.loaded.values())
-      for (const s of stations) if (s.events.length) s.reachM = reaches.get(s.id) ?? s.reachM;
+    for (const { at, stations } of this.loaded.values())
+      if (this.now() - at <= MAX_AGE_MS)
+        for (const s of stations) if (s.events.length) s.reachM = reaches.get(s.id) ?? s.reachM;
   }
 
   private save(): void {

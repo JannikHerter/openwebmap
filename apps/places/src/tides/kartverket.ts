@@ -27,7 +27,8 @@ export function kartverketUrl(lon: number, lat: number, now: number): string {
     datatype: "tab",
     refcode: "cd",
     lang: "en",
-    fromtime: day(now),
+    // (the one before the next: is one missing?)
+    fromtime: day(now - DAY),
     // (half a cycle of spring and neap tides: is there a tide at all?)
     totime: day(now + 15 * DAY),
     dst: "0",
