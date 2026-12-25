@@ -19,7 +19,7 @@ def fields(b):
         else: i += 4
 for n, url in enumerate(sys.argv[3:]):
     if n: time.sleep(20)
-    try: b = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "OpenWebMap-data-scripts"}), timeout=60).read()
+    try: b = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "timetable-fetch/1.0"}), timeout=60).read()
     except Exception as e: print(url, "FAILED", e); continue
     c = collections.Counter(); ex = []
     for f, v in fields(b):
