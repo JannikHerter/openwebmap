@@ -4244,6 +4244,28 @@ details[open] > summary:not(.plain)::after {
   color: var(--star);
 }
 
+.review-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.review-photos img {
+  display: block;
+  width: 88px;
+  height: 88px;
+  border-radius: 8px;
+  background: var(--bg-muted);
+  object-fit: cover;
+}
+
+.review-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
 .review-source {
   margin: 6px 0 0;
   font-size: 0.9em;
