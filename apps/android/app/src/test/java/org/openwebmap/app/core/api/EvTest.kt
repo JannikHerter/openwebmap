@@ -135,7 +135,8 @@ class EvTest {
         assertTrue(rangeCovers(100_000.0, battery(250, 60)))
         assertFalse(rangeCovers(100_001.0, battery(250, 60)))
         assertTrue(rangeCovers(225_000.0, battery(250, 100, 10)))
-        // a nearly empty car may use half of what it has to get to a charger
+        assertFalse(rangeCovers(26_000.0, battery(250, 30)))
+        // a car below the reserve already can't keep it: half of what it has
         assertTrue(rangeCovers(18_000.0, battery(250, 15)))
         assertFalse(rangeCovers(20_000.0, battery(250, 15)))
     }
@@ -210,6 +211,33 @@ class EvTest {
         assertEquals(listOf("km20", "km150"), ids(long, battery(250, 50)))
         chargersAt(20)
         assertNull(ids(long, battery(250, 50)))
+    }
+
+    @Test
+    fun `keeps the reserve on the way to the first charger where it can`() = runTest {
+        chargersAt(20, 35, 180)
+        assertEquals("km20", ids(long, battery(250, 30))?.first())
+        chargersAt(35)
+        assertEquals("km35", ids(long.take(101), battery(250, 30))?.first())
+    }
+
+    @Test
+    fun `does not charge at the same place again and again`() = runTest {
+        val asked = chargersAt(0)
+        assertNull(ids(long, battery(250)))
+        assertTrue(asked.size < 10)
+    }
+
+    @Test
+    fun `a station that was a stop already counts as charging, its time only when it is known`() {
+        val stop = ChargingStop(charger("a", 7.0, 150.0), 300_000.0, 150.0)
+        val plan = chargePlan(listOf(stop), 500_000.0, battery(250), listOf(ChargingPlace(150_000.0, null)))
+        // 100 km left at 150 km, charged to 200 for the next 150; then the full 250 for the last 200
+        assertEquals(listOf(Triple(20, 100, 28)), percent(plan))
+        assertEquals(Triple(0.4, 0.8, null), plan.others.single().let { Triple(it.arrive, it.leave, it.minutes) })
+        assertFalse(plan.below(20))
+        assertTrue(plan.below(25))
+        assertEquals(9, chargePlan(listOf(stop), 500_000.0, battery(250), listOf(ChargingPlace(150_000.0, 9))).others.single().minutes)
     }
 
     @Test

@@ -177,7 +177,8 @@ describe("rangeCovers", () => {
     expect(rangeCovers(225_000, battery(250, 100, 10))).toBe(true);
   });
 
-  it("lets a nearly empty car use half of what it has to get to a charger", () => {
+  it("lets a car that is below the reserve already use half of what it has", () => {
+    expect(rangeCovers(26_000, battery(250, 30))).toBe(false);
     expect(rangeCovers(18_000, battery(250, 15))).toBe(true);
     expect(rangeCovers(20_000, battery(250, 15))).toBe(false);
   });
@@ -231,6 +232,19 @@ describe("planChargingStops", () => {
     expect(await ids(long, battery(250, 50))).toEqual(["km20", "km150"]);
     chargersAt(20);
     expect(await ids(long, battery(250, 50))).toBeUndefined();
+  });
+
+  it("keeps the reserve on the way to the first charger where it can", async () => {
+    chargersAt(20, 35, 180);
+    expect((await ids(long, battery(250, 30)))?.[0]).toBe("km20");
+    chargersAt(35);
+    expect((await ids(long.slice(0, 101), battery(250, 30)))?.[0]).toBe("km35");
+  });
+
+  it("does not charge at the same place again and again", async () => {
+    const asked = chargersAt(0);
+    expect(await ids(long, battery(250))).toBeUndefined();
+    expect(asked.length).toBeLessThan(10);
   });
 
   it("tells a service that doesn't answer from a stretch without chargers", async () => {

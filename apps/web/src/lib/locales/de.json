@@ -824,6 +824,7 @@
   "evReserve": "Mindestens behalten",
   "evFromTo": "Akku {from} → {to}",
   "evArrive": "Ankunft mit ca. {charge} Akku.",
+  "evBelowReserve": "Der Akku fällt unter das, was Sie behalten wollen.",
   "evRange": "Elektroauto: Reichweite ({unit})",
   "motorwaySpeed": "Tempo auf Autobahnen ohne Tempolimit (km/h)",
   "cyclingSpeed": "Fahrradtempo (km/h)",

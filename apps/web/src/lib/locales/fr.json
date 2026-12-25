@@ -824,6 +824,7 @@
   "evReserve": "Garder au moins",
   "evFromTo": "batterie {from} → {to}",
   "evArrive": "Arrivée avec ≈ {charge} de batterie.",
+  "evBelowReserve": "La batterie descend sous ce que vous voulez garder.",
   "evRange": "Voiture électrique : autonomie ({unit})",
   "motorwaySpeed": "Vitesse sur autoroute sans limitation (km/h)",
   "cyclingSpeed": "Vitesse à vélo (km/h)",

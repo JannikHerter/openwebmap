@@ -824,6 +824,7 @@
   "evReserve": "Minstens overhouden",
   "evFromTo": "accu {from} → {to}",
   "evArrive": "Aankomst met ≈ {charge} accu.",
+  "evBelowReserve": "De accu zakt onder wat je wilt overhouden.",
   "evRange": "Elektrische auto: bereik ({unit})",
   "motorwaySpeed": "Snelheid op snelwegen zonder snelheidslimiet (km/u)",
   "cyclingSpeed": "Fietssnelheid (km/u)",

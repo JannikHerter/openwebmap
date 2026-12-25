@@ -609,6 +609,8 @@
     <string name="evReserve">Mindestens behalten</string>
     <string name="evFromTo">Akku %1$s → %2$s</string>
     <string name="evArrive">Ankunft mit ca. %1$s Akku.</string>
+    <string name="evBelowReserve">Der Akku fällt unter das, was Sie behalten wollen.</string>
+    <string name="evTimeUnknown">Ladezeit und Gesamtdauer unbekannt. Die Ladeleistung fehlt.</string>
     <string name="evNoStop">Die Reichweite reicht ohne Laden.</string>
     <string name="evPlanning">Ladestationen auf dem Weg werden gesucht …</string>
     <string name="evUnavailable">Ladestationen können gerade nicht abgefragt werden. Bitte später erneut versuchen.</string>

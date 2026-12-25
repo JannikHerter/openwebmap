@@ -824,6 +824,7 @@
   "evReserve": "Keep at least",
   "evFromTo": "{from} → {to} charge",
   "evArrive": "Arrive with ≈ {charge} charge.",
+  "evBelowReserve": "The charge drops below what you want to keep.",
   "evRange": "Electric car: range ({unit})",
   "motorwaySpeed": "Speed on unrestricted motorways (km/h)",
   "cyclingSpeed": "Cycling speed (km/h)",

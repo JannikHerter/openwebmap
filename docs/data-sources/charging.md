@@ -273,8 +273,11 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   both when they differ from these (`evs=`, `evr=`), as its stops were planned with them.
 - A stop is looked for in the last 40 % of the way the car gets without touching the reserve. It
   counts on charging to 80 %, because every car gets slow above that. Where there is no charger
-  on that stretch, it looks as far as a full battery goes, and then for an earlier one. Below
-  twice the reserve at the start, half of the charge may be used to get to the first charger.
+  on that stretch, it looks as far as a full battery goes, and then for an earlier one. The last
+  stop charges above 80 % too when that saves another stop.
+- With less than twice the reserve at the start, up to half of the charge may be used to get to
+  the first charger, if there is none before. The plan says when the charge drops below the
+  reserve.
 - Each stop shows the charge on arrival and when driving on, in steps of 5 %: the plan knows the
   range the driver typed, not the car. Charging takes what the next leg needs, at the charger's
   power up to 150 kW, above 80 % at 50 kW at most.

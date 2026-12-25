@@ -623,6 +623,8 @@
     <string name="evReserve">Keep at least</string>
     <string name="evFromTo">%1$s → %2$s charge</string>
     <string name="evArrive">Arrive with ≈ %1$s charge.</string>
+    <string name="evBelowReserve">The charge drops below what you want to keep.</string>
+    <string name="evTimeUnknown">Charging time and trip total unavailable. Charger power is missing.</string>
     <string name="evNoStop">The range covers this trip without charging.</string>
     <string name="evPlanning">Looking for chargers on the way…</string>
     <string name="evUnavailable">Chargers can\'t be looked up right now. Try again later.</string>

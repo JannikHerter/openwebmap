@@ -609,6 +609,8 @@
     <string name="evReserve">Garder au moins</string>
     <string name="evFromTo">batterie %1$s → %2$s</string>
     <string name="evArrive">Arrivée avec ≈ %1$s de batterie.</string>
+    <string name="evBelowReserve">La batterie descend sous ce que vous voulez garder.</string>
+    <string name="evTimeUnknown">Temps de recharge et durée totale inconnus. La puissance de recharge manque.</string>
     <string name="evNoStop">L\'autonomie couvre ce trajet sans recharge.</string>
     <string name="evPlanning">Recherche de bornes sur le trajet…</string>
     <string name="evUnavailable">Les bornes ne peuvent pas être recherchées pour le moment. Réessayez plus tard.</string>

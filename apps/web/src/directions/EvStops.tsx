@@ -152,6 +152,12 @@ export function ChargeFields({ options }: { options: RouteOptions }) {
   );
 }
 
+/** The charge at the destination, and whether it drops below the reserve on the way there. */
+function arrival({ stops, arrive }: ReturnType<typeof chargePlan>, reservePct: number): string {
+  const low = [...stops, { arrive }].some((s) => Math.round(s.arrive * 20) * 5 < reservePct);
+  return `${t("evArrive", { charge: charge(arrive) })}${low ? ` ${t("evBelowReserve")}` : ""}`;
+}
+
 /** A share of the battery in steps of five: the estimate is no better than that. */
 const charge = (share: number) => formatPercent(Math.round(share * 20) * 5);
 
@@ -203,8 +209,7 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
 
   const covered = (
     <p className="muted ev-note">
-      {t("evNoStop")}{" "}
-      {t("evArrive", { charge: charge(chargePlan([], route.lengthM, battery).arrive) })}
+      {t("evNoStop")} {arrival(chargePlan([], route.lengthM, battery), evReservePct)}
     </p>
   );
   if (!needed) return covered;
@@ -231,11 +236,12 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
   ].sort((a, b) => a.alongM - b.alongM);
   const plan = middle.filter((s) => isChargingStation(s.place));
   if (!plan.length) return covered;
-  const { stops: charges, arrive } = chargePlan(
+  const charging = chargePlan(
     plan.map(({ place, alongM }) => ({ alongM, powerKw: place.charger?.powerKw })),
     route.lengthM,
     battery,
   );
+  const charges = charging.stops;
   const minutes = charges.map((c) => c.minutes);
   const totalMin = minutes.reduce<number>((a, b) => a + (b ?? 0), 0);
   const sources = plan.flatMap(({ place }) => (place.charger ? [place.charger.source] : []));
@@ -298,7 +304,7 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
               charge: formatDuration(totalMin * 60),
               total: formatDuration(route.timeS + totalMin * 60),
             })}{" "}
-        {t("evArrive", { charge: charge(arrive) })}
+        {arrival(charging, evReservePct)}
       </p>
       {stops.length ? (
         <button type="button" className="action" onClick={add}>

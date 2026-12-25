@@ -120,6 +120,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EnergySaving
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.battery
+import org.openwebmap.app.core.api.ChargePlan
 import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
@@ -935,17 +936,20 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
     val stops = plan.stops
     // steps of five: the estimate is no better than that
     fun charge(share: Double) = percent((share * 20).roundToInt() * 5, locale)
+    @Composable
+    fun arrival(charges: ChargePlan) = stringResource(R.string.evArrive, charge(charges.arrive)) +
+        if (charges.below(options.evReservePct)) " " + stringResource(R.string.evBelowReserve) else ""
     when {
         !plan.needed -> note(
             R.string.evNoStop,
-            more = " " + stringResource(R.string.evArrive, charge(chargePlan(emptyList(), plan.route.lengthM, options.battery).arrive)),
+            more = " " + arrival(chargePlan(emptyList(), plan.route.lengthM, options.battery)),
         )
         plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
         plan.load == Load.ERROR -> note(R.string.evUnavailable, error = true)
         stops == null -> note(R.string.evNoCharger, error = true)
         stops.isEmpty() -> note(R.string.evCovered)
         else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evStops")) {
-            val charges = chargePlan(stops, plan.route.lengthM, options.battery)
+            val charges = chargePlan(stops, plan.route.lengthM, options.battery, plan.charged)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OwmIcon(R.drawable.ic_charging, null, size = 16.dp)
                 Text(stringResource(R.string.evStopsN, stops.size.toString()), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
@@ -955,15 +959,16 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
                 val what = listOf(
                     "${number(s.powerKw)} kW",
                     stringResource(R.string.evAfter, displayDistance(s.alongM, locale)),
-                    stringResource(R.string.evChargeMin, charges.stops[i].minutes.toString()),
+                    stringResource(R.string.evChargeMin, charges.minutes[i].toString()),
                     stringResource(R.string.evFromTo, charge(charges.stops[i].arrive), charge(charges.stops[i].leave)),
                 ).joinToString(" · ")
                 Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
             }
-            val total = charges.minutes.sum()
+            val total = charges.minutes.sum() + charges.others.sumOf { it.minutes ?: 0 }
             Text(
-                stringResource(R.string.evTotal, formatDuration(total * 60.0, strings), formatDuration(plan.route.timeS + total * 60, strings)) +
-                    " " + stringResource(R.string.evArrive, charge(charges.arrive)),
+                if (charges.others.any { it.minutes == null }) stringResource(R.string.evTimeUnknown) + " " + arrival(charges)
+                else stringResource(R.string.evTotal, formatDuration(total * 60.0, strings), formatDuration(plan.route.timeS + total * 60, strings)) +
+                    " " + arrival(charges),
                 Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )

@@ -62,19 +62,23 @@ const SLOW_KW = 50;
 
 /**
  * How far the car gets without going below the reserve: from the start, and after charging to
- * where it gets slow or to the top. With less at the start than twice the reserve, half of it
- * may be used: a car at 15 % that should keep 20 % still has to get to a charger.
+ * where it gets slow or to the top. `need`: to a charger, if there is none before. A car at
+ * 25 % that should keep 20 % may use half of what it has to get to one.
  */
 function reaches({ fullM, startM, reserveM }: Battery) {
   return {
-    start: startM - Math.min(reserveM, startM / 2),
+    start: Math.max(0, startM - reserveM),
+    need: Math.max(startM - reserveM, startM / 2),
     fast: fullM * FAST_SHARE - reserveM,
     full: fullM - reserveM,
   };
 }
 
-/** Whether the trip needs no charging. */
-export const rangeCovers = (totalM: number, battery: Battery) => totalM <= reaches(battery).start;
+/** Whether the trip needs no charging. A car below the reserve already can't keep it: half does. */
+export function rangeCovers(totalM: number, battery: Battery): boolean {
+  const { start, need } = reaches(battery);
+  return totalM <= (start || need);
+}
 
 /** Battery use for the time estimate (kWh per km, a mid-size car on a motorway). */
 const KWH_PER_KM = 0.2;
@@ -228,13 +232,14 @@ export async function planChargingStops(
   const cum = cumulative(shape);
   const total = cum[cum.length - 1] ?? 0;
   const reach = reaches(battery);
+  if (rangeCovers(total, battery)) return [];
   const stops: ChargingStop[] = [];
   const charged = [...chargedAt].sort((a, b) => a - b);
   let from = 0;
   let usual = reach.start;
-  let most = reach.start;
+  let most = reach.need;
   let held = battery.startM;
-  while (total - from > most) {
+  do {
     // a stop the user already added within reach: charge there and go on from it (with some
     // slack: driving to it is a small detour the straight projection doesn't see)
     const existing = charged
@@ -251,7 +256,7 @@ export async function planChargingStops(
         { from: best, to: from + usual, prefer: last ? "middle" : "far" },
         // none there: rather charge slowly to the top and get further, then stop early
         { from: from + usual, to: from + most, prefer: "far" },
-        { from: from ? from + usual * 0.1 : 0, to: best, prefer: "far" },
+        { from: from || stops.length ? from + usual * 0.1 : 0, to: best, prefer: "far" },
       ];
       let stop: ChargingStop | undefined;
       for (const w of windows) {
@@ -277,6 +282,6 @@ export async function planChargingStops(
     usual = reach.fast;
     most = reach.full;
     held = battery.fullM;
-  }
+  } while (total - from > most);
   return stops;
 }

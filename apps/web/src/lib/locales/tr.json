@@ -824,6 +824,7 @@
   "evReserve": "En az kalsın",
   "evFromTo": "şarj {from} → {to}",
   "evArrive": "Varışta şarj ≈ {charge}.",
+  "evBelowReserve": "Şarj, kalmasını istediğiniz seviyenin altına düşer.",
   "evRange": "Elektrikli araba: menzil ({unit})",
   "motorwaySpeed": "Hız sınırı olmayan otoyollarda hız (km/sa)",
   "cyclingSpeed": "Bisiklet hızı (km/sa)",

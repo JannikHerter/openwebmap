@@ -69,10 +69,14 @@ data class Battery(
 ) {
     /*
      * How far the car gets without going below the reserve: from the start, and after charging
-     * to where it gets slow or to the top. With less at the start than twice the reserve, half
-     * of it may be used: a car at 15 % that should keep 20 % still has to get to a charger.
+     * to where it gets slow or to the top. `needReach`: to a charger, if there is none before.
+     * A car at 25 % that should keep 20 % may use half of what it has to get to one.
      */
-    internal val startReach get() = startM - min(reserveM, startM / 2)
+    internal val startReach get() = max(0.0, startM - reserveM)
+    internal val needReach get() = max(startM - reserveM, startM / 2)
+
+    /** Without charging. A car below the reserve already can't keep it: half does. */
+    internal val coverReach get() = if (startReach > 0) startReach else needReach
     internal val fastReach get() = fullM * FAST_SHARE - reserveM
     internal val fullReach get() = fullM - reserveM
 }
@@ -91,9 +95,17 @@ private const val SLACK = 1.15
 private const val KWH_PER_KM = 0.2
 
 /** Shares of a full battery on arrival and when driving on. */
-data class Charge(val arrive: Double, val leave: Double, val minutes: Int)
-data class ChargePlan(val stops: List<Charge>, val arrive: Double) {
-    val minutes: List<Int> get() = stops.map { it.minutes }
+data class Charge(val arrive: Double, val leave: Double, val minutes: Int?)
+
+/** A charging station that is a stop of the trip already; `minutes`: what the planner gave it, if it did. */
+data class ChargingPlace(val alongM: Double, val minutes: Int?)
+
+/** `stops`: the planned ones; `others`: at the stations that were stops already. */
+data class ChargePlan(val stops: List<Charge>, val others: List<Charge>, val arrive: Double) {
+    val minutes: List<Int> get() = stops.map { it.minutes ?: 0 }
+
+    /** Whether less is left somewhere than should be, in the steps of five the plan shows. */
+    fun below(reservePct: Int) = ((stops + others).map { it.arrive } + arrive).any { (it * 20).roundToInt() * 5 < reservePct }
 }
 
 /**
@@ -102,7 +114,7 @@ data class ChargePlan(val stops: List<Charge>, val arrive: Double) {
  * (capped at 150 kW: few cars charge faster on average, and much slower near the top) and 85 %
  * efficiency.
  */
-fun chargePlan(stops: List<ChargingStop>, totalM: Double, battery: Battery): ChargePlan {
+fun chargePlan(stops: List<ChargingStop>, totalM: Double, battery: Battery, others: List<ChargingPlace> = emptyList()): ChargePlan {
     val full = battery.fullM
     var left = battery.startM
     var at = 0.0
@@ -111,17 +123,24 @@ fun chargePlan(stops: List<ChargingStop>, totalM: Double, battery: Battery): Cha
         at = m
         return left / full
     }
-    val charged = stops.mapIndexed { i, s ->
-        val arrive = driveTo(s.alongM)
+    fun charge(alongM: Double, nextM: Double, planned: ChargingStop?, known: Int?): Charge {
+        val arrive = driveTo(alongM)
         val from = left
-        val next = (stops.getOrNull(i + 1)?.alongM ?: totalM) - s.alongM
+        val next = nextM - alongM
         left = max(from, min(full, next + battery.reserveM))
         val slowM = max(0.0, left - max(from, full * FAST_SHARE))
-        fun hours(m: Double, kw: Double) = m / 1000 * KWH_PER_KM / (min(s.powerKw, kw) * 0.85)
-        val minutes = (hours(left - from - slowM, 150.0) + hours(slowM, SLOW_KW)) * 60
-        Charge(arrive, left / full, if (left == from) 0 else max(5, minutes.roundToInt()))
+        val minutes = planned?.powerKw?.let { power ->
+            fun hours(m: Double, kw: Double) = m / 1000 * KWH_PER_KM / (min(power, kw) * 0.85)
+            max(5, ((hours(left - from - slowM, 150.0) + hours(slowM, SLOW_KW)) * 60).roundToInt())
+        }
+        return Charge(arrive, left / full, if (left == from) 0 else minutes ?: known)
     }
-    return ChargePlan(charged, driveTo(totalM))
+    val all = (stops.map { it.alongM to it } + others.map { it.alongM to it }).sortedBy { it.first }
+    val charges = all.mapIndexed { i, (at, stop) ->
+        stop to charge(at, all.getOrNull(i + 1)?.first ?: totalM, stop as? ChargingStop, (stop as? ChargingPlace)?.minutes)
+    }
+    val (planned, there) = charges.partition { it.first is ChargingStop }
+    return ChargePlan(planned.map { it.second }, there.map { it.second }, driveTo(totalM))
 }
 
 /** Faster chargers first: a 150 kW charger saves more time than driving on to a 50 kW one. */
@@ -221,10 +240,11 @@ suspend fun planChargingStops(
     val stops = ArrayList<ChargingStop>()
     val charged = chargedAt.sorted()
     var from = 0.0
+    if (total <= battery.coverReach) return emptyList()
     var usual = battery.startReach
-    var most = usual
+    var most = battery.needReach
     var held = battery.startM
-    while (total - from > most) {
+    do {
         // a stop the user already added within reach: charge there and go on from it
         val existing = charged.lastOrNull { it > from && it <= from + min(most * SLACK, held) }
         if (existing != null) {
@@ -238,7 +258,7 @@ suspend fun planChargingStops(
                 Window(best, from + usual, middle = last),
                 // none there: rather charge slowly to the top and get further, then stop early
                 Window(from + usual, from + most),
-                Window(if (from > 0) from + usual * 0.1 else 0.0, best),
+                Window(if (from > 0 || stops.isNotEmpty()) from + usual * 0.1 else 0.0, best),
             )
             val stop = windows.firstNotNullOfOrNull { w ->
                 if (w.to <= w.from) return@firstNotNullOfOrNull null
@@ -266,7 +286,7 @@ suspend fun planChargingStops(
         usual = battery.fastReach
         most = battery.fullReach
         held = battery.fullM
-    }
+    } while (total - from > most)
     return stops
 }
 
@@ -280,11 +300,13 @@ suspend fun planChargingStops(
 fun rangeCovers(totalM: Double, battery: Battery, chargedAt: List<Double> = emptyList()): Boolean {
     val charged = chargedAt.sorted()
     var from = 0.0
-    var most = battery.startReach
+    var enough = battery.coverReach
+    var most = battery.needReach
     var held = battery.startM
-    while (totalM - from > most) {
+    while (totalM - from > enough) {
         from = charged.lastOrNull { it > from && it <= from + min(most * SLACK, held) } ?: return false
-        most = battery.fullReach
+        enough = battery.fullReach
+        most = enough
         held = battery.fullM
     }
     return true
