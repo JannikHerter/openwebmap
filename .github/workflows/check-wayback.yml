@@ -18,7 +18,7 @@ jobs:
       RUN_A: "51751915809"
       RUN_B: "51752338047"
       OWM_IMAGES: ghcr.io/jannikherter/openwebmap
-      OWM_VERSION: fd2e79f7477f8da14b6b53ca7063e08ac18327d1
+      OWM_VERSION: d16edb35fadc2ea641724410fe9b1db689e923f7
       BASEMAP: 20261224.pmtiles
     steps:
       - uses: actions/checkout@v7
