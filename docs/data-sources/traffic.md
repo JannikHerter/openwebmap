@@ -310,7 +310,7 @@ How many closures there are, on 25 December 2026:
 
 | Area | Records | "Vollsperrung" in force, without motorways | Closed for the router (+ penalty only) | Line / only a point | Placed on a road | On another road: not placed |
 |---|---|---|---|---|---|---|
-| Saxony | 335 | 146 | 109 (+ 13) | 122 / 0 | 90 | 6 |
+| Saxony | 335 | 146 | 108 (+ 14) | 122 / 0 | 90 | 6 |
 | Brandenburg | 198 | 60 (30 sections, once per direction) | 19 (+ 2) | 21 / 0 | 17 | 0 |
 | Schleswig-Holstein | 545 | 115 current | 61 (+ 20) | 81 / 0 | 56 | 2 |
 
@@ -333,7 +333,8 @@ shared in `src/sources/sites.ts`). The category "Vollsperrung" isn't enough in a
   Fahrtrichtung" doesn't say which direction: shown only.
 - **Brandenburg**: the section's `Status_Fahrstreifen` "gesperrt", the text's "VOLLSPERRUNG" on the
   record's own road (often it is a side street: "Abzweig von der L863"), and the dates in the
-  closure's own paragraph, which end before the works do; the dates above it only where it has none.
+  closure's own paragraph, which end before the works do; the dates above it only where it has none,
+  and dates in both places are a doubt.
   The paragraph goes through the same check as Saxony's texts. A penalty only: a sentence
   further down that takes the closure back ("wieder frei", "Anlieger frei", "nur nachts"), and a
   section along which another one of the same road is open (the L 96 in Milow: "offen in positive
@@ -346,11 +347,16 @@ shared in `src/sources/sites.ts`). The category "Vollsperrung" isn't enough in a
 
 The free text keeps a road open when it speaks of lorries only, one direction, a one-way street,
 one lane, traffic lights, hours, nights, days of the week or school holidays, or says that the closure
-is over. Dates in it ("vom 12.10.26 bis 23.10.26") limit the closure where they are narrower than the
-record's; between two periods ("vom … bis … und vom … bis …") the road is open. A text whose dates
-aren't fully understood never closes a road, it only adds the penalty: "vom 05.01. bis 09.01.", "am
-12.01.2027", "ab Mitte Januar", a start without an end, an end before the record's, one period within
-another, or two that nothing joins. An end after the record's changes nothing.
+is over.
+
+**When** it is closed is read from a few forms only (`src/closure-dates.ts`): the closure and its period
+in one clause ("Vollsperrung auf der … vom 12.10.26 bis 23.10.26"), a list of periods ("vom … bis … und
+vom … bis …", open between them), the record's own period, and "vstl. bis: …" with an end that isn't
+before the record's. They limit the closure where they are narrower than the record's dates. Any other
+word or number about time adds a doubt, and the closure only the penalty: "Baupause vom … bis …",
+"Vorarbeiten vom … bis …, danach Vollsperrung", "vom 05.01. bis 09.01.", "KW 2", "7-16 h",
+"abgeschlossen". Numbers of roads, houses and phases don't count. On 25 December 2026 that cost one of
+189 hard closures (Am Glaswerk 3 in Freital: a house number the rule doesn't know as one).
 
 In all three, only a penalty: open to residents or farmers, a site that moves along the road or is
 built in phases, pipe or cable works over more than a kilometre, day sites with hours, a record
@@ -1026,9 +1032,8 @@ compares the matched edges with the record, and a closure on another road is sho
 (`notPlaced`):
 
 - **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
-  three German states. In Baden-Württemberg two closures go (25 December 2026), both the B 10's
-  "Brückenneubau", and rightly: they had closed bits of the K 9915. (On FOSSGIS's map; on the one we
-  tested with, they aren't placed with or without the rule.) Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
+  three German states. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
+  Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
   no number or the other road's. A ramp in the other sources can only speak for a closure.
 - **A different street name** contradicts for the three states, unless the number, or its letter where
   the record has only that, agrees or any edge of the line carries the name. The comparison is loose:

@@ -72,17 +72,38 @@ describe("Saxony", () => {
     expect(saying("Vollsperrung vom 03.11.26 bis 23.11.26")).toBe("shown");
     expect(saying("Vollsperrung vom 11.01. bis 23.01.2027")).toBe("later");
     // two periods, open between them
-    expect(saying("vom 03.11.26 bis 10.11.26 und vom 01.02.27 bis 10.02.27")).toBe("later");
-    expect(saying("vom 03.11.26 bis 10.11.26 und vom 21.12.26 bis 10.02.27")).toBe("hard");
+    expect(saying("Vollsperrung vom 03.11.26 bis 10.11.26 und vom 01.02.27 bis 10.02.27")).toBe(
+      "later",
+    );
+    expect(saying("Vollsperrung vom 03.11.26 bis 10.11.26 und vom 21.12.26 bis 10.02.27")).toBe(
+      "hard",
+    );
     // a penalty at most where the dates aren't understood
     for (const text of [
       "Vollsperrung vom 05.01. bis 09.01.",
       "ab Mitte Januar 2027",
       "am 12.01.2027",
-      "Ausbau vom 03.11.26 bis 28.02.27, Vollsperrung vom 01.02.27 bis 10.02.27",
       "bis 10.01.2027",
+      "Vorarbeiten vom 01.12.2026 bis 31.12.2026, danach Vollsperrung",
+      "Baupause vom 21.12.2026 bis 03.01.2027",
+      "Straße offen vom 21.12.2026 bis 03.01.2027",
+      "Außer vom 21.12.2026 bis 03.01.2027",
+      "keine Sperrung vom 21.12.2026 bis 03.01.2027",
+      "Unterbrechung vom 21.12.2026 bis 03.01.2027",
+      "Arbeiten ruhen vom 21.12.2026 bis 03.01.2027",
+      "nach Dreikönig",
+      "7-16 h",
+      "Arbeiten abgeschlossen",
     ])
       expect([text, saying(text)]).toEqual([text, "soft"]);
+    // the closure's own clause counts, not what stands beside it
+    const works = "Vorarbeiten vom 01.12.2026 bis 31.12.2026";
+    expect(saying(`${works}, Vollsperrung vom 05.01.2027 bis 09.01.2027`)).toBe("shown");
+    expect(saying("Ausbau vom 03.11.26 bis 28.02.27, Vollsperrung vom 01.02.27 bis 10.02.27")).toBe(
+      "shown",
+    );
+    const more = "vom 11.12.2026 bis 31.01.2027 Restarbeiten";
+    expect(saying(`Vollsperrung vom 01.12.2026 bis 10.12.2026, ${more}`)).toBe("shown");
     // the record's own end comes first
     expect(saying("vstl. bis: 30.06.2027")).toBe("hard");
   });
@@ -270,9 +291,10 @@ describe("Brandenburg", () => {
         changed((t) =>
           t.replace(/^/, "Straßenbau vom 10.03.2026 bis 30.06.2027\n\n").replace(range, dates),
         );
-      expect(above("vom 01.02.2027 bis 10.02.2027")).toBe("later");
-      expect(above("vom 01.12.2026 bis 10.02.2027")).toBe("hard");
-      expect(above("")).toBe("hard");
+      expect(above("vom 01.02.2027 bis 10.02.2027")).toBe("shown");
+      // (two periods, of which one is the closure's: a penalty)
+      expect(above("vom 01.12.2026 bis 10.02.2027")).toBe("soft");
+      expect(above("")).toBe("soft");
       // … and doubts them when there are more further down
       expect(changed((t) => t.replace(range, `${range}\n\nab dem 04.01.2027`))).toBe("soft");
     });

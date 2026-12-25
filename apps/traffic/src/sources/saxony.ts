@@ -1,4 +1,5 @@
-import { type Closing, closingOf, datesIn } from "../closure-text.ts";
+import { datesIn } from "../closure-dates.ts";
+import { type Closing, closingOf } from "../closure-text.ts";
 import { transverseMercator } from "../projections.ts";
 import { germanTime } from "../schedule.ts";
 import { unzipFile } from "../zip.ts";
@@ -147,7 +148,8 @@ export function parseSaxony(body: Buffer): Site[] {
     else if (/^[BSK]$/.test(p.Strassenklasse ?? "")) site.roadLetter = p.Strassenklasse as string;
     const street = streetOf(p);
     if (street) site.street = street;
-    return [closedWithin(site, datesIn([p.Sperrung_Grund, p.Bemerkung].join("\n")))];
+    const texts = [p.Strasse, p.Ort, p.Ortslage, p.Sperrung_Grund, p.Bemerkung];
+    return [closedWithin(site, datesIn(texts.filter(Boolean).join("\n"), site))];
   });
 }
 

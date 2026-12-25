@@ -1,4 +1,5 @@
-import { type Closing, closingOf, datesIn } from "../closure-text.ts";
+import { datesIn } from "../closure-dates.ts";
+import { type Closing, closingOf } from "../closure-text.ts";
 import { germanTime, type RecurringWindow, scheduleActive } from "../schedule.ts";
 import {
   closedWithin,
@@ -200,7 +201,7 @@ export function parseSchleswigHolstein(body: Buffer): Site[] {
     const street = streetOf(p);
     if (street) site.street = street;
     if (closes !== "none" && lanes !== "both") site.oneWay = true;
-    const dates = datesIn(hints(p));
+    const dates = datesIn(hints(p), period);
     return linesOf(geometry).map((line) =>
       closedWithin(
         { ...site, line: closes !== "none" && lanes === "back" ? line.toReversed() : line },
