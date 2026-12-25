@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.time.LocalDate
 import java.util.Locale
 
 /** Port of packages/shared/src/countries.test.ts and apps/web/src/lib/region.test.ts. */
@@ -44,6 +45,8 @@ class RegionTest {
     @Test
     fun `reads the region the data scripts write, for three more countries and all of Europe`() {
         assertEquals(BUILT_IN_REGION, parseRegion(regionJson("")))
+        assertEquals(LocalDate.of(2027, 1, 1), parseMapDate(regionJson("")))
+        for (without in listOf("", "{}", """{"version":"dev"}""")) assertNull(without, parseMapDate(without))
         val more = parseRegion(regionJson("de nl be lu at ch li fr es pt"))!!
         val europe = parseRegion(regionJson("all"))!!
         assertEquals(KNOWN_COUNTRIES, europe.countries)

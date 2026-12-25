@@ -766,6 +766,8 @@
   "nearbyPhotoCredit": "الصور: ويكيميديا كومنز · المؤلفون والتراخيص",
   "attribution": "بيانات الخريطة © مساهمو OpenStreetMap",
   "about": "حول",
+  "whatWorksWhere": "ما الذي يعمل وأين؟",
+  "mapDataFrom": "بيانات الخريطة بتاريخ {date}",
   "legalNotice": "البيانات القانونية",
   "privacyPolicy": "الخصوصية",
   "sourceCode": "الشيفرة المصدرية",

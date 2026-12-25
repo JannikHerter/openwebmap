@@ -67,6 +67,11 @@ if curl -sI "http://$HTTP/nl/privacy" | grep -i "^cache-control: no-cache" >/dev
 else
   echo "FAIL /nl/privacy may be cached"; fail=1
 fi
+# (written by the build, apps/web/coverage-page.ts)
+for f in coverage {de,nl,fr,tr,ar}/coverage coverage.js coverage.css; do
+  file=$f; [[ $f == *.* ]] || file=$f.html
+  if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$file"; then echo "ok   /$f"; else echo "FAIL /$f is not the build's"; fail=1; fi
+done
 check /legal.css
 # on the page with the timetables' publishers (apps/transit/src/credits.ts)
 if curl -s "http://$HTTP/cynap-logo.png" | cmp -s - "$DIST/cynap-logo.png"; then

@@ -10,9 +10,16 @@ WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
+COPY packages/valhalla-traffic/package.json packages/valhalla-traffic/
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter @openwebmap/web...
+COPY apps/traffic/package.json apps/traffic/
+COPY apps/places/package.json apps/places/
+RUN pnpm install --frozen-lockfile --filter @openwebmap/web... --filter @openwebmap/traffic... --filter @openwebmap/places...
 
+# what the page /coverage is made from (apps/web/coverage-page.ts)
+COPY apps/traffic/src apps/traffic/src
+COPY apps/places/src apps/places/src
+COPY scripts/data/coverage.ts scripts/data/regions.sh scripts/data/transit-feeds.jsonl scripts/data/transit-feeds.py scripts/data/
 COPY packages/shared packages/shared
 COPY apps/web apps/web
 RUN pnpm --filter @openwebmap/web build

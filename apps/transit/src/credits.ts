@@ -158,6 +158,13 @@ export function loadCredits(path: string): CreditedFeed[] {
   return [...TIMETABLES.map(row), ...REALTIME.map((p) => ({ ...row(p), realtime: true }))];
 }
 
+/** The countries with timetables in the running import, and the day of each publisher's file. */
+export const timetableFiles = (feeds: CreditedFeed[]): { country: string; updated?: string }[] =>
+  // (no country: what the build knows, not what is loaded)
+  feeds.flatMap(({ country, updated, realtime, positions }) =>
+    country && !realtime && !positions ? [{ country, ...(updated && { updated }) }] : [],
+  );
+
 const html = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** A link when the address is a web address (the texts and addresses come from the feed list). */
 const link = (text: string, url?: string | null) =>

@@ -698,6 +698,8 @@
   "nearbyPhotoCredit": "Foto's: Wikimedia Commons · makers en licenties",
   "attribution": "Kaartgegevens © OpenStreetMap-bijdragers",
   "about": "Over",
+  "whatWorksWhere": "Wat werkt waar?",
+  "mapDataFrom": "Kaartgegevens van {date}",
   "legalNotice": "Colofon",
   "privacyPolicy": "Privacy",
   "sourceCode": "Broncode",

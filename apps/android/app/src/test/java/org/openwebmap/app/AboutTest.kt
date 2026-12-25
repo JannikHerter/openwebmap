@@ -18,27 +18,35 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.geo.BUILT_IN_REGION
+import org.openwebmap.app.core.geo.setServedRegion
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.About
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.uitest.keepPicture
+import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 class AboutTest {
     @get:Rule
     val compose = createComposeRule()
 
-    @Test fun german() = checkCredits("de", "Über")
-    @Test fun english() = checkCredits("en", "About")
-    @Test fun french() = checkCredits("fr", "À propos")
-    @Test fun dutch() = checkCredits("nl", "Over")
+    @Test fun german() = checkCredits("de", "Über", "Kartendaten vom 23. Dezember 2026")
+    @Test fun english() = checkCredits("en", "About", "Map data from December 23, 2026")
+    @Test fun french() = checkCredits("fr", "À propos", "Données de la carte du 23 décembre 2026")
+    @Test fun dutch() = checkCredits("nl", "Over", "Kaartgegevens van 23 december 2026")
 
-    private fun checkCredits(language: String, title: String) {
+    @After
+    fun back() = setServedRegion(BUILT_IN_REGION)
+
+    private fun checkCredits(language: String, title: String, mapDate: String) {
+        setServedRegion(BUILT_IN_REGION, LocalDate.of(2026, 12, 23))
         val scroll = ScrollState(0)
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList(language))) {
@@ -51,6 +59,7 @@ class AboutTest {
         }
         savePages(language, scroll)
         compose.onNodeWithText(title).assertExists()
+        compose.onNodeWithText(mapDate).assertExists()
         compose.onNodeWithText("©swisstopo").assertExists()
         // the notice the elevation model's licence asks for
         compose.onNodeWithText("produced using Copernicus WorldDEM-30 ©", substring = true).assertExists()

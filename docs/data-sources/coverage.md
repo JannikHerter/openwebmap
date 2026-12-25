@@ -2,7 +2,9 @@
 
 The map, search, routing, terrain, forecast and street names are there in every served country
 (`SERVED` in `scripts/data/regions.sh`). This table is about the rest: what comes from a feed or a
-service per country. ✅ the whole country, ◐ a part of it, – nothing.
+service per country. ✅ the whole country, ◐ a part of it, – nothing. For users the same is on
+[openwebmap.org/coverage](https://openwebmap.org/coverage) ([below](#the-page-coverage)), and the README has the
+main columns.
 
 <!-- table: node scripts/data/coverage.ts -->
 
@@ -158,7 +160,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 
 <!-- /table -->
 
-`node scripts/data/coverage.ts` writes the table from the lists the code runs with, and a test
+`node scripts/data/coverage.ts` writes the table, and the README's, from the lists the code runs with, and a test
 compares them, so a new source or country has to update it. What a list doesn't know (is this
 source for the whole country?) is noted in that script. It also prints how many countries have what:
 that isn't here, because every new source changes it, and then every two pull requests with one
@@ -183,6 +185,24 @@ What the columns mean, and what ◐ stands for:
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
   the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them say where they hold.
+
+## The page /coverage
+
+The web app's build makes it, in the six full languages (`apps/web/coverage-page.ts`, texts in
+`coverage-texts.ts`), from the same rows as the table: it can't be out of date, and nobody has to edit it
+for a new source. A place a source is limited to (`TRAFFIC_PARTS`) shows by its English name until
+`places` in `coverage-texts.ts` translates it.
+
+How fresh the data is, only the running services know. The page asks them (`src/coverage-page/live.ts`) and says
+nothing where they don't:
+
+- **The map's date**: `version` in `/tiles/region.json` is the Protomaps build, named after the day of its
+  OpenStreetMap data (the archive's `planetiler:osm:osmosisreplicationtime` is 04:00 UTC of that day). Both
+  apps show it in the settings; the Android app also shows the date of a region saved for offline use.
+- **Feeds**: `/v1/sources` of the traffic, places and transit services. When a feed counts as dead is its
+  own rule, the same as for the monitor (`scripts/monitor/feeds.py`).
+- **Timetables**: `/api/transit/v1/credits?format=json`, the files the last import loaded. A country in the
+  list above whose files aren't there says so.
 
 Low-emission zones come from OpenStreetMap everywhere ([lez.md](lez.md)). Street photos, place
 photos and reviews are Europe-wide too, as far as people have added them.

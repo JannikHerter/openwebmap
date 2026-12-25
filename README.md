@@ -15,11 +15,9 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   e-bike) and walking (incl. a wheelchair option that avoids steps); alternative routes; stops with
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
-- **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus and parts of fifteen more countries
-  (listed below).
-  Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
-  often fails to parse. Belgium is not covered yet (its timetables need a registration).
+- **Public transport**: connections and departures, in some countries for everything that runs, in
+  others for some cities or railways only ([where](https://openwebmap.org/coverage)). Live delays
+  only where the operators publish them openly, and their feeds often fail.
 - **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
   routes along a GPX track.
 - **Reachable within**: the area you can reach from a place in 10–60 min, per mode.
@@ -64,13 +62,172 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 
 Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
-routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
-Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland and Cyprus, and parts of Austria (ÖBB's trains), France (not the local transport of
-Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (Bratislava), Slovenia (not the city
-buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Bulgaria (Sofia), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon's region), Italy and Poland (some cities, no trains), and long-distance
-coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
-(Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
-**much better in the Netherlands than in Germany for now**, see below.
+routing by car, bike and on foot work everywhere. The rest depends on
+what each country publishes: **[openwebmap.org/coverage](https://openwebmap.org/coverage)** says what
+works where, only on motorways or in some cities included, and how fresh it is.
+
+<details>
+<summary>Timetables, traffic, charging, fuel prices and warnings by country</summary>
+
+✅ the whole country, ◐ a part of it, – nothing. Written from the code
+([all columns, and what they mean](docs/data-sources/coverage.md)). Trains and coaches across a
+border also run where a country has no timetables of its own.
+
+<!-- table: node scripts/data/coverage.ts -->
+
+<table>
+<tr>
+<th>Country</th><th>Timetables</th><th>Delays</th><th>Closures</th><th>Speeds</th><th>Charging</th><th>Fuel prices</th><th>Warnings</th>
+</tr>
+<tr>
+<td>Albania</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Andorra</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Austria</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Belgium</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Bosnia &amp; Herzegovina</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Bulgaria</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Croatia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Cyprus</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Czechia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Denmark</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Estonia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Faroe Islands</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Finland</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>France</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td>
+</tr>
+<tr>
+<td>Germany</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Gibraltar</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Greece</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Guernsey</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Hungary</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Iceland</td><td align="center">◐</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Ireland</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Isle of Man</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Italy</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Jersey</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Kosovo</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Latvia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
+</tr>
+<tr>
+<td>Liechtenstein</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Lithuania</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Luxembourg</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Malta</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Moldova</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Monaco</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Montenegro</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Netherlands</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>North Macedonia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Norway</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Poland</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Portugal</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Romania</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>San Marino</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Serbia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Slovakia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Slovenia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Spain</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td>
+</tr>
+<tr>
+<td>Sweden</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Switzerland</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>United Kingdom</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Vatican City</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+</table>
+
+<!-- /table -->
+
+</details>
 
 ## How the traffic works
 
@@ -79,6 +236,8 @@ what road authorities are legally required to publish (EU ITS Directive / Delega
 Regulation 2022/670) and similar open feeds, matches every report onto the OSM road network
 with Valhalla's map matching, and writes the resulting speeds and closures straight into
 the routing engine's live traffic memory.
+
+The main sources (all of them: [docs/data-sources/traffic.md](docs/data-sources/traffic.md)):
 
 | Source | Country | What |
 |---|---|---|

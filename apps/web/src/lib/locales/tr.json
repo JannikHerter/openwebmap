@@ -698,6 +698,8 @@
   "nearbyPhotoCredit": "Fotoğraflar: Wikimedia Commons · yazarlar ve lisanslar",
   "attribution": "Harita verileri © OpenStreetMap'e katkıda bulunanlar",
   "about": "Hakkında",
+  "whatWorksWhere": "Nerede ne çalışıyor?",
+  "mapDataFrom": "Harita verilerinin tarihi: {date}",
   "legalNotice": "Künye",
   "privacyPolicy": "Gizlilik",
   "sourceCode": "Kaynak kodu",

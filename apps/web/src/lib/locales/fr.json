@@ -698,6 +698,8 @@
   "nearbyPhotoCredit": "Photos : Wikimedia Commons · auteurs et licences",
   "attribution": "Données cartographiques © contributeurs OpenStreetMap",
   "about": "À propos",
+  "whatWorksWhere": "Ce qui marche, et où",
+  "mapDataFrom": "Données de la carte du {date}",
   "legalNotice": "Mentions légales",
   "privacyPolicy": "Confidentialité",
   "sourceCode": "Code source",

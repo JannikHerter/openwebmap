@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,9 +40,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.PmTilesReader
 import org.openwebmap.app.core.offline.AREA_KEEP_MS
 import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
@@ -49,6 +54,8 @@ import org.openwebmap.app.core.offline.RouteArea
 import org.openwebmap.app.core.offline.offlineRegionName
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.Prefs
+import java.io.RandomAccessFile
+import java.time.LocalDate
 
 /** The regions on this phone and the ones to be had: download, update, delete. */
 @Composable
@@ -144,7 +151,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             // A custom server can supply out-of-range coordinates that MapLibre would reject.
             val canShow = region.bounds?.let { BBox(-180.0, -90.0, 180.0, 90.0).contains(it) } == true
             RegionRow(
-                name, detail, "installed-${region.id}", original = defaultName, onShow = if (canShow) ({ viewing = it }) else null,
+                name, detail, "installed-${region.id}", original = defaultName, map = region, onShow = if (canShow) ({ viewing = it }) else null,
                 below = {
                     // one download at a time (a failed one that still shows is none)
                     if (newer != null && (download == null || download?.problem != null)) {
@@ -269,7 +276,7 @@ private fun RouteAreasSection(vm: AppViewModel, areas: List<RouteArea>, size: (L
     for (area in areas) key(area.region.files) {
         val until = dates.format(java.util.Date(area.usedAtMs + AREA_KEEP_MS))
         val name = area.region.localName.ifEmpty { defaultName }
-        RegionRow(name, stringResource(R.string.routeAreaKept, size(area.region.bytes), until), "area-${area.region.id}", onShow = onShow) {
+        RegionRow(name, stringResource(R.string.routeAreaKept, size(area.region.bytes), until), "area-${area.region.id}", map = area.region, onShow = onShow) {
             RenameButton(vm, area.region, defaultName)
             IconButton(onClick = { vm.deleteRouteArea(area.region) }, Modifier.testTag("deleteArea-${area.region.id}")) {
                 OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, name))
@@ -329,7 +336,9 @@ private fun RenameButton(vm: AppViewModel, region: OfflineRegion, defaultName: S
 
 @Composable
 private fun RegionRow(
-    name: String, size: String, tag: String, original: String = name, onShow: ((String) -> Unit)? = null,
+    name: String, size: String, tag: String, original: String = name,
+    /** One on the phone: the row says how old its map is. */
+    map: OfflineRegion? = null, onShow: ((String) -> Unit)? = null,
     /** For what would leave the name no room beside the other actions. */
     below: @Composable () -> Unit = {},
     actions: @Composable () -> Unit,
@@ -340,10 +349,29 @@ private fun RegionRow(
             Text(name)
             if (original != name) Text(original, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(size, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (map != null) MapDate(map)
             below()
         }
         if (onShow != null) OwmIcon(R.drawable.ic_chevron_right, null, Modifier.padding(horizontal = 8.dp), tint = MaterialTheme.colorScheme.primary)
         actions()
+    }
+}
+
+/** The day of its map data, from the file itself; nothing when that doesn't say. */
+@Composable
+private fun MapDate(region: OfflineRegion) {
+    val app = (LocalContext.current.applicationContext as OwmApp).container
+    val day by produceState<LocalDate?>(null, region.files) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                RandomAccessFile(app.mapFileOf(region), "r").use { file ->
+                    PmTilesReader { offset, length -> ByteArray(length).also { file.seek(offset); file.readFully(it) } }.dataDate()
+                }
+            }.getOrNull()
+        }
+    }
+    day?.let {
+        Text(stringResource(R.string.mapDataFrom, dayText(it)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

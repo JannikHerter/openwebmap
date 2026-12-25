@@ -31,7 +31,7 @@ describe.each(FOLLOWING_LANGUAGES)("$name", ({ id, name, locale }) => {
     await click(button(text("settings")));
     const about = within(screen.getByRole("navigation", { name: text("about") }));
     const links = about.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
-    expect(links.slice(0, 2)).toEqual([
+    expect(links.slice(1, 3)).toEqual([
       [text("legalNotice"), "/legal-notice"],
       [text("privacyPolicy"), "/privacy"],
     ]);

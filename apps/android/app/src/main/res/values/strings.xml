@@ -3,6 +3,9 @@
     <string name="about">About</string>
     <string name="aboutLicence">OpenWebMap is free software licensed under the AGPL-3.0.</string>
     <string name="aboutSource">Source code on GitHub</string>
+    <string name="aboutCoverage">What works where</string>
+    <string name="coveragePath">/coverage</string>
+    <string name="mapDataFrom">Map data from %1$s</string>
     <string name="aboutPrivacyTitle">Privacy</string>
     <string name="aboutPrivacy">OpenWebMap requires no account and does not track you. Saved places and recent destinations stay on this device. The app uses only the server set above for maps, search and routing.</string>
     <string name="aboutMapTitle">Maps and routing</string>

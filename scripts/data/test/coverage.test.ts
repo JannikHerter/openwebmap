@@ -3,11 +3,30 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { coverage, DOC, table, withTable } from "../coverage.ts";
+import { LANGUAGES, page } from "../../../apps/web/coverage-page.ts";
+import { coverage, DOC, pageCoverage, README, table, withTable } from "../coverage.ts";
 
-it("the table of coverage.md is the code's (else: node scripts/data/coverage.ts)", () => {
-  const doc = readFileSync(DOC, "utf8");
-  expect(withTable(doc)).toBe(doc);
+it.each([DOC, README])(
+  "the table of %s is the code's (else: node scripts/data/coverage.ts)",
+  (file) => {
+    expect(withTable(file)).toBe(readFileSync(file, "utf8"));
+  },
+);
+
+it("the page /coverage has every served country and says where a part is", () => {
+  const rows = pageCoverage();
+  for (const lang of LANGUAGES) {
+    const html = page(rows, lang);
+    for (const { country } of rows) expect(html).toContain(`<details id="${country}"`);
+    // (the texts for live.ts, at the end, still have theirs)
+    expect(html.split("</footer>")[0]).not.toMatch(/undefined|\[object|\{\w+\}/);
+  }
+  const topic = (country: string, name: string) =>
+    rows.find((r) => r.country === country)?.topics.find((t) => t.topic === name);
+  expect(topic("lu", "Closures")).toMatchObject({ cell: "part", note: { places: ["motorways"] } });
+  // the motorways' jams are off by default (ADR 0010): no speeds there
+  expect(topic("de", "Speeds")?.note).toEqual({ places: ["Hamburg"] });
+  expect(topic("pt", "Timetables")).toMatchObject({ cell: "part", note: "noTrains" });
 });
 
 it("git merges two pull requests that each add a source to neighbouring countries", () => {

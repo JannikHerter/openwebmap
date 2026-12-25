@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
@@ -22,9 +23,15 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.BuildConfig
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.servedMapDate
+import java.time.LocalDate
 import java.time.Year
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 private const val REPOSITORY = "https://github.com/JannikHerter/openwebmap"
 
@@ -36,6 +43,8 @@ internal fun About() {
     Title(stringResource(R.string.about))
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("OpenWebMap ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+        val mapDate by servedMapDate.collectAsStateWithLifecycle()
+        mapDate?.let { Text(stringResource(R.string.mapDataFrom, dayText(it))) }
         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
             Text(stringResource(R.string.aboutLicence))
             AboutLink(R.string.aboutSource, REPOSITORY)
@@ -49,6 +58,11 @@ internal fun About() {
         }
     }
 }
+
+/** "23 December 2026" in the app's language. */
+@Composable
+internal fun dayText(day: LocalDate): String =
+    day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.forLanguageTag(stringResource(R.string.languageCode))))
 
 /** Settings lists all the sources. The map dialog includes imagery only when it is on. */
 @Composable

@@ -10,6 +10,7 @@ import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { REGION_CODES } from "../../packages/shared/src/region.ts";
+import { coveragePage } from "./coverage-page.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
 import { firstMap } from "./first-plugin.ts";
@@ -313,6 +314,7 @@ export default defineConfig({
     firstMap(),
     thirdPartyLicenses(),
     securityContact(),
+    coveragePage(),
     precompress(),
     checkoutEndpoint(),
     localTiles(process.env.OWM_TILES),

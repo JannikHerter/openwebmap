@@ -157,6 +157,8 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.cos
@@ -3935,19 +3937,24 @@ open class AppFlowTest : AppTest() {
     @Test
     fun storedMapsOpenTheirOwnCoverageWithoutAConnection() {
         // Only the metadata and file lengths are needed to draw the outlines on a blank map.
-        val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 5, 7, "b1")
+        // (the region's file says how old it is, the area's doesn't)
+        val metadata = """{"planetiler:osm:osmosisreplicationtime":"2026-11-28T04:00:00Z"}""".toByteArray()
+        val archive = ByteBuffer.allocate(127).order(ByteOrder.LITTLE_ENDIAN)
+            .put("PMTiles".toByteArray()).put(3).putLong(24, 127).putLong(32, metadata.size.toLong()).put(97, 1)
+            .array() + metadata
+        val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), archive.size.toLong(), 7, "b1")
         val cells = listOf(LngLat(11.1, 48.1), LngLat(11.35, 48.1), LngLat(11.35, 48.35)).map(::cellAt)
-        val area = region.copy(id = areaId(cells), name = "", bbox = listOf(11.0, 48.0, 11.5, 48.5), cells = cells)
-        fun stored(dir: File, item: OfflineRegion) {
+        val area = region.copy(id = areaId(cells), name = "", mapBytes = 5, bbox = listOf(11.0, 48.0, 11.5, 48.5), cells = cells)
+        fun stored(dir: File, item: OfflineRegion, map: ByteArray) {
             dir.mkdirs()
-            File(dir, "${item.files}.pmtiles").writeText("map!!")
+            File(dir, "${item.files}.pmtiles").writeBytes(map)
             File(dir, "${item.files}.routing.tar").writeText("routing")
         }
         val dir = File(app.cacheDir, "preview-test")
-        stored(dir, region)
+        stored(dir, region, archive)
         File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
         val areas = File(app.cacheDir, "preview-test-areas")
-        stored(areas, area)
+        stored(areas, area, "map!!".toByteArray())
         File(areas, "areas.json").writeText(Json.encodeToString(listOf(RouteArea(area, System.currentTimeMillis()))))
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             app.containerOverride = AppContainer(
@@ -3958,6 +3965,7 @@ open class AppFlowTest : AppTest() {
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
         tap("openOffline")
+        waitForText(app.getString(R.string.mapDataFrom, "November 28, 2026"))
         for (row in listOf("installed-${region.id}", "area-${area.id}")) {
             tap(row)
             waitForTag("offlineCoverage")

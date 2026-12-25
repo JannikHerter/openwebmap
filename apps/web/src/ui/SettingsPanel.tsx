@@ -6,6 +6,7 @@ import {
   LANGUAGES,
   type LanguageId,
   languagePreference,
+  locale,
   type MessageKey,
   setLanguagePreference,
   speechLanguage,
@@ -14,6 +15,7 @@ import {
   tSpeech,
 } from "../lib/i18n.ts";
 import { legalPage } from "../lib/legal.ts";
+import { refreshRegion, servedRegion } from "../lib/servedRegion.ts";
 import { useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
@@ -243,6 +245,14 @@ const themes: Array<{ id: ThemeChoice; label: MessageKey }> = [
 ];
 
 export function SettingsPanel() {
+  const [day, setDay] = useState(servedRegion().mapDate);
+  useEffect(() => {
+    // (the app asks once the map is there, perhaps not yet)
+    void refreshRegion().then(() => setDay(servedRegion().mapDate));
+  }, []);
+  const mapDate =
+    day &&
+    new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(day));
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
   const [alwaysShowScale, setAlwaysShowScale] = useStored("always-show-scale", true);
@@ -374,6 +384,8 @@ export function SettingsPanel() {
       <AndroidDownload />
       <nav className="settings-about" aria-label={t("about")}>
         {/* static pages of the gateway (apps/web/public), in the UI language */}
+        <a href={legalPage("coverage")}>{t("whatWorksWhere")}</a>
+        {mapDate && <span>{t("mapDataFrom", { date: mapDate })}</span>}
         <a href={legalPage("legal-notice")}>{t("legalNotice")}</a>
         <a href={legalPage("privacy")}>{t("privacyPolicy")}</a>
         <a href="https://github.com/JannikHerter/openwebmap" target="_blank" rel="noopener">

@@ -1,0 +1,85 @@
+/* The page /coverage (coverage-page.ts), on top of legal.css. */
+select {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+#pick select {
+  margin-inline-start: 8px;
+}
+details {
+  border-bottom: 1px solid var(--border);
+}
+summary {
+  padding: 10px 4px;
+  font-weight: 600;
+  cursor: pointer;
+}
+details > p {
+  margin: 0 4px 12px;
+}
+.topics {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.topics li {
+  display: grid;
+  grid-template-columns: 1.4em 1fr auto;
+  gap: 0 8px;
+  margin: 0;
+  padding: 8px 4px;
+  border-top: 1px solid var(--border);
+}
+/* the sign is a second look at the word next to it, so not read out */
+.topics li::before {
+  content: "✓" / "";
+  color: var(--yes);
+  font-weight: 700;
+}
+.topics li.part::before {
+  content: "";
+  align-self: start;
+  margin-block-start: 0.45em;
+  inline-size: 0.75em;
+  block-size: 0.75em;
+  border: 2px solid var(--part);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--part) 50%, transparent 50%);
+}
+.topics li.none::before {
+  content: "–" / "";
+  color: var(--fg-muted);
+}
+.topics b {
+  font-weight: 500;
+}
+.topics .none b,
+.topics .none .state,
+.topics .why,
+.topics .live {
+  color: var(--fg-muted);
+}
+.topics .why,
+.topics .live {
+  grid-column: 2 / -1;
+  font-size: 0.9rem;
+}
+.topics .quiet {
+  color: var(--part);
+}
+:root {
+  --yes: #15803d;
+  --part: #b45309;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --yes: #4ade80;
+    --part: #fbbf24;
+  }
+}
