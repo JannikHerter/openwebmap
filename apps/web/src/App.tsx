@@ -26,13 +26,16 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
-import { OfflineNotice } from "./offline/OfflineMaps.tsx";
+import { OfflineNotice } from "./offline/OfflineNotice.tsx";
+import { PARKED_ID, useParked } from "./parking/parked.ts";
+import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
+import { SavedLayer } from "./place/SavedLayer.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
-import { groupByList } from "./place/saved.ts";
-import { useSaved } from "./place/savedStore.ts";
+import { placeOnly, withResolved } from "./place/saved.ts";
+import { changeSaved, readSaved, useSaved } from "./place/savedStore.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import {
@@ -53,6 +56,7 @@ import { DirectionsImport } from "./ui/DirectionsImport.tsx";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
+import { InLayerStack, LayerStack } from "./ui/LayerLegend.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { isMobile, SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
@@ -60,8 +64,7 @@ import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { asTripCard, TRIP_CARD, useClosePlace, usePanelView, useTripCard } from "./ui/tripCard.ts";
-import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
-import { RadarLayer } from "./weather/RadarLayer.tsx";
+import { preloadWeatherLayers, WeatherLayers } from "./weather/WeatherLayers.tsx";
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
 // them for offline use). The home panel, search and map stay in the main bundle.
@@ -71,21 +74,25 @@ const DirectionsPanel = lazyNamed(
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
+const ParkedCard = lazyNamed(() => import("./parking/ParkedCard.tsx"), "ParkedCard");
 const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
 const SettingsPanel = lazyNamed(() => import("./ui/SettingsPanel.tsx"), "SettingsPanel");
+const SavedPanel = lazyNamed(() => import("./place/SavedPanel.tsx"), "SavedPanel");
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
+const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
+const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
  * Fetches the views most visits open soon: a category's places, whose chips are on the first
- * screen, once MapLibre is there; a place's card, street photos and directions once the map has
- * drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
+ * screen, once MapLibre is there; a place's card, street photos, directions and the weather layers
+ * once the map has drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
  * SearchChips and SearchBar get a head start.
  */
 function PreloadViews() {
@@ -100,6 +107,8 @@ function PreloadViews() {
         void PlaceCard.preload();
         void StreetViewer.preload();
         void DirectionsPanel.preload();
+        // switched on during navigation after a deploy, their old file would be gone: a reload ends it
+        preloadWeatherLayers();
       });
     };
     map.once("idle", preload);
@@ -181,8 +190,9 @@ function UrlSync() {
       state.place !== undefined &&
       lastPlace.current !== undefined &&
       distanceM(lastPlace.current, state.place.lngLat) < 60;
+    const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    const pushes = newPage && !sameSpot && !replacesCopy;
+    const pushes = newPage && !sameSpot && !resolved && !replacesCopy;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
     const under =
       pushes || replacesCopy
@@ -262,7 +272,8 @@ function SearchBar({ opening }: { opening: boolean }) {
   // all saved places, by list: on phones this is the way to reach them
   const suggestions = useMemo(
     () => [
-      ...groupByList(saved).flatMap((g) => g.places),
+      // (each once: a place can be on several lists)
+      ...new Set(groupByList(saved).flatMap((g) => g.places)),
       ...recent.filter((r) => !saved.some((s) => s.id === r.id)).slice(0, 4),
     ],
     [saved, recent],
@@ -279,6 +290,8 @@ function SearchBar({ opening }: { opening: boolean }) {
 
   function goBack() {
     if (view === "place") return closePlace();
+    // (only opened from inside the app: from the home screen, or a list from all the lists)
+    if (view === "saved") return window.history.back();
     // A list around a place returns to that place. "Near me" has no place card.
     if (view === "category" && anchor && !anchor.isMyLocation)
       return dispatch({ type: "showPlace", place: anchor, searched });
@@ -347,28 +360,43 @@ function SearchBar({ opening }: { opening: boolean }) {
           )
         }
         trailing={
-          <button
-            type="button"
-            className="icon-button accent"
-            disabled={!!pending}
-            aria-label={t("directions")}
-            title={t("directions")}
-            onPointerEnter={DirectionsPanel.preload}
-            onFocus={DirectionsPanel.preload}
-            onClick={() =>
-              dispatch({
-                type: "openDirections",
-                ...(view === "place" && place ? { to: place } : {}),
-              })
-            }
-          >
-            <Icon name="directions" />
-          </button>
+          <>
+            {view === "home" ? (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("savedPlaces")}
+                title={t("savedPlaces")}
+                onPointerEnter={SavedPanel.preload}
+                onFocus={SavedPanel.preload}
+                onClick={() => dispatch({ type: "showSaved" })}
+              >
+                <Icon name="star" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="icon-button accent"
+              disabled={!!pending}
+              aria-label={t("directions")}
+              title={t("directions")}
+              onPointerEnter={DirectionsPanel.preload}
+              onFocus={DirectionsPanel.preload}
+              onClick={() =>
+                dispatch({
+                  type: "openDirections",
+                  ...(view === "place" && place ? { to: place } : {}),
+                })
+              }
+            >
+              <Icon name="directions" />
+            </button>
+          </>
         }
         onChange={(p) => {
           if (!p) return;
           if (readStored("remember-recent", true)) {
-            setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+            setRecent((prev) => [placeOnly(p), ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
           }
           dispatch({ type: "showPlace", place: p, searched: true });
         }}
@@ -517,6 +545,23 @@ function PlaceView({ place }: { place: Place }) {
     return () => controller.abort();
   }, [place, dispatch]);
 
+  // Imported from another app's file, which has no more than a name and a position: the place of
+  // the index that it is, with its opening hours, takes the bookmark over.
+  useEffect(() => {
+    if (!place.id.startsWith("pin:") || place.isPin || place.osm) return;
+    if (!readSaved().some((p) => p.id === place.id)) return;
+    const controller = new AbortController();
+    void import("./importer/locate.ts")
+      .then(({ indexed }) => indexed(place, controller.signal))
+      .then((found) => {
+        if (!found || controller.signal.aborted) return;
+        changeSaved((saved) => withResolved(saved, place.id, found));
+        dispatch({ type: "showPlace", place: found, resolves: place.id });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [place, dispatch]);
+
   return <PlaceCard place={place} lookupFailed={lookupFailed} />;
 }
 
@@ -589,7 +634,9 @@ function Panel({
         </main>
         {small ? (
           <ErrorBoundary>
-            <TripCard />
+            <InLayerStack alert>
+              <TripCard />
+            </InLayerStack>
           </ErrorBoundary>
         ) : null}
       </>
@@ -599,6 +646,8 @@ function Panel({
   const body =
     view === "place" && pendingLabel ? (
       <LabelCard label={pendingLabel} />
+    ) : view === "place" && place?.id === PARKED_ID ? (
+      <ParkedCard place={place} />
     ) : view === "place" && place ? (
       <PlaceView place={place} />
     ) : view === "reach" ? (
@@ -611,6 +660,8 @@ function Panel({
       <TrafficPanel />
     ) : view === "settings" ? (
       <SettingsPanel />
+    ) : view === "saved" ? (
+      <SavedPanel />
     ) : view === "addPlace" ? (
       <AddPlacePanel />
     ) : (
@@ -637,6 +688,22 @@ function Panel({
       </div>
     </main>
   );
+}
+
+/** The legends of the style's own layers: their code comes with the first one that is on. */
+function StyleLegends() {
+  const [{ transit, hiking, cycling, contours, indoor }] = useMapLayers();
+  return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
+}
+
+/** The parked car on the map: its code and style are loaded when there is one. */
+function ParkedOnMap() {
+  const [spot] = useParked();
+  return spot ? (
+    <ErrorBoundary>
+      <ParkedMarker />
+    </ErrorBoundary>
+  ) : null;
 }
 
 /** Sun and shade on the streets: its code is loaded when it is first switched on. */
@@ -704,12 +771,14 @@ export function App() {
           <RouteLayer driving3d={driving3d} />
           <TransitLayer />
           <PlaceOutline />
+          <SavedLayer />
           <SharedListMarkers />
+          <ParkedOnMap />
           <Markers />
           <QuietPois />
           <MapInteractions />
           <MapKeyboard />
-          {view !== "navigating" ? <MapControls /> : null}
+          {view !== "navigating" ? <MapControls onReachLayers={preloadWeatherLayers} /> : null}
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
@@ -717,13 +786,16 @@ export function App() {
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
-          <RadarLayer />
-          <AirQualityLayer />
+          <WeatherLayers />
           <StreetSky />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>
           <IndoorLevels />
+          <ErrorBoundary>
+            <StyleLegends />
+          </ErrorBoundary>
+          <LayerStack />
           <RoutePopups />
           <LiveViewer />
           <TransferImport />

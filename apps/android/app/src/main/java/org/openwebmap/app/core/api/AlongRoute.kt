@@ -8,19 +8,49 @@ import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.simplifyLine
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.extraParams
+import org.openwebmap.app.core.model.isCarCharger
+import org.openwebmap.app.core.model.parseQuery
+import java.net.URLEncoder
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /*
- * "Search along the route" (fuel, charging, food …). A port of the web app's
- * directions/alongRoute.ts: the search index's tag-filtered reverse search around evenly spaced
- * points of the route, then only places close to the line itself, in the order they come along
- * the route.
+ * "Search along the route" (fuel, charging, food, a chain …). A port of the web app's
+ * directions/alongRoute.ts: one question to the geocoder for the whole route (`/along`), and the
+ * places it answers in the order they come.
  */
+
+/** What to look for along a route. */
+data class AlongQuery(
+    val osmTags: List<String> = emptyList(),
+    /** Filters on extra tags (`osm_extra`): "cuisine:pizza". */
+    val extra: List<String> = emptyList(),
+    /** A chain, or words of a name. */
+    val name: String? = null,
+)
+
+/** "Tankstelle" and "pizza" are kinds of place, anything else a chain or a name (web: AlongRoute.tsx). */
+fun alongQuery(text: String): AlongQuery {
+    val (intent, searchText) = parseQuery(text)
+    if (intent == null || intent.location != null) return AlongQuery(name = searchText)
+    return AlongQuery(intent.categories.flatMap { it.osmTags }, extraParams(intent.cuisine, intent.filters))
+}
+
+/** What was found; of `total` places the ones listed are spread over the whole route. */
+data class AlongAnswer(
+    val places: List<AlongPlace>,
+    val total: Int,
+    /** False: parts of the route weren't searched, or not for all of their places. */
+    val complete: Boolean,
+)
 
 /** A place found along a route: how far along it comes, and how far off the line it is. */
 data class AlongPlace(val place: Place, val alongM: Double, val offRouteM: Double)
@@ -28,8 +58,11 @@ data class AlongPlace(val place: Place, val alongM: Double, val offRouteM: Doubl
 private const val MAX_QUERIES = 14
 private const val MAX_OFF_ROUTE_M = 1500.0
 
-/** At most this many places are listed (the web app's `slice(0, 40)`). */
+/** At most this many places are listed (the web app's `limit`). */
 const val MAX_ALONG = 40
+
+/** Charging stations asked for, the geocoder's most: some are for bikes only. */
+private const val MAX_CHARGERS = 100
 
 /**
  * Points to search around: every ~4 km, at most MAX_QUERIES, start and end included. `fromM`:
@@ -62,28 +95,90 @@ fun alongTheLine(shape: List<LngLat>, places: List<Place>, maxOffM: Double = MAX
     return out.sortedBy { it.alongM }
 }
 
+/** Longest line to put into the request's address: the geocoder reads at most 8 KB of it. */
+private const val MAX_LINE_CHARS = 5500
+
+/** The line for the request, as exact as fits, and how far off the real one it may be. */
+internal fun lineToSend(shape: List<LngLat>): Pair<String, Double> {
+    var offM = 50.0
+    while (true) {
+        val line = encodePolyline(simplifyLine(shape, offM), 5)
+        if (URLEncoder.encode(line, "UTF-8").length <= MAX_LINE_CHARS) return line to offM
+        offM *= 2
+    }
+}
+
 /**
- * The places of these kinds along the route. A point whose search fails adds nothing (the
- * others still count); only when all of them fail is it an error. `aheadOfM`: only those
- * that come after this point of the route (Android Auto, while driving it; the web app
- * searches before a trip only).
+ * The places along the route: one question to the geocoder for all of it (`/along`), or, where
+ * the search server doesn't answer that (an older one, or the phone itself without a connection),
+ * its places around points of the route. `aheadOfM`: only those that come after this point of
+ * the route (Android Auto, while driving it; the web app searches before a trip only).
  */
 suspend fun searchAlongRoute(
     geocoder: Geocoder,
     shape: List<LngLat>,
-    osmTags: List<String>,
+    query: AlongQuery,
     aheadOfM: Double? = null,
     carChargersOnly: Boolean = false,
-): List<AlongPlace> {
-    val (points, radiusKm) = samplePoints(shape, aheadOfM ?: 0.0)
-    val places = searchPoints(points) { p ->
-        geocoder.nearby(p, osmTags, radiusKm = radiusKm, limit = 30, carChargersOnly = carChargersOnly)
-    }.flatten()
-    if (aheadOfM == null) return alongTheLine(shape, places).take(MAX_ALONG)
-    return placesAhead(shape, aheadOfM, places, MAX_OFF_ROUTE_M).take(MAX_ALONG)
+): AlongAnswer {
+    val part = if (aheadOfM == null) shape else partAhead(shape, aheadOfM) ?: return AlongAnswer(emptyList(), 0, true)
+    val (line, offM) = lineToSend(part)
+    val withinM = MAX_OFF_ROUTE_M + offM
+    val found = geocoder.placesAlong(line, withinM, query, if (carChargersOnly) MAX_CHARGERS else MAX_ALONG)
+        ?: return searchAroundPoints(geocoder, shape, query, aheadOfM, carChargersOnly)
+    val places = if (carChargersOnly) found.places.filter { isCarCharger(it.tags) } else found.places
+    // (twice: the line sent may be off to one side of the route, and the place to the other)
+    val near = if (aheadOfM == null) alongTheLine(shape, places, withinM + offM) else placesAhead(shape, aheadOfM, places, withinM + offM)
+    return AlongAnswer(near, found.total, found.complete)
 }
 
-private suspend fun searchPoints(points: List<LngLat>, search: suspend (LngLat) -> List<Place>): List<List<Place>> = coroutineScope {
+/** How far ahead a driver looks first. */
+private const val NEXT_M = 100_000.0
+
+/**
+ * For a driver, who sees only the first few: what comes in the next 100 km, and when that is fewer
+ * than `enough` also what comes after it. (Spread over a long route, the next one could be missing.)
+ */
+suspend fun searchNextAlongRoute(
+    geocoder: Geocoder, shape: List<LngLat>, query: AlongQuery, aheadOfM: Double, enough: Int, carChargersOnly: Boolean = false,
+): AlongAnswer {
+    val cum = cumulative(shape)
+    val toM = aheadOfM + NEXT_M
+    if (toM >= cum.last()) return searchAlongRoute(geocoder, shape, query, aheadOfM, carChargersOnly)
+    val next = shape.take(cum.indexOfFirst { it >= toM }) + pointAlong(shape, cum, toM).point
+    val found = searchAlongRoute(geocoder, next, query, aheadOfM, carChargersOnly)
+    if (found.places.size >= enough) return found
+    val rest = searchAlongRoute(geocoder, shape, query, toM, carChargersOnly)
+    val seen = found.places.mapTo(HashSet()) { it.place.id }
+    return AlongAnswer(found.places + rest.places.filter { it.place.id !in seen }, found.total + rest.total, found.complete && rest.complete)
+}
+
+/**
+ * On a long route the circles leave gaps, and each only has the places nearest to its middle. A
+ * point whose search fails adds nothing (the others still count); only when all of them fail is
+ * it an error.
+ */
+private suspend fun searchAroundPoints(
+    geocoder: Geocoder, shape: List<LngLat>, query: AlongQuery, aheadOfM: Double?, carChargersOnly: Boolean,
+): AlongAnswer {
+    if (query.name != null) {
+        val places = namedStopsAhead(geocoder, shape, aheadOfM ?: 0.0, query.name, emptyList())
+        return AlongAnswer(places, places.size, complete = false)
+    }
+    val (points, radiusKm) = samplePoints(shape, aheadOfM ?: 0.0)
+    val answers = searchPoints(points) { p ->
+        // (of the index's maximum: bike chargers may be most of them)
+        geocoder.findNearby(p, query.osmTags, radiusKm, if (carChargersOnly) 50 else 30, query.extra)
+    }
+    val places = answers.flatMap { it.places }.filter { !carChargersOnly || isCarCharger(it.tags) }
+    val near = if (aheadOfM == null) alongTheLine(shape, places) else placesAhead(shape, aheadOfM, places, MAX_OFF_ROUTE_M)
+    val gaps = (lineLength(shape) - (aheadOfM ?: 0.0)) / (points.size - 1) > 2000 * radiusKm
+    // (the first ones are answered: of more, the end of the route is missing)
+    val complete = near.size <= MAX_ALONG && !gaps && answers.size == points.size && answers.none { it.nearbyLimitReached }
+    return AlongAnswer(near.take(MAX_ALONG), near.size, complete)
+}
+
+private suspend fun <T : Any> searchPoints(points: List<LngLat>, search: suspend (LngLat) -> T): List<T> = coroutineScope {
     var error: Exception? = null
     val results = points.map { p ->
         async {

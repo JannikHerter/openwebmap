@@ -16,7 +16,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus and parts of sixteen more countries
+  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus, Monaco and parts of fifteen more countries
   (listed below).
   Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
@@ -62,7 +62,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
   and Arabic.
 
-Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current coverage: 49 countries of Europe, all but Belarus, Georgia, Russia and Ukraine
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
 Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland and Cyprus, and parts of Austria (ÖBB's trains), France (not the local transport of
@@ -92,6 +92,10 @@ the routing engine's live traffic memory.
 | Meten-in-Vlaanderen | BE (Flanders) | Measured speeds of ~1,250 loop detector cross-sections on the motorways, every minute (Modellicentie Gratis Hergebruik) |
 | GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
 | MobiData BW | DE (Baden-Württemberg) | Roadworks and closures on federal, state, district and municipal roads; the police's traffic reports (closures, jams, accidents) (dl-de/by-2-0) |
+| Digitale Plattform Stadtverkehr Berlin (VIZ, Landesmeldestelle) | DE (Berlin) | Closures and roadworks in the city's streets (dl-de/by-2-0) |
+| Baustelleninformationssystem Sachsen | DE (Saxony) | Closures and roadworks on federal, state, district and municipal roads (CC BY 4.0) |
+| Landesbetrieb Straßenwesen Brandenburg | DE (Brandenburg) | Closures and roadworks on federal, state and some district roads (dl-de/by-2-0) |
+| LBV.SH | DE (Schleswig-Holstein) | Closures and roadworks on federal, state, district and municipal roads (CC BY 4.0) |
 | Polizei Hamburg | DE (Hamburg) | The police's traffic reports: closures, roadworks, jams, accidents in Hamburg and on the motorways around it (dl-de/by-2-0) |
 | Freie und Hansestadt Hamburg (BVM) | DE (Hamburg and the north) | Verkehrslage: the traffic state (four levels) of ~20,000 road segments every 5 minutes, Hamburg's streets and the motorways to Bremen, Hannover, Lübeck and Flensburg (dl-de/by-2-0) |
 
@@ -99,7 +103,7 @@ the routing engine's live traffic memory.
 
 | | 🇳🇱 Netherlands | 🇩🇪 Germany |
 |---|---|---|
-| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg and Hamburg |
+| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg, Berlin, Brandenburg, Hamburg, Saxony and Schleswig-Holstein |
 | Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities (2026-11-20) | ⚠️ traffic levels (four classes, km/h estimated) only for Hamburg and the motorways from it to Bremen, Hannover, Lübeck and Flensburg (~20,000 segments in the feed, 2026-12-06); jam reports from the police in Baden-Württemberg and Hamburg; no measured flow elsewhere yet (the few motorway jam warnings from INRIX are off by default, ADR 0010) |
 | City streets | ✅ travel times + municipal closures | ⚠️ Hamburg's traffic state; closures and police reports in Baden-Württemberg and Hamburg |
 
@@ -156,7 +160,7 @@ It says first how much it will download, and stops when disk or memory are too s
 [scripts/data/regions.sh](scripts/data/regions.sh) works (`si`, `be`, …); add `--dry-run` to see only the sizes.
 Public transport isn't part of it ([what is, and how to go on](docs/development.md#one-country)).
 
-**All 48 countries** are more than 100 GB of downloads and several times that on the disk while the data
+**All 49 countries** are more than 100 GB of downloads and several times that on the disk while the data
 is built: too much for most PCs. `scripts/data/download.sh` without `OWM_COUNTRIES` starts exactly that
 ([several countries, step by step](docs/development.md#first-time-setup)).
 

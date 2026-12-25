@@ -103,9 +103,11 @@ test("a POI saved while search can't answer keeps its star, and becomes the plac
   await tap(app, CAFE, cafe);
   expect(star()).toBe("currentColor");
   // online again: the bookmark becomes the place of the index, one entry, star still filled
+  // (its own icon is on the map now, over the label)
   offline = false;
   await press("Escape", document.body);
-  await tap(app, CAFE, cafe);
+  const [drawn] = app.map.data("owm-saved");
+  await tap(app, CAFE, { ...drawn, layer: { id: "owm-saved" } });
   await waitFor(() => expect(saved().map((p) => p.id)).toEqual(["N42"]));
   expect(star()).toBe("currentColor");
 });

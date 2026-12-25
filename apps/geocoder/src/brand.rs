@@ -126,7 +126,7 @@ impl BrandStats {
 
 /// Never a brand's own class for name-only documents: what sits next to a store and is named
 /// after it (its car park, bus stop, building, land use).
-fn is_beside(kv: &str) -> bool {
+pub fn is_beside(kv: &str) -> bool {
     let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
     matches!(k, "highway" | "building" | "landuse" | "place" | "public_transport" | "railway" | "man_made")
         || matches!(v, "parking" | "parking_entrance" | "bicycle_parking" | "car_sharing" | "bus_station")
@@ -220,39 +220,41 @@ pub fn select(q: &str, terms: Vec<(String, u32)>) -> Vec<(String, u32)> {
     if terms.iter().any(|(t, n)| *t == exact && *n >= MIN_CHAIN) { terms } else { Vec::new() }
 }
 
-/// The nearest documents of the brand the query names (by importance without a location),
-/// one per site and only of its main class; empty when the query names no chain, or when its
-/// nearest store is farther than `NEAR_KM` from the location.
-pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
-    let capped: String = p.q.chars().take(crate::search::MAX_QUERY_CHARS).collect();
+/// The documents of a chain.
+pub struct Chain {
+    pub query: Box<dyn Query>,
+    /// Only those of this class (key=value) are its stores: the one most documents tagged with
+    /// exactly its name have. Shell's fuel stations, not its chargers or ATMs; "max": Max's
+    /// clothes shops, not the longer "Max Mara"'s (also clothes shops, but the exact brand has
+    /// the most).
+    pub class: u32,
+}
+
+/// The chain the query names, if it names one. `read`: how many of its documents are looked at,
+/// at most, to tell its class.
+pub fn chain(e: &Engine, query: &str, read: usize) -> Option<Chain> {
+    let capped: String = query.chars().take(crate::search::MAX_QUERY_CHARS).collect();
     let q = key(&capped);
     if q.len() < 2 {
-        return Vec::new();
+        return None;
     }
     let selected = select(&q, matching_terms(e, &q));
     if selected.is_empty() {
-        return Vec::new();
+        return None;
     }
     let f = &e.fields;
     let term = |t: &str| -> Box<dyn Query> {
         Box::new(TermQuery::new(Term::from_field_text(f.t, t), IndexRecordOption::Basic))
     };
     let shown = |q: Box<dyn Query>| BooleanQuery::new(vec![(Occur::Must, q), (Occur::MustNot, term("hidden"))]);
-    let searcher = e.searcher();
-    // the chain's stores only, of the class most documents tagged with exactly its name have:
-    // Shell's fuel stations, not its chargers or ATMs; "max": Max's clothes shops, not the
-    // longer "Max Mara"'s (also clothes shops, but the exact brand has the most)
+    let tagged = e.all(&e.searcher(), &shown(term(&format!("{TERM_PREFIX}{q}"))), MAX_DOCS);
     let mut class_count: HashMap<u32, u32> = HashMap::new();
-    for id in e.all(&searcher, &shown(term(&format!("{TERM_PREFIX}{q}"))), MAX_DOCS) {
-        if let Some(d) = e.doc(id) {
+    for id in tagged.iter().step_by(tagged.len().div_ceil(read).max(1)) {
+        if let Some(d) = e.doc(*id) {
             *class_count.entry(d.kv).or_default() += 1;
         }
     }
-    let Some(main_class) =
-        class_count.iter().max_by_key(|(kv, n)| (**n, std::cmp::Reverse(**kv))).map(|(kv, _)| *kv)
-    else {
-        return Vec::new();
-    };
+    let class = class_count.iter().max_by_key(|(kv, n)| (**n, std::cmp::Reverse(**kv))).map(|(kv, _)| *kv)?;
     // the brand's documents, those mapped by name only too
     let any: Vec<(Occur, Box<dyn Query>)> = selected
         .iter()
@@ -262,31 +264,47 @@ pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
         })
         .map(|q| (Occur::Should, q))
         .collect();
-    let ids = e.all(&searcher, &shown(Box::new(BooleanQuery::new(any))), MAX_DOCS);
-    let mut found: Vec<(f64, (u32, f64, f64))> = Vec::with_capacity(ids.len());
+    Some(Chain { query: Box::new(shown(Box::new(BooleanQuery::new(any)))), class })
+}
+
+/// The stores of the chain the query names, most important first: (id, longitude, latitude).
+fn documents(e: &Engine, query: &str) -> Vec<(u32, f64, f64)> {
+    let Some(chain) = chain(e, query, MAX_DOCS) else { return Vec::new() };
+    let ids = e.all(&e.searcher(), chain.query.as_ref(), MAX_DOCS);
+    let mut found = Vec::with_capacity(ids.len());
     let (mut w, mut s, mut east, mut n) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for (i, id) in ids.iter().copied().enumerate() {
         if i % 4096 == 4095 && deadline::past() {
             break;
         }
         let Some(d) = e.doc(id) else { continue };
-        if d.kv != main_class {
+        if d.kv != chain.class {
             continue;
         }
         let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
         (w, s, east, n) = (w.min(lon), s.min(lat), east.max(lon), n.max(lat));
-        // ids are importance ranks: without a location the most important come first
-        let rank = match p.bias {
-            Some((blon, blat)) => dist_km(blon, blat, lon, lat),
-            None => i as f64,
-        };
-        found.push((rank, (id, lon, lat)));
+        found.push((id, lon, lat));
     }
     if found.is_empty() || dist_km(w, s, east, n) < MIN_SPREAD_KM {
         return Vec::new();
     }
+    found
+}
+
+/// The nearest documents of the chain the query names (by importance without a location),
+/// one per site; empty when the query names no chain, or when its nearest store is farther than
+/// `NEAR_KM` from the location.
+pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
+    let mut found: Vec<(f64, (u32, f64, f64))> = documents(e, &p.q)
+        .into_iter()
+        .enumerate()
+        .map(|(i, (id, lon, lat))| match p.bias {
+            Some((blon, blat)) => (dist_km(blon, blat, lon, lat), (id, lon, lat)),
+            None => (i as f64, (id, lon, lat)),
+        })
+        .collect();
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    if p.bias.is_some() && found[0].0 > NEAR_KM {
+    if p.bias.is_some() && found.first().is_some_and(|f| f.0 > NEAR_KM) {
         return Vec::new();
     }
     // several entries of one store (a node and its building): the first

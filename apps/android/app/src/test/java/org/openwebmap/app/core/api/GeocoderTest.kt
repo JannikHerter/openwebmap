@@ -194,6 +194,29 @@ class GeocoderTest {
     }
 
     @Test
+    fun `in the country, what is called so comes before what only begins so or is far away`() {
+        // real answers (trimmed) for the map near Riedlingen, zoomed in
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun first(q: String, biased: List<Place>, global: List<Place>) = mergeResults(biased, global, q, 8, view)[0].id
+        val doctor = at("ehingen", "HNO-Arzt Ehingen", 9.725, 48.283, "amenity=doctors")
+        val hnojne = at("hnojne", "Hnojné", 22.07, 48.78, "place=cadastral_community", "Q670013")
+        assertEquals("ehingen", first("hno", listOf(doctor, hnojne), listOf(hnojne)))
+        // nothing around is called so: the landmark being typed
+        assertEquals("hnojne", first("hnoj", listOf(doctor, hnojne), listOf(hnojne)))
+
+        val office = at("office", "AOK Biberach KundenCenter Riedlingen", 9.475, 48.156, "office=insurance")
+        val far = at("far", "AOK", 8.1, 49.55, "building=yes", "Q2632331")
+        assertEquals("office", first("aok", listOf(office, far), listOf(far)))
+        // … unless the geocoder knows it to be what is meant
+        assertEquals("far", first("aok", listOf(far, office), listOf(far)))
+
+        val inspection = at("inspection", "TÜV Süd", 9.48, 48.15, "amenity=vehicle_inspection")
+        val tuv = at("tuv", "Tuv", 9.9, 60.9, "place=village", kind = "city")
+        assertEquals("inspection", first("tüv", listOf(inspection, tuv), listOf(far, tuv)))
+        assertEquals("tuv", first("tuv", listOf(inspection, tuv), listOf(far, tuv)))
+    }
+
+    @Test
     fun `finds a landmark by its own-language name when the UI language names it otherwise`() {
         val cathedral = at("W4532022", "Cologne Cathedral", 6.958, 50.941, "amenity=place_of_worship", "Q4176")
         val ticket = at("N1", "Kölner Dom - Zentralkasse", 6.958, 50.942, "shop=ticket")
@@ -342,7 +365,7 @@ class GeocoderTest {
         // a name that starts with a number is none: the well-known place stays before the near one
         val pub = at("N3", "3 Fonteinen", 4.831, 45.761, "amenity=pub", address = "Lyon")
         val brewery = at("N4", "3 Fonteinen", 4.3, 50.76, "craft=brewery", "Q2", address = "Beersel")
-        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(pub, brewery), emptyList(), "3 Fonteinen", 8, lyon)))
+        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(brewery, pub), emptyList(), "3 Fonteinen", 8, lyon)))
     }
 
     @Test
