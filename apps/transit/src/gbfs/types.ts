@@ -2,6 +2,8 @@
 // form of the parsed GBFS files. Names and semantics follow MOTIS' GBFS code
 // (motis/src/gbfs, motis/include/motis/gbfs/data.h); deviations are noted where they happen.
 
+import type { Credit } from "@openwebmap/shared/transit-attribution";
+
 export type FormFactor =
   | "BICYCLE"
   | "CARGO_BICYCLE"
@@ -89,6 +91,8 @@ export interface FeedStatus {
    * for returns.
    */
   stale?: true;
+  /** Nobody asked for a plan near it lately: its files are looked at a few times a day only. */
+  idle?: true;
   error?: string;
 }
 
@@ -96,6 +100,12 @@ export interface FeedStatus {
 export interface FeedConfig {
   id: string;
   url: string;
+  /** Sent with every request to this feed: what its publisher asks for. */
+  headers?: Record<string, string>;
+  /** Whom to name for its data. */
+  credit?: Credit;
+  /** Where it is, a lower case ISO code. */
+  country?: string;
 }
 
 // ---- normalised GBFS data (output of ./parse.ts) ----
@@ -128,7 +138,7 @@ export interface VehicleType {
   name: string;
   formFactor: FormFactor;
   propulsionType: PropulsionType;
-  /** Undefined: the feed doesn't say (MOTIS then guesses from where the rental starts). */
+  /** Undefined: the feed doesn't say (store.ts, returnRules). */
   returnConstraint?: ReturnConstraint;
   maxRangeMeters?: number;
 }
@@ -179,7 +189,8 @@ export interface VehicleStatus {
   /** "" when the feed doesn't give one. */
   vehicleTypeId: string;
   stationId?: string;
-  homeStationId?: string;
+  /** The feed names a station it belongs to (home_station_id). */
+  hasHome?: true;
   isReserved: boolean;
   isDisabled: boolean;
   rentalUris?: RentalUris;

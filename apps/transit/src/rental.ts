@@ -390,8 +390,7 @@ class TripPlan {
         const t = at / len;
         const lat = a[0] + t * (b[0] - a[0]);
         const lon = a[1] + t * (b[1] - a[1]);
-        if (!this.store.rideThroughAllowed(p.feedId, p.vehicleTypeId, lat, lon, p.kind))
-          return false;
+        if (!this.store.rideThroughAllowed(p.feedId, p.vehicleTypeId, lat, lon)) return false;
       }
       carry = (carry + len) % 50;
     }
@@ -489,10 +488,10 @@ class TripPlan {
     // geofencing checks, per vehicle kind and stop (vehicles of one operator share them)
     const ends = new Map<string, boolean>();
     const endsAt = (p: Pickup, stop: MotisStop) => {
-      const k = `${p.feedId}\u0000${p.vehicleTypeId}\u0000${p.kind}\u0000${stop.stopId}`;
+      const k = `${p.feedId}\u0000${p.vehicleTypeId}\u0000${stop.stopId}`;
       let v = ends.get(k);
       if (v === undefined) {
-        v = this.store.canEndRide(p.feedId, p.vehicleTypeId, stop.lat, stop.lon, p.kind);
+        v = this.store.canEndRide(p.feedId, p.vehicleTypeId, stop.lat, stop.lon);
         ends.set(k, v);
       }
       return v;
@@ -705,7 +704,7 @@ class TripPlan {
       const p = list[0] as Pickup;
       const costing = costingOf(p);
       if (p.returnConstraint === "NONE" && costing === "bicycle") {
-        if (this.store.canEndRide(p.feedId, p.vehicleTypeId, X.lat, X.lon, p.kind))
+        if (this.store.canEndRide(p.feedId, p.vehicleTypeId, X.lat, X.lon))
           pending.push({ key, at: X, walkS: 0, costing });
         // X is in a no-parking zone: end the ride at the nearest allowed places, walk on
         else
@@ -796,7 +795,7 @@ class TripPlan {
       if (c.timeS > maxWalkS || out.length >= MAX_RETURN_STATIONS) break;
       const sector = bearingSector(walk.point, c);
       if (sectors.has(sector)) continue;
-      if (!this.store.canEndRide(p.feedId, p.vehicleTypeId, c.lat, c.lon, p.kind)) continue;
+      if (!this.store.canEndRide(p.feedId, p.vehicleTypeId, c.lat, c.lon)) continue;
       const reach = walk.tree.snap(c.lat, c.lon);
       if (!reach) continue;
       sectors.add(sector);

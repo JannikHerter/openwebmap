@@ -122,6 +122,16 @@ function localized(v: unknown): string {
   return "";
 }
 
+/** A name that a publisher encoded for an address ("66+%3a+M%c3%a9diath%c3%a8que"), readable. */
+function decoded(name: string): string {
+  if (/\s/.test(name) || !/%[0-9a-f]{2}/i.test(name)) return name;
+  try {
+    return cleanText(decodeURIComponent(name.replaceAll("+", " ")));
+  } catch {
+    return name;
+  }
+}
+
 /** Like MOTIS get_bool: booleans, 1/0, "true"/"1"/"yes", "false"/"0"/"no". */
 function bool(o: Obj, key: string, def: boolean): boolean {
   const v = o[key];
@@ -496,7 +506,7 @@ export function parseStationInformation(root: unknown): GbfsFile<StationInformat
     const uris = rentalUris(s);
     out.push({
       id,
-      name: localized(s.name),
+      name: decoded(localized(s.name)),
       lat: la,
       lon: lo,
       ...(uris && { rentalUris: uris }),
@@ -584,7 +594,6 @@ export function parseVehicleStatus(root: unknown): GbfsFile<VehicleStatus[]> {
       skipped++;
       continue;
     }
-    const homeStationId = str(v, "home_station_id");
     const uris = rentalUris(v);
     const range = asNumber(v.current_range_meters);
     out.push({
@@ -592,7 +601,7 @@ export function parseVehicleStatus(root: unknown): GbfsFile<VehicleStatus[]> {
       ...(la !== undefined && lo !== undefined && { lat: la, lon: lo }),
       vehicleTypeId: str(v, "vehicle_type_id"),
       ...(stationId && { stationId }),
-      ...(homeStationId && { homeStationId }),
+      ...(str(v, "home_station_id") && { hasHome: true as const }),
       isReserved: bool(v, "is_reserved", false),
       isDisabled: bool(v, "is_disabled", false),
       ...(uris && { rentalUris: uris }),

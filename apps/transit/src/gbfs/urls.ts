@@ -23,6 +23,7 @@ const SECOND_LEVEL = new Set([
   "co",
   "com",
   "edu",
+  "gouv",
   "gov",
   "gv",
   "ltd",
@@ -33,6 +34,9 @@ const SECOND_LEVEL = new Set([
   "plc",
   "sch",
 ]);
+
+/** Domains under which everybody can get a name: each name is a domain of its own. */
+const SHARED_DOMAINS = new Set(["web.app"]); // Firebase, where Beryl's feeds are
 
 const SPECIAL_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa", ".arpa", ".lan"];
 
@@ -55,7 +59,8 @@ export function registrableDomain(host: string): string | undefined {
   if (labels.length < 2 || labels.some((l) => l === "")) return undefined;
   const tld = labels.at(-1) as string;
   const sld = labels.at(-2) as string;
-  const n = tld.length === 2 && SECOND_LEVEL.has(sld) && labels.length >= 3 ? 3 : 2;
+  const shared = SHARED_DOMAINS.has(`${sld}.${tld}`) || (tld.length === 2 && SECOND_LEVEL.has(sld));
+  const n = shared && labels.length >= 3 ? 3 : 2;
   return labels.slice(-n).join(".");
 }
 

@@ -41,7 +41,7 @@ import {
   type VehicleKind,
 } from "./motis.ts";
 import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
-import { transitCredits } from "./sources.ts";
+import { sharingCredits, transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
@@ -992,10 +992,10 @@ const MOTIS = {
 
 /** Whose timetables and shared vehicles these are, as the server says (CC BY requires it). */
 export function TransitAttribution({
-  sharing = false,
+  sharing = [],
   timetable = true,
 }: {
-  sharing?: boolean;
+  sharing?: Credit[];
   timetable?: boolean;
 }) {
   const credits = transitCredits();
@@ -1022,10 +1022,10 @@ export function TransitAttribution({
           ) : null}
         </>
       ) : null}
-      {sharing ? (
+      {sharing.length ? (
         <>
           {timetable ? <br /> : null}
-          {t("sharingData")} <Credits credits={credits.sharing} />
+          {t("sharingData")} <Credits credits={sharing} />
         </>
       ) : null}
     </p>
@@ -1242,10 +1242,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
       ) : null}
       {actions}
       {itineraries.length ? (
-        <TransitAttribution
-          timetable={!rentals}
-          sharing={itineraries.some((it) => it.legs.some((l) => l.kind === "rental"))}
-        />
+        <TransitAttribution timetable={!rentals} sharing={sharingCredits(itineraries)} />
       ) : null}
     </div>
   );

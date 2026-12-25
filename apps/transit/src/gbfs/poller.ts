@@ -1,7 +1,12 @@
 // Polls GBFS feeds: auto-discovery (gbfs.json) → the files we use, each on its own schedule.
 //
-// - A file is fetched again after its `ttl`, but never sooner than minIntervalS (60 s) and
-//   at the latest after maxIntervalS. Errors back off exponentially up to 15 min.
+// - A file is fetched again after its `ttl`, never sooner (and not before minIntervalS, 60 s).
+//   Errors back off exponentially up to 15 min.
+// - With idleIntervalS a feed is polled like that only while somebody plans near it (want()) and
+//   hotS afterwards. The others are looked at every idleIntervalS: the store has to know where
+//   they are. Then the files that say how many vehicles there are now come first, the ones that
+//   hardly change (LIVE has the others) not before staticIntervalS.
+// - hostGapMs lies between two requests to one host, except for the feeds somebody waits for.
 // - Conditional requests: If-None-Match with the ETag, else If-Modified-Since with
 //   Last-Modified; a 304 keeps the parsed data. The validators of a response are kept only
 //   once it parsed, so a broken file is fetched again in full instead of answered with 304.
@@ -23,7 +28,9 @@
 import { hash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { describeError } from "@openwebmap/shared/errors";
+import { namedCredits } from "@openwebmap/shared/transit-attribution";
 import { PARTS, type Part, packFeed } from "./packed.ts";
 import { applyFile, FEED_FILES, type FeedFileName, parseDiscovery } from "./parse.ts";
 import type { GbfsStore, SnapshotManifest } from "./store.ts";
@@ -39,7 +46,13 @@ export interface GbfsPollerOptions {
   /** ms since epoch; default Date.now */
   now?: () => number;
   minIntervalS?: number;
-  maxIntervalS?: number;
+  /** How often to look at a feed nobody asks for; without it all are polled all the time. */
+  idleIntervalS?: number;
+  /** How long a feed is polled after want(). */
+  hotS?: number;
+  /** The shortest time between two looks at a file that hardly changes. */
+  staticIntervalS?: number;
+  hostGapMs?: number;
   timeoutMs?: number;
   maxBytes?: number;
   /** Feeds at the same time. */
@@ -60,8 +73,10 @@ interface FileState {
   digest?: string;
   ttlS?: number;
   lastUpdated?: number;
-  nextAt: number;
+  /** After a failure, when to try again (ms). */
+  retryAt?: number;
   failures: number;
+  /** When the last good answer came, a 304 too (ms). */
   fetchedAt?: number;
   error?: string;
 }
@@ -80,6 +95,10 @@ interface FeedState {
   gone: Set<Part>;
   /** File URLs of gbfs.json we don't fetch (see feedUrlProblem), as an error text. */
   rejected?: string;
+  /** Polled at its ttl until then (ms). */
+  hotUntil: number;
+  /** Who waits for its live files (want()). */
+  waiting: Array<() => void>;
   /** The error text last logged ("" = none). */
   logged: string;
 }
@@ -91,6 +110,12 @@ interface Fetched {
 }
 
 const MAX_BACKOFF_S = 900;
+/** A longer ttl is a mistake: the file would never be looked at again. */
+const MAX_TTL_S = 7 * 86_400;
+/** Feeds somebody waits for start even when this many too many run. */
+const EXTRA = 4;
+/** The files that say what can be rented now. */
+const LIVE = new Set<FeedFileName>(["station_status", "vehicle_status", "free_bike_status"]);
 const MAX_REDIRECTS = 5;
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
 
@@ -111,16 +136,25 @@ function keepValidators(s: FileState, r: Fetched): void {
   else delete s.lastModified;
 }
 
-/** Reads and validates the feed list: [{"id": "...", "url": "https://..."}]. */
-export async function loadFeedList(path: string): Promise<FeedConfig[]> {
+/**
+ * Reads and validates the feed list (scripts/data/sharing-feeds.py json). `headers`: the values
+ * we have for the headers that feeds ask for.
+ */
+export async function loadFeedList(
+  path: string,
+  headers?: Record<string, string>,
+): Promise<FeedConfig[]> {
   const json: unknown = JSON.parse(await readFile(path, "utf8"));
-  return validateFeedList(json);
+  return validateFeedList(json, headers);
 }
 
-export function validateFeedList(json: unknown): FeedConfig[] {
+export function validateFeedList(
+  json: unknown,
+  headers: Record<string, string> = {},
+): FeedConfig[] {
   if (!Array.isArray(json)) throw new Error("feed list: expected an array");
   const seen = new Set<string>();
-  return json.map((f, i) => {
+  return json.flatMap((f, i) => {
     const o = f as Record<string, unknown> | null;
     const id = o?.id;
     const url = o?.url;
@@ -138,11 +172,23 @@ export function validateFeedList(json: unknown): FeedConfig[] {
     if (u.protocol !== "https:" && u.protocol !== "http:") {
       throw new Error(`feed list: ${id}: url must be http(s)`);
     }
-    return { id, url: u.href };
+    const feed: FeedConfig = { id, url: u.href };
+    if (o?.header !== undefined) {
+      // without its header the publisher doesn't want to be asked at all
+      const name = String(o.header);
+      const value = Object.hasOwn(headers, name) ? headers[name] : undefined;
+      if (!value) return [];
+      feed.headers = { [name]: value };
+    }
+    const credit = namedCredits([o?.credit])[0];
+    if (credit) feed.credit = credit;
+    if (typeof o?.country === "string") feed.country = o.country;
+    return [feed];
   });
 }
 
 class NotModified {}
+class Gone extends Error {}
 
 export class GbfsPoller {
   private readonly opts: Required<Omit<GbfsPollerOptions, "saveDir" | "log">> &
@@ -154,13 +200,18 @@ export class GbfsPoller {
   private readonly running = new Map<FeedState, Promise<void>>();
   /** Feeds that may still be started before the next tick, not counting new ones. */
   private budget = 0;
+  /** When the next request may go to a host (ms). */
+  private readonly hostNext = new Map<string, number>();
 
   constructor(opts: GbfsPollerOptions) {
     this.opts = {
       fetch: globalThis.fetch,
       now: Date.now,
       minIntervalS: 60,
-      maxIntervalS: 3600,
+      idleIntervalS: 0,
+      hotS: 1200,
+      staticIntervalS: 0,
+      hostGapMs: 0,
       timeoutMs: 30_000,
       maxBytes: 16 * 1024 * 1024, // the largest real file is ~2.3 MB
       // a thousand feeds need ~20 at 0.2–0.5 s per file; always more than one host may take
@@ -173,10 +224,12 @@ export class GbfsPoller {
       this.feeds.set(cfg.id, {
         cfg,
         host: new URL(cfg.url).host,
-        discovery: { url: cfg.url, nextAt: 0, failures: 0 },
+        discovery: { url: cfg.url, failures: 0 },
         files: new Map(),
         parsed: {},
         gone: new Set(PARTS),
+        hotUntil: 0,
+        waiting: [],
         logged: "",
       });
     }
@@ -206,11 +259,26 @@ export class GbfsPoller {
     await Promise.all(this.running.values());
   }
 
+  /** Polls these feeds from now on for hotS, and resolves when their live files are up to date. */
+  async want(ids: string[]): Promise<void> {
+    const now = this.opts.now();
+    const ready = ids.flatMap((id) => {
+      const f = this.feeds.get(id);
+      if (!f) return [];
+      f.hotUntil = now + this.opts.hotS * 1000;
+      if (!this.running.has(f) && this.liveDueAt(f) > now) return [];
+      return [new Promise<void>((resolve) => f.waiting.push(resolve))];
+    });
+    this.fill();
+    await Promise.all(ready);
+  }
+
   /** Starts due feeds as far as the budget goes, and again whenever one is done. */
   private fill(): void {
     if (!this.timer) return;
     this.startSome(this.due(), (f) => {
-      if (f.discovery.nextAt === 0) return true; // all are new at first: they don't wait
+      if (f.waiting.length) return true;
+      if (isNew(f.discovery)) return true; // all are new at first: they don't wait
       return this.budget-- > 0;
     });
   }
@@ -225,24 +293,54 @@ export class GbfsPoller {
     await Promise.all(this.running.values());
   }
 
-  /** The feeds with a due file, the one waiting longest first. */
+  /** When to fetch a file again (ms); `live`: it is one of LIVE. */
+  private dueAt(f: FeedState, s: FileState, live: boolean): number {
+    if (s.retryAt !== undefined) return s.retryAt;
+    if (s.fetchedAt === undefined) return 0;
+    const { minIntervalS, idleIntervalS, staticIntervalS, now } = this.opts;
+    const atLeast =
+      idleIntervalS && f.hotUntil <= now()
+        ? idleIntervalS
+        : live
+          ? minIntervalS
+          : Math.max(minIntervalS, staticIntervalS);
+    return s.fetchedAt + Math.max(atLeast, Math.min(s.ttlS ?? 0, MAX_TTL_S)) * 1000;
+  }
+
+  /** When the feed's live files are due; those of a feed not looked at yet are. */
+  private liveDueAt(f: FeedState): number {
+    if (isNew(f.discovery)) return 0;
+    const live = [...f.files].filter(([name]) => LIVE.has(name));
+    return Math.min(...live.map(([, s]) => this.dueAt(f, s, true)));
+  }
+
+  /** The feeds with a due file: first those somebody waits for, then the one waiting longest. */
   private due(): FeedState[] {
     const now = this.opts.now();
-    const dueAt = (f: FeedState) =>
-      Math.min(f.discovery.nextAt, ...[...f.files.values()].map((s) => s.nextAt));
     return [...this.feeds.values()]
-      .filter((f) => !this.running.has(f) && dueAt(f) <= now)
-      .sort((a, b) => dueAt(a) - dueAt(b));
+      .filter((f) => !this.running.has(f))
+      .map((f) => ({
+        f,
+        at: Math.min(
+          this.dueAt(f, f.discovery, false),
+          ...[...f.files].map(([name, s]) => this.dueAt(f, s, LIVE.has(name))),
+        ),
+      }))
+      .filter(({ at }) => at <= now)
+      .sort((a, b) => Number(!a.f.waiting.length) - Number(!b.f.waiting.length) || a.at - b.at)
+      .map(({ f }) => f);
   }
 
   /** Starts as many of the feeds as may run now and takes them off the list. */
   private startSome(due: FeedState[], mayStart: (f: FeedState) => boolean = () => true): void {
-    for (let i = 0; i < due.length && this.running.size < this.opts.concurrency; ) {
+    for (let i = 0; i < due.length; ) {
       const f = due[i] as FeedState;
+      const extra = f.waiting.length ? EXTRA : 0;
+      if (this.running.size >= this.opts.concurrency + extra) break;
       let sameHost = 0;
       for (const o of this.running.keys()) if (o.host === f.host) sameHost++;
       // (a busy host's feeds don't use up the budget: the others get their turn)
-      if (sameHost >= this.opts.hostConcurrency || !mayStart(f)) {
+      if (sameHost >= this.opts.hostConcurrency + extra || !mayStart(f)) {
         i++;
         continue;
       }
@@ -255,25 +353,39 @@ export class GbfsPoller {
     }
   }
 
-  private schedule(s: FileState, ok: boolean): void {
-    const { minIntervalS, maxIntervalS } = this.opts;
-    if (ok) {
-      s.failures = 0;
-      const ttl = Math.min(maxIntervalS, Math.max(minIntervalS, s.ttlS ?? 0));
-      s.nextAt = this.opts.now() + ttl * 1000;
-    } else {
-      s.failures++;
-      const backoff = Math.min(MAX_BACKOFF_S, minIntervalS * 2 ** (s.failures - 1));
-      s.nextAt = this.opts.now() + backoff * 1000;
-    }
+  private succeeded(s: FileState): void {
+    s.failures = 0;
+    s.fetchedAt = this.opts.now();
+    delete s.retryAt;
+    delete s.error;
+  }
+
+  private failed(s: FileState, e: unknown): void {
+    s.failures++;
+    const backoff = Math.min(MAX_BACKOFF_S, this.opts.minIntervalS * 2 ** (s.failures - 1));
+    s.retryAt = this.opts.now() + backoff * 1000;
+    s.error = errorText(e);
+  }
+
+  /** Waits for the feed's turn at its host. */
+  private async turn(f: FeedState): Promise<void> {
+    const { hostGapMs, now } = this.opts;
+    if (!hostGapMs || f.waiting.length) return;
+    const at = Math.max(now(), this.hostNext.get(f.host) ?? 0);
+    this.hostNext.set(f.host, at + hostGapMs);
+    if (at > now())
+      await delay(at - now(), undefined, { signal: this.abort.signal }).catch(() => {});
   }
 
   /**
    * GET with conditional headers, size cap and timeout; redirects only to URLs allowed for the
-   * feed configured as `feedUrl`. Throws NotModified on 304.
+   * feed. Throws NotModified on 304.
    */
-  private async get(s: FileState, feedUrl: string): Promise<Fetched> {
+  private async get(s: FileState, f: FeedState): Promise<Fetched> {
+    await this.turn(f);
     const headers: Record<string, string> = {
+      // (redirects stay on the feed's domain too)
+      ...f.cfg.headers,
       "User-Agent": this.opts.userAgent,
       Accept: "application/json",
     };
@@ -295,7 +407,7 @@ export class GbfsPoller {
       } catch {
         throw new Error("redirect to an invalid URL");
       }
-      const problem = feedUrlProblem(feedUrl, next);
+      const problem = feedUrlProblem(f.cfg.url, next);
       if (problem) throw new Error(`redirect not followed: ${problem}`);
       url = next;
     }
@@ -305,6 +417,7 @@ export class GbfsPoller {
     }
     if (!res.ok) {
       await res.body?.cancel();
+      if (res.status === 404 || res.status === 410) throw new Gone(`HTTP ${res.status}`);
       throw new Error(`HTTP ${res.status}`);
     }
     const max = this.opts.maxBytes;
@@ -371,7 +484,7 @@ export class GbfsPoller {
   private async updateDiscovery(f: FeedState): Promise<void> {
     const d = f.discovery;
     try {
-      const r = await this.get(d, f.cfg.url);
+      const r = await this.get(d, f);
       const file = parseDiscovery(parseJson(r.text));
       await this.save(f.cfg.id, "gbfs", r.text);
       if (file.data.feeds.size === 0) throw new Error("discovery lists no files");
@@ -403,82 +516,87 @@ export class GbfsPoller {
       }
       for (const [name, url] of urls) {
         const old = f.files.get(name);
-        if (!old || old.url !== url) f.files.set(name, { url, nextAt: 0, failures: 0 });
+        if (!old || old.url !== url) f.files.set(name, { url, failures: 0 });
       }
       if (rejected.length > 0) f.rejected = `file URLs not allowed: ${rejected.join(", ")}`;
       else delete f.rejected;
-      delete d.error;
-      this.schedule(d, true);
+      this.succeeded(d);
     } catch (e) {
-      if (e instanceof NotModified) {
-        delete d.error;
-        this.schedule(d, true);
-        return;
-      }
-      d.error = errorText(e);
-      this.schedule(d, false);
+      if (e instanceof NotModified) this.succeeded(d);
+      else this.failed(d, e);
     }
   }
 
+  /** Lets those go on who wait for the feed, once its live files are up to date (or fail). */
+  private ready(f: FeedState): void {
+    if (f.waiting.length && this.liveDueAt(f) > this.opts.now())
+      for (const go of f.waiting.splice(0)) go();
+  }
+
+  /** Fetches the feed's due files, or only the live ones, and hands what changed to the store. */
+  private async updateFiles(f: FeedState, onlyLive: boolean, changed = false): Promise<void> {
+    for (const name of FEED_FILES) {
+      const s = f.files.get(name);
+      const live = LIVE.has(name);
+      if (!s || (onlyLive && !live) || this.abort.signal.aborted) continue;
+      if (this.dueAt(f, s, live) > this.opts.now()) continue;
+      try {
+        const res = await this.get(s, f);
+        const digest = hash("sha1", res.text);
+        if (digest === s.digest) {
+          keepValidators(s, res);
+          throw new NotModified();
+        }
+        const fetchedAt = this.opts.now();
+        const r = applyFile(f.parsed, name, parseJson(res.text), fetchedAt);
+        await this.save(f.cfg.id, name, res.text);
+        keepValidators(s, res);
+        f.parsed = r.feed;
+        s.digest = digest;
+        s.ttlS = r.ttlS;
+        s.lastUpdated = r.lastUpdated;
+        this.succeeded(s);
+        changed = true;
+      } catch (e) {
+        if (e instanceof NotModified) {
+          const now = this.opts.now();
+          const at = Math.min(now, s.lastUpdated ?? now);
+          if (name === "station_status") f.parsed = { ...f.parsed, stationStatusAt: at };
+          else if (live) f.parsed = { ...f.parsed, vehicleStatusAt: at };
+          this.succeeded(s);
+          changed = true;
+          continue;
+        }
+        if (this.abort.signal.aborted) break;
+        this.failed(s, e);
+        // moved? gbfs.json says where to
+        if (live && s.failures === 1 && e instanceof Gone) delete f.discovery.fetchedAt;
+      }
+    }
+    if (!changed) return;
+    const { parts, times } = packFeed(f.parsed);
+    f.parsed = times;
+    for (const part of f.gone) parts[part] ??= null;
+    f.gone.clear();
+    this.opts.store.update(f.cfg.id, { parts, times });
+  }
+
   private async updateFeed(f: FeedState): Promise<void> {
-    let changed = false;
     try {
       const before = f.files.size;
-      if (f.discovery.nextAt <= this.opts.now()) {
+      if (before) await this.updateFiles(f, true);
+      this.ready(f);
+      let changed = false;
+      if (this.dueAt(f, f.discovery, false) <= this.opts.now() && !this.abort.signal.aborted) {
         await this.updateDiscovery(f);
         changed = f.files.size !== before;
       }
-      for (const name of FEED_FILES) {
-        const s = f.files.get(name);
-        if (!s || s.nextAt > this.opts.now() || this.abort.signal.aborted) continue;
-        try {
-          const res = await this.get(s, f.cfg.url);
-          const digest = hash("sha1", res.text);
-          if (digest === s.digest) {
-            keepValidators(s, res);
-            throw new NotModified();
-          }
-          const fetchedAt = this.opts.now();
-          const r = applyFile(f.parsed, name, parseJson(res.text), fetchedAt);
-          await this.save(f.cfg.id, name, res.text);
-          keepValidators(s, res);
-          f.parsed = r.feed;
-          s.digest = digest;
-          s.ttlS = r.ttlS;
-          s.lastUpdated = r.lastUpdated;
-          s.fetchedAt = fetchedAt;
-          delete s.error;
-          this.schedule(s, true);
-          changed = true;
-        } catch (e) {
-          if (e instanceof NotModified) {
-            const now = this.opts.now();
-            s.fetchedAt = now;
-            const at = Math.min(now, s.lastUpdated ?? now);
-            if (name === "station_status") f.parsed = { ...f.parsed, stationStatusAt: at };
-            if (name === "vehicle_status" || name === "free_bike_status") {
-              f.parsed = { ...f.parsed, vehicleStatusAt: at };
-            }
-            delete s.error;
-            this.schedule(s, true);
-            changed = true;
-            continue;
-          }
-          if (this.abort.signal.aborted) break;
-          s.error = errorText(e);
-          this.schedule(s, false);
-        }
-      }
-      if (changed) {
-        const { parts, times } = packFeed(f.parsed);
-        f.parsed = times;
-        for (const part of f.gone) parts[part] ??= null;
-        f.gone.clear();
-        this.opts.store.update(f.cfg.id, { parts, times });
-      }
+      // (all of them: discovery may have named new live ones)
+      await this.updateFiles(f, false, changed);
     } catch (e) {
       f.discovery.error = `pack: ${errorText(e)}`;
     } finally {
+      this.ready(f);
       const errors = [
         ...(f.discovery.error ? [`gbfs: ${f.discovery.error}`] : []),
         ...(f.rejected ? [`gbfs: ${f.rejected}`] : []),
@@ -494,6 +612,8 @@ export class GbfsPoller {
     }
   }
 }
+
+const isNew = (s: FileState) => s.fetchedAt === undefined && s.failures === 0;
 
 /** What each file becomes in a ParsedFeed. */
 const PART_OF: Record<FeedFileName, Part> = {

@@ -68,9 +68,7 @@ export function packFeed(feed: ParsedFeed): FeedUpdate {
 function pack(part: Part, feed: ParsedFeed): PackedPart {
   // nothing asks for the vehicles' ids, and random ones are 40 % of what packed vehicles take
   const value =
-    part === "vehicleStatus"
-      ? feed.vehicleStatus?.map(({ id: _, homeStationId: __, ...v }) => v)
-      : feed[part];
+    part === "vehicleStatus" ? feed.vehicleStatus?.map(({ id: _, ...v }) => v) : feed[part];
   const list = Array.isArray(value);
   const chunks: PackedPart["chunks"] = [];
   let rawBytes = 0;

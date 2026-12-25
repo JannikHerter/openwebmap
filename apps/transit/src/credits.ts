@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { licenseParts, licenseUrl } from "@openwebmap/shared/licenses";
 import { REALTIME, TIMETABLES } from "./publishers.ts";
+import type { SharingPublisher } from "./sharing-credits.ts";
 
 /** A feed of the import, as scripts/data/transit-feeds.py `report` writes it (feeds.json). */
 export interface CreditedFeed {
@@ -27,6 +28,9 @@ const TEXTS = {
     method: "How we make this timetable, and how to build the same",
     odbl: "The databases under the ODbL are available under that licence, and so are our changes to them.",
     ours: "Our own rights in this merged timetable are licensed under CC BY-SA 4.0, the publishers' data in it stays under the licence listed with each of them.",
+    sharing: "Shared bikes, scooters and cars",
+    sharingIntro:
+      "Where the vehicles are comes from these publishers. We show it as they publish it.",
     publisher: "Publisher",
     licence: "Licence",
     updated: "File of",
@@ -42,6 +46,9 @@ const TEXTS = {
     method: "Wie wir diesen Fahrplan erstellen und wie man denselben baut",
     odbl: "Die Datenbanken unter der ODbL sind unter dieser Lizenz verfügbar, ebenso unsere Änderungen daran.",
     ours: "Unsere eigenen Rechte an diesem zusammengeführten Fahrplan stehen unter CC BY-SA 4.0, die Daten der Herausgeber darin bleiben unter der jeweils genannten Lizenz.",
+    sharing: "Geteilte Räder, Roller und Autos",
+    sharingIntro:
+      "Wo die Fahrzeuge stehen, wissen wir von diesen Stellen. Wir zeigen es so, wie sie es veröffentlichen.",
     publisher: "Herausgeber",
     licence: "Lizenz",
     updated: "Datei vom",
@@ -57,6 +64,9 @@ const TEXTS = {
     method: "Hoe we deze dienstregeling maken en hoe je dezelfde bouwt",
     odbl: "De databases onder de ODbL zijn onder die licentie beschikbaar, net als onze wijzigingen erin.",
     ours: "Onze eigen rechten op deze samengevoegde dienstregeling vallen onder CC BY-SA 4.0, de gegevens van de uitgevers daarin blijven onder de licentie die bij elk van hen staat.",
+    sharing: "Deelfietsen, -scooters en -auto's",
+    sharingIntro:
+      "Waar de voertuigen staan, weten we van deze uitgevers. We tonen het zoals zij het publiceren.",
     publisher: "Uitgever",
     licence: "Licentie",
     updated: "Bestand van",
@@ -72,6 +82,9 @@ const TEXTS = {
     method: "Comment nous construisons cet horaire, et comment refaire le même",
     odbl: "Les bases de données sous ODbL sont disponibles sous cette licence, tout comme nos modifications.",
     ours: "Nos propres droits sur cet horaire réuni sont placés sous CC BY-SA 4.0, les données des producteurs qu'il contient restent sous la licence indiquée pour chacun.",
+    sharing: "Vélos, trottinettes et voitures en libre-service",
+    sharingIntro:
+      "La position des véhicules vient de ces producteurs. Nous la montrons telle qu’ils la publient.",
     publisher: "Producteur",
     licence: "Licence",
     updated: "Fichier du",
@@ -87,6 +100,9 @@ const TEXTS = {
     method: "Bu tarifeyi nasıl oluşturuyoruz ve aynısı nasıl oluşturulur",
     odbl: "ODbL kapsamındaki veritabanları ve bunlarda yaptığımız değişiklikler bu lisansla kullanılabilir.",
     ours: "Birleştirilmiş bu tarife üzerindeki kendi haklarımız CC BY-SA 4.0 ile lisanslanmıştır. İçindeki yayıncı verileri, her biri için belirtilen lisansa tabi kalır.",
+    sharing: "Paylaşımlı bisikletler, scooterlar ve arabalar",
+    sharingIntro:
+      "Araçların yerleri bu yayıncılardan gelir. Onları yayımlandıkları gibi gösteririz.",
     publisher: "Yayıncı",
     licence: "Lisans",
     updated: "Dosya tarihi",
@@ -102,6 +118,8 @@ const TEXTS = {
     method: "كيف نُعدّ هذا الجدول وكيف يمكن إنشاء الجدول نفسه",
     odbl: "قواعد البيانات الخاضعة لترخيص ODbL متاحة بموجب هذا الترخيص، وكذلك تعديلاتنا عليها.",
     ours: "حقوقنا الخاصة في هذا الجدول المدمج مرخَّصة بموجب CC BY-SA 4.0، وتبقى بيانات الجهات الناشرة فيه خاضعة للترخيص المذكور لكل منها.",
+    sharing: "الدراجات والسكوترات والسيارات المشتركة",
+    sharingIntro: "تأتي مواقع المركبات من هذه الجهات الناشرة، ونعرضها كما تنشرها.",
     publisher: "الجهة الناشرة",
     licence: "الترخيص",
     updated: "تاريخ الملف",
@@ -147,7 +165,11 @@ const licensed = (text: string) =>
     .join("");
 
 /** The page in the first of our languages in `wanted` ("de-CH", an Accept-Language header …). */
-export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
+export function creditsPage(
+  feeds: CreditedFeed[],
+  wanted: string,
+  sharing: SharingPublisher[] = [],
+): string {
   const lang = wanted
     .toLowerCase()
     .split(",")
@@ -168,23 +190,34 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
   // CC BY-SA asks it of who shares a database made from theirs, so not for alerts, which aren't in it
   const shareAlike = feeds.some((f) => !f.realtime && f.licence?.startsWith("CC BY-SA"));
   const compare = new Intl.Collator(locale).compare;
+  // (a publisher with several feeds of the same licence and day: once)
+  const table = (list: CreditedFeed[]) => {
+    const rows = new Set(
+      list
+        .sort((a, b) => compare(a.credit, b.credit))
+        .map((f) => {
+          const when = f.updated && !Number.isNaN(Date.parse(f.updated));
+          return (
+            `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${f.realtime ? ` (${t.realtime})` : ""}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
+            `<td>${when ? `<time datetime="${html(f.updated ?? "")}">${day.format(new Date(f.updated ?? ""))}</time>` : ""}</td></tr>`
+          );
+        }),
+    );
+    return `<table><thead><tr><th>${t.publisher}</th><th>${t.licence}</th><th>${t.updated}</th></tr></thead><tbody>\n${[...rows].join("\n")}\n</tbody></table>`;
+  };
   const sections = [...groups]
     .sort(([a], [b]) => compare(a, b))
-    .map(([country, list]) => {
-      // (a publisher with several feeds of the same licence and day: once)
-      const rows = new Set(
-        list
-          .sort((a, b) => compare(a.credit, b.credit))
-          .map((f) => {
-            const when = f.updated && !Number.isNaN(Date.parse(f.updated));
-            return (
-              `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${f.realtime ? ` (${t.realtime})` : ""}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
-              `<td>${when ? `<time datetime="${html(f.updated ?? "")}">${day.format(new Date(f.updated ?? ""))}</time>` : ""}</td></tr>`
-            );
-          }),
-      );
-      return `${country ? `<h2>${html(country)}</h2>\n` : ""}<table><thead><tr><th>${t.publisher}</th><th>${t.licence}</th><th>${t.updated}</th></tr></thead><tbody>\n${[...rows].join("\n")}\n</tbody></table>`;
-    });
+    .map(([country, list]) => `${country ? `<h2>${html(country)}</h2>\n` : ""}${table(list)}`);
+  if (sharing.length) {
+    const rows = sharing.map(({ name, licence, url, updated }) => ({
+      credit: name,
+      licence,
+      licenceUrl: licenseUrl(licence),
+      ...(url && { url }),
+      ...(updated && { updated }),
+    }));
+    sections.push(`<h2 id="sharing">${t.sharing}</h2>\n<p>${t.sharingIntro}</p>\n${table(rows)}`);
+  }
   return `<!doctype html>
 <html lang="${locale}"${locale === "ar" ? ' dir="rtl"' : ""}>
 <head>

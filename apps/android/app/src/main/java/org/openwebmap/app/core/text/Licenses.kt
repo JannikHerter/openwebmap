@@ -49,6 +49,10 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])""", I) to { m ->
         LicensePart.Licence(m.value, "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0")
     },
+    // its first version (JCDecaux's bikes)
+    Regex("""\bLicence Ouverte (?:v(?:ersion )?)?1\.0(?![\w.])""", I) to { m ->
+        LicensePart.Licence(m.value, "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf")
+    },
     // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
     // traffic data, French timetables, IGN's aerial photos, the national address base)
     Regex("""\bLicence Ouverte(?: / Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])""", I) to { m ->

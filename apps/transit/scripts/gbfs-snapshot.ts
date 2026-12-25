@@ -5,11 +5,12 @@
 //   node --expose-gc apps/transit/scripts/gbfs-snapshot.ts --load DIR
 //   … [--query lat,lon[,radiusM]]
 //
-// Without --feeds the feed list is TRANSIT_GBFS_FEEDS from scripts/data/transit-feeds.sh.
+// Without --feeds the feed list is scripts/data/sharing-feeds.jsonl.
 // --save DIR writes every fetched file plus manifest.json; --load DIR serves the store from
 // such a snapshot (GbfsStore.fromSnapshot) — a frozen state to compare routing against MOTIS.
 
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { GbfsPoller, loadFeedList, validateFeedList } from "../src/gbfs/poller.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
@@ -31,17 +32,11 @@ if (!Number.isInteger(concurrency) || concurrency < 1) {
   process.exit(2);
 }
 
-function feedsFromShell(): FeedConfig[] {
-  const sh = readFileSync(
-    new URL("../../../scripts/data/transit-feeds.sh", import.meta.url),
-    "utf8",
-  );
-  const block = /TRANSIT_GBFS_FEEDS=\(([\s\S]*?)\n\)/.exec(sh)?.[1] ?? "";
-  const feeds = [...block.matchAll(/^\s*"([^"|]+)\|([^"|]+)\|/gm)].map((m) => ({
-    id: m[1],
-    url: m[2],
-  }));
-  return validateFeedList(feeds);
+/** The region's systems; those that need a header are asked only when it is set, as in main.ts. */
+function feedsOfRegion(): FeedConfig[] {
+  const script = fileURLToPath(new URL("../../../scripts/data/sharing-feeds.py", import.meta.url));
+  const json = execFileSync("python3", ["-I", script, "json"], { encoding: "utf8" });
+  return validateFeedList(JSON.parse(json));
 }
 
 const gc = (globalThis as { gc?: () => void }).gc;
@@ -57,7 +52,7 @@ let poller: GbfsPoller | undefined;
 if (values.load) {
   store = await GbfsStore.fromSnapshot(values.load);
 } else {
-  const feeds = values.feeds ? await loadFeedList(values.feeds) : feedsFromShell();
+  const feeds = values.feeds ? await loadFeedList(values.feeds) : feedsOfRegion();
   store = new GbfsStore();
   poller = new GbfsPoller({
     feeds,

@@ -40,17 +40,16 @@ const fixtureView = (now = NOW) =>
 describe("GbfsView.pickupsNear", () => {
   const store = fixtureView();
 
-  it("nextbike: one pickup per available type at stations, plus parked bikes (MOTIS-shaped rental)", () => {
+  it("nextbike: one pickup per available type at stations, not the parked bikes again (MOTIS-shaped rental)", () => {
     const p = store.pickupsNear(51.3446, 12.3796, 300, { feedIds: ["nextbikele"] });
     const at32097 = p.filter((x) => x.stationId === "32097");
     expect(at32097.map((x) => [x.kind, x.vehicleTypeId, x.returnConstraint])).toEqual([
-      ["station", "196", "ANY_STATION"],
-      ["station", "431", "ANY_STATION"],
-      ["vehicle", "196", "NONE"],
-      ["vehicle", "431", "NONE"],
+      // (the city has zones where a bike may stand anywhere)
+      ["station", "196", "NONE"],
+      ["station", "431", "NONE"],
     ]);
     // like the live MOTIS leg from Hauptbahnhof/Westhalle
-    expect(at32097[2]?.rental).toEqual({
+    expect(at32097[0]?.rental).toEqual({
       providerId: "nextbikele",
       providerGroupId: "nextbike Leipzig",
       systemId: "nextbike_le",
@@ -145,7 +144,7 @@ describe("GbfsView.pickupsNear", () => {
     expect(store.status()[0]?.stale).toBeUndefined();
   });
 
-  it("a feed's ttl extends freshness by at most 300 s", () => {
+  it("a feed's ttl extends freshness by at most an hour", () => {
     const feed = parsedFixture("nextbikele", NOW);
     const sys = buildSystem("nextbikele", {
       ...feed,
@@ -154,8 +153,8 @@ describe("GbfsView.pickupsNear", () => {
     });
     const at = (dt: number) => new GbfsView([sys], { now: () => NOW + dt * 1000 });
     const age = (NOW - (feed.stationStatusAt as number)) / 1000; // last_updated before NOW
-    expect(at(900 + 300 - age - 1).pickupsNear(51.3446, 12.3796, 300).length).toBeGreaterThan(0);
-    expect(at(900 + 300 - age + 1).pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
+    expect(at(900 + 3600 - age - 1).pickupsNear(51.3446, 12.3796, 300).length).toBeGreaterThan(0);
+    expect(at(900 + 3600 - age + 1).pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
   });
 
   it("rental app fallback is opt-in", () => {
@@ -181,7 +180,6 @@ describe("GbfsView.pickupsNear", () => {
     const p = s.pickupsNear(54.321, 10.135389, 50);
     expect(p.map((x) => [x.kind, x.vehicleTypeId, x.formFactor])).toEqual([
       ["station", "", "BICYCLE"],
-      ["vehicle", "", "BICYCLE"],
     ]);
   });
 
@@ -393,16 +391,16 @@ describe("GbfsView.canEndRide / rideThroughAllowed", () => {
     expect(store.canEndRide("dottstuttgart", "other", 48.791947, 9.153937)).toBe(false);
   });
   it("callabike (known any_station): only at stations", () => {
-    expect(store.canEndRide("callabike", CAB_TYPE, 50.936, 6.9, "station")).toBe(false);
-    expect(store.canEndRide("callabike", CAB_TYPE, 52.0, 9.0, "station")).toBe(false);
+    expect(store.canEndRide("callabike", CAB_TYPE, 50.936, 6.9)).toBe(false);
+    expect(store.canEndRide("callabike", CAB_TYPE, 52.0, 9.0)).toBe(false);
   });
   it("nextbike: business area = station parking, flex zones free, station areas count", () => {
-    for (const kind of ["station", "vehicle"] as const) {
-      expect(store.canEndRide("nextbikele", "196", 51.367923, 12.363354, kind)).toBe(false);
-      expect(store.canEndRide("nextbikele", "196", 51.356649, 12.411038, kind)).toBe(true);
-      // inside the station_area of 32097 (in the business area)
-      expect(store.canEndRide("nextbikele", "196", 51.3446, 12.3796, kind)).toBe(true);
-    }
+    expect(store.canEndRide("nextbikele", "196", 51.367923, 12.363354)).toBe(false);
+    expect(store.canEndRide("nextbikele", "196", 51.356649, 12.411038)).toBe(true);
+    // inside the station_area of 32097 (in the business area)
+    expect(store.canEndRide("nextbikele", "196", 51.3446, 12.3796)).toBe(true);
+    // far outside of all zones
+    expect(store.canEndRide("nextbikele", "196", 51.2, 12.1)).toBe(false);
   });
   it("esel: global rules allow everything", () => {
     expect(store.canEndRide("esel", "bike", 50.77, 6.08)).toBe(true);
@@ -476,6 +474,6 @@ describe("GbfsStore.status / fromSnapshot", () => {
       zones: 3,
     });
     const place = { lat: 51.3446, lon: 12.3796, radiusM: 300 };
-    expect((await store.near([place])).pickupsNear(51.3446, 12.3796, 300)).toHaveLength(13);
+    expect((await store.near([place])).pickupsNear(51.3446, 12.3796, 300)).toHaveLength(7);
   });
 });

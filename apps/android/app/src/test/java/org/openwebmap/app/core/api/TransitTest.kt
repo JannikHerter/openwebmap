@@ -563,6 +563,27 @@ class TransitTest {
     }
 
     @Test
+    fun `shared vehicles are credited to the publishers of those shown`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val at = LngLat(2.3732, 48.8443)
+        fun ride(id: String, credit: String) = """{"legs":[{"mode":"WALK"},{"mode":"RENTAL","rental":{"providerId":"$id","formFactor":"BICYCLE"$credit}}]}"""
+        val nextbike = ""","credit":{"name":"nextbike","licence":"CC0","url":"https://www.nextbike.de"}"""
+        val paris = ""","credit":{"name":"Ville de Paris","licence":"ODbL 1.0"}"""
+        http.on("/api/transit/v6/plan") { ok("""{"direct":[${ride("a", nextbike)},${ride("b", paris)},${ride("c", nextbike)}]}""") }
+        val rides = api.directRentals(at, at).itineraries
+        val credits = api.credits.value
+        assertEquals("nextbike (CC0) · Ville de Paris (ODbL 1.0)", credits.sharingOf(rides).line())
+        assertEquals(listOf(Credit("Ville de Paris", "ODbL 1.0")), credits.sharingOf(rides.subList(1, 2)))
+        assertEquals(emptyList<Credit>(), credits.sharingOf(emptyList()))
+        // a server that doesn't say it on the leg: those of the whole answer
+        for (none in listOf("", ""","credit":7""", ""","credit":{"name":" "}""")) {
+            http.on("/api/transit/v6/plan") { ok("""{"direct":[${ride("a", nextbike)},${ride("b", none)}]}""") }
+            assertEquals(credits.sharing, credits.sharingOf(api.directRentals(at, at).itineraries))
+        }
+    }
+
+    @Test
     fun `credits this app can't read don't cost the plan`() = runTest {
         val http = FakeHttp()
         val api = TransitApi(http) { "en" }

@@ -35,6 +35,12 @@ export const config = {
   maxDirectS: Number(env("TRANSIT_MAX_DIRECT_S", "7200")),
   /** GBFS feed list written by scripts/data/import-transit.sh; empty = no sharing. */
   gbfsFeeds: env("TRANSIT_GBFS_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gbfs-feeds.json")),
+  /**
+   * Headers that a publisher of shared vehicles wants with every request (`header` in
+   * scripts/data/sharing-feeds.jsonl). Without a value its systems are off and it isn't asked.
+   * Entur (Norway) wants "<company>-<application>".
+   */
+  gbfsHeaders: { "ET-Client-Name": env("TRANSIT_ENTUR_CLIENT_NAME", "") },
   stationExits: env(
     "TRANSIT_STATION_EXITS_FILE",
     resolve(repoRoot, "data/transit/live/station-exits.json"),

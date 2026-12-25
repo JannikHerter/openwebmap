@@ -87,6 +87,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://data.norge.no/nlod/en/2.0" }),
   },
   {
+    // its first version (JCDecaux's bikes)
+    re: /\bLicence Ouverte (?:v(?:ersion )?)?1\.0(?![\w.])/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf",
+    }),
+  },
+  {
     // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
     // traffic data, French timetables, IGN's aerial photos, the national address base)
     re: /\bLicence Ouverte(?: \/ Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])/gi,

@@ -1,4 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import { type Credit, namedCredits } from "@openwebmap/shared/transit-attribution";
 import type { RouteOptions } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -124,6 +125,8 @@ export interface MotisLeg {
     toStationName?: string;
     rentalUriWeb?: string;
     url?: string;
+    /** Whose data says where it stands. */
+    credit?: unknown;
   };
 }
 
@@ -199,6 +202,8 @@ export interface TransitLeg {
     electric?: boolean;
     /** The operator's page for this vehicle or station (opened by the user). */
     url?: string;
+    /** Whom to name for its data, if the server says. */
+    credit?: Credit;
   };
   vehicle?: VehicleKind;
   /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
@@ -502,6 +507,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
   if (leg.mode === "RENTAL") {
     const r = leg.rental ?? {};
     const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));
+    const [credit] = namedCredits([r.credit]);
     out.rental = {
       system: r.systemName ?? "",
       ...(r.formFactor ? { formFactor: r.formFactor } : {}),
@@ -511,6 +517,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
         ? { electric: true }
         : {}),
       ...(url ? { url } : {}),
+      ...(credit ? { credit } : {}),
     };
   }
   if (!street) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import org.openwebmap.app.core.api.ROUTER_CREDIT
 import org.openwebmap.app.core.api.line
+import org.openwebmap.app.core.api.sharingOf
 import org.openwebmap.app.core.api.rentalKind
 import org.openwebmap.app.core.api.RentalKind
 import android.content.Intent
@@ -209,7 +210,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
             }
         }
         if (pages) TransitAttribution(
-            sharing = plan.itineraries.any { it.legs.any { l -> l.kind == LegKind.RENTAL } },
+            sharing = plan.itineraries,
             timetable = ui.panel != Panel.RENTALS,
         )
     }
@@ -218,9 +219,12 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
 /** How many departures a board shows. */
 private const val MAX_DEPARTURE_ROWS = 8
 
-/** Whose timetables these are, as the server says: under every plan, connection and departure board. */
+/**
+ * Whose timetables these are, as the server says: under every plan, connection and departure board.
+ * And whose shared vehicles the connections in [sharing] use.
+ */
 @Composable
-internal fun TransitAttribution(sharing: Boolean = false, timetable: Boolean = true) {
+internal fun TransitAttribution(sharing: List<TransitItinerary> = emptyList(), timetable: Boolean = true) {
     val container = (LocalContext.current.applicationContext as OwmApp).container
     val credits by container.transit.credits.collectAsStateWithLifecycle()
     val publishers = credits.page?.let { page ->
@@ -240,9 +244,10 @@ internal fun TransitAttribution(sharing: Boolean = false, timetable: Boolean = t
             append(licensed(listOf(ROUTER_CREDIT).line()))
             if (credits.realtime.isNotEmpty()) append(licensed("\n${stringResource(R.string.realtimeData)} ${credits.realtime.line()}"))
         }
-        if (sharing) {
+        val vehicles = credits.sharingOf(sharing)
+        if (vehicles.isNotEmpty()) {
             if (timetable) append("\n")
-            append(licensed("${stringResource(R.string.sharingData)} ${credits.sharing.line()}"))
+            append(licensed("${stringResource(R.string.sharingData)} ${vehicles.line()}"))
         }
     }
     Text(
@@ -470,7 +475,7 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui:
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
         val shared = itinerary.legs.any { it.kind == LegKind.RENTAL }
-        TransitAttribution(sharing = shared, timetable = !shared || itinerary.legs.any { it.kind == LegKind.TRANSIT })
+        TransitAttribution(sharing = listOf(itinerary), timetable = !shared || itinerary.legs.any { it.kind == LegKind.TRANSIT })
         Spacer(Modifier.height(8.dp))
     }
 }

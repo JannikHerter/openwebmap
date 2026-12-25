@@ -100,7 +100,7 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
   done
 }
 
-# The shared-vehicle feeds for the transit service (apps/transit polls them): [{id, url}].
+# The shared-vehicle feeds for the transit service (apps/transit polls them), with whom to credit.
 # Empty when MOTIS polls them itself (TRANSIT_STREET_GRAPH=1): never poll a feed twice.
 write_gbfs_feeds() { # file
   local out=$1
@@ -108,12 +108,7 @@ write_gbfs_feeds() { # file
     echo "[]" >"$out"
     return
   fi
-  # JSON from python (escaping), one "id|url|licence|publisher" line per feed
-  printf '%s\n' "${TRANSIT_GBFS_FEEDS[@]}" | python3 -I -c '
-import json, sys
-feeds = [dict(zip(("id", "url"), l.rstrip("\n").split("|")[:2])) for l in sys.stdin if l.strip()]
-json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
-print()' >"$out"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json >"$out"
 }
 
 # The realtime feeds the transit service relays to MOTIS: [{id, url}], ids "<feed>-<n>" as

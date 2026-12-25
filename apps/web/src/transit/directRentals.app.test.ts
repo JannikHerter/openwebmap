@@ -13,7 +13,7 @@ const end = { name: "END", lat: 52.5219, lon: 13.4132 };
 const time = (min: number) => new Date(Date.UTC(2026, 11, 20, 9, min)).toISOString();
 
 /** Walk, ride and walk, as the transit service answers a direct rental. */
-const offer = (systemName: string, formFactor: string, minutes: number) => ({
+const offer = (systemName: string, formFactor: string, minutes: number, credit?: object) => ({
   startTime: time(0),
   endTime: time(minutes),
   duration: minutes * 60,
@@ -35,6 +35,7 @@ const offer = (systemName: string, formFactor: string, minutes: number) => ({
         fromStationName: pickup.name,
         toStationName: drop.name,
         url: "https://example.org/",
+        credit,
       },
     },
     { mode: "WALK", from: drop, to: end, duration: 180, startTime: time(minutes - 3) },
@@ -109,4 +110,42 @@ test("direct rentals from Transit and Bike keep the walks, provider and original
   await goBack();
   await waitFor(() => expect($(".start-button")).not.toBeNull());
   await waitFor(() => expect(drawn()).toEqual([1, 0, 0]));
+});
+
+test("shared vehicles are credited to the publishers of those shown", async () => {
+  const nextbike = { name: "nextbike", licence: "CC0", url: "https://www.nextbike.de" };
+  const paris = { name: "Ville de Paris", licence: "ODbL 1.0", url: "javascript:alert(1)" };
+  let direct = [
+    offer("A", "BICYCLE", 21, nextbike),
+    offer("B", "BICYCLE", 22, paris),
+    offer("C", "BICYCLE", 23, nextbike),
+  ];
+  const { $, $$ } = await openApp("/?dir=13.3694,52.5251;13.4132,52.5219&mode=transit", {
+    routes: {
+      ...driveRoutes,
+      [PLAN]: (_request, url) =>
+        url.searchParams.get("directModes") === "RENTAL"
+          ? { direct, itineraries: [] }
+          : connections,
+    },
+  });
+  const rent = async (n: number) => {
+    await waitFor(() => button("Rent a bike or scooter"));
+    await click(button("Rent a bike or scooter"));
+    await waitFor(() => expect($(".transit-attribution")?.textContent).toContain("nextbike"));
+    await waitFor(() => expect($$(".itinerary-option")).toHaveLength(n));
+  };
+  await rent(3);
+  const line = $(".transit-attribution");
+  expect(line?.textContent).toBe("Shared vehicles: nextbike (CC0) · Ville de Paris (ODbL 1.0)");
+  expect([...(line?.querySelectorAll("a") ?? [])].map((a) => a.href)).toEqual([
+    "https://www.nextbike.de/",
+    "https://creativecommons.org/publicdomain/zero/1.0/",
+    "https://opendatacommons.org/licenses/odbl/1-0/",
+  ]);
+  // a server that doesn't say it on every leg: all it knows
+  await goBack();
+  direct = [offer("A", "BICYCLE", 21, nextbike), offer("B", "BICYCLE", 22)];
+  await rent(2);
+  expect($(".transit-attribution")?.textContent).toContain("MobiData BW");
 });

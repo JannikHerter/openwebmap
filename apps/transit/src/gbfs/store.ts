@@ -12,11 +12,14 @@
 //   a count > 0 in vehicle_types_available. Stations are not checked against geofencing
 //   (MOTIS doesn't either).
 // - a vehicle (vehicle_status / free_bike_status): not reserved, not disabled, a known vehicle
-//   type, and ride start and ride through allowed by geofencing where it stands. Vehicles
-//   parked at a station are offered too (as MOTIS does; their return constraint is the
-//   free-floating one), but only one per vehicle type and station.
-// Return constraint of a vehicle type without one in the feed (MOTIS get_vehicle_type):
-// ANY_STATION when rented at a station, NONE (free floating) when rented as a vehicle.
+//   type, and ride start and ride through allowed by geofencing where it stands. Of the vehicles
+//   parked at a station one per vehicle type is offered, and only where the station itself
+//   doesn't offer that type already (many feeds list docked bikes in both files).
+// Return constraint of a vehicle type without one in the feed, which is most feeds (returnRules):
+// a feed with stations means that its vehicles go back to one, unless its geofencing says
+// where they may stand outside (station_parking false). MOTIS lets every vehicle that is listed
+// on its own end anywhere (get_vehicle_type): with docked bikes in that list, that is wrong.
+// Vehicles with a home station, and cars at stations, are taken to go back where they were.
 // Stations accept returns when is_returning (and installed) and, if the station lists
 // vehicle_docks_available, that list has free docks for the vehicle type. A feed without
 // station_status accepts returns at all stations (MOTIS); when its station_status is stale,
@@ -24,7 +27,7 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { setImmediate } from "node:timers/promises";
+import { setTimeout as delay, setImmediate } from "node:timers/promises";
 import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { Limiter } from "../valhalla.ts";
 import { bboxContains, endAllowed, Geofence, multiPolygonContains } from "./geofence.ts";
@@ -69,8 +72,15 @@ const CELL_DEG = 0.01; // ≈1.1 km north–south
 const RAD = Math.PI / 180;
 /** Grid cell entries of all station areas of a feed; areas beyond are checked linearly. */
 const MAX_AREA_CELL_ENTRIES = 200_000;
-/** Feed ttl counted towards the freshness of station/vehicle status at most. */
-const MAX_FRESH_TTL_S = 300;
+/**
+ * Feed ttl counted towards the freshness of station/vehicle status at most. Vélib' in Paris says
+ * its numbers are good for an hour, so we don't ask again before that.
+ */
+const MAX_FRESH_TTL_S = 3600;
+/** A plan waits this long for feeds nobody asked for lately, then it takes what is there. */
+const MAX_WAIT_MS = 4000;
+/** Feeds without a recent look at them may have vehicles this much further away. */
+const COLD_MARGIN_DEG = 0.05;
 /** Unpacked size of the files whose systems stay built; as objects they are about twice that. */
 const MAX_BUILT_BYTES = 16e6;
 /** Building a system lets other requests through after this long. */
@@ -174,7 +184,8 @@ interface PickupEntry {
   lon: number;
   type: VehicleType;
   rc: ReturnConstraint;
-  known: boolean;
+  /** The station offers this type too: only used while the station status is too old. */
+  docked?: boolean;
   /** The station (kind "station", or the station a vehicle is parked at); -1 if none. */
   station: number;
   vehicle?: VehicleStatus;
@@ -210,6 +221,8 @@ export interface GbfsSystem {
   /** Stations with a station_area, in the cells their polygons' bboxes overlap. */
   areaGrid: BBoxGrid;
   geofence: Geofence;
+  /** Where each vehicle type may be left. */
+  returns: (type: VehicleType) => ReturnRule;
   vehicleCount: number;
   /** Bounding box of all stations and vehicles (pickups and returns lie inside). */
   bbox: BBox;
@@ -227,16 +240,46 @@ export function resolveType(sys: Pick<GbfsSystem, "types">, id: string): Vehicle
   return sys.types.get(id) ?? (id === "" ? DEFAULT_TYPE : undefined);
 }
 
-export function returnConstraintOf(
-  type: VehicleType,
-  kind: PickupKind,
-): { rc: ReturnConstraint; known: boolean } {
-  if (type.returnConstraint) return { rc: type.returnConstraint, known: true };
-  return { rc: kind === "station" ? "ANY_STATION" : "NONE", known: false };
+export interface ReturnRule {
+  rc: ReturnConstraint;
+  /** The feed states it. */
+  known: boolean;
+  /** Outside all geofencing zones it goes back to a station. */
+  stationParking: boolean;
+}
+
+/** Where the vehicles of a type may be left; see the top of this file for feeds that don't say. */
+function returnRules(feed: ParsedFeed, geofence: Geofence): GbfsSystem["returns"] {
+  const homeTypes = new Set<string>();
+  for (const v of feed.vehicleStatus ?? []) if (v.hasHome) homeTypes.add(v.vehicleTypeId);
+  const rule = (type: VehicleType): ReturnRule => {
+    if (type.returnConstraint) {
+      const rc = type.returnConstraint;
+      return { rc, known: true, stationParking: rc !== "NONE" };
+    }
+    if (!feed.stationInformation?.length)
+      return { rc: "NONE", known: false, stationParking: false };
+    const rc =
+      homeTypes.has(type.id) || type.formFactor === "CAR"
+        ? "ROUNDTRIP_STATION"
+        : geofence.freeParking(type.id)
+          ? "NONE"
+          : "ANY_STATION";
+    return { rc, known: false, stationParking: true };
+  };
+  const rules = new Map<string, ReturnRule>();
+  return (type) => {
+    let r = rules.get(type.id);
+    if (!r) {
+      r = rule(type);
+      rules.set(type.id, r);
+    }
+    return r;
+  };
 }
 
 function startAllowed(geofence: Geofence, e: PickupEntry): boolean {
-  const r = geofence.at(e.lat, e.lon, e.type.id, e.rc, e.known);
+  const r = geofence.at(e.lat, e.lon, e.type.id, false);
   return r.rideStartAllowed && r.rideThroughAllowed;
 }
 
@@ -267,6 +310,7 @@ function* buildSteps(
   };
   const types = new Map<string, VehicleType>();
   for (const t of feed.vehicleTypes ?? []) types.set(t.id, t);
+  const returns = returnRules(feed, geofence);
   const typeOf = (id: string) => types.get(id) ?? (id === "" ? DEFAULT_TYPE : undefined);
 
   const stations = feed.stationInformation ?? [];
@@ -288,6 +332,8 @@ function* buildSteps(
   const stationPickups = new PointGrid<PickupEntry>();
   const docks = new Map<number, Map<string, number>>();
   const areaGrid = new BBoxGrid();
+  /** Station and vehicle type of the station pickups. */
+  const offered = new Set<string>();
 
   for (const [i, st] of stations.entries()) {
     if (i % STEP === 0) yield;
@@ -328,24 +374,28 @@ function* buildSteps(
     for (const type of available) {
       if (seen.has(type.id)) continue;
       seen.add(type.id);
-      const { rc, known } = returnConstraintOf(type, "station");
+      offered.add(`${i}|${type.id}`);
       stationPickups.add(st.lat, st.lon, {
         kind: "station",
         lat: st.lat,
         lon: st.lon,
         type,
-        rc,
-        known,
+        rc: returns(type).rc,
         station: i,
       });
     }
   }
 
+  // (some feeds don't say that a bike is docked, it only stands exactly where a station is)
+  const place = (p: { lat?: number; lon?: number }) => `${p.lat},${p.lon}`;
+  const stationAt = new Map<string, number>();
+  for (const [i, s] of stations.entries()) stationAt.set(place(s), i);
+
   const vehiclePickups = new PointGrid<PickupEntry>();
   const atStation = new Map<string, PickupEntry>();
   for (const [n, v] of (feed.vehicleStatus ?? []).entries()) {
     if (n % STEP === 0) yield;
-    const si = v.stationId !== undefined ? stationIdx.get(v.stationId) : undefined;
+    const si = v.stationId !== undefined ? stationIdx.get(v.stationId) : stationAt.get(place(v));
     const st = si !== undefined ? stations[si] : undefined;
     const lat = v.lat ?? st?.lat;
     const lon = v.lon ?? st?.lon;
@@ -354,14 +404,12 @@ function* buildSteps(
     if (v.isReserved || v.isDisabled) continue;
     const type = typeOf(v.vehicleTypeId);
     if (!type) continue;
-    const { rc, known } = returnConstraintOf(type, "vehicle");
     const entry: PickupEntry = {
       kind: "vehicle",
       lat,
       lon,
       type,
-      rc,
-      known,
+      rc: returns(type).rc,
       station: si ?? -1,
       vehicle: v,
     };
@@ -370,6 +418,7 @@ function* buildSteps(
       entry.allowed = true;
       // one per type and station is enough for routing; keep the one with the most range
       const key = `${si}|${type.id}`;
+      entry.docked = offered.has(key);
       const prev = atStation.get(key);
       if (prev) {
         if ((v.currentRangeMeters ?? 0) > (prev.vehicle?.currentRangeMeters ?? 0)) {
@@ -393,6 +442,7 @@ function* buildSteps(
     stationGrid,
     areaGrid,
     geofence,
+    returns,
     vehicleCount: feed.vehicleStatus?.length ?? 0,
     bbox,
     times: feed,
@@ -508,7 +558,7 @@ export class GbfsView {
       vehicleTypeId: e.type.id,
       formFactor: e.type.formFactor,
       returnConstraint: e.rc,
-      knownReturnConstraint: e.known,
+      knownReturnConstraint: sys.returns(e.type).known,
     } as Omit<Pickup, "distanceM">;
     if (st) {
       p.stationId = st.id;
@@ -537,7 +587,9 @@ export class GbfsView {
     for (const feedId of feeds) {
       const sys = this.systems.get(feedId);
       if (!sys || !this.overlaps(sys, lat, lon, radiusM)) continue;
+      const stationsFresh = this.age.stationsFresh(sys.times);
       const visit = (e: PickupEntry) => {
+        if (e.docked && stationsFresh) return;
         if (ff && !ff.has(e.type.formFactor)) return;
         const d = distanceLonLatM(lon, lat, e.lon, e.lat);
         if (!(d <= radiusM)) return; // also NaN
@@ -547,8 +599,7 @@ export class GbfsView {
         }
         out.push({ ...this.base(sys, e), distanceM: d });
       };
-      if (this.age.stationsFresh(sys.times))
-        sys.stationPickups.candidates(lat, lon, radiusM, visit);
+      if (stationsFresh) sys.stationPickups.candidates(lat, lon, radiusM, visit);
       if (this.age.vehiclesFresh(sys.times))
         sys.vehiclePickups.candidates(lat, lon, radiusM, visit);
     }
@@ -589,21 +640,14 @@ export class GbfsView {
   /**
    * A free-floating ride end (not at a station's point) is allowed here: geofencing allows
    * ride end without station parking, or the point lies in the station_area of a station
-   * that accepts the return. `kind` is how the rental started (it decides the guessed return
-   * constraint of vehicle types without one); default "vehicle".
+   * that accepts the return.
    */
-  canEndRide(
-    feedId: string,
-    vehicleTypeId: string,
-    lat: number,
-    lon: number,
-    kind: PickupKind = "vehicle",
-  ): boolean {
+  canEndRide(feedId: string, vehicleTypeId: string, lat: number, lon: number): boolean {
     const sys = this.systems.get(feedId);
     const type = sys && resolveType(sys, vehicleTypeId);
     if (!sys || !type) return false;
-    const { rc, known } = returnConstraintOf(type, kind);
-    if (endAllowed(sys.geofence.at(lat, lon, type.id, rc, known))) return true;
+    const { stationParking } = sys.returns(type);
+    if (endAllowed(sys.geofence.at(lat, lon, type.id, stationParking))) return true;
     return sys.areaGrid.some(lat, lon, (i) => {
       const st = sys.stations[i] as StationInformation;
       return (
@@ -615,18 +659,11 @@ export class GbfsView {
     });
   }
 
-  rideThroughAllowed(
-    feedId: string,
-    vehicleTypeId: string,
-    lat: number,
-    lon: number,
-    kind: PickupKind = "vehicle",
-  ): boolean {
+  rideThroughAllowed(feedId: string, vehicleTypeId: string, lat: number, lon: number): boolean {
     const sys = this.systems.get(feedId);
     const type = sys && resolveType(sys, vehicleTypeId);
     if (!sys || !type) return false;
-    const { rc, known } = returnConstraintOf(type, kind);
-    return sys.geofence.at(lat, lon, type.id, rc, known).rideThroughAllowed;
+    return sys.geofence.at(lat, lon, type.id, false).rideThroughAllowed;
   }
 }
 
@@ -666,6 +703,11 @@ export class GbfsStore {
   private readonly turn = new Limiter(1);
   private readonly opts: GbfsStoreOptions;
   private readonly age: StatusAge;
+  /** Asks the poller for feeds (pollOnDemand()). */
+  private want: ((feedIds: string[]) => Promise<void>) | undefined;
+  private hotMs = 0;
+  /** Feeds the poller keeps up to date, until when (ms). */
+  private readonly hot = new Map<string, number>();
 
   constructor(opts: GbfsStoreOptions = {}) {
     this.opts = opts;
@@ -727,22 +769,59 @@ export class GbfsStore {
     else this.errors.delete(feedId);
   }
 
-  /** The systems with stations or vehicles in one of the circles, ready for queries. */
-  async near(circles: Circle[]): Promise<GbfsView> {
+  /**
+   * The poller only keeps feeds up to date that `want` named in the last hotS seconds. Its
+   * promise resolves when the feeds' files are there.
+   */
+  pollOnDemand(want: (feedIds: string[]) => Promise<void>, hotS: number): void {
+    this.want = want;
+    this.hotMs = hotS * 1000;
+  }
+
+  private isHot(feedId: string): boolean {
+    return !this.want || (this.hot.get(feedId) ?? 0) > (this.opts.now ?? Date.now)();
+  }
+
+  /** Has the poller look at the feeds, and waits for those it didn't keep up to date. */
+  private async refresh(feedIds: string[]): Promise<void> {
+    if (!this.want || !feedIds.length) return;
+    const until = (this.opts.now ?? Date.now)() + this.hotMs;
+    const cold = feedIds.some((id) => !this.isHot(id));
+    const ready = this.want(feedIds).then(() => {
+      for (const id of feedIds) this.hot.set(id, until);
+    });
+    if (!cold) return;
+    const late = new AbortController();
+    await Promise.race([
+      ready,
+      delay(MAX_WAIT_MS, undefined, { signal: late.signal }).catch(() => {}),
+    ]);
+    late.abort();
+  }
+
+  /** The feeds with stations or vehicles in one of the circles. */
+  private touching(circles: Circle[], margin: (feedId: string) => number): string[] {
     const boxes = circles.map(({ lat, lon, radiusM, cars }) => {
       const { dLat, dLon } = circleBox(lat, radiusM);
-      return { box: [lon - dLon, lat - dLat, lon + dLon, lat + dLat] as BBox, cars };
+      return { box: [lon - dLon, lat - dLat, lon + dLon, lat + dLat] as const, cars };
     });
-    const systems = [...this.feedIds].map((id) => {
+    return [...this.feedIds].filter((id) => {
       const parts = this.feeds.get(id)?.parts;
-      if (!parts) return undefined;
+      if (!parts) return false;
+      const m = margin(id);
       const areas = [parts.stationInformation?.area, parts.vehicleStatus?.area];
-      const wanted = boxes.some(
-        ({ box, cars }) =>
-          (!cars || parts.vehicleTypes?.cars) && areas.some((a) => a && areaTouches(a, box)),
+      return boxes.some(
+        ({ box: [x0, y0, x1, y1], cars }) =>
+          (!cars || parts.vehicleTypes?.cars) &&
+          areas.some((a) => a && areaTouches(a, [x0 - m, y0 - m, x1 + m, y1 + m])),
       );
-      return wanted ? this.system(id) : undefined;
     });
+  }
+
+  /** The systems with stations or vehicles in one of the circles, ready for queries. */
+  async near(circles: Circle[]): Promise<GbfsView> {
+    await this.refresh(this.touching(circles, (id) => (this.isHot(id) ? 0 : COLD_MARGIN_DEG)));
+    const systems = this.touching(circles, () => 0).map((id) => this.system(id));
     return new GbfsView(
       (await Promise.all(systems)).filter((s) => s !== undefined),
       this.opts,
@@ -849,7 +928,9 @@ export class GbfsStore {
           feed && this.age.vehiclesFresh(feed.times) ? (feed.parts.vehicleStatus?.count ?? 0) : 0,
         stations: feed?.parts.stationInformation?.count ?? 0,
         zones: feed?.parts.geofencingZones?.count ?? 0,
-        ...(feed && this.age.stale(feed.times) && { stale: true as const }),
+        ...(!this.isHot(feedId)
+          ? { idle: true as const }
+          : feed && this.age.stale(feed.times) && { stale: true as const }),
         ...(error && { error }),
       };
     });

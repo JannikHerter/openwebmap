@@ -115,7 +115,108 @@ describe("GbfsPoller", () => {
     await poller.pollDue();
     const later = server.calls.map((c) => c.url);
     expect(later.filter((u) => u.endsWith("callabike/station_status"))).toHaveLength(2);
-    expect(later.filter((u) => u.endsWith("callabike/station_information"))).toHaveLength(1); // ttl 1 day → max 1 h
+    expect(later.filter((u) => u.endsWith("callabike/station_information"))).toHaveLength(1); // ttl 1 day
+  });
+
+  it("never asks for a file before its ttl is over, however long that is", async () => {
+    const { clock, server, poller } = setup([FEEDS[0] as FeedConfig]);
+    await poller.pollDue();
+    const asked = () => server.calls.filter((c) => c.url.endsWith("/station_information")).length;
+    clock.advance(86_300); // ttl 86400
+    await poller.pollDue();
+    expect(asked()).toBe(1);
+    clock.advance(200);
+    await poller.pollDue();
+    expect(asked()).toBe(2);
+  });
+
+  it("looks at a feed nobody plans near only every idleIntervalS", async () => {
+    const [, nextbike, esel] = FEEDS as [FeedConfig, FeedConfig, FeedConfig];
+    const { clock, server, store, poller } = setup([nextbike, esel], {
+      idleIntervalS: 21_600,
+      hotS: 1200,
+      staticIntervalS: 3600,
+      tickMs: 1,
+    });
+    store.pollOnDemand((ids) => poller.want(ids), 1200);
+    const since = (n: number) => server.calls.slice(n).map((c) => c.url.split("/").slice(-1)[0]);
+    poller.start();
+    onTestFinished(() => poller.stop());
+    await vi.waitFor(() => expect(store.status().every((s) => s.lastUpdate)).toBe(true));
+    expect(store.status().map((s) => s.idle)).toEqual([true, true]);
+    await poller.want([]);
+    let n = server.calls.length;
+
+    // an hour later somebody plans in Leipzig: its two live files first, and the plan has them
+    clock.advance(3700);
+    expect((await pickups(store, 51.3446, 12.3796, 300)).length).toBe(0); // (frozen fixture)
+    expect(since(n).slice(0, 2)).toEqual(["station_status.json", "free_bike_status.json"]);
+    expect(server.calls.slice(n).every((c) => c.url.includes("nextbike"))).toBe(true);
+    expect(store.status().map((s) => s.idle)).toEqual([undefined, true]);
+
+    // the next minutes: only what changes, at its ttl
+    await vi.waitFor(() => expect(since(n)).toContain("station_information.json"));
+    await poller.pollDue();
+    n = server.calls.length;
+    clock.advance(61);
+    await poller.pollDue();
+    expect(since(n)).toEqual(["station_status.json", "free_bike_status.json"]);
+
+    // nobody asks any more
+    clock.advance(1200);
+    n = server.calls.length;
+    await poller.pollDue();
+    expect(since(n)).toEqual([]);
+    expect(store.status().map((s) => s.idle)).toEqual([true, true]);
+    clock.advance(21_600);
+    await poller.pollDue();
+    expect(new Set(since(n))).toContain("vehicle_status.json");
+  });
+
+  it("lets time pass between two requests to one host, not for a feed somebody waits for", async () => {
+    const at: number[] = [];
+    const url = (n: number) => `https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_${n}/gbfs.json`;
+    const { server, poller } = setup(
+      [1, 2, 3].map((n) => ({ id: `nextbike${n}`, url: url(n) })),
+      { hostGapMs: 40, now: Date.now },
+    );
+    const inner = server.fetch;
+    const opts = (poller as unknown as { opts: { fetch: typeof fetch } }).opts;
+    opts.fetch = (...a) => {
+      at.push(performance.now());
+      return inner(...a);
+    };
+    await poller.pollDue();
+    expect(at.length).toBe(21);
+    // (a timer may be late, never more than its rounding early)
+    expect((at.at(-1) as number) - (at[0] as number)).toBeGreaterThanOrEqual(20 * 40 - 5);
+  });
+
+  it("sends a feed's header with every request, and to nobody else", async () => {
+    const list = [
+      { ...(FEEDS[2] as FeedConfig), header: "X-Client" },
+      { ...(FEEDS[1] as FeedConfig) },
+    ];
+    // without a value the feed is off: it isn't asked at all
+    expect(validateFeedList(list).map((f) => f.id)).toEqual(["nextbikele"]);
+    expect(validateFeedList(list, { "X-Client": "" }).map((f) => f.id)).toEqual(["nextbikele"]);
+    expect(validateFeedList(list, { "X-Other": "a" }).map((f) => f.id)).toEqual(["nextbikele"]);
+    const { server, poller } = setup(validateFeedList(list, { "X-Client": "somebody-app" }));
+    await poller.pollDue();
+    const sent = (host: string) =>
+      new Set(server.calls.filter((c) => c.url.includes(host)).map((c) => c.headers["X-Client"]));
+    expect(sent("esel.ac")).toEqual(new Set(["somebody-app"]));
+    expect(sent("nextbike.net")).toEqual(new Set([undefined]));
+  });
+
+  it("looks for a live file's new address when the old one is gone", async () => {
+    const { clock, server, poller } = setup([FEEDS[1] as FeedConfig], { staticIntervalS: 3600 });
+    await poller.pollDue();
+    server.overrides.set("nextbikele/station_status", () => new Response(null, { status: 404 }));
+    clock.advance(61);
+    const n = server.calls.length;
+    await poller.pollDue();
+    expect(server.calls.slice(n).filter((c) => c.url.endsWith("/gbfs.json"))).toHaveLength(1);
   });
 
   it("sends If-None-Match, keeps data on 304 and refreshes its age", async () => {
@@ -433,6 +534,18 @@ describe("loadFeedList", () => {
     writeFileSync(p, JSON.stringify([{ id: "teilautoschwäbischhall", url: "https://a.b/gbfs" }]));
     expect(await loadFeedList(p)).toEqual([
       { id: "teilautoschwäbischhall", url: "https://a.b/gbfs" },
+    ]);
+    const credit = { name: "nextbike", licence: "CC0", url: "https://www.nextbike.de" };
+    expect(
+      validateFeedList([
+        { id: "a", url: "https://a.b/", country: "pl", credit },
+        { id: "b", url: "https://a.b/", credit: { name: "x", url: "javascript:1" } },
+        { id: "c", url: "https://a.b/", credit: 7 },
+      ]),
+    ).toEqual([
+      { id: "a", url: "https://a.b/", country: "pl", credit },
+      { id: "b", url: "https://a.b/", credit: { name: "x", licence: "" } },
+      { id: "c", url: "https://a.b/" },
     ]);
     expect(() => validateFeedList({})).toThrow(/array/);
     expect(() => validateFeedList([{ id: "../x", url: "https://a.b" }])).toThrow(/id/);
