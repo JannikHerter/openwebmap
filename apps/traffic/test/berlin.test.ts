@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { berlinTime, closedPart, parseBerlin } from "../src/sources/berlin.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { berlinTime, closedPart, createBerlinSource, parseBerlin } from "../src/sources/berlin.ts";
 import { geoJsonFeatures, siteItems } from "../src/sources/sites.ts";
+import { pollContext, stubFetch } from "./poll-context.ts";
 
 type Features = Parameters<typeof parseBerlin>[0];
 const fixture = (name: string): Features =>
@@ -20,6 +21,8 @@ function effects(sites = parseBerlin(tic, viz), now = NOW): Record<string, strin
     ]),
   );
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("Berlin", () => {
   it("closes a road where both files agree on it", () => {
@@ -63,13 +66,63 @@ describe("Berlin", () => {
     expect(Object.values(effects(parseBerlin(tic, [])))).not.toContain("hard");
   });
 
-  it("doesn't trust details older than the report's last change", () => {
-    const changed = tic.map((f) => ({
-      ...f,
-      properties: { ...f.properties, tstore: "2026-12-24T08:00:00Z" },
-    }));
-    const found = Object.values(effects(parseBerlin(changed, viz)));
-    expect(found.filter((e) => e.startsWith("hard"))).toEqual([]);
+  it("opens the road when the reporting office's text does", () => {
+    const saying = (content: string) => {
+      const changed = tic.map((f) => ({ ...f, properties: { ...f.properties, content } }));
+      return Object.values(effects(parseBerlin(changed, viz))).filter((e) => e.startsWith("hard"));
+    };
+    expect(saying("gesperrt, Bauarbeiten, eine Umleitung ist eingerichtet")).toHaveLength(5);
+    for (const content of [
+      "gesperrt für LKW über 3,5 t",
+      "Fahrbahn verengt",
+      "rechter Fahrstreifen gesperrt, Bauarbeiten",
+      "nachts gesperrt",
+      "wieder frei",
+      "Bauarbeiten",
+    ])
+      expect([content, saying(content)]).toEqual([content, []]);
+    // a street closed one way is a one-way street
+    expect(saying("gesperrt, Einbahnstraßenregelung, Baustelle")).toEqual(
+      Array(3).fill("hard one way"),
+    );
+  });
+
+  it("ends a closure at the first of the two ends and shows the report until the last", () => {
+    const id = "LMS-BR/r_LMS-BR/420746_";
+    const until = (ticTo: string, vizTo: string, now: string) => {
+      const one = tic.filter((f) => f.properties.id?.startsWith(id));
+      const change = (f: (typeof tic)[number], to: string) => ({
+        ...f,
+        properties: { ...f.properties, validity: { ...f.properties.validity, to } },
+      });
+      const sites = parseBerlin(
+        one.map((f) => change(f, ticTo)),
+        viz.map((f) => change(f, vizTo)),
+      );
+      return effects(sites, Date.parse(now))["LMS-BR-420746"];
+    };
+    const [office, editors] = ["15.07.2027 23:59", "2026-12-28T17:00"];
+    expect(until(office, editors, "2026-12-28T15:00:00Z")).toBe("hard");
+    expect(until(office, editors, "2026-12-28T17:00:00Z")).toBe("shown as roadworks");
+    expect(until(office, editors, "2027-07-16T12:00:00Z")).toBeUndefined();
+    // the office gives none
+    expect(until("", editors, "2027-07-16T12:00:00Z")).toBe("shown as roadworks");
+    // the other way round
+    expect(until("28.12.2026 17:00", "2027-07-15T23:59", "2026-12-28T17:00:00Z")).toBeUndefined();
+    expect(until("28.12.2026 17:00", "", "2026-12-28T15:00:00Z")).toBe("hard");
+  });
+
+  it("notices when the reporting office's file stops, however new the editors' is", async () => {
+    const answer = (features: Features) => new Response(JSON.stringify({ features }));
+    const poll = (now: string) => {
+      const fresh = viz.map((f) => ({ ...f, properties: { ...f.properties, tstore: now } }));
+      stubFetch((url) => answer(url.includes("tic") ? tic : fresh));
+      return createBerlinSource().poll(pollContext(now).ctx);
+    };
+    const snapshot = await poll("2026-12-25T12:00:00Z");
+    const newest = new Date(snapshot.dataAt as number).toISOString();
+    expect(newest).toMatch(/^2026-12-2/);
+    await expect(poll("2027-01-02T12:00:00Z")).rejects.toThrow("nothing new in the feed");
   });
 
   it("ends a closure with its phase and shows the works after it", () => {
@@ -79,7 +132,7 @@ describe("Berlin", () => {
     expect(effects(undefined, after)["LMS-BR-387548"]).toBe("shown as roadworks");
   });
 
-  it("gives the event the place, both texts and the newer file's end", () => {
+  it("gives the event the place, both texts and the first end", () => {
     const [item] = siteItems("berlin", parseBerlin(tic, viz), NOW);
     expect(item?.event).toMatchObject({
       id: "berlin:LMS-BR-420746",
@@ -91,7 +144,7 @@ describe("Berlin", () => {
         "gesperrt, Bauarbeiten",
       ],
       startsAt: "2026-08-31T05:00:00.000Z",
-      endsAt: "2028-08-31T21:59:00.000Z",
+      endsAt: "2028-08-31T15:00:00.000Z",
     });
   });
 
@@ -109,7 +162,12 @@ describe("Berlin", () => {
     expect(closedPart({ ...both, content: "Rohrbruch, für Kfz-Verkehr voll gesperrt" })).toBe(
       "both",
     );
-    expect(closedPart({ ...one, content: "Baustelle, Fahrtrichtung gesperrt" })).toBe("one");
+    for (const content of [
+      "Baustelle, Fahrtrichtung gesperrt",
+      "Umleitungsstrecke, Fahrtrichtung gesperrt, Briesingstraße Richtung Bahnhofstraße gesperrt",
+    ])
+      expect(closedPart({ ...one, content })).toBe("one");
+    expect(closedPart({ ...both, content: "Vollsperrung in Fahrtrichtung A-Straße" })).toBe("none");
     for (const content of [
       "Leitungsarbeiten, Fahrbahn auf einen Fahrstreifen verengt",
       "Vollsperrung in den Nächten jeweils von 21:30 Uhr - 05:45 Uhr",

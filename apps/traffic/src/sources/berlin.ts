@@ -2,6 +2,7 @@ import type { Position } from "@openwebmap/shared";
 import { closingOf } from "../closure-text.ts";
 import { germanTime } from "../schedule.ts";
 import {
+  earlier,
   geoJsonFeatures,
   linesOf,
   type Site,
@@ -29,9 +30,11 @@ import type { SourceSnapshot, TrafficSource } from "./types.ts";
  *   (2026-12-25), and still listed closures the other had dropped. Alone it closes nothing either.
  *
  * So a road is closed where TIC still lists the closure and VIZ says how much of the road it is,
- * as long as TIC hasn't changed the report since.
+ * until the first of their two ends.
  *
  * Quirks:
+ * - TIC's `tstore` is when a report began, not when it last changed (it equals `validity.from` in 87
+ *   of 102 reports): a change since VIZ described it shows only in TIC's own text.
  * - `daten/baustellen_sperrungen.json` is a third file, dead since July 2025.
  * - VIZ keeps "Vollsperrung" on streets that are only narrowed by now: the text decides.
  * - The line of a closed direction runs in driving direction in VIZ, in TIC mostly.
@@ -39,6 +42,9 @@ import type { SourceSnapshot, TrafficSource } from "./types.ts";
  *   Neither lists what is still to come.
  * - Motorways are left out: the `autobahn` source has them.
  */
+
+/** New reports come in every day. */
+const TIC_STOPPED_MS = days(7);
 
 const BASE = "https://api.viz.berlin.de";
 const TIC_URL = `${BASE}/tic3/baustellen_sperrungen_tic.json`;
@@ -92,8 +98,18 @@ function shapesOf(geometry: unknown): Position[][] {
   return [];
 }
 
-/** "Im Anschluss folgen weitere Arbeiten": what is closed then is not known yet. */
+/** "Im Anschluss folgen weitere Arbeiten": the closure ends with its date. */
 const NEXT_PHASE = /,? ?\bim Anschluss folgen weitere Arbeiten[^.]*\.?/i;
+
+/**
+ * That one direction is left open speaks against a closure (`closingOf`), but not where the record
+ * says which one is closed.
+ */
+const withoutDirection = (text: string) =>
+  text.replace(
+    /\b(Fahrtrichtung|Richtungsfahrbahn|Einbahnstraßenregelung|Richtung(?=[^.,]*gesperrt))\b/g,
+    "",
+  );
 
 /** Which part of the road an editors' record closes, as far as all of its fields agree. */
 export function closedPart(p: Report): "both" | "one" | "none" {
@@ -101,8 +117,8 @@ export function closedPart(p: Report): "both" | "one" | "none" {
   const section = p.section ?? "";
   // (a turn, a ramp or the mouth of a side street that is closed)
   if (/\b(Ein|Aus|Auf|Ab)fahrt\w* [^.]*gesperrt|abbiegen|verengt/i.test(text)) return "none";
-  if (closingOf(text) !== "hard") return "none";
   const oneWay = /^(in )?Richtung |^stadt(aus|ein)wärts/.test(section);
+  if (closingOf(oneWay ? withoutDirection(text) : text) !== "hard") return "none";
   if (p.severity === "Vollsperrung" && p.direction === "Beidseitig" && !oneWay) {
     return /Vollsperrung|voll gesperrt/i.test(text) && /^in beiden Richtungen/.test(section)
       ? "both"
@@ -134,11 +150,14 @@ function siteId(id: string): string {
 const MOTORWAY = /^A ?\d/;
 
 /**
- * The reporting office changed its report since the editors described it: perhaps to another part
- * of the road. (They enter the same news up to a day apart.)
+ * Whether the reporting office's own text agrees: it may have changed since the editors described
+ * the closure. (Of a street closed one way it says "Einbahnstraßenregelung" as well.)
  */
-const outdated = (tic: Report, viz: Report | undefined) =>
-  Date.parse(tic.tstore ?? "") - Date.parse(viz?.tstore ?? "") > days(2);
+function shutInTic(t: Report, part: "both" | "one" | "none"): boolean {
+  const text = t.content ?? "";
+  const said = part === "one" ? withoutDirection(text) : text;
+  return /gesperrt|sperrung/i.test(said) && closingOf(said) === "hard";
+}
 
 /** One report out of its records in the two files, of which one may be missing. */
 function reportSites(tic: Feature | undefined, viz: Feature | undefined): Site[] {
@@ -153,7 +172,7 @@ function reportSites(tic: Feature | undefined, viz: Feature | undefined): Site[]
   const barred = t ? t.subtype === "Sperrung" : v?.subtype === "Sperrung";
   let part = v ? closedPart(v) : "none";
   const shown = part;
-  if (!t || !barred || outdated(t, v)) part = "none";
+  if (!t || !barred || !shutInTic(t, part)) part = "none";
   // the wrong direction closed would be worse than none
   const drawnAlike = (line: Position[]) =>
     ticLines.some((other) => other.length > 1 && sameWay(line, other));
@@ -170,11 +189,11 @@ function reportSites(tic: Feature | undefined, viz: Feature | undefined): Site[]
             : { kind: "other", title: place };
 
   const start = berlinTime(v?.validity?.from ?? t?.validity?.from);
-  const vizEnd = berlinTime(v?.validity?.to);
-  const ticEnd = berlinTime(t?.validity?.to);
-  // the newer file's end, unless the editors say that it is another phase that ends then
-  const phase = NEXT_PHASE.test(v?.content ?? "") && vizEnd < ticEnd;
-  const end = t && !phase ? ticEnd : vizEnd;
+  const ends = [t, v].map((p) => berlinTime(p?.validity?.to));
+  const end = earlier(...(ends as [number, number]));
+  // the reporting office lists the report on: shown without a closure, perhaps without an end
+  const listed = t ? berlinTime(t.validity?.to) : Number.NaN;
+  const worksEnd = t && Number.isNaN(listed) ? Number.POSITIVE_INFINITY : listed;
   const changed = Math.max(...[t, v].map((p) => Date.parse(p?.tstore ?? "") || 0));
   const road = /^(B\d+[A-Z]?)\b/.exec(t?.street ?? "")?.[1];
   const id = siteId(t?.id ?? v?.id ?? "");
@@ -190,7 +209,8 @@ function reportSites(tic: Feature | undefined, viz: Feature | undefined): Site[]
       line,
       start,
       end,
-      ...(phase ? { worksEnd: ticEnd } : {}),
+      ...(worksEnd > end ? { worksEnd } : {}),
+      ...(place ? { street: place } : {}),
       changed,
     };
   });
@@ -231,12 +251,19 @@ export function createBerlinSource(): TrafficSource {
       // the reporting office's file is written every few minutes, its reports change by the day;
       // unchanged files are a "304"
       pollIntervalS: 3600,
+      maxAgeS: 4 * 86_400,
     },
     async poll(ctx): Promise<SourceSnapshot> {
-      const sites = parseBerlin(await tic.read(ctx.userAgent), await viz.read(ctx.userAgent));
+      const reports = await tic.read(ctx.userAgent);
+      const sites = parseBerlin(reports, await viz.read(ctx.userAgent));
       const now = ctx.now();
-      verifyAlive(sites, now);
-      return applyItems(siteItems("berlin", sites, now), ctx, "berlin");
+      // the reporting office's alone: without it, closures that are over would stay
+      const begun = reports.map(({ properties }) => ({
+        changed: Date.parse(properties.tstore ?? ""),
+      }));
+      const dataAt = verifyAlive(begun, now, TIC_STOPPED_MS);
+      const snapshot = await applyItems(siteItems("berlin", sites, now), ctx, "berlin");
+      return { ...snapshot, dataAt };
     },
   };
 }

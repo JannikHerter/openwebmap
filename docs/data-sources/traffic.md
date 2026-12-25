@@ -847,15 +847,17 @@ subset" of the other, "supplemented with details".
 **A road is closed only where both agree** (`src/sources/berlin.ts`), because each lacks what the
 other has:
 
-- The reporting office is up to date, but writes "gesperrt" for one direction as well as for both
+- The reporting office drops a report when it is over, but writes "gesperrt" for one direction as well as for both
   (22 of the 42 closures that both files have are one direction only), and
   "Vollsperrung" on the Heerstraße, one of the city's main roads, without saying which carriageway.
 - The editors say which direction (`direction`, "Richtung …" or "in beiden Richtungen", the text),
   but nobody ends their reports in time.
 
 So: the report must still be a `Sperrung` for the reporting office, and all of the editors' fields
-must say the same part of the road. A report that the reporting office changed two days or more after
-the editors did isn't used. Their "Vollsperrung" on a street that their own text calls
+must say the same part of the road. The office's own text must still say "gesperrt" and nothing that
+speaks against it (lorries only, narrowed, at night, "wieder frei"): its `tstore` is when a report began
+(it equals `validity.from` in 87 of 102 reports), so a change since the editors described the closure
+shows only there. The editors' "Vollsperrung" on a street that their own text calls
 narrowed, a closed ramp or turn, and closures on some nights don't count. For one direction the
 two files must also draw the line the same way. (Of the editors' 30 such lines, 26 run towards the place
 named after "Richtung", a 27th as the other file's "stadtauswärts" says. The other three close
@@ -868,20 +870,23 @@ nothing.) The rest is shown on the map and doesn't change routes.
 | … with a line / only a point | 126 / 0 |
 | … whose extent the editors give too | 48 |
 | … closed for the router | 37, in 43 pieces |
-| Pieces placed on a road | 34 |
+| Pieces placed on a road | 33 |
 
-All 34 were compared by hand with the street in the report: 33 lie on it, one on a street beside it
-(Margarete-Steffin-Straße) that the report's own second line draws. The other 9 pieces are streets
-that OpenStreetMap has already closed, or made one-way in the direction that is left.
+All 33 were compared by hand with the street in the report and lie on it. One piece lies on another
+street, the Margarete-Steffin-Straße beside the Luisenstraße, and isn't placed
+([below](#the-roads-name-and-number)). The other 9 are streets that OpenStreetMap has already closed,
+or made one-way in the direction that is left.
 
 Quirks:
 
-- The end is the reporting office's (it is the newer one), but where the editors write "Im Anschluss
-  folgen weitere Arbeiten" the closure ends with their date and the works go on.
+- A closure ends at the first of the two files' ends and is shown until the reporting office's: they
+  differ by up to a year (Johanniterstraße 28 December 2026 and 15 July 2027), and the editors' often
+  ends a phase ("Im Anschluss folgen weitere Arbeiten"). On 2 January 2027 that leaves 21 placed.
 - Times are local, "05.10.2026 07:00" in one file and "2026-10-05T07:00" in the other. Nothing is
   announced in advance.
 - **Motorways are left out**: the `autobahn` source has them.
-- A file without a change for three weeks fails the poll (`verifyAlive`), so its closures expire.
+- The office gets new reports every day: after a week without one the poll fails (`verifyAlive`), so the
+  closures expire, however new the editors' file is.
 
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
@@ -1085,10 +1090,10 @@ compares the matched edges with the record, and a closure on another road is sho
 (`notPlaced`):
 
 - **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
-  three German states. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
+  three German states and Berlin. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
   Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
   no number or the other road's. A ramp in the other sources can only speak for a closure.
-- **A different street name** contradicts for the three states, unless the number, or its letter where
+- **A different street name** contradicts for the three states and Berlin, unless the number, or its letter where
   the record has only that, agrees or any edge of the line carries the name. The comparison is loose:
   case, accents, "Str.", "Alte" and "Verlängerte", initials and one wrong letter don't matter
   ("Moorchausee"). A record without a street name, or a road without one, contradicts nothing.
