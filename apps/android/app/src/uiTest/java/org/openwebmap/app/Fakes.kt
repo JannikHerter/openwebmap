@@ -66,6 +66,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var reviews: String? = null
 
+    /** While set, a place's reviews wait for it; false: the request fails. */
+    @Volatile
+    var reviewsHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
     /** A review as signed, by its id. */
     val reviewOriginals = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -126,6 +130,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
+        if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
         if (path == "/api/transit/v6/stoptimes") {
@@ -149,6 +154,8 @@ class FakeHttp(private val context: Context) : Http {
             // The stop in route/koeln-car-stop.json.
             path == "/api/search/api" && q == "köln hauptbahnhof" ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.9573,50.9430]},"properties":{"name":"Köln Hbf","osm_type":"N","osm_id":1,"osm_key":"railway","osm_value":"station"}}]}"""
+            path == "/api/search/api" && q == "köln" ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[6.96,50.938]},"properties":{"name":"Köln","type":"city","osm_type":"R","osm_id":62578,"osm_key":"place","osm_value":"city"}}]}"""
             path == "/api/search/api" -> """{"features":[]}"""
             path == "/api/search/inside" && query.contains("osm" to "W9393789") -> fixture("inside-zoo.json")
             // car parks: the same places as car parks (a card opened from the list is one)
@@ -174,6 +181,8 @@ class FakeHttp(private val context: Context) : Http {
                 val all = if (wide) near + shop(99, "Night Shop", 7.05, "24/7") else near
                 """{"type":"FeatureCollection","features":[${all.joinToString(",")}]}"""
             }
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "leisure:playground") } ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[6.959,50.9413]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"leisure","osm_value":"playground","name":"Räuberwald"}}]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/search/along" ->
                 org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()

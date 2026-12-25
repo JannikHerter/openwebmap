@@ -122,7 +122,13 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EnergySaving
 import org.openwebmap.app.core.api.StopTime
 import org.openwebmap.app.core.api.VehicleKind
+import org.openwebmap.app.core.api.ASSUMED_C
+import org.openwebmap.app.core.api.Battery
 import org.openwebmap.app.core.api.battery
+import org.openwebmap.app.core.api.climbM
+import org.openwebmap.app.core.api.Span
+import org.openwebmap.app.core.api.TripUse
+import org.openwebmap.app.core.api.Use
 import org.openwebmap.app.core.api.ChargePlan
 import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.fastestRouteIndex
@@ -908,26 +914,66 @@ private fun NumberDialog(title: String, initial: String, parse: (String) -> Doub
     )
 }
 
-/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19.1 kWh" for the selected car route (web: EvStops.tsx `EnergyLine`). */
+/** "20–30", or one number when both look the same. */
+private fun <T> between(span: Span<T>, format: (T) -> String): String {
+    val low = format(span.low)
+    val high = format(span.high)
+    return if (low == high) low else "$low–$high"
+}
+
+/** "≈ 6.1 l petrol · 14 kg CO₂" for the selected car route (web: EvStops.tsx `EnergyLine`). */
 @Composable
-private fun EnergyLine(route: Route, electric: Boolean, fuel: CarFuel, locale: Locale) {
-    val e = energyEstimate(route.maneuvers, electric, fuel)
+private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale) {
+    val e = energyEstimate(route.maneuvers, false, fuel)
     if (e.amount <= 0) return
     val label = when (fuel) {
         CarFuel.PETROL -> R.string.energyPetrol
         CarFuel.DIESEL -> R.string.energyDiesel
         CarFuel.HYBRID -> R.string.energyHybrid
     }
+    EnergyText(stringResource(label, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()))
+}
+
+/** "≈ 17–23 kWh" for the selected route of an electric car. */
+@Composable
+private fun EnergyLine(use: Use, battery: Battery, locale: Locale) {
+    fun inAll(values: DoubleArray) = (values.lastOrNull() ?: 0.0) / battery.fullM * battery.kwh
+    val most = inAll(use.high)
+    if (most <= 0) return
+    // a tenth only counts on a short trip
+    EnergyText(stringResource(R.string.energyKwh, between(Span(inAll(use.low), most)) { String.format(locale, if (most < 10) "%.1f" else "%.0f", it) }))
+}
+
+@Composable
+private fun EnergyText(text: String) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("energyLine"), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(R.drawable.ic_eco, null, size = 16.dp)
         Text(
-            if (electric) stringResource(R.string.energyKwh, String.format(locale, "%.1f", e.amount))
-            else stringResource(label, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()),
+            text,
             Modifier.padding(start = 6.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/** What the estimate knows about the trip, and what it takes for granted (web: EvStops.tsx `TripBasis`). */
+@Composable
+private fun TripBasis(trip: TripUse, locale: Locale, modifier: Modifier = Modifier) {
+    val climb = if (trip.heights.isEmpty()) stringResource(R.string.evClimbUnknown)
+        else stringResource(R.string.evClimb, NumberFormat.getIntegerInstance(locale).format((climbM(trip.heights) / 10).roundToInt() * 10))
+    val met = trip.warmth.map { it.tempC }
+    fun degrees(c: Double) = "${c.roundToInt()}°"
+    val weather = if (met.isEmpty()) stringResource(R.string.evTempAssumed, degrees(ASSUMED_C))
+        else stringResource(R.string.evTemp, between(Span(met.min(), met.max()), ::degrees))
+    val publishers = trip.warmth.map { if (it.source == "metno") "MET Norway (CC BY 4.0)" else "Deutscher Wetterdienst (CC BY 4.0)" }.distinct()
+    val credit = if (publishers.isEmpty()) "" else " " + stringResource(R.string.evForecast, publishers.joinToString(" · "))
+    Text(
+        licensed(stringResource(R.string.evBasis, climb, weather) + credit),
+        modifier.testTag("evBasis"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them (web: EvStops.tsx). */
@@ -942,44 +988,58 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
     )
     val stops = plan.stops
     // steps of five: the estimate is no better than that
-    fun charge(share: Double) = percent((share * 20).roundToInt() * 5, locale)
+    fun fives(share: Double) = (share * 20).roundToInt() * 5
+    fun charge(share: Double) = percent(fives(share), locale)
+    val whole = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    // "10–20%", with the sign where the language has it
+    fun charge(shares: Span<Double>) = charge(shares.high).replace(whole.format(fives(shares.high)), between(shares) { whole.format(fives(it)) })
+    // "20–35 min", "1 h 5 min – 1 h 20 min"
+    fun durations(minutes: Span<Int>): String {
+        val most = formatDuration(minutes.high * 60.0, strings)
+        return if (minutes.low == minutes.high) most
+            else if (minutes.high < 60) "${minutes.low}–$most" else "${formatDuration(minutes.low * 60.0, strings)} – $most"
+    }
+    val use = plan.trip.use
     @Composable
     fun arrival(charges: ChargePlan) = stringResource(R.string.evArrive, charge(charges.arrive)) +
         if (charges.below(options.evReservePct)) " " + stringResource(R.string.evBelowReserve) else ""
     when {
-        !plan.needed -> note(
-            R.string.evNoStop,
-            more = " " + arrival(chargePlan(emptyList(), plan.route.lengthM, options.battery)),
-        )
-        plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
+        plan.ready && !plan.needed -> {
+            note(R.string.evNoStop, more = " " + arrival(chargePlan(emptyList(), use, options.battery)))
+            TripBasis(plan.trip, locale, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        !plan.ready || plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
         plan.load == Load.ERROR -> note(R.string.evUnavailable, error = true)
         stops == null -> note(R.string.evNoCharger, error = true)
         stops.isEmpty() -> {
-            val charges = chargePlan(emptyList(), plan.route.lengthM, options.battery, plan.charged)
+            val charges = chargePlan(emptyList(), use, options.battery, plan.charged)
             // (in the order of the route, as the stops above)
             val there = charges.others.map { stringResource(R.string.evFromTo, charge(it.arrive), charge(it.leave)) + "." }
             note(R.string.evCovered, more = (there + arrival(charges)).joinToString("") { " $it" })
+            TripBasis(plan.trip, locale, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
         else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evStops")) {
-            val charges = chargePlan(stops, plan.route.lengthM, options.battery, plan.charged)
+            val charges = chargePlan(stops, use, options.battery, plan.charged)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OwmIcon(R.drawable.ic_charging, null, size = 16.dp)
                 Text(stringResource(R.string.evStopsN, stops.size.toString()), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
             }
             stops.forEachIndexed { i, s ->
                 val name = s.location.name ?: s.location.operator ?: stringResource(R.string.charging)
-                val what = listOf(
+                val what = listOfNotNull(
                     "${number(s.powerKw)} kW",
                     stringResource(R.string.evAfter, displayDistance(s.alongM, locale)),
-                    stringResource(R.string.evChargeMin, charges.minutes[i].toString()),
+                    charges.stops[i].minutes?.let { stringResource(R.string.evChargeMin, between(it, whole::format)) },
                     stringResource(R.string.evFromTo, charge(charges.stops[i].arrive), charge(charges.stops[i].leave)),
                 ).joinToString(" · ")
                 Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
             }
-            val total = charges.minutes.sum() + charges.others.sumOf { it.minutes ?: 0 }
+            val minutes = (charges.stops + charges.others).map { it.minutes }
+            val total = Span(minutes.sumOf { it?.low ?: 0 }, minutes.sumOf { it?.high ?: 0 })
+            val driveMin = (plan.route.timeS / 60).roundToInt()
             Text(
-                if (charges.others.any { it.minutes == null }) stringResource(R.string.evTimeUnknown) + " " + arrival(charges)
-                else stringResource(R.string.evTotal, formatDuration(total * 60.0, strings), formatDuration(plan.route.timeS + total * 60, strings)) +
+                if (null in minutes) stringResource(R.string.evTimeUnknown) + " " + arrival(charges)
+                else stringResource(R.string.evTotal, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) +
                     " " + arrival(charges),
                 Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodyMedium,
@@ -989,6 +1049,7 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
                 Text(stringResource(R.string.evAddStops), Modifier.padding(start = 6.dp))
             }
             Text(stringResource(R.string.evAssumes, percent(options.evStartPct, locale), percent(options.evReservePct, locale)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TripBasis(plan.trip, locale, Modifier.padding(top = 4.dp))
             // the stations' publishers, linked (the BFE's terms ask for the source)
             Text(licensed(chargingSourcesLine(stops.map { it.location.source })), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1144,9 +1205,13 @@ private fun Modifier.routeDim(dim: State<Float>) = graphicsLayer {
     clip = alpha != 1f
 }
 
+/** Litres to a tenth. An electric car's use isn't known as well (web: routeEnergy.ts). */
+private fun energyNumber(tenths: Int, electric: Boolean, locale: Locale) =
+    String.format(locale, if (electric && tenths % 10 == 0) "%.0f" else "%.1f", tenths / 10.0)
+
 @Composable
 private fun EnergySwitch(saving: EnergySaving, route: Route, electric: Boolean, locale: Locale, onClick: () -> Unit) {
-    val amount = String.format(locale, "%.1f", saving.tenthsLess / 10.0)
+    val amount = energyNumber(saving.tenthsLess, electric, locale)
     val less = stringResource(if (electric) R.string.lessKwh else R.string.lessLitres, amount)
     val time = when {
         saving.minutesExtra < 0 -> stringResource(R.string.driveFaster, -saving.minutesExtra)
@@ -1175,8 +1240,9 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
         val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
         val options = prefs.routing
-        val energy = remember(IdentityKey(ui.routes), ui.selectedRoute, options, prefs.carFuel, enabled) {
-            if (enabled) routeEnergy(ui.routes, ui.selectedRoute, options, prefs.carFuel) else null
+        val use = ui.ev?.takeIf { it.route === ui.route }?.trip?.use
+        val energy = remember(IdentityKey(ui.routes), ui.selectedRoute, options, prefs.carFuel, use, enabled) {
+            if (enabled) routeEnergy(ui.routes, ui.selectedRoute, options, prefs.carFuel, use) else null
         }
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
@@ -1187,7 +1253,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 fastest = i == fastest, shortest = i == shortest, strings = strings,
                 locale = locale, enabled = enabled, traffic = traffic,
                 estimate = energy?.tenths?.get(i)?.let {
-                    stringResource(if (options.electric) R.string.energyKwh else R.string.energyLitres, String.format(locale, "%.1f", it / 10.0))
+                    stringResource(if (options.electric) R.string.energyKwh else R.string.energyLitres, energyNumber(it, options.electric, locale))
                 },
                 arrives = !withOuting(ui, prefs), times = times.takeIf { ui.via.isNotEmpty() },
             ) { vm.selectRoute(i) }
@@ -1209,10 +1275,12 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         }
         ui.route?.let { route ->
             val o = prefs.routing
-            if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) {
-                EnergyLine(route, o.electric, if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL, locale)
+            val ev = ui.ev?.takeIf { it.route === route }
+            if (o.electric) ev?.let { EnergyLine(it.trip.use, o.battery, locale) }
+            else if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) {
+                EnergyLine(route, if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL, locale)
             }
-            ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
+            ev?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
             MissedStopLine(
                 route,
                 ui,
