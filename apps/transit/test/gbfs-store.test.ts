@@ -1,14 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bboxContains } from "../src/gbfs/geofence.ts";
 import { packFeed } from "../src/gbfs/packed.ts";
 import { parseMultiPolygon } from "../src/gbfs/parse.ts";
 import { buildSystem, circleBox, GbfsStore, GbfsView } from "../src/gbfs/store.ts";
 import type { ParsedFeed, StationInformation, VehicleStatus } from "../src/gbfs/types.ts";
-import { FIXTURE_FEEDS, fixtureSystem, fixtureText, parsedFixture } from "./gbfs-fixtures.ts";
+import { FIXTURE_FEEDS, fixtureSystem, parsedFixture } from "./gbfs-fixtures.ts";
 
 // The speed tests count the candidates a query looks at instead of timing it: a wall-clock limit
 // failed whenever the machine was busy. Both spies call the real function.
@@ -112,7 +109,7 @@ describe("GbfsView.pickupsNear", () => {
     ]);
   });
 
-  it("drops status older than maxStatusAgeS", () => {
+  it("ignores status that is too old", () => {
     const LATER = NOW + 16 * 60_000;
     const later = fixtureView(LATER);
     expect(later.pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
@@ -145,17 +142,24 @@ describe("GbfsView.pickupsNear", () => {
     expect(store.status()[0]?.stale).toBeUndefined();
   });
 
-  it("a feed's ttl extends freshness by at most 300 s", () => {
-    const feed = parsedFixture("nextbikele", NOW);
-    const sys = buildSystem("nextbikele", {
-      ...feed,
-      stationStatusTtlS: 86_400,
-      vehicleStatusTtlS: 86_400,
-    });
-    const at = (dt: number) => new GbfsView([sys], { now: () => NOW + dt * 1000 });
-    const age = (NOW - (feed.stationStatusAt as number)) / 1000; // last_updated before NOW
-    expect(at(900 + 300 - age - 1).pickupsNear(51.3446, 12.3796, 300).length).toBeGreaterThan(0);
-    expect(at(900 + 300 - age + 1).pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
+  it.each([
+    [undefined, 900],
+    [60, 900],
+    [900, 900],
+    [3600, 3600],
+    [86_400, 3600],
+  ])("status of a feed with ttl %s is used for just under %s s", (ttlS, maxS) => {
+    const {
+      stationStatusTtlS: _s,
+      vehicleStatusTtlS: _v,
+      ...feed
+    } = parsedFixture("nextbikele", NOW);
+    const ttls = ttlS === undefined ? {} : { stationStatusTtlS: ttlS, vehicleStatusTtlS: ttlS };
+    const sys = buildSystem("nextbikele", { ...feed, ...ttls });
+    const at = (ageS: number) =>
+      new GbfsView([sys], { now: () => (feed.stationStatusAt as number) + ageS * 1000 });
+    expect(at(maxS - 11).pickupsNear(51.3446, 12.3796, 300).length).toBeGreaterThan(0);
+    expect(at(maxS - 9).pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
   });
 
   it("rental app fallback is opt-in", () => {
@@ -410,7 +414,7 @@ describe("GbfsView.canEndRide / rideThroughAllowed", () => {
   });
 });
 
-describe("GbfsStore.status / fromSnapshot", () => {
+describe("GbfsStore.status", () => {
   it("lists registered feeds, errors and counts", () => {
     const store = fixtureStore();
     store.registerFeeds(["missing"]);
@@ -438,44 +442,41 @@ describe("GbfsStore.status / fromSnapshot", () => {
     store.update("x", packFeed({ lastUpdated: 1e20 }));
     expect(store.status()[0]?.lastUpdate).toBeUndefined();
   });
+});
 
-  it("loads a saved snapshot (never stale)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "gbfs-snap-"));
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    const files = [
-      "system_information",
-      "vehicle_types",
-      "station_information",
-      "station_status",
-      "free_bike_status",
-      "geofencing_zones",
-    ];
-    mkdirSync(join(dir, "nextbikele"));
-    for (const f of files)
-      writeFileSync(join(dir, "nextbikele", `${f}.json`), fixtureText("nextbikele", f));
-    writeFileSync(
-      join(dir, "manifest.json"),
-      JSON.stringify({
-        savedAt: new Date(NOW).toISOString(),
-        feeds: [
-          {
-            id: "nextbikele",
-            url: "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/gbfs.json",
-            files: Object.fromEntries(
-              files.map((f) => [f, { url: `https://x/${f}`, fetchedAt: NOW - 86_400_000 }]),
-            ),
-          },
-        ],
-      }),
-    );
-    const store = await GbfsStore.fromSnapshot(dir, { now: () => NOW + 365 * 86_400_000 });
-    expect(store.status()[0]).toMatchObject({
-      feedId: "nextbikele",
-      vehicles: 12,
-      stations: 4,
-      zones: 3,
-    });
-    const place = { lat: 51.3446, lon: 12.3796, radiusM: 300 };
-    expect((await store.near([place])).pickupsNear(51.3446, 12.3796, 300)).toHaveLength(13);
+describe("GbfsStore.dropOld", () => {
+  const PLACE = { lat: 51.3446, lon: 12.3796, radiusM: 300 };
+
+  it("deletes the status that got too old, packed and built, and keeps the static files", async () => {
+    let now = NOW;
+    const store = new GbfsStore({ now: () => now });
+    const feed = parsedFixture("nextbikele", NOW);
+    store.update("nextbikele", packFeed(feed));
+    expect((await store.near([PLACE])).pickupsNear(51.3446, 12.3796, 300)).toHaveLength(13);
+    // biome-ignore lint/complexity/useLiteralKeys: private, what is in memory is the point
+    const [feeds, built] = [store["feeds"], store["built"]];
+    const parts = () => Object.keys(feeds.get("nextbikele")?.parts ?? {});
+    store.dropOld();
+    expect(parts()).toContain("vehicleStatus");
+    expect(built.size).toBe(1);
+
+    now = (feed.vehicleStatusAt as number) + 895_000;
+    store.dropOld();
+    expect(parts()).toEqual([
+      "systemInformation",
+      "vehicleTypes",
+      "stationInformation",
+      "geofencingZones",
+    ]);
+    expect(built.size).toBe(0);
+    expect(store.status()[0]).toMatchObject({ vehicles: 0, stations: 4, stale: true });
+    // the stations are known, but not whether they take a bike back
+    const view = await store.near([PLACE]);
+    expect(view.pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
+    expect(view.returnStationsNear("nextbikele", "196", 51.3446, 12.3796, 300)).toEqual([]);
+
+    store.update("nextbikele", packFeed(parsedFixture("nextbikele", NOW)));
+    now = NOW;
+    expect((await store.near([PLACE])).pickupsNear(51.3446, 12.3796, 300)).toHaveLength(13);
   });
 });

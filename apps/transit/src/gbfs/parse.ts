@@ -369,7 +369,6 @@ export function parseSystemInformation(root: unknown): GbfsFile<SystemInformatio
   const apps = isObj(d.rental_apps) ? d.rental_apps : {};
   const android = rentalApp(apps.android);
   const ios = rentalApp(apps.ios);
-  const color = isObj(d.brand_assets) ? str(d.brand_assets, "color") : "";
   return envelope(
     root,
     {
@@ -379,7 +378,6 @@ export function parseSystemInformation(root: unknown): GbfsFile<SystemInformatio
       operator: localized(d.operator),
       url: httpUrl(d.url) ?? "",
       purchaseUrl: httpUrl(d.purchase_url) ?? "",
-      color: /^#[0-9a-f]{3,8}$/i.test(color) ? color : "",
       rentalApps: { ...(android && { android }), ...(ios && { ios }) },
     },
     0,

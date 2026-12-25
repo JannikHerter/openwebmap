@@ -22,23 +22,21 @@
 // station_status accepts returns at all stations (MOTIS); when its station_status is stale,
 // no station is offered, neither for pickups nor for returns.
 
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { Limiter } from "../valhalla.ts";
 import { bboxContains, endAllowed, Geofence, multiPolygonContains } from "./geofence.ts";
 import {
   areaTouches,
+  DROP_EVERY_S,
   type FeedTimes,
   type FeedUpdate,
+  maxStatusAgeS,
   PARTS,
   type PackedPart,
   type Part,
-  packFeed,
   unpack,
 } from "./packed.ts";
-import { applyFile, isFeedFile } from "./parse.ts";
 import type {
   BBox,
   FeedStatus,
@@ -69,8 +67,6 @@ const CELL_DEG = 0.01; // ≈1.1 km north–south
 const RAD = Math.PI / 180;
 /** Grid cell entries of all station areas of a feed; areas beyond are checked linearly. */
 const MAX_AREA_CELL_ENTRIES = 200_000;
-/** Feed ttl counted towards the freshness of station/vehicle status at most. */
-const MAX_FRESH_TTL_S = 300;
 /** Unpacked size of the files whose systems stay built; as objects they are about twice that. */
 const MAX_BUILT_BYTES = 16e6;
 /** Building a system lets other requests through after this long. */
@@ -403,11 +399,6 @@ export interface GbfsStoreOptions {
   /** ms since epoch; default Date.now */
   now?: () => number;
   /**
-   * Station/vehicle status is ignored this long after it expired, i.e. after
-   * min(fetch time, last_updated) + ttl (default 900 s; Infinity: never).
-   */
-  maxStatusAgeS?: number;
-  /**
    * When a vehicle/station has no rental_uris, use the system's rental_apps store URIs
    * (MOTIS doesn't; default false).
    */
@@ -421,30 +412,16 @@ export interface PickupQueryOptions {
   feedIds?: string[];
 }
 
-export interface SnapshotManifest {
-  savedAt: string;
-  feeds: Array<{
-    id: string;
-    url: string;
-    /** file name → when it was fetched (ms) */
-    files: Record<string, { url: string; fetchedAt: number }>;
-  }>;
-}
-
-/** Whether a feed's status is recent enough to use. */
+/** Whether a feed's status is recent enough to use. What isn't goes with the next dropOld(). */
 class StatusAge {
   private readonly now: () => number;
-  private readonly maxMs: number;
 
   constructor(opts: GbfsStoreOptions) {
     this.now = opts.now ?? Date.now;
-    this.maxMs = (opts.maxStatusAgeS ?? 900) * 1000;
   }
 
   private fresh(at: number | undefined, ttlS: number | undefined): boolean {
-    if (this.maxMs === Number.POSITIVE_INFINITY) return true;
-    const ttlMs = Math.min(ttlS ?? 0, MAX_FRESH_TTL_S) * 1000;
-    return at !== undefined && this.now() - at <= this.maxMs + ttlMs;
+    return at !== undefined && this.now() - at <= (maxStatusAgeS(ttlS) - DROP_EVERY_S) * 1000;
   }
 
   stationsFresh(t: FeedTimes): boolean {
@@ -672,37 +649,6 @@ export class GbfsStore {
     this.age = new StatusAge(opts);
   }
 
-  /** A store with the data of a snapshot written by GbfsPoller's `saveDir` (status never stale). */
-  static async fromSnapshot(dir: string, opts: GbfsStoreOptions = {}): Promise<GbfsStore> {
-    const manifest = JSON.parse(
-      await readFile(join(dir, "manifest.json"), "utf8"),
-    ) as SnapshotManifest;
-    const store = new GbfsStore({ maxStatusAgeS: Number.POSITIVE_INFINITY, ...opts });
-    store.registerFeeds(manifest.feeds.map((f) => f.id));
-    for (const f of manifest.feeds) {
-      let feed: ParsedFeed = {};
-      const errors: string[] = [];
-      for (const [name, info] of Object.entries(f.files)) {
-        if (!isFeedFile(name)) continue;
-        try {
-          const text = await readFile(join(dir, f.id, `${name}.json`), "utf8");
-          let root: unknown;
-          try {
-            root = JSON.parse(text);
-          } catch {
-            throw new Error("invalid JSON");
-          }
-          feed = applyFile(feed, name, root, info.fetchedAt).feed;
-        } catch (e) {
-          errors.push(`${name}: ${(e as Error).message}`);
-        }
-      }
-      store.update(f.id, packFeed(feed));
-      store.setError(f.id, errors.length > 0 ? errors.join("; ") : undefined);
-    }
-    return store;
-  }
-
   registerFeeds(ids: string[]): void {
     for (const id of ids) this.feedIds.add(id);
   }
@@ -719,6 +665,26 @@ export class GbfsStore {
     this.feeds.set(feedId, next);
     // plans use this system: have it ready again before the next one asks
     if (this.built.has(feedId)) void this.build(feedId);
+  }
+
+  /**
+   * Deletes the stations' and vehicles' status that is too old, packed and built. Called every
+   * DROP_EVERY_S (polling.ts). Usually the poller has brought a new one long before, unless the
+   * publisher doesn't answer or its file is old.
+   */
+  dropOld(): void {
+    for (const [feedId, { parts, times }] of this.feeds) {
+      const kept = { ...parts };
+      if (!this.age.stationsFresh(times)) delete kept.stationStatus;
+      if (!this.age.vehiclesFresh(times)) delete kept.vehicleStatus;
+      if (kept.stationStatus === parts.stationStatus && kept.vehicleStatus === parts.vehicleStatus)
+        continue;
+      this.feeds.set(feedId, { parts: kept, times });
+      const built = this.built.get(feedId);
+      if (!built) continue;
+      this.built.delete(feedId);
+      this.builtBytes -= built.bytes;
+    }
   }
 
   setError(feedId: string, error: string | undefined): void {

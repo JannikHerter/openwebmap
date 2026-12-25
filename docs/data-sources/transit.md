@@ -966,12 +966,31 @@ remaining battery ranges or prices.
   Other sources are nextbike and Donkey Republic (CC0), esel.ac (CC BY 4.0) and
   JCDecaux Villo/Vel'OH (Licence Ouverte). The transit service polls
   them (`apps/transit/src/gbfs/`, GBFS v1–v3), honouring each file's `ttl` but at most once
-  a minute, with conditional requests; vehicle and station status is dropped 15 min after
-  it expired (the feed's `ttl` counted up to 5 min), and while a feed's station status is
-  stale none of its stations take returns. Status per feed: `GET :8096/health` (`stale`
+  a minute, with conditional requests; while a feed's station status is stale none of its
+  stations take returns. Status per feed: `GET :8096/health` (`stale`
   when its status is too old). Feeds are untrusted: the files a feed lists (and redirects)
   must be https on the feed's own domain, never an IP address or internal host; responses
   are capped at 16 MiB; implausible timestamps, coordinates and station areas are dropped.
+- **15 minutes.** Where vehicles stand and how many a station has is neither used nor kept for longer
+  than 15 minutes after the fetch, or after the file's own `last_updated` if that is older
+  (`maxStatusAgeS`, `GbfsStore.dropOld`; used for 10 s less, since what got too old is deleted
+  every 10 s). Only a feed whose own `ttl` is longer than that keeps them for its `ttl`, at most an
+  hour. Stations' places, zones, vehicle types and names stay. After such a gap the poller
+  asks for the file in full: a "not modified" can't bring back what is deleted. The service writes no
+  feed to the disk, and there is no tool to save one. No cache of ours has vehicles in it: the
+  gateway and the service worker don't cache `/api/transit`, and the service's own caches hold
+  walks and the streets' geometry. A page that stays open shows the plan it has until it asks again.
+  Bolt's licence for its feeds requires it
+  ([bolt.eu](https://bolt.eu/en/legal/micromobility/security-gbfs-license/), read 2026-12-25): it
+  allows "to display the availability of Bolt's vehicles in your application or product" and forbids
+  "Caching, storing, retaining, displaying, or analysing Data that is older than 15 minutes from
+  the most recently available Data". So if Bolt ever sends a `ttl` of more than 15 minutes, its
+  feeds need the limit all the same.
+- **Licences the feeds name themselves.** MobiData BW's catalogue has the fleets it republishes under
+  DL-DE-BY-2.0, but some of its feeds point to terms of the operator as well: Bolt's to the
+  licence above, Lime's to <https://www.li.me/gbfs-terms>, a page a program can't read (nobody
+  has read it for us yet). The apps show operators' names as text only, without logos or brand
+  colours.
 - **Memory.** Europe has about a thousand systems, ~0.8 MB each as objects. So the poller, in
   a thread of its own, packs each parsed file (JSON, zstd), and the store keeps only those
   bytes (~50 KB per system) with the 0.05° cells that have stations or vehicles

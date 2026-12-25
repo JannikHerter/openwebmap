@@ -33,12 +33,9 @@ const valhalla = new Valhalla(
 );
 const motis = new Motis(config.motisUrl);
 
-// Shared vehicles: polled live, or (for comparisons) a frozen snapshot of the feeds
+// Shared vehicles, polled live
 let store: GbfsStore | undefined;
-if (config.gbfsSnapshot) {
-  store = await GbfsStore.fromSnapshot(config.gbfsSnapshot);
-  log(`GBFS snapshot ${config.gbfsSnapshot}`);
-} else if (existsSync(config.gbfsFeeds)) {
+if (existsSync(config.gbfsFeeds)) {
   const feeds = await loadFeedList(config.gbfsFeeds);
   store = new GbfsStore();
   pollInWorker({ feeds, store, userAgent: config.userAgent, log });

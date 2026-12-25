@@ -1,13 +1,10 @@
-// Polls all GBFS feeds once (or loads a saved snapshot) and prints per-feed status, totals,
-// timing and memory.
+// Polls all GBFS feeds once and prints per-feed status, totals, timing and memory. Nothing is saved:
+// vehicle positions may be kept for 15 minutes at most (docs/data-sources/transit.md).
 //
-//   node --expose-gc apps/transit/scripts/gbfs-snapshot.ts [--feeds feeds.json] [--save DIR]
-//   node --expose-gc apps/transit/scripts/gbfs-snapshot.ts --load DIR
-//   … [--query lat,lon[,radiusM]]
+//   node --expose-gc apps/transit/scripts/gbfs-snapshot.ts [--feeds feeds.json]
+//     [--query lat,lon[,radiusM]]
 //
 // Without --feeds the feed list is TRANSIT_GBFS_FEEDS from scripts/data/transit-feeds.sh.
-// --save DIR writes every fetched file plus manifest.json; --load DIR serves the store from
-// such a snapshot (GbfsStore.fromSnapshot) — a frozen state to compare routing against MOTIS.
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -18,8 +15,6 @@ import type { FeedConfig, FeedStatus } from "../src/gbfs/types.ts";
 const { values } = parseArgs({
   options: {
     feeds: { type: "string" },
-    save: { type: "string" },
-    load: { type: "string" },
     query: { type: "string" },
     concurrency: { type: "string", default: "4" },
   },
@@ -52,23 +47,10 @@ const heapMb = () => {
 
 const heap0 = heapMb();
 const t0 = performance.now();
-let store: GbfsStore;
-let poller: GbfsPoller | undefined;
-if (values.load) {
-  store = await GbfsStore.fromSnapshot(values.load);
-} else {
-  const feeds = values.feeds ? await loadFeedList(values.feeds) : feedsFromShell();
-  store = new GbfsStore();
-  poller = new GbfsPoller({
-    feeds,
-    store,
-    userAgent: "OpenWebMap-transit",
-    concurrency,
-    ...(values.save && { saveDir: values.save }),
-  });
-  await poller.pollDue();
-  await poller.saveManifest();
-}
+const feeds = values.feeds ? await loadFeedList(values.feeds) : feedsFromShell();
+const store = new GbfsStore();
+const poller = new GbfsPoller({ feeds, store, userAgent: "OpenWebMap-transit", concurrency });
+await poller.pollDue();
 const seconds = (performance.now() - t0) / 1000;
 const heap1 = heapMb();
 
@@ -87,10 +69,9 @@ console.log(
     `${sum("vehicles")} vehicles, ${sum("stations")} stations, ${sum("zones")} zones`,
 );
 console.log(
-  `${values.load ? "loaded" : "polled"} in ${seconds.toFixed(1)} s; heap +${(heap1 - heap0).toFixed(1)} MB` +
+  `polled in ${seconds.toFixed(1)} s; heap +${(heap1 - heap0).toFixed(1)} MB` +
     `${gc ? "" : " (run with --expose-gc for exact numbers)"}; rss ${(process.memoryUsage().rss / 2 ** 20).toFixed(0)} MB`,
 );
-if (values.save) console.log(`snapshot saved to ${values.save}`);
 
 if (values.query) {
   const [lat, lon, r] = values.query.split(",").map(Number);
@@ -116,4 +97,4 @@ if (values.query) {
     );
   }
 }
-await poller?.stop();
+await poller.stop();

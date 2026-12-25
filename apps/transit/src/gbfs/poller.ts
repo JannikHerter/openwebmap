@@ -12,21 +12,19 @@
 //   at most MAX_REDIRECTS.
 // - A failing file keeps its last good data; the error is reported per feed in status() and
 //   logged when it changes.
-//   Station/vehicle status that is too old is ignored by the store (see maxStatusAgeS).
+//   The store deletes station/vehicle status that is too old (maxStatusAgeS). A 304 can't
+//   bring it back: after a gap that long the file is asked for in full (forgetOld).
 // - Several feeds at a time (concurrency, at most hostConcurrency from one publisher), after
 //   the first round spread over minIntervalS; files of one feed are fetched one after another.
 // - The files of a feed that changed go to the store packed (packed.ts), in one step. The
-//   poller keeps nothing of them but the times.
-// - saveDir: every fetched file is also written to <saveDir>/<feedId>/<file>.json together
-//   with manifest.json, which GbfsStore.fromSnapshot() reads.
+//   poller keeps nothing of them but the times, and nothing goes to the disk.
 
 import { hash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 import { describeError } from "@openwebmap/shared/errors";
-import { PARTS, type Part, packFeed } from "./packed.ts";
+import { MAX_INTERVAL_S, maxStatusAgeS, PARTS, type Part, packFeed } from "./packed.ts";
 import { applyFile, FEED_FILES, type FeedFileName, parseDiscovery } from "./parse.ts";
-import type { GbfsStore, SnapshotManifest } from "./store.ts";
+import type { GbfsStore } from "./store.ts";
 import type { FeedConfig, ParsedFeed } from "./types.ts";
 import { feedUrlProblem } from "./urls.ts";
 
@@ -48,7 +46,6 @@ export interface GbfsPollerOptions {
   hostConcurrency?: number;
   /** How often start() checks for due files. */
   tickMs?: number;
-  saveDir?: string;
   log?: (msg: string) => void;
 }
 
@@ -92,6 +89,10 @@ interface Fetched {
 
 const MAX_BACKOFF_S = 900;
 const MAX_REDIRECTS = 5;
+/** Files that say where vehicles are now. */
+const LIVE_FILES = new Set<FeedFileName>(["station_status", "vehicle_status", "free_bike_status"]);
+/** The store deletes a status a little early (DROP_EVERY_S), and an answer takes its time. */
+const FORGET_MARGIN_S = 30;
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
 
 function parseJson(text: string): unknown {
@@ -109,6 +110,18 @@ function keepValidators(s: FileState, r: Fetched): void {
   else delete s.etag;
   if (r.lastModified) s.lastModified = r.lastModified;
   else delete s.lastModified;
+}
+
+/**
+ * Before a station/vehicle status is asked for: whether the store may have deleted it by the time the
+ * answer is here. Then "not modified" is no answer.
+ */
+function forgetOld(s: FileState, name: FeedFileName, now: number, timeoutMs: number): void {
+  if (!LIVE_FILES.has(name) || s.fetchedAt === undefined) return;
+  if (now - s.fetchedAt < (maxStatusAgeS(s.ttlS) - FORGET_MARGIN_S) * 1000 - timeoutMs) return;
+  delete s.etag;
+  delete s.lastModified;
+  delete s.digest;
 }
 
 /** Reads and validates the feed list: [{"id": "...", "url": "https://..."}]. */
@@ -145,8 +158,7 @@ export function validateFeedList(json: unknown): FeedConfig[] {
 class NotModified {}
 
 export class GbfsPoller {
-  private readonly opts: Required<Omit<GbfsPollerOptions, "saveDir" | "log">> &
-    Pick<GbfsPollerOptions, "saveDir" | "log">;
+  private readonly opts: Required<Omit<GbfsPollerOptions, "log">> & Pick<GbfsPollerOptions, "log">;
   private readonly feeds = new Map<string, FeedState>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private abort = new AbortController();
@@ -160,7 +172,7 @@ export class GbfsPoller {
       fetch: globalThis.fetch,
       now: Date.now,
       minIntervalS: 60,
-      maxIntervalS: 3600,
+      maxIntervalS: MAX_INTERVAL_S,
       timeoutMs: 30_000,
       maxBytes: 16 * 1024 * 1024, // the largest real file is ~2.3 MB
       // a thousand feeds need ~20 at 0.2–0.5 s per file; always more than one host may take
@@ -340,40 +352,11 @@ export class GbfsPoller {
     };
   }
 
-  private async save(feedId: string, name: string, text: string): Promise<void> {
-    if (!this.opts.saveDir) return;
-    const dir = join(this.opts.saveDir, feedId);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, `${name}.json`), text);
-  }
-
-  /** Writes manifest.json for the files saved so far. */
-  async saveManifest(): Promise<void> {
-    if (!this.opts.saveDir) return;
-    const manifest: SnapshotManifest = {
-      savedAt: new Date(this.opts.now()).toISOString(),
-      feeds: [...this.feeds.values()].map((f) => ({
-        id: f.cfg.id,
-        url: f.cfg.url,
-        files: Object.fromEntries(
-          [...f.files]
-            .filter(([, s]) => s.fetchedAt !== undefined && s.error === undefined)
-            .map(([name, s]) => [name, { url: s.url, fetchedAt: s.fetchedAt as number }]),
-        ),
-      })),
-    };
-    await mkdir(this.opts.saveDir, { recursive: true });
-    const tmp = join(this.opts.saveDir, "manifest.json.tmp");
-    await writeFile(tmp, `${JSON.stringify(manifest, null, 1)}\n`);
-    await rename(tmp, join(this.opts.saveDir, "manifest.json"));
-  }
-
   private async updateDiscovery(f: FeedState): Promise<void> {
     const d = f.discovery;
     try {
       const r = await this.get(d, f.cfg.url);
       const file = parseDiscovery(parseJson(r.text));
-      await this.save(f.cfg.id, "gbfs", r.text);
       if (file.data.feeds.size === 0) throw new Error("discovery lists no files");
       // free_bike_status only when there is no vehicle_status (MOTIS tries 3.x first)
       const urls = new Map<FeedFileName, string>();
@@ -432,6 +415,7 @@ export class GbfsPoller {
         const s = f.files.get(name);
         if (!s || s.nextAt > this.opts.now() || this.abort.signal.aborted) continue;
         try {
+          forgetOld(s, name, this.opts.now(), this.opts.timeoutMs);
           const res = await this.get(s, f.cfg.url);
           const digest = hash("sha1", res.text);
           if (digest === s.digest) {
@@ -440,7 +424,6 @@ export class GbfsPoller {
           }
           const fetchedAt = this.opts.now();
           const r = applyFile(f.parsed, name, parseJson(res.text), fetchedAt);
-          await this.save(f.cfg.id, name, res.text);
           keepValidators(s, res);
           f.parsed = r.feed;
           s.digest = digest;
