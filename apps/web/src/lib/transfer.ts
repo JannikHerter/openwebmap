@@ -1,8 +1,9 @@
+import { readPins } from "../directions/pins.ts";
 import type { Place } from "../search/photon.ts";
 import { parsePlaces, toGeoJSON } from "./exchange.ts";
 
 /**
- * Moving saved places to another device without a server: the places travel compressed in
+ * Moving saved places and pinned trips to another device without a server: they travel compressed in
  * the link's #fragment (`#import=…`), which browsers never send anywhere.
  */
 export const TRANSFER_PARAM = "import";
@@ -83,16 +84,17 @@ export async function unpackText(value: string): Promise<string | undefined> {
 /** Undefined for more places than a link can carry (MAX_TRANSFER_LENGTH, or unpackText refuses it). */
 export async function transferLink(
   places: Place[],
+  trips: string[] = [],
   origin = window.location.origin,
 ): Promise<string | undefined> {
-  const text = toGeoJSON(places);
+  const text = toGeoJSON(places, trips);
   if (new TextEncoder().encode(text).length > MAX_UNPACKED) return undefined;
   const link = `${origin}/#${TRANSFER_PARAM}=${await packText(text)}`;
   return link.length <= MAX_TRANSFER_LENGTH ? link : undefined;
 }
 
-/** The places in a transfer value; empty for anything broken (it's user input). */
-export async function readTransfer(value: string): Promise<Place[]> {
-  const text = await unpackText(value);
-  return text === undefined ? [] : parsePlaces(text);
+/** The places and pinned trips in a transfer value; none for anything broken (it's user input). */
+export async function readTransfer(value: string): Promise<{ places: Place[]; trips: string[] }> {
+  const text = (await unpackText(value)) ?? "";
+  return { places: parsePlaces(text), trips: readPins(text) };
 }

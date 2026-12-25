@@ -80,7 +80,7 @@ private fun latLon(lat: String?, lon: String?): LngLat? {
 private fun decode(s: String) = runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
 
 /** Query parameters by name (first value wins), decoded; a malformed query gives none. */
-private fun queryParams(query: String): Map<String, String> {
+internal fun queryParams(query: String): Map<String, String> {
     val out = LinkedHashMap<String, String>()
     for (pair in query.split('&')) {
         if (pair.isEmpty()) continue

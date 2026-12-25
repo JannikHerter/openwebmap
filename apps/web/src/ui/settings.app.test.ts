@@ -1,5 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
+import { toGeoJSON } from "../lib/exchange.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import {
   act,
@@ -22,11 +23,15 @@ const saved = () => JSON.parse(localStorage.getItem("owm:saved") ?? "[]") as { n
 
 /** Picks a GPX file with these waypoints in the import field. */
 async function importGpx(points: [name: string, lat: number, lon: number][]) {
-  const input = screen.getByLabelText<HTMLInputElement>("Import places (GeoJSON, GPX, KML)");
   const wpt = points.map(
     ([name, lat, lon]) => `<wpt lat="${lat}" lon="${lon}"><name>${name}</name></wpt>`,
   );
-  const file = new File([`<gpx>${wpt.join("")}</gpx>`], "from-another-app.gpx");
+  await importFile(`<gpx>${wpt.join("")}</gpx>`, "from-another-app.gpx");
+}
+
+async function importFile(text: string, name: string) {
+  const input = screen.getByLabelText<HTMLInputElement>("Import places (GeoJSON, GPX, KML)");
+  const file = new File([text], name);
   Object.defineProperty(input, "files", { configurable: true, value: [file] });
   await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
 }
@@ -81,6 +86,31 @@ test("saved places can be exported and imported as files", async () => {
   ]);
   await screen.findByText("2 places imported.");
   expect(saved().map((p) => p.name)).toEqual(["Früh am Dom", "Amsterdam Centraal", "Früh"]);
+});
+
+test("a backup carries the pinned routes and their names, and an older one still loads", async () => {
+  const pin = "dir=9.1%2C48.7%3B9.2%2C48.8&names=Home%7COffice&mode=auto";
+  const pinned = () => JSON.parse(localStorage.getItem("owm:pinned-routes") ?? "[]");
+  await openApp("/", { stored: { "pinned-routes": [`${pin}&title=To+work`] } });
+  await click(button("Settings"));
+  const files = catchDownloads();
+  await click(button("Export saved places (GeoJSON)"));
+  const backup = (await files[0]?.blob.text()) ?? "";
+
+  await openApp("/", { stored: { "pinned-routes": [pin] } });
+  await click(button("Settings"));
+  await importFile(backup, "backup.geojson");
+  await screen.findByText("Pinned routes: 1.");
+  expect(pinned()).toEqual([`${pin}&title=To+work`]);
+  await importFile(backup, "backup.geojson");
+  await screen.findByText("No new places found in this file.");
+
+  const { trips: _, ...old } = JSON.parse(
+    toGeoJSON([{ id: "n1", name: "Dom", lngLat: [6.9, 50.9] }]),
+  );
+  await importFile(JSON.stringify(old), "old.geojson");
+  await screen.findByText("1 place imported.");
+  expect(pinned()).toHaveLength(1);
 });
 
 test("a full list imports only the places that fit", async () => {

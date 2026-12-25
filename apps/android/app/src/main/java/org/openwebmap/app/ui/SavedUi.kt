@@ -60,6 +60,7 @@ import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.listNames
 import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.model.splitEmoji
+import org.openwebmap.app.core.text.renamedPin
 import org.openwebmap.app.data.Places
 
 /* The user's saved places and lists (web: place/SavedPanel.tsx, place/SavedDetails.tsx). */
@@ -94,6 +95,9 @@ fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
     Column {
         PanelHeader(stringResource(R.string.savedPlaces), onBack = { vm.back() }, actions = { if (lists.isEmpty()) share() })
         LazyColumn(Modifier.testTag("savedList")) {
+            if (saved.trips.isNotEmpty()) item(key = "pinnedRoutes") { SectionTitle(stringResource(R.string.pinnedRoutes)) }
+            items(saved.trips, key = { "trip-${renamedPin(it, "")}" }) { pin -> Box(Modifier.animateItem()) { PinnedRow(vm, pin) } }
+            if (saved.trips.isNotEmpty() && lists.isNotEmpty()) item(key = "lists") { SectionTitle(stringResource(R.string.placeLists)) }
             if (groups.isEmpty()) item { StatusRow(stringResource(R.string.noSavedPlaces)) }
             items(lists, key = { "list-${it.list}" }) { group -> ListRow(vm, group, shown = group.list !in saved.hiddenLists) }
             if (general != null) {
@@ -275,10 +279,10 @@ private val ICONS = listOf("⭐", "❤️", "🍽️", "☕", "🍺", "🏖️",
 
 /**
  * A name to type: of a list, with emojis to pick as its icon (`icons`: the emoji is the start of
- * the name), or the user's own label. `onDone` gets it as typed.
+ * the name), of a pinned trip, or the user's own label. `onDone` gets it as typed.
  */
 @Composable
-private fun NameDialog(
+fun NameDialog(
     title: String,
     initial: String,
     max: Int,

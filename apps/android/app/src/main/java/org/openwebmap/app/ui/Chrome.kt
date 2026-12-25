@@ -100,6 +100,7 @@ import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.splitEmoji
+import org.openwebmap.app.core.text.pinnedTrip
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Places
@@ -226,13 +227,16 @@ private class Shortcut(
     @DrawableRes val icon: Int,
     @StringRes val label: Int,
     val tag: String? = null,
-    /** The user's own label of a place, instead of `label`. */
+    /** The user's own label of a place or name of a trip, instead of `label`. */
     val own: String? = null,
     val open: () -> Unit,
 )
 
 /** So many places with the user's own label next to home and work: the categories come after them. */
 private const val OWN_SHORTCUTS = 4
+
+/** … and so many pinned trips. All of them are among the saved places. */
+private const val PINNED_SHORTCUTS = 3
 
 /**
  * Home, work, places with the user's own label and nearby categories. With a place card open (`near`), only the categories around it.
@@ -256,7 +260,8 @@ fun ShortcutChips(
     val atHome = near == null
     val parked = if (atHome) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
     val homePlaces = if (atHome) saved.saved else emptyList()
-    val chips = remember(vm, context, resources, parked, homePlaces, atHome, withSearch) {
+    val trips = if (atHome) saved.trips else emptyList()
+    val chips = remember(vm, context, resources, parked, homePlaces, trips, atHome, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
             if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
@@ -271,6 +276,10 @@ fun ShortcutChips(
             }
             for (s in homePlaces.filter { it.ownLabel != null }.take(OWN_SHORTCUTS)) {
                 add(Shortcut(R.drawable.ic_star, R.string.ownLabel, own = s.ownLabel) { vm.directionsTo(s.place) })
+            }
+            for (pin in trips.take(PINNED_SHORTCUTS)) {
+                val trip = pinnedTrip(pin) ?: continue
+                add(Shortcut(pinIcon(trip), R.string.pinnedRoutes, "pinnedChip", own = pinTitle(pin, trip)) { vm.openPin(pin) })
             }
             for (category in Category.entries) {
                 if (!category.searchOnly) add(Shortcut(category.icon, category.label) { vm.openCategory(category, currentNear) })

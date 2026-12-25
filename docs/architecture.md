@@ -319,6 +319,14 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   [7 days without a tap on it](https://webkit.org/tracking-prevention/), but not that of an app
   on the home screen (which starts empty, apart from Safari's): there the app offers a backup
   file. A transfer link carries about 1,000 places, a shared list 200: more go by file.
+- **Pinned routes** (`src/directions/pins.ts`, `core/text/Pins.kt`): a pin is the trip's query
+  string, as in a shared link but without a time, so it always leaves now. The user's name for
+  it is one more parameter (`title`), which older versions ignore, and which no link carries:
+  opening a pin drops it. The backup file and the transfer link have the pins in a member of
+  their own (`trips`); importing adds the trips that aren't pinned yet and names those that
+  have no name. A trip may have 10 points, because Valhalla takes no more
+  (`service_limits.*.max_locations`, `scripts/data/valhalla-limits.sh`) and the matrix that finds
+  the fastest order asks for at most 10×10 (`MAX_WAYPOINTS`, `MAX_VIA_STOPS`).
 - **Link previews**: a shared place link (`/?place=…&name=…`) shows the place's name, address
   and a map in messengers like other map apps' links do. The app is a single page that sets
   its title only when it runs, and link-preview fetchers don't run it, so the gateway sends

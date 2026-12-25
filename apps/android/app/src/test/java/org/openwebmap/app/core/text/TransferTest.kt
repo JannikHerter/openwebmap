@@ -21,7 +21,7 @@ class TransferTest {
     fun `round-trips saved places through the link`() {
         val link = transferLink(places, "https://owm.test")!!
         assertTrue(link.startsWith("https://owm.test/#import="))
-        val back = readTransfer(link.substringAfter("#import="))
+        val back = readTransfer(link.substringAfter("#import=")).places
         assertEquals(listOf("Kölner Dom", "Home & garden <3"), back.map { it.place.name })
         assertEquals(LngLat(6.958, 50.941), back[0].place.lngLat)
     }
@@ -33,7 +33,7 @@ class TransferTest {
             SavedPlace(Place(id = "w$i", name = "Place ${i * 7919 % 10007}", lngLat = at, osmType = "way", osmId = i * 104729L % 1_000_000_000), note = note)
         }
         val link = transferLink(many(1000), "https://owm.test")!!
-        assertEquals(1000, readTransfer(link.substringAfter("#import=")).size)
+        assertEquals(1000, readTransfer(link.substringAfter("#import=")).places.size)
         // (few bytes packed, but more than a reader unpacks)
         assertNull(transferLink(many(MAX_SAVED, "x".repeat(1000)), "https://owm.test"))
     }
@@ -46,18 +46,18 @@ class TransferTest {
 
     @Test
     fun `ignores broken input`() {
-        assertEquals(emptyList<SavedPlace>(), readTransfer("not base64!"))
-        assertEquals(emptyList<SavedPlace>(), readTransfer("AAAAAAAAAAAAAAAA"))
+        assertEquals(emptyList<SavedPlace>(), readTransfer("not base64!").places)
+        assertEquals(emptyList<SavedPlace>(), readTransfer("AAAAAAAAAAAAAAAA").places)
         // cut off: no places rather than half of them
         val value = transferLink(places, "https://owm.test")!!.substringAfter("#import=")
-        assertEquals(emptyList<SavedPlace>(), readTransfer(value.take(value.length / 2)))
+        assertEquals(emptyList<SavedPlace>(), readTransfer(value.take(value.length / 2)).places)
     }
 
     @Test
     fun `reads a link the web app made`() {
         // apps/web/src/lib/transfer.ts's transferLink, with a note, a list and home on the first place
         val web = "vVC7CgIxEOzvK5YUViKKD_SwU0SwsbATi6jrGUiyx96KiPhb_oA_Jhf1iFoKpghhZnZnMucEQMkpR5WCmqCWA-OIrMWNGPKqXtK7B1yoFJYJAMA53N-DQR6IDMmh8EmllTiSz8l4qcQAakPEW-O1RCaP02sMuv16BHSbjUGnVQGr5-tSWedMObKYsCoy99oF89ntaj0yjMnFEahwJetbMehJwsyCjsgxYU0hgWCTv-F6jbYk9uRQvbIlUcL_dvfZ3A-9Tckh1CDTvEUPw_bH75Jy5-UO"
-        val back = readTransfer(web)
+        val back = readTransfer(web).places
         assertEquals(listOf("n1", "pin:6.900000,50.900000"), back.map { it.place.id })
         assertEquals(SavedPlace(places[0].place, PlaceLabel.HOME, note = "Tower", list = "Trip"), back[0])
     }

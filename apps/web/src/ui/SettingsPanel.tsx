@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { changePinned, usePinned } from "../directions/PinnedRoutes.tsx";
+import { mergePins, readPins } from "../directions/pins.ts";
 import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
 import { download, mergePlaces, parsePlaces, toGPX } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -31,10 +33,12 @@ import { QrDialog } from "./QrDialog.tsx";
 /** Bigger files are no list of saved places: MAX_SAVED of them with long notes stay below. */
 const MAX_IMPORT_BYTES = 20_000_000;
 
-/** Recent searches and backup/transfer of saved places in this browser. */
+/** Recent searches and backup/transfer of saved places and pinned trips in this browser. */
 function DataSettings() {
   const [rememberRecent, setRememberRecent] = useStored("remember-recent", true);
   const [saved, setSaved] = useSaved();
+  const pins = usePinned();
+  const nothing = !saved.length && !pins.length;
   const [message, setMessage] = useState<string | undefined>();
   const [transfer, setTransfer] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
@@ -42,7 +46,17 @@ function DataSettings() {
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
-    const imported = parsePlaces(file.size <= MAX_IMPORT_BYTES ? await file.text() : "");
+    const text = file.size <= MAX_IMPORT_BYTES ? await file.text() : "";
+    const imported = parsePlaces(text);
+    const trips = readPins(text);
+    let pinned = 0;
+    const pinsKept =
+      !trips.length ||
+      changePinned((prev) => {
+        const merged = mergePins(prev, trips);
+        pinned = merged.changed;
+        return merged.pins;
+      });
     let n = 0;
     let skipped = 0;
     const kept = setSaved((prev) => {
@@ -52,15 +66,20 @@ function DataSettings() {
       skipped = merged.skipped;
       return merged.saved;
     });
-    setMessage(
-      !kept
-        ? undefined
-        : skipped > 0
-          ? t("importFull", { n, skipped, max: MAX_SAVED })
-          : n > 0
-            ? tn("importedN", n)
-            : t("importNone"),
-    );
+    const places = !kept
+      ? undefined
+      : skipped > 0
+        ? t("importFull", { n, skipped, max: MAX_SAVED })
+        : n > 0
+          ? tn("importedN", n)
+          : undefined;
+    const routes = !pinsKept
+      ? t("routePinFailed")
+      : pinned > 0
+        ? t("pinnedRoutesN", { n: pinned })
+        : undefined;
+    // (what couldn't be kept of the places is said on its own)
+    setMessage([places, routes].filter(Boolean).join(" ") || (kept ? t("importNone") : undefined));
     if (input.current) input.current.value = "";
   };
 
@@ -69,12 +88,7 @@ function DataSettings() {
       <legend>{t("yourData")}</legend>
       <p className="hint">{t("dataHint")}</p>
       <div className="settings-actions">
-        <button
-          type="button"
-          className="link-button"
-          disabled={!saved.length}
-          onClick={downloadBackup}
-        >
+        <button type="button" className="link-button" disabled={nothing} onClick={downloadBackup}>
           {t("exportGeoJSON")}
         </button>
         <button
@@ -90,9 +104,9 @@ function DataSettings() {
         <button
           type="button"
           className="link-button"
-          disabled={!saved.length}
+          disabled={nothing}
           onClick={() => {
-            void transferLink(saved).then((link) => {
+            void transferLink(saved, pins).then((link) => {
               if (!link) setMessage(t("transferTooLong"));
               else if (link.length <= MAX_QR_LENGTH) setTransfer(link);
               else

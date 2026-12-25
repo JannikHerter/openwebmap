@@ -1,14 +1,19 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { readPinned } from "../directions/PinnedRoutes.tsx";
 import { download, toGeoJSON } from "../lib/exchange.ts";
 import { t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { MAX_SAVED } from "./saved.ts";
 import { closeSavedNotice, readSaved, type Undoable, useSavedNotice } from "./savedStore.ts";
 
-/** Saves all saved places as a file: the backup, which can be imported again. */
+/** Saves all saved places and pinned trips as a file: the backup, which can be imported again. */
 export function downloadBackup() {
   const date = new Date().toISOString().slice(0, 10);
-  download(`openwebmap-places-${date}.geojson`, toGeoJSON(readSaved()), "application/geo+json");
+  download(
+    `openwebmap-places-${date}.geojson`,
+    toGeoJSON(readSaved(), readPinned()),
+    "application/geo+json",
+  );
 }
 
 /** So long "Undo" is offered, unless the pointer or the focus is on it. */

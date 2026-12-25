@@ -262,9 +262,16 @@ import org.openwebmap.app.core.api.reviewName
 import org.openwebmap.app.core.api.reviewable
 import org.openwebmap.app.core.api.signReview
 import org.openwebmap.app.core.text.MergedPlaces
+import org.openwebmap.app.core.text.mergePins
 import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.parsePlaces
+import org.openwebmap.app.core.text.pinOf
+import org.openwebmap.app.core.text.pinOfLink
+import org.openwebmap.app.core.text.pinnedTrip
+import org.openwebmap.app.core.text.readPins
 import org.openwebmap.app.core.text.readTransfer
+import org.openwebmap.app.core.text.renamedPin
+import org.openwebmap.app.core.text.Transfer
 import org.openwebmap.app.core.text.SavedCopy
 import org.openwebmap.app.core.text.SharedList
 import org.openwebmap.app.core.text.placeKey
@@ -2937,39 +2944,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** What `tool` draws ("signals", "measure", "reach"); empty takes it away. */
     fun setSketch(tool: String, items: List<Sketch>) = _sketch.update { if (items.isEmpty()) it - tool else it + (tool to items) }
 
-    private val _importOffer = MutableStateFlow<List<SavedPlace>>(emptyList())
+    private val _importOffer = MutableStateFlow(Transfer())
 
-    /** Places of a transfer link, waiting for "Add" (web: TransferImport's dialog). */
-    val importOffer: StateFlow<List<SavedPlace>> = _importOffer.asStateFlow()
+    /** Places and pinned trips of a transfer link, waiting for "Add" (web: TransferImport's dialog). */
+    val importOffer: StateFlow<Transfer> = _importOffer.asStateFlow()
 
     fun acceptImport() {
         val offered = _importOffer.value
-        _importOffer.value = emptyList()
+        _importOffer.value = Transfer()
         // what doesn't fit into the saved places stays out
-        c.places.update { it.copy(saved = mergePlaces(it.saved, offered).saved) }
+        c.places.update { it.copy(saved = mergePlaces(it.saved, offered.places).saved, trips = mergePins(it.trips, offered.trips).pins) }
     }
 
     fun dismissImport() {
-        _importOffer.value = emptyList()
+        _importOffer.value = Transfer()
     }
 
     /**
-     * Adds the places of a GeoJSON, GPX or KML file to the saved ones, as many as fit; how many
-     * were added or put on a list, and how many didn't fit.
+     * Adds the places of a GeoJSON, GPX or KML file to the saved ones, as many as fit, and a
+     * backup's pinned trips; how many places were added or put on a list, and how many didn't fit;
+     * how many trips were added or named.
      */
-    suspend fun importPlaces(text: String): MergedPlaces {
-        val imported = withContext(Dispatchers.Default) { parsePlaces(text) }
+    suspend fun importPlaces(text: String): Pair<MergedPlaces, Int> {
+        val (imported, trips) = withContext(Dispatchers.Default) { parsePlaces(text) to readPins(text) }
+        val pinned = mergePins(c.places.places.value.trips, trips).changed
+        if (pinned > 0) c.places.update { it.copy(trips = mergePins(it.trips, trips).pins) }
         val merged = mergePlaces(c.places.places.value.saved, imported)
         if (merged.added > 0 || merged.updated > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported).saved) }
-        return merged
+        return merged to pinned
     }
 
     private fun offerTransfer(value: String) {
         viewModelScope.launch {
-            val places = withContext(Dispatchers.Default) { readTransfer(value) }
+            val (places, trips) = withContext(Dispatchers.Default) { readTransfer(value) }
             // only what would change something: "Add 3 places" that adds none would be odd
-            val new = newPlaces(c.places.places.value.saved, places)
-            if (new.isEmpty()) _notices.trySend(Notice.TRANSFER_NONE) else _importOffer.value = new
+            val now = c.places.places.value
+            val new = Transfer(newPlaces(now.saved, places), trips.filter { mergePins(now.trips, listOf(it)).changed > 0 })
+            if (new.isEmpty) _notices.trySend(Notice.TRANSFER_NONE) else _importOffer.value = new
         }
     }
 
@@ -3006,6 +3017,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The user's own saved place for one of a shared list's, if any: its card then shows it saved. */
     fun ownOr(place: Place): Place =
         c.places.places.value.saved.firstOrNull { placeKey(it.place) == placeKey(place) }?.place ?: place
+
+    // ---- pinned trips (web: directions/PinnedRoutes.tsx) ----------------------------------------
+
+    /** Pins a trip, or takes its pin away. */
+    fun togglePin(trip: String) = c.places.update { now ->
+        val own = pinOf(now.trips, trip)
+        now.copy(trips = if (own == null) listOf(trip) + now.trips else now.trips - own)
+    }
+
+    fun namePin(trip: String, name: String) = c.places.update { now ->
+        val own = pinOf(now.trips, trip)
+        now.copy(trips = now.trips.map { if (it == own) renamedPin(it, name) else it })
+    }
+
+    /** Opens a pinned trip: from now, and from here if it starts at "Your location". */
+    fun openPin(pin: String) {
+        pinnedTrip(pin)?.let(::onIncoming)
+    }
 
     fun openSaved() = push(Panel.SAVED)
     fun openSettings() = push(Panel.SETTINGS)
@@ -3577,19 +3606,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The link of the trip on the screen, for the web app and this app (web: RouteActions' share). */
-    fun tripLink(forShortcut: Boolean = false): String? {
+    fun tripLink(forShortcut: Boolean = false): String? = prefs.value.serverUrl.ifEmpty { null }?.let { tripLinkOn(it, forShortcut) }
+
+    /** The trip on the screen as a pin (core/text/Pins.kt), which needs no server; null for one that can't be opened again. */
+    fun tripPin(): String? = tripLinkOn("https://pin", forShortcut = true)?.let(::pinOfLink)
+
+    private fun tripLinkOn(serverUrl: String, forShortcut: Boolean): String? {
         val s = _ui.value
         val to = s.to ?: return null
         // a link leaves "my location" empty for whoever opens it: as the destination (a swapped
         // trip) that is no trip, and the user's position isn't put in a link
         if (to.isMyLocation) return null
         val p = prefs.value
-        if (p.serverUrl.isEmpty()) return null
         // A reusable shortcut always leaves now, even when pinned from a scheduled journey. The
         // stays belong to it, the times on the clock were for that day.
         val via = if (!forShortcut) s.via else s.via.map { stop -> stop.copy(visit = stop.visit?.stayMin?.let { Visit(it) }) }
         return directionsLink(
-            p.serverUrl, listOf(s.from) + via + to, p.mode, p.transit, routing,
+            serverUrl, listOf(s.from) + via + to, p.mode, p.transit, routing,
             if (forShortcut) null else s.tripTime, !forShortcut && s.arriveBy, s.outing,
         )
     }

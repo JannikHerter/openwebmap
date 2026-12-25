@@ -801,11 +801,15 @@ places service (or any server on the app's address) offer a later version of the
 The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&mode=…`, with
 their route options and time; the options are the trip's, not stored as the phone's, as in
 the web app), live locations (`/?live=…#k=…`), saved places from another device
-(`/#import=…`) and shared lists (`/#list=…`). The directions panel shares its trip as such a link and saves the route as a
+(`/#import=…`, with the pinned trips) and shared lists (`/#list=…`). The directions panel shares its trip as such a link and saves the route as a
 GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`).
 
+**Pin route** keeps the trip in the app (`ui/PinnedUi.kt`, `core/text/Pins.kt`, a port of the web app's
+[pinned routes](architecture.md#web-app-appsweb)): among the saved places, the first three also as chips on the
+map. One tap pins it, a name can be given after. It opens as the shortcut below: always now.
+
 On supported launchers, **Add route to home screen** asks Android to pin the trip. The
-launcher gets the destination label, mode icon and a random ID. The trip link stays in private
+launcher gets the name of the pinned trip or else the destination, the mode icon and a random ID. The trip link stays in private
 preferences excluded from backup. OpenWebMap plans the trip again with the saved mode and
 stops, leaving now. “Your location” as the start stays empty in the link, so the phone uses its
 location when the shortcut opens. A track's exact path and “Your location” as the destination
