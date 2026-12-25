@@ -211,6 +211,18 @@ At the start hardly any of those trains is late yet. `paper10` and `paper30` are
 questions on the try-out days (seed 8). One of them keeps **nine tenths or more** of what `paper` wins against `today`, in each country: the service can build the
 answer at the start from MOTIS' answers. If not, that needs the search of its own too.
 
+**Result** (240 Swiss and 496 German trips, minutes later than the timetable): `today` 10.8 and 46.7, `paper` 4.9 and 32.1, `paper10` 8.9 and 42.4, `paper30` 10.0 and 40.4. The better one keeps
+32 % in Switzerland and 43 % in Germany. **Not good enough, by far**: backups are worth something only if the list at each stop is complete. The service needs a search of its own.
+
+**How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
+
+| | connections between start and end, median / 90 % / most | trips, median | time, median / 90 % |
+|---|---|---|---|
+| Switzerland, everything | 147,000 / 338,000 / 520,000 | 11,600 | 0.28 / 0.52 s |
+| Germany, trains | 10,000 / 35,000 / 76,000 | 1,300 | 0.03 / 0.06 s |
+
+Too much to hand from MOTIS to another service for each question, and little enough to weigh inside MOTIS, which has the timetable in memory.
+
 ## Data
 
 - Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss
@@ -245,5 +257,5 @@ python3 change_risk.py --compare ch=<model> ch=<model of later days>        # ho
 ```
 
 `ONLY=21,36` replays single questions, `LAPS=1` tells the trips, `LAPS=2` each decision, `NOTICE=120` announces cancellations 2 hours
-before. Trace a few trips before believing an average: that found most mistakes here. The runs above were made on GitHub's
+before, `COUNT=1` counts what one search looks at. Trace a few trips before believing an average: that found most mistakes here. The runs above were made on GitHub's
 runners: 80 Swiss questions take about 10 minutes there, 100 German ones 2.

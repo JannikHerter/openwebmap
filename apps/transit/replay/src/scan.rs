@@ -93,6 +93,8 @@ pub struct Scan<'a> {
     side: Vec<(i32, u32)>,
     line: Vec<(i32, u32)>,
     end_walk: Vec<i32>,
+    /// the same of the last plan
+    near: Vec<i32>,
     dists: Vec<[f32; SPAN]>,
     base: i32,
     lost: f32,
@@ -150,6 +152,7 @@ impl<'a> Scan<'a> {
             side: Vec::new(),
             line: Vec::new(),
             end_walk: vec![NEVER; stops],
+            near: Vec::new(),
             dists: Vec::new(),
             base: 0,
             lost: 0.0,
@@ -339,6 +342,7 @@ impl<'a> Scan<'a> {
         if !forward {
             self.backward(here, model, spread);
         }
+        self.near.clone_from(&self.end_walk);
         self.end_walk[dest as usize] = NEVER;
         w.walks[dest as usize].iter().for_each(|(s, _)| self.end_walk[*s as usize] = NEVER);
     }
@@ -690,6 +694,28 @@ impl<'a> Scan<'a> {
         found.iter().for_each(|t| self.only[*t as usize] = true);
         self.net.extend(found);
         self.narrowed = true;
+    }
+
+    /// How much of the timetable the last plan needed at most: connections and trips that one can catch and that still arrive by its end.
+    pub fn between(&self) -> (usize, usize, usize) {
+        let mut latest = vec![0; self.w.keys.len()];
+        latest.iter_mut().zip(&self.near).for_each(|(l, walk)| *l = if *walk < NEVER { self.lost as i32 - LOST as i32 - walk } else { 0 });
+        let (mut hops, mut trips) = (0, std::collections::HashSet::new());
+        for (dep, c) in self.line.iter().rev() {
+            let (t, to) = (self.w.trip_of[*c as usize], &self.w.calls[*c as usize + 1]);
+            if !trips.contains(&t) && to.arr + self.info[t as usize].late > latest[to.stop as usize] {
+                continue;
+            }
+            trips.insert(t);
+            hops += 1;
+            let s = self.w.calls[*c as usize].stop;
+            let by = &mut latest[s as usize];
+            *by = (*dep + MAYBE).max(*by);
+            for (o, walk) in &self.w.walks[s as usize] {
+                latest[*o as usize] = latest[*o as usize].max(dep + MAYBE - walk);
+            }
+        }
+        (self.line.len(), hops, trips.len())
     }
 
     /// The next stop after this call where the last plan gets off.

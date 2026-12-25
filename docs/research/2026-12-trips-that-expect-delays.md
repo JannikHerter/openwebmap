@@ -13,7 +13,8 @@ the rules, written before the results, the data and the code.
 
 "95 % sure by" was true 97.6 and 94.3 % of the time.
 
-Not compared: what the service recommends since #800. That weighs missed changes too, but once, at the start.
+Not compared: what the service recommends since #800. That weighs missed changes too, but once, at the start. The nearest thing we sent travelling, the best way by the guess, asked for
+once, loses 7.8 and 34.5 minutes.
 
 ## What it means for the product
 
@@ -22,7 +23,11 @@ Not compared: what the service recommends since #800. That weighs missed changes
 - **A cancelled train is news about the next one of its line**, but where a line is closed all day people know it from the notices. An app that
   misses those notices strands its users: in the replay one waited twelve hours in Solothurn.
 - On four of five trips the strategy arrives at the same time as somebody who always takes what arrives first by the usual delays. A backup is worth showing only where it changes something.
-- The strategy asks again at every stop and every few minutes. A plan made once at the start has not been measured, so the app should follow the trip.
+- **Most of it is a good answer at the start, with its backups.** Without any news on the way it keeps 81 % of what the followed strategy wins against today's way of
+  travelling in Switzerland, 68 % in Germany. A better plan without its backups keeps 46 and 56 %. Following the trip comes second: it adds 1.0 and 3.9 minutes.
+- **It can't be put together from ordinary searches.** Among the trips that 30 of them find, the answer at the start keeps 14 % (Switzerland) and 43 % (Germany) of what it wins with all
+  vehicles, and with 10 of them 32 and 30 %. The best backups are often not the quickest way, or trains that are late and look as if they had left. The service needs a search of its own;
+  what it has to look at (147,000 connections in the middle for a Swiss trip) is little enough to do it inside MOTIS.
 - "95 % sure" can't be named for 1 % (Switzerland) and 6 % (Germany) of the trips. Then it must not be shown.
 
 ## What nearly fooled us

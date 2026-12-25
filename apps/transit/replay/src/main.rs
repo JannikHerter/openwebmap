@@ -126,6 +126,14 @@ fn main() {
                         if std::env::var("ONLY").is_ok_and(|o| !o.split(',').any(|o| o == i.to_string())) {
                             continue;
                         }
+                        if std::env::var_os("COUNT").is_some() {
+                            let begun = std::time::Instant::now();
+                            scan.plan(scan::Here { now: q.start, stop: q.from, ready: q.start, aboard: None }, q.to, &learned, true, false);
+                            let took = begun.elapsed();
+                            let (reached, hops, trips) = scan.between();
+                            println!("{name}\t{i}\t{}\t{}\t{reached}\t{hops}\t{trips}\t{}", (q.planned - q.start) / 60, q.rides, took.as_micros());
+                            continue;
+                        }
                         let mut lap = (std::time::Instant::now(), 0, 0);
                         let mut timed = |scan: &Scan, what: &str| {
                             if std::env::var_os("LAPS").is_some() {
