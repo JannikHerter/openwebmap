@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -61,12 +62,15 @@ import androidx.core.net.toUri
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceDescription
+import org.openwebmap.app.core.api.PlaceFacts
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.PlacePhoto
 import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.model.HourAhead
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.hoursAhead
+import org.openwebmap.app.core.place.cardFacts
+import org.openwebmap.app.core.place.factValue
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.nextChange
 import org.openwebmap.app.core.text.openAt
@@ -187,6 +191,56 @@ internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, place: Place
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+    }
+}
+
+private fun factLabel(id: String): Int = when (id) {
+    "population" -> R.string.factPopulation
+    "visitors" -> R.string.factVisitors
+    "students" -> R.string.factStudents
+    "capacity" -> R.string.factCapacity
+    "elevation" -> R.string.factElevation
+    "height" -> R.string.factHeight
+    "length" -> R.string.factLength
+    "area" -> R.string.factArea
+    "depth" -> R.string.factDepth
+    "prominence" -> R.string.factProminence
+    "opened" -> R.string.factOpened
+    "began" -> R.string.factBegan
+    "founded" -> R.string.factFounded
+    "architect" -> R.string.factArchitect
+    "creator" -> R.string.factCreator
+    else -> R.string.factStyle
+}
+
+/** Up to four facts, two in a row: how high, how old, by whom, how many people (web: SightFacts.tsx). */
+@Composable
+internal fun PlaceFactsSection(place: Place, known: PlaceFacts?, locale: Locale) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val units = LocalDistanceUnits.current
+    val facts = remember(place, known) { cardFacts(place, known) }
+    if (facts.isEmpty()) return
+    HorizontalDivider(Modifier.padding(top = 12.dp))
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeFacts"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (row in facts.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (fact in row) Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                Text(stringResource(factLabel(fact.id)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    factValue(fact, units, locale, { resources.getString(R.string.factDecade, it) }, { resources.getString(R.string.factCentury, it) }),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (row.size == 1) Box(Modifier.weight(1f))
+        }
+        // (not for OSM's elevation alone)
+        if (known != null && facts.any { fact -> known.items.any { it === fact } }) Text(
+            "Wikidata",
+            Modifier.clickable(role = Role.Button) { openPage(context, known.url) },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 

@@ -42,6 +42,7 @@ import { PlaceTime } from "./PlaceTime.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
+import { SightFacts } from "./SightFacts.tsx";
 import { withSaved } from "./saved.ts";
 import { useSaved } from "./savedStore.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
@@ -414,6 +415,8 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           <SourceCredit text={media.travel} />
         </p>
       ) : null}
+
+      <SightFacts place={place} known={media?.facts} />
 
       <WeatherWarnings points={[place.lngLat]} />
       <Forecast lngLat={place.lngLat} />

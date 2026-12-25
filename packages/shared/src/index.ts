@@ -396,6 +396,45 @@ export interface PlaceContact {
   url: string;
 }
 
+/**
+ * One fact about a sight or a town ("Height 330 m"), from its Wikidata item. A client leaves out
+ * an `id` it has no words for.
+ */
+export interface PlaceFact {
+  id:
+    | "population"
+    | "visitors"
+    | "students"
+    | "capacity"
+    | "elevation"
+    | "height"
+    | "length"
+    | "area"
+    | "depth"
+    | "prominence"
+    | "opened"
+    | "began"
+    | "founded"
+    | "architect"
+    | "creator"
+    | "style";
+  /** Metres, m² (area), a count, or the year (opened, began, founded). */
+  value?: number;
+  /** `value` is the first year of a decade (1870) or the number of a century (13), not a year. */
+  precision?: "decade" | "century";
+  /** The year a count is from: always there for population, visitors and students. */
+  year?: number;
+  /** Names (architect, creator, style), in the language asked for where Wikidata has them. */
+  text?: string;
+}
+
+export interface PlaceFacts {
+  /** At most four, the best first. */
+  items: PlaceFact[];
+  /** The Wikidata item (CC0). */
+  url: string;
+}
+
 export interface PlaceMediaResponse {
   photos: PlacePhoto[];
   description?: PlaceDescription;
@@ -409,6 +448,8 @@ export interface PlaceMediaResponse {
   skipped?: boolean;
   /** Address and phone from Wikidata, when its item has them. */
   contact?: PlaceContact;
+  /** How high, how old, how many people: for a request that names the kind of place (`cat`). */
+  facts?: PlaceFacts;
 }
 
 // --- Reviews (apps/places /v1/reviews) -----------------------------------------------------

@@ -1,0 +1,733 @@
+{
+  "Q243": {
+    "label": "Eiffel Tower",
+    "claims": {
+      "P2048": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+324",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          },
+          "qualifiers": {
+            "P518": [
+              {
+                "datavalue": {
+                  "value": {
+                    "id": "Q26970842"
+                  }
+                }
+              }
+            ],
+            "P582": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2022-03-15T00:00:00Z",
+                    "precision": 11
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+300",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          },
+          "qualifiers": {
+            "P518": [
+              {
+                "datavalue": {
+                  "value": {
+                    "id": "Q24192182"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "preferred",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+330",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          },
+          "qualifiers": {
+            "P518": [
+              {
+                "datavalue": {
+                  "value": {
+                    "id": "Q26970842"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "P1174": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+7097302",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2014-00-00T00:00:00Z",
+                    "precision": 9
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+5934000",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2016-00-00T00:00:00Z",
+                    "precision": 9
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "preferred",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+6207303",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2017-00-00T00:00:00Z",
+                    "precision": 9
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "P571": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "time": "+1887-01-28T00:00:00Z",
+                "precision": 11
+              }
+            }
+          },
+          "qualifiers": {
+            "P518": [
+              {
+                "datavalue": {
+                  "value": {
+                    "id": "Q27136782"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "P1619": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "time": "+1889-03-31T00:00:00Z",
+                "precision": 11
+              }
+            }
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "time": "+1889-05-15T00:00:00Z",
+                "precision": 11
+              }
+            }
+          }
+        }
+      ],
+      "P84": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "id": "Q778243"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "Q365": {
+    "label": "Cologne",
+    "claims": {
+      "P1082": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+1087353",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2023-12-31T00:00:00Z",
+                    "precision": 11
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+1024621",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2024-12-31T00:00:00Z",
+                    "precision": 11
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "preferred",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+1025523",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2025-12-31T00:00:00Z",
+                    "precision": 11
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "P2044": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+59",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          }
+        }
+      ],
+      "P2046": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+405.02",
+                "unit": "http://www.wikidata.org/entity/Q712226"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2016-00-00T00:00:00Z",
+                    "precision": 9
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "preferred",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+405.01",
+                "unit": "http://www.wikidata.org/entity/Q712226"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2017-12-31T00:00:00Z",
+                    "precision": 11
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "Q3375": {
+    "label": "Zugspitze",
+    "claims": {
+      "P2044": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+2962.06",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          }
+        }
+      ],
+      "P2660": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+1746",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "Q4176": {
+    "label": "Cologne Cathedral",
+    "claims": {
+      "P2048": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+157",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          },
+          "qualifiers": {
+            "P518": [
+              {
+                "datavalue": {
+                  "value": {
+                    "id": "Q200334"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "P2043": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+144.5",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          }
+        }
+      ],
+      "P1174": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+5000000",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2001-00-00T00:00:00Z",
+                    "precision": 9
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+6000000",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2004-00-00T00:00:00Z",
+                    "precision": 9
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "P571": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "time": "+1248-00-00T00:00:00Z",
+                "precision": 9
+              }
+            }
+          }
+        }
+      ],
+      "P1619": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "time": "+1880-10-15T00:00:00Z",
+                "precision": 11
+              }
+            }
+          }
+        }
+      ],
+      "P84": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "id": "Q501406"
+              }
+            }
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "id": "Q696582"
+              }
+            }
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "id": "Q98089"
+              }
+            }
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "id": "Q825230"
+              }
+            }
+          }
+        }
+      ],
+      "P149": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "id": "Q176483"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "Q127429": {
+    "label": "Allianz Arena",
+    "claims": {
+      "P1083": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+66000",
+                "unit": "1"
+              }
+            }
+          },
+          "qualifiers": {
+            "P585": [
+              {
+                "datavalue": {
+                  "value": {
+                    "time": "+2005-00-00T00:00:00Z",
+                    "precision": 9
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "preferred",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+75024",
+                "unit": "1"
+              }
+            }
+          }
+        }
+      ],
+      "P1619": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "time": "+2005-05-30T00:00:00Z",
+                "precision": 11
+              }
+            }
+          }
+        }
+      ],
+      "P84": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "id": "Q308776"
+              }
+            }
+          }
+        }
+      ],
+      "P149": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "id": "Q845318"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "Q4127": {
+    "label": "Lake Constance",
+    "claims": {
+      "P2044": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+397",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          }
+        },
+        {
+          "rank": "preferred",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+395.23",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          }
+        }
+      ],
+      "P2043": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+63",
+                "unit": "http://www.wikidata.org/entity/Q828224"
+              }
+            }
+          }
+        }
+      ],
+      "P2046": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+536",
+                "unit": "http://www.wikidata.org/entity/Q712226"
+              }
+            }
+          }
+        }
+      ],
+      "P4511": [
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+251.14",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          },
+          "qualifiers": {
+            "P1013": [
+              {
+                "datavalue": {
+                  "value": {
+                    "id": "Q10578722"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "rank": "normal",
+          "mainsnak": {
+            "datavalue": {
+              "value": {
+                "amount": "+90",
+                "unit": "http://www.wikidata.org/entity/Q11573"
+              }
+            }
+          },
+          "qualifiers": {
+            "P1013": [
+              {
+                "datavalue": {
+                  "value": {
+                    "id": "Q202785"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

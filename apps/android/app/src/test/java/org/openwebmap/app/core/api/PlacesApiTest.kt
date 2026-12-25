@@ -27,7 +27,8 @@ class PlacesApiTest {
             ok(
                 """{"photos":[{"kind":"photo","source":"Wikimedia Commons","sourceUrl":"https://commons.wikimedia.org/wiki/File:Dom.jpg",
                 "author":"A. Author","license":"CC BY-SA 3.0","url":"/api/places/v1/image/abc?src=x","smallUrl":"/api/places/v1/image/def?src=y"}],
-                "description":{"text":"Der Kölner Dom ist eine Kirche.","source":"Wikipedia","url":"https://de.wikipedia.org/wiki/K%C3%B6lner_Dom","license":"CC BY-SA 4.0","lang":"de"}}""",
+                "description":{"text":"Der Kölner Dom ist eine Kirche.","source":"Wikipedia","url":"https://de.wikipedia.org/wiki/K%C3%B6lner_Dom","license":"CC BY-SA 4.0","lang":"de"},
+                "facts":{"items":[{"id":"height","value":157}],"url":"https://www.wikidata.org/wiki/Q4176"}}""",
             )
         }
         val media = api.media(dom)!!
@@ -42,6 +43,8 @@ class PlacesApiTest {
         assertEquals("Q4176", asked["wikidata"])
         assertEquals("de:Kölner Dom", asked["wikipedia"])
         assertEquals("Kölner Dom", asked["name"])
+        assertEquals("tourism=attraction", asked["cat"])
+        assertEquals(PlaceFact("height", 157.0), media.facts!!.items.single())
         assertNull(asked["image"])
     }
 

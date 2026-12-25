@@ -58,6 +58,23 @@ data class PlaceContact(
     val url: String = "",
 )
 
+/** One fact about a sight or a town from its Wikidata item (shared: `PlaceFact`; shown by core/place/Facts.kt). */
+@Serializable
+data class PlaceFact(
+    val id: String = "",
+    /** Metres, m² (area), a count, or the year (opened, began, founded). */
+    val value: Double? = null,
+    /** "decade": [value] is its first year; "century": its number. */
+    val precision: String? = null,
+    /** The year a count is from. */
+    val year: Int? = null,
+    /** Names (architect, creator, style). */
+    val text: String? = null,
+)
+
+@Serializable
+data class PlaceFacts(val items: List<PlaceFact> = emptyList(), val url: String = "")
+
 @Serializable
 data class PlaceMedia(
     val photos: List<PlacePhoto> = emptyList(),
@@ -70,6 +87,8 @@ data class PlaceMedia(
     val incomplete: Boolean = false,
     /** Address and phone from Wikidata, when its item has them. */
     val contact: PlaceContact? = null,
+    /** How high, how old, how many people (null from a service that doesn't know facts yet). */
+    val facts: PlaceFacts? = null,
 )
 
 /**
@@ -447,6 +466,8 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             // user's language or the local one)
             listOfNotNull(place.name, place.tags["name"]).filter { it.isNotBlank() }.distinct()
                 .joinToString(" / ").takeIf { it.isNotEmpty() }?.let { add("name" to it) }
+            // which facts its Wikidata item is read for
+            if ("wikidata" in place.tags || "wikipedia" in place.tags) place.category?.let { add("cat" to it) }
         }
         val path = "/api/places/v1/media"
         val response = request(path, query, server, preferAsync = onPartial != null) ?: return null
@@ -469,6 +490,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         description = description?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
         travel = travel?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
         contact = contact?.takeIf { it.url.startsWith("https://www.wikidata.org/") },
+        facts = facts?.takeIf { it.url.startsWith("https://www.wikidata.org/") },
     )
 
     /**

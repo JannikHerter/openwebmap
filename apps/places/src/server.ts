@@ -18,6 +18,7 @@ import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
+import { factKind } from "./facts.ts";
 import { type ComplaintLog, validateComplaint } from "./fuel/complaints.ts";
 import type { FuelStore } from "./fuel/store.ts";
 import {
@@ -77,6 +78,7 @@ const wantsEarly = (c: Context) =>
 function mediaQuery(q: Record<string, string>): MediaQuery {
   const lat = num(q.lat);
   const lon = num(q.lon);
+  const kind = factKind(q.cat);
   return {
     ...(lat !== undefined ? { lat } : {}),
     ...(lon !== undefined ? { lon } : {}),
@@ -87,7 +89,8 @@ function mediaQuery(q: Record<string, string>): MediaQuery {
     ...(q.panoramax ? { panoramax: q.panoramax.slice(0, 200) } : {}),
     ...(q.name?.trim() ? { name: q.name.trim().slice(0, 100) } : {}),
     lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
-    ...(q.brief === "1" ? { brief: true } : {}),
+    // (a list row has no facts)
+    ...(q.brief === "1" ? { brief: true } : kind ? { kind } : {}),
   };
 }
 
