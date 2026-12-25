@@ -135,10 +135,25 @@ function reach({ row, at }: Listing): number {
   return lat === undefined || lon === undefined ? 0 : distanceM(at, { lat, lon });
 }
 
+/**
+ * How much further b goes than a. Ends about as far away as each other say nothing: from Berlin the border at
+ * Padborg is further than København behind it. There the file that knows more of the way counts.
+ */
+function beyond(a: Listing, b: Listing): number {
+  const [near, far] = [reach(a), reach(b)];
+  const [aFrom, aTo, bFrom, bTo] = [a.row.tripFrom, a.row.tripTo, b.row.tripFrom, b.row.tripTo].map(
+    point,
+  );
+  const alike = Math.abs(far - near) <= Math.max(far, near) / 10;
+  if (!alike || !aFrom || !aTo || !bFrom || !bTo || distanceM(aTo, bTo) <= SAME_END_M)
+    return far - near;
+  return distanceM(bFrom, bTo) - distanceM(aFrom, aTo);
+}
+
 /** The listing that goes furthest, else the one of the file with most of the board's trains. */
 function furthest(group: Listing[], size: Map<string, number>): Listing {
   return group.reduce((a, b) => {
-    const further = reach(b) - reach(a);
+    const further = beyond(a, b);
     if (Math.abs(further) > SAME_END_M) return further > 0 ? b : a;
     return (size.get(b.feed) ?? 0) > (size.get(a.feed) ?? 0) ? b : a;
   });
@@ -168,7 +183,7 @@ function covered(group: Listing[]): Listing[] {
 /** One row of a train's listings: `kept` with what only the others say. */
 function merged(kept: Listing, goal: Listing, group: Listing[]): StopTime {
   const row = { ...kept.row, place: { ...kept.row.place } };
-  if (reach(goal) - reach(kept) > SAME_END_M) {
+  if (beyond(kept, goal) > SAME_END_M) {
     row.headsign = goal.row.headsign;
     row.tripTo = goal.row.tripTo;
   }
