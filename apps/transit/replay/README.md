@@ -186,8 +186,8 @@ win is the difference between `today` and `strategy`. Judged by the minutes, eac
 | `strategy` | 4.4 | 80.5 % | 100 % | 27.7 | 46.2 % | 100 % |
 
 - **Switzerland: the answer at the start is the product**, following the trip an extra. **Germany: both.**
-- The backups are worth more than the better first plan alone shows: 2.0 minutes in Switzerland, 1.6 in Germany (`once` to `paper`).
-- Following wins another 1.0 (0.6 to 1.7) and 3.9 minutes (2.8 to 5.0).
+- What each part wins: the better first plan 2.6 minutes in Switzerland and 6.9 in Germany (`today` to `once`), its backups 2.0 and 1.6 more (`once` to `paper`).
+- Following the trip adds 1.0 (0.6 to 1.7) and 3.9 minutes (2.8 to 5.0).
 
 ## Can the server find the strategy? (rules of 25 December 2026, 3:35, before the run)
 
