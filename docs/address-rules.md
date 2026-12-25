@@ -319,8 +319,9 @@ An outline of a settlement works alike, but if its rounded middle moves, its who
 Moves by hundreds of metres save less: more villages change sides, and more middles move, and each of them is felt for 15 km.
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
-answers of the whole at once, for everything with a name or an address and the houses along lines. Luxembourg in 46 pieces (237,071 objects), Namur in 406
-(149,418) and Tirol in 428 (126,786): **0 differ**. With a reach
+answers of the whole at once, for everything with a name or an address and the houses along lines: Namur in 286 pieces (149,424 objects, 12
+houses along lines), Tirol in 428 (126,787, 30) and Vienna with its surroundings in 623 (355,194, 143). **0 differ**. Before there were houses
+along lines also Luxembourg in 46 (237,071), 0 too. With a reach
 made smaller on purpose the comparison fails, so it does look.
 
 ## When the address was never there

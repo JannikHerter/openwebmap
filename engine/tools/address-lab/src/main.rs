@@ -381,10 +381,15 @@ fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
             (e.ask(&rules, t, country), houses, along)
         };
         let both = asked.iter().map(|t| (t.id, answers(&all, t), answers(&part, t)));
-        both.map(|(id, all, part)| (all != part, all.1.len(), (id, all, part))).collect::<Vec<_>>()
+        // (only those that differ are kept: a country's answers are big)
+        let seams = both.map(|(id, all, part)| {
+            let houses = all.1.len();
+            (houses, (all != part).then_some((id, all, part)))
+        });
+        seams.collect::<Vec<_>>()
     });
-    let houses: usize = different.iter().flatten().map(|t| t.1).sum();
-    let different: Vec<_> = different.into_iter().flatten().filter(|t| t.0).map(|t| t.2).collect();
+    let houses: usize = different.iter().flatten().map(|t| t.0).sum();
+    let different: Vec<_> = different.into_iter().flatten().filter_map(|t| t.1).collect();
     for (id, all, part) in different.iter().take(10) {
         println!("{id}\n  {all:?}\n  {part:?}");
     }
