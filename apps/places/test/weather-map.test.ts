@@ -62,7 +62,8 @@ function dwd(runs: Record<string, "complete" | "growing"> = { [RUN]: "complete" 
           .map((r) => `<a href="${encodeURIComponent(r)}/">`)
           .join("\n"),
       );
-    if (!runs[run]) return new Response("", { status: 404 });
+    if (!runs[run] || (runs[run] === "growing" && parameter === "U_10M"))
+      return new Response("", { status: 404 });
     if (!file)
       return new Response(
         `"PT000H00M.grib2"${runs[run] === "complete" || parameter === "T_2M" ? '"PT120H00M.grib2"' : ""}`,
@@ -213,6 +214,16 @@ describe("the pictures", () => {
     const later = dwd();
     await new WeatherMap(dir, "test", later.fetchImpl).picture("2026122512-024", "wind");
     expect(later.asked.filter((p) => p.endsWith("PT024H00M.grib2"))).toEqual([]);
+  });
+
+  it("are made for the hour a slider stopped at before those it passed", async () => {
+    const server = dwd();
+    const map = new WeatherMap(dir, "test", server.fetchImpl);
+    await map.hours();
+    const hours = ["027", "030", "033", "036", "039", "042"];
+    await Promise.allSettled(hours.map((h) => map.picture(`2026122512-${h}`, "temperature")));
+    const files = server.asked.flatMap((p) => /T_2M.*PT(\d+)H/.exec(p)?.[1] ?? []);
+    expect(files).toEqual(["027", "030", "033", "042", "039", "036"]);
   });
 
   it("aren't asked for again at once after a failure, nor for hours that don't exist", async () => {

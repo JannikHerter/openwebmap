@@ -140,8 +140,9 @@ function useHours(on: boolean) {
   useEffect(() => {
     if (!on) return;
     const controller = new AbortController();
+    let loadedAt = 0;
     const load = () => {
-      if (document.hidden) return;
+      loadedAt = Date.now();
       setFailed(false);
       fetch(API, { signal: withTimeout(controller.signal) })
         .then((r) => {
@@ -152,9 +153,14 @@ function useHours(on: boolean) {
         .catch(() => !controller.signal.aborted && setFailed(true));
     };
     load();
-    const timer = setInterval(load, REFRESH_MS);
+    const refresh = () => {
+      if (!document.hidden && Date.now() - loadedAt >= REFRESH_MS) load();
+    };
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
       controller.abort();
     };
   }, [on, asked]);
@@ -299,7 +305,7 @@ export function ForecastLayer() {
       view.bounds[1] > bounds[3] ||
       view.bounds[3] < bounds[1]);
   const state: LayerState | undefined =
-    (listFailed && !answer) || failed
+    failed || (listFailed && !there)
       ? "failed"
       : !answer || !there
         ? "loading"

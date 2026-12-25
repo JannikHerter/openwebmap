@@ -294,7 +294,7 @@ middle of the map, and how old the forecast is.
   Crete, Lisbon and Tbilisi are covered.
 - **Costs:** nothing is fetched until somebody looks. An hour then takes 1 MB (temperature) or 2 MB (wind) from
   DWD and ~0.25 s of CPU per picture, in pieces of at most ~0.1 s, and stays on disk
-  (`data/places-cache/weather-map`, 18 MB per run, two runs kept). The eight hours after it are made ahead, three at a
+  (`data/places-cache/weather-map`, 18 MB per run, two runs kept). The eight hours after it are made ahead, two at a
   time. The process grew by 45–70 MB while it made them (measured 2026-12-25). That is too close to
   the 448 MB of `compose.8gb.yml`, which turns the layers off; `PLACES_WEATHER_MAP=0` does so elsewhere. The
   apps then say that the layer can't be loaded, as with a server older than this.

@@ -113,16 +113,23 @@ test("plays the hours one after the other, and from the start again", async () =
 
 test("says when it can't be loaded, is old, or has nothing here", async () => {
   let down = true;
+  let listDown = false;
   const { map } = await open({
     stored: { "map-layers": { temperature: true } },
     routes: {
+      [API]: () => (listDown ? new Response("", { status: 503 }) : Response.json(answer)),
       [`${API}/2026122512-003/temperature`]: () =>
         down ? new Response("", { status: 503 }) : png(fixture.temperature)(),
     },
   });
   const text = () => card("Temperature")?.textContent;
   await waitFor(() => expect(text()).toContain("Can't be loaded right now."));
-  down = false;
+  // (offline neither the hours nor their pictures come)
+  listDown = true;
+  await click(button("Try again"));
+  await tick(100);
+  await waitFor(() => expect(text()).toContain("Can't be loaded right now."));
+  down = listDown = false;
   await click(button("Try again"));
   await waitFor(() => expect(texts(map)).toContain("8°"));
   expect(text()).not.toContain("Can't be loaded");

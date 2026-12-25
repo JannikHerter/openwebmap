@@ -138,8 +138,8 @@ class ForecastFeed(
                 delay(answeredMs + REFRESH_MS - clock())
                 val answer = api.forecastMap()
                 answeredMs = clock()
-                // a refresh that fails keeps the hours there are
-                _ui.update { it.copy(answer = answer ?: it.answer, failed = answer == null && it.answer == null, nowMs = answeredMs) }
+                // a refresh that fails keeps the hours there are, and says nothing new of a picture that failed
+                _ui.update { it.copy(answer = answer ?: it.answer, failed = answer == null && (it.failed || it.answer == null), nowMs = answeredMs) }
                 if (answer != null) show()
             }
         }

@@ -34,6 +34,8 @@ const AHEAD = 8;
 /** Hours made at once: most of the time goes into their downloads, each holds a few MB. */
 const PARALLEL = 3;
 const FETCH_TIMEOUT_MS = 20_000;
+/** For a folder's listing: requests for pictures that are there wait for it, too. */
+const LISTING_TIMEOUT_MS = 6_000;
 /** A field is 1 MB. */
 const MAX_BYTES = 8_000_000;
 
@@ -389,7 +391,15 @@ export class WeatherMap {
 
   /** DWD adds a run's hours as the model computes them, for half an hour. */
   private async complete(run: number): Promise<boolean> {
-    const folders = await Promise.all(FORECAST.map((p) => this.text(folderOf(p, run))));
+    const folders = await Promise.all(
+      FORECAST.map((p) =>
+        this.text(folderOf(p, run)).catch((err: Error) => {
+          // (a parameter's first file isn't there yet)
+          if (err.message.endsWith("HTTP 404")) return "";
+          throw err;
+        }),
+      ),
+    );
     return folders.every((listing) => listing.includes(`"${fileOf(LAST_H)}"`));
   }
 
@@ -400,17 +410,17 @@ export class WeatherMap {
       if (!keep.includes(name.slice(0, 10))) await rm(join(this.dir, name), { force: true });
   }
 
-  private async download(url: string): Promise<Response> {
+  private async download(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
     const res = await this.fetchImpl(url, {
       headers: { "user-agent": this.userAgent },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`ICON-EU ${url.slice(ICON_EU.length)}: HTTP ${res.status}`);
     return res;
   }
 
   private async text(url: string): Promise<string> {
-    return (await this.download(url)).text();
+    return (await this.download(url, LISTING_TIMEOUT_MS)).text();
   }
 
   /** A run's file, only if it holds what its name says. */
@@ -450,12 +460,17 @@ export class WeatherMap {
     return cells.table;
   }
 
-  /** Has the pictures of an hour made, those someone waits for first. */
+  /** Has the pictures of an hour made: first those someone waits for. */
   private make(id: string, kind: Kind, wanted: boolean): Promise<void> {
     const key = `${id}-${kind}`;
     const queued = this.jobs.get(key);
     if (queued) {
       queued.wanted ||= wanted;
+      if (wanted) {
+        // (asked for last)
+        this.jobs.delete(key);
+        this.jobs.set(key, queued);
+      }
       this.start();
       return queued.promise;
     }
@@ -478,11 +493,14 @@ export class WeatherMap {
     return promise;
   }
 
-  /** Starts what fits. The last place is only for hours someone waits for. */
+  /**
+   * Starts what fits. The last place is only for hours someone waits for, of those the one asked
+   * for last goes first: a slider that is dragged asks for every hour on its way.
+   */
   private start(): void {
     const waiting = [...this.jobs].filter(([, j]) => !j.started);
     for (const [key, job] of [
-      ...waiting.filter(([, j]) => j.wanted),
+      ...waiting.filter(([, j]) => j.wanted).reverse(),
       ...waiting.filter(([, j]) => !j.wanted),
     ]) {
       if (this.active >= (job.wanted ? PARALLEL : PARALLEL - 1)) return;
