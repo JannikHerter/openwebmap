@@ -43,7 +43,7 @@ describe("reducer", () => {
       waypoints: [place(6), place(8)],
       categories: ["cafe" as const],
     };
-    const card = reducer(trip, { type: "showPlace", place: place(7), fromAlongRoute: true });
+    const card = reducer(trip, { type: "showPlace", place: place(7) });
     const list = { ...trip, view: "category" as const };
     const inVenue = reducer(trip, { type: "showPlace", place: place(7), fromDirectory: true });
     const directory = { ...card, directory: { query: "garden", kind: null } };

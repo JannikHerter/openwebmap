@@ -8,7 +8,8 @@ import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { SharedListSection, ShareListDialog, useSharedList } from "../place/SharedList.tsx";
-import { groupByList, type SavedPlace, useSaved } from "../place/saved.ts";
+import { groupByList, type SavedPlace } from "../place/saved.ts";
+import { useSaved } from "../place/savedStore.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
@@ -19,6 +20,9 @@ import { Icon } from "./Icon.tsx";
 
 // The card needs the map's view. Its country outlines can wait for the map.
 const AreaCard = lazyNamed(() => import("./AreaCard.tsx"), "AreaCard");
+
+/** So many places of a list at first, and more with each "Show more". */
+const PAGE = 50;
 
 function PlaceList({
   title,
@@ -32,6 +36,7 @@ function PlaceList({
   onShare?: () => void;
 }) {
   const dispatch = useDispatch();
+  const [limit, setLimit] = useState(PAGE);
   if (!places.length) return null;
   return (
     <section className="place-list">
@@ -52,7 +57,7 @@ function PlaceList({
         <h3>{title}</h3>
       )}
       <ul>
-        {places.map((p) => (
+        {places.slice(0, limit).map((p) => (
           <li key={p.id}>
             <button
               type="button"
@@ -82,6 +87,11 @@ function PlaceList({
           </li>
         ))}
       </ul>
+      {places.length > limit ? (
+        <button type="button" className="link-button" onClick={() => setLimit(limit + 4 * PAGE)}>
+          {t("showMorePlaces", { n: places.length - limit })}
+        </button>
+      ) : null}
     </section>
   );
 }

@@ -387,14 +387,17 @@ fn hn_readings(q: &Words, rules: &Rules) -> Vec<(usize, String, Vec<String>)> {
     // "110 00" and "SW1A 2AA" have words that look like house numbers. They are none when
     // another word is one (a postcode in one word, "10115", may be: "Rue du 9 mai 1944").
     let part_of_postcode = |i: usize| postcodes.iter().any(|&(at, n)| n > 1 && (at..at + n).contains(&i));
-    let other_number = (0..words.len()).any(|i| is_hn_word(&words[i]) && !in_postcode(i));
+    let streets = rules.street_numbers(q);
+    let other_number = (0..words.len()).any(|i| is_hn_word(&words[i]) && !in_postcode(i) && !streets[i]);
     // readings of "18/2" and "15-17" don't count towards the limit below: "Straße 7 12 13059
     // Berlin" still reads 12 as the number of "Straße 7"; nor do those without the
     // postcode-looking words: "Allée de la Jeunesse Sacrifiée 1940-1945 22A" and "Rue du 9 mai
     // 1944 50B, 5880 Hesperange" still read the number after the name's
     let mut uncounted = 0;
     for (i, w) in words.iter().enumerate() {
-        if !is_hn_word(w) || (other_number && part_of_postcode(i)) {
+        // (a street's own number, "1974. Sokak 22": read as a house number it finds every street
+        // with a 22 in its name)
+        if !is_hn_word(w) || streets[i] || (other_number && part_of_postcode(i)) {
             continue;
         }
         let digits = w.chars().all(|c| c.is_ascii_digit());
@@ -854,18 +857,21 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     // matched well as typed, or no house was found for a house number
     let postcodes = e.rules().postcodes(&typed);
     let house = readings.iter().any(|(i, ..)| !postcodes.iter().any(|&(at, n)| (at..at + n).contains(i)));
+    // a numbered street alone: "2198. Sokak" elsewhere is a match, but the one here may be "2198 Sk."
+    let numbered = !house && e.rules().street_numbers(&typed).contains(&true);
     let missing_house = |hits: &[Hit], strong: bool| {
-        !strong || (house && !hits.iter().any(|h| matches!(h.target, Target::Hn(_))))
+        !strong || numbered || (house && !hits.iter().any(|h| matches!(h.target, Target::Hn(_))))
     };
     if missing_house(&hits, strong) {
         let mut others = e.rules().rewrites(&typed);
         if let Some(l) = translit::latin(raw, "") {
-            others.insert(0, Rewrite { words: Words::new(&l), same: Vec::new(), country: None, whole: false });
+            others.insert(0, Rewrite { words: Words::new(&l), ..Default::default() });
         }
         // a house "11/3" somewhere doesn't end the search for number 11, flat 3 of the street
         // typed: the scores decide, and between equals the whole number
         let is_house = |h: &Hit| matches!(h.target, Target::Hn(_));
-        let (mut enough, mut found_house) = (strong, hits.iter().any(is_house));
+        let (mut enough, mut found_house) = (strong && !numbered, hits.iter().any(is_house));
+        let mut rewritten: Vec<Target> = Vec::new();
         for r in others {
             if (enough && (!house || found_house)) || e.out_of_time() {
                 break;
@@ -890,6 +896,16 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             let (rfound, rreadings) = gather(&rctx, p, false)?;
             let rq = rerank::Query::new(&format!("{}{rraw}", if q.multi_term { "," } else { "" }));
             let mut scored = score(e, p, &rctx, &rq, &rfound, &rreadings, bias.as_ref(), false, false)?;
+            if !r.quarter.is_empty() {
+                let mut there = Vec::new();
+                for h in scored.hits {
+                    if in_quarter(e, &h, &r.quarter)? {
+                        there.push(h);
+                    }
+                }
+                scored.strong &= !there.is_empty();
+                scored.hits = there;
+            }
             if r.whole {
                 scored.hits.retain(is_house);
                 scored.strong &= !scored.hits.is_empty();
@@ -906,10 +922,26 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 if let Some(d) = &mut h.debug {
                     d.push_str(&format!("; in other words: {rraw:?} - {less}"));
                 }
+                if is_house(&h) {
+                    rewritten.push(h.target);
+                }
                 hits.push(h);
             }
             strong |= scored.strong;
             seen.extend(rfound.keys());
+            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+        }
+        // a house with the whole address: the postcode alone, which has less of it, comes after it
+        // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
+        let best = hits.iter().filter(|_| house).filter(|h| rewritten.contains(&h.target)).map(|h| h.score).max_by(f64::total_cmp);
+        if let Some(best) = best {
+            for h in hits.iter_mut().filter(|h| h.score >= best) {
+                if let Target::Doc(id) = h.target {
+                    if e.doc(id)?.is_some_and(|d| d.flags & model::F_POSTCODE != 0) {
+                        h.score = best - 0.001;
+                    }
+                }
+            }
             hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
@@ -1954,6 +1986,16 @@ fn find_hn_range(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Op
     Ok(None)
 }
 
+/// A house whose own quarter has these words in its name ("fener", "Fener Mah.").
+fn in_quarter(e: &dyn Index, h: &Hit, quarter: &[String]) -> Answer<bool> {
+    let Target::Hn(i) = h.target else { return Ok(false) };
+    let (part, district) = e.house_parts(i)?;
+    Ok([part, district].iter().flatten().any(|n| {
+        let words = word_set(n.values());
+        quarter.iter().all(|w| words.contains(w))
+    }))
+}
+
 /// Some of these names (normalized) appear in the query as whole words, and not just because
 /// the result's own name has them ("Berliner Dom Berlin" names the city; "Berlin Hbf" doesn't).
 fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query, own: &str) -> bool {
@@ -2576,6 +2618,24 @@ mod tests {
     }
 
     #[test]
+    fn a_streets_own_number_is_no_house_number() {
+        let rules = Rules::of(&["tr", "sk"]);
+        let numbers = |s: &str| -> Vec<String> {
+            let mut n: Vec<String> = hn_readings(&Words::new(s), &rules).into_iter().map(|r| r.1).collect();
+            n.dedup();
+            n
+        };
+        assert_eq!(numbers("1974. Sokak 22"), ["22"]);
+        assert_eq!(numbers("13051 sokak 2, Balıkesir"), ["2"]);
+        assert_eq!(numbers("641/1. Sk. No:8 Diyarbakır"), ["8"]);
+        assert_eq!(numbers("4800/A Sokak 5"), ["5"]);
+        assert!(numbers("20. Sokak, Burhaniye").is_empty());
+        // … but "SK" may be the country
+        assert_eq!(numbers("Hlavná 12 SK Bratislava"), ["12"]);
+        assert_eq!(numbers("Hlavná 12, 811 01 SK"), ["12"]);
+    }
+
+    #[test]
     fn house_number_readings_elsewhere() {
         let rules = Rules::of(&["cz", "gb", "hu", "bg", "is"]);
         let r = |s: &str| hn_readings(&Words::new(s), &rules);
@@ -2702,6 +2762,15 @@ mod address_vectors {
             ],
         ),
         (
+            "tr sk",
+            &[
+                "1974 Sokak 22, 07160 Antalya", "Fener Mah. 1974. Sk. No:22/3 07160 Muratpaşa/Antalya", "641/1. Sk. No:8 Diyarbakır",
+                "68-37. Sokak 2, Sivas", "4800/A sokak 5", "13051 sokak 2", "13051 Sk.", "3 Nolu Cadde 2 Milas",
+                "Atatürk Cad. No:12/D Kat:2 Daire:5 Kadıköy/İstanbul", "Lara Cad. No:5, Eski Fener Mah. Antalya", "ATATÜRK CD. 12/A IĞDIR", "19 Mayıs Mah. 6. Cd. No:6 Çerkezköy",
+                "Hlavná 12, 811 01 SK", "Hlavná 12 SK",
+            ],
+        ),
+        (
             "es pt it fr ad mt ee lv lt ua",
             &[
                 "C/ Mayor 1, 3º B, 28013 Madrid", "Avda. de Francia", "Ermou 10, Atina, Yunanistan", "5 Rue du Lac 1003 Lausanne", "Calle Mayor s/n, Madrid", "Plaza Mayor 3, Vic", "Calle Mayor 94-90, Vic", "Rua Augusta 24, 1100-053 Lisboa", "Rua 17 de Setembro 2, 1º Esq., Amadora", "P.za Roma 3, 00184 Roma",
@@ -2722,10 +2791,14 @@ mod address_vectors {
                 let mut words = |r: crate::countries::Rewrite| {
                     let same: std::collections::BTreeMap<_, _> = r.same.into_iter().collect();
                     let whole = r.whole.then(|| whole_readings(&r.words, &rules));
-                    serde_json::json!({
+                    let mut v = serde_json::json!({
                         "whole": whole, "words": r.words.words, "seps": r.words.seps.iter().collect::<String>(), "same": same,
                         "country": r.country,
-                    })
+                    });
+                    if !r.quarter.is_empty() {
+                        v["quarter"] = serde_json::json!(r.quarter);
+                    }
+                    v
                 };
                 all.push(serde_json::json!({
                     "in": q,

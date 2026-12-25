@@ -105,10 +105,12 @@ export interface AppState {
   /** What the pending label covers: dismissing it shows this again. */
   underLabel?: Pick<
     AppState,
-    "view" | "place" | "fromAlongRoute" | "nearbyList" | "directory" | "fromDirectory"
+    "view" | "place" | "overTrip" | "details" | "nearbyList" | "directory" | "fromDirectory"
   >;
-  /** This card was opened from an along-route result. Back resumes the trip. */
-  fromAlongRoute?: boolean;
+  /** This card was opened in directions: the trip stays on the map, and closing resumes it. */
+  overTrip?: boolean;
+  /** Over a trip, the whole card was asked for, not only the small one (`tripCard`). */
+  details?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
   nearbyList?: NearbyList;
   /** The venue directory to restore, or a result with its venue immediately behind it. */
@@ -234,11 +236,16 @@ export type Action =
       place: Place;
       forLabel?: Place;
       lookingUp?: true;
-      fromAlongRoute?: true;
       fromNearby?: NearbyList;
       fromDirectory?: true;
       searched?: boolean | undefined;
+      /** Picked on the map: over a trip the small card again, also from the whole one. */
+      tapped?: true;
     }
+  /** Over a trip on a big screen: the whole card instead of the small one. */
+  | { type: "showDetails" }
+  /** The card's place became a stop of the trip under it (`waypoints`, with it). */
+  | { type: "addCardStop"; waypoints: Array<Place | null> }
   /** Close the card. A pending label only uncovers what was there before the tap. */
   | { type: "closePlace" }
   /** Open the nearby view with one category, optionally around a place. */
@@ -516,6 +523,17 @@ export function labelPending(state: AppState): boolean {
   return state.view === "place" && state.pendingLabel !== undefined;
 }
 
+/** Whether the map shows the trip being planned: in directions, or under a card opened there. */
+export const tripShown = ({ view, overTrip }: AppState): boolean =>
+  view === "directions" || (view === "place" && !!overTrip);
+
+/**
+ * A card opened over the trip, without its details asked for: on big screens a small one on the
+ * map, beside the directions (ui/tripCard.ts).
+ */
+export const tripCard = ({ view, overTrip, details }: AppState): boolean =>
+  view === "place" && !!overTrip && !details;
+
 /** The view, card and trip from before a town's name was tapped. */
 function dismissLabel(state: AppState): AppState {
   const {
@@ -535,7 +553,8 @@ function home(state: AppState): AppState {
     place: _place,
     pendingLabel: _label,
     underLabel: _under,
-    fromAlongRoute: _along,
+    overTrip: _overTrip,
+    details: _details,
     nearbyList: _nearby,
     directory: _directory,
     fromDirectory: _fromDirectory,
@@ -653,13 +672,14 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case "showLabel": {
       const { place, ...rest } = labelPending(state) ? dismissLabel(state) : state;
-      const { view, fromAlongRoute, nearbyList, directory, fromDirectory } = rest;
+      const { view, overTrip, details, nearbyList, directory, fromDirectory } = rest;
       return {
         ...rest,
         view: "place",
         pendingLabel: action.label,
-        underLabel: { view, place, fromAlongRoute, nearbyList, directory, fromDirectory },
-        fromAlongRoute: false,
+        underLabel: { view, place, overTrip, details, nearbyList, directory, fromDirectory },
+        overTrip: tripShown(rest),
+        details: false,
         nearbyList: undefined,
         directory: undefined,
         fromDirectory: false,
@@ -680,7 +700,12 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "place",
         place: action.place,
-        fromAlongRoute: action.fromAlongRoute ?? false,
+        // (also back from what was looked for around such a card)
+        overTrip:
+          tripShown(state) ||
+          ((state.view === "category" || state.view === "reach") && !!state.overTrip),
+        // (looked for from a whole card, or its place found in the search meanwhile: still whole)
+        details: !action.tapped && state.view !== "directions" && !!state.details,
         directory: undefined,
         fromDirectory: action.fromDirectory ?? false,
         searched: action.searched ?? false,
@@ -688,10 +713,33 @@ export function reducer(state: AppState, action: Action): AppState {
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
       };
     }
+    case "showDetails":
+      return tripCard(state) ? { ...state, details: true } : state;
+    case "addCardStop": {
+      const {
+        place: _place,
+        overTrip: _overTrip,
+        details: _details,
+        nearbyList: _nearby,
+        directory: _directory,
+        fromDirectory: _fromDirectory,
+        ...rest
+      } = state;
+      return withWaypoints({ ...rest, view: "directions" }, action.waypoints);
+    }
     case "closePlace": {
       if (labelPending(state)) return dismissLabel(state);
-      if (!state.fromAlongRoute) return home(afterTour(state));
-      const { place: _place, fromAlongRoute: _along, ...rest } = state;
+      if (!state.overTrip) return home(afterTour(state));
+      // back to the small card the details were opened from
+      if (state.details)
+        return {
+          ...state,
+          details: false,
+          nearbyList: undefined,
+          directory: undefined,
+          fromDirectory: false,
+        };
+      const { place: _place, overTrip: _overTrip, ...rest } = state;
       return { ...rest, view: "directions" };
     }
     case "lookedUp":
@@ -781,7 +829,7 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "fillNextWaypoint": {
-      if (state.view !== "directions" || state.picking !== undefined) return state;
+      if (!tripShown(state) || state.picking !== undefined) return state;
       // Edits replace the array. Even a blank at the same index may now be a different stop.
       if (state.waypoints !== action.basedOn) return state;
       const index = state.waypoints.indexOf(null);
@@ -791,7 +839,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "nameWaypoint": {
       // The row may have moved or been replaced, even with a pin at the same spot.
       // Keep navigation's original plan in sync without turning a rename into a reroute.
-      if (state.view !== "directions" && state.view !== "navigating") return state;
+      if (!tripShown(state) && state.view !== "navigating") return state;
       // (its coordinates are the pin's own: a stay set meanwhile made it another object)
       const isPin = (p: Place | null) =>
         p === action.pin || (!!p?.visit && p.lngLat === action.pin.lngLat);
@@ -808,8 +856,9 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, waypoints, ...(plannedWaypoints ? { plannedWaypoints } : {}) };
     }
     case "fillStart": {
-      if (state.view !== "directions" || state.waypoints[0]) return state;
-      return reducer(state, { type: "setWaypoint", index: 0, place: action.place });
+      if (!tripShown(state) || state.waypoints[0]) return state;
+      const { view } = state; // (a card opened meanwhile stays open)
+      return { ...reducer(state, { type: "setWaypoint", index: 0, place: action.place }), view };
     }
     case "setVisit":
       return withWaypoints(
@@ -953,7 +1002,12 @@ export function reducer(state: AppState, action: Action): AppState {
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
     case "openRentals":
-      return { ...state, rentals: { status: "loading", itineraries: [], selectedRoute: 0 } };
+      return {
+        ...state,
+        // (a page of its own, so the small card beside the directions closes)
+        view: "directions",
+        rentals: { status: "loading", itineraries: [], selectedRoute: 0 },
+      };
     case "rentalsLoaded":
       if (!state.rentals) return state;
       return {
@@ -1006,7 +1060,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // faster one found late mustn't take away the turn someone is looking at.
         selectedRoute:
           state.mode === "auto" &&
-          state.view === "directions" &&
+          tripShown(state) &&
           state.routes.length === 1 &&
           !action.inspecting
             ? routeChoices(action.routes).fastest
@@ -1157,7 +1211,8 @@ export function reducer(state: AppState, action: Action): AppState {
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
-        fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
+        overTrip: action.snapshot.overTrip ?? false,
+        details: action.snapshot.details ?? false,
         nearbyList: action.snapshot.nearbyList,
         directory: action.snapshot.directory,
         fromDirectory: action.snapshot.fromDirectory ?? false,
