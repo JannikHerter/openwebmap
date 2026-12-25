@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 3
+  asked: 4
   GH_TOKEN: ${{ github.token }}
   OURS_RUN: 51819196918
 jobs:
@@ -73,9 +73,11 @@ jobs:
       - name: The same questions to all
         run: |
           engines=(); port=2401
-          for i in dump dump-new ours ours-new; do
-            bin=main; case $i in *-new) bin=new;; esac
-            $bin/apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+          # (-05 and -13: the bonus for the municipality, city_around, 0.05 and 0.13 instead of 0.1)
+          for i in dump dump-new ours ours-new ours-new-05 ours-new-13; do
+            bin=main; case $i in *-new*) bin=new;; esac
+            weights=; case $i in *-05) weights=city_around=0.05;; *-13) weights=city_around=0.13;; esac
+            GEOCODER_WEIGHTS=$weights $bin/apps/geocoder/target/release/geocoder serve --index "index-${i%-[01]?}" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
             curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
             engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
           done
@@ -147,7 +149,7 @@ jobs:
               for source, c in sorted(n.items()):
                   print(f"{engine:12} {source} n {c['n']}  first is there {100 * c['there'] / c['n']:.1f} %, in five {100 * c['in five'] / c['n']:.1f} %, first is a house {c['house']}, a street {c['street']}, elsewhere {c['elsewhere']}, nothing {c['nothing']}")
           P
-          python3 -I pc-town.py dump,dump-new,ours,ours-new data/addresses/jsonl/be-*.jsonl | tee out/pc-town.txt
+          python3 -I pc-town.py dump,dump-new,ours,ours-new,ours-new-05,ours-new-13 data/addresses/jsonl/be-*.jsonl | tee out/pc-town.txt
           { echo '```'; cat out/pc-town.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Addresses of the registers
         run: |
@@ -156,7 +158,7 @@ jobs:
           jq -c '.city.default = (.loc // .city.default)' out/register-town.jsonl > out/register-post.jsonl
           jq -c '.city.default = (.pc // "") + " " + .city.default' out/register-post.jsonl > out/register-postcode.jsonl
           port=2401
-          for i in dump dump-new ours ours-new; do
+          for i in dump dump-new ours ours-new ours-new-05 ours-new-13; do
             for s in town post postcode; do
               echo "== $i, $s"
               node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples "out/register-$s.jsonl" --out "out/register-$s-$i.json"
@@ -211,8 +213,9 @@ jobs:
       - name: The questions
         run: |
           engines=(); port=2401
-          for v in main new; do
-            $v/apps/geocoder/target/release/geocoder serve --index "index-$v" --listen "127.0.0.1:$port" > "out/$v.log" 2>&1 &
+          for v in main new new-05 new-13; do
+            weights=; case $v in *-05) weights=city_around=0.05;; *-13) weights=city_around=0.13;; esac
+            GEOCODER_WEIGHTS=$weights ${v%-[01]?}/apps/geocoder/target/release/geocoder serve --index "index-${v%-[01]?}" --listen "127.0.0.1:$port" > "out/$v.log" 2>&1 &
             curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
             engines+=(--engine "$v=http://127.0.0.1:$port"); port=$((port + 1))
           done
@@ -226,7 +229,7 @@ jobs:
           node apps/geocoder/addresses/coverage.ts --engine http://127.0.0.1:2401 --per-source 4000 --samples ../out/register-town.jsonl data/addresses/jsonl/*.jsonl > /dev/null
           jq -c '.city.default = (.loc // .city.default)' ../out/register-town.jsonl > ../out/register-post.jsonl
           port=2401
-          for v in main new; do
+          for v in main new new-05 new-13; do
             for s in town post; do
               echo "== $v, $s"; node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples "../out/register-$s.jsonl" --out "../out/register-$s-$v.json"
             done
