@@ -213,6 +213,12 @@ it). The legal notices link to the page too.
   the board's trains. That one gets the others' further destination, alerts, and platform if it has none. With
   two live reports all listings stay. With the number twice in one file (DELFI's RJX 260 to Salzburg and to München) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
+  **A long-distance train may be there up to 40 minutes apart**, when only one file knows of work on the track: it is listed
+  once, at the time in the file with most of the board's trains (usually the country's own). On 2026-12-29, 2027-01-12 and
+  2027-01-23 we compared all numbers at the 459 stations that such trains reach: 67 were in two files at one station, 2 to 34 minutes apart
+  (ICE 121 Amsterdam – Frankfurt at Köln, ICE 71 at Basel Bad Bf, the TGV 9563, Eurostar 9414), and by their routes each was one train, never two.
+  Both listings stay if they go in opposite directions, if a file has the number twice, or if one has a live report: it may be about the other
+  time.
   On timetable-only boards of 2026-12-29 at 22 stations (Luxembourg, Basel, Geneva, Saarbrücken, Czechia and
   France; not checked: NL, BE, AT, DK, SI) 230 of 6,531 train departures were such second listings (44 of 515
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
