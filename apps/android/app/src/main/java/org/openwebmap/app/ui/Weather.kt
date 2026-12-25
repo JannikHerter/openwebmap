@@ -14,14 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -46,9 +42,9 @@ import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.model.LayerState
 import org.openwebmap.app.core.model.isOldReading
 import org.openwebmap.app.core.model.newestReading
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
@@ -174,61 +170,25 @@ private fun componentsText(components: List<org.openwebmap.app.core.api.AirCompo
 private fun airSource(source: String, license: String) =
     stringResource(if (source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " ($license)"
 
-/** A level's swatch: light ones need an edge on a light surface, very poor one on a dark. */
-@Composable
-private fun AirSwatch(index: Int, modifier: Modifier, faded: Boolean = false) {
-    val shape = RoundedCornerShape(4.dp)
-    Box(
-        modifier
-            .alpha(if (faded) 0.4f else 1f)
-            .background(AIR_COLORS.getOrElse(index) { AIR_COLORS[2] }, shape)
-            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), shape),
-    )
-}
-
 /**
- * The air quality layer's legend (web: AirQualityLayer.tsx): the five levels, that the dots are
- * measurements at stations and nothing between them, the newest reading's time, and what a
- * faded dot means when there is one.
+ * What the air quality layer's legend says (web: AirQualityLayer.tsx): the five levels, that the
+ * dots are measurements at stations and nothing between them, the newest reading's time, and what
+ * a faded dot means when there is one.
  */
 @Composable
-internal fun AirLegend(air: AirUi, onRetry: () -> Unit) {
+internal fun AirScale(air: AirUi) {
     val context = LocalContext.current
-    Surface(
-        Modifier.widthIn(max = 340.dp).testTag("airLegend"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 2.dp,
-    ) {
-        val stations = air.stations
-        if (stations == null && air.failed) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.airUnavailable), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.tryAgain)) }
-            }
-            return@Surface
-        }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val legend = stringResource(R.string.airLegend)
-            Row(Modifier.semantics { contentDescription = legend }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AIR_LEVELS.forEachIndexed { i, level ->
-                    Column(Modifier.weight(1f)) {
-                        AirSwatch(i, Modifier.fillMaxWidth().height(8.dp))
-                        Text(stringResource(level), Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            val muted = MaterialTheme.colorScheme.onSurfaceVariant
-            val latest = stations?.let(::newestReading)?.let(::epochMs)?.let {
-                " · " + stringResource(R.string.airLatest, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME))
-            }.orEmpty()
-            Text(stringResource(R.string.airLayerNote) + latest, style = MaterialTheme.typography.labelSmall, color = muted)
-            if (stations.orEmpty().any { isOldReading(it, air.atMs) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AirSwatch(2, Modifier.size(8.dp), faded = true)
-                    Text(stringResource(R.string.airOld), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall, color = muted)
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LegendSteps(stringResource(R.string.airLegend), AIR_COLORS, AIR_LEVELS.map { stringResource(it) })
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        val latest = air.stations?.let(::newestReading)?.let(::epochMs)?.let {
+            " · " + stringResource(R.string.airLatest, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME))
+        }.orEmpty()
+        Text(stringResource(R.string.airLayerNote) + latest, style = MaterialTheme.typography.labelSmall, color = muted)
+        if (air.stations.orEmpty().any { isOldReading(it, air.atMs) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ScaleSwatch(AIR_COLORS[2], Modifier.size(8.dp).alpha(0.4f))
+                Text(stringResource(R.string.airOld), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall, color = muted)
             }
         }
     }
@@ -308,30 +268,18 @@ private val RADAR_COLORS = listOf(0xFFB4F0FA, 0xFF5AC8FA, 0xFF2878D2, 0xFF32B432
 /**
  * The rain radar's time bar (web: RadarLayer.tsx): play and pause, the frame on a slider (the
  * last hour and two hours of forecast), its time, and the scale from light to heavy rain. With
- * the rest of Europe's radars it says where the forecast is: only in DWD's area.
+ * the rest of Europe's radars it says where the forecast is: only in DWD's area. `state`: why the
+ * map shows no rain radar, or an old one (`radarState`).
  */
 @Composable
-internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Unit, onRetry: () -> Unit) {
+internal fun RadarBar(radar: RadarUi, state: LayerState?, onPick: (String) -> Unit, onPlay: () -> Unit, onRetry: () -> Unit) {
     val context = LocalContext.current
-    Surface(
-        Modifier.widthIn(max = 340.dp).testTag("radarBar"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 2.dp,
-    ) {
+    LegendSurface(Modifier.testTag("radarBar")) {
         val frames = radar.frames
         when {
-            frames == null && radar.failed -> Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.radarUnavailable), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.tryAgain)) }
-            }
-            frames == null -> Text(
-                stringResource(R.string.radarFramesLoading),
-                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // the bar only where there is rain to show, else why not
+            frames == null || state != null && state !is LayerState.Old ->
+                LegendContent(LegendCard("radar", R.drawable.ic_rain, R.string.layerRadar, state, onRetry), onFold = null)
             else -> {
                 val list = frames.frames
                 val current = radar.frame
@@ -375,15 +323,8 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
                                 color = if (current?.forecast == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        val legend = stringResource(R.string.radarLegend)
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics { contentDescription = legend }) {
-                            Text(stringResource(R.string.radarLight), style = MaterialTheme.typography.labelSmall)
-                            Box(
-                                Modifier.padding(horizontal = 6.dp).weight(1f).height(6.dp)
-                                    .background(Brush.horizontalGradient(RADAR_COLORS), RoundedCornerShape(3.dp)),
-                            )
-                            Text(stringResource(R.string.radarHeavy), style = MaterialTheme.typography.labelSmall)
-                        }
+                        LegendBand(stringResource(R.string.radarLegend), RADAR_COLORS, stringResource(R.string.radarLight) to stringResource(R.string.radarHeavy))
+                        if (state != null) Text(stateText(state), Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

@@ -327,12 +327,11 @@ fun MapButtons(
     offlineNote: String? = null,
     /** A tap on that note switches offline mode off (null: it can't, there is no connection). */
     onGoOnline: (() -> Unit)? = null,
-    streetHint: @Composable () -> Unit = {},
     onRadar: (Boolean) -> Unit = {},
     /** The rain radar's time bar, while the radar is on. */
     radarBar: @Composable () -> Unit = {},
-    /** The air quality layer's legend, while it is on. */
-    airLegend: @Composable () -> Unit = {},
+    /** The other layers' legends and states (MapLegends.kt). */
+    legends: @Composable () -> Unit = {},
     onLayers: (MapLayers) -> Unit = {},
     /** The map is tilted: buildings in 3D. */
     tilted: Boolean = false,
@@ -382,10 +381,9 @@ fun MapButtons(
     val details: @Composable ColumnScope.() -> Unit = {
         if (compact) imagery()
         // (above the radar's bar, as the web app's)
-        if (prefs.layers.air) airLegend()
+        legends()
         if (prefs.radar) radarBar()
         if (indoorLevels.size >= 2 && indoorLevel != null) IndoorLevelPicker(indoorLevels, indoorLevel, onIndoorLevel)
-        streetHint()
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
         var tappable by remember { mutableStateOf(onGoOnline != null) }
@@ -490,28 +488,6 @@ fun MapButtons(
             else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), spacing, Alignment.End, details)
             if (compact) Row(horizontalArrangement = spacing, verticalAlignment = Alignment.Bottom) { controls() }
             else controls()
-        }
-    }
-}
-
-@Composable
-internal fun StreetPhotoHint(zoomedOut: Boolean, onDismiss: () -> Unit) {
-    Surface(
-        Modifier.widthIn(max = 240.dp),
-        shape = LabelShape,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-        shadowElevation = 2.dp,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(if (zoomedOut) R.string.streetPhotosZoomIn else R.string.streetPhotosHint),
-                Modifier.weight(1f).padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
-                style = MaterialTheme.typography.labelMedium,
-            )
-            IconButton(onClick = onDismiss, Modifier.testTag("dismissStreetHint")) {
-                OwmIcon(R.drawable.ic_close, stringResource(R.string.close))
-            }
         }
     }
 }

@@ -257,3 +257,11 @@ a card. The credit of the aerial photos (`ImageryCredit`) is not a legend: the l
 it at all times, so it doesn't fold. Relief, globe and 3D buildings explain themselves. While
 navigating, only the rain radar, the air quality and failures are shown, never folded, each in
 its own place on the screen (`.view-navigating .radar-bar` in `styles.css`).
+
+**The Android app has the same parts** (`ui/LayerLegend.kt`: `LegendCard`, `LegendKey`,
+`LegendSteps`, `LegendBand`) and the same states (`core/model/LayerState.kt`). `ui/MapLegends.kt`
+lists the cards: a new layer adds one `LegendCard` there. The keys of the style's layers come
+from the web app: `export-native-style` writes `LEGEND_LAYERS` to `assets/style/legend.json`
+next to the styles, and a new text needs a line in `legendLabel`. What differs: `DrawnState`
+learns from MapLibre's tile events whether tiles failed (`MapController.onTileAction`), and
+there is no "Try again" for tiles, because MapLibre Native asks for them again itself.
