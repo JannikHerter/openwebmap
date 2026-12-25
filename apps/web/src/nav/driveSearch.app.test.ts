@@ -75,3 +75,40 @@ test("a named stop changes active guidance only on Add stop, and driving closes 
     [START, CAFE, END],
   ]);
 });
+
+test("a driver on the road through an enclave finds stops further on", async () => {
+  // Armenia's M2: Karki, where no stop can be, is in between
+  const [start, karki, end]: LngLat[] = [
+    [44.9, 39.79],
+    [44.955, 39.79],
+    [45.3, 39.79],
+  ];
+  const region = { countries: ["am"], bounds: [43.4, 38.8, 46.7, 41.4], roadLimitM: 1_500_000 };
+  const cafe = {
+    features: [
+      {
+        geometry: { type: "Point", coordinates: [45.1, 39.79] },
+        properties: { name: "Cafe Roma", osm_type: "N", osm_id: 1, city: "Areni" },
+      },
+    ],
+  };
+  const { $, device } = await openApp(`/?dir=${start};${end}&names=Start|End&mode=auto`, {
+    position: start,
+    stored: { region },
+    routes: {
+      ...straightRoutes(),
+      "/tiles/region.json": region,
+      "/api/search/api": cafe,
+      "/api/search/brand": cafe,
+    },
+  });
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await device.move(karki as LngLat, { speed: 0, accuracy: 3 });
+  await click(button("Search along route"));
+  const inside = within($("dialog.drive-search[open]") as HTMLElement);
+  await fill(inside.getByRole("searchbox"), "Cafe Roma");
+  await click(inside.getByRole("button", { name: "Search along route" }));
+  await waitFor(() =>
+    expect($<HTMLButtonElement>("dialog.drive-search article button")?.disabled).toBe(false),
+  );
+});

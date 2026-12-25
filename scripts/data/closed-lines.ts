@@ -14,6 +14,8 @@
  *
  * The numbers are what OSM had when somebody last looked. Any other, or an outline with a gap, is an
  * error: an edit in OSM must not open a line, or close another one, without anybody noticing.
+ * What the last number can't see: another road of the open class through the same enclave, or an open
+ * road that lost its class at one end. So ask for a route through it after a build.
  *
  * Only the ways go that have nodes on both sides, or cut a corner of the line. After that no node
  * connects the two sides, so there is no path over the line. The roads inside a closed area stay in

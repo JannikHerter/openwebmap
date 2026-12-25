@@ -216,8 +216,8 @@ class RouterTest {
             val line = encodePolyline(listOf(karki, yeghegnadzor), 6)
             ok("""{"trip":{"summary":{"length":40,"time":3000},"legs":[{"shape":"$line","maneuvers":[{"type":1,"begin_shape_index":0,"length":40,"time":3000}]}]}}""")
         }
-        suspend fun refused(from: LngLat, to: LngLat, headingDeg: Double? = null, reroute: Boolean = false) = try {
-            router.liveRoute(listOf(from, to), TravelMode.CAR, RouteOptions(), "live-1", headingDeg, reroute = reroute)
+        suspend fun refused(from: LngLat, to: LngLat, underway: Boolean = false, reroute: Boolean = false) = try {
+            router.liveRoute(listOf(from, to), TravelMode.CAR, RouteOptions(), "live-1", reroute = reroute, underway = underway || reroute)
             false
         } catch (e: RoutingException) {
             e.noRoute
@@ -225,10 +225,14 @@ class RouterTest {
         setServedRegion(BUILT_IN_REGION.copy(countries = setOf("am")))
         try {
             assertTrue(refused(karki, yeghegnadzor))
-            assertTrue(refused(yeghegnadzor, karki, headingDeg = 90.0, reroute = true))
+            assertTrue(refused(yeghegnadzor, karki, reroute = true))
             assertEquals(0, http.to("/api/route/route").size)
             assertFalse(refused(karki, yeghegnadzor, reroute = true))
-            assertFalse(refused(karki, yeghegnadzor, headingDeg = 90.0))
+            assertFalse(refused(karki, yeghegnadzor, underway = true))
+            // a destination no car gets to: also asked for with a road nearby
+            http.on("/api/route/route") { HttpResponse(400, """{"error_code":442,"error":"No path"}""") }
+            assertTrue(refused(karki, yeghegnadzor, reroute = true))
+            assertTrue(http.to("/api/route/route").any { it.json["locations"].toString().contains("radius") })
         } finally {
             setServedRegion(BUILT_IN_REGION)
         }

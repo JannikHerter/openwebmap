@@ -893,7 +893,7 @@ and the offline regions follow from it. The apps learn it from the server:
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
 (`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
 instead of a request to the router. Armenia's main road M2 runs on through one enclave, so routes lead through there, and
-while navigating the driver's own position may be inside: only the stops ahead are checked.
+while navigating the driver's own position may be inside: only the stops ahead are checked (`underway`).
 
 **Which country a point is in** doesn't depend on the server: `countryAt`
 (`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 53
