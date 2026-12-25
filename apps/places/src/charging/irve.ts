@@ -1,7 +1,7 @@
 import { type PointState, timeOf } from "./live-states.ts";
 import { notPublic } from "./not-public.ts";
 import { CsvRows, evseKey, looksLikeId, looksLikePerson, type PieceParser } from "./parse.ts";
-import { clean, type OnStation, type Plug } from "./site-collector.ts";
+import { clean, MAX_AC_KW, type OnStation, type Plug } from "./site-collector.ts";
 
 /**
  * France's charge points ("Base nationale consolidée IRVE", transport.data.gouv.fr, Licence Ouverte
@@ -42,9 +42,6 @@ class CsvTable implements PieceParser {
 
 /** Who runs a charge point: country and operator code of its id ("FRS28E127475" → "FRS28"). */
 const ownerOf = (id: string) => id.slice(0, 5);
-
-/** AC goes to 43 kW (three phases, 63 A); operators write 43.47 and 44.16 for it too. */
-const MAX_AC_KW = 45;
 
 /**
  * The plugs of a line. The file has one power for the charge point: next to a DC plug it is

@@ -183,16 +183,18 @@ failures holds here too.
 |---|---|---|
 | `/tariffs?limit=1000&offset=…` | 5 pages, 0.1 MB | 6 h |
 | `/locations?limit=1000&offset=…` | 11 pages, 1.5 MB | 6 h ("updated several times a day") |
-| `/status?limit=5000&date_from=…`, all | 4 pages, 2.7 MB (not compressed) | 6 h, with the locations |
-| … the changes since the last poll | ~70 to 160 states, ~25 kB | 2 min |
+| `/status?limit=5000&date_from=…`, all | 5 requests, 2.7 MB (not compressed) | 6 h, with the locations |
+| … the changes since the last poll | 2 requests, ~70 to 160 states each, ~25 kB | 2 min |
 
-That is ~33 requests an hour. The limit is 2,000 in 5 minutes per IP address (answer: HTTP 403).
+That is ~64 requests an hour. The limit is 2,000 in 5 minutes per IP address (answer: HTTP 403).
 
 - **States** come from `/status` only: those inside `/locations` are days to weeks old (of 2,051 charge
   points that had changed in the last hour, 633 had another state there). `date_from` filters by when
   a state reached the SFOE, which isn't in the answer. An answer has at most 5,000 states and doesn't say
   that there are more (the documentation promises a `Link` header), so the next page begins a
-  minute before the median operator's time of the last hundred. No change in the whole country for an
+  minute before the median operator's time of the last hundred, until a page brings nothing new. (A page
+  that isn't full doesn't end it: the SFOE may give fewer at a time one day, and most chargers would
+  silently lose their state.) No change in the whole country for an
   hour means that the table isn't written any more: the counts go.
 - **Sites** are one operator code's charge points within 25 m. Their ids (`bfe:CH*EXA@8.53512,47.37524`)
   have the same form as before the API, so a saved place finds its site where code and position are
@@ -204,7 +206,8 @@ That is ~33 requests an hour. The limit is 2,000 in 5 minutes per IP address (an
   aren't for everyone ("Mitarbeiterparkplatz 1", "Parkplatz 44 (Privat)", "Testumgebung"): 88 sites, left out.
 - **Prices** in francs, new with the API. Where a plug has a tariff of type `AD_HOC_PAYMENT`, only that one
   counts (Migrol has one without a type next to it). eCarUp's include VAT; most others are net with
-  8.1 % and make whole cents (0.4625 → 0.50). `tax_included: "N/A"` isn't a price with VAT. The
+  8.1 % and make whole cents (0.4625 → 0.50). Many have a fee of 0.50, 1.00 or 2.00 an hour, which two
+  decimals a minute can't show ([below](#national-access-points)): no price, for 6 % of the sites. `tax_included: "N/A"` isn't a price with VAT. The
   tariffs don't follow the hour (one of 4,301 had changed within a day), but the rule for those that do
   holds here too.
 - **Fewer operators than before**: Move and TCS are hidden in the SFOE's own list of operators with data
@@ -215,7 +218,7 @@ That is ~33 requests an hour. The limit is 2,000 in 5 minutes per IP address (an
 |---|---|
 | Sites, charge points | 6,057, 17,908 |
 | Charge points with a live state | 86 % (14 % have none at the SFOE: eCarUp 1,169, `EPO` 835, AVIA 389, …) |
-| Sites with a price | 41 % |
+| Sites with a price | 35 % |
 
 **Terms**, read on 2026-12-25 in the documentation ("How to access the data"): "Open use. Must provide the
 source. Use for commercial purposes requires permission of the data owner." and "You must provide the
@@ -338,7 +341,14 @@ have become 0.53 by chance. A tariff with a minimum price has none either. Most 
 Ireland and Lithuania say neither. They look gross but some are net: ESB's fee of 27.52 an hour is
 the €0.50 a minute on its website without VAT. Those have no price. A fee under a condition leaves the
 tariff without a price, except one that begins after some time, as for the OCPDB ("free for the first
-4 hours, then 3.00 an hour" is such a one).
+4 hours, then 3.00 an hour" is such a one). The apps show two decimals. Where that changes a price by
+more than 5 %, the tariff has none: 0.30 an hour is 0.005 a minute, and "0.01" would be double.
+
+**Power:** a Type 2 socket with more than 45 kW of AC (operators write up to 500) has an unknown power.
+Tesla's older chargers have DC on Type 2, and keep theirs.
+
+**After a restart** every feed shows its last sites at once, without counts, before it waits for its turn.
+Switzerland is asked first and France, with its 133 MB, after it.
 
 | 2026-12-25, ~08:15 UTC | FR | FI | LT | IE | GR |
 |---|---|---|---|---|---|

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { inTurn } from "../src/charging/in-turn.ts";
 import { IrveStationParser, namesOf } from "../src/charging/irve.ts";
 import { LIVE_FEEDS, LiveFeed } from "../src/charging/live-feed.ts";
 import { applyStates, type PointState, quietMs, timeOf } from "../src/charging/live-states.ts";
@@ -237,6 +238,8 @@ describe("Switzerland (SFOE)", () => {
       "locations?limit=1000&offset=0",
       "locations?limit=1000&offset=4",
       "status?limit=5000&date_from=2026-10-26T08:15:00.000Z",
+      // a minute before the median time: nothing new, so that was all
+      "status?limit=5000&date_from=2026-12-25T07:57:03.000Z",
     ]);
   });
 
@@ -252,6 +255,7 @@ describe("Switzerland (SFOE)", () => {
     await feed.poll();
     expect(asked.map((u) => u.split("/ocpi/")[1])).toEqual([
       "status?limit=5000&date_from=2026-12-25T08:13:00.000Z",
+      "status?limit=5000&date_from=2026-12-25T08:15:20.000Z",
     ]);
     expect(before).toContainEqual([1, 1, 1]);
     expect(free(sites())).toEqual(
@@ -274,37 +278,41 @@ describe("Switzerland (SFOE)", () => {
     expect(statusOf([feed])[1]?.lastError).toContain("no change since 2026-12-25T08:16:20.000Z");
   });
 
-  it("walks through all states, 5000 at a time, although some arrive late", async () => {
-    const own = json("statuses").data;
-    const minute = 60_000;
-    // one arrives every 10 s; every 50th was reported two days before, and one clock is a year ahead
-    const table = Array.from({ length: 12_000 }, (_, i) => {
-      const arrived = NOW - (12_000 - i) * 10_000;
-      const at = i % 50 ? arrived - 5_000 : arrived - 2880 * minute;
-      const last_updated = new Date(i === 4_990 ? NOW + 365 * 1440 * minute : at).toISOString();
-      const known = own[(12_000 - 1 - i) / 2_000];
-      return {
-        arrived,
-        state: known
-          ? { ...known, last_updated: new Date(arrived).toISOString() }
-          : { ...own[0], location_id: `x${i}`, last_updated },
-      };
-    });
-    const { feed, sites, asked } = setUpSwiss((from) =>
-      table
-        .filter((s) => s.arrived >= from)
-        .slice(0, 5000)
-        .map((s) => s.state),
-    );
-    await feed.poll();
-    expect(asked.filter((u) => u.includes("status"))).toHaveLength(3);
-    // own[0] to own[5], from the first page to the last; the fourth site has no state
-    expect(
-      free(sites())
-        .flat()
-        .filter((n) => n === undefined),
-    ).toHaveLength(1);
-  });
+  it.each([5000, 500])(
+    "walks through all states, %i at a time, although some arrive late",
+    async (most) => {
+      const own = json("statuses").data;
+      const minute = 60_000;
+      // one arrives every 10 s; every 50th was reported two days before, and one clock is a year ahead
+      const table = Array.from({ length: 12_000 }, (_, i) => {
+        const arrived = NOW - (12_000 - i) * 10_000;
+        const at = i % 50 ? arrived - 5_000 : arrived - 2880 * minute;
+        const last_updated = new Date(i === 4_990 ? NOW + 365 * 1440 * minute : at).toISOString();
+        const known = own[(12_000 - 1 - i) / 2_000];
+        return {
+          arrived,
+          state: known
+            ? { ...known, last_updated: new Date(arrived).toISOString() }
+            : { ...own[0], location_id: `x${i}`, last_updated },
+        };
+      });
+      const { feed, sites, asked } = setUpSwiss((from) =>
+        table
+          .filter((s) => s.arrived >= from)
+          .slice(0, most)
+          .map((s) => s.state),
+      );
+      await feed.poll();
+      // the last one brings nothing new; the SFOE could give fewer at a time than it was asked for
+      expect(asked.filter((u) => u.includes("status"))).toHaveLength(most === 5000 ? 4 : 29);
+      // own[0] to own[5], from the first page to the last; the fourth site has no state
+      expect(
+        free(sites())
+          .flat()
+          .filter((n) => n === undefined),
+      ).toHaveLength(1);
+    },
+  );
 
   it("gives up on states that lead nowhere, and shows the sites without", async () => {
     const [state] = json("statuses").data.slice(-1);
@@ -519,6 +527,26 @@ describe("OCPI access points", () => {
     });
   });
 
+  it("doesn't believe AC of more than 43 kW, but Tesla's DC on Type 2", () => {
+    const power = (power_type: string, max_electric_power: number) =>
+      ocpiStation(
+        {
+          coordinates: { latitude: "1", longitude: "2" },
+          evses: [
+            {
+              uid: 1,
+              connectors: [{ standard: "IEC_62196_T2", power_type, max_electric_power }],
+            },
+          ],
+        },
+        () => "1",
+        new Map(),
+      )?.points[0]?.plugs[0]?.powerKw;
+    expect(power("AC_3_PHASE", 150_000)).toBe(0);
+    expect(power("AC_3_PHASE", 43_470)).toBe(43);
+    expect(power("DC", 130_000)).toBe(130);
+  });
+
   it("works out a missing power and leaves out what says nothing", () => {
     const station = ocpiStation(
       {
@@ -659,6 +687,27 @@ describe("ad-hoc prices from OCPI tariffs", () => {
     // a contract's, and one without elements (Lithuania has some)
     expect(tariff([["ENERGY", 0.2]], { ...gross, type: "REGULAR" })).toBeUndefined();
     expect(tariff([], gross)).toBeNull();
+  });
+
+  it("names none that two decimals would change by more than 5 %", () => {
+    const hour = (price: number) => tariff([["TIME", price]], { tax_included: "YES" });
+    // 0.0083 and 0.005 a minute: "0.01" is a fifth more, and double
+    expect(hour(0.5)).toBeNull();
+    expect(hour(0.3)).toBeNull();
+    expect(hour(0.1)).toBeNull();
+    expect(hour(0.6)).toEqual({ currency: "EUR", minute: 0.01 });
+    expect(hour(2.5)).toEqual({ currency: "EUR", minute: 0.04 });
+    // the price of the energy alone would be too low
+    expect(
+      tariff(
+        [
+          ["ENERGY", 0.4],
+          ["TIME", 0.5],
+        ],
+        { tax_included: "YES" },
+      ),
+    ).toBeNull();
+    expect(tariff([["ENERGY", 0]], { tax_included: "YES" })).toEqual({ currency: "EUR", kWh: 0 });
   });
 
   it("names none next to a minimum price", () => {
@@ -867,6 +916,47 @@ describe("which states are believed", () => {
 });
 
 describe("polling", () => {
+  it("shows the last sites of every feed at once, also behind a server that hangs", async () => {
+    mkdirSync(dir, { recursive: true });
+    await setUp("tii").feed.poll();
+    let release = () => {};
+    const hanging = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = LIVE_FEEDS.find((f) => f.source === "bfe");
+    const second = LIVE_FEEDS.find((f) => f.source === "tii");
+    if (!first || !second) throw new Error("feeds");
+    const store = new ChargingStore("test");
+    const asked: string[] = [];
+    const fetchImpl = (async (input: string | URL) => {
+      asked.push(String(input));
+      await hanging;
+      return new Response("", { status: 503 });
+    }) as typeof fetch;
+    const interval = vi.spyOn(globalThis, "setInterval");
+    interval.mockImplementation((() => ({ unref() {} })) as unknown as typeof setInterval);
+    const served = () => [first.country, second.country];
+    for (const spec of [first, second])
+      new LiveFeed(spec, store, served, "test", fetchImpl, dir).start();
+    try {
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+      expect(asked[0]).toContain("bfe.admin.ch");
+      const { locations } = store.inBbox(-30, 30, 40, 75);
+      expect(locations.map((l) => l.source)).toContain("tii");
+      // without counts: those of before the restart may be old
+      expect(locations.flatMap((l) => l.connectors).every((c) => c.available === undefined)).toBe(
+        true,
+      );
+    } finally {
+      release();
+      await inTurn(async () => {});
+    }
+  });
+
+  it("asks Switzerland first", () => {
+    expect(LIVE_FEEDS[0]?.source).toBe("bfe");
+  });
+
   const counted = (sites: Array<{ connectors: Array<{ available?: number }> }>) =>
     sites.flatMap((s) => s.connectors).filter((c) => c.available !== undefined).length;
 

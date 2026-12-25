@@ -4,6 +4,9 @@ import type { OcpdbSite } from "./ocpdb.ts";
 import { OcpdbSites } from "./ocpdb-sites.ts";
 import { looksLikePerson } from "./parse.ts";
 
+/** AC goes to 43 kW (three phases, 63 A); operators write 43.47 and 44.16 for it too. */
+export const MAX_AC_KW = 45;
+
 /** One way to charge at a charge point. */
 export interface Plug {
   plug: PlugType;

@@ -137,34 +137,46 @@ interface SwissState {
 
 /** The most states an answer has. It doesn't say that there are more. */
 const BFE_STATES = 5000;
+/** Enough for all states (18,600 charge points) if the SFOE should give only 500 at a time. */
+const BFE_PAGES = 60;
 /** How far back all states are asked for: older ones only say "out of order". */
 const BFE_BACK_MS = 60 * 86_400_000;
 
 /**
  * The states that reached the SFOE since a time, oldest first. Its time of arrival isn't in the
  * answer, only the operator's, and some are late or have a wrong clock: the next page begins a
- * minute before the median of the last hundred.
+ * minute before the median of the last hundred. It goes on until a page brings nothing new: a short
+ * page can also mean that the SFOE gives fewer at a time now.
  */
 async function swissStates(load: Load, onState: (state: PointState) => void, since: number) {
   let from = since ? since - 2 * 60_000 : Date.now() - BFE_BACK_MS;
-  for (let page = 0; page < 20; page++) {
+  const seen = new Map<string, number>();
+  for (let page = 0; page < BFE_PAGES; page++) {
     const times: number[] = [];
+    let news = false;
     await load(
       `${BFE}/status?limit=${BFE_STATES}&date_from=${new Date(from).toISOString()}`,
       items<SwissState>("data", (s) => {
         const at = timeOf(s.last_updated, "UTC");
         times.push(at);
         const owner = bfeOwner(s);
-        onState({ id: `${owner}:${s.location_id}/${s.evse_uid}`, status: s.status, at, owner });
+        const id = `${owner}:${s.location_id}/${s.evse_uid}`;
+        if (seen.get(id) !== at) news = true;
+        seen.set(id, at);
+        onState({ id, status: s.status, at, owner });
       }),
     );
-    if (times.length < BFE_STATES) return;
+    const full = times.length >= BFE_STATES;
+    if (!news && !full) return;
     const last = times.slice(-101).filter(Number.isFinite);
     const next = (last.sort((a, b) => a - b)[last.length >> 1] ?? 0) - 60_000;
-    if (next <= from) throw new Error(`states: no way on from ${new Date(from).toISOString()}`);
+    // (a few states from the last minutes: there is nothing behind them)
+    if (next <= from && !full) return;
+    if (next <= from || !news)
+      throw new Error(`states: no way on from ${new Date(from).toISOString()}`);
     from = next;
   }
-  throw new Error("states: no end after 20 pages");
+  throw new Error(`states: no end after ${BFE_PAGES} pages`);
 }
 
 /**
@@ -178,7 +190,52 @@ function settledPrice(tariff: OcpiTariff, written: string | undefined, zone: str
   return price && !settled ? null : price;
 }
 
+/** In the order they are asked for after a start: France's 133 MB hold up those behind it. */
 export const LIVE_FEEDS: LiveFeedSpec[] = [
+  {
+    source: "bfe",
+    country: "ch",
+    also: ["li"],
+    sitesEveryS: 6 * 3600,
+    statesEveryS: 120,
+    changesOnly: true,
+    async sites(load, onStation) {
+      const prices = new Map() as Prices;
+      const adHoc = new Set<string>();
+      type Tariff = OcpiTariff & {
+        country_code?: string;
+        party_id?: string;
+        last_updated?: string;
+      };
+      await eachSwiss<Tariff>(load, "tariffs", (tariff) => {
+        const price = settledPrice(tariff, tariff.last_updated, "UTC");
+        if (price === undefined) return;
+        const key = `${bfeOwner(tariff)}/${tariff.id}`;
+        prices.set(key, price);
+        if (tariff.type) adHoc.add(key);
+      });
+      await eachSwiss<OcpiLocation>(load, "locations", (loc) => {
+        const owner = bfeOwner(loc);
+        // a tariff that says it is the ad-hoc one counts before those that don't say what they are
+        for (const e of loc.evses ?? [])
+          for (const c of e.connectors ?? []) {
+            const said = c.tariff_ids?.filter((id) => adHoc.has(`${owner}/${id}`));
+            if (said?.length) c.tariff_ids = said;
+          }
+        // "JOYA (swisscharge)" is the operator of EWZ's and IWB's chargers too
+        const operator = loc.suboperator?.name ? loc.suboperator : (loc.operator ?? null);
+        const station = ocpiStation(
+          { ...loc, operator },
+          (e) => `${owner}:${loc.id}/${e.uid}`,
+          pricesOf(prices, owner),
+        );
+        // the ids as before the API (2026-12): the operator's code and the position
+        if (station) onStation({ ...station, owner });
+      });
+    },
+    // what /locations says about the states is days old
+    states: swissStates,
+  },
   {
     source: "irve",
     country: "fr",
@@ -337,50 +394,6 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
         }),
       );
     },
-  },
-  {
-    source: "bfe",
-    country: "ch",
-    also: ["li"],
-    sitesEveryS: 6 * 3600,
-    statesEveryS: 120,
-    changesOnly: true,
-    async sites(load, onStation) {
-      const prices = new Map() as Prices;
-      const adHoc = new Set<string>();
-      type Tariff = OcpiTariff & {
-        country_code?: string;
-        party_id?: string;
-        last_updated?: string;
-      };
-      await eachSwiss<Tariff>(load, "tariffs", (tariff) => {
-        const price = settledPrice(tariff, tariff.last_updated, "UTC");
-        if (price === undefined) return;
-        const key = `${bfeOwner(tariff)}/${tariff.id}`;
-        prices.set(key, price);
-        if (tariff.type) adHoc.add(key);
-      });
-      await eachSwiss<OcpiLocation>(load, "locations", (loc) => {
-        const owner = bfeOwner(loc);
-        // a tariff that says it is the ad-hoc one counts before those that don't say what they are
-        for (const e of loc.evses ?? [])
-          for (const c of e.connectors ?? []) {
-            const said = c.tariff_ids?.filter((id) => adHoc.has(`${owner}/${id}`));
-            if (said?.length) c.tariff_ids = said;
-          }
-        // "JOYA (swisscharge)" is the operator of EWZ's and IWB's chargers too
-        const operator = loc.suboperator?.name ? loc.suboperator : (loc.operator ?? null);
-        const station = ocpiStation(
-          { ...loc, operator },
-          (e) => `${owner}:${loc.id}/${e.uid}`,
-          pricesOf(prices, owner),
-        );
-        // the ids as before the API (2026-12): the operator's code and the position
-        if (station) onStation({ ...station, owner });
-      });
-    },
-    // what /locations says about the states is days old
-    states: swissStates,
   },
 ];
 
@@ -639,7 +652,13 @@ export class LiveFeed {
     return this.served().includes(this.spec.country) ? Object.values(this.status) : [];
   }
 
+  /**
+   * Shows the last sites at once, before this feed waits for its turn: a server that hangs holds up
+   * the feeds behind it for minutes. (They are read one after the other, as nothing here waits.)
+   */
   start(): void {
+    if (this.served().includes(this.spec.country)) this.loadCached();
+    if (this.sites) this.store.set(this.spec.source, this.sites, new Date(this.sitesAt));
     const run = () => {
       // a slow server: no second turn in the queue meanwhile
       if (this.busy) return;

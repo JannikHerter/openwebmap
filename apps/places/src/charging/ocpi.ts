@@ -2,7 +2,7 @@ import type { ChargePrice, PlugType } from "@openwebmap/shared";
 import { type PointState, timeOf } from "./live-states.ts";
 import { notPublic } from "./not-public.ts";
 import { sameOperator } from "./ocpdb.ts";
-import { clean, type Plug, type Station } from "./site-collector.ts";
+import { clean, MAX_AC_KW, type Plug, type Station } from "./site-collector.ts";
 
 /**
  * Locations, states and tariffs in OCPI's shape, as Switzerland and Lithuania (2.3.0), Ireland
@@ -58,7 +58,10 @@ export interface OcpiLocation {
   evses?: OcpiEvse[];
 }
 
-/** kW of a connector; without one its voltage times its current, as OCPI says. */
+/**
+ * kW of a connector; without one its voltage times its current, as OCPI says. 0 (unknown) for a Type 2
+ * socket with 60 to 500 kW of AC. Tesla's older chargers do have DC on Type 2.
+ */
 function powerOf(c: OcpiConnector): number {
   let w = c.max_electric_power ?? 0;
   if (w <= 0) {
@@ -67,6 +70,7 @@ function powerOf(c: OcpiConnector): number {
     const phases = c.power_type === "AC_3_PHASE" ? (volts >= 380 ? Math.sqrt(3) : 3) : 1;
     w = volts * (c.max_amperage ?? c.amperage ?? 0) * phases;
   }
+  if (c.standard === "IEC_62196_T2" && c.power_type !== "DC" && w > MAX_AC_KW * 1000) return 0;
   return w >= 10_000 ? Math.round(w / 1000) : Math.round(w / 100) / 10;
 }
 
@@ -211,6 +215,14 @@ function limits(
 
 /** Above this a price per minute isn't believed: a unit is wrong (as in ocpdb.ts). */
 const MAX_MINUTE = 2;
+/**
+ * A price as the apps show it, with two decimals; undefined when that changes it by more than 5 %.
+ * CHF 0.30 an hour is 0.005 a minute, and 0.01 would be double.
+ */
+function inCents(price: number): number | undefined {
+  const shown = Math.round(price * 100) / 100;
+  return Math.abs(shown - price) <= price * 0.05 + 1e-9 ? shown : undefined;
+}
 const wholeCents = (price: number) => Math.abs(price * 100 - Math.round(price * 100)) <= 0.06;
 
 /**
@@ -265,9 +277,9 @@ function adHocPrice(t: OcpiTariff, now: number): ChargePrice | undefined {
         if (energyDone && !limited.size) continue;
         const gross = grossOf(price, pc.vat, t.tax_included);
         if (gross === undefined) return undefined;
-        const shown = Math.round(gross * 100) / 100;
-        // Evlink's 0.001 for "none of the above" isn't free charging
-        if (!shown && price) return undefined;
+        const shown = inCents(gross);
+        // (as Evlink's 0.001 for "none of the above", which isn't free charging)
+        if (shown === undefined) return undefined;
         energy.push(shown);
         if (!limited.size) energyDone = true;
       } else if (pc.type === "TIME" || pc.type === "FLAT") {
@@ -294,8 +306,8 @@ function adHocPrice(t: OcpiTariff, now: number): ChargePrice | undefined {
         if (pc.type === "TIME" && freeAtFirst) continue;
         const gross = grossOf(price, pc.vat, t.tax_included);
         if (gross === undefined) return undefined;
-        // `TIME` is per hour. One that rounds to €0.00 a minute would read as none
-        const shown = Math.round((pc.type === "TIME" ? gross / 60 : gross) * 100) / 100;
+        // `TIME` is per hour
+        const shown = inCents(pc.type === "TIME" ? gross / 60 : gross);
         if (!shown || (pc.type === "TIME" && shown > MAX_MINUTE)) return undefined;
         if (pc.type === "TIME") minute = shown;
         else session = shown;
