@@ -101,12 +101,13 @@ pub fn initial(c: &Cch, arcs: impl Iterator<Item = (u32, u32, u32)>) -> (Vec<u32
     (up, dn)
 }
 
-/// Lower triangles, bottom up. Returns the metric and how many triangles it looked at.
-pub fn customize(c: &Cch, up: Vec<u32>, dn: Vec<u32>) -> (Metric, u64) {
+/// Lower triangles, bottom up. Returns the metric and how many triangles it looked at. `inner`: the nodes that ways
+/// may go over here, the others belong to the hierarchy between the parts.
+pub fn customize(c: &Cch, up: Vec<u32>, dn: Vec<u32>, inner: &dyn Fn(usize) -> bool) -> (Metric, u64) {
     let a = c.head.len();
     let mut m = Metric { up, dn, mu: vec![NONE; a], md: vec![NONE; a] };
     let mut tri = 0u64;
-    for v in 0..c.n {
+    for v in (0..c.n).filter(|&v| inner(v)) {
         let r = c.up(v);
         for i in r.clone() {
             let u = c.head[i] as usize;
@@ -135,13 +136,12 @@ pub fn customize(c: &Cch, up: Vec<u32>, dn: Vec<u32>) -> (Metric, u64) {
 }
 
 /// Which arcs a search needs: bit 0 = up (lower → higher), bit 1 = down. The others are longer
-/// than, or as long as, a way over higher nodes, and get that way's weight.
-pub fn needed(c: &Cch, m: &mut Metric) -> Vec<u8> {
-    let mut keep: Vec<u8> =
-        m.up.iter().zip(&m.dn).map(|(&a, &b)| (a < INF) as u8 | ((b < INF) as u8) << 1).collect();
+/// than, or as long as, a way over higher nodes, and get that way's weight. Leaves alone the arcs of nodes that aren't
+/// `inner`: their weights and `keep` have to be right already.
+pub fn needed(c: &Cch, m: &mut Metric, keep: &mut [u8], inner: &dyn Fn(usize) -> bool) {
     // the weights of this node's arcs as they were; those of the nodes above are the best ways already
     let (mut up, mut dn) = (Vec::new(), Vec::new());
-    for v in (0..c.n).rev() {
+    for v in (0..c.n).rev().filter(|&v| inner(v)) {
         let r = c.up(v);
         up.clear();
         dn.clear();
@@ -181,7 +181,11 @@ pub fn needed(c: &Cch, m: &mut Metric) -> Vec<u8> {
             }
         }
     }
-    keep
+}
+
+/// The arcs that lead somewhere, as [`needed`] begins with them.
+pub fn finite(m: &Metric) -> Vec<u8> {
+    m.up.iter().zip(&m.dn).map(|(&a, &b)| (a < INF) as u8 | ((b < INF) as u8) << 1).collect()
 }
 
 /// Renumbers so that every subtree of the elimination tree is contiguous (postorder).

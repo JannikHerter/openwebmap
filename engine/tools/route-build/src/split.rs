@@ -13,14 +13,12 @@ use owm_store::retry;
 pub struct Split {
     /// Before each block of the graph: how many junctions.
     pub nodes: Vec<u32>,
-    /// Of each junction its part, [`NOWHERE`] without a road for cars.
+    /// Of each junction its part.
     pub part: Vec<u16>,
     pub parts: usize,
     /// The roads between parts, one direction of each, from the last to the first cut: pairs of junctions.
     pub cuts: Vec<Vec<(u32, u32)>>,
 }
-
-pub const NOWHERE: u16 = u16::MAX;
 
 /// The junctions and which of them have a road for cars between them, each pair once.
 fn junctions(files: &mut Files, keys: &[BlockKey]) -> (Vec<u32>, Vec<(u32, u32)>, Vec<(i32, i32)>) {
@@ -226,6 +224,14 @@ pub fn split(files: &mut Files, keys: &[BlockKey], most: usize, threads: usize) 
     }
     assert!(left.is_empty(), "a road between two parts that no cut crosses");
     cuts.reverse();
-    let part = with.iter().map(|&v| if v == NONE { NOWHERE } else { part[v as usize] }).collect();
+    // one without a road to another stays with the one before it
+    let mut last = 0;
+    let part = with
+        .iter()
+        .map(|&v| {
+            last = if v == NONE { last } else { part[v as usize] };
+            last
+        })
+        .collect();
     Split { nodes, part, parts: usize::from(parts) + 1, cuts }
 }
