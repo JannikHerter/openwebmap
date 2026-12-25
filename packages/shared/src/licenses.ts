@@ -106,6 +106,20 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://data.gov.hr/otvorena-dozvola" }),
   },
   {
+    // Serbia's and Strætó's in Iceland (their timetables)
+    re: /\bSODL\b/g,
+    url: (m) => ({ text: m[0], url: "https://data.gov.rs/sr/pages/legal/terms/" }),
+  },
+  {
+    // Madrid's (its timetables)
+    re: /\bCRTM open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.crtm.es/licencia-de-uso" }),
+  },
+  {
+    re: /\bStrætó open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.straeto.is/en/open-data" }),
+  },
+  {
     // the Italian state's (its fuel prices)
     re: /\bIODL 2\.0(?![\w.])/g,
     url: (m) => ({ text: m[0], url: "https://www.dati.gov.it/iodl/2.0/" }),

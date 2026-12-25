@@ -29,9 +29,12 @@ Before the import, per file
    only the networks without a usable file of their own are taken, with their stops
    (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
-   the class of a long-distance train. Two more ways (`rail_class`): all plain rail in the file of an operator
-   that has only such trains, and in SNCF's file the class of the product that the stop ids name.
-   There a line with trains of two classes, or trains and coaches, becomes two lines. Eurostar's and
+   the class of a long-distance train. Three more ways (`rail_class`): all plain rail in the file of an operator
+   that has only such trains, in SNCF's file the class of the product that the stop ids name, and in ÖBB's
+   the class before the train's number ("RJX 662", which becomes the line's name).
+   There a line with trains of two classes, or trains and coaches, becomes two lines. Where a file says it by
+   line, the list names the lines and their class, with a name if theirs says nothing (`rail_lines`: Norway's
+   F4 to F7, Ireland's "rail"). Eurostar's and
    Trenitalia's trains get those names for a line name too (`rail_name`): the files have "NLAMA -> FRPNO"
    and "Milano Centrale/Paris-Gare-de-Lyon". SNCF's file has the train numbers in the column for the
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
@@ -49,7 +52,8 @@ Before the import, per file
    stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
 
-Everything else is copied byte for byte: stops, their names and coordinates, times.
+Everything else is copied byte for byte (stops, their names and coordinates, times), only empty lines
+are left out: MOTIS can stop reading the file there.
 
 In the import ([MOTIS](https://github.com/motis-project/motis) 2.11.4, open source, with the
 settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes; its loader is

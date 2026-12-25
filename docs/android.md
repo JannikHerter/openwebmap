@@ -404,9 +404,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   starts (then they are behind the button), or says to zoom in or that the area has none
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
 - **3D terrain** (online, on the phone or tablet). Turn on Terrain and 3D in Layers, in either
-  order. The full-screen viewer opens at the current location. Switch between the map and
-  satellite imagery, pinch to zoom, rotate or tilt with two fingers. Close or Back returns to
-  the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
+  order. The full-screen viewer opens where the map is, anywhere in the served region
+  (`core/geo/ServedRegion.kt`), with as much room around it as in the web app on a phone.
+  Switch between the map and satellite imagery, pinch to zoom, rotate or tilt with two fingers.
+  Close or Back returns to the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
   on the native map. Tilting that map by gesture still just raises buildings.
   MapLibre Native 13.8 supports hillshade but cannot raise the ground
   ([upstream work](https://github.com/maplibre/maplibre-native/pull/4190)). For this view
