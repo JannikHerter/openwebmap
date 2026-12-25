@@ -217,6 +217,8 @@ class EvTest {
     fun `keeps the reserve on the way to the first charger where it can`() = runTest {
         chargersAt(20, 35, 180)
         assertEquals("km20", ids(long, battery(250, 30))?.first())
+        chargersAt(10, 35, 180)
+        assertEquals("km10", ids(long, battery(250, 30))?.first())
         chargersAt(35)
         assertEquals("km35", ids(long.take(101), battery(250, 30))?.first())
     }

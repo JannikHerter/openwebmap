@@ -947,7 +947,12 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
         plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
         plan.load == Load.ERROR -> note(R.string.evUnavailable, error = true)
         stops == null -> note(R.string.evNoCharger, error = true)
-        stops.isEmpty() -> note(R.string.evCovered)
+        stops.isEmpty() -> {
+            val charges = chargePlan(emptyList(), plan.route.lengthM, options.battery, plan.charged)
+            // (in the order of the route, as the stops above)
+            val there = charges.others.joinToString("") { " " + stringResource(R.string.evFromTo, charge(it.arrive), charge(it.leave)) + "." }
+            note(R.string.evCovered, more = "$there ${arrival(charges)}")
+        }
         else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evStops")) {
             val charges = chargePlan(stops, plan.route.lengthM, options.battery, plan.charged)
             Row(verticalAlignment = Alignment.CenterVertically) {

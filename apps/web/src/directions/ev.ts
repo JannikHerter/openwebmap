@@ -239,6 +239,7 @@ export async function planChargingStops(
   let usual = reach.start;
   let most = reach.need;
   let held = battery.startM;
+  let first = true;
   do {
     // a stop the user already added within reach: charge there and go on from it (with some
     // slack: driving to it is a small detour the straight projection doesn't see)
@@ -252,11 +253,13 @@ export async function planChargingStops(
       // of the trip is within range from there
       const last = total - from <= usual + reach.fast;
       const best = Math.max(from + usual * 0.6, last ? total - reach.fast : 0);
-      const windows: { from: number; to: number; prefer: "far" | "middle" }[] = [
-        { from: best, to: from + usual, prefer: last ? "middle" : "far" },
-        // none there: rather charge slowly to the top and get further, then stop early
-        { from: from + usual, to: from + most, prefer: "far" },
-        { from: from || stops.length ? from + usual * 0.1 : 0, to: best, prefer: "far" },
+      const further = { from: from + usual, to: from + most, prefer: "far" as const };
+      const earlier = { from: first ? 0 : from + usual * 0.1, to: best, prefer: "far" as const };
+      const windows = [
+        { from: best, to: from + usual, prefer: last ? ("middle" as const) : ("far" as const) },
+        // none there: rather charge slowly to the top and get further, then stop early.
+        // But at the start getting further uses up the reserve.
+        ...(first ? [earlier, further] : [further, earlier]),
       ];
       let stop: ChargingStop | undefined;
       for (const w of windows) {
@@ -282,6 +285,7 @@ export async function planChargingStops(
     usual = reach.fast;
     most = reach.full;
     held = battery.fullM;
+    first = false;
   } while (total - from > most);
   return stops;
 }

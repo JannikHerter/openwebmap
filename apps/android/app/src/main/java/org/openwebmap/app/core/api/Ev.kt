@@ -244,6 +244,7 @@ suspend fun planChargingStops(
     var usual = battery.startReach
     var most = battery.needReach
     var held = battery.startM
+    var first = true
     do {
         // a stop the user already added within reach: charge there and go on from it
         val existing = charged.lastOrNull { it > from && it <= from + min(most * SLACK, held) }
@@ -254,12 +255,12 @@ suspend fun planChargingStops(
             // of the trip is within range from there
             val last = total - from <= usual + battery.fastReach
             val best = max(from + usual * 0.6, if (last) total - battery.fastReach else 0.0)
-            val windows = listOf(
-                Window(best, from + usual, middle = last),
-                // none there: rather charge slowly to the top and get further, then stop early
-                Window(from + usual, from + most),
-                Window(if (from > 0 || stops.isNotEmpty()) from + usual * 0.1 else 0.0, best),
-            )
+            val further = Window(from + usual, from + most)
+            val earlier = Window(if (first) 0.0 else from + usual * 0.1, best)
+            // none in the first: rather charge slowly to the top and get further, then stop early.
+            // But at the start getting further uses up the reserve.
+            val windows = listOf(Window(best, from + usual, middle = last)) +
+                if (first) listOf(earlier, further) else listOf(further, earlier)
             val stop = windows.firstNotNullOfOrNull { w ->
                 if (w.to <= w.from) return@firstNotNullOfOrNull null
                 val answers = coroutineScope {
@@ -286,6 +287,7 @@ suspend fun planChargingStops(
         usual = battery.fastReach
         most = battery.fullReach
         held = battery.fullM
+        first = false
     } while (total - from > most)
     return stops
 }

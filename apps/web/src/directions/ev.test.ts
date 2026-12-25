@@ -237,6 +237,8 @@ describe("planChargingStops", () => {
   it("keeps the reserve on the way to the first charger where it can", async () => {
     chargersAt(20, 35, 180);
     expect((await ids(long, battery(250, 30)))?.[0]).toBe("km20");
+    chargersAt(10, 35, 180);
+    expect((await ids(long, battery(250, 30)))?.[0]).toBe("km10");
     chargersAt(35);
     expect((await ids(long.slice(0, 101), battery(250, 30)))?.[0]).toBe("km35");
   });
