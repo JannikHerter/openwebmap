@@ -443,6 +443,7 @@ fn connection(
                     deadline::set(Some(Instant::now() + limits.deadline));
                     let r = route(engine, path, query);
                     deadline::set(None);
+                    crate::keep::check();
                     r
                 }
                 None => (503, error_body("busy, try again")),

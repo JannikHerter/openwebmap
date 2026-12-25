@@ -6,19 +6,28 @@
 //! early as one that was read once, and a known address waits for the disk again.
 //!
 //! So the pages are locked once a search has touched them (`mlock2` with `MLOCK_ONFAULT`; nothing
-//! is read ahead for it). Above the limit all are let go: they stay cached as long as the kernel has
-//! room, and those used again are locked again. It needs the right to lock memory
+//! is read ahead for it). Above the limit the index is let go part by part, each time from where it
+//! stopped, until there is room again: those pages stay cached as long as the kernel has room for them, and
+//! the ones used again are locked again. It needs the right to lock memory
 //! (`ulimits: memlock` in docker-compose.yml). Without it all is as if this didn't exist.
 
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
 
-/// How often the size is looked at. Between two looks the searches can lock more than the limit:
-/// what the disk delivers in that time.
-const EVERY: Duration = Duration::from_secs(1);
+static KEEP: OnceLock<Keep> = OnceLock::new();
 
-/// The mapped files of the index: where they are in memory, and their length.
+struct Keep {
+    kept: Kept,
+    most: u64,
+    /// The part that is let go next. None when that failed and nothing is kept any more.
+    next: Mutex<Option<usize>>,
+}
+
+/// How much of the index is let go at once. Of its 16 GB only what is locked in there counts.
+const PART: usize = 16 << 20;
+
+/// The mapped files of the index in parts: where they are in memory, and their length.
 struct Kept(Vec<(usize, usize)>);
 
 impl Kept {
@@ -30,67 +39,106 @@ impl Kept {
             path.strip_prefix(dir)?.strip_prefix('/')?;
             let (from, to) = line.split_whitespace().next()?.split_once('-')?;
             let (from, to) = (usize::from_str_radix(from, 16).ok()?, usize::from_str_radix(to, 16).ok()?);
-            Some((from, to - from))
+            Some((from, to))
         };
-        Kept(maps.lines().filter_map(part).collect())
+        let files = maps.lines().filter_map(part);
+        Kept(
+            files
+                .flat_map(|(from, to)| (from..to).step_by(PART).map(move |at| (at, PART.min(to - at))))
+                .collect(),
+        )
     }
 
     /// From now on a page is locked when it is used first, and those in use already are too.
     fn lock(&self) -> io::Result<()> {
-        self.each(|at, len| unsafe { libc::mlock2(at, len, libc::MLOCK_ONFAULT as _) })
+        self.0.iter().try_for_each(|&part| lock(part))
     }
 
-    /// Lets all pages go. They stay in the kernel's cache, but the process has to ask for them
-    /// again: that is how the next `lock` finds only those still in use.
     fn let_go(&self) -> io::Result<()> {
-        // SAFETY: the mappings are read-only and of files, so a dropped page comes back the same.
-        // They live as long as the process: `serve` never closes the index.
-        self.each(|at, len| unsafe {
-            match libc::munlock(at, len) {
-                0 => libc::madvise(at, len, libc::MADV_DONTNEED),
-                failed => failed,
-            }
-        })
-    }
-
-    fn each(&self, f: impl Fn(*mut libc::c_void, usize) -> libc::c_int) -> io::Result<()> {
-        for &(at, len) in &self.0 {
-            if f(at as *mut libc::c_void, len) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        Ok(())
+        self.0.iter().try_for_each(|&part| let_go(part))
     }
 }
 
-/// Bytes of mapped files the process has in memory, from the text of /proc/self/status: the locked
+fn lock((at, len): (usize, usize)) -> io::Result<()> {
+    // SAFETY: changes only how the kernel treats the pages
+    done(unsafe { libc::mlock2(at as *const libc::c_void, len, libc::MLOCK_ONFAULT as _) })
+}
+
+/// Lets a part's pages go. They stay in the kernel's cache, but the process has to ask for them
+/// again: that is how the next `lock` finds only those still in use.
+fn let_go((at, len): (usize, usize)) -> io::Result<()> {
+    // SAFETY: the mappings are read-only and of files, so a dropped page comes back the same.
+    // They live as long as the process: `serve` never closes the index.
+    unsafe {
+        done(libc::munlock(at as *const libc::c_void, len))?;
+        done(libc::madvise(at as *mut libc::c_void, len, libc::MADV_DONTNEED))
+    }
+}
+
+fn done(result: libc::c_int) -> io::Result<()> {
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Bytes of mapped files the process has in memory, from the text of /proc/self/statm: the locked
 /// pages, and a few MB of the program itself. (The cgroup's `unevictable` would miss pages that
 /// another process read first.)
-fn mapped(status: &str) -> Option<u64> {
-    let kb = status.lines().find_map(|l| l.strip_prefix("RssFile:"))?;
-    Some(kb.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()? * 1024)
+fn mapped(statm: &str) -> Option<u64> {
+    // pages: all, in memory, of these from files, …
+    let pages: u64 = statm.split_whitespace().nth(2)?.parse().ok()?;
+    // SAFETY: only reads a constant
+    Some(pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64)
 }
 
-/// Keeps up to `most` bytes of the open index in `dir` in memory, in a thread of its own.
+/// Keeps up to `most` bytes of the open index in `dir` in memory, once per process. `check` holds
+/// the limit.
 pub fn start(dir: &Path, most: u64) -> io::Result<()> {
     let dir = dir.canonicalize()?;
     let kept = Kept::of(&std::fs::read_to_string("/proc/self/maps")?, &dir.to_string_lossy());
+    if kept.0.is_empty() {
+        return Err(io::Error::other(format!("no mapped files in {}", dir.display())));
+    }
     if let Err(e) = kept.lock() {
         let _ = kept.let_go();
         return Err(e);
     }
-    std::thread::Builder::new().name("keep".into()).spawn(move || loop {
-        std::thread::sleep(EVERY);
-        let now = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| mapped(&s)).unwrap_or(0);
-        if now > most {
-            if let Err(e) = kept.let_go().and_then(|()| kept.lock()) {
-                eprintln!("the index's pages are no longer kept in memory: {e}");
-                let _ = kept.let_go();
-                return;
-            }
-        }
-    })?;
+    let _ = KEEP.set(Keep { kept, most, next: Mutex::new(Some(0)) });
     Ok(())
+}
+
+/// After every search, before the next one gets its place: above the limit, lets go of parts of the index
+/// until an eighth of it is free. Locked pages can't be taken back when the container is full, and searches
+/// whose pages are cached lock gigabytes in a second. So this doesn't wait for a timer, and other searches
+/// wait here until it is done: above the limit is at most what the searches in progress use.
+pub fn check() {
+    let Some(keep) = KEEP.get() else { return };
+    // (unknown: as if it were too much)
+    let now =
+        || std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| mapped(&s)).unwrap_or(u64::MAX);
+    if now() <= keep.most {
+        return;
+    }
+    let mut next = keep.next.lock().unwrap_or_else(|e| e.into_inner());
+    if now() <= keep.most {
+        return;
+    }
+    let parts = &keep.kept.0;
+    for _ in 0..parts.len() {
+        let Some(part) = *next else { return };
+        if let Err(e) = let_go(parts[part]).and_then(|()| lock(parts[part])) {
+            eprintln!("the index's pages are no longer kept in memory: {e}");
+            let _ = keep.kept.let_go();
+            *next = None;
+            return;
+        }
+        *next = Some((part + 1) % parts.len());
+        if now() <= keep.most / 8 * 7 {
+            return;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -102,18 +150,22 @@ mod tests {
         let maps = "\
 55d0c000-55d0e000 r-xp 00000000 08:01 11       /usr/local/bin/geocoder
 7f0000000000-7f0000003000 r--s 00000000 08:01 12       /data/index/docs.bin
-7f0000010000-7f0000011000 r--s 00000000 08:01 13       /data/index/tantivy/a b.idx
-7f0000020000-7f0000021000 r--s 00000000 08:01 14       /data/index-old/docs.bin
-7f0000030000-7f0000031000 rw-p 00000000 00:00 0 
+7f0000010000-7f0001011000 r--s 00000000 08:01 13       /data/index/tantivy/a b.idx
+7f0002020000-7f0002021000 r--s 00000000 08:01 14       /data/index-old/docs.bin
+7f0002030000-7f0002031000 rw-p 00000000 00:00 0 
 7ffd00000000-7ffd00021000 rw-p 00000000 00:00 0        [stack]
 ";
-        assert_eq!(Kept::of(maps, "/data/index").0, [(0x7f0000000000, 0x3000), (0x7f0000010000, 0x1000)]);
+        assert_eq!(
+            Kept::of(maps, "/data/index").0,
+            [(0x7f0000000000, 0x3000), (0x7f0000010000, PART), (0x7f0001010000, 0x1000)]
+        );
     }
 
     #[test]
     fn reads_how_much_is_mapped() {
-        assert_eq!(mapped("Name:\tgeocoder\nRssAnon:\t  9 kB\nRssFile:\t   12 kB\n"), Some(12 * 1024));
-        assert_eq!(mapped("Name:\tgeocoder\n"), None);
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+        assert_eq!(mapped("5000 90 12 30 0 40 0\n"), Some(12 * page));
+        assert_eq!(mapped(""), None);
     }
 
     /// kB of a mapping that are locked, by the kernel's count.
