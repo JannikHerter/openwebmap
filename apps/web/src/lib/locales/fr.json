@@ -132,6 +132,7 @@
   "directionsToHere": "Itinéraire vers ici",
   "whatsHere": "Qu'y a-t-il ici ?",
   "droppedPin": "Repère placé",
+  "placeDetails": "Détails",
   "save": "Enregistrer",
   "saved": "Enregistré",
   "savedFull": "Non enregistré : vous avez déjà {max} lieux enregistrés, le maximum possible. Supprimez d'abord un lieu dont vous n'avez plus besoin.",
