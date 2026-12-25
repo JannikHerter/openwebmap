@@ -469,7 +469,6 @@
     <string name="alongAt">efter %1$s</string>
     <string name="offRoute">%1$s fra ruten</string>
     <string name="addAsStop">Tilføj som stop</string>
-    <string name="addListOrNote">Tilføj en liste eller en note</string>
     <string name="vehicleCar">Bil</string>
     <string name="vehicleMotorcycle">Motorcykel</string>
     <string name="vehicleScooter">Knallert / scooter (45 km/t)</string>
@@ -710,8 +709,6 @@
     <string name="sharedListFull">Du har ikke plads til flere gemte steder: %1$s tilføjet, %2$s var der ikke plads til.</string>
     <string name="sharedListInvalid">Denne delte liste kan ikke åbnes: Linket er ufuldstændigt eller beskadiget. Bed om at få det igen eller om at få listen som en fil.</string>
     <string name="cancel">Annuller</string>
-    <string name="placeList">Liste</string>
-    <string name="placeListNone">Gemte steder</string>
     <string name="placeNote">Note</string>
     <string name="placeNoteHint">Kun på denne enhed</string>
     <string name="transferNone">Ingen nye steder i dette link.</string>

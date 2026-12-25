@@ -27,11 +27,12 @@ import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineNotice.tsx";
+import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
-import { groupByList } from "./place/saved.ts";
+import { placeOnly } from "./place/saved.ts";
 import { useSaved } from "./place/savedStore.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
@@ -76,6 +77,7 @@ const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
 const SettingsPanel = lazyNamed(() => import("./ui/SettingsPanel.tsx"), "SettingsPanel");
+const SavedPanel = lazyNamed(() => import("./place/SavedPanel.tsx"), "SavedPanel");
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
@@ -265,7 +267,8 @@ function SearchBar({ opening }: { opening: boolean }) {
   // all saved places, by list: on phones this is the way to reach them
   const suggestions = useMemo(
     () => [
-      ...groupByList(saved).flatMap((g) => g.places),
+      // (each once: a place can be on several lists)
+      ...new Set(groupByList(saved).flatMap((g) => g.places)),
       ...recent.filter((r) => !saved.some((s) => s.id === r.id)).slice(0, 4),
     ],
     [saved, recent],
@@ -282,6 +285,8 @@ function SearchBar({ opening }: { opening: boolean }) {
 
   function goBack() {
     if (view === "place") return closePlace();
+    // (only opened from inside the app: from the home screen, or a list from all the lists)
+    if (view === "saved") return window.history.back();
     // A list around a place returns to that place. "Near me" has no place card.
     if (view === "category" && anchor && !anchor.isMyLocation)
       return dispatch({ type: "showPlace", place: anchor, searched });
@@ -350,28 +355,43 @@ function SearchBar({ opening }: { opening: boolean }) {
           )
         }
         trailing={
-          <button
-            type="button"
-            className="icon-button accent"
-            disabled={!!pending}
-            aria-label={t("directions")}
-            title={t("directions")}
-            onPointerEnter={DirectionsPanel.preload}
-            onFocus={DirectionsPanel.preload}
-            onClick={() =>
-              dispatch({
-                type: "openDirections",
-                ...(view === "place" && place ? { to: place } : {}),
-              })
-            }
-          >
-            <Icon name="directions" />
-          </button>
+          <>
+            {view === "home" ? (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("savedPlaces")}
+                title={t("savedPlaces")}
+                onPointerEnter={SavedPanel.preload}
+                onFocus={SavedPanel.preload}
+                onClick={() => dispatch({ type: "showSaved" })}
+              >
+                <Icon name="star" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="icon-button accent"
+              disabled={!!pending}
+              aria-label={t("directions")}
+              title={t("directions")}
+              onPointerEnter={DirectionsPanel.preload}
+              onFocus={DirectionsPanel.preload}
+              onClick={() =>
+                dispatch({
+                  type: "openDirections",
+                  ...(view === "place" && place ? { to: place } : {}),
+                })
+              }
+            >
+              <Icon name="directions" />
+            </button>
+          </>
         }
         onChange={(p) => {
           if (!p) return;
           if (readStored("remember-recent", true)) {
-            setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+            setRecent((prev) => [placeOnly(p), ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
           }
           dispatch({ type: "showPlace", place: p, searched: true });
         }}
@@ -616,6 +636,8 @@ function Panel({
       <TrafficPanel />
     ) : view === "settings" ? (
       <SettingsPanel />
+    ) : view === "saved" ? (
+      <SavedPanel />
     ) : view === "addPlace" ? (
       <AddPlacePanel />
     ) : (

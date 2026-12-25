@@ -409,6 +409,7 @@ export interface HistorySnapshot {
   searched?: true;
   categories?: AppState["categories"];
   brand?: AppState["brand"];
+  savedList?: string;
   anchor?: AppState["anchor"];
   areaCenter?: AppState["areaCenter"];
   areaFrom?: AppState["areaFrom"];
@@ -446,6 +447,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     snap.nearbyList = state.nearbyList;
   if (state.categories.length) snap.categories = state.categories;
   if (state.brand) snap.brand = state.brand;
+  if (state.view === "saved" && state.savedList !== undefined) snap.savedList = state.savedList;
   if (state.anchor) snap.anchor = state.anchor;
   if (state.areaCenter) snap.areaCenter = state.areaCenter;
   if (state.areaFrom) snap.areaFrom = state.areaFrom;
@@ -471,6 +473,8 @@ export function pageKey(state: AppState): string {
   if (state.view === "category")
     return `category:${state.anchor?.id ?? (state.areaCenter ? `area:${state.areaCenter.join(",")}` : "map")}${state.brand ? `:brand:${state.brand.query}` : ""}`;
   if (state.view === "navigating") return "navigating";
+  // (any list: a renamed one is the same page)
+  if (state.view === "saved") return state.savedList === undefined ? "saved" : "saved:list";
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";
   return state.view;

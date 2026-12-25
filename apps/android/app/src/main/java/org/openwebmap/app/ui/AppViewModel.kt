@@ -272,7 +272,16 @@ import org.openwebmap.app.core.text.readSharedList
 import org.openwebmap.app.core.text.withSavedCopy
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.MapLayers
-import org.openwebmap.app.core.model.withDetails
+import org.openwebmap.app.core.model.listNamed
+import org.openwebmap.app.core.model.listNames
+import org.openwebmap.app.core.model.withNote
+import org.openwebmap.app.core.model.withOnList
+import org.openwebmap.app.core.model.withOwnLabel
+import org.openwebmap.app.core.model.withRenamedList
+import org.openwebmap.app.core.model.withUndone
+import org.openwebmap.app.core.model.withoutList
+import org.openwebmap.app.core.model.withoutPlace
+import org.openwebmap.app.core.text.newPlaces
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.core.text.findPlusCode
 import org.openwebmap.app.core.text.plusCodeSpot
@@ -296,9 +305,10 @@ import org.openwebmap.app.data.normalizeServerUrl
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.pow
+import androidx.annotation.StringRes
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, EVENT, SAVED, SAVED_LIST, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
 
 /**
  * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
@@ -422,6 +432,8 @@ enum class NavCamera { FOLLOW, OVERVIEW, FREE }
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
     val stack: List<Panel> = listOf(Panel.HOME),
+    /** The list of saved places that SAVED_LIST shows. */
+    val savedList: String? = null,
     val query: String = "",
     val results: List<Place> = emptyList(),
     val searchLoad: Load = Load.IDLE,
@@ -879,8 +891,15 @@ private const val PROVISIONAL_WAIT_MS = 400L
 /** Give fast answers (including a first photo) a chance to avoid a disk read. */
 private const val DESCRIPTION_WAIT_MS = 280L
 
-/** A saved place removed, or the recent places cleared: what "Undo" puts back. */
-data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
+/** What was just taken away or put together, said in words (`text` with `args`), and what "Undo" puts back. */
+class Removal(
+    @StringRes val text: Int,
+    val args: List<String> = emptyList(),
+    /** The saved places before and after it (core/model/Lists.kt `withUndone`). */
+    val before: List<SavedPlace> = emptyList(),
+    val after: List<SavedPlace> = emptyList(),
+    val recent: List<Place> = emptyList(),
+)
 
 enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND, UNSUPPORTED_LINK, SAVED_FULL, SAVED_NOT_STORED }
 
@@ -2799,46 +2818,86 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return !full
     }
 
-    fun toggleSaved(place: Place) = changeSaved { saved ->
-        if (saved.any { it.place.id == place.id }) withoutSaved(saved, place.id) else withSaved(saved, place)
+    /** Changes the saved places, with "Undo" in a snackbar; `text` says what became of them. */
+    private fun changeWithUndo(@StringRes text: Int, vararg args: String, change: (List<SavedPlace>) -> List<SavedPlace>) {
+        var before = emptyList<SavedPlace>()
+        var after = before
+        changeSaved { saved ->
+            before = saved
+            change(saved).also { after = it }
+        }
+        if (after !== before) _removals.trySend(Removal(text, args.toList(), before, after))
+    }
+
+    fun toggleSaved(place: Place) {
+        val mine = places.value.saved.firstOrNull { it.place.id == place.id }
+        when {
+            mine == null -> changeSaved { withSaved(it, place) }
+            // its lists, note and label go with it: more than the star can bring back
+            mine != SavedPlace(mine.place) -> changeWithUndo(R.string.placeRemoved, place.name) { withoutSaved(it, place.id) }
+            else -> changeSaved { withoutSaved(it, place.id) }
+        }
     }
 
     fun toggleLabel(place: Place, label: PlaceLabel) = changeSaved { withLabel(it, place, label) }
+
+    /** The user's own label for a place (saving it if needed); empty removes it. */
+    fun setOwnLabel(place: Place, text: String) = changeSaved { withOwnLabel(it, place, text) }
+
+    fun setNote(id: String, note: String) = changeSaved { withNote(it, id, note) }
+
+    fun setOnList(id: String, list: String, on: Boolean) = changeSaved { withOnList(it, id, list, on) }
+
+    /** Puts a saved place on the list a typed name means: one there is, or a new one. */
+    fun addToNewList(id: String, typed: String) = changeSaved { saved ->
+        listNamed(listNames(saved), typed)?.let { withOnList(saved, id, it, true) } ?: saved
+    }
+
+    fun openList(list: String) {
+        _ui.update { it.copy(savedList = list) }
+        push(Panel.SAVED_LIST)
+    }
+
+    /** Renames a list. The name of another one: the two become one, which only "Undo" can part again. */
+    fun renameList(from: String, to: String) {
+        val saved = places.value.saved
+        val name = withRenamedList(saved, from, to).name
+        if (name in listNames(saved) - from) {
+            changeWithUndo(R.string.listsMerged, listTitle(from), listTitle(name)) { withRenamedList(it, from, to).saved }
+        } else {
+            changeSaved { withRenamedList(it, from, to).saved }
+        }
+        _ui.update { if (it.savedList == from) it.copy(savedList = name) else it }
+    }
+
+    /** Deletes the open list, with or without its places, and goes back to all of them. */
+    fun deleteList(list: String, andPlaces: Boolean) {
+        changeWithUndo(R.string.listDeleted, listTitle(list)) { withoutList(it, list, andPlaces) }
+        if (_ui.value.panel == Panel.SAVED_LIST) back()
+    }
 
     fun clearRecent() {
         val recent = places.value.recent
         if (recent.isEmpty()) return
         c.places.update { it.copy(recent = emptyList()) }
-        _removals.trySend(Removal(name = null, recent = recent))
+        _removals.trySend(Removal(R.string.recentCleared, recent = recent))
     }
 
-    /** From the list of saved places: gone at once, with "Undo" in a snackbar. */
-    fun removeSaved(place: Place) {
-        val saved = places.value.saved
-        val index = saved.indexOfFirst { it.place.id == place.id }
-        if (index < 0) return
-        c.places.update { it.copy(saved = withoutSaved(it.saved, place.id)) }
-        _removals.trySend(Removal(name = place.name, saved = saved[index], index = index))
+    /** Takes a place off a list (null: the places on none), as the web app's removePlace.ts. */
+    fun removeSaved(place: Place, list: String?) {
+        val stays = withoutPlace(places.value.saved, place.id, list).any { it.place.id == place.id }
+        if (stays && list != null) changeWithUndo(R.string.placeOffList, place.name, listTitle(list)) { withoutPlace(it, place.id, list) }
+        else changeWithUndo(R.string.placeRemoved, place.name) { withoutPlace(it, place.id, list) }
     }
 
     fun undo(removal: Removal) = c.places.update { p ->
-        val back = removal.saved
-        when {
-            back != null && p.saved.none { it.place.id == back.place.id } -> {
-                // Home or Work given to another place meanwhile stays there: one place per label
-                val place = if (back.label != null && p.saved.any { it.label == back.label }) back.copy(label = null) else back
-                p.copy(saved = p.saved.toMutableList().apply { add(removal.index.coerceAtMost(size), place) })
-            }
+        p.copy(
+            saved = if (removal.before === removal.after) p.saved else withUndone(p.saved, removal.before, removal.after),
             // (places opened since the clearing stay in front)
-            removal.recent != null ->
-                p.copy(recent = (p.recent + removal.recent.filterNot { r -> p.recent.any { it.id == r.id } }).take(MAX_RECENT))
-            else -> p
-        }
+            recent = if (removal.recent.isEmpty()) p.recent
+            else (p.recent + removal.recent.filterNot { r -> p.recent.any { it.id == r.id } }).take(MAX_RECENT),
+        )
     }
-
-    /** The note or list of a saved place (null: unchanged; empty: removed). */
-    fun setSavedDetails(id: String, note: String? = null, list: String? = null) =
-        c.places.update { it.copy(saved = withDetails(it.saved, id, note, list)) }
 
     // ---- exchanging saved places (web: SettingsPanel's DataSettings, TransferImport) ----------
 
@@ -2867,21 +2926,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Adds the places of a GeoJSON, GPX or KML file to the saved ones, as many as fit; how many
-     * were added and how many didn't fit.
+     * were added or put on a list, and how many didn't fit.
      */
     suspend fun importPlaces(text: String): MergedPlaces {
         val imported = withContext(Dispatchers.Default) { parsePlaces(text) }
         val merged = mergePlaces(c.places.places.value.saved, imported)
-        if (merged.added > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported).saved) }
+        if (merged.added > 0 || merged.updated > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported).saved) }
         return merged
     }
 
     private fun offerTransfer(value: String) {
         viewModelScope.launch {
             val places = withContext(Dispatchers.Default) { readTransfer(value) }
-            val saved = c.places.places.value.saved
-            // only what isn't saved yet: "Add 3 places" that adds none would be odd
-            val new = places.filter { p -> saved.none { it.place.id == p.place.id } }
+            // only what would change something: "Add 3 places" that adds none would be odd
+            val new = newPlaces(c.places.places.value.saved, places)
             if (new.isEmpty()) _notices.trySend(Notice.TRANSFER_NONE) else _importOffer.value = new
         }
     }

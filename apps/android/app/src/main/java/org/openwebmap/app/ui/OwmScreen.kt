@@ -137,7 +137,7 @@ import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.map.WaypointHit
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
-private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
+private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SAVED_LIST, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
 
 /** Whom the credit line has named already: turning the phone doesn't bring it back. */
 private val CreditLineSaver = Saver<CreditLine, ArrayList<String>>(save = { ArrayList(it.named) }, restore = { CreditLine(it.toSet()) })
@@ -259,8 +259,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             snackbar.currentSnackbarData?.dismiss()
             launch {
                 val answer = snackbar.showSnackbar(
-                    removal.name?.let { resources.getString(R.string.placeRemoved, it) }
-                        ?: resources.getString(R.string.recentCleared),
+                    resources.getString(removal.text, *removal.args.toTypedArray()),
                     actionLabel = resources.getString(R.string.undo),
                     duration = SnackbarDuration.Long,
                 )

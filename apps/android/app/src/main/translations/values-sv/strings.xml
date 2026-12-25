@@ -469,7 +469,6 @@
     <string name="alongAt">efter %1$s</string>
     <string name="offRoute">%1$s från rutten</string>
     <string name="addAsStop">Lägg till som stopp</string>
-    <string name="addListOrNote">Lägg till en lista eller en anteckning</string>
     <string name="vehicleCar">Bil</string>
     <string name="vehicleMotorcycle">Motorcykel</string>
     <string name="vehicleScooter">Moped / skoter (45 km/h)</string>
@@ -710,8 +709,6 @@
     <string name="sharedListFull">Det är fullt bland dina sparade platser: %1$s har lagts till, %2$s fick inte plats.</string>
     <string name="sharedListInvalid">Den delade listan kan inte öppnas: länken är ofullständig eller skadad. Be om den igen, eller om listan som fil.</string>
     <string name="cancel">Avbryt</string>
-    <string name="placeList">Lista</string>
-    <string name="placeListNone">Sparade platser</string>
     <string name="placeNote">Anteckning</string>
     <string name="placeNoteHint">Bara på den här enheten</string>
     <string name="transferNone">Inga nya platser i den här länken.</string>

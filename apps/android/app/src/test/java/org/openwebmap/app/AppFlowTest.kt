@@ -136,6 +136,7 @@ import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RouteArea
 import org.openwebmap.app.core.offline.areaId
@@ -657,9 +658,9 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { app.container.places.places.value.saved.size == 1 }
         compose.waitUntil(5_000) { shown("starFilled") == 1 }
         assertEquals(0, shown("starEmpty"))
-        // its list and note are folded into one row until asked for
+        // its note is folded into a chip until asked for
         assertEquals(0, shown("placeNote"))
-        tap("addDetails")
+        tap("addNote")
         waitForTag("placeNote")
         // looked at: first among the recent places too
         assertEquals("Rudolfplatz", app.container.places.places.value.recent.first().name)
@@ -2367,15 +2368,96 @@ open class AppFlowTest : AppTest() {
         assertEquals("Trip", dom.list)
         assertEquals("Tower", dom.note)
         assertEquals(PlaceLabel.HOME, dom.label)
-        // the saved places by list: the list's name above its places
+        // the saved places by list: its places are in it
         scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].openSaved() }
         waitForTag("savedList")
         waitForText("Trip")
+        compose.onNodeWithText("Trip").performClick()
+        waitForTag("listPlaces")
         // its card: the list and the note, and a changed note is kept
         compose.onNodeWithText("Kölner Dom").performClick()
         waitForTag("placeNote")
         enterText("placeNote", "Tower closes at 5", replace = true)
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }.note == "Tower closes at 5" }
+    }
+
+    @Test
+    fun aPlaceGoesOnSeveralListsAndGetsTheUsersOwnLabel() {
+        val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
+        val cafe = Place("node/1", "Café Reichard", LngLat(6.9566, 50.9413))
+        app.container.places.update { it.copy(saved = listOf(SavedPlace(dom, list = "Sights"), SavedPlace(cafe, list = "Food"))) }
+        fun saved() = app.container.places.places.value.saved.first { it.place.id == dom.id }
+        launch()
+        scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].showPlace(dom) }
+        waitForTag("placePanel")
+        tap("list-Food")
+        compose.waitUntil(5_000) { saved().lists == listOf("Sights", "Food") }
+        tap("newList")
+        waitForTag("nameDialog")
+        enterText("nameField", "Köln")
+        compose.onNodeWithTag("icon-🏛️").performClick()
+        compose.onNodeWithTag("nameSave").performClick()
+        compose.waitUntil(5_000) { saved().lists == listOf("Sights", "Food", "🏛️ Köln") }
+        tap("list-Sights")
+        compose.waitUntil(5_000) { saved().lists == listOf("Food", "🏛️ Köln") }
+
+        tap("ownLabel")
+        waitForTag("nameDialog")
+        enterText("nameField", "Meeting point")
+        compose.onNodeWithTag("nameSave").performClick()
+        compose.waitUntil(5_000) { saved().ownLabel == "Meeting point" }
+        waitForText("Meeting point")
+        saveScreen("place-lists")
+        // the star would lose all that: "Undo" brings it back
+        val before = app.container.places.places.value.saved
+        tap("saveButton")
+        waitForText(app.getString(R.string.placeRemoved, dom.name))
+        compose.onNodeWithText(app.getString(R.string.undo)).performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved == before }
+    }
+
+    @Test
+    fun aListIsRenamedAndDeletedAndComesBackWithUndo() {
+        val dom = SavedPlace(Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413)), list = "Sights", moreLists = listOf("Food"))
+        val cafe = SavedPlace(Place("node/1", "Café Reichard", LngLat(6.9566, 50.9413)), list = "Food")
+        app.container.places.update { it.copy(saved = listOf(dom, cafe)) }
+        fun lists() = app.container.places.places.value.saved.map { it.lists }
+        fun rename(text: String) {
+            compose.onNodeWithContentDescription(app.getString(R.string.renameList)).performClick()
+            waitForTag("nameDialog")
+            enterText("nameField", text, replace = true)
+            compose.onNodeWithTag("nameSave").performClick()
+        }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.savedPlaces)).performClick()
+        waitForTag("savedList")
+        compose.onNodeWithText("Food").performClick()
+        waitForTag("listPlaces")
+        rename("🍽️ Eat out")
+        waitForText("🍽️ Eat out")
+        saveScreen("saved-list")
+        assertEquals(listOf(listOf("Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")), lists())
+        // the name of the other list: one list of two, until "Undo"
+        rename("sights")
+        waitForText(app.getString(R.string.listsMerged, "Eat out", "Sights"))
+        assertEquals(listOf(listOf("Sights"), listOf("Sights")), lists())
+        compose.onNodeWithText(app.getString(R.string.undo)).performClick()
+        compose.waitUntil(5_000) { lists() == listOf(listOf("Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")) }
+
+        compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
+        waitForTag("savedList")
+        saveScreen("saved-lists")
+        compose.onNodeWithText("Eat out").performClick()
+        waitForTag("listPlaces")
+        compose.onNodeWithContentDescription(app.getString(R.string.deleteList)).performClick()
+        waitForTag("deleteListDialog")
+        compose.onNodeWithTag("deleteListAll").performClick()
+        // back to the lists; the place that is on another one stayed
+        waitForTag("savedList")
+        assertEquals(listOf(listOf("Sights")), lists())
+        waitForText(app.getString(R.string.listDeleted, "Eat out"))
+        compose.onNodeWithText(app.getString(R.string.undo)).performClick()
+        compose.waitUntil(5_000) { lists() == listOf(listOf("Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")) }
     }
 
     @Test
