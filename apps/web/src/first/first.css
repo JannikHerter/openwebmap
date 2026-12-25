@@ -1,0 +1,196 @@
+/* The start map and its search box: what styles.css says about the same things in the app.
+   first.e2e.ts compares the two. */
+#first {
+  --bg: #ffffff;
+  --hover: #eef2f7;
+  --fg: #111827;
+  --muted: #6b7280;
+  --accent: #15803d;
+  --accent-fg: #ffffff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 16px rgb(0 0 0 / 0.12);
+  display: none;
+  color: var(--fg);
+  font:
+    15px / 1.4 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    "Noto Sans",
+    sans-serif;
+}
+[data-theme="dark"] #first {
+  --bg: #1b1f24;
+  --hover: #2b323a;
+  --fg: #e5e7eb;
+  --muted: #9ca3af;
+  --accent: #22c55e;
+  --accent-fg: #052e14;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+#first.on {
+  display: block;
+}
+/* 10 px (EDGE in gestures.ts) past the screen: Chrome on Android shows scrollbars whatever the
+   rules below say (seen in 124) */
+#first-map {
+  position: fixed;
+  inset: -10px;
+  overflow: scroll;
+  overscroll-behavior: none;
+  /* or it counts from the other side for Arabic */
+  direction: ltr;
+  touch-action: pan-x pan-y;
+}
+#first-map::-webkit-scrollbar {
+  display: none;
+}
+@supports not selector(::-webkit-scrollbar) {
+  #first-map {
+    scrollbar-width: none;
+  }
+}
+/* larger than the screen by ROOM (gestures.ts) on every side */
+#first-map canvas {
+  display: block;
+  width: calc(100% + 400px);
+  height: calc(100% + 400px);
+}
+#first-credit {
+  position: fixed;
+  inset: auto 0 0 auto;
+  padding: 2px 6px;
+  color: #333;
+  background: #ffffffb0;
+  font-size: 11px;
+}
+#first-search {
+  position: fixed;
+  z-index: 3;
+  inset: 10px 10px auto;
+  pointer-events: none;
+}
+#first-bar,
+#first-list {
+  pointer-events: auto;
+}
+#first-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 54px;
+  padding: 0 11px;
+  background: var(--bg);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+#first-bar:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+}
+#first-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 6px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+#first-bar input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+#first-bar button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+#first-bar button:last-child {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+#first-bar button.waiting {
+  opacity: 0.6;
+}
+#first-bar svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#first-list {
+  margin-top: 6px;
+  padding: 6px 0;
+  background: var(--bg);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+#first-list:empty {
+  display: none;
+}
+#first-list div {
+  padding: 9px 14px 9px 46px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+#first-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.87em;
+  font-weight: 400;
+}
+
+/* The app above it: its own map stays invisible until it has drawn the same view, and what is
+   touched there reaches the start map. */
+[data-first] .boot {
+  display: none;
+}
+[data-first] :is(body, #root) {
+  background: none;
+}
+[data-first] #root {
+  position: relative;
+  pointer-events: none;
+}
+[data-first] .app > :not(.map) {
+  pointer-events: auto;
+}
+/* Not `opacity`: MapLibre's touch listeners may stop a scroll, so the browser would wait for the
+   busy page with every touch on them, seen or not. */
+[data-first] .map:not([data-shown]) {
+  visibility: hidden;
+}
+/* A layer for each control. As one, they would cover the map between them too, and the browser
+   had to ask the busy page what a finger there touches. */
+#first-credit,
+#first-search,
+[data-first] .app > :not(.map),
+[data-first] .app > :not(.map) > * {
+  will-change: opacity;
+}
+/* As a layer the search box keeps its list of results in it: above the chips that come after it. */
+[data-first] .search-bar {
+  z-index: 1;
+}
+/* there is a map to look at */
+[data-first] .map-loading {
+  display: none;
+}
+[data-first] .map * {
+  pointer-events: none;
+}

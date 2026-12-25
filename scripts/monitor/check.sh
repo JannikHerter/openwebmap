@@ -34,16 +34,16 @@ trap 'rm -rf "$TMP"' EXIT
 get() { curl -fsS --max-time 20 "$@"; }
 
 # each check prints one line of detail and returns 0/1
-check_page() { get "$BASE/" | grep -q '<title>' && echo "ok"; }
-check_search() { get "$BASE/api/search/api?q=Berlin&limit=1" | grep -q '"features":\[{' && echo "ok"; }
+check_page() { get "$BASE/" | grep '<title>' >/dev/null && echo "ok"; }
+check_search() { get "$BASE/api/search/api?q=Berlin&limit=1" | grep '"features":\[{' >/dev/null && echo "ok"; }
 check_route() {
   local lat1=${FROM%,*} lon1=${FROM#*,} lat2=${TO%,*} lon2=${TO#*,}
   get -H 'content-type: application/json' \
     -d "{\"locations\":[{\"lat\":$lat1,\"lon\":$lon1},{\"lat\":$lat2,\"lon\":$lon2}],\"costing\":\"auto\"}" \
-    "$BASE/api/route/route" | grep -q '"trip"' && echo "ok"
+    "$BASE/api/route/route" | grep '"trip"' >/dev/null && echo "ok"
 }
-check_transit() { get --max-time 30 "$BASE/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep -q '"itineraries":\[{' && echo "ok"; }
-check_places() { get "$BASE/api/places/health" | grep -q '"ok":true' && echo "ok"; }
+check_transit() { get --max-time 30 "$BASE/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep '"itineraries":\[{' >/dev/null && echo "ok"; }
+check_places() { get "$BASE/api/places/health" | grep '"ok":true' >/dev/null && echo "ok"; }
 # the basemap, and the road shields' tiles built from it (without them the web map has none)
 check_tiles() {
   local zones="$ROOT/data/tiles/lez.geojson"

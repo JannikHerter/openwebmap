@@ -34,7 +34,8 @@ JOBS="${MOTIS_BUILD_JOBS:-4}"
 # the commits the patches were made for (the dependencies' from motis v2.11.4's .pkg)
 declare -A DEP_COMMITS=([motis]=${MOTIS_COMMIT:0:7} [cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
-patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks nigiri-times osr motis)
+patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks
+  nigiri.departures nigiri-times osr motis motis.departures)
 disabled=()
 suffix=""
 case ${MOTIS_COMPACT_IMPORT:-0} in
