@@ -103,6 +103,9 @@ http://:8004 {
 &(limit-search) {
 	import limit /search X-Size 0
 }
+&(limit-along) {
+	import limit /along X-Size 0
+}
 &(limit-archive) {
 	# (with an If-Range that doesn't fit the answer is all of it)
 	import limit /archive X-Range "{header.Range} {header.If-Range}"
@@ -202,8 +205,24 @@ http://:8080 {$OWM_SITE} {
 		method POST
 	}
 	invoke @line limit-line
-	@searches path /api/search/*
+	@searches {
+		path /api/search/*
+		not path /api/search/along
+	}
 	invoke @searches limit-search
+	# (all places along a whole route: more work than other searches)
+	@along path /api/search/along
+	invoke @along limit-along
+	# A slice of an archive (@slice below) names its bytes in the address. They become its Range here,
+	# before the limits look at that: without one it would cost as much as the whole archive.
+	@sliced {
+		path *.pmtiles
+		query b=*
+		expression {query.s}.matches("^[0-9]{1,12}-[0-9]{1,12}$")
+	}
+	request_header @sliced Range "bytes={query.s}"
+	# a browser may ask for the rest of a cancelled download: it gets all of it again
+	request_header @sliced -If-Range
 	# (whole regions are under /tiles/offline, next to their lists)
 	@archives {
 		path_regexp (?i)^/tiles/(offline/.*|[^/]*\.pmtiles)$
@@ -300,9 +319,10 @@ http://:8080 {$OWM_SITE} {
 
 	# Geocoding (apps/geocoder, Photon API): search and reverse only (not e.g. debug output),
 	# and the places inside a venue ("At this place" on the place card; Photon has no /inside:
-	# while it stands in, the card just leaves the section out), and our nearest stores of a
-	# chain (/brand; Photon answers it with a 404)
-	@search path /api/search/api /api/search/reverse /api/search/inside /api/search/brand
+	# while it stands in, the card just leaves the section out), our nearest stores of a chain
+	# (/brand; Photon answers it with a 404) and the places along a route (/along; on a 404 the
+	# apps search around points of the route)
+	@search path /api/search/api /api/search/reverse /api/search/inside /api/search/brand /api/search/along
 	handle @search {
 		uri strip_prefix /api/search
 		# no raw index data for anyone
@@ -431,6 +451,41 @@ http://:8080 {$OWM_SITE} {
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"
+		# A byte range of an archive as a file of its own: /tiles/basemap.pmtiles?s=<first>-<last>&b=<build>
+		# (sliceUrl in the web app). Browsers cache that like any other file, but not a 206: Firefox
+		# not at all, and Chrome's cache on Windows fails with them (docs/architecture.md#tile-cache).
+		# `b` is the archive's ETag: other bytes get another URL, so the browser may keep them for as
+		# long as a build lives. A CDN keeps to the day: a slice of another build (asked for in the
+		# middle of a swap) would stay there for everyone.
+		@slice {
+			path *.pmtiles
+			# again: Caddy runs `handle` before the `respond` for @hidden
+			not path */.*
+			query b=*
+			file
+			expression {query.s}.matches("^[0-9]{1,12}-[0-9]{1,12}$")
+		}
+		handle @slice {
+			# (its Range is set above, before the limits)
+			header {
+				Cache-Control "public, max-age=2592000, s-maxage=86400"
+				# (or Go guesses gzip from the tile's first bytes)
+				Content-Type application/octet-stream
+				>Accept-Ranges none
+				# Firefox takes the size of the whole archive from Content-Range, and keeps no file that
+				# big. So the slice names its bytes here, and the reader checks them.
+				-Content-Range
+				X-Owm-Slice {query.s}
+			}
+			intercept {
+				@partial status 206
+				replace_status @partial 200
+			}
+			file_server
+		}
+		# every answer says that this gateway has slices: the web app looks at the archive's header
+		@archive path *.pmtiles
+		header @archive X-Owm-Slices 1
 		# a junction cell that isn't there (yet): the apps load the full file instead, and should
 		# notice soon after a data build adds the cells, not a day later
 		@missingCell {

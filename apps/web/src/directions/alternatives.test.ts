@@ -116,14 +116,13 @@ describe("routeIndex", () => {
     const filed = set.mock.calls.length;
     set.mockRestore();
     expect(filed).toBeLessThan(2_000);
-    // every kilometre is found, and nothing 100 m beside it
+    // every kilometre is found where the route draws it (straight in longitude and latitude),
+    // and nothing 100 m beside it
     const [a, b] = [km(0, 0), km(200, 240)];
-    const ax = a[0] * lonM(a[1]);
-    const bx = b[0] * lonM(b[1]);
     for (let i = 0; i <= 300; i++) {
       const lat = a[1] + ((b[1] - a[1]) * i) / 300;
-      const x = ax + ((bx - ax) * i) / 300;
-      const at = (east: number): LngLat => [(x + east) / lonM(lat), lat];
+      const lon = a[0] + ((b[0] - a[0]) * i) / 300;
+      const at = (east: number): LngLat => [lon + east / lonM(lat), lat];
       expect(nearest(at(0))?.alongM).toBeCloseTo(i * 1000, 0);
       expect(nearest(at(100))).toBeUndefined();
     }
@@ -180,6 +179,18 @@ describe("rejection on foot", () => {
 describe("compare", () => {
   it("finds no road of its own on the same route", () => {
     expect(compare(prepare(straight), prepare(straight))).toEqual({ ownM: 0, detours: [] });
+  });
+
+  it("finds a long, slanted ferry shared, so nearly the same trip is no choice", () => {
+    const ferry = route([km(0, 0), km(20, 0), km(200, 240), km(220, 240)]);
+    expect(compare(prepare(ferry), prepare(ferry))).toEqual({ ownM: 0, detours: [] });
+    // another street for 4 km on the way to the port
+    const street = route([
+      ...[km(0, 0), km(5, 0), km(5, 1), km(7, 1), km(7, 0)],
+      ...[km(20, 0), km(200, 240), km(220, 240)],
+    ]);
+    expect(Math.abs(compare(prepare(street), prepare(ferry)).ownM - 4_000)).toBeLessThan(50);
+    expect(rejection(prepare(street), [prepare(ferry)])).toBe("similar");
   });
 
   it("finds where a road leaving at a shallow angle parts, not where it is 20 m away", () => {

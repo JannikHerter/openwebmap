@@ -121,11 +121,18 @@ try {
     ["lanes", () => post("trace_route"), "GET /route/trace_route  2"],
     ["a search, not for what", () => get("/api/search/api?q=secret"), "GET /search  0"],
     ["addresses nearby", () => get("/api/search/reverse?lat=1&lon=2"), "GET /search  0"],
+    ["places along a route", () => get("/api/search/along?line=abc&q=secret"), "GET /along  0"],
     [
       "a map tile",
       () => get("/tiles/basemap.pmtiles?r=0-9", { range: "bytes=0-9" }),
       "GET /archive bytes=0-9",
     ],
+    [
+      "a slice, by the bytes it gets and not those it asks for",
+      () => get("/tiles/basemap.pmtiles?s=0-9999999&b=x", { range: "bytes=0-9", "if-range": "9" }),
+      "GET /archive bytes=0-9999999",
+    ],
+    ["all of the map as a slice", () => get("/tiles/basemap.pmtiles?s=0-&b=x"), "GET /archive"],
     [
       "all of the map in disguise",
       () => get("/tiles/basemap.pmtiles", { range: "bytes=0-", "if-range": "9" }),

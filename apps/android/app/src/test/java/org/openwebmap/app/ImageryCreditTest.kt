@@ -31,6 +31,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.data.ThemeChoice
@@ -47,8 +48,8 @@ class ImageryCreditTest {
     val compose = createComposeRule()
 
     // the longest note we serve (LGV Hamburg's wording), beside a neighbour's
-    private val note = "Imagery: Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV); " +
-        "dl-de/by-2-0 · © GeoBasis-DE/LVermGeo SH/CC BY 4.0"
+    private val hamburg = "Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV); dl-de/by-2-0"
+    private val note = "Imagery: $hamburg · © GeoBasis-DE/LVermGeo SH/CC BY 4.0"
 
     @Test
     fun longSourceNoteIsNotCutOff() {
@@ -108,8 +109,8 @@ class ImageryCreditTest {
                         onZoom = {},
                         onTraffic = {},
                         onBaseLayer = {},
-                        imageryNote = note.takeUnless { seen },
-                        imageryCredit = note,
+                        imagery = ImageryNote.Credit(listOf(hamburg, "© GeoBasis-DE/LVermGeo SH/CC BY 4.0")),
+                        imageryCreditShown = !seen,
                         onImageryCreditSeen = { seen = true },
                     )
                 }

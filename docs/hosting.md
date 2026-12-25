@@ -439,7 +439,7 @@ machine's memory, the pages that every search needs are dropped like all others,
 the disk again.
 
 So the geocoder locks a page in memory once a search has used it, up to `GEOCODER_KEEP_MB` (300; 0 turns it
-off). Nothing is read for it in advance. Above the limit the index is let go part by part until there is room
+off). Above the limit the index is let go part by part until there is room
 again, and pages used again are locked again (`apps/geocoder/src/keep.rs`).
 
 Measured in a virtual machine with openwebmap.org's kernel (6.12) and too little memory (1.3 GB): 83 addresses
@@ -461,6 +461,9 @@ ones waited 142–191 times. _Not measured_: public transport plans next to it.
 - It needs `ulimits: memlock: -1` of `infra/docker-compose.yml`. `docker logs openwebmap-geocoder-1 2>&1 | grep memory`
   says whether it works: "keeping up to 300 MB of the index in memory". Rootless Docker may not raise that limit
   and then doesn't start the container _(not tested)_: take the `ulimits` out there.
+
+A new address reads what it needs side by side ([architecture](architecture.md#geocoding-appsgeocoder)). That
+locks somewhat more than its own pages: 110 instead of 78 MB for those 83 addresses. The limit is the same.
 
 ### Router queue
 
@@ -1094,7 +1097,7 @@ box: fetch, check, swap  ◄──https──┘
   does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
   job `registers` are fetched by another runner in the same run (`registers-again`,
   [addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)). The release stays a draft until every
-  part is in it. The next one deletes all but the newest two.
+  part is in it. The newest three stay: the one just built, the one in service and one more to go back to.
 - **On the box** `region-update.sh` takes one part after the other: check the disk, download
   (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
   its health checks, delete the previous version. A failed check puts the previous version back
@@ -1133,7 +1136,7 @@ look at the disk:
 
 ```bash
 rm -rf data/keep
-df -h data    # with the 48 countries in service: 70 GB free (estimate; the table below)
+df -h data    # 48 countries need 70 GB free with a plain graph (estimate; the table below)
 ```
 
 With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
@@ -1166,7 +1169,7 @@ graph's swap can leave Valhalla stopped until then. When the run on GitHub faile
 
 **Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
 itself. The graph: `region-update.sh graph-back`, until the step `basemap`. Later, fetch the release before (they are at
-`/releases` on GitHub, the newest two), all of it or named steps:
+`/releases` on GitHub, the newest three), all of it or named steps:
 
 ```bash
 GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh
@@ -1179,7 +1182,7 @@ forget it: `rm data/jobs/region-update/current`, then a run without a step. (Aft
 data/valhalla-previous`), or the new update stops at its step `graph`.
 
 The graph alone needs the free disk of its row in the table below, because the graph you leave stays until the end. The previous basemap isn't in a release. Until the step `offline` has
-listed new regions, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
+listed the last new region, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
 
 **What the token can do**: start, cancel and delete this repository's workflow runs and
 caches and turn workflows off. No code, no secrets. The run it starts is main's workflow.

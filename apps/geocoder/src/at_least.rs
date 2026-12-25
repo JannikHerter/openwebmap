@@ -2,7 +2,7 @@
 
 use tantivy::index::SegmentReader;
 use tantivy::query::{ConstScorer, EmptyScorer, EnableScoring, Explanation, Query, Scorer, Weight};
-use tantivy::{DocId, DocSet, Score, TERMINATED, TantivyError};
+use tantivy::{DocId, DocSet, Score, TERMINATED, TantivyError, Term};
 
 /// The same matches as `BooleanQuery::with_minimum_required_clauses`, which reads every document
 /// of every part. In "An der Burg Seülz" those are all places with a word like "der" or "burg",
@@ -24,6 +24,10 @@ impl Query for AtLeast {
     fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
         let parts = self.parts.iter().map(|q| q.weight(scoring)).collect::<tantivy::Result<_>>()?;
         Ok(Box::new(AtLeastWeight { min: self.min, parts }))
+    }
+
+    fn query_terms<'a>(&'a self, visitor: &mut dyn FnMut(&'a Term, bool)) {
+        self.parts.iter().for_each(|q| q.query_terms(visitor));
     }
 }
 
