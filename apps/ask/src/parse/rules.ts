@@ -13,6 +13,7 @@ import type {
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
 import { ideally, TAKEN, type TakenClock, takeClock, withoutIts, wrongEnd } from "./clock.ts";
+import { asWith, kindWith } from "./have.ts";
 import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import { type Spoken, spokenOut } from "./spoken.ts";
@@ -647,7 +648,7 @@ const MANNER =
 const DAY_OR_HOURS =
   /^((?!(reichs|bundes|land)tag)\p{L}{3,}tage?n?s?|mittwochs?|karfreitag|heiligabend|(oster|pfingst)(sonn|mon)tag|fronleichnam|allerheiligen|xmas|pentecote|toussaint|ascension|kerstdag|pinksteren|hemelvaart|koningsdag|stunden?|minuten?|tage?n?|wochen?|monate?n?|hours?|minutes?|days?|weeks?|months?|uur|uren|dagen|weken|heures?|jours?|semaines?|mois)$/u;
 /** "a romantic place for dinner" */
-const SORT_OF_PLACE = /^(places?|spots?|ort|orte|platz|platzchen|plek|plekje|endroits?|lieux?)$/;
+const SORT_OF_PLACE = /^(places?|spots?|ort|orte|plek|plekje|endroits?|lieux?)$/;
 const isOneOf = ({ raw, text }: Token) => raw.toLowerCase() === "a" || ONE_OF.test(text);
 const DEFINITE = /^(the|der|die|das|dem|den|des|de|het|la|le|les)$/;
 /** ... at the end of "near the", "près de la". (But "près de paris".) */
@@ -2028,11 +2029,16 @@ function readStop(
           continue;
         }
         // "Biergarten bei schönem Wetter", but "in Wetter (Ruhr)"
-        const last = name.at(-1)?.words.at(-1)?.text ?? "";
-        const isWeather = /^(wetter|weather|weer|sonnenschein|hitze)$/.test(last);
+        const isWeather = name.findIndex((q) =>
+          /^(wetter|weather|weer|sonnenschein|hitze)$/.test(q.words.at(-1)?.text ?? ""),
+        );
+        if (isWeather >= 0 && !(word === "in" && name[0]?.words[0]?.raw === "Wetter")) {
+          left.push(rawOf(name.slice(0, isWeather + 1)));
+          i += articles + isWeather + 1;
+          continue;
+        }
         // one place only: what else is named wasn't understood
-        if (isWeather && !(word === "in" && name.length === 1)) left.push(rawOf(name));
-        else if (where.is && where.is.kind !== "me") left.push(rawOf(name));
+        if (where.is && where.is.kind !== "me") left.push(rawOf(name));
         else where.is = { kind: "place", text: rawOf(name) };
         ease = undefined;
         i += articles + name.length;
@@ -2144,8 +2150,17 @@ function readStop(
   // "Museum open late", "supermarket open late": not at eleven, but when, nobody says
   const lateAt = parts.filter((q) => has(q, "part")?.at === "23:00");
   const atNight = parts.some((q) => q.words.some((w) => /night|nacht|nuit/.test(w.text)));
-  const goesOut = (f: string) => FOODISH.has(f) || /=(nightclub|cinema|theatre|casino)$/.test(f);
-  if (time.at === "23:00" && lateAt.length && !atNight && base.length && !base.some(goesOut)) {
+  const goesOut = (f: string) =>
+    FOODISH.has(f) ||
+    /=(nightclub|cinema|theatre|casino|hookah_lounge|karaoke_box|ice_cream|music_venue)$/.test(f);
+  if (
+    time.at === "23:00" &&
+    lateAt.length &&
+    !atNight &&
+    !time.until &&
+    base.length &&
+    !base.some(goesOut)
+  ) {
     left.push(...lateAt.map((q) => rawOf([q])));
     delete time.at;
   }
@@ -2181,7 +2196,18 @@ function readStop(
   const said = parts.findIndex((q) => has(q, "trait")?.id === "wheelchairToilet");
   const itsOwn =
     before.length > 0 &&
-    (said < 0 || parts.slice(0, said).some((q) => WITH.test(q.words[0]?.text ?? "")));
+    (said < 0 ||
+      // ("with kids, where is an accessible toilet?")
+      parts.slice(0, said).findLastIndex((q) => WITH.test(q.words[0]?.text ?? "")) >
+        parts.slice(0, said).findLastIndex((q) => {
+          const [first] = q.words;
+          return (
+            !has(q, "trait") &&
+            !/^(und|and|en|et)$/.test(first?.text ?? "") &&
+            !ARTICLE.test(first?.text ?? "") &&
+            !WITH.test(first?.text ?? "")
+          );
+        }));
   if (!stop.find.length && toilet >= 0 && !itsOwn) {
     stop.find = ["amenity=toilets"];
     stop.traits[toilet] = { id: "wheelchair" };
@@ -2280,6 +2306,34 @@ function inTheOpen(question: string, previous: AskQuery): RulesResult | undefine
 }
 
 export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
+  // "which ones have a car park?" is about the places shown: "with a car park?"
+  const having = previous?.stops.length ? asWith(question) : undefined;
+  if (having && previous) {
+    const { left, query } = readRules(having.text, previous, lexicon);
+    const nearby = (q: AskQuery | undefined) => q?.stops.at(-1)?.nearby.length ?? 0;
+    // ("Restaurant in Ulm", "gibt es dort ein Café?": in Ulm)
+    const inTown =
+      having.there &&
+      previous.where.kind === "place" &&
+      (left.length > 0 || nearby(query) > nearby(previous));
+    // (what they have never makes them another kind of place)
+    const kindOf = (q: AskQuery | undefined) => q?.stops.at(-1)?.find.join();
+    if (!having.there && query && !left.length && kindOf(query) !== kindOf(previous))
+      return { left: [question], query: { ...query, notUnderstood: [question] } };
+    if (!inTown) {
+      const own = (text: string) =>
+        text.startsWith(`${having.by} `) ? text.slice(having.by.length + 1) : text;
+      const notUnderstood = query?.notUnderstood.map(own) ?? [];
+      return { left: left.map(own), ...(query ? { query: { ...query, notUnderstood } } : {}) };
+    }
+  }
+  const read = readRules(question, previous, lexicon);
+  // "Welche Hotels haben einen Parkplatz?", if "Hotels mit einem Parkplatz" says it all
+  const kind = read.left.length ? kindWith(question) : undefined;
+  const better = kind ? readRules(kind, previous, lexicon) : undefined;
+  return better?.query && !better.left.length ? better : read;
+}
+function readRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   const open = previous && inTheOpen(question, previous);
   if (open) return open;
   const always = ALWAYS.exec(question)?.[0];
