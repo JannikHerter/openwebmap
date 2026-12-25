@@ -80,10 +80,10 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
 Everything else is copied byte for byte, but without empty lines: MOTIS stops reading a file
 at the first one, without a word (one that ends in CRLF it takes for a row without values).
 
-Exit status 1 when the feed can't be read: the caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
-MOTIS would get the groups that can't be unrolled too: the import stops instead). A feed none
-of whose trips would be kept (not started yet, ended, or read differently here than by MOTIS)
-is unpacked whole.
+Exit status 1 when the feed can't be read: the caller then imports the zip as it is, unless the
+zip has stay-seated transfers (from the zip MOTIS would get the groups that can't be unrolled too:
+the import stops instead). A feed none of whose trips would be kept (not started yet, ended, or
+read differently here than by MOTIS) is unpacked whole.
 
 The files are read as MOTIS reads them (nigiri's GTFS loader at the commit MOTIS 2.11.4
 pins): a row is a line (a quote never joins lines), header names are trimmed, ids are
