@@ -14,7 +14,7 @@ for line in open(sys.argv[1]):
     f = line.rstrip("\n").split("\t")
     if f[0] == "day":
         head = f
-        TRAVELLERS += [t for t in ("once_guess", "once", "paper", "paper10", "paper30", "asks", "asks30", "asks100", "asks300", "net10", "net30", "net_a", "net_b") if t in head and t not in TRAVELLERS]
+        TRAVELLERS += [t for t in ("once_guess", "once", "paper", "paper10", "paper30", "asks", "asks30", "asks100", "asks300", "plain100", "net10", "net30", "net_a", "net_b") if t in head and t not in TRAVELLERS]
         continue
     r = dict(zip(head, f))
     if (len(sys.argv) > 2 and r["day"] < sys.argv[2]) or (len(sys.argv) > 3 and r["day"] > sys.argv[3]):

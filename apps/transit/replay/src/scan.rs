@@ -111,6 +111,10 @@ pub struct Scan<'a> {
     known: Option<i32>,
     /// so many seconds may be missing at a change (or have to be left)
     short: i32,
+    /// who gets on a vehicle that has left by the timetable counts on it being that late from there on
+    lag: Vec<i32>,
+    /// whether `narrow` also searches as if a change could be too short
+    pub late_too: bool,
     pub best: i32,
     best_way: (u32, u32),
     pub scans: u64,
@@ -164,6 +168,8 @@ impl<'a> Scan<'a> {
             net: Vec::new(),
             known: None,
             short: 0,
+            lag: vec![0; trips],
+            late_too: true,
             best: NEVER,
             best_way: (NO, NO),
             scans: 0,
@@ -372,8 +378,12 @@ impl<'a> Scan<'a> {
                     continue;
                 }
                 *b = c;
+                if k == 0 && self.short > 0 {
+                    self.lag[t as usize] = (self.ready[0][call.stop as usize] - dep).max(0);
+                }
             }
             on = true;
+            let arr = if k == 0 && self.short > 0 { arr + self.lag[t as usize] } else { arr };
             if known && to.real_arr == NEVER {
                 continue;
             }
@@ -667,12 +677,16 @@ impl<'a> Scan<'a> {
         let mut found = Vec::new();
         let mut asked = std::collections::HashSet::new();
         let mut todo = std::collections::VecDeque::from([(here, 0, 0), (here, 0, MAYBE), (here, 0, -300)]);
+        todo.retain(|(_, _, short)| self.late_too || *short <= 0);
         self.known = Some(here.now);
         for _ in 0..most {
             let Some((at, later, short)) = todo.pop_front() else { break };
             self.short = short;
             self.plan(at, dest, &plain, false, true);
             let way = self.way(at.stop);
+            // (somebody who could travel back in time went round in circles here)
+            let rides: std::collections::HashSet<u32> = way.iter().map(|(on, _)| self.w.trip_of[*on as usize]).collect();
+            assert_eq!(rides.len(), way.len(), "a way takes no vehicle twice");
             for (i, (on, off)) in way.iter().enumerate() {
                 found.extend([on, off].map(|c| self.w.trip_of[*c as usize]));
                 let leaves = self.w.calls[*on as usize].dep + self.info[self.w.trip_of[*on as usize] as usize].late.max(0);
@@ -681,7 +695,7 @@ impl<'a> Scan<'a> {
                 let now = leaves + 1;
                 if i > 0 || later < 4 {
                     for short in [0, MAYBE] {
-                        if asked.insert((from, now, short)) {
+                        if (short == 0 || self.late_too) && asked.insert((from, now, short)) {
                             todo.push_back((Here { now, stop: from, ready: now, aboard: None }, if i == 0 { later + 1 } else { 0 }, short));
                         }
                     }

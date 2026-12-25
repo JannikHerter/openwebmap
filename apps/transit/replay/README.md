@@ -205,12 +205,11 @@ earlier on the same trip. On the try-out days, new questions (seed 7):
 
 **Result (239 Swiss and 498 German trips on the try-out days, program of commit 3e4b00801):** `net10` keeps 78 % of what `strategy` wins in Switzerland and 95 % in Germany, `net30` 78 and 93 %. So
 **not good enough in Switzerland**. What is missing are trains that have left by the timetable but are late: a change onto them is impossible on paper, and no ordinary search
-names it. Searches in which each change may be a quarter of an hour too short, or has to have five minutes more, found four of the seven worst trips; for the other
-three 300 searches weren't enough. To follow a trip the service needs a search of its own.
+names it. To follow a trip the service needs a search of its own.
 
 ## And the answer at the start? (rules of 25 December 2026, 6:53, before the run)
 
-At the start hardly any of those trains is late yet. `paper10` and `paper30` are `paper` among the trips that 10 or 30 ordinary searches find, the two kinds above included. New
+At the start hardly any of those trains is late yet. `paper10` and `paper30` are `paper` among the trips that 10 or 30 ordinary searches find, some of them as if each change were a quarter of an hour too short or took five minutes more. New
 questions on the try-out days (seed 8). One of them keeps **nine tenths or more** of what `paper` wins against `today`, in each country: the service can build the
 answer at the start from MOTIS' answers. If not, that needs the search of its own too.
 
@@ -222,19 +221,16 @@ this moment. `asks30`, `asks100` and `asks300` do the same among the trips of so
 these are about 6, 20 and 60 requests, and it takes several changes in one. New questions on the try-out days (seed 9). One of them keeps nine tenths or more of what `asks` wins against `today`, in each
 country: the service can build the answer at the start from MOTIS' answers. If not, it needs a search of its own.
 
-**Result** (240 Swiss and 496 German trips; minutes later than the timetable, share at most 5 minutes late, share kept of what `asks` wins against `today`, with whole days drawn again):
+**Result (seed 9, thrown out too):** 67 to 74 % in Switzerland, 77 to 86 % in Germany. The second round of the review found that the searches with changes "too short" let people travel back in
+time: who was there at 10:15 took the 10:00 and counted as on time, so the quickest way was to ride trams in circles, and the trains they were made to find were never named. `net10` and `net30` had no such searches.
 
-| | Switzerland | | | Germany | | |
-|---|---|---|---|---|---|---|
-| `today` | 11.2 | 65.4 % | | 36.1 | 35.7 % | |
-| `asks` | 4.8 | 71.2 % | 100 % | 27.9 | 40.3 % | 100 % |
-| `asks30` | 6.9 | 70.4 % | 67 % (15 to 90) | 29.2 | 39.3 % | 84 % (63 to 112) |
-| `asks100` | 6.6 | 70.8 % | 72 % (25 to 93) | 29.0 | 39.9 % | 86 % (64 to 114) |
-| `asks300` | 6.5 | 71.2 % | 74 % (31 to 94) | 29.8 | 40.1 % | 77 % (54 to 105) |
+**Rules for the second repetition (25 December 2026, 9:39, before the run).** Who takes a vehicle that has left by the timetable now counts on it being that late from there on, and `asks` also asks again when
+the vehicle is 20 minutes overdue. Three narrowed travellers: `asks30` and `asks100` as before, `plain100` without the searches with changes too short, so only with what MOTIS can do unpatched. For
+narrower ranges the days are those of the sealed test (read since; nothing is tuned on them), with new questions (seed 10; 40 a day in Switzerland, 50 in Germany). Of what `asks` wins against `today`, in each country:
 
-**By the rule: not good enough, so the service needs a search of its own.** But it is close, not far off, as the first try said, and the ranges are wide: one trip of 150 minutes makes 38 % of the
-Swiss difference to `asks300`. People are on time as often; what is lost are single trips with a long delay. The other reason is the price: 100 connections are about 20 of MOTIS' searches of
-0.3 to 1 s each, and one search of its own looks at everything.
+- `plain100` keeps nine tenths or more: the answer at the start is built from MOTIS' answers as they are.
+- Only `asks30` or `asks100` does: the same, with a patch for the changes that look too short.
+- None does: a search of its own is needed for the start too. (To follow a trip it is needed already, see above.)
 
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
 

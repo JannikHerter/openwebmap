@@ -106,7 +106,7 @@ fn main() {
     let mut buffers: Vec<Model> = [(0, 0.02), (120, 0.02), (300, 0.02), (0, 0.1), (0, 0.25), (0, 0.5)].map(|(buffer, tight)| Model::usual(&counts, buffer, tight, false)).into();
     buffers.extend([Model::usual(&counts, 0, 0.02, true), Model::usual(&counts, 0, 0.1, true), Model::borrowed(&counts)]);
     let (n, seed): (usize, u64) = (args[4].parse().expect("number"), args[5].parse().expect("number"));
-    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\ttoday_wary\tnaive\tlive\tbuffer2\tbuffer5\troomy1\troomy2\troomy5\twary\twary1\tborrowed\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides\tonce_guess\tonce\tpaper\tasks\tasks30\tasks100\tasks300\tnet_a\tnet_b");
+    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\ttoday_wary\tnaive\tlive\tbuffer2\tbuffer5\troomy1\troomy2\troomy5\twary\twary1\tborrowed\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides\tonce_guess\tonce\tpaper\tasks\tasks30\tasks100\tplain100\tnet_a\tnet_b");
     for pair in args[6..].windows(2) {
         let begun = std::time::Instant::now();
         let w = World::load(&pair[0], Some(&pair[1]), &places, &options);
@@ -159,14 +159,18 @@ fn main() {
                         let once_guess = ride::follow(&mut scan, q.from, q.start, q.to, &guess);
                         let once = ride::follow(&mut scan, q.from, q.start, q.to, &learned);
                         let paper = ride::paper(&mut scan, q.from, q.start, q.to, &learned, 0, i32::MAX);
-                        let asks = [0, 30, 100, 300].map(|n| ride::paper(&mut scan, q.from, q.start, q.to, &learned, n, 1200));
+                        let asks = [(0, true), (30, true), (100, true), (100, false)].map(|(n, late)| {
+                            scan.late_too = late;
+                            ride::paper(&mut scan, q.from, q.start, q.to, &learned, n, 1200)
+                        });
+                        scan.late_too = true;
                         timed(&scan, "once and on paper");
                         let net = [0, 1].map(|i| few.get(i).map_or_else(skipped, |n| ride::among(&mut scan, q.from, q.start, q.to, &learned, false, *n)));
                         timed(&scan, "among few trips");
                         if std::env::var_os("LAPS").is_some() {
                             let clock = |t: i32| format!("{:02}:{:02}", t / 3600, t / 60 % 60);
                             eprintln!("{i} {} to {} at {}, timetable {}, foresight {}", w.names[q.from as usize], w.names[q.to as usize], clock(q.start), clock(q.planned), clock(real));
-                            for (who, t) in [("today", &today), ("live", &live[0]), ("strategy", &strategy), ("once", &once), ("paper", &paper), ("asks", &asks[0]), ("asks30", &asks[1]), ("asks100", &asks[2]), ("asks300", &asks[3]), ("net_a", &net[0]), ("net_b", &net[1])] {
+                            for (who, t) in [("today", &today), ("live", &live[0]), ("strategy", &strategy), ("once", &once), ("paper", &paper), ("asks", &asks[0]), ("asks30", &asks[1]), ("asks100", &asks[2]), ("plain100", &asks[3]), ("net_a", &net[0]), ("net_b", &net[1])] {
                                 eprint!("  {i} {who} {}:", clock(t.arrival));
                                 for (on, off) in &t.took {
                                     let (a, b) = (&w.calls[*on as usize], &w.calls[*off as usize]);
