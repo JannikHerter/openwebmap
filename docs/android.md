@@ -237,6 +237,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   same two points, options and language, with Valhalla's own alternatives, elevations and
   road labels. Refresh, a new position, a change of server or going offline starts over.
   Weather warnings are fetched again. Driving, transit and guidance requests stay live.
+- **Stays at the stops** (`core/api/Visits.kt`, a port of the web app's `directions/visits.ts`,
+  and `ui/StopTimes.kt`): how long the trip stays at a stop, when it leaves at the earliest and
+  when it has to be there, with the arrival and departure at each stop and a warning when it is
+  too late or the place is closed then. What is asked of the router for it, and what it doesn't
+  know, is the same as [on the web](architecture.md#web-app-appsweb). Guidance and
+  Android Auto count the stays ahead in the arrival time. A pinned shortcut keeps the stays,
+  not the times on the clock.
 - **Moving a pin on the map** (web: `map/Markers.tsx`, draggable in the directions view): a
   long press on the start, a stop or the destination picks it up, and the trip goes to where
   it is let go (named after the address there if one is within 60 m, as the web app's

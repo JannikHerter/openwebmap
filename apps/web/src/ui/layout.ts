@@ -149,6 +149,37 @@ export function fitPlaces(
   );
 }
 
+/**
+ * Fits the map to something, and once more when the map gets taller, unless it was moved
+ * elsewhere since. On phones the keyboard makes the page shorter (`interactive-widget` in
+ * index.html): what is chosen while typing is fitted into the strip above it, far too small, and
+ * only then the keyboard closes. (Trips do the same in `useTripRefit`.)
+ */
+export function fitWhenTaller(map: MapLibreMap, fit: () => void) {
+  fit();
+  // the map's own size: it follows the window's a moment later
+  const { clientWidth: width, clientHeight: height } = map.getCanvas();
+  const stop = () => {
+    map.off("movestart", onMoveStart);
+    map.off("resize", onResize);
+  };
+  // (a new size fires this too, without a move; `keepsFit`: Markers.tsx)
+  const onMoveStart = (e: { type: string; keepsFit?: boolean }) => {
+    if (map.isMoving() && !e.keepsFit) stop();
+  };
+  const onResize = () => {
+    const now = map.getCanvas();
+    // turned, or another window
+    if (now.clientWidth !== width) return stop();
+    if (now.clientHeight <= height) return;
+    stop();
+    // the keyboard may close in several steps
+    fitWhenTaller(map, fit);
+  };
+  map.on("movestart", onMoveStart);
+  map.on("resize", onResize);
+}
+
 /** Show a street or transit trip clear of the directions panel. A place's flyTo
  * leaves its own padding behind, which fitBounds would add to the new panel's.
  * Clear it only when fitting so the place can finish zooming while the start is empty. */
