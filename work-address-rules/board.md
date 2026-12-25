@@ -59,6 +59,9 @@ The dump is better in 33 of 183 numbers. Table: docs/address-rules.md, sums: `sc
 1. Read tonight's sums. Rules aren't changed because of single misses there.
 2. Search eval: Moonshot 22 runs it (scores and rows only). Asked with registers' addresses (records with 23ff7d60d), ours is ahead of the dump in
    Brussels, Flanders and for "postcode + town"; behind only in Wallonia with the municipality typed (88.3 against 88.9), which is the order of
-   the results, theirs. The eval made from the dump's own rows measures likeness to the dump. Belgium again with #1062: waits for a runner.
+   the results, theirs. The eval made from the dump's own rows measures likeness to the dump. Belgium again with #1062 (run 51819196918):
+   of the 9,000 register questions 7 more have the right house first and none fewer, all in Wallonia. Questions drawn from our own rows (3,115),
+   dump / import / ours: 94.8 / 94.9 / 97.7; drawn from the dump's (3,077): 97.1 / 97.3 / 95.6. Each side wins on questions from its own rows.
+   Luxembourg after four days of edits: 0 of 241,370 blocks differ.
 3. Moonshot 11's register questions; similarity check by somebody who may read both sides.
 4. Delete throwaway branches: t3/address-rules-trial, -trial-ready, -search-trial, -search-ready, -moves-trial, -hide (scores first into a durable place).
