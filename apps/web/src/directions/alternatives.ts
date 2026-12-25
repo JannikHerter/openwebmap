@@ -1,5 +1,5 @@
 import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
-import { CUT_OFF_M } from "./routeDetails.ts";
+import { CUT_OFF_M } from "./trace.ts";
 import type { Maneuver, StreetMode } from "./valhalla.ts";
 
 /**

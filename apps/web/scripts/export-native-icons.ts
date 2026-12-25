@@ -72,7 +72,7 @@ const ICONS: Record<string, string> = {
   post: "mailbox",
   warning: "triangle-alert",
   info: "info",
-  // a place's features (place/osmLabels.ts) and its card's footer
+  // a place's features (place/attributes.ts) and its card's footer
   leaf: "leaf",
   sun: "sun",
   bag: "shopping-bag",
