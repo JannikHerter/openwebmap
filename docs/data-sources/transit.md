@@ -684,7 +684,7 @@ registers.
    the download (`transit-prepare-feed.py`), so unpacking the same feed again on the same
    day doesn't count as a change. No street graph: `street_routing:
    false`, no `osm:` (see [Streets](#streets)).
-3. **Sharing feeds:** `gbfs-feeds.json` (from [`sharing-feeds.jsonl`](#bike-and-scooter-sharing-gbfs)) for the transit service.
+3. **Sharing feeds:** `gbfs-feeds.json` and `gbfs-header-feeds.json` (from [`sharing-feeds.jsonl`](#bike-and-scooter-sharing-gbfs)) for the transit service.
 4. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
 5. **Walks between stops** this import lacked, from Valhalla, for the next one
    ([Walks between stops](#walks-between-stops)).
@@ -964,12 +964,20 @@ remaining battery ranges or prices.
   A system with `off` is known and left out, for the reason given there. `sharing-feeds.py` reads
   it for the served countries (`REGION_COUNTRIES`), `import-transit.sh` writes the result to
   `data/transit/live/gbfs-feeds.json`, and an import built elsewhere is refused when it has an
-  address this checkout doesn't list (`refresh-transit.sh`).
+  address this checkout doesn't list (`refresh-transit.sh`). The systems that need a header are in
+  `gbfs-header-feeds.json` next to it: a transit service from before the headers, also after a
+  rollback, reads only the first file and would ask these publishers without.
 - Feeds are untrusted: the files a feed lists (and redirects) must be https on the feed's own
-  domain, never an IP address or internal host; responses are capped at 16 MiB; implausible
-  timestamps, coordinates and station areas are dropped. Of all the families only Beryl broke
+  domain, never an IP address or internal host; responses are capped at 8 MB (the largest real
+  file has 4.5, nextbike's zones in Zürich; from about 12 MB on a file made for it ended the whole service,
+  since V8 can't stop `JSON.parse` when the heap is full); implausible timestamps, coordinates and station areas are dropped. Of all the families only Beryl broke
   the rule: `gbfs.beryl.cc` lists files at `beryl-gbfs-production.web.app`. The list has the
-  latter address, and `web.app`, where anybody can get a name, counts as a public suffix.
+  latter address, and `web.app`, where anybody can get a name, counts as a public suffix, like
+  `opendatasoft.com`.
+- **When the poller's thread ends**, another starts after a minute and knows from the first when it may ask
+  for each file again. The feed it was reading is left out for 6 hours (`/health` says so).
+- Names encoded as for an address (`M%c3%a9diath%c3%a8que`, Calais) are decoded, but never those of an ODbL
+  system ([Licences](#licences-of-the-sharing-systems)).
 - If a MobiData BW feed returns 404, check the
   [GBFS manifest](https://api.mobidata-bw.de/sharing/gbfs/v3/manifest.json) and
   [change log](https://mobidata-bw.de/pages/breaking-changes) for renames and removals.
@@ -977,7 +985,8 @@ remaining battery ranges or prices.
 **To add a system**, add its line: read the licence at the publisher's page or in the feed
 (`system_information`: `license_id`, `license_url`) and put that address into `licence_at`. Check that
 no system of the list has the same vehicles, that it has some, and that they can be left
-somewhere else than where they were taken. Then
+somewhere else than where they were taken. The 40 systems that were empty on 2026-12-25 are `off`, many
+of them perhaps only for the winter: look again in April 2027. Then
 `node --expose-gc apps/transit/scripts/gbfs-snapshot.ts --query <lat>,<lon>` shows what the service
 makes of it.
 
@@ -1055,7 +1064,17 @@ their newest data (the Licence Ouverte asks for it), are at `/api/transit/v1/cre
    any door of a city whose operator charges for that. In the systems that draw free zones,
    85 % of the free-standing nextbikes (5,461 of 6,434) stand inside one, and systems without
    zones have next to none;
-3. a feed without stations: anywhere outside of the forbidden zones.
+3. a feed without stations: anywhere outside of the forbidden zones. An empty list of stations doesn't
+   count as none: then only `global_rules` can allow it (esel.ac does).
+
+**Nothing is offered from a system until every file with rules that its `gbfs.json` lists (types, stations,
+zones) has loaded once** (`incomplete` in `/health`): without its zones a scooter could be left anywhere.
+
+A station with no free dock takes no return, but only where the list says `docks`: JCDecaux, Urban
+Sharing, PBSC (Clermont-Ferrand, Valence), Bordeaux, Lille, Marseille, Rennes and Vélib'. Others say 0 where
+bikes can be left: more than half of nextbike's stations, all without docks of Donkey Republic, and 65 of
+80 in Calais. Ecovelo's numbers don't add up to the capacity, and Beryl never says 0. When a system isn't
+in either list, nobody had a sample to judge by.
 
 A car that has to go back to where it was taken (`roundtrip_station`, all of Citiz, stadtmobil and
 teilAuto) is never offered. Bikes that a feed lists both as docked and as vehicles count once.
@@ -1065,18 +1084,26 @@ teilAuto) is never offered. Bikes that a feed lists both as docked and as vehicl
 **A system is asked at the pace of its own `ttl` while somebody plans near it and for 20 minutes
 after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL_S`).
 
-- A plan near a system that has been idle waits for its fresh numbers, at most 4 s, and goes
-  without that system if they don't come. Only the live files (stations' status, vehicles) are waited for.
+- A plan near a system that has been idle waits for its fresh numbers, at most 4 s. If they
+  don't come it takes those we have when they are within the 15 minutes below, and goes without the system
+  otherwise. The next plans don't wait for that publisher again until it has answered. Only the live files
+  (stations' status, vehicles) are waited for, before the plan takes one of the three slots for rentals.
 - Files are never asked for before their `ttl` is over, and at most once a minute; the ones that hardly
   change (stations, types, zones) at most once an hour. Conditional requests where the
-  publisher has them. Vélib' in Paris says an hour for its live numbers too, so these are up to an hour old.
+  publisher has them.
+- **Vélib' in Paris** is the one exception: its files say a `ttl` of an hour, and its record on
+  [data.gouv.fr](https://www.data.gouv.fr/datasets/velib-velos-et-bornes-disponibilite-temps-reel)
+  "Ces jeux de données sont actualisés chaque minute selon la norme GBFS 1.0". The numbers do change
+  by the minute (62 of 1,526 stations after a minute and a half, 134 after five, 2026-12-25; only the
+  stations' `last_reported` moves once an hour). So the list has `every` 60 s for its live file, with `every_at`.
 - One host gets at most 4 requests at a time and one every 200 ms: nextbike and Donkey Republic have a hundred
-  systems on one server each. The first round after a start therefore takes some minutes.
+  systems on one server each. The first round after a start therefore takes some minutes. The systems a
+  plan waits for don't wait for the gap, and may have 4 more at a time: up to 8 to one host.
 - **15 minutes.** Where vehicles stand and how many a station has is neither used nor kept for longer
   than 15 minutes after the fetch, or after the file's own `last_updated` if that is older
   (`maxStatusAgeS`, `GbfsStore.dropOld`; used for 10 s less, since what got too old is deleted
   every 10 s). Only a feed whose own `ttl` is longer than that keeps them for its `ttl`, at most an
-  hour. Stations' places, zones, vehicle types and names
+  hour: none does today. Stations' places, zones, vehicle types and names
   stay, and of the vehicles the cells of about 5 km they were in: that is how a plan finds a system that
   nobody has asked about for a while, which then is fetched. After such a gap the poller
   asks for the file in full: a "not modified" can't bring back what is deleted. The service writes no
@@ -1123,7 +1150,7 @@ plan misses the systems that weren't looked at yet. With all systems idle it is 
 
 The scooters and bikes of 36 systems (Voi, Ryde, Bolt and Kolumbus' bikes) come from Entur, which asks every
 client for a name in the header `ET-Client-Name`, as "company-application". They are in the list with
-`header`, and are **off until `TRANSIT_ENTUR_CLIENT_NAME` is set** in `infra/.env`: without it
+`header`, come to the service in a file of their own (`gbfs-header-feeds.json`), and are **off until `TRANSIT_ENTUR_CLIENT_NAME` is set** in `infra/.env`: without it
 the service sends Entur nothing. No request was made with a name so far, so look at `/health`
 after setting it, and at the return rules of its three car systems, which are `off`. Oslo, Bergen and Trondheim's city bikes come from Urban Sharing itself.
 
