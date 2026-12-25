@@ -85,6 +85,13 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** The publishers of the aerial photos in a view, by its west edge; null: the request fails. */
+    @Volatile
+    var imagery: (Double) -> List<String>? = { null }
+
+    /** The areas whose publishers were asked for (`bbox`), in order. */
+    val imageryAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     /** Lets a test keep a contour tile in flight until MapLibre retires its source. */
     @Volatile
     var onTerrainRequest: suspend () -> Unit = {}
@@ -208,6 +215,12 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v1/hikes" ->
                 """{"stages":[{"route":{"id":"r1","name":"Rheinsteig","network":"rwn"},"from":{"stopId":"a","name":"Köln West","lat":50.94,"lon":6.93,"travelS":1800},"to":{"stopId":"b","name":"Köln Süd","lat":50.92,"lon":6.94},"lengthM":3500,"ascentM":120,"descentM":80,"hikeS":11000,"shape":"_f|uHoohi@n}@g^n}@g^"},""" +
                     """{"route":{"id":"r2","name":"Eifelsteig","network":"rwn"},"from":{"stopId":"c","name":"Kall","lat":50.55,"lon":6.56,"travelS":3600},"to":{"stopId":"d","name":"Gemünd","lat":50.58,"lon":6.5},"lengthM":12000,"hikeS":10800,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
+            path == "/api/places/v1/imagery/sources" -> {
+                val box = query.toMap()["bbox"].orEmpty()
+                imageryAsked += box
+                val names = imagery(box.substringBefore(',').toDouble()) ?: return HttpResponse(502, "")
+                """{"sources":[${names.joinToString(",") { """{"id":"x","attribution":"$it"}""" }}],"minZoom":5,"maxZoom":19}"""
+            }
             path == "/api/places/v1/media" -> fixture("place-media.json")
             path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},

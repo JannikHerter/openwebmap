@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Bildquellen und Lizenzen</string>
     <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
     <string-array name="aboutTrafficSources">
-        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg und Freie und Hansestadt Hamburg</item>
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
         <item>Niederlande – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
@@ -468,6 +468,7 @@
     <string name="transit">ÖPNV</string>
     <string name="transitEarlier">Früher</string>
     <string name="transitError">Die ÖPNV-Auskunft ist gerade nicht erreichbar.</string>
+    <string name="transitBusy">Gerade werden sehr viele Verbindungen gesucht. Versuche es gleich noch einmal.</string>
     <string name="transitLater">Später</string>
     <string name="transitNone">Keine Verbindung gefunden.</string>
     <string name="transitSearching">Suche Verbindungen…</string>
@@ -625,7 +626,13 @@
     <string name="evChargeMin">≈ %1$s min laden</string>
     <string name="evTotal">Etwa %1$s Laden: %2$s mit den Stopps.</string>
     <string name="evAddStops">Zur Route hinzufügen</string>
-    <string name="evNote">Schnelllader (ab 50 kW) entlang der Route, jeweils voll geladen weiter. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
+    <string name="evAssumes">Angenommen sind %1$s Akku beim Start, mindestens %2$s Rest an jeder Ladestation und am Ziel und die eingegebene Reichweite. Tempo, Kälte und Steigungen ändern sie. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
+    <string name="evStart">Akku beim Start</string>
+    <string name="evReserve">Mindestens behalten</string>
+    <string name="evFromTo">Akku %1$s → %2$s</string>
+    <string name="evArrive">Ankunft mit ca. %1$s Akku.</string>
+    <string name="evBelowReserve">Der Akku fällt unter das, was Sie behalten wollen.</string>
+    <string name="evTimeUnknown">Ladezeit und Gesamtdauer unbekannt. Die Ladeleistung fehlt.</string>
     <string name="evNoStop">Die Reichweite reicht ohne Laden.</string>
     <string name="evPlanning">Ladestationen auf dem Weg werden gesucht …</string>
     <string name="evUnavailable">Ladestationen können gerade nicht abgefragt werden. Bitte später erneut versuchen.</string>
@@ -1082,6 +1089,7 @@
     <string name="networkLocal">Lokale Route</string>
     <string name="routesHere">Routen hier</string>
     <string name="imageryCredit">Luftbild</string>
+    <string name="imageryCreditUnknown">Luft- und Satellitenbilder: siehe Bildnachweise</string>
     <string name="imageryZoomIn">Für Satellitenbilder hineinzoomen</string>
     <string name="imageryNoneHere">Für dieses Gebiet gibt es noch keine offenen Luftbilder.</string>
     <string name="activeNow">Aktuell</string>
