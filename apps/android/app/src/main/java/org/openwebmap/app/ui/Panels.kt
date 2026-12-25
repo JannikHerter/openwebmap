@@ -884,7 +884,7 @@ private fun PlacePanel(
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
         extras?.warnings?.let { WeatherWarnings(it, language, zoneAt(place.lngLat)) }
-        extras?.forecast?.let { forecast -> ForecastSection(forecast) }
+        extras?.forecast?.let { forecast -> ForecastSection(forecast, place.id, zoneAt(place.lngLat)) }
         extras?.air?.let { AirQualityRow(it, locale, zoneAt(place.lngLat)) }
         // the shops and services inside (web: AtThisPlace)
         extras?.inside?.let { inside ->
