@@ -8,13 +8,16 @@ env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
   GENERATION: data-europe48-20261224
+  # [smoke]: only the NEXT part, for a minute, with a small graph and index (every pull request's Region data run
+  # leaves them)
+  SMOKE: ${{ contains(github.event.head_commit.message, '[smoke]') }}
   OWM_IMAGES: ghcr.io/jannikherter/openwebmap
   TWELVE: "de nl be lu at ch li fr mc dk cz si"
   EUROPE: "de nl be lu at ch li fr mc gb ie es pt ad it mt dk se no fi is ee lv lt pl cz sk hu si hr ba rs me mk al gr bg ro md cy"
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: "${{ contains(github.event.head_commit.message, '[next]') && 130 || 90 }}" }
+    with: { jobs: 1, minutes: "${{ contains(github.event.head_commit.message, '[smoke]') && 20 || contains(github.event.head_commit.message, '[next]') && 130 || 90 }}" }
   load:
     needs: slots
     # (a draft release can't be read with less)
@@ -77,6 +80,7 @@ jobs:
           scripts/bench/stack/run.sh data "$in/timetable"
           grep -E "first_day|num_days" data/transit/live/config.yml | tee -a out/host.txt
       - name: The generation's graph and search index
+        if: env.SMOKE != 'true'
         run: |
           in="$RUNNER_TEMP/in"
           scripts/data/region-release.py wait "$GH_REPO" "$GENERATION" none.json "$in/generation.json"
@@ -88,6 +92,7 @@ jobs:
           [[ -s data/valhalla/lower-bounds/road.bounds ]]
       - name: Search during the wide load, one geocoder after another
         id: before
+        if: env.SMOKE != 'true'
         continue-on-error: true
         run: .github/trial/search-test.sh g48 wide $GEOCODERS
       - name: Room for the next graph and search index
@@ -124,8 +129,11 @@ jobs:
           fi
       - name: The same with the next graph
         if: env.NEXT
-        run: .github/trial/search-test.sh g49 "wide wide-tr" $NEXT_GEOCODERS
-      - if: steps.before.outcome != 'success'
+        run: |
+          sets="wide wide-tr"
+          if [[ $SMOKE == true ]]; then sets=wide-tr; export WIDE_SECONDS=60 AGAIN_SECONDS=30; fi
+          .github/trial/search-test.sh g49 "$sets" $NEXT_GEOCODERS
+      - if: env.SMOKE != 'true' && steps.before.outcome != 'success'
         run: echo "::error::the graph in service wasn't measured completely"; exit 1
       # reports and requests, no timetable
       - if: always()

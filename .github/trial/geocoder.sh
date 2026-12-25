@@ -42,6 +42,7 @@ case "$1" in
   check)
     # (no search index, no geocoder)
     docker inspect openwebmap-geocoder-1 >/dev/null 2>&1 || exit 0
+    echo "limits: $(docker inspect -f '{{.State.Status}}' openwebmap-limits-1 2>&1)"
     echo "geocoder $2: $(docker inspect -f '{{.Image}} {{json .Config.Cmd}} {{json .HostConfig.Ulimits}}' openwebmap-geocoder-1)"
     if [[ -e $dir/$2.keeps ]]; then
       docker logs openwebmap-geocoder-1 2>&1 | grep -a "keeping up to" || { echo "::error::$2 doesn't keep its index in memory"; exit 1; }

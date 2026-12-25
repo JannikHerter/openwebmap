@@ -181,7 +181,7 @@ test_stack() {
   } | tee "$out/machine.txt"
 
   local load=(node scripts/bench/stack/load.ts)
-  services=(valhalla transit traffic places gateway)
+  services=(valhalla transit traffic places gateway limits)
   if [[ -s data/geocoder/index/meta.json ]]; then services+=(geocoder); else without+=(search); fi
   if [[ -s data/transit/live/tt.bin ]]; then services+=(motis); else without+=(plan board); fi
   # 07:30 in central Europe on a Wednesday three weeks into the timetable: no holiday week

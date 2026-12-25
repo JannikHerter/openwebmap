@@ -1,17 +1,19 @@
 # What the next run measures. Copied to serve.run, a push starts it (see serve-timetables.yml).
 # Europe 32's timetables: a file of the draft release, or its parts (<name>.0, .1 …)
-TIMETABLE=trial-transit-countries/set-same.tar.zst
+TIMETABLE=trial-transit-countries/set-four.tar.zst
 # <run id>/<artifact> with the MOTIS image, 51736250347's is kept until 1 January
-MOTIS=51736250347/motis-image
+MOTIS=51778831022/motis-image
 # main's images (CI builds them for every commit on main)
-OWM_VERSION=40d53d4335055b0f80ec63c371506f29682d8b8a
+OWM_VERSION=342153fef065aa897ac3e4bd0b2d4f80d24abc87
 # a normal day that all timetables have (Milan has no trips on 5 January)
 DAY=2027-01-04
 # the graph in service (GENERATION in the workflow) with these limits, <folder>:<Valhalla>:<MOTIS>, about 28 minutes each
 SPLITS=g48:9g:2560m
 # <run id>/<artifact> with the next graph, packed by region-release.py (region-data.yml keeps it for 3 days) …
-GRAPH=51753821464/part-routing
+GRAPH=51784900034/part-routing
 # … and its limits, about 56 minutes each: the same requests, then with routes in Türkiye
-NEXT_SPLITS=smoke:9g:2560m
+NEXT_SPLITS=g49:9g:2560m
 # connection searches in the phase with many of them: so many times the usual ones, next to the usual rest
 PLAN_FACTOR=30
+# <name>:<commit or run id/artifact>[:<MB it keeps in memory>], see geocoder.sh
+GEOCODER=live:342153fef065aa897ac3e4bd0b2d4f80d24abc87:300
