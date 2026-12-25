@@ -137,6 +137,16 @@
     <string name="tripArrival">Aank. %1$s</string>
     <string name="tripDeparture">Vert. %1$s</string>
     <string name="departuresStale">Kon niet worden bijgewerkt: tijden kunnen gewijzigd zijn.</string>
+    <string name="arrivals">Aankomsttijden</string>
+    <string name="noArrivals">Geen aankomsten in de komende uren.</string>
+    <string name="noDepartures">Geen vertrekken in de komende uren.</string>
+    <string name="departuresError">Vertrektijden zijn nu niet beschikbaar.</string>
+    <string name="arrivalsError">Aankomsttijden zijn nu niet beschikbaar.</string>
+    <string name="chooseTime">Tijd kiezen</string>
+    <string name="allLines">Alle lijnen</string>
+    <string name="showMore">Meer tonen</string>
+    <string name="fromPlace">van %1$s</string>
+    <string name="arrivalStop">Aankomsthalte</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
@@ -898,6 +908,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Veerboot</string>
+    <string name="ptCable">Kabelbaan</string>
+    <string name="ptPlane">Vliegtuig</string>
     <string name="layerHiking">Wandelroutes</string>
     <string name="layerCycling">Fietsroutes</string>
     <string name="layerIndoor">Binnenkaarten</string>

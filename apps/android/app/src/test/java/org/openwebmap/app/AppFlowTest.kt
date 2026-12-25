@@ -3557,6 +3557,57 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("departure-0").assertIsDisplayed()
     }
 
+    @Test
+    fun aStopsBoardHasKindsLinesAndArrivalsAndKeepsItsRowsWhenItCannotBeRefreshed() {
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForTag("departure-7")
+        val asked = fakeHttp().boardAsked
+        fun waitUntilAsked(what: Map<String, String>) =
+            compose.waitUntil("asked for $what", 10_000) { asked.last().entries.containsAll(what.entries) }
+        // eight rows are all there are: no more to show
+        assertEquals("60", asked.last()["n"])
+        assertEquals(0, shown("moreDepartures"))
+
+        tap("boardKind-TRAM")
+        waitUntilAsked(mapOf("mode" to "TRAM"))
+        compose.waitUntil(5_000) { shown("departure-3") == 0 }
+        compose.onNodeWithTag("departure-0").assertTextContains("Wesseling Wesseling")
+        tap("boardLine")
+        waitForTag("line-18")
+        assertEquals(0, shown("line-S 12"))
+        compose.onNodeWithTag("line-18").performClick()
+        waitUntilAsked(mapOf("mode" to "TRAM", "n" to "150"))
+        compose.waitUntil(5_000) { shown("departure-2") == 0 }
+        compose.onNodeWithTag("departure-0").assertTextContains("Köln Buchheim Herler Str.")
+
+        // no answer about the trains: those of the board that is there, and it says so
+        fakeHttp().boardDown = true
+        tap("boardKind-TRAIN")
+        waitForTag("departuresStale")
+        compose.onNodeWithTag("departure-0").assertTextContains("Hennef Bf")
+        saveScreen("departures-stale")
+        // nothing is known of the arrivals
+        tap("boardArrivals")
+        waitForText(app.getString(R.string.arrivalsError))
+        assertEquals(0, shown("departure-0"))
+        fakeHttp().boardDown = false
+        tap(hasText(app.getString(R.string.tryAgain)))
+        waitUntilAsked(mapOf("arriveBy" to "true", "direction" to "LATER"))
+        waitForTag("departure-0")
+        val origin = app.getString(R.string.fromPlace, "Köln Hansaring")
+        compose.onNodeWithTag("departure-0").assertTextContains(origin)
+        saveScreen("arrivals")
+        // an arrival's stops: those before this one too
+        tap("departure-0")
+        waitForTag("tripStops")
+        val inTrip = hasAnyAncestor(hasTestTag("tripStops"))
+        compose.onNode(inTrip and hasText(app.getString(R.string.arrivalStop))).assertIsDisplayed()
+        compose.onNode(inTrip and hasText("Köln Hansaring")).assertIsDisplayed()
+    }
+
     /** The URLs the texts containing `text` link to. */
     private fun licenceLinks(text: String): List<String> =
         compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->

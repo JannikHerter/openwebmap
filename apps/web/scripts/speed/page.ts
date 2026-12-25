@@ -6,6 +6,15 @@
 /** No timer is due. */
 export const NEVER = 1e12;
 
+/** The app's search box, or a trip's start and destination: the app has started. */
+export const APP_SEARCH_BOX = '#root [role="combobox"]';
+/**
+ * Any search box that can be seen. The page itself brings one along (`#first` in index.html), hidden
+ * unless the start map is shown. By class and not by a look at its style: that would make the
+ * browser work out the styles in the middle of what is measured.
+ */
+export const SEARCH_BOX = `#first.on [role="combobox"], ${APP_SEARCH_BOX}`;
+
 export interface PageClock {
   /**
    * Moves the clock and runs what is due: these messages of workers, timers in order, then a
@@ -185,7 +194,9 @@ export function installClock({ epoch, watch }: { epoch: number; watch: Record<st
     }
     if (!waiting.size) observer.disconnect();
   });
-  if (waiting.size) observer.observe(document, { childList: true, subtree: true });
+  // `class`: the page's own search box is there from the start, and shown by one
+  if (waiting.size)
+    observer.observe(document, { subtree: true, childList: true, attributeFilter: ["class"] });
 
   // Math.random decides sampling and ids: the same in every run
   let seed = 1;
