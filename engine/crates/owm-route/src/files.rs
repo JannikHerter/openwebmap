@@ -394,15 +394,16 @@ impl Part {
 }
 
 /// The time of an arc in milliseconds, from its cost (in tenths of a second) and a byte, which is the share of it in
-/// two hundredths. The cost is more than the time where the driver minds more than that: bad roads, ferries.
-pub fn time(cost: u32, share: u8) -> u32 {
-    (u64::from(cost) * u64::from(share) / 2).min(u64::from(u32::MAX / 4)) as u32
+/// parts of `whole` ([`crate::vehicle::Mode::shares`]). The cost is more than the time where one minds more than that: bad roads,
+/// ferries.
+pub fn time(cost: u32, share: u8, whole: u32) -> u32 {
+    (u64::from(cost) * 100 * u64::from(share) / u64::from(whole)).min(u64::from(u32::MAX / 4)) as u32
 }
 
 /// The byte for [`time`].
-pub fn time_share(cost: u32, time: u32) -> u8 {
-    let c = u64::from(cost.max(1));
-    ((u64::from(time) * 2 + c / 2) / c).min(255) as u8
+pub fn time_share(cost: u32, time: u32, whole: u32) -> u8 {
+    let c = u64::from(cost.max(1)) * 100;
+    ((u64::from(time) * u64::from(whole) + c / 2) / c).min(255) as u8
 }
 
 /// So many arcs' lists are in one block of `ways-up` and `ways-down`.
@@ -479,6 +480,16 @@ mod tests {
         cells[17] = vec![0, 2];
         let p = Places { blocks: vec![4, 5, 90], cells };
         assert_eq!(Places::from_bytes(&p.to_bytes()).as_ref(), Some(&p));
+    }
+
+    /// Walkers like footways: there the time is 4/3 of the cost.
+    #[test]
+    fn a_time_above_the_cost_comes_back() {
+        use crate::vehicle::Mode;
+        for (mode, seconds) in [(Mode::Car, 1200), (Mode::Foot, 1333)] {
+            let share = time_share(10_000, seconds * 1000, mode.shares());
+            assert!(time(10_000, share, mode.shares()).abs_diff(seconds * 1000) <= 3_400, "{mode:?}");
+        }
     }
 
     #[test]

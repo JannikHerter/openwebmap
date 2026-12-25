@@ -52,7 +52,7 @@ pub enum Live {
     Closed,
 }
 
-/// One direction of a road, as far as cars and bikes care.
+/// One direction of a road, as far as anyone here cares.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Lane {
     pub open: bool,
@@ -79,6 +79,10 @@ pub struct Lane {
     /// Cyclists should use the path next to it.
     pub sidepath: bool,
     pub dismount: bool,
+    /// On at least one side.
+    pub sidewalk: bool,
+    /// Of a hiking path, by its SAC scale: 0 = none, 1 = T1 … 6 = T6
+    pub difficulty: u32,
 }
 
 impl Lane {
@@ -106,6 +110,8 @@ impl Lane {
             cycle_route: bits(s[1], 39, 1) == 1,
             sidepath: bits(s[1], 40, 1) == 1,
             dismount: bits(s[1], 41, 1) == 1,
+            sidewalk: bits(s[1], 42, 2) != 0,
+            difficulty: bits(s[1], 34, 3),
         }
     }
 }

@@ -464,13 +464,14 @@ impl Out {
     }
 
     fn add_ways(&mut self, plan: &Plan, h: &Hierarchy, l: &Layout, ways: &Ways) {
+        let whole = plan.o.vehicle.mode().shares();
         for (k, up) in [true, false].into_iter().enumerate() {
             for (i, nodes) in l.blocks.nodes.iter().enumerate() {
                 let b = l.blocks.base as usize + i;
                 let costs = Part::from_bytes(&self.parts[k][b]).unwrap().arcs.into_iter().map(|a| a.1);
                 let times = ways.times(h, nodes, up);
                 self.times[k][b] =
-                    costs.zip(times).map(|(cost, time)| files::time_share(cost, time)).collect();
+                    costs.zip(times).map(|(cost, time)| files::time_share(cost, time, whole)).collect();
                 let lists = ways.of_block(h, nodes, up, plan.o.fast);
                 let pieces = lists.chunks(files::LISTS as usize).enumerate();
                 self.ways[k][b] = pieces

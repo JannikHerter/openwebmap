@@ -1,7 +1,7 @@
 # Routes from static files
 
 The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
-Not in the apps yet. It answers the fastest way by car without live traffic, and the best one for a bike, by the same rules and costs as our Valhalla.
+Not in the apps yet. It answers the fastest way by car without live traffic, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
 
 | | |
 |---|---|
@@ -32,19 +32,22 @@ below its lower end, `--fast`). All turns behind such shortcuts are in the secti
 search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. A lower
 top speed counts there too, but only the usual car's fast roads are compared. With a wish to avoid something it reads whole blocks everywhere.
 
-## Bikes
+## Bikes and walkers
 
-Each vehicle has a hierarchy of its own over the same `graph.pack` (`vehicle.rs`): `car`, and the four kinds of bikes the apps offer, `bike-city`, `bike-road`, `bike-mountain` and
-`bike-electric`. A device loads only the one it needs. `bike.rs` has Valhalla's costs for cyclists in whole numbers: their speed by slope and surface, traffic, cycle lanes, hills.
+Each vehicle has a hierarchy of its own over the same `graph.pack` (`vehicle.rs`): `car`, the four kinds of bikes the apps offer (`bike-city`, `bike-road`,
+`bike-mountain`, `bike-electric`), `foot` and `foot-wheelchair`. A device loads only the one it needs. `bike.rs` has Valhalla's costs for cyclists in whole numbers: their speed by slope and surface, traffic, cycle lanes, hills.
 For them a street for residents isn't closed but costs more, and a turn restriction that is only for other vehicles doesn't count.
 
-These wishes are part of the hierarchy, so they can't be changed for one question: a cycling speed of one's own or avoiding ferries needs other weights, which don't exist yet.
+`foot.rs` has those for walkers, with the options the apps use: footways and sidewalks are nicer than roads, stairs and crossings cost time, no-turn signs don't count. On foot it takes hiking paths up
+to T1, as the apps do unless one asks for a hike. A wheelchair keeps to surfaces up to fine gravel, also where the way begins and ends: Valhalla snaps to a dirt track there, and often finds no way from it.
+
+These wishes are part of the hierarchy, so they can't be changed for one question: a speed of one's own, avoiding ferries or harder hiking paths need other weights, which don't exist yet.
 
 ## Times to many places
 
 For a list of search results only the times matter, not the ways (`owm-route/src/route/many.rs`). A question with several destinations (at most 100) searches from the start once, and
 each destination adds only the few roads around it and its own climb. The hierarchy counts what the driver minds, which isn't the time, so the sections `times-up` and `times-down`
-say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent. In Belgium 95 % of the times differ from those of the single routes by at most
+say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent, for walkers to a third. In Belgium 95 % of the times differ from those of the single routes by at most
 0.1 %, the worst by 0.5 %. A way that breaks a rule (the last resort) has an hour more in its cost, so its time can be off by some ten seconds. Twenty places within 5 km take 4 round trips and 630 KB. The search around each destination is kept: for the same 100 places from another start a PC needs 18 ms in the browser.
 
 A destination on one of the start's own roads is answered as a route of its own. The times are the usual car's: a question with a `top_speed` and several destinations is
