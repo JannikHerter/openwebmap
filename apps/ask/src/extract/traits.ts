@@ -18,6 +18,12 @@ interface Rule {
 const WEBSITE =
   /website|webseite|videos?\b|formular|internetseite|internetauftritt|screenreader|bfsg|bitv|wcag|inhalte|erkl[äa]rung|dokument|pdf|accessibility statement|toegankelijkheidsverklaring/i;
 
+const FEAST =
+  "(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|weihnacht\\p{L}*|heilig(morgen|abend)|silvester|neujahr\\p{L}*|muttertag|vatertag|christmas|easter|new year|(mother|father).?s day|no[ëe]l|p[âa]ques|kerst(mis)?|pasen)(?!\\p{L})";
+/** "Weißwurstfrühstück am Heiligmorgen", "Osterbrunch": on one day of the year, if no others are said. */
+const onceAYear = (meal: string) =>
+  `^(?!.*(?<!\\p{L})(täglich|jede[nrs]?|auch|außer|immer|daily|every|also|except|tous les|chaque|aussi|sauf|elke|dagelijks|ook|behalve)(?!\\p{L})).*((?<!\\p{L})(am|an|zum|zu|on|at|for|à|op) (\\S+ )?${FEAST}|(oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|christmas |easter |kerst|paas)(${meal}))`;
+
 const RULES: Partial<Record<TraitId, Rule>> = {
   quiet: {
     yes: /ruhige[rnms]? (\S+ )?(lage|innenhof|hinterhof|garten|atmosph|ambiente|umgebung|seitenstra|zimmer|terrasse|athmosph|dinner|abendessen|essen|ecke|platz|pl[äa]tzchen)|ruhig gelegen|abseits (der|vom) (stra|trubel|l[äa]rm|hektik)|\bquiet (\S+ )?(location|courtyard|atmosphere|garden|street|room|place|spot)|quietly located|rustige (\S+ )?(ligging|tuin|sfeer|omgeving|plek)|endroit calme|cadre calme|cour calme/i,
@@ -32,11 +38,11 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     yes: /\bvegan(e[rnms]?|istisch|ist[ie]sche)?\b|\bv[ée]g[ée]talien/i,
     // ("Der Krautsalat ist nicht vegan" is about the salad)
     no: /keine? vegane[rnms]? (\S+ )?(gericht|speise|alternativ|option|k[üu]che|angebot)|vegane (\S+ )?(gerichte|alternativen?|optionen) (\S+ ){0,3}nicht|no vegan (dish|food|option)/i,
-    not: /shirt|riesling|kosmetik|tierversuch|leder|schuh|wimpern|nagellack|tattoo|(fast|beinahe|nahezu|almost|nearly|bijna|presque) v[ée]g/i,
+    not: /shirt|riesling|kosmetik|tierversuch|leder|schuh|wimpern|nagellack|tattoo|^(?!.*v[ée]ga.*v[ée]ga)(?!.*fast vegan (food|lunch|meal|dish|option|burger|snack|take))(.*[^\p{L}])?(fast|beinahe|nahezu|almost|nearly|bijna|presque) (vegan|v[ée]g[ée]talien)/iu,
   },
   vegetarian: {
     yes: /\bvegetari(sch|er|an|ën|en)|\bv[ée]g[ée]tarien|\bveggie/i,
-    not: /hund|katze|(fast|beinahe|nahezu|almost|nearly|bijna|presque) v[ée]g/i,
+    not: /hund|katze|(fast|beinahe|nahezu|almost|nearly|bijna|presque) (vegetar|v[ée]g[ée]tar)/i,
   },
   glutenFree: {
     yes: /glutenfreie[rnms]? (\S+ )?(gericht|speise|brot|kuchen|pizz|pasta|nudel|variant|option|angebot|br[öo]tchen|teig|bun|boden|burger|pommes|men[üu]|k[üu]che)|(auch|alles|alle \S+) glutenfrei|gluten[- ]free (\S+ )?(option|dish|pizza|pasta|bread|menu)|glutenvrije? (\S+ )?(gerecht|optie|brood|pizza)/i,
@@ -53,9 +59,16 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   breakfast: {
     yes: /fr[üu]hst[üu]ck(en|skarte|sbuffet|sb[üu]ff?et|szeit|sangebot)?\b|\bbreakfast\b|\bontbijt|petit[- ]d[ée]jeuner/i,
     no: /kein fr[üu]hst[üu]ck|nur ohne fr[üu]hst[üu]ck|no breakfast/i,
-    not: /gebet|im jahr|abstand|alltagsbegriffe/i,
+    not: new RegExp(
+      `gebet|im jahr|abstand|alltagsbegriffe|${onceAYear("fr[üu]hst|breakfast|ontbijt")}`,
+      "iu",
+    ),
   },
-  brunch: { yes: /\bbrunch/i, no: /kein(en)? brunch/i },
+  brunch: {
+    yes: /\bbrunch/i,
+    no: /kein(en)? brunch/i,
+    not: new RegExp(onceAYear("brunch"), "iu"),
+  },
   lunchMenu: {
     yes: /mittagstisch|mittagsmen[üu]|mittagskarte|tagesessen|business[- ]?lunch|lunch menu|lunchkaart|plat du jour|menu du midi/i,
     no: /kein(en)? mittagstisch/i,

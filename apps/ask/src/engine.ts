@@ -213,6 +213,12 @@ const MADE_WITH =
 /** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
 const NAMESAKE =
   /seelachs|(wal|gold)fisch(?!\p{L})|golden fish|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
+/**
+ * Curry the spice: "Tofu mit Ananas, Mandeln und Curry", "mit indischem Curry, Ei", "Sweet & Curry". (But "Rind mit
+ * rotem Thai-Curry" is one, and so is "Biryani und Curry".)
+ */
+const SPICE =
+  /(?<=(?<!\p{L})(mit|with|aus|from|avec|met)\s[^.;:|/]{0,120}\s(und|and|et|en|&)\s+)curry(?![-\p{L}])|(?<=(?<!\p{L})mit\s+(indischem\s+)?)curry(?=\s*([,)]|mariniert|$))|(?<=sweet\s*(&|and|und|n)\s*)curry|(?<!\p{L})curry[- ]?(ecken|karotten|m[öo]hren|tomaten?|zwiebeln?|bl[äa]ttern?|chutney|schaum|[öo]l|pulver|powder|mandeln|n[üu]sse|popcorn|creme|honig|vinaigrette)(?!\p{L})/giu;
 /** Nor are "Maultaschen" what a "Maultaschensuppe" is. */
 const IN_A_SOUP = /(?<!\p{L})(maultaschen|nudel|kn[öo]del|sp[äa]tzle)-?(?=suppe)/giu;
 /** No coffee is in a "Matcha Latte", but matcha is. */
@@ -242,6 +248,7 @@ function noStrips(text: string): string {
 const plainly = (text: string) =>
   text
     .replace(MADE_WITH, " ")
+    .replace(SPICE, " ")
     .replace(NAMESAKE, " ")
     .replace(LATTE, "$1 ")
     .replace(PLATTER, " ")
@@ -277,9 +284,13 @@ const headOf = (name: string) =>
     .replace(/^[\d.]+\p{L}?\s[-–/]\s/u, "")
     .split(/\s(?:mit|with|met|avec|dazu)\s|\s[-–/]\s|(?<=\p{L}{3}),\s/iu)[0] ?? name;
 
+/** "Extra Soße — Thai-Curry, Erdnuss" comes with a dish, but "Extra scharfes Curry" is one. */
+const ADD_ON =
+  /^\W*(extra(?!\s+(scharf|gro(ß|ss)|knusprig|spicy|hot|crispy|large|big|viel))|zusätzlich|aufpreis|toppings?(?!\p{L}))/iu;
+
 /** Called that, rather than served with it; not the children's portion if there is another. */
 function withDish(menu: Dish[], dish: string[]): Dish[] {
-  const all = menu.filter((d) => hasDish(d, dish));
+  const all = menu.filter((d) => hasDish(d, dish) && !ADD_ON.test(d.name));
   const named = all.filter((d) => dish.some((w) => serves(d.name, w)));
   const heads = named.filter((d) => dish.some((w) => serves(headOf(d.name), w)));
   const list = [heads, named, all].find((l) => l.length) ?? all;

@@ -548,3 +548,78 @@ it("wants the hotel's car park, however kindly one asks", () => {
       left: [],
     });
 });
+
+it("knows which kitchen a dish comes from", () => {
+  const lexicon = { isDish: (word: string) => ["lasagne", "gyros"].includes(word) };
+  const said = (first: string, then: string) => {
+    const { query, left } = parseRules(then, parseRules(first, undefined, lexicon).query, lexicon);
+    const stop = query?.stops[0];
+    return [stop?.cuisine?.[0], stop?.dish?.[0], left.length, query?.where.kind];
+  };
+  for (const [first, then, cuisine, dish] of [
+    // its own, or one that any kitchen has: both
+    ["Italiener in Ulm", "gibt es Lasagne?", "italian", "Lasagne"],
+    ["Inder in Ulm", "gibt es Curry?", "indian", "Curry"],
+    ["Grieche in Ulm", "gibt es Fisch?", "greek", "Fisch"],
+    ["Lasagne in Ulm", "gibt es einen Italiener?", "italian", "Lasagne"],
+    ["Gyros in Ulm", "und einen Griechen?", "greek", "Gyros"],
+    ["Salat in Ulm", "und einen Italiener?", "italian", "Salat"],
+    // another one's: instead of it
+    ["Italiener in Ulm", "gibt es Döner?", undefined, "Döner"],
+    ["Italiener in Ulm", "und wo gibt es Sushi?", undefined, "Sushi"],
+    ["Lasagne in Ulm", "gibt es einen Inder?", "indian", undefined],
+    // ("asian" is more than sushi)
+    ["Sushi in Ulm", "gibt es was Asiatisches?", "asian", undefined],
+  ] as const)
+    expect(said(first, then), `${first} › ${then}`).toEqual([cuisine, dish, 0, "place"]);
+  for (const then of ["und Döner?", "Döner wäre schön", "am liebsten Döner"])
+    expect(said("Italiener in Ulm", then), then).toEqual(["italian", undefined, 1, "place"]);
+});
+
+it("looks for an Italian, and not for an Italian bar", () => {
+  const eats = ["amenity=restaurant"];
+  for (const [first, then] of [
+    ["Bar in Ulm", "ein Italiener wäre schön"],
+    ["Café in Ulm", "ein Italiener mit Terrasse wäre schön"],
+    ["Bäckerei in Ulm", "gibt es einen Italiener?"],
+    ["bar in Ulm", "an Italian restaurant would be nice"],
+    ["dinner in Ulm tonight", "an Italian restaurant would be nice"],
+    ["Restaurant in Ulm", "ein guter Italiener wäre schön"],
+  ] as Array<[string, string]>) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query, then).toMatchObject({
+      where: { kind: "place" },
+      stops: [{ find: expect.arrayContaining(eats), cuisine: ["italian", "pizza"] }],
+    });
+  }
+  // (an Italian café, or an Italian? Instead of the Italian or the bar?)
+  for (const [first, then] of [
+    ["Café in Ulm", "italienisch wäre schön"],
+    ["Italiener in Ulm und danach eine Bar", "ein Grieche wäre schön"],
+  ] as Array<[string, string]>) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([then]);
+    expect(query?.stops, then).toEqual(ask(first).query?.stops);
+  }
+});
+
+it("hands back what is near a hotel, however good it is", () => {
+  for (const then of [
+    ...["bei einem guten Italiener", "mit gutem Italiener in der Nähe", "near a pizza place"],
+    ...["near a good Italian restaurant", "dicht bij een goede Italiaan"],
+  ])
+    expect(after("Hotel in Ulm", then), then).toMatchObject({
+      query: { stops: [{ find: ["tourism=hotel"] }], where: { kind: "place" } },
+      left: [then],
+    });
+});
+
+it("leaves the hotel's car park at the hotel", () => {
+  const traits = (first: string, then: string) =>
+    after(first, then).query?.stops.map((s) => s.traits.map((t) => t.id));
+  expect(traits("Hotel in Ulm mit Parkplatz", "und ein Restaurant in der Nähe?")).toEqual([[]]);
+  // (whoever has a dog still has it)
+  expect(traits("Hotel in Ulm mit Hund", "und ein Restaurant?")).toEqual([["dogs"]]);
+  expect(traits("Schwimmbad in Ulm mit Parkplatz", "lieber ein See")).toEqual([["parking"]]);
+});

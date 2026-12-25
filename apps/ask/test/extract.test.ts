@@ -586,6 +586,7 @@ Gutschein 50,00 €`,
       ],
       ...["Paella vegan/vegetarisch: nein", "Tarte vegan ✗", "Couscous vegan wird nicht angeboten"],
       ...["Ravioli weder glutenfrei noch vegan", "Tofu für Vegetarier nicht geeignet"],
+      ...["Quiche teils vegan", "Pizza ✗ vegan", "Auflauf vegan und glutenfrei nicht möglich"],
     ];
     expect(menu(...no)).toEqual(no.map(() => [false, false]));
     expect(
@@ -595,8 +596,16 @@ Gutschein 50,00 €`,
         ...["Dal nicht nur vegan, auch gut", "Wok vegan nicht scharf", "Pilze nicht scharf vegan"],
         ...["Brownie no added sugar vegan", "Kuchen nicht glutenfrei, vegan"],
         ...["Bowl weder scharf noch fettig, aber vegan", "Eintopf vegan ✓"],
+        // (only the vegan one isn't possible)
+        ...["Pizza vegetarisch, vegan nicht möglich", "Salat vegan, glutenfrei nicht möglich"],
       ),
-    ).toEqual([[false, true], [false, true], ...Array(11).fill([true, true])]);
+    ).toEqual([
+      [false, true],
+      [false, true],
+      ...Array(11).fill([true, true]),
+      [false, true],
+      [true, true],
+    ]);
   });
 
   it("doesn't take a closed noon for a lunch menu", () => {
@@ -1207,6 +1216,14 @@ describe("traits", () => {
     // (some dishes are, "almost vegan" is none)
     expect(traits("Bei uns findest du teilweise vegane Speisen.")).toEqual({ vegan: true });
     expect(traits("Unsere Küche ist fast vegan.")).toEqual({});
+    expect(traits("We serve fast vegan food.")).toEqual({ vegan: true });
+    expect(traits("Alles ist vegan oder fast vegan.")).toEqual({ vegan: true });
+    // (once a year is no breakfast place)
+    expect(traits("Weißwurstfrühstück am Heiligmorgen")).toEqual({});
+    expect(traits("Osterbrunch für die ganze Familie")).toEqual({});
+    expect(traits("Weißwurstfrühstück am Samstag")).toEqual({ breakfast: true });
+    expect(traits("Unser Frühstück am Osterberg")).toEqual({ breakfast: true });
+    expect(traits("Brunch jeden Sonntag und an Ostern")).toEqual({ brunch: true });
     expect(
       traits("Erklärung zur Barrierefreiheit: Diese Website ist komplett barrierefrei."),
     ).toEqual({});

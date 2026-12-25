@@ -2631,31 +2631,48 @@ function readSpoken(
       (p) =>
         [has(p, "cuisine"), isDish(p, words), has(p, "ideally"), has(p, "kind")].some(Boolean) ||
         (oneWish && has(p, "trait")) ||
-        p.words.every((w) => SAYS_LITTLE.test(w.text)),
+        p.words.every((w) => SAYS_LITTLE.test(w.text) || NICE.test(w.text)),
     );
   const preferred = PREFER_FIRST.test(talk) || (plain && PREFER_LAST.test(talk));
   const anyOne = plain && ANY_ONE.test(talk) && before.some(isRestaurant);
   const thisOne = ONES.test(talk) || anyOne;
   const next = !!previous && isNext(all, previous.stops.at(-1), words);
+  // ("Bar in Ulm", "ein Italiener wäre schön": no Italian bar, but in Ulm)
+  const wish = plain && (oneWish || preferred) && cooks(before) && !before.some(isRestaurant);
+  const cooksSo = wish && all.some((p) => has(p, "cuisine"));
+  const elsewhereEats =
+    cooksSo &&
+    (asksWhere(all, talk, before, words) ||
+      all.some((p) => (has(p, "kind")?.find ?? []).some(isRestaurant)));
+  // ("Café", "Italian would be nice": an Italian café, or an Italian? "Kino, dann Bar": instead of which?)
+  if (
+    previous &&
+    (elsewhereEats ? previous.stops.length > 1 : cooksSo && WHOLE_WISH.test(talk) && !AN.test(talk))
+  )
+    return handedBack(question, previous);
   const thenWish = THEN_SOMETHING.test(talk) && !next && cooks(before);
-  const ofThese = !!previous && ((fare && same && (thisOne || preferred)) || thenWish);
+  const ofThese =
+    !!previous && ((fare && same && !elsewhereEats && (thisOne || preferred)) || thenWish);
   const clash = previous && clashOf(all, previous, words);
   if (clash && previous && (anyOne || !ONES.test(talk)) && groups.length === 1) {
     // ("Pizza", "gibt es einen Inder?": instead of it, and not an Indian pizza)
     const swaps = anyOne || thenWish || AND_A.test(talk);
-    if (swaps) return readSpoken(question, spoken, clash, lexicon);
-    // ("Schnitzel", "am liebsten schwäbisch" may be both. "Pizza", "Indian would be nice", "und indisch?" may be instead)
+    // ("Schnitzel", "am liebsten schwäbisch" is both. "Pizza", "Indian would be nice", "Italiener",
+    // "und Döner?" may be instead)
+    // (but "und wo gibt es Sushi?" is about somewhere else)
     const unclear =
-      (preferred && !PREFER_FIRST.test(talk)) ||
-      (/^(und|and|en|et) /.test(talk) && !WITH_IT.test(talk));
-    if (unclear && all.some((p) => has(p, "cuisine"))) return handedBack(question, previous);
+      preferred || (/^(und|and|en|et) /.test(talk) && !WITH_IT.test(talk) && !SOMEWHERE.test(talk));
+    if (swaps || (clash.narrower && unclear))
+      return readSpoken(question, spoken, clash.without, lexicon);
+    if (unclear) return handedBack(question, previous);
   }
   // (no museum is Italian. "Hotel", "mit italienischem Restaurant": no query can say that)
-  const besideFare = isBeside(all, talk, cooks(before));
+  const besideFare = isBeside(all, talk, cooks(before), words);
   if (previous && ((ofThese && !cooks(before)) || (besideFare && groups.length === 1)))
     return handedBack(question, previous);
   const there = !!previous && (eatsThere || ABOUT_IT.test(talk) || ofThese);
-  const more = !!previous && (comparing || there || !startsAnew(all) || addsOn(all));
+  const more =
+    !!previous && (comparing || there || elsewhereEats || !startsAnew(all) || addsOn(all));
   /** The places of later stops: each holds until the next one. */
   const later: AskWhere[] = [];
   const stops = groups.map((g, i) => {
@@ -3115,46 +3132,71 @@ const PREFER_FIRST = new RegExp(`^((und|and|en|et|aber|but|maar|mais) )?${PREFER
 const PREFER_LAST = new RegExp(` ${PREFER}$`, "u");
 const WHOLE_WISH =
   / ((ware?|waere?) (schon|schoen|nett|gut|toll|super|perfekt)|would be (nice|great|good|perfect|lovely)|zou (leuk|fijn|mooi) zijn|serait (bien|parfait|super))$/u;
+/** "ein italienisches", "an Italian one" */
+const AN =
+  /^((und|and|en|et) )?(gibt es |gibts |(is|are) there |is er |(il )?y a( t il)? )?(ein(en|e|er|es)?|an?|een|une?) /u;
 /** "und einen Inder?", "and an Indian?" */
 const AND_A = /^(und|and|en|et) (ein(en|e)?|an?|een|une?) /u;
+/** Whether a kitchen has it: Lasagne is Italian, but salad may be anybody's. */
+function suits(dish: string[], cuisine: string[]): boolean {
+  const homes = dish.flatMap((d) =>
+    W.HOMES.flatMap(([of, food]) => (food.test(fold(d)) ? of : [])),
+  );
+  return (
+    !homes.length ||
+    cuisine.some((c) => homes.includes(c) || dish.some((d) => fold(d).includes(fold(c))))
+  );
+}
 /** The question before without its dish, if the cuisine asked for now has nothing to do with it. */
-function clashOf(all: Piece[], previous: AskQuery, lexicon: Lexicon): AskQuery | undefined {
+function clashOf(
+  all: Piece[],
+  previous: AskQuery,
+  lexicon: Lexicon,
+): { without: AskQuery; narrower?: true } | undefined {
   const last = previous.stops.at(-1);
   if (!last) return undefined;
   const cuisines = all.flatMap((p) => has(p, "cuisine")?.values ?? []);
   const dishes = all.filter((p) => isDish(p, lexicon)).map((p) => rawOf([p]));
   // ("Pizza", "is there an Indian restaurant?")
   const narrow = all.some((p) => has(p, "kind")?.find.join() === "amenity=restaurant");
-  const suits = (dish: string[], cuisine: string[]) =>
-    cuisine.some((c) => dish.some((d) => fold(d).includes(fold(c))));
   const { dish, cuisine, ...others } = last;
   if (narrow && cuisines.length && !dish && last.find.join() === W.EATING.join())
     return {
-      ...previous,
-      stops: [...previous.stops.slice(0, -1), { ...last, find: ["amenity=restaurant"] }],
+      narrower: true,
+      without: {
+        ...previous,
+        stops: [...previous.stops.slice(0, -1), { ...last, find: ["amenity=restaurant"] }],
+      },
     };
   const rest = narrow ? { ...others, find: ["amenity=restaurant"] } : others;
-  if (cuisines.length && !dishes.length && dish?.length && !suits(dish, cuisines))
-    return { ...previous, stops: [...previous.stops.slice(0, -1), rest] };
+  const without = { ...previous, stops: [...previous.stops.slice(0, -1), rest] };
+  // ("Sushi", "gibt es was Asiatisches?" is for more than sushi)
+  const wider = cuisines.includes("asian") && !!dish?.length && !suits(dish, []);
+  if (cuisines.length && !dishes.length && dish?.length && (wider || !suits(dish, cuisines)))
+    return { without };
   if (dishes.length && !cuisines.length && cuisine?.length && !suits(dishes, cuisine))
-    return { ...previous, stops: [...previous.stops.slice(0, -1), rest] };
+    return { without };
   return undefined;
 }
 const NEXT_TO = folded(
   /^((und|and|en|et|aber|but|maar|mais) )?(mit|with|met|avec|near|neben|nahe?|next to|close to|beside|bei|beim|in der n[äa]he (von|vom)|in der n[äa]he(?= eine[sr] )|vlakbij|dicht ?bij|naast|bij|in de buurt van|pr[èe]s d|pr[èe]s de|proche d|proche de|[àa] c[ôo]t[ée] (d|de)) ((ein(e[mnrs]?)?|dem|der|an?|the|een|une?|du|de|l) )?/u,
 );
 /** "mit italienischem Restaurant", "in der Nähe eines Italieners": what is in or near a hotel. */
-function isBeside(all: Piece[], talk: string, eats: boolean): boolean {
+function isBeside(all: Piece[], talk: string, eats: boolean, lexicon: Lexicon): boolean {
   const front = NEXT_TO.exec(talk)?.[0];
   // ("Restaurant", "mit italienischer Küche", "bei einem Italiener": what it is)
   if (!front || (eats && /(^| )(mit|with|met|avec|bei|beim|bij) /.test(front))) return false;
+  const near = !/(^| )(mit|with|met|avec) /.test(front);
   // (but "mit Kindern italienisch essen")
   let at = front.trim().split(" ").length;
   for (const [i, p] of all.entries()) {
     // ("d'un restaurant italien")
     const french = isMeal(has(p, "kind")?.find ?? []) && !!has(all[i + 1], "cuisine");
     if (at < 0) return false;
-    if (at === 0) return (!!has(p, "cuisine") || french) && !p.words[0]?.comma;
+    // ("near a good Italian", "near a pizza place")
+    if (at === 0 && p.words.every((w) => NICE.test(w.text))) continue;
+    if (at === 0)
+      return (!!has(p, "cuisine") || french || (near && isDish(p, lexicon))) && !p.words[0]?.comma;
     if (has(p, "cuisine") || has(p, "trait") || (p !== all[0] && p.words[0]?.comma)) return false;
     at -= p.words.length;
   }
@@ -3369,6 +3411,8 @@ function isEither(old: AskStop, more: AskStop, same: boolean): boolean {
 }
 
 const MORNING = new Set<TraitId>(["breakfast", "brunch"]);
+/** What was wished of one house, and says nothing about the people who ask. */
+const OF_THE_HOUSE = new Set<TraitId>(["parking", "wifi"]);
 const LATER_MEAL =
   /(^| )(mittagessen|abendessen|abendbrot|lunch|dinner|supper|dejeuner|diner|souper|avondeten|middageten)( |$)/;
 
@@ -3492,8 +3536,9 @@ function merge(
     (moved ||
       (eating && LATER_MEAL.test(said) && isMeal(old.find)) ||
       (another && (named || meal || more.find.length > 0)));
+  // ("Hotel mit Parkplatz", "und ein Restaurant in der Nähe?": the car is at the hotel by then)
   const traits = apart
-    ? old.traits.filter((t) => !FOOD_TRAITS.has(t.id))
+    ? old.traits.filter((t) => !FOOD_TRAITS.has(t.id) && (rather || !OF_THE_HOUSE.has(t.id)))
     : old.traits.filter((t) => !later || !MEALS.has(t.id) || (t.id === "cake" && !moved));
   const not = notToo(takenBack(old.not, more), more.not);
   const cuisine = old.cuisine?.filter((c) => !more.not?.cuisine?.includes(c));

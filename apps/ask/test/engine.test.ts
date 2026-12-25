@@ -348,6 +348,9 @@ describe("answers come from stored facts only", () => {
       ...[dish("Meersburger Müller-Thurgau", 7), dish("Pizzabrot mit Käse", 9)],
       dish("Steak mit Mango-Curry-Dip", 20),
       dish("Currywurst", 8),
+      // (the spice)
+      ...[dish("Nuggets Sweet & Curry", 8), dish("Curry-Tomaten", 5)],
+      dish("Tofu mit Ananas, Mandeln und Curry", 12),
       ...[dish("Pizza-Brot", 6), dish("Steakhouse Pommes", 6)],
     ]);
     const cups = (list: Array<[string, number]>) =>
@@ -434,6 +437,8 @@ describe("answers come from stored facts only", () => {
       ["n7", "Maultaschen mit Kartoffelsalat", 14],
       ["n8", "Kartoffelsalat", 5],
       ["n9", "25 - Saigon's Red Curry", 14],
+      ["n10", "Extra Soße — Thai-Curry, Erdnuss", 3],
+      ["n11", "Extra scharfes Curry", 13],
     ] as const) {
       const tags = { amenity: "restaurant", name: id };
       db.add({ id, lon: 10, lat: 48.4, tags }, [], [dish(name, price)]);
@@ -450,7 +455,7 @@ describe("answers come from stored facts only", () => {
     // (a potato salad is a salad)
     expect(fits("Salat", 9)).toEqual(["n1", "n8"]);
     expect(fits("Kartoffelsalat", 15)).toEqual(["n8"]);
-    expect(fits("Curry", 15)).toEqual(["n6", "n9"]);
+    expect(fits("Curry", 15)).toEqual(["n6", "n9", "n11"]);
     db.close();
   });
 

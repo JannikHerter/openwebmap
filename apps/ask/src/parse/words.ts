@@ -309,6 +309,40 @@ export const DISHES: Array<[also: string, phrases: string]> = [
   ["bubble tea", "bubble tea"],
 ];
 
+/**
+ * Where food comes from (values of OSM's `cuisine`; the food as it is folded). What isn't here, like fish, salad or
+ * noodles, may be on any menu.
+ */
+export const HOMES: Array<[cuisines: string[], food: RegExp]> = [
+  [
+    ["italian", "pizza", "pasta"],
+    /pizz|\bpasta|lasagn|spag(h)?et|tagliatel|tortellin|ravioli|gnocchi|risott|carbonara|bolognes|calzone|tiramisu|bruschett|antipast|panna ?cotta|focaccia|cannellon|saltimbocca|vitello|\bpenne|rigaton|linguin/,
+  ],
+  [
+    ["japanese", "sushi", "asian"],
+    /sushi|sashimi|\bmaki|ramen|\budon|tempura|gyoza|teriyaki|onigiri/,
+  ],
+  [["chinese", "asian"], /dim ?sum|peking|chop ?suey|wan ?tan|won ?ton|\bmapo/],
+  [["vietnamese", "asian"], /\bpho\b|banh|\bbun (bo|cha)|\bbo bun|sommerrolle|summer roll/],
+  [["thai", "asian"], /pad ?thai|\btom (yam|yum|kha)/],
+  [["korean", "asian"], /bibimbap|kimchi|bulgogi/],
+  [["indonesian", "asian"], /nasi|\bbami|rijsttafel|gado/],
+  [["asian", "indian", "thai", "vietnamese", "japanese", "indonesian"], /curry(?!wurst)|curries/],
+  [["indian"], /tandoori|masala|\bnaan|biryani|samosa|paneer|korma|vindaloo/],
+  [["kebab", "doner", "turkish"], /doner|durum|lahmacun|kebab|kebap|\bpide\b|kapsalon|borek/],
+  [["lebanese", "turkish", "kebab", "doner"], /falafel|hummus|schawarma|shawarma/],
+  [["greek"], /gyros|souvlaki|moussaka|tzatziki|bifteki/],
+  [["spanish", "tapas"], /tapas|paella|churros/],
+  [["mexican"], /\btacos?\b|burrito|enchilada|quesadilla|nachos?\b|fajita/],
+  [["burger", "steak_house"], /burger/],
+  [
+    ["regional", "german", "swabian", "bavarian"],
+    /schnitzel|spatzle|maultasch|braten|haxe|knodel|wurst|wurste|roulade|flammkuchen|leberkas|eisbein/,
+  ],
+  [["french", "crepe", "pancake"], /crepe|galette/],
+  [["french"], /quiche|croque|bourguignon|coq au vin|flammkuchen|tarte flambee/],
+];
+
 /** "a day out by train": somewhere worth the way. */
 export const TRIP: [find: string, phrases: string] = [
   "tourism=attraction,tourism=museum,tourism=zoo,tourism=theme_park,tourism=viewpoint,tourism=aquarium,historic=castle,leisure=nature_reserve,leisure=water_park",
