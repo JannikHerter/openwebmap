@@ -10,8 +10,17 @@
 .walk-steps > :is(.action, p) {
   margin-block: 8px 0;
 }
+.walk-steps .action,
+.nav-banner .action.to-connection {
+  color: var(--fg);
+}
+.nav-banner .action.to-connection {
+  margin-block-start: 8px;
+}
+/* below the walk's icon: the texts need the room */
 .walk-steps .maneuvers {
   margin-block-start: 8px;
+  margin-inline-start: -28px;
   font-size: 1.1em;
   color: var(--fg);
 }

@@ -91,12 +91,11 @@ export async function fetchSteps(
     { length: n + 1 },
     (_, i) => pointAlong(line, cum, (total * i) / n).point,
   );
-  // (on foot also for a step-free walk: the way is the planned one, whatever it takes)
-  const { speeds } = walkOptions(options);
+  const { speeds, wheelchair } = walkOptions(options);
   const found = await fetchTrackRoute(
     points,
     "pedestrian",
-    { ...DEFAULT_ROUTE_OPTIONS, speeds },
+    { ...DEFAULT_ROUTE_OPTIONS, speeds, wheelchair },
     signal,
   ).catch((err) => {
     if ((err as { noRoute?: boolean }).noRoute) return undefined;

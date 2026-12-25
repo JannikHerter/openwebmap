@@ -1484,7 +1484,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
               {walk ? (
                 <button
                   type="button"
-                  className="action"
+                  className="action to-connection"
                   onClick={() => dispatch({ type: "stopNavigation" })}
                 >
                   {t("backToConnection")}
