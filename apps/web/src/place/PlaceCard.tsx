@@ -613,7 +613,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
 
       {inside ? <AtThisPlace inside={inside} /> : null}
 
-      <PlaceReviews place={place} />
+      <PlaceReviews key={`reviews-${place.id}`} place={place} />
 
       {overture ? (
         <p className="place-source muted">
