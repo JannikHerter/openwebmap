@@ -149,6 +149,7 @@ export function LiveStatus({
   const rides = trip.legs.filter((l) => l.kind === "transit");
   if (!rides.length) return null;
   const failure = failureOf(trip);
+  const last = trip.sections?.at(-1);
   const changes = changesSince(found, trip, askedAt);
   const live = rides.filter((l) => l.realTime).length;
   const time = formatTime(at);
@@ -163,7 +164,9 @@ export function LiveStatus({
               <strong>
                 <FailureText failure={failure} />
               </strong>{" "}
-              {failure.wayOn ? <WayOnText trip={failure.wayOn} toStop={!!trip.sections} /> : null}
+              {failure.wayOn ? (
+                <WayOnText trip={failure.wayOn} toStop={!!last && failure.index < last.from} />
+              ) : null}
             </span>
           </p>
         ) : null}

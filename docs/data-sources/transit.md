@@ -1782,7 +1782,9 @@ between `fromPlace` and `toPlace` and answers whole trips (`src/chain.ts`).
 goes on until the last does. All connections of a section are used for all of the one before it, and only
 trips that no other beats stay (leaves later, arrives earlier, fewer changes). So the work grows with the
 stops and not with the combinations. "Arrive by" does the same from the destination backwards. If nothing
-can be there in time, or one had to leave before now, the trip is planned forwards and is late.
+can be there in time, or one had to leave before now, the trip is planned forwards and is late (and has no
+earlier and later pages). A section between two others is walked when one is there on foot before the
+next vehicle leaves.
 Times are instants (UTC) all the way, so midnight and a change of the clock need no rule.
 
 - **Earlier and later** move the first section with a connection (the last one for "arrive by"), and the others are planned

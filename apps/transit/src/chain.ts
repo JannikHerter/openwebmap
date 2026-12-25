@@ -126,6 +126,8 @@ interface Section {
   rides: Pick[];
   /** Without connections: on foot, or nothing (then how long a car takes, if that is known). */
   other?: Pick;
+  /** With connections: the way on foot, for who would only wait for them. */
+  walk?: Pick;
   /** The departures (arrivals, when planned backwards) between which `rides` has all. */
   from: number;
   to: number;
@@ -180,15 +182,24 @@ export async function planChain(
 ): Promise<MotisPlan> {
   const now = deps.now ?? Date.now;
   const began = now();
-  const { points, visits } = trip;
+  const { points } = trip;
   const n = points.length - 1;
   const visit = (i: number) => visits[i] ?? PASSED;
   const arriveBy = params.get("arriveBy") === "true";
   const timeParam = params.get("time");
   const time = timeParam ? ms(timeParam) : began;
   if (Number.isNaN(time)) throw new PlanError(400, "invalid time");
+  const visits = arriveBy
+    ? trip.visits.with(n, { ...PASSED, by: timeParam ? time : PASSED.by })
+    : trip.visits;
+  const cursor = cursorOf(params.get("pageCursor"), n);
 
   let plans = 0;
+  /** Those the sections still to come need, with those of the tries forwards when it gets late. */
+  const again = visits.map(({ after }, k) => (Number.isFinite(after) ? n - k : 0));
+  let needed = arriveBy && !cursor ? again.reduce((sum, x) => sum + x, 2 * n) : n;
+  // (and one for a section with nothing unless one walks far)
+  const spare = () => plans + needed + 1 < MAX_PLANS;
   const ask = async (k: number, o: Record<string, string>): Promise<MotisPlan> => {
     signal.throwIfAborted();
     if (++plans > MAX_PLANS) throw new PlanError(504, "too much for one trip");
@@ -215,6 +226,8 @@ export async function planChain(
     }
   };
 
+  /** The sections with nothing unless one walks far, if at all: not asked twice again. */
+  const far = new Set<number>();
   const LONG = { maxPreTransitTime: `${LONG_WALK_S}`, maxPostTransitTime: `${LONG_WALK_S}` };
 
   /** The connections of section `k`, from `at` on (or until then), over `windowS` at least. */
@@ -233,14 +246,13 @@ export async function planChain(
       time: iso(Number.isFinite(at) ? floorMin(at) : time),
       searchWindow: String(Math.min(MAX_WINDOW_S, Math.round(windowS))),
       ...(cursor ? { pageCursor: cursor.page } : {}),
-      ...(cursor?.long ? LONG : {}),
     };
-    let long = cursor?.long ?? false;
-    let found = await ask(k, o);
+    let long = cursor?.long ?? far.has(k);
+    let found = await ask(k, long ? { ...o, ...LONG } : o);
     // as the app does for a trip without stops: rather a long walk than nothing
-    if (!cursor && !found.itineraries.length && !walkOf(found)) {
-      const far = await ask(k, { ...o, ...LONG });
-      if (far.itineraries.length || walkOf(far)) [found, long] = [far, true];
+    if (!cursor && !long && !found.itineraries.length && !walkOf(found)) {
+      far.add(k);
+      [found, long] = [await ask(k, { ...o, ...LONG }), true];
     }
     const walk = walkOf(found);
     const page = pageOf(found, new URLSearchParams({ arriveBy: o.arriveBy }));
@@ -256,9 +268,9 @@ export async function planChain(
     // (the same rule as for a trip without stops: the walk is listed when nothing is faster)
     const steps = walk?.legs.some((l) => l.steps || l.stepsUnchecked);
     const faster = section.rides.some((r) => (r.it?.duration ?? 0) < (walk?.duration ?? 0));
-    if (walk && !faster && !(steps && section.rides.length)) {
-      section.rides = [];
-      section.other = onFoot(walk);
+    if (walk && !(steps && section.rides.length)) {
+      if (faster) section.walk = onFoot(walk);
+      else [section.rides, section.other] = [[], onFoot(walk)];
     }
     if (!section.rides.length && !section.other && !cursor) section.other = await gap(k);
     return section;
@@ -284,12 +296,14 @@ export async function planChain(
   const known = new Map<number, Section>();
   /** The section that has the pages: its connections decide when the trip goes. */
   let paged: { k: number; section: Section } | undefined;
-  const cursor = cursorOf(params.get("pageCursor"), n);
+  /** The arrival can't be kept: other times of the same trip are no pages of it. */
+  let isLate = false;
 
   /** The section `k`, for the parts before it (after it, backwards) that go on at different times. */
   const sectionFor = async (k: number, parts: Part[], backwards: boolean): Promise<Section> => {
     const times = parts.map((p) => p.next);
     const [first, last] = [Math.min(...times), Math.max(...times)];
+    needed--;
     if (cursor && !paged) {
       // before the section with the pages there is no connection, only walks (or nothing)
       if (cursor.k === k) {
@@ -308,19 +322,32 @@ export async function planChain(
       // (the window is for the last of them too)
       WINDOW_S + (last - first) / 1000,
     );
-    if (s.rides.length && !paged) paged = { k, section: s };
+    if (s.rides.length && !paged && !isLate) paged = { k, section: s };
     if (!s.rides.length) return s;
     const reaches = () =>
       backwards ? s.rides.some((r) => r.to <= first) : s.rides.some((r) => r.from >= last);
     for (let pages = 0; pages < 2 && Number.isFinite(last - first) && !reaches(); pages++)
-      if (!(await extend(k, s))) break;
+      if (!spare() || !(await extend(k, s))) break;
     return s;
+  };
+  /**
+   * What a part of a trip can go on with: those of `rides` it reaches. Or on foot, when one is there
+   * before the first of them leaves (backwards: leaves after the last of them is there).
+   */
+  const choices = ({ other, walk }: Section, part: Part, rides: Pick[], back: boolean): Pick[] => {
+    const onFoot = other ?? walk;
+    if (!onFoot) return rides;
+    const [from, to] = back
+      ? [part.next - onFoot.lasts, part.next]
+      : [part.next, part.next + onFoot.lasts];
+    if (!other && rides.some((r) => (back ? r.to > from : r.from < to))) return rides;
+    return [moved(onFoot, from)];
   };
 
   /** All that is as good as it gets from point `lo` at `at` to point `n`. */
   const forwards = async (lo: number, at: number): Promise<Part[]> => {
     let parts: Part[] = [{ picks: [], next: at, transfers: 0, late: 0 }];
-    for (let k = lo; k < n; k++) {
+    for (let k = lo; k < n && parts.length; k++) {
       const section = await sectionFor(k, parts, false);
       known.set(k, section);
       const { stay, after, by } = visit(k + 1);
@@ -332,9 +359,10 @@ export async function planChain(
       });
       parts = best(
         parts.flatMap((part) => {
-          const { other } = section;
-          if (other) return [go(part, moved(other, part.next))];
-          return section.rides.filter((r) => r.from >= floorMin(part.next)).map((r) => go(part, r));
+          const rides = section.rides.filter((r) => r.from >= floorMin(part.next));
+          // (the section with the pages is all connections: one can walk there at any time)
+          const all = paged?.section === section ? rides : choices(section, part, rides, false);
+          return all.map((r) => go(part, r));
         }),
         (a, b) =>
           a.next <= b.next &&
@@ -349,7 +377,7 @@ export async function planChain(
   /** All that is as good as it gets to be at the destination at `at`. */
   const backwards = async (at: number): Promise<Part[]> => {
     let parts: Part[] = [{ picks: [], next: at, transfers: 0, late: 0 }];
-    for (let k = n - 1; k >= 0; k--) {
+    for (let k = n - 1; k >= 0 && parts.length; k--) {
       const section = await sectionFor(k, parts, true);
       const { stay, after, by } = visit(k);
       const go = (part: Part, pick: Pick): Part => ({
@@ -358,25 +386,19 @@ export async function planChain(
         transfers: part.transfers + (pick.it?.transfers ?? 0),
         late: part.late,
       });
-      const { other } = section;
       const fits = parts.flatMap((part) => {
-        const picks = other
-          ? [moved(other, part.next - other.lasts)]
-          : section.rides.filter((r) => r.to <= part.next);
-        return picks.filter((p) => p.from >= after).map((p) => go(part, p));
+        const rides = section.rides.filter((r) => r.to <= part.next);
+        const all = paged?.section === section ? rides : choices(section, part, rides, true);
+        return all.filter((p) => p.from >= after).map((p) => go(part, p));
       });
-      if (!fits.length && Number.isFinite(after)) {
+      if (!fits.length && Number.isFinite(after) && !cursor) {
         // nothing leaves late enough and is there in time: then it is there late, not nowhere
-        paged = undefined;
+        [isLate, paged] = [true, undefined];
         const late = await forwards(k, after);
-        parts = late.map((part) => ({
-          ...part,
-          next: Math.min(after - stay, by),
-          late: Math.max(0, (part.picks.at(-1)?.to ?? at) - at),
-        }));
-        paged = undefined;
+        parts = late.map((part) => ({ ...part, next: Math.min(after - stay, by) }));
         continue;
       }
+      needed -= again[k] ?? 0;
       parts = best(
         fits,
         (a, b) =>
@@ -390,18 +412,20 @@ export async function planChain(
   };
 
   const anyTime = cursor !== undefined;
+  /** Which of too many trips to keep: the last ones, or the first. */
+  let back = cursor ? cursor.page.startsWith("EARLIER") : arriveBy;
   let parts = arriveBy
     ? await backwards(anyTime ? Number.POSITIVE_INFINITY : time)
     : await forwards(0, anyTime ? Number.NEGATIVE_INFINITY : floorMin(time));
   let trips = parts.map((p) => settled(p.picks, visits, arriveBy));
   if (arriveBy && !anyTime && time > began) {
     // one that had to leave before now is none: then the soonest, and it is late
-    trips = trips.filter((picks) => startOf(picks) >= floorMin(began));
+    trips = trips.filter(([first]) => first && first.from >= floorMin(began));
     if (!trips.length) {
-      paged = undefined;
+      [isLate, paged, back] = [true, undefined, false];
+      needed = n;
       parts = await forwards(0, floorMin(began));
       trips = parts.map((p) => settled(p.picks, visits, false));
-      paged = undefined;
     }
   }
   // (nothing goes anywhere: "no route")
@@ -411,7 +435,6 @@ export async function planChain(
   const pages = paged as { k: number; section: Section } | undefined;
   if (trips.length > MAX_TRIPS) {
     // the ones farthest from the time asked for go to the next page (MOTIS' cursors are minutes)
-    const back = cursor ? cursor.page.startsWith("EARLIER") : arriveBy;
     trips = back ? trips.slice(-MAX_TRIPS) : trips.slice(0, MAX_TRIPS);
     const edge = (back ? trips[0] : trips.at(-1))?.[pages?.k ?? 0];
     if (pages && edge) {
@@ -476,13 +499,13 @@ const walkOf = (res: MotisPlan) =>
   res.direct?.find((d) => d.legs.length > 0 && d.legs.every((l) => l.mode === "WALK"));
 
 const ridesOf = (res: MotisPlan): Pick[] =>
-  res.itineraries.map((it) => ({
-    way: "ride",
-    it,
-    lasts: ms(it.endTime) - ms(it.startTime),
-    from: ms(it.startTime),
-    to: ms(it.endTime),
-  }));
+  res.itineraries.map((it) => {
+    // (the time a last walk ends is rounded down, how long it takes isn't)
+    const last = it.legs.at(-1);
+    const walked = last ? ms(last.startTime) + last.duration * 1000 : 0;
+    const [from, to] = [ms(it.startTime), ceilMin(Math.max(ms(it.endTime), walked))];
+    return { way: "ride", it, lasts: to - from, from, to };
+  });
 
 /** The walk (or the missing section) at another time. */
 const moved = (p: Pick, from: number): Pick => ({ ...p, from, to: from + p.lasts });

@@ -233,22 +233,50 @@ describe("a trip with stops", () => {
   });
 
   it("arrives late rather than leaving a stop too early", async () => {
-    const { trips } = await go(ERRANDS, ROUND, {
+    const { trips, res } = await go(ERRANDS, ROUND, {
       stay: "1-10",
       after: `1-${at(200)}`,
       arriveBy: "true",
       time: at(180),
     });
     expect(trips.at(-1)).toBe("165-175 225-235 247-259");
+    // (other times of a trip that is late anyway are no pages of it)
+    expect(res.previousPageCursor ?? res.nextPageCursor).toBeUndefined();
   });
 
   it("never leaves before now for an arrival that can't be kept", async () => {
-    const { trips } = await go({ ...ERRANDS, now: 300 }, ROUND, {
+    const { trips, res } = await go({ ...ERRANDS, now: 300 }, ROUND, {
       stay: "1-60",
       arriveBy: "true",
       time: at(320),
     });
     expect(trips[0]).toMatch(/^305-315 375-385 /);
+    // the soonest is suggested, not the one that leaves last
+    expect(res.itineraries.findIndex((it) => it.recommended)).toBe(0);
+    // a walk that had to start before now is none either
+    const onFoot = await go(
+      { runs: { "Doctor>Shop": buses("2", 5, 15, 10) }, walks: { "Home>Doctor": 20 }, now: 60 },
+      ["Home", "Doctor", "Shop"],
+      { stay: "1-60", arriveBy: "true", time: at(160) },
+    );
+    expect(onFoot.trips.length).toBeGreaterThan(0);
+    for (const t of onFoot.trips) expect(Number(t.split("-")[0])).toBeGreaterThanOrEqual(60);
+  });
+
+  it("walks on from a stop when one is there before the next bus leaves", async () => {
+    const world: World = {
+      runs: { "Home>Doctor": buses("1", 5, 60, 10), "Doctor>Shop": buses("2", 14, 60, 10) },
+      walks: { "Doctor>Shop": 15 },
+    };
+    const names = ["Home", "Doctor", "Shop"];
+    // ready at 55, the bus goes at 74
+    expect((await go(world, names, { stay: "1-40" })).trips[0]).toBe("5-15 55-70");
+    // ready at 65: the bus leaves before one would be there on foot
+    expect((await go(world, names, { stay: "1-50" })).trips[0]).toBe("5-15 74-84");
+    // to be there by 34 for the stay: the bus is there at 15, on foot one leaves after that
+    const walk = { ...world, walks: { "Home>Doctor": 15 } };
+    const back = await go(walk, names, { stay: "1-40", arriveBy: "true", time: at(90) });
+    expect(back.trips.at(-1)).toBe("19-34 74-84");
   });
 
   it("names the section without a connection and keeps the others", async () => {
@@ -482,7 +510,7 @@ describe("the risk of the whole trip", () => {
     expect(res.itineraries.find((it) => it.recommended)?.legs[0]?.tripId).toBe("A");
   });
 
-  it("isn't worked out for who doesn't ask, and not when time is short", async () => {
+  it("isn't worked out for who doesn't ask", async () => {
     const { res } = await go(ERRANDS, ROUND, { stay: "1-60", missedChanges: "false" });
     expect(res.itineraries.some((it) => it.legs.some((l) => l.ifMissed))).toBe(false);
   });
@@ -521,6 +549,19 @@ describe("what a trip with stops may cost", () => {
       expect(res.itineraries.length).toBeGreaterThan(0);
       for (const it of res.itineraries) works(it, []);
     }
+    // an arrival that can't be kept is planned twice: that has to fit too
+    const soon: World = {
+      now: 600,
+      runs: {
+        "Home>Doctor": buses("1", 3, 120, 10, 100),
+        "Doctor>Shop": buses("2", 10, 10, 10, 400),
+        "Shop>Library": buses("3", 17, 10, 10, 400),
+        "Library>Work": buses("4", 24, 10, 10, 400),
+        "Work>Home": buses("5", 31, 10, 10, 400),
+      },
+    };
+    const { res } = await go(soon, names, { arriveBy: "true", time: at(630) });
+    expect(res.itineraries.length).toBeGreaterThan(0);
   });
 
   it("stops when the client is gone", async () => {

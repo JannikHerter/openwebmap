@@ -102,6 +102,18 @@ test("where the arrival of the whole trip isn't known, only the next stop's is s
   );
 });
 
+test("a ride that can't be reached after the stay: the way on is said, and where it leads", async () => {
+  const late = withStop({ ifMissed: { itinerary: wayOn } });
+  if (late.sections[0]) late.sections[0].stayMin = 5;
+  await open(planned(late));
+  // the last way: to the destination, not to a next stop
+  await waitFor(() =>
+    expect(document.querySelector(".trip-fails")?.textContent).toMatch(
+      /ICE 118 leaves at 6:58 PM.*instead: you arrive at 7:34 PM\.$/,
+    ),
+  );
+});
+
 test("it says which way has no connection, and shows the others", async () => {
   await open(planned(withStop({}, true)));
   await waitFor(() => expect(option()).toContain("line RB 48"));
