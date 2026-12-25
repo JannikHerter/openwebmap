@@ -18,7 +18,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Cyprus | ✅ | – | – | – | – | – | – | – | – | – | – | – |
 | Czechia | ◐ | – | – | – | – | ✅ | – | – | – | – | – | ✅ |
 | Denmark | ✅ | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Estonia | – | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
+| Estonia | ✅ | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
 | Faroe Islands | – | – | – | – | – | – | – | – | – | – | – | – |
 | Finland | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
 | France | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | ◐ | ✅ |
@@ -26,7 +26,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Gibraltar | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Greece | – | – | – | – | – | – | – | – | – | – | – | – |
 | Guernsey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Hungary | – | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Hungary | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Iceland | ◐ | – | – | ✅ | – | – | – | – | – | – | – | ✅ |
 | Ireland | ✅ | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Isle of Man | – | – | – | – | – | – | – | – | – | – | – | ✅ |
@@ -56,7 +56,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 48** | 12 ✅ 15 ◐ | 2 ✅ 4 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 3 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
+| **All 48** | 13 ✅ 16 ◐ | 2 ✅ 4 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 3 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
 
 <!-- /table -->
 
