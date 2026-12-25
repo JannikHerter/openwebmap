@@ -23,7 +23,7 @@ expect() {
   [[ $have == "$want" && $p == yes && $mem == 2684354560 ]] || { echo "   !!! WRONG, expected $want"; bad=1; docker logs --tail 5 "$id" 2>&1 | cut -c1-200; }
 }
 begin() { echo; echo "=== $*"; t0=$(now); }
-end() { sleep 3; python3 -I trial/outage.py "$P" "$t0" "$(now)"; }
+end() { sleep 3; kill -0 $prober || { echo '   !!! the prober is gone'; bad=1; }; python3 -I trial/outage.py "$P" "$t0" "$(now)"; }
 code() { echo "   exit $1 (expected $2)"; [[ $1 == "$2" ]] || { echo "   !!! WRONG"; bad=1; tail -20 "${3:-/dev/null}"; }; }
 # the documented command, in the background as on the server (nohup: a lost connection doesn't end it)
 switch() { # <image> <staged> <log> [env …]
@@ -33,12 +33,18 @@ switch() { # <image> <staged> <log> [env …]
 }
 there() { switch $NEW .upload "$1"; wait $pid; code $? 0 "$OUT/$1.log"; }
 back() { switch $OLD .before "$1"; wait $pid; code $? 0 "$OUT/$1.log"; mv -T $T/live.before $T/live.upload; }
-# waits until the old container is gone (compose is in the middle of its work)
-events() { docker events --filter container=openwebmap-motis-1 --filter event="$1" --format '{{.Action}}' >"$OUT/events" & ev=$!; }
-middle() { until [[ -s $OUT/events ]] || ! kill -0 $pid 2>/dev/null; do sleep 0.02; done; kill $ev 2>/dev/null; }
+# cut <event> <which>: waits for that event of a MOTIS container, then kills at once
+arm() { rm -f "$OUT/fifo"; mkfifo "$OUT/fifo"; docker events --filter label=com.docker.compose.service=motis --filter event="$1" --format '{{.Action}}' >"$OUT/fifo" 2>/dev/null & ev=$!; exec 9<"$OUT/fifo"; sleep 1.5; }
+cut_at() { # compose|script|both
+  local what
+  read -r -t 60 what <&9 || { echo "   !!! no event"; bad=1; }
+  [[ $1 == script ]] || pkill -9 -x docker-compose || { echo "   !!! docker compose wasn't running any more"; bad=1; }
+  [[ $1 == compose ]] || kill -9 $pid
+  kc=$(now); echo "   killed $1 at \"$what\"; then: $(docker ps -a --format '{{.Names}}={{.State}}' | grep motis | paste -sd ' '); $(ls $T | grep live | paste -sd ' ')"
+  exec 9<&-; kill -9 $ev 2>/dev/null; wait $ev 2>/dev/null
+}
 
 python3 -I trial/probe.py "$P" & prober=$!
-trap 'kill $prober 2>/dev/null' EXIT
 ( while sleep 1; do du -sB1 $T 2>/dev/null | cut -f1; done >"$OUT/du.txt" ) & sampler=$!
 start_du=$(du -sB1 $T | cut -f1)
 docker events --filter container=openwebmap-motis-1 --format '{{.Time}} {{.Action}}' >"$OUT/all-events.txt" 2>/dev/null & allev=$!
@@ -61,21 +67,18 @@ fi
 back reset >/dev/null; expect old
 if [[ $1 == small ]]; then
   begin "5a. the shell is killed while docker compose works, then the same command again"
-  events die; switch $NEW .upload cut-a; middle; kill -9 $pid; wait $pid 2>/dev/null; echo "   killed the script"; while pgrep -x docker-compose >/dev/null; do sleep 0.1; done; sleep 2
-  echo "   left: $(ls $T | paste -sd ' '), $(docker ps -a --format '{{.Names}}={{.State}}' | grep motis | paste -sd ' ')"
+  arm die; switch $NEW .upload cut-a; cut_at script; wait $pid 2>/dev/null; while pgrep -x docker-compose >/dev/null; do sleep 0.1; done; sleep 2
   there cut-a-again; end; expect new; back r1 >/dev/null
-  for at in die destroy; do
-    begin "5b. docker compose is killed at the old container's $at, the script goes on"
-    events $at; switch $NEW .upload cut-b-$at; middle; pkill -9 -x docker-compose; echo "   killed docker compose"
-    wait $pid; code $? 1 "$OUT/cut-b-$at.log"; end; expect old
+  for at in create die destroy rename; do
+    begin "5b. docker compose is killed at $at, the script goes on"
+    arm $at; switch $NEW .upload cut-b-$at; cut_at compose; wait $pid; code $? 1 "$OUT/cut-b-$at.log"; end; expect old
     [[ ! -d $T/live.failed ]] || mv -T $T/live.failed $T/live.upload
     echo "   and the same command again:"; there cut-b-$at-again; expect new; back r2 >/dev/null
-    begin "5c. both are killed at $at (as in a power cut), then the same command again"
-    events $at; switch $NEW .upload cut-c-$at; middle; kill -9 $pid; pkill -9 -x docker-compose; wait $pid 2>/dev/null; sleep 2
-    echo "   left: $(ls $T | paste -sd ' '), $(docker ps -a --format '{{.Names}}={{.State}}' | grep motis | paste -sd ' ')"
+    begin "5c. both are killed at $at (as in a power cut), 5 s later the same command again"
+    arm $at; switch $NEW .upload cut-c-$at; cut_at both; wait $pid 2>/dev/null; sleep 5
     there cut-c-$at-again; end; expect new; back r3 >/dev/null
-    begin "5d. both are killed at $at, and nobody does anything until the next daily run"
-    events $at; switch $NEW .upload cut-d-$at; middle; kill -9 $pid; pkill -9 -x docker-compose; wait $pid 2>/dev/null; sleep 2
+    begin "5d. both are killed at $at, 5 s later the next daily run's repair"
+    arm $at; switch $NEW .upload cut-d-$at; cut_at both; wait $pid 2>/dev/null; sleep 5
     scripts/data/swap-staged.sh "$PWD" transit-repair >"$OUT/repair-$at.log" 2>&1; code $? 0 "$OUT/repair-$at.log"; end; expect old
   done
 fi
@@ -93,6 +96,6 @@ if [[ $1 == small ]]; then
   begin "   the next daily upload"; UPLOAD_SSH=$PWD/trial/fake-ssh.sh scripts/data/upload-transit.sh here /dev/null /dev/null >/dev/null
   TRANSIT_REFRESH=upload scripts/data/refresh-transit.sh >"$OUT/daily.log" 2>&1; code $? 0 "$OUT/daily.log"; end; expect new
 fi
-kill $sampler $allev 2>/dev/null
+kill $sampler $allev $prober 2>/dev/null
 echo; echo "disk: data/transit had $((start_du / 1000000)) MB at the start, at most $(($(sort -n "$OUT/du.txt" | tail -1) / 1000000)) MB; live $(du -sm $T/live | cut -f1) MiB"
 exit $bad

@@ -32,9 +32,6 @@ jobs:
           for i in pr1040 before-1040; do docker run --rm --entrypoint sha256sum localhost/openwebmap-motis:$i /motis; done
           for s in valhalla transit gateway; do docker pull -q "$IMAGES/$s:$SERVER"; done; docker tag "$IMAGES/valhalla:$SERVER" openwebmap/valhalla:local
           mkdir server; docker save localhost/openwebmap-motis:pr1040 | zstd -T0 -q -o server/motis-pr1040.tar.zst; (cd server; sha256sum *); df -h / | tail -1
-      # only the image, no timetable
-      - uses: actions/upload-artifact@v7
-        with: { name: motis-pr1040, path: server, retention-days: 14, compression-level: 0 }
       - name: Luxembourg's streets
         run: |
           # (first: the containers run as this user)
@@ -77,7 +74,7 @@ jobs:
         run: trial/rehearse.sh small
       # the same with 424 feeds: how long the server will be without an answer
       - name: 424 feeds in both formats
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        if: false # (measured in run 51812970058)
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           C="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
