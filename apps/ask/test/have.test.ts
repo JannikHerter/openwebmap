@@ -568,6 +568,9 @@ it("knows which kitchen a dish comes from", () => {
     ["Italiener in Ulm", "gibt es Döner?", undefined, "Döner"],
     ["Italiener in Ulm", "und wo gibt es Sushi?", undefined, "Sushi"],
     ["Lasagne in Ulm", "gibt es einen Inder?", "indian", undefined],
+    // (nobody has written down whose it is)
+    ["Couscous in Ulm", "gibt es einen Italiener?", "italian", undefined],
+    ["Italiener in Ulm", "gibt es Couscous?", undefined, "Couscous"],
     // ("asian" is more than sushi)
     ["Sushi in Ulm", "gibt es was Asiatisches?", "asian", undefined],
   ] as const)
@@ -585,6 +588,10 @@ it("looks for an Italian, and not for an Italian bar", () => {
     ["bar in Ulm", "an Italian restaurant would be nice"],
     ["dinner in Ulm tonight", "an Italian restaurant would be nice"],
     ["Restaurant in Ulm", "ein guter Italiener wäre schön"],
+    ["Restaurant in Ulm", "gibt es einen richtig guten Italiener?"],
+    ["Bar in Ulm", "ein guter Italiener wäre schön"],
+    ["Café in Ulm", "am liebsten ein gemütlicher Italiener"],
+    ["bar in Ulm", "a good Italian would be nice"],
   ] as Array<[string, string]>) {
     const { query, left } = after(first, then);
     expect(left, then).toEqual([]);
@@ -597,6 +604,7 @@ it("looks for an Italian, and not for an Italian bar", () => {
   for (const [first, then] of [
     ["Café in Ulm", "italienisch wäre schön"],
     ["Italiener in Ulm und danach eine Bar", "ein Grieche wäre schön"],
+    ["Museum in Ulm und danach ein Café", "ein guter Italiener wäre schön"],
   ] as Array<[string, string]>) {
     const { query, left } = after(first, then);
     expect(left, then).toEqual([then]);

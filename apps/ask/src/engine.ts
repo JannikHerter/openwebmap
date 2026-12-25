@@ -218,7 +218,7 @@ const NAMESAKE =
  * rotem Thai-Curry" is one, and so is "Biryani und Curry".)
  */
 const SPICE =
-  /(?<=(?<!\p{L})(mit|with|aus|from|avec|met)\s[^.;:|/]{0,120}\s(und|and|et|en|&)\s+)curry(?![-\p{L}])|(?<=(?<!\p{L})mit\s+(indischem\s+)?)curry(?=\s*([,)]|mariniert|$))|(?<=sweet\s*(&|and|und|n)\s*)curry|(?<!\p{L})curry[- ]?(ecken|karotten|m[öo]hren|tomaten?|zwiebeln?|bl[äa]ttern?|chutney|schaum|[öo]l|pulver|powder|mandeln|n[üu]sse|popcorn|creme|honig|vinaigrette)(?!\p{L})/giu;
+  /(?<=(?<!\p{L})(mit|with|aus|from|avec|met)\s[^.;:|/]{0,120}(?<!(?<!\p{L})(reis|rice|riz|rijst|roti|naan))\s(und|and|et|en|&)\s+)curry(?![-\p{L}])|(?<=(?<!(?<!\p{L})(roti|naan|reis)\s)(?<!\p{L})mit\s+(indischem\s+)?)curry(?=\s*([,)]|mariniert|$))|(?<=sweet\s*(&|and|und|n)\s*)curry|(?<!\p{L})curry[- ]?(ecken|karotten|m[öo]hren|tomaten?|zwiebeln?|bl[äa]ttern?|chutney|schaum|[öo]l|pulver|powder|mandeln|n[üu]sse|popcorn|creme|honig|vinaigrette)(?!\p{L})/giu;
 /** Nor are "Maultaschen" what a "Maultaschensuppe" is. */
 const IN_A_SOUP = /(?<!\p{L})(maultaschen|nudel|kn[öo]del|sp[äa]tzle)-?(?=suppe)/giu;
 /** No coffee is in a "Matcha Latte", but matcha is. */
@@ -286,7 +286,7 @@ const headOf = (name: string) =>
 
 /** "Extra Soße — Thai-Curry, Erdnuss" comes with a dish, but "Extra scharfes Curry" is one. */
 const ADD_ON =
-  /^\W*(extra(?!\s+(scharf|gro(ß|ss)|knusprig|spicy|hot|crispy|large|big|viel))|zusätzlich|aufpreis|toppings?(?!\p{L}))/iu;
+  /^\W*(extra[- ]?(portion|beilage|so(ß|ss)e|sauce|dip|topping|zutat|belag|dressing|brot|dönerbrot|drehspie)|zusätzliche? (beilage|so(ß|ss)e|dip|zutat|portion)|aufpreis|toppings?(?!\p{L}))/iu;
 
 /** Called that, rather than served with it; not the children's portion if there is another. */
 function withDish(menu: Dish[], dish: string[]): Dish[] {

@@ -6,7 +6,7 @@ const NO =
 /** "nicht X", "not suitable for X", "weder … noch X", "ohne X", "fast X" */
 const before = (what: string) =>
   new RegExp(
-    `(?<!\\p{L})(?:(?:weder|neither|ni)(?!\\p{L})(?:(?!(?<!\\p{L})(?:aber|but|maar|mais)(?!\\p{L}))[^.;()\\n]){0,60}|(?:${NO})(?:\\s+|-)(?:(?!${ITS_OWN})(?:\\p{L}[\\p{L}'’-]*|\\d+\\s?%)\\s+){0,4}|(?:ohne|without|sans|zonder)\\s+(?:(?:eine?|any|an?|une|een|options?)\\s+)?|(?:fast|beinahe|nahezu|teilweise|teils|zum teil|so gut wie|halb|half|almost|nearly|partly|partially|bijna|deels|presque)\\s+|[✗✘❌✖]\\s*(?!\\p{L}+\\s*[✓✔☑✅]))(?:${what})\\p{L}*`,
+    `(?<!\\p{L})(?:(?:weder|neither|ni)(?!\\p{L})(?:(?!(?<!\\p{L})(?:aber|but|maar|mais)(?!\\p{L}))[^.;()\\n]){0,60}|(?:${NO})(?:\\s+|-)(?:(?!${ITS_OWN})(?:\\p{L}[\\p{L}'’-]*|\\d+\\s?%)\\s+){0,4}|(?:ohne|without|sans|zonder)\\s+(?:(?:eine?|any|an?|une|een|options?)\\s+)?|(?:fast|beinahe|nahezu|teilweise|teils|zum teil|so gut wie|halb|half|almost|nearly|partly|partially|bijna|deels|presque)\\s+|(?<!(?:scharf|spicy|hot|pikant|vegan|vegetaris\\p{L}*|vegetarian|\\p{L}*frei|\\p{L}*free)\\s*)[✗✘❌✖]\\s*(?!\\p{L}+\\s*[✓✔☑✅]))(?:${what})\\p{L}*`,
     "giu",
   );
 const ABLE =

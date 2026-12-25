@@ -22,7 +22,7 @@ const FEAST =
   "(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|weihnacht\\p{L}*|heilig(morgen|abend)|silvester|neujahr\\p{L}*|muttertag|vatertag|christmas|easter|new year|(mother|father).?s day|no[ëe]l|p[âa]ques|kerst(mis)?|pasen)(?!\\p{L})";
 /** "Weißwurstfrühstück am Heiligmorgen", "Osterbrunch": on one day of the year, if no others are said. */
 const onceAYear = (meal: string) =>
-  `^(?!.*(?<!\\p{L})(täglich|jede[nrs]?|auch|außer|immer|daily|every|also|except|tous les|chaque|aussi|sauf|elke|dagelijks|ook|behalve)(?!\\p{L})).*((?<!\\p{L})(am|an|zum|zu|on|at|for|à|op) (\\S+ )?${FEAST}|(oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|christmas |easter |kerst|paas)(${meal}))`;
+  `^(?!.*(?<!\\p{L})(täglich|jede[nrs]?|auch|außer|immer|daily|every|also|except|tous les|chaque|aussi|sauf|elke|dagelijks|ook|behalve|erst|closed|geschlossen|ferm[ée]\\p{L}*|gesloten|(mon|diens|donners|frei|sams|sonn)tags|mittwochs|(mon|tues|wednes|thurs|fri|satur|sun)days|le dimanche|(mo|mon|ma|lun)[.]?\\s*([-–]|bis|to|tot)\\s*\\p{L}+)(?!\\p{L})).*((?<!\\p{L})(am|an|zum|zu|on|at|for|à|op) (\\S+ )?${FEAST}|(oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|christmas |easter |kerst|paas)(${meal}))`;
 
 const RULES: Partial<Record<TraitId, Rule>> = {
   quiet: {

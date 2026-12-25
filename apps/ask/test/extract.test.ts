@@ -1221,6 +1221,10 @@ describe("traits", () => {
     // (once a year is no breakfast place)
     expect(traits("Weißwurstfrühstück am Heiligmorgen")).toEqual({});
     expect(traits("Osterbrunch für die ganze Familie")).toEqual({});
+    expect(traits("Breakfast 7-10 am, closed on Christmas Day")).toEqual({ breakfast: true });
+    expect(traits("Unser Frühstück gibt es am Neujahrstag erst ab 10 Uhr")).toEqual({
+      breakfast: true,
+    });
     expect(traits("Weißwurstfrühstück am Samstag")).toEqual({ breakfast: true });
     expect(traits("Unser Frühstück am Osterberg")).toEqual({ breakfast: true });
     expect(traits("Brunch jeden Sonntag und an Ostern")).toEqual({ brunch: true });

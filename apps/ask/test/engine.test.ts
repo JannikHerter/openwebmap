@@ -373,7 +373,10 @@ describe("answers come from stored facts only", () => {
     };
     expect(fits({ dish: ["Burger"] })).toEqual(["n3", "n9"]);
     expect(fits({ dish: ["Pizza"] })).toEqual([]);
-    expect(fits({ dish: ["Curry"] })).toEqual([]);
+    // (with rice or bread it is one)
+    at("n14", { name: "Roti" }, [dish("Roti mit Curry", 9)]);
+    at("n15", { name: "Rice" }, [dish("Chicken with rice and curry", 9)]);
+    expect(fits({ dish: ["Curry"] })).toEqual(["n14", "n15"]);
     expect(fits({ dish: ["Currywurst"] })).toEqual(["n10"]);
     expect(fits({ cuisine: ["burger"] })).toEqual(["n3"]);
     expect(fits({ cuisine: ["french"] })).toEqual(["n5"]);
@@ -439,6 +442,7 @@ describe("answers come from stored facts only", () => {
       ["n9", "25 - Saigon's Red Curry", 14],
       ["n10", "Extra Soße — Thai-Curry, Erdnuss", 3],
       ["n11", "Extra scharfes Curry", 13],
+      ["n12", "Extra Cheese Burger", 13],
     ] as const) {
       const tags = { amenity: "restaurant", name: id };
       db.add({ id, lon: 10, lat: 48.4, tags }, [], [dish(name, price)]);
@@ -456,6 +460,7 @@ describe("answers come from stored facts only", () => {
     expect(fits("Salat", 9)).toEqual(["n1", "n8"]);
     expect(fits("Kartoffelsalat", 15)).toEqual(["n8"]);
     expect(fits("Curry", 15)).toEqual(["n6", "n9", "n11"]);
+    expect(fits("Burger", 15)).toEqual(["n12"]);
     db.close();
   });
 

@@ -1021,8 +1021,12 @@ const BEGINS =
   /^(wo|wohin|where|waar|ist|sind|is|are|est|gibt|find\w*|such\w*|zoek\w*|cherch\w*|dann|danach|then|puis|daarna|zum|zur|ins|to|into|nach|naar|geh\w*|go)$/;
 /** "schöner", "sauber": what a thing is like, and nothing to look for. */
 const NICE = folded(
-  /^(sch[öo]n|nett|gut|toll|gro(ß|ss)|klein|eigen|sauber|sicher|nice|good|great|big|large|small|own|clean|safe|secure|schone?|mooie?|goede?|grote?|veilige?|bon|bonne|beau|belle|joli|grand|petit|propre|s[ûu]r)(e[mnrs]?|es|s)?$/u,
+  /^(sch[öo]n|nett|gut|toll|gro(ß|ss)|klein|eigen|sauber|sicher|nice|good|great|big|large|small|own|clean|safe|secure|schone?|mooie?|goede?|grote?|veilige?|bon|bonne|beau|belle|joli|grand|petit|propre|s[ûu]r|lecker|lekkere?|k[öo]stlich|authentisch|authentic|echt|richtig|wirklich|sehr|really|very|proper|decent|tasty|delicious|lovely|erg|heel|tr[èe]s|vraiment|d[ée]licieux|super|toll|fein|ordentlich|vern[üu]nftig)(e[mnrs]?|es|s)?$/u,
 );
+/** "a | really | good | Italian", "ein | gemütlicher | Italiener": what only says what it is like. */
+const saysLike = (p?: Piece) =>
+  !!p &&
+  (ADJECTIVES.has(has(p, "trait")?.id as TraitId) || p.words.every((w) => NICE.test(w.text)));
 /** The first of the words that say what the thing at `i` is like: "with | free parking". */
 function likeFrom(parts: Piece[], i: number): number {
   let j = i;
@@ -2631,6 +2635,8 @@ function readSpoken(
       (p) =>
         [has(p, "cuisine"), isDish(p, words), has(p, "ideally"), has(p, "kind")].some(Boolean) ||
         (oneWish && has(p, "trait")) ||
+        // ("am liebsten ein gemütlicher Italiener")
+        (!comma && PREFER_FIRST.test(talk) && saysLike(p)) ||
         p.words.every((w) => SAYS_LITTLE.test(w.text) || NICE.test(w.text)),
     );
   const preferred = PREFER_FIRST.test(talk) || (plain && PREFER_LAST.test(talk));
@@ -3115,7 +3121,9 @@ function asksWhere(all: Piece[], talk: string, before: string[], lexicon: Lexico
     return !!has(p, "cuisine")?.values.some((c) => FROM_THERE.test(c)) && !LIKE_IT.test(word);
   };
   const at = all.findIndex(isPlace);
-  const article = all[at - 1]?.words[0]?.text ?? "";
+  let front = at - 1;
+  while (saysLike(all[front])) front--;
+  const article = all[front]?.words[0]?.text ?? "";
   // ("een Italiaanse" and "an Italian one" are cafés, too)
   const adjective = article === "een" && /(aans|isch|se)$/.test(rawOf([all[at] as Piece]));
   if (adjective || all[at + 1]?.words[0]?.text === "one") return false;
@@ -3124,7 +3132,7 @@ function asksWhere(all: Piece[], talk: string, before: string[], lexicon: Lexico
 
 /** "which ones are …", "are any of them …", "welke zijn …": about the places shown */
 const ONES = folded(
-  /^((und|and|en|et|oder|or|of|ou|aber|but|maar|mais) )?(welche[rs]? (davon |von (denen|ihnen) )?(ist|sind|haben|hat|macht|machen|bieten|bietet|verkauf\p{L}*|servier\p{L}*)|(is|are|do|does) (any|one|some)( of (them|these|those))?( (serve|sell|make|offer|do|have))?|(which|any)( ones?| of (them|these|those))* (is|are|do|does|serves?|sells?|makes?|offers?)|(is|are) there (an? |any )?(\p{L}+ )?ones?|any \p{L}+ ones?|(gibt es|gibts|ist) (da |dort )?(eine?[rs]?|was) (davon|darunter)|lesquel(le)?s (sont|servent|font|proposent)|(il )?y en a t il|welke (daarvan |van deze )?(is|zijn|serveren|verkopen|maken)|is er een( \p{L}+)? bij)( |$)/u,
+  /^((und|and|en|et|oder|or|of|ou|aber|but|maar|mais) )?(welche[rs]? (davon |von (denen|ihnen) )?(ist|sind|haben|hat|macht|machen|bieten|bietet|verkauf\p{L}*|servier\p{L}*)|(is|are|do|does) (any|one|some)( of (them|these|those))?( (serve|sell|make|offer|do|have))?|(which|any)( ones?| of (them|these|those))* (is|are|do|does|serves?|sells?|makes?|offers?)|(is|are) there (an? |any )?(\p{L}+ ){0,2}ones?|any \p{L}+ ones?|(gibt es|gibts|ist) (da |dort )?(eine?[rs]?|was) (davon|darunter)|lesquel(le)?s (sont|servent|font|proposent)|(il )?y en a t il|welke (daarvan |van deze )?(is|zijn|serveren|verkopen|maken)|is er een( \p{L}+)? bij)( |$)/u,
 );
 const PREFER =
   "(am liebsten|moglichst|vorzugsweise|bevorzugt|idealerweise|ideally|preferably|if possible|(het )?liefst|bij voorkeur|de preference|idealement|si possible|wenn moglich|falls moglich|(ware?|waere?) (schon|schoen|nett|gut|toll|super|perfekt)|would be (nice|great|good|perfect|lovely)|zou (leuk|fijn|mooi) zijn|serait (bien|parfait|super))";
@@ -3137,15 +3145,15 @@ const AN =
   /^((und|and|en|et) )?(gibt es |gibts |(is|are) there |is er |(il )?y a( t il)? )?(ein(en|e|er|es)?|an?|een|une?) /u;
 /** "und einen Inder?", "and an Indian?" */
 const AND_A = /^(und|and|en|et) (ein(en|e)?|an?|een|une?) /u;
-/** Whether a kitchen has it: Lasagne is Italian, but salad may be anybody's. */
+/**
+ * Whether a kitchen surely has it: Lasagne is Italian, and salad may be anybody's. Of a dish that nobody has written down
+ * here it isn't known: then one is asked for instead of the other.
+ */
 function suits(dish: string[], cuisine: string[]): boolean {
-  const homes = dish.flatMap((d) =>
-    W.HOMES.flatMap(([of, food]) => (food.test(fold(d)) ? of : [])),
-  );
-  return (
-    !homes.length ||
-    cuisine.some((c) => homes.includes(c) || dish.some((d) => fold(d).includes(fold(c))))
-  );
+  const food = dish.map(fold);
+  if (food.some((d) => W.ANYWHERE.test(d))) return true;
+  const homes = food.flatMap((d) => W.HOMES.flatMap(([of, food]) => (food.test(d) ? of : [])));
+  return cuisine.some((c) => homes.includes(c) || food.some((d) => d.includes(fold(c))));
 }
 /** The question before without its dish, if the cuisine asked for now has nothing to do with it. */
 function clashOf(

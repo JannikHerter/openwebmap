@@ -310,8 +310,8 @@ export const DISHES: Array<[also: string, phrases: string]> = [
 ];
 
 /**
- * Where food comes from (values of OSM's `cuisine`; the food as it is folded). What isn't here, like fish, salad or
- * noodles, may be on any menu.
+ * Where food comes from (values of OSM's `cuisine`; the food as it is folded). A dish that isn't here is no kitchen's
+ * for sure.
  */
 export const HOMES: Array<[cuisines: string[], food: RegExp]> = [
   [
@@ -320,28 +320,41 @@ export const HOMES: Array<[cuisines: string[], food: RegExp]> = [
   ],
   [
     ["japanese", "sushi", "asian"],
-    /sushi|sashimi|\bmaki|ramen|\budon|tempura|gyoza|teriyaki|onigiri/,
+    /sushi|sashimi|\bmaki|ramen|\budon|tempura|gyoza|teriyaki|onigiri|edamame|yakitori/,
   ],
-  [["chinese", "asian"], /dim ?sum|peking|chop ?suey|wan ?tan|won ?ton|\bmapo/],
-  [["vietnamese", "asian"], /\bpho\b|banh|\bbun (bo|cha)|\bbo bun|sommerrolle|summer roll/],
+  [
+    ["chinese", "asian"],
+    /fruhlingsrolle|spring ?roll|dim ?sum|peking|chop ?suey|wan ?tan|won ?ton|\bmapo/,
+  ],
+  [
+    ["vietnamese", "asian"],
+    /\bpho\b|fruhlingsrolle|spring ?roll|banh|\bbun (bo|cha)|\bbo bun|sommerrolle|summer roll/,
+  ],
   [["thai", "asian"], /pad ?thai|\btom (yam|yum|kha)/],
   [["korean", "asian"], /bibimbap|kimchi|bulgogi/],
   [["indonesian", "asian"], /nasi|\bbami|rijsttafel|gado/],
   [["asian", "indian", "thai", "vietnamese", "japanese", "indonesian"], /curry(?!wurst)|curries/],
-  [["indian"], /tandoori|masala|\bnaan|biryani|samosa|paneer|korma|vindaloo/],
-  [["kebab", "doner", "turkish"], /doner|durum|lahmacun|kebab|kebap|\bpide\b|kapsalon|borek/],
-  [["lebanese", "turkish", "kebab", "doner"], /falafel|hummus|schawarma|shawarma/],
-  [["greek"], /gyros|souvlaki|moussaka|tzatziki|bifteki/],
+  [["indian"], /tandoori|masala|\bnaan|biryani|samosa|paneer|tikka|\bpalak|pakora|korma|vindaloo/],
+  [
+    ["kebab", "doner", "turkish"],
+    /doner|durum|lahmacun|kebab|kebap|\bpide\b|kapsalon|borek|baklava|halloumi/,
+  ],
+  [["lebanese", "turkish", "kebab", "doner"], /falafel|hummus|halloumi|schawarma|shawarma/],
+  [["greek"], /gyros|souvlaki|moussaka|tzatziki|zaziki|halloumi|baklava|bifteki/],
   [["spanish", "tapas"], /tapas|paella|churros/],
   [["mexican"], /\btacos?\b|burrito|enchilada|quesadilla|nachos?\b|fajita/],
   [["burger", "steak_house"], /burger/],
   [
     ["regional", "german", "swabian", "bavarian"],
-    /schnitzel|spatzle|maultasch|braten|haxe|knodel|wurst|wurste|roulade|flammkuchen|leberkas|eisbein/,
+    /schnitzel|spatzle|maultasch|braten|haxe|knodel|wurst|wurste|roulade|flammkuchen|leberkas|eisbein|bratkartoffel|schupfnudel|kaiserschmarrn/,
   ],
   [["french", "crepe", "pancake"], /crepe|galette/],
   [["french"], /quiche|croque|bourguignon|coq au vin|flammkuchen|tarte flambee/],
 ];
+
+/** What any kitchen may have. */
+export const ANYWHERE =
+  /^(salat|salad|salade|insalata|sla|suppe|soup|soupe|soep|fisch|fish|poisson|vis|meeresfruchte|seafood|fruits de mer|nudel|noodle|noedel|pate|steak|pommes( frites)?|fries|french fries|frite|friet|patat|reis|rice|riz|rijst|fleisch|meat|viande|vlees|gemuse|vegetable|legume|groente|huhn|hahnchen|chicken|poulet|kip|lamm|lamb|agneau|garnele|shrimp|prawn|lachs|salmon|nachtisch|dessert|vorspeise|starter)(e[ns]?|n|s)?$/;
 
 /** "a day out by train": somewhere worth the way. */
 export const TRIP: [find: string, phrases: string] = [
