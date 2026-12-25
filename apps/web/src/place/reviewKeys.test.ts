@@ -11,7 +11,23 @@ const newKey = async () => {
   return { pair, jwk: { kty: "EC", crv: "P-256", x, y, d } };
 };
 
+/** The example key of RFC 7515 (A.3). The app's ReviewsTest reads the same. */
+const RFC = {
+  kty: "EC",
+  crv: "P-256",
+  x: "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+  y: "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
+  d: "jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI",
+};
+
 describe("review keys", () => {
+  it("are the same on web and Android", async () => {
+    expect(await parseKeys(JSON.stringify(RFC))).toEqual([RFC]);
+    expect(kidOf(RFC)).toBe(
+      "-----BEGIN PUBLIC KEY-----MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEf83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEXH8UTNG72bfocs3+257rn0s2ldbqkLJK2KRiMohYjlrQ==-----END PUBLIC KEY-----",
+    );
+  });
+
   it("are named as the reviews they sign name them", async () => {
     const { pair, jwk } = await newKey();
     const draft = { name: "Dom", lngLat: [6.9583, 50.9413] as [number, number], stars: 5 };

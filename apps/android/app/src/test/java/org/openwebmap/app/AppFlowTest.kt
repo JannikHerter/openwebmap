@@ -413,6 +413,103 @@ open class AppFlowTest : AppTest() {
         last.assertDoesNotExist()
     }
 
+    /** The places service's side of a signed review, edit or deletion, with one of someone else's at the place. */
+    private class ReviewDesk(private val http: FakeHttp) {
+        val sent = java.util.concurrent.CopyOnWriteArrayList<org.json.JSONObject>()
+        private var mine: org.json.JSONObject? = null
+
+        @Volatile
+        var refuses = false
+
+        init {
+            publish()
+            http.onReview = ::take
+        }
+
+        private fun take(jwt: String): Boolean {
+            if (refuses) return false
+            val (header, payload) = jwt.split(".").take(2).map { org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(it))) }
+            sent += payload
+            val id = payload.getString("sub").substringAfter("urn:maresi:", jwt.substringAfterLast('.'))
+            mine = if (payload.optString("action") == "delete") null
+            else org.json.JSONObject().put("id", id).put("kid", header.getString("kid")).put("rating", payload.getInt("rating"))
+                .put("opinion", payload.getString("opinion").replace('\n', ' '))
+            http.reviewOriginals[id] = payload.toString()
+            publish()
+            return true
+        }
+
+        private fun publish() {
+            val other = """{"rating":100,"opinion":"Not mine.","id":"${"c".repeat(86)}","kid":"another","photos":[{"url":"/api/places/v1/image/panorama","label":"The nave"}]}"""
+            val all = listOfNotNull(other, mine?.toString())
+            http.reviews = """{"count":${all.size},"source":"Mangrove Reviews","license":"CC BY 4.0","reviews":[${all.joinToString(",")}]}"""
+        }
+    }
+
+    @Test
+    fun yourReviewCanBeEditedAndDeletedAlsoWithTheKeyFromAnotherPhone() {
+        val desk = ReviewDesk(fakeHttp())
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("museum", "Museum", COLOGNE, category = "tourism=museum"), lookupAddress = false) }
+        // someone else's review: its photo, and nothing to change
+        waitForTag("reviewPhotos")
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("The nave")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("reviewEdit").assertDoesNotExist()
+        tap("writeReview")
+        tap("reviewStar2")
+        enterText("reviewOpinion", "Wort\nthe climb.")
+        tap("reviewPublish")
+        waitForText(app.getString(R.string.reviewThanks))
+        val id = fakeHttp().reviewOriginals.keys.single()
+
+        // the form has the review as it was signed, line break included
+        waitForTag("reviewEdit")
+        scrollToInSheet("placeReviews")
+        saveScreen("review-own")
+        tap("reviewEdit")
+        waitForTag("reviewForm")
+        compose.onNodeWithTag("reviewOpinion").assertTextContains("Wort\nthe climb.")
+        enterText("reviewOpinion", "Worth\nthe climb.", replace = true)
+        tap("reviewStar4")
+        scrollToInSheet("reviewForm")
+        saveScreen("review-edit")
+        desk.refuses = true
+        tap("reviewPublish")
+        waitForText(app.getString(R.string.reviewChangeFailed))
+        desk.refuses = false
+        tap("reviewPublish")
+        waitForText(app.getString(R.string.reviewChanged))
+        desk.sent.last().let {
+            assertEquals("urn:maresi:$id", it.getString("sub"))
+            assertEquals(listOf("edit", 75, "Worth\nthe climb."), listOf(it.getString("action"), it.getInt("rating"), it.getString("opinion")))
+        }
+        waitForText("Worth the climb.")
+
+        // the key in a file, after a warning
+        val backup = checkNotNull(runBlocking { model.reviewKeyBackup() })
+        compose.runOnIdle { model.openSettings() }
+        tap("reviewKeyBackUp")
+        waitForText(app.getString(R.string.reviewKeyWarning))
+        saveScreen("review-key-warning")
+        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+        // another phone: without the key, then with it
+        app.getSharedPreferences("review-keys", 0).edit().clear().commit()
+        assertEquals(R.string.reviewKeyInvalid, runBlocking { model.restoreReviewKeys("{}") })
+        assertEquals(emptySet<String>(), runBlocking { model.ownReviewKeys() }.kids)
+        assertEquals(R.string.reviewKeyRestored, runBlocking { model.restoreReviewKeys(backup) })
+
+        compose.runOnIdle { model.showPlace(Place("museum", "Museum", COLOGNE, category = "tourism=museum"), lookupAddress = false) }
+        tap("reviewDelete")
+        waitForText(app.getString(R.string.reviewDeleteAsk))
+        assertEquals("nothing is deleted before the second tap", 2, desk.sent.size)
+        compose.onNodeWithTag("reviewDeleteConfirm").performClick()
+        waitForText(app.getString(R.string.reviewDeleted))
+        assertEquals("urn:maresi:$id" to "delete", desk.sent.last().let { it.getString("sub") to it.getString("action") })
+        compose.onNodeWithText("Worth the climb.").assertDoesNotExist()
+        compose.onNodeWithText("Not mine.").assertExists()
+    }
+
     @Test
     fun searchKeepsFocusWhenResultsArriveAndLetsYouClearTheField() {
         launch()
