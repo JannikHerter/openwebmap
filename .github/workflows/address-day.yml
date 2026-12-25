@@ -1,0 +1,91 @@
+name: Trial - a day of edits in a large country, newer program
+# The same as address-large.yml with a newer program, on the store that run kept: a day and single minutes of edits.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-day.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  STORE_RUN: 51675039483
+  GH_TOKEN: ${{ github.token }}
+  UPDATES: https://download.geofabrik.de/europe/germany-updates
+  REGION: https://download.geofabrik.de/europe/germany.poly
+  # the last minute the first day has (its state.txt says so)
+  MINUTE: 7423785
+  MINUTES: 30
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 150 }
+  country:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - name: Room
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - name: What comes from other servers (first, runners often can't reach them)
+        run: |
+          get() { curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 --retry-all-errors "$@"; }
+          mkdir -p ~/in/minutes; cd ~/in; get -o region.poly "$REGION"
+          at=$(get "$UPDATES/state.txt" | sed -n 's/^sequenceNumber=//p'); echo "newest day: $at"
+          for n in $(seq $((MINUTE + 1)) $((MINUTE + MINUTES))); do
+            p=$(printf %09d "$n"); get -o "minutes/$p.osc.gz" "https://planet.openstreetmap.org/replication/minute/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"
+          done
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-edits-trial
+          persist-credentials: false
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: address-large-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --locked -p owm-places -p owm-living
+        working-directory: engine
+      - run: |
+          gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n germany-store -D .
+          tar -xf store.tar; rm store.tar; du -sh store; df -h /
+          first=$(( $(sed -n 's/^sequence //p' store/manifest) + 1 )); p=$(printf %09d $first)
+          curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 --retry-all-errors -o ~/in/$first.osc.gz "$UPDATES/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"
+      - name: The store and its records
+        run: |
+          set -o pipefail
+          mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g; nproc
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          timed "all records" $b/owm-places records store 2>&1 | tee out/records.txt
+          $b/owm-living info store | tee out/store.txt; df -h /
+      - name: A day
+        run: |
+          set -o pipefail; b=engine/target/release
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          first=$(( $(sed -n 's/^sequence //p' store/manifest) + 1 ))
+          timed "day $first" $b/owm-places apply store ~/in/$first.osc.gz 2> out/day-steps.txt | tee -a out/days.txt
+          grep STEP out/day-steps.txt
+      - name: Single minutes
+        run: |
+          set -o pipefail; b=engine/target/release
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          $b/owm-living fork store live "$MINUTE" > /dev/null
+          timed "$MINUTES minutes, one by one" $b/owm-places minutes live ~/in/region.poly ~/in/minutes/*.osc.gz 2> out/minute-steps.txt | tee out/minutes.txt
+          rm -r live
+      - name: The same as new ones?
+        run: |
+          set -o pipefail; b=engine/target/release
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          timed "check" $b/owm-places check store fresh 2>&1 | tee -a out/days.txt
+      - if: always()
+        run: |
+          { echo '```'; cat out/times.txt out/records.txt out/days.txt; grep -h STEP out/day-steps.txt; cat out/minutes.txt out/store.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-day
+          path: out/
+          retention-days: 30
