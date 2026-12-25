@@ -72,8 +72,8 @@ describe("regions.sh", () => {
       return r.status === 0 ? r.stdout.trim() : r.stderr.trim();
     };
     expect(closed("gr cy")).toBe("|");
-    // (the list's own entries, as long as nobody serves the country)
-    expect(closed("")).toBe("|");
+    // today's countries: the ferries between Türkiye and Cyprus, no line
+    expect(closed("")).toBe("|cy-tr");
     expect(closed("cy tr ge")).toBe("ge:2|cy-tr ge:2");
     expect(closed("cy tr ge", { CLOSED_AREAS: "" })).toBe("|cy-tr");
     const borders = "tr-ge:0 ge-ru:0:trunk";
