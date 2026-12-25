@@ -646,6 +646,9 @@ describe("answers come from stored facts only", () => {
     expect(says({})).toEqual([["dinner"], ["lunch", "monday", "noon", "pizzas", "snacks"]]);
     expect(says({ dish: ["schnitzel"] })).toEqual([[], ["dinner", "monday"]]);
     expect(says({ dish: ["kässpätzle"] })[0]).toEqual([]);
+    const rouladen = { dish: ["rouladen"], price: undefined };
+    expect(says({ ...rouladen, time: { day: "sa", at: "19:00" } })[0]).toEqual(["dinner"]);
+    expect(says({ ...rouladen, time: { day: "sa", at: "12:30" } })[0]).toEqual([]);
     // (what is for lunch on workdays, nobody gets on a Saturday or a holiday, nor the dish itself)
     for (const day of ["sa", "su"])
       expect(says({ time: { day, at: "12:30" } })[0], day).toEqual([]);
@@ -697,10 +700,42 @@ describe("answers come from stored facts only", () => {
       ],
       ...[
         ["Pfannkuchen mit Apfelmus", "pfannkuchen"],
+        ["Crêpes et soupe du jour", "crêpes"],
+        ["Pancakes and soup of the day", "pancakes"],
         ["Döner Kebab", "döner"],
       ],
     ] as Array<[string, string]>)
       expect(proves(name, wanted), name).toBe(true);
+  });
+
+  it("takes nobody's name and no quarter for a dish", () => {
+    const proves = (tags: Record<string, string>, wanted: string) => {
+      const db = new Store(":memory:", true);
+      db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+      db.add({ id: "x", lon: 10, lat: 48.4, tags: { amenity: "restaurant", ...tags } }, [], []);
+      const stop = { find: ["amenity=restaurant"], traits: [], nearby: [], dish: [wanted] };
+      const query = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer(
+        { query: query as unknown as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      db.close();
+      return stops[0]?.fits.length === 1;
+    };
+    const no = {
+      "Gasthaus Fischer": "fisch",
+      "Gasthof Wurster": "wurst",
+      "Zur Forelle": "forelle",
+    };
+    for (const [name, wanted] of Object.entries({ ...no, "Gasthaus Linsenmayer": "linsen" }))
+      expect(proves({ name }, wanted), name).toBe(false);
+    const yes = { "Fischhaus am See": "fisch", Pizzarausch: "pizza", "Haus des Döners": "döner" };
+    for (const [name, wanted] of Object.entries({ ...yes, Burgerei: "burger" }))
+      expect(proves({ name }, wanted), name).toBe(true);
+    const description = "Italienisches Restaurant im Fischerviertel";
+    expect(proves({ description }, "fisch")).toBe(false);
+    expect(proves({ cuisine: "kebab" }, "döner")).toBe(true);
+    expect(proves({ cuisine: "soup;crepe" }, "crepe")).toBe(true);
   });
 
   it("proves a vegetarian burger by its own words, and by no list it stands in", () => {

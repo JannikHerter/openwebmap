@@ -100,38 +100,48 @@ const isAllergens = (s: string) =>
 
 /** The fourteen that have to be named, with fish, milk, eggs and nuts, that are also food. */
 const ALLERGEN =
-  /krebstier|schalenfr[üu]cht|weichtier|lupin|schwefeldioxid|sulfit|farbstoff|konservierungsstoff|erdn[üu]ss|sesam|sellerie|senf|soja|gluten|weizen|crustace|mollus|celery|mustard|peanut|arachide|moutarde|c[ée]leri|selderij|mosterd|pinda|schaaldier|weekdier|fisch|fish|poisson|\bvis\b|milch|milk|lait|laktose|lactose|\beiern?\b|\beggs?\b|\boeufs?\b|n[üu]sse\b|\bnuts?\b/giu;
-const THEREOF =
-  /(?<!\p{L})(daraus|hieraus|davon|(gewonnene |hergestellte )?erzeugnisse?|products? thereof|(producten )?(daarvan|op basis van)|(produits )?(à base de|dérivés)|(spuren|verzicht) (von|auf)|traces of|sporen van|traces de)(?!\p{L})|(und|&) \p{L}+erzeugnisse/iu;
-/** "i) Sellerie", "k = Sesam", "d/ Fisch" */
-const LETTERED = /^\W*[a-z\d]{1,2}\s?[)=/:–-]+\s?\p{L}+/iu;
+  "krebstiere?n?|schalenfr[üu]chten?|weichtiere?n?|lupinen?|schwefeldioxid|sulfite?n?|farbstoffe?n?|konservierungsstoffe?n?|erdn[üu]sse?n?|sesam|sellerie|senf|soja(bohnen?)?|gluten|weizen|getreide|crustaceans?|crustac[ée]s|mollus[ck]s?|mollusques|celery|mustard|peanuts?|arachides?|moutarde|c[ée]leri|selderij|mosterd|pinda.?s?|schaaldieren|weekdieren|fisch|fish|poissons?|vis|(kuh)?milch|milk|lait|melk|laktose|lactose|eiern?|eggs?|[œo]e?ufs?|eieren|n[üu]ssen?|nuts?|noten|soya?|bl[ée]|wheat|tarwe";
+const SAID = new RegExp(`(?<!\\p{L})(${ALLERGEN})(?!\\p{L})`, "giu");
+/** What else stands on such a line: "h/ Nüsse (Schalenfrüchte)", "Fi mit Fisch", "SEL mit Sellerie". */
+const BESIDE =
+  /(?<!\p{L})(\p{L}{1,2}|\p{Lu}{3}|und|and|oder|mit|with|avec|met|inkl|incl|einschlie(ß|ss)lich|including|haltig\p{L}*|[Ss][üu](ß|ss)ungsmittel\p{L}*|[Pp]hosphate?|[Tt]aurin|[Kk]offein|[Cc]hinin)(?!\p{L})/gu;
+/** Words only the law uses: a menu says "Muscheln" and "Meeresfrüchte". */
+const LEGAL =
+  /(?<!\p{L})(krebstier|weichtier|schwefeldioxid|sul(ph|f)ur dioxide|glutenhaltig|lupine|allerg[eè]n|zusatzstoff|weekdier|schaaldier|mollus[ck]s?(?!\p{L}))|(?<!\p{L})(daraus|hieraus|davon|(gewonnene |hergestellte )?erzeugnisse?|products? thereof|(producten )?(daarvan|op basis van)|(produits )?(à base de|dérivés)|(spuren|verzicht) (von|auf)|traces of|sporen van|traces de)(?!\p{L})|(und|&) \p{L}+erzeugnisse|gesundheitlich|undercooked|^\W*(enth[äa]lt|contains|contient|bevat)(?!\p{L}).{0,30}$/iu;
+/** "i) Sellerie", "D Fisch", "4. Fisch" */
+const LETTERED = /^\W*[a-z\d]{1,2}(?!\p{L})\W*\p{L}+/iu;
 /**
  * "Fisch und Fischerzeugnisse", "Sellerie" on a line of its own among the others: what the letters
- * stand for, and no dish.
+ * stand for, and no dish. ("Tofu mit Sesam" is one.)
  */
 function isLegend(all: string[], at: number): boolean {
   const own = all[at] as string;
-  const said = (s: string) => [...s.matchAll(ALLERGEN)].map((m) => m[0].toLowerCase());
+  if (own.length > 400) return false;
+  if (LEGAL.test(own)) return true;
+  const said = (line: string) => {
+    const kinds = [...line.matchAll(SAID)].map((m) => m[0].toLowerCase());
+    return /\p{L}/u.test(line.replace(SAID, " ").replace(BESIDE, " ")) ? [] : kinds;
+  };
   const kinds = new Set(said(own));
-  if (own.length > 400 || !kinds.size) return false;
-  if (THEREOF.test(own)) return true;
-  if (own.length > 60 && kinds.size < 4) return false;
+  if (!kinds.size) return false;
   for (const step of [-1, 1])
     for (let i = at + step, seen = 0; seen < 5; i += step) {
       const line = all[i];
-      if (line === undefined || line.length > 60 || /\d[.,]\d\d|€/.test(line)) break;
+      if (line === undefined || /\d[.,]\d\d|€/.test(line)) break;
       // (the letters may stand on lines of their own)
       if (line.length > 2) seen++;
       for (const word of said(line)) kinds.add(word);
     }
-  return kinds.size > (LETTERED.test(own) ? 2 : 4);
+  return kinds.size > (LETTERED.test(own) ? 2 : 3);
 }
 
 /** A house or a song that is called like a dish: "das Restaurant Zur Forelle", "„Die Forelle“". */
 const CALLED_SO = /\S\s+["„“»‚‘]?Zu[rm]\s+$|["„“»‚‘](Zu[rm]|Der|Die|Das)\s+$/u;
-/** "Bohnen aus Äthiopien, frisch geröstet" */
+/** "Bohnen aus Äthiopien, frisch geröstet", but not "Baked beans on toast" beside the coffee. */
 const ROASTED =
   /kaffee|coffee|koffie|caf[ée]|espresso|ger[öo]stet|r[öo]st(er|ung)|barista|arabica|robusta/iu;
+const COOKED =
+  /baked|gebacken|gebraten|gr[üu]ne|green|wei(ß|ss)e|white|schwarz|black|dicke|rote|kidney|toast|speck|salat|chil/iu;
 
 /** The dish words on a place's pages, each with the first sentence that has it and no "no". */
 export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, Source> {
@@ -156,7 +166,8 @@ export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, S
         if (
           CALLED_SO.test(s.slice(0, m.index)) ||
           (/^(bohnen|beans)$/.test(w) &&
-            ROASTED.test(all.slice(Math.max(0, at - 5), at + 6).join(" ")))
+            (ROASTED.test(s) ||
+              (!COOKED.test(s) && ROASTED.test(all.slice(Math.max(0, at - 5), at + 6).join(" ")))))
         )
           continue;
         out.set(w, {

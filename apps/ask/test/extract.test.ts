@@ -479,18 +479,22 @@ Gutschein 50,00 €`,
       ...["Abends Di - Sa 17:30 - 22:00 Uhr", "Abends von Dienstag bis Samstag", "Abendkarte"],
       ...["Abends: Di - Sa ab 17:30 Uhr", "Abends (Di-Sa 17:30-22 Uhr)", "Abends à la carte"],
       ...["Am Abend servieren wir", "Evenings from Tuesday to Saturday", "Tous les soirs"],
+      ...["Di - Sa ab 17 Uhr", "Täglich ab 17 Uhr", "Warme Küche ab 17:30 Uhr"],
+      ...["ab 17:00 bis 22:00 Uhr"],
       ...["Ab 17 Uhr", "Ab 17:30 Uhr servieren wir", "From 5 pm", "Dinerkaart", "Für den Abend"],
     ]) {
       const both = `Karte\nMo - Fr 11:30 - 14:00 Uhr\n${four}\n${evening}\nRostbraten 24,90 €\nZander 26,90 €`;
       expect(read(both).slice(0, 5), evening).toEqual([...all("lunch"), "dinner"]);
     }
     // (the evening's parts are the evening's too, and the usual menu is for everybody)
-    const parts2 = (heading: string) =>
+    const partsOf = (heading: string) =>
       read(
         `Karte\nMittagstisch\n${four}\n${heading}\nVorspeisen\nBruschetta 7,50 €\nHauptgerichte\nRostbraten 24,90 €`,
       ).slice(4);
-    expect(parts2("Abendkarte")).toEqual(["starter", "dinner"]);
-    expect(parts2("Speisekarte")).toEqual(["starter", "main"]);
+    expect(partsOf("Abendkarte")).toEqual(["starter", "dinner"]);
+    expect(partsOf("Speisekarte")).toEqual(["starter", "main"]);
+    const usual = `Karte\nMittagstisch\n${four}\nHauptgerichte\nRumpsteak 25,90 €\nAbendkarte\nRostbraten 24,90 €`;
+    expect(read(usual).slice(4)).toEqual(["main", "dinner"]);
     expect(read(`Karte\nAbendkarte\n${four}`)).not.toContain("dinner");
     const open = `Karte\nMo - Fr 11:30 - 14:00 Uhr\nHauptgerichte\n${four}\nAbends bitten wir um Reservierung`;
     expect(read(open)).not.toContain("lunch");
@@ -508,6 +512,10 @@ Gutschein 50,00 €`,
     );
     const parts = `Karte\nMittagstisch 11:30 - 14:00 Uhr\n${four}\nCurry\nChicken Korma 9,50 €\nVorspeisen\nBruschetta 7,50 €\nHauptgerichte\nRostbraten 24,50 €`;
     expect(read(parts).slice(4)).toEqual(["lunch", "starter", "main"]);
+    // (one of the menu's tabs)
+    expect(read(`Start\nMittags\nPizza\nPasta\nSalate\nKontakt\nPizza\n${four}`)).toEqual(
+      all("main"),
+    );
     // (a link to it above everything)
     const far = `Karte\nMittagstisch\n${"Ein Satz über uns\n".repeat(12)}${four}`;
     expect(read(far)).not.toContain("lunch");
@@ -1589,8 +1597,16 @@ describe("dishes a page names", () => {
       "i) Sellerie\nj) Senf\nk) Sesam",
       "4. Fisch und Fischerzeugnisse — fish and products thereof",
       "Kann Spuren von Soja und Sellerie enthalten",
+      "Allergene\nA Gluten\nC Eier\nD Fisch\nG Milch",
+      "R Weichtiere (z.B. Muscheln, Fisch)",
+      "Enthält Fisch",
+      "Der Verzehr von rohem Fisch und Eiern kann ein gesundheitliches Risiko darstellen",
     ])
       expect(found(list), list).toEqual([]);
+    // (dishes with the same words, on a menu without prices)
+    const dishes =
+      "Sushi mit Sesam\nTofu mit Sesam\nLachs mit Senf\nCurry mit Milch\nEnte mit Soja";
+    expect(found(dishes)).toEqual(["sushi", "curry"]);
     expect(found("Fleisch\nFisch\nVegetarisch\nCurry mit Milch\nSalate")).toEqual([
       "fisch",
       "curry",
