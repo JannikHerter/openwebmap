@@ -216,7 +216,7 @@ internal class Answer<out T>(val value: T?)
 internal suspend fun refreshTrip(
     live: LiveTrip,
     now: Long,
-    board: suspend (at: LngLat, BoardQuery) -> Answer<List<Departure>>?,
+    board: AskBoard,
     ask: suspend (id: String) -> Answer<MotisItinerary>?,
 ): LiveTrip {
     val runs = mutableMapOf<String, MotisItinerary>()
@@ -236,7 +236,7 @@ internal suspend fun refreshTrip(
         val legs = known.legs.map { leg ->
             val id = leg.run?.id
             if (id == null || id !in ids || id in unknown || runs[id]?.let { rideNow(leg, it) } != null) return@map leg
-            findAgain(leg, now, runs, board, ask) ?: leg.also { failed = true }
+            findAgain(leg, runs, board, ask) ?: leg.also { failed = true }
         }
         legs.mapNotNullTo(asked) { it.run?.id }
         known = known.copy(legs = legs)
@@ -257,33 +257,73 @@ private const val SAME_LINE_MS = 10 * MIN
 /** With more trains of the line than this around then, nobody can say which one it is. */
 private const val MAX_ALIKE = 6
 
+/** One request for a board is about so much time. */
+private const val BOARD_MS = 60 * MIN
+
+internal typealias AskBoard = suspend (at: LngLat, BoardQuery) -> Answer<List<Departure>>?
+
+/** All that leaves the ride's stop between two times. Null: the service didn't say. */
+private suspend fun boardRows(leg: TransitLeg, from: Long, to: Long, board: AskBoard): List<Departure>? {
+    val answer = board(leg.from.lngLat, BoardQuery(time = from, windowS = (to - from) / 1000, n = 1, kind = leg.vehicle)) ?: return null
+    answer.value?.let { return it }
+    // refused: a big station has more than the 200 rows of an answer
+    val half = (to - from) / 2
+    if (half < 10 * MIN) return null
+    return (boardRows(leg, from, from + half, board) ?: return null) + (boardRows(leg, from + half, to, board) ?: return null)
+}
+
+/** A row of the board and when that train gets to where one gets off. */
+private class Candidate(val row: Departure, val end: Long)
+
 /**
- * The ride under the id it has now: a train with its number, or of its line, that leaves its stop
- * at the planned time and goes to where one gets off, or the only one that does at about that time
- * (then with the new times). Two countries' files can call one train "ICE" and "ICE 121", hence
- * the number. [TransitLeg.gone] when there is none, or several: rather none than a wrong one. Null:
- * the service didn't say. What it asks for is kept in `runs`.
+ * The only train of these. One can be listed twice, from two files: then the one that is known to
+ * run, else the one that is known to be cancelled.
+ */
+private fun onlyOne(rides: List<Candidate>): Candidate? {
+    val first = rides.firstOrNull() ?: return null
+    val same = rides.all {
+        it.row.scheduled == first.row.scheduled && it.end == first.end && it.row.number == first.row.number &&
+            (it.row.number != null || it.row.headsign == first.row.headsign)
+    }
+    if (!same) return null
+    return rides.firstOrNull { it.row.realTime && !it.row.cancelled } ?: rides.firstOrNull { it.row.cancelled } ?: first
+}
+
+/**
+ * The ride under the id it has now: the train with its number, or else the one of its line that
+ * leaves its stop at the planned minute and goes to where one gets off, or else the only one that
+ * does at about that time (then with the new times). Two countries' files can call one train "ICE"
+ * and "ICE 121", hence the number; under another number it is only taken for the same if it both
+ * leaves and arrives as planned. [TransitLeg.gone] when there is none, or several: rather none than
+ * a wrong one. Null: the service didn't say. What it asks for is kept in `runs`.
  */
 private suspend fun findAgain(
     leg: TransitLeg,
-    now: Long,
     runs: MutableMap<String, MotisItinerary>,
-    board: suspend (at: LngLat, BoardQuery) -> Answer<List<Departure>>?,
+    board: AskBoard,
     ask: suspend (id: String) -> Answer<MotisItinerary>?,
 ): TransitLeg? {
     val run = leg.run ?: return leg
-    val range = if (leg.vehicle == VehicleKind.TRAIN) SAME_NUMBER_MS else SAME_LINE_MS
-    // a late train is on the board at the time it leaves now
-    val late = now.coerceIn(run.start, run.start + GIVE_UP_MS) - run.start
-    val rows = board(leg.from.lngLat, BoardQuery(time = run.start - range, windowS = (late + 2 * range) / 1000, n = 20, kind = leg.vehicle))?.value ?: return null
-    fun off(d: Departure) = abs(d.scheduled - run.start)
-    fun numbered(d: Departure) = run.number != null && d.number == run.number
     val line = leg.line.orEmpty()
-    val alike = rows.filter { d ->
-        off(d) <= range && (numbered(d) || (d.line == line && (line.isNotEmpty() || d.headsign == leg.headsign.orEmpty()) && off(d) <= SAME_LINE_MS))
-    }.distinctBy { it.tripId to it.scheduled }
-    val exact = alike.filter { off(it) == 0L }
-    val choices = listOf(exact.filter(::numbered), exact, alike.filter(::numbered)).firstOrNull { it.isNotEmpty() } ?: alike
+    val headsign = leg.headsign.orEmpty()
+    fun off(d: Departure) = abs(d.scheduled - run.start)
+    fun exact(d: Departure) = off(d) == 0L
+    fun numbered(d: Departure) = run.number != null && d.number == run.number
+    fun another(d: Departure) = run.number != null && d.number != null && d.number != run.number
+    fun ofLine(d: Departure) = d.line == line && (line.isNotEmpty() || d.headsign == headsign) && off(d) <= SAME_LINE_MS
+    var rows = boardRows(leg, run.start - SAME_LINE_MS, run.start + SAME_LINE_MS, board) ?: return null
+    if (rows.none { exact(it) && if (run.number != null) numbered(it) else ofLine(it) }) {
+        // Moved by the new timetable, or late: the board has a train at the time it really leaves
+        val begin = run.start - if (run.number != null) SAME_NUMBER_MS else SAME_LINE_MS
+        val parts = coroutineScope {
+            (begin until run.start + GIVE_UP_MS step BOARD_MS).map { async { boardRows(leg, it, it + BOARD_MS, board) } }.awaitAll()
+        }
+        rows = rows + parts.flatMap { it ?: return null }
+    }
+    val alike = rows.filter { (numbered(it) && off(it) <= SAME_NUMBER_MS) || (ofLine(it) && (exact(it) || !another(it))) }
+        .distinctBy { it.tripId to it.scheduled }
+    val own = alike.filter(::numbered)
+    val choices = listOf(own.filter(::exact), own, alike.filter(::exact)).firstOrNull { it.isNotEmpty() } ?: alike
     val gone = leg.copy(gone = true, realTime = false)
     if (choices.size > MAX_ALIKE) return gone
     val planned = run.end - run.start
@@ -296,11 +336,10 @@ private suspend fun findAgain(
         if (on < 0) return@mapNotNull null
         // (a line that comes by twice: where one got off at the time it took)
         places.drop(on + 1).filter { it.isAt(leg.to) }.mapNotNull { parseTime(it.scheduledArrival) }
-            .minByOrNull { abs(it - d.scheduled - planned) }?.let { d to it }
+            .minByOrNull { abs(it - d.scheduled - planned) }?.takeIf { !another(d) || it == run.end }?.let { Candidate(d, it) }
     }
     // two at the planned time: the one that gets there as planned, or goes where it says
-    val there = if (exact.isNotEmpty()) rides.filter { (_, end) -> end == run.end } else emptyList()
-    val (ride, end) = listOf(rides, there, there.filter { (d, _) -> d.headsign == leg.headsign.orEmpty() })
-        .firstNotNullOfOrNull { it.singleOrNull() } ?: return gone
-    return leg.copy(run = Run(ride.tripId, ride.scheduled, end, run.number))
+    val there = rides.filter { exact(it.row) && it.end == run.end }
+    val only = onlyOne(rides) ?: onlyOne(there) ?: onlyOne(there.filter { it.row.headsign == headsign }) ?: return gone
+    return leg.copy(run = Run(only.row.tripId, only.row.scheduled, only.end, only.row.number ?: run.number))
 }

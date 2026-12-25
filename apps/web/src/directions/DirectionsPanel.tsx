@@ -1059,8 +1059,10 @@ export function DirectionsPanel() {
   const { itineraries } = state;
   const shape = route?.shape;
   const warningPoints = useMemo(() => (shape ? samplesAlong(shape) : []), [shape]);
+  // (a saved connection, opened: only its trains are asked about, transit/SavedConnections.tsx)
+  const opened = mode === "transit" && state.takenRoute === routeRequestKey(state);
   const durations = useModeDurations(
-    following ? undefined : waypoints,
+    following || opened ? undefined : waypoints,
     options,
     transitTime,
     mode,

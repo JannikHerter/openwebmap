@@ -1049,6 +1049,7 @@
     <string name="savedConnections">Bewaarde reizen</string>
     <string name="savedConnectionsN">Bewaarde reizen: %1$s.</string>
     <string name="nameConnection">Reis een naam geven</string>
+    <string name="connectionGone">niet meer in de dienstregeling</string>
     <string name="connectionPast">voorbij</string>
     <string name="connectionOver">Deze reis is voorbij.</string>
     <string name="connectionStart">Start</string>

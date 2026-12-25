@@ -924,6 +924,7 @@
   "nameConnection": "تسمية الرحلة",
   "connectionsFailed": "تعذّر تحديث الرحلات المحفوظة في هذا المتصفح.",
   "pinRouteNow": "تثبيت المسار (ينطلق دائمًا الآن)",
+  "connectionGone": "لم تعد في جدول المواعيد",
   "connectionPast": "انتهت",
   "connectionOver": "انتهت هذه الرحلة.",
   "print": "طباعة",

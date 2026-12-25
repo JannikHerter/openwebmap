@@ -1065,6 +1065,7 @@
     <string name="savedConnections">Saved connections</string>
     <string name="savedConnectionsN">Saved connections: %1$s.</string>
     <string name="nameConnection">Name connection</string>
+    <string name="connectionGone">not in the timetable any more</string>
     <string name="connectionPast">over</string>
     <string name="connectionOver">This connection is over.</string>
     <string name="connectionStart">Start</string>

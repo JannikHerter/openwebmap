@@ -852,6 +852,7 @@
   "nameConnection": "Reis een naam geven",
   "connectionsFailed": "Kan de bewaarde reizen niet bijwerken in deze browser.",
   "pinRouteNow": "Route vastzetten (vertrekt altijd nu)",
+  "connectionGone": "niet meer in de dienstregeling",
   "connectionPast": "voorbij",
   "connectionOver": "Deze reis is voorbij.",
   "print": "Afdrukken",

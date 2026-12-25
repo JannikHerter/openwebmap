@@ -852,6 +852,7 @@
   "nameConnection": "Nommer le trajet",
   "connectionsFailed": "Impossible de mettre à jour les trajets enregistrés dans ce navigateur.",
   "pinRouteNow": "Épingler l’itinéraire (départ toujours immédiat)",
+  "connectionGone": "n’est plus dans les horaires",
   "connectionPast": "terminé",
   "connectionOver": "Ce trajet est terminé.",
   "print": "Imprimer",

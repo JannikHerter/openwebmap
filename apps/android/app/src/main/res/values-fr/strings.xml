@@ -1050,6 +1050,7 @@
     <string name="savedConnections">Trajets enregistrés</string>
     <string name="savedConnectionsN">Trajets enregistrés : %1$s.</string>
     <string name="nameConnection">Nommer le trajet</string>
+    <string name="connectionGone">n’est plus dans les horaires</string>
     <string name="connectionPast">terminé</string>
     <string name="connectionOver">Ce trajet est terminé.</string>
     <string name="connectionStart">Départ</string>

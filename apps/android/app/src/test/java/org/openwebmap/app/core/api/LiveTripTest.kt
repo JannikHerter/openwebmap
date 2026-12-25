@@ -151,12 +151,12 @@ class LiveTripTest {
 
     // ---- after an import of new timetables the ids are other ones ------------------------------
 
-    private val noBoard: suspend (LngLat, BoardQuery) -> Answer<List<Departure>>? = { _, _ -> null }
+    private val noBoard: AskBoard = { _, _ -> null }
 
-    /** On the board of the ride's stop. */
-    private fun row(id: String, at: String, line: String? = ice.displayName, number: String? = ice.tripShortName, headsign: String? = ice.headsign) = MotisStopTime(
-        tripId = id, mode = ice.mode, headsign = headsign.orEmpty(), displayName = line, tripShortName = number,
-        place = ice.from.copy(scheduledDeparture = "2026-11-20T$at:00Z"),
+    /** On the board of the ride's stop; `late`: how many minutes it leaves later, that is when the board has it. */
+    private fun row(id: String, at: String, line: String? = ice.displayName, number: String? = ice.tripShortName, headsign: String? = ice.headsign, late: Long? = null) = MotisStopTime(
+        tripId = id, mode = ice.mode, headsign = headsign.orEmpty(), displayName = line, tripShortName = number, realTime = late != null,
+        place = ice.from.copy(scheduledDeparture = "2026-11-20T$at:00Z", departure = later("2026-11-20T$at:00Z", late ?: 0)),
     )
 
     /** The ICE's run, moved in the timetable by so many minutes. */
@@ -169,13 +169,18 @@ class LiveTripTest {
     private val regio = run(rb)
     private val questions = mutableListOf<String>()
 
-    /** Asks a service with these rows on the board (null: it doesn't answer) and these runs. */
-    private suspend fun refreshed(rows: List<MotisStopTime>?, vararg runs: Pair<String, MotisItinerary>): LiveTrip {
+    /** Asks a service with these rows on the board (null: it doesn't answer) and these runs. It refuses to list more time than `atMostMin`. */
+    private suspend fun refreshed(rows: List<MotisStopTime>?, vararg runs: Pair<String, MotisItinerary>, atMostMin: Long = 60): LiveTrip {
         questions.clear()
         val known = mapOf(regio, *runs)
         return refreshTrip(
             LiveTrip(found, at("17:40")), at("17:45"),
-            board = { _, _ -> questions += "stoptimes"; rows?.let { Answer(parseDepartures(MotisStopTimesResponse(it))) } },
+            board = { _, query ->
+                questions += "stoptimes"
+                val until = query.time!! + query.windowS!! * 1000
+                if (query.windowS > atMostMin * 60) Answer(null)
+                else rows?.let { all -> Answer(parseDepartures(MotisStopTimesResponse(all)).filter { it.expected in query.time..until }) }
+            },
         ) { questions += "trip"; Answer(known[it]) }
     }
 
@@ -231,15 +236,50 @@ class LiveTripTest {
 
     @Test
     fun `nobody guesses between two trains`() = runTest {
-        val two = listOf(row("a", "17:58"), row("b", "17:58"))
-        assertEquals(gone, refreshed(two, "a" to planned(), "b" to planned()).why())
-        // one gets there when ours does, or goes where ours goes
-        assertEquals("b", refreshed(two, "a" to planned(0, 9), "b" to planned()).ice().run!!.id)
-        val signs = listOf(row("a", "17:58", headsign = "Emden"), row("b", "17:58"))
+        // (their numbers aren't known)
+        fun nameless(id: String, at: String, headsign: String? = ice.headsign) = row(id, at, "ICE 118", "x", headsign)
+        val elsewhere = listOf(nameless("a", "17:58", "Emden"), nameless("b", "17:58", "Kiel"))
+        assertEquals(gone, refreshed(elsewhere, "a" to planned(), "b" to planned()).why())
+        // one goes where ours goes, or gets there when ours does
+        val signs = listOf(nameless("a", "17:58", "Emden"), nameless("b", "17:58"))
         assertEquals("b", refreshed(signs, "a" to planned(), "b" to planned()).ice().run!!.id)
+        val two = listOf(nameless("a", "17:58"), nameless("b", "17:58"))
+        assertEquals("b", refreshed(two, "a" to planned(0, 9), "b" to planned()).ice().run!!.id)
         // and at other times there must be only one
-        val moved = listOf(row("a", "17:50"), row("b", "18:06"))
+        val moved = listOf(nameless("a", "17:50"), nameless("b", "18:06"))
         assertEquals(gone, refreshed(moved, "a" to planned(-8, 0), "b" to planned(8)).why())
+    }
+
+    @Test
+    fun `one train listed twice is one train, the one with live times`() = runTest {
+        val twice = listOf(row("a", "17:58"), row("b", "17:58", late = 3))
+        val ride = refreshed(twice, "a" to planned(), "b" to run(ice, departs = 3).second).ice()
+        assertEquals("b" to "18:01", ride.run!!.id to clock(ride.start))
+    }
+
+    @Test
+    fun `a train with another number is another one, unless it has the very same times`() = runTest {
+        assertEquals(gone, refreshed(listOf(row("a", "18:06", "ICE 118", "120")), "a" to planned(8)).why())
+        val same = listOf(row("a", "17:58", "ICE 118", "120"))
+        assertEquals(gone, refreshed(same, "a" to planned(0, 5)).why())
+        assertEquals("a", refreshed(same, "a" to planned()).ice().run!!.id)
+    }
+
+    @Test
+    fun `a late train is found at the time it leaves now, not taken for the next one`() = runTest {
+        val rows = listOf(row("new", "17:58", late = 95), row("next", "18:06", "ICE 118", "x"))
+        val ride = refreshed(rows, "new" to run(ice, departs = 95).second, "next" to planned(8)).ice()
+        assertEquals("new" to "19:33", ride.run!!.id to clock(ride.start))
+    }
+
+    @Test
+    fun `a big station's board is asked for in smaller parts`() = runTest {
+        val rows = listOf(row("new", "18:28"))
+        assertEquals("new", refreshed(rows, "new" to planned(30), atMostMin = 20).ice().run!!.id)
+        // it never answers: not known, and not gone
+        val live = refreshed(rows, "new" to planned(30), atMostMin = 1)
+        assertEquals(true to null, live.failed to live.why())
+        assertTrue(questions.size < 8)
     }
 
     @Test

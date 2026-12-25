@@ -852,6 +852,7 @@
   "nameConnection": "Verbindung benennen",
   "connectionsFailed": "Die gespeicherten Verbindungen konnten in diesem Browser nicht aktualisiert werden.",
   "pinRouteNow": "Route anpinnen (immer ab jetzt)",
+  "connectionGone": "nicht mehr im Fahrplan",
   "connectionPast": "vorbei",
   "connectionOver": "Diese Verbindung ist vorbei.",
   "print": "Drucken",

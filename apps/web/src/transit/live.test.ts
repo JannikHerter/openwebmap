@@ -181,26 +181,46 @@ test("asks about the rides not over, and about the way on only when it is needed
  * After an import of new timetables: the ids are other ones. `rows` is the board of the ride's stop,
  * `trips` the runs the service knows, by id.
  */
-type Row = { id: string; line?: string; at: string; number?: string; headsign?: string };
+type Row = {
+  id: string;
+  line?: string;
+  at: string;
+  number?: string;
+  headsign?: string;
+  /** How late it leaves, in minutes: that is when the board has it. */
+  late?: number;
+};
 
-/** What was asked for, in order. `rows` undefined: the board doesn't answer. */
-function service(rows: Row[] | undefined, trips: Map<string, MotisItinerary>) {
+/**
+ * What was asked for, in order. `rows` undefined: the board doesn't answer. `atMostMin`: it refuses
+ * to list more time than that, as a big station's does.
+ */
+function service(rows: Row[] | undefined, trips: Map<string, MotisItinerary>, atMostMin = 60) {
   const asked: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     const { pathname, searchParams } = new URL(url, "https://owm.test");
     asked.push(pathname.split("/").at(-1) ?? "");
     if (pathname.endsWith("/stoptimes")) {
       if (!rows) return new Response("", { status: 503 });
-      const stopTimes = rows.map(({ id, line, at: time, number, headsign }) => ({
+      const from = Date.parse(searchParams.get("time") ?? "");
+      const windowMs = Number(searchParams.get("window")) * 1000;
+      if (windowMs > atMostMin * 60_000) return new Response("{}", { status: 422 });
+      const leaves = (row: Row) => at(row.at) + (row.late ?? 0) * 60_000;
+      const listed = rows.filter((row) => leaves(row) >= from && leaves(row) <= from + windowMs);
+      const stopTimes = listed.map(({ id, line, at: time, number, headsign, late }) => ({
         tripId: id,
         mode: ICE.mode,
-        realTime: false,
+        realTime: late !== undefined,
         headsign: headsign ?? ICE.headsign,
         displayName: line ?? ICE.displayName,
         tripShortName: number ?? ICE.tripShortName,
         cancelled: false,
         tripCancelled: false,
-        place: { ...ICE.from, scheduledDeparture: `2026-11-20T${time}:00Z` },
+        place: {
+          ...ICE.from,
+          scheduledDeparture: `2026-11-20T${time}:00Z`,
+          departure: later(`2026-11-20T${time}:00Z`, late ?? 0),
+        },
       }));
       return Response.json({ stopTimes });
     }
@@ -295,28 +315,68 @@ describe("when a ride's id is no longer its own", () => {
   });
 
   test("nobody guesses between two trains", async () => {
-    const two = [
-      { id: "a", at: "17:58" },
-      { id: "b", at: "17:58" },
-    ];
-    service(two, new Map([REGIO, ["a", planned()], ["b", planned()]]));
+    // (their numbers aren't known)
+    const row = (id: string, time: string, headsign?: string): Row => ({
+      ...{ id, at: time, number: "x", line: "ICE 118" },
+      ...(headsign ? { headsign } : {}),
+    });
+    const two = (a?: string, b?: string) => [row("a", "17:58", a), row("b", "17:58", b)];
+    const both = new Map([REGIO, ["a", planned()], ["b", planned()]] as const);
+    service(two("Emden", "Kiel"), both);
     expect(failureOf((await refreshed()).trip)).toMatchObject({ index: 3, why: "gone" });
-    // one gets there when ours does, or goes where ours goes
-    service(two, new Map([REGIO, ["a", planned(0, 9)], ["b", planned()]]));
+    // one goes where ours goes, or gets there when ours does
+    service(two("Emden"), both);
     expect((await refreshed()).trip.legs[3]?.run?.id).toBe("b");
-    const [a, b] = [
-      { id: "a", at: "17:58", headsign: "Emden" },
-      { id: "b", at: "17:58" },
-    ];
-    service([a, b], new Map([REGIO, ["a", planned()], ["b", planned()]]));
+    service(two(), new Map([REGIO, ["a", planned(0, 9)], ["b", planned()]]));
     expect((await refreshed()).trip.legs[3]?.run?.id).toBe("b");
     // and at other times there must be only one
-    const moved = [
-      { id: "a", at: "17:50" },
-      { id: "b", at: "18:06" },
-    ];
+    const moved = [row("a", "17:50"), row("b", "18:06")];
     service(moved, new Map([REGIO, ["a", planned(-8, 0)], ["b", planned(8)]]));
     expect(failureOf((await refreshed()).trip)?.why).toBe("gone");
+  });
+
+  test("one train listed twice is one train: the one with live times", async () => {
+    const twice = [
+      { id: "a", at: "17:58" },
+      { id: "b", at: "17:58", late: 3 },
+    ];
+    service(twice, new Map([REGIO, ["a", planned()], ["b", run(ICE, { departs: 3 })[1]]]));
+    const { trip } = await refreshed();
+    expect([trip.legs[3]?.run?.id, clock(trip.legs[3]?.start)]).toEqual(["b", "18:01"]);
+  });
+
+  test("a train with another number is another one, unless it has the very same times", async () => {
+    const next = [{ id: "a", at: "18:06", number: "120", line: "ICE 118" }];
+    service(next, new Map([REGIO, ["a", planned(8)]]));
+    expect(failureOf((await refreshed()).trip)?.why).toBe("gone");
+    const same = [{ id: "a", at: "17:58", number: "120", line: "ICE 118" }];
+    service(same, new Map([REGIO, ["a", planned(0, 5)]]));
+    expect(failureOf((await refreshed()).trip)?.why).toBe("gone");
+    service(same, new Map([REGIO, ["a", planned()]]));
+    expect((await refreshed()).trip.legs[3]?.run?.id).toBe("a");
+  });
+
+  test("a late train is found at the time it leaves now, not taken for the next one", async () => {
+    const rows = [
+      { id: "new", at: "17:58", late: 95 },
+      { id: "next", at: "18:06", number: "x", line: "ICE 118" },
+    ];
+    const known = new Map([REGIO, ["new", run(ICE, { departs: 95 })[1]], ["next", planned(8)]]);
+    service(rows, known as Map<string, MotisItinerary>);
+    const { trip } = await refreshed();
+    expect([trip.legs[3]?.run?.id, clock(trip.legs[3]?.start)]).toEqual(["new", "19:33"]);
+  });
+
+  test("a big station's board is asked for in smaller parts", async () => {
+    const rows = [{ id: "new", at: "18:28" }];
+    const known = new Map([REGIO, ["new", planned(30)]] as const);
+    service(rows, known, 20);
+    expect((await refreshed()).trip.legs[3]?.run?.id).toBe("new");
+    // it never answers: not known, and not gone
+    const asked = service(rows, known, 1);
+    const { trip, failed } = await refreshed();
+    expect([failed, failureOf(trip)]).toEqual([true, undefined]);
+    expect(asked.length).toBeLessThan(8);
   });
 
   test("without an answer nothing is said to be gone", async () => {

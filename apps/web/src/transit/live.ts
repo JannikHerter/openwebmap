@@ -269,7 +269,7 @@ export async function refreshTrip(
         if (!id || !ids.includes(id) || unknown.has(id)) return leg;
         const run = runs.get(id);
         if (run && rideNow(leg, run)) return leg;
-        const again = await findAgain(leg, now, runs, signal);
+        const again = await findAgain(leg, runs, signal);
         if (!again) failed = true;
         return again ?? leg;
       }),
@@ -293,57 +293,104 @@ const SAME_NUMBER_MS = 60 * MIN;
 const SAME_LINE_MS = 10 * MIN;
 /** With more trains of the line than this around then, nobody can say which one it is. */
 const MAX_ALIKE = 6;
+/** One request for a board is about so much time. */
+const BOARD_MS = 60 * MIN;
 
-/**
- * The ride under the id it has now: a train with its number, or of its line, that leaves its stop
- * at the planned time and goes to where one gets off, or the only one that does at about that time
- * (then with the new times). Two countries' files can call one train "ICE" and "ICE 121", hence
- * the number. `gone` when there is none, or several: rather none than a wrong one. Undefined: the
- * service didn't say. What it asks for is kept in `runs`.
- */
-async function findAgain(
+/** All that leaves the ride's stop between two times. Undefined: the service didn't say. */
+async function boardRows(
   leg: TransitLeg,
-  now: number,
-  runs: Runs,
+  from: number,
+  to: number,
   signal: AbortSignal,
-): Promise<TransitLeg | undefined> {
-  const { run, vehicle, from } = leg;
-  if (!run) return leg;
-  const range = vehicle === "train" ? SAME_NUMBER_MS : SAME_LINE_MS;
+): Promise<Departure[] | undefined> {
+  const { vehicle } = leg;
   const rows = await answer(
     fetchBoard(
-      from.lngLat,
+      leg.from.lngLat,
       {
-        arrivals: false,
-        time: run.start - range,
-        // a late train is on the board at the time it leaves now
-        windowS:
-          (Math.max(run.start, Math.min(now, run.start + GIVE_UP_MS)) - run.start + 2 * range) /
-          1000,
-        n: 20,
+        ...{ arrivals: false, time: from, windowS: (to - from) / 1000, n: 1 },
         ...(vehicle ? { kind: vehicle } : {}),
       },
       signal,
     ),
   );
-  if (!rows) return undefined;
+  if (rows) return rows;
+  // refused: a big station has more than the 200 rows of an answer
+  const half = (to - from) / 2;
+  if (rows === undefined || half < 10 * MIN) return undefined;
+  const [first, second] = await Promise.all([
+    boardRows(leg, from, from + half, signal),
+    boardRows(leg, from + half, to, signal),
+  ]);
+  return first && second && [...first, ...second];
+}
+
+type Found = NonNullable<TransitLeg["run"]> &
+  Pick<Departure, "headsign" | "realTime" | "cancelled">;
+
+/**
+ * The only train of these. One can be listed twice, from two files: then the one that is known to
+ * run, else the one that is known to be cancelled.
+ */
+function onlyOne(rides: Found[]): Found | undefined {
+  const [first] = rides;
+  const same = (r: Found) =>
+    r.start === first?.start &&
+    r.end === first.end &&
+    r.number === first.number &&
+    (r.number !== undefined || r.headsign === first.headsign);
+  if (!rides.every(same)) return undefined;
+  return rides.find((r) => r.realTime && !r.cancelled) ?? rides.find((r) => r.cancelled) ?? first;
+}
+
+/**
+ * The ride under the id it has now: the train with its number, or else the one of its line that
+ * leaves its stop at the planned minute and goes to where one gets off, or else the only one that
+ * does at about that time (then with the new times). Two countries' files can call one train "ICE"
+ * and "ICE 121", hence the number; under another number it is only taken for the same if it both
+ * leaves and arrives as planned. `gone` when there is none, or several: rather none than a wrong
+ * one. Undefined: the service didn't say. What it asks for is kept in `runs`.
+ */
+async function findAgain(
+  leg: TransitLeg,
+  runs: Runs,
+  signal: AbortSignal,
+): Promise<TransitLeg | undefined> {
+  const { run, from } = leg;
+  if (!run) return leg;
   const off = (d: Departure) => Math.abs(d.scheduled - run.start);
+  const exact = (d: Departure) => off(d) === 0;
   const numbered = (d: Departure) => !!run.number && d.number === run.number;
+  const another = (number?: string) => !!run.number && !!number && number !== run.number;
+  const ofLine = (d: Departure) =>
+    d.line === lineOf(leg) && (d.line || d.headsign === leg.headsign) && off(d) <= SAME_LINE_MS;
+  const near = await boardRows(leg, run.start - SAME_LINE_MS, run.start + SAME_LINE_MS, signal);
+  if (!near) return undefined;
+  let rows = near;
+  if (!near.some((d) => exact(d) && (run.number ? numbered(d) : ofLine(d)))) {
+    // Moved by the new timetable, or late: the board has a train at the time it really leaves
+    const begin = run.start - (run.number ? SAME_NUMBER_MS : SAME_LINE_MS);
+    const hours = Math.ceil((run.start + GIVE_UP_MS - begin) / BOARD_MS);
+    const parts = await Promise.all(
+      Array.from({ length: hours }, (_, i) =>
+        boardRows(leg, begin + i * BOARD_MS, begin + (i + 1) * BOARD_MS, signal),
+      ),
+    );
+    if (parts.includes(undefined)) return undefined;
+    rows = [...near, ...parts.flatMap((part) => part ?? [])];
+  }
   const alike = rows.filter(
     (d, i) =>
-      (numbered(d) ||
-        (d.line === lineOf(leg) &&
-          (d.line || d.headsign === leg.headsign) &&
-          off(d) <= SAME_LINE_MS)) &&
-      off(d) <= range &&
+      ((numbered(d) && off(d) <= SAME_NUMBER_MS) ||
+        (ofLine(d) && (exact(d) || !another(d.number)))) &&
       rows.findIndex((o) => o.tripId === d.tripId && o.scheduled === d.scheduled) === i,
   );
-  const exact = alike.filter((d) => off(d) === 0);
   const own = alike.filter(numbered);
-  const choices = [exact.filter(numbered), exact, own].find((some) => some.length > 0) ?? alike;
+  const choices =
+    [own.filter(exact), own, alike.filter(exact)].find((some) => some.length > 0) ?? alike;
   const gone: TransitLeg = { ...leg, gone: true, realTime: false };
   if (choices.length > MAX_ALIKE) return gone;
-  const rides: Array<NonNullable<TransitLeg["run"]> & { headsign: string }> = [];
+  const rides: Found[] = [];
   for (const d of choices) {
     const whole = runs.get(d.tripId) ?? (await answer(fetchRun(d.tripId, signal)));
     const [first] = whole?.legs ?? [];
@@ -360,15 +407,15 @@ async function findAgain(
       .filter((p, i) => on >= 0 && i > on && p.scheduledArrival && isAt(p, leg.to))
       .map((p) => Date.parse(p.scheduledArrival ?? ""))
       .sort((a, b) => Math.abs(a - d.scheduled - planned) - Math.abs(b - d.scheduled - planned));
-    if (end !== undefined)
-      rides.push({ id: d.tripId, start: d.scheduled, end, headsign: d.headsign });
+    if (end === undefined || (another(d.number) && end !== run.end)) continue;
+    const { tripId: id, scheduled: start, number, headsign, realTime, cancelled } = d;
+    rides.push({ id, start, end, headsign, realTime, cancelled, ...(number ? { number } : {}) });
   }
   // two at the planned time: the one that gets there as planned, or goes where it says
-  const there = exact.length ? rides.filter((r) => r.end === run.end) : [];
-  const only = [rides, there, there.filter((r) => r.headsign === leg.headsign)].find(
-    (some) => some.length === 1,
-  )?.[0];
+  const there = rides.filter((r) => r.start === run.start && r.end === run.end);
+  const only =
+    onlyOne(rides) ?? onlyOne(there) ?? onlyOne(there.filter((r) => r.headsign === leg.headsign));
   if (!only) return gone;
-  const { headsign: _, ...ride } = only;
-  return { ...leg, run: { ...ride, ...(run.number ? { number: run.number } : {}) } };
+  const { id, start, end, number = run.number } = only;
+  return { ...leg, run: { id, start, end, ...(number ? { number } : {}) } };
 }

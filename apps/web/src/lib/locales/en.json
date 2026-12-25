@@ -852,6 +852,7 @@
   "nameConnection": "Name connection",
   "connectionsFailed": "Couldn’t update the saved connections in this browser.",
   "pinRouteNow": "Pin route (always leaves now)",
+  "connectionGone": "not in the timetable any more",
   "connectionPast": "over",
   "connectionOver": "This connection is over.",
   "print": "Print",

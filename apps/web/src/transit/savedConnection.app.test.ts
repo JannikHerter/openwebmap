@@ -128,6 +128,8 @@ test("it opens as exactly those trains, says what changed, and keeps that for of
   ]);
   const ids = asked(TRIP).map((url) => url.searchParams.get("tripId"));
   expect([searches(), [...new Set(ids)], asked(BOARD).length]).toEqual([0, [RB, ICE], 0]);
+  // nor how long it takes by car: that would send where it starts (public/privacy.html)
+  expect(asked("/api/route/route")).toEqual([]);
 
   // without a connection: what was known then, not the timetable as if all was well
   const later = await reopen("2026-11-20T17:50:00Z", service({}, { down: true }));
@@ -172,6 +174,10 @@ test("a train the timetable has no longer is said to be gone, and others can be 
     "ICE 118 at 6:58 PM from Köln Messe/Deutz Bf can’t be found in the timetable any more.";
   await waitFor(() => expect(status()).toContain(gone));
   expect($(".itinerary-option")?.textContent).toContain(gone);
+  await click(button("Back"));
+  expect(button(ROW).textContent).toContain("not in the timetable any more");
+  await click(button(ROW));
+  await waitFor(() => expect(status()).toContain(gone));
   await click(button("Find other connections"));
   await waitFor(() => expect(searches()).toBe(1));
   await waitFor(() => expect($(".itinerary-option")?.textContent).not.toContain(gone));

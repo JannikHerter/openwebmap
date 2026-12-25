@@ -1049,6 +1049,7 @@
     <string name="savedConnections">Gespeicherte Verbindungen</string>
     <string name="savedConnectionsN">Gespeicherte Verbindungen: %1$s.</string>
     <string name="nameConnection">Verbindung benennen</string>
+    <string name="connectionGone">nicht mehr im Fahrplan</string>
     <string name="connectionPast">vorbei</string>
     <string name="connectionOver">Diese Verbindung ist vorbei.</string>
     <string name="connectionStart">Start</string>

@@ -41,6 +41,11 @@ export function SavedConnections() {
           const [first, last] = [legs[0], legs.at(-1)];
           const to = trip.waypoints.at(-1);
           if (!first || !last || !to) return null;
+          const fails = legs.some((l) => "gone" in l)
+            ? "connectionGone"
+            : legs.some((l) => l.cancelled)
+              ? "cancelled"
+              : undefined;
           const start = trip.waypoints[0];
           const clock = (time: string, { lon, lat }: MotisPlace): [number, string] => [
             Date.parse(time),
@@ -72,9 +77,7 @@ export function SavedConnections() {
                   <span className="result-address">
                     {formatSpan(clock(startTime, first.from), clock(endTime, last.to), "–", true)}
                     {isOver(c, now) ? ` · ${t("connectionPast")}` : null}
-                    {legs.some((l) => l.cancelled) ? (
-                      <span className="delay"> · {t("cancelled")}</span>
-                    ) : null}
+                    {fails ? <span className="delay"> · {t(fails)}</span> : null}
                     <br />
                     <bdi>{start?.name ?? t("start")}</bdi>
                     {c.name ? (

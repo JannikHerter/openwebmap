@@ -852,6 +852,7 @@
   "nameConnection": "Bağlantıya ad ver",
   "connectionsFailed": "Kayıtlı bağlantılar bu tarayıcıda güncellenemedi.",
   "pinRouteNow": "Rotayı sabitle (hep şimdi kalkar)",
+  "connectionGone": "artık tarifede yok",
   "connectionPast": "geçti",
   "connectionOver": "Bu bağlantının zamanı geçti.",
   "print": "Yazdır",

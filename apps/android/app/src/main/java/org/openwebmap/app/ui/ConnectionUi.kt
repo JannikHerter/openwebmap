@@ -77,14 +77,15 @@ fun SavedConnectionRow(vm: AppViewModel, c: SavedConnection) {
         },
         extra = {
             val colors = MaterialTheme.colorScheme
+            val fails = if (trip.legs.any { it.gone }) R.string.connectionGone else if (trip.cancelled) R.string.cancelled else null
             Text(
                 listOfNotNull(
                     daySpan(context, trip),
-                    stringResource(R.string.cancelled).takeIf { trip.cancelled },
+                    fails?.let { stringResource(it) },
                     stringResource(R.string.connectionPast).takeIf { c.isOver(vm.now()) },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (trip.cancelled) colors.error else colors.onSurfaceVariant,
+                color = if (fails != null) colors.error else colors.onSurfaceVariant,
             )
             val way = listOfNotNull(stops.first()?.name ?: stringResource(R.string.myLocation), stops.last()?.name.takeIf { c.name != null }).joinToString(" – ")
             Text(
