@@ -1021,12 +1021,17 @@ const BEGINS =
   /^(wo|wohin|where|waar|ist|sind|is|are|est|gibt|find\w*|such\w*|zoek\w*|cherch\w*|dann|danach|then|puis|daarna|zum|zur|ins|to|into|nach|naar|geh\w*|go)$/;
 /** "schöner", "sauber": what a thing is like, and nothing to look for. */
 const NICE = folded(
-  /^(sch[öo]n|nett|gut|toll|gro(ß|ss)|klein|eigen|sauber|sicher|nice|good|great|big|large|small|own|clean|safe|secure|schone?|mooie?|goede?|grote?|veilige?|bon|bonne|beau|belle|joli|grand|petit|propre|s[ûu]r|lecker|lekkere?|k[öo]stlich|authentisch|authentic|echt|richtig|wirklich|sehr|really|very|proper|decent|tasty|delicious|lovely|erg|heel|tr[èe]s|vraiment|d[ée]licieux|super|toll|fein|ordentlich|vern[üu]nftig)(e[mnrs]?|es|s)?$/u,
+  /^(sch[öo]n|nett|gut|toll|gro(ß|ss)|klein|eigen|sauber|sicher|nice|good|great|big|large|small|own|clean|safe|secure|schone?|mooie?|goede?|grote?|veilige?|bon|bonne|beau|belle|joli|grand|petit|propre|s[ûu]r|lecker|lekkere?|k[öo]stlich|authentisch|authentic|echt|richtig|wirklich|sehr|really|very|proper|decent|tasty|delicious|lovely|erg|heel|tr[èe]s|vraiment|d[ée]licieux|super|toll|fein|ordentlich|ganz|frisch|fresh|vers|verse|frais|fraiche?|g[üu]nstig|preiswert|vern[üu]nftig)(e[mnrs]?|es|s)?$/u,
 );
 /** "a | really | good | Italian", "ein | gemütlicher | Italiener": what only says what it is like. */
 const saysLike = (p?: Piece) =>
   !!p &&
-  (ADJECTIVES.has(has(p, "trait")?.id as TraitId) || p.words.every((w) => NICE.test(w.text)));
+  (ADJECTIVES.has(has(p, "trait")?.id as TraitId) ||
+    // ("ein hundefreundlicher Grieche", "a dog-friendly Greek")
+    p.words.every(
+      (w) => NICE.test(w.text) || /(freundlich(e[rnms]?)?|friendly|vriendelijke?)$/.test(w.text),
+    ) ||
+    /friendly$/.test(p.words.at(-1)?.text ?? ""));
 /** The first of the words that say what the thing at `i` is like: "with | free parking". */
 function likeFrom(parts: Piece[], i: number): number {
   let j = i;
@@ -2594,6 +2599,14 @@ function readSpoken(
   if (way.mode && !way.minutes && all.some((p) => has(p, "trip"))) way.minutes = 120;
   const reach: { from?: string } | undefined = way.minutes ? {} : undefined;
   // (a talk goes on without an "and" too: "something closer")
+  // "ein günstiger Italiener" is a cheap one, and "ein günstigeres Restaurant" costs less than those
+  for (const [i, p] of all.entries())
+    if (
+      all[i - 1]?.words[0]?.text === "ein" &&
+      /^(gunstiger|billiger)$/.test(foldWords(rawOf([p])).join(" ")) &&
+      (has(all[i + 1], "cuisine") || has(all[i + 1], "kind") || saysLike(all[i + 1]))
+    )
+      p.meanings = p.meanings.filter((m) => m.is !== "cheaper");
   const comparing = all.some((p) => has(p, "closer") || has(p, "cheaper"));
   const before = previous?.stops.at(-1)?.find ?? [];
   const talk = foldWords(spoken.text).join(" ");
@@ -3145,16 +3158,12 @@ const AN =
   /^((und|and|en|et) )?(gibt es |gibts |(is|are) there |is er |(il )?y a( t il)? )?(ein(en|e|er|es)?|an?|een|une?) /u;
 /** "und einen Inder?", "and an Indian?" */
 const AND_A = /^(und|and|en|et) (ein(en|e)?|an?|een|une?) /u;
-/**
- * Whether a kitchen surely has it: Lasagne is Italian, and salad may be anybody's. Of a dish that nobody has written down
- * here it isn't known: then one is asked for instead of the other.
- */
-function suits(dish: string[], cuisine: string[]): boolean {
-  const food = dish.map(fold);
-  if (food.some((d) => W.ANYWHERE.test(d))) return true;
-  const homes = food.flatMap((d) => W.HOMES.flatMap(([of, food]) => (food.test(d) ? of : [])));
-  return cuisine.some((c) => homes.includes(c) || food.some((d) => d.includes(fold(c))));
-}
+/** The kitchens a dish comes from: none are known of "Tintenfisch", and salad may be anybody's. */
+const homesOf = (food: string[]) =>
+  food.flatMap((d) => W.HOMES.flatMap(([of, dish]) => (dish.test(d) ? of : [])));
+const isAnywhere = (food: string[]) => food.some((d) => W.ANYWHERE.test(d));
+const isFrom = (food: string[], cuisine: string[]) =>
+  cuisine.some((c) => homesOf(food).includes(c) || food.some((d) => d.includes(fold(c))));
 /** The question before without its dish, if the cuisine asked for now has nothing to do with it. */
 function clashOf(
   all: Piece[],
@@ -3179,11 +3188,19 @@ function clashOf(
   const rest = narrow ? { ...others, find: ["amenity=restaurant"] } : others;
   const without = { ...previous, stops: [...previous.stops.slice(0, -1), rest] };
   // ("Sushi", "gibt es was Asiatisches?" is for more than sushi)
-  const wider = cuisines.includes("asian") && !!dish?.length && !suits(dish, []);
-  if (cuisines.length && !dishes.length && dish?.length && (wider || !suits(dish, cuisines)))
-    return { without };
-  if (dishes.length && !cuisines.length && cuisine?.length && !suits(dishes, cuisine))
-    return { without };
+  const wider = cuisines.includes("asian");
+  // a dish and then a kitchen: both only if it surely has it. ("Couscous", "gibt es einen Italiener?")
+  if (cuisines.length && !dishes.length && dish?.length) {
+    const food = dish.map(fold);
+    return isAnywhere(food) || (!wider && isFrom(food, cuisines)) ? undefined : { without };
+  }
+  // a kitchen and then a dish: both unless it is surely another's. ("Grieche", "gibt es Tintenfisch?")
+  if (dishes.length && !cuisines.length && cuisine?.length) {
+    const food = dishes.map(fold);
+    return isAnywhere(food) || !homesOf(food).length || isFrom(food, cuisine)
+      ? undefined
+      : { without };
+  }
   return undefined;
 }
 const NEXT_TO = folded(

@@ -587,6 +587,8 @@ Gutschein 50,00 €`,
       ...["Paella vegan/vegetarisch: nein", "Tarte vegan ✗", "Couscous vegan wird nicht angeboten"],
       ...["Ravioli weder glutenfrei noch vegan", "Tofu für Vegetarier nicht geeignet"],
       ...["Quiche teils vegan", "Pizza ✗ vegan", "Auflauf vegan und glutenfrei nicht möglich"],
+      // (the marks stand in front)
+      ...["Rumpsteak ✓ glutenfrei ✗ vegan", "Scharfe Suppe ✗ vegan"],
     ];
     expect(menu(...no)).toEqual(no.map(() => [false, false]));
     expect(
@@ -598,13 +600,14 @@ Gutschein 50,00 €`,
         ...["Bowl weder scharf noch fettig, aber vegan", "Eintopf vegan ✓"],
         // (only the vegan one isn't possible)
         ...["Pizza vegetarisch, vegan nicht möglich", "Salat vegan, glutenfrei nicht möglich"],
+        ...["Bowl vegan ✓ scharf ✗", "Wok ✗ scharf ✓ vegan"],
       ),
     ).toEqual([
       [false, true],
       [false, true],
       ...Array(11).fill([true, true]),
       [false, true],
-      [true, true],
+      ...Array(3).fill([true, true]),
     ]);
   });
 
@@ -1221,6 +1224,8 @@ describe("traits", () => {
     // (once a year is no breakfast place)
     expect(traits("Weißwurstfrühstück am Heiligmorgen")).toEqual({});
     expect(traits("Osterbrunch für die ganze Familie")).toEqual({});
+    expect(traits("Easter brunch on Easter Sunday, closed on Good Friday")).toEqual({});
+    expect(traits("Brunch am Muttertag, erst ab 10 Uhr")).toEqual({});
     expect(traits("Breakfast 7-10 am, closed on Christmas Day")).toEqual({ breakfast: true });
     expect(traits("Unser Frühstück gibt es am Neujahrstag erst ab 10 Uhr")).toEqual({
       breakfast: true,

@@ -311,29 +311,25 @@ export const DISHES: Array<[also: string, phrases: string]> = [
 
 /**
  * Where food comes from (values of OSM's `cuisine`; the food as it is folded). A dish that isn't here is no kitchen's
- * for sure.
+ * for sure, and none can be said to lack it.
  */
 export const HOMES: Array<[cuisines: string[], food: RegExp]> = [
   [
     ["italian", "pizza", "pasta"],
     /pizz|\bpasta|lasagn|spag(h)?et|tagliatel|tortellin|ravioli|gnocchi|risott|carbonara|bolognes|calzone|tiramisu|bruschett|antipast|panna ?cotta|focaccia|cannellon|saltimbocca|vitello|\bpenne|rigaton|linguin/,
   ],
-  [
-    ["japanese", "sushi", "asian"],
-    /sushi|sashimi|\bmaki|ramen|\budon|tempura|gyoza|teriyaki|onigiri|edamame|yakitori/,
-  ],
-  [
-    ["chinese", "asian"],
-    /fruhlingsrolle|spring ?roll|dim ?sum|peking|chop ?suey|wan ?tan|won ?ton|\bmapo/,
-  ],
-  [
-    ["vietnamese", "asian"],
-    /\bpho\b|fruhlingsrolle|spring ?roll|banh|\bbun (bo|cha)|\bbo bun|sommerrolle|summer roll/,
-  ],
+  [["japanese", "sushi", "asian"], /sushi|sashimi|\bmaki|ramen|\budon|tempura|onigiri|yakitori/],
+  [["japanese", "sushi", "asian", "korean", "vietnamese", "chinese"], /gyoza|teriyaki|edamame/],
+  [["chinese", "asian"], /dim ?sum|peking|chop ?suey|wan ?tan|won ?ton|\bmapo/],
+  [["vietnamese", "asian"], /\bpho\b|banh|\bbun (bo|cha)|\bbo bun|sommerrolle|summer roll/],
+  [["asian", "chinese", "vietnamese", "thai"], /fruhlingsrolle|spring ?roll/],
   [["thai", "asian"], /pad ?thai|\btom (yam|yum|kha)/],
   [["korean", "asian"], /bibimbap|kimchi|bulgogi/],
-  [["indonesian", "asian"], /nasi|\bbami|rijsttafel|gado/],
-  [["asian", "indian", "thai", "vietnamese", "japanese", "indonesian"], /curry(?!wurst)|curries/],
+  [["indonesian", "asian"], /\bnasi|\bbami|rijsttafel|gado/],
+  [
+    ["asian", "indian", "thai", "vietnamese", "japanese", "indonesian", "chinese", "korean"],
+    /curry(?!wurst)|curries/,
+  ],
   [["indian"], /tandoori|masala|\bnaan|biryani|samosa|paneer|tikka|\bpalak|pakora|korma|vindaloo/],
   [
     ["kebab", "doner", "turkish"],
@@ -346,10 +342,15 @@ export const HOMES: Array<[cuisines: string[], food: RegExp]> = [
   [["burger", "steak_house"], /burger/],
   [
     ["regional", "german", "swabian", "bavarian"],
-    /schnitzel|spatzle|maultasch|braten|haxe|knodel|wurst|wurste|roulade|flammkuchen|leberkas|eisbein|bratkartoffel|schupfnudel|kaiserschmarrn/,
+    // (not "gebratene Nudeln" or an Indian "Lammhaxe")
+    /schnitzel|spatzle|maultasch|(?<!ge)braten(?!e)|(?<!lamm)haxe|knodel|(brat|curry|weiss|rost)wurst|roulade|flammkuchen|leberkas|eisbein|schupfnudel|kaiserschmarrn/,
   ],
   [["french", "crepe", "pancake"], /crepe|galette/],
   [["french"], /quiche|croque|bourguignon|coq au vin|flammkuchen|tarte flambee/],
+  [["swiss", "french"], /raclette|fondue/],
+  [["moroccan", "arab", "tunisian"], /couscous|tajine/],
+  [["croatian", "balkan", "serbian"], /cevap|raznici|pljeskavica/],
+  [["british", "fish_and_chips"], /fish ?(and|&|n) ?chips/],
 ];
 
 /** What any kitchen may have. */

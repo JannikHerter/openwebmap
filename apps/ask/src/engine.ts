@@ -209,7 +209,7 @@ const LOOKALIKE =
   /\p{L}*(bürger|küche)\p{L}*|(?<!\p{L})(?!(ham|cheese|käse|chicken|hähnchen|pollo|beef|rinds?|rinder|lamm|wild|hirsch|fisch|fish|lachs|bacon|chili|bbq|veggie|vegan|gemüse|pilz|champignon|trüffel|zwiebel|avocado|garnelen|steak|kartoffel|süßkartoffel|ziegenkäse|entrecote|wagyu|angus|beyond|black|halloumi|falafel|tofu|linsen|bohnen|schnitzel|maultaschen|spätzle|smash|doppel|double|mini|kinder|kids|jumbo|mega|big|haus)burgers?(?!\p{L}))\p{L}+burgers?(?!\p{L})/giu;
 /** Something else that has the dish in its name: "Pizzabrot", "Steakhouse Fries", "Mango-Curry-Dip". */
 const MADE_WITH =
-  /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
+  /espresso[- ]martini|(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
 const NAMESAKE =
   /seelachs|(wal|gold)fisch(?!\p{L})|golden fish|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
@@ -218,7 +218,7 @@ const NAMESAKE =
  * rotem Thai-Curry" is one, and so is "Biryani und Curry".)
  */
 const SPICE =
-  /(?<=(?<!\p{L})(mit|with|aus|from|avec|met)\s[^.;:|/]{0,120}(?<!(?<!\p{L})(reis|rice|riz|rijst|roti|naan))\s(und|and|et|en|&)\s+)curry(?![-\p{L}])|(?<=(?<!(?<!\p{L})(roti|naan|reis)\s)(?<!\p{L})mit\s+(indischem\s+)?)curry(?=\s*([,)]|mariniert|$))|(?<=sweet\s*(&|and|und|n)\s*)curry|(?<!\p{L})curry[- ]?(ecken|karotten|m[öo]hren|tomaten?|zwiebeln?|bl[äa]ttern?|chutney|schaum|[öo]l|pulver|powder|mandeln|n[üu]sse|popcorn|creme|honig|vinaigrette)(?!\p{L})/giu;
+  /(?<=(?<!\p{L})(mit|with|aus|from|avec|met)\s[^.;:|/]{0,120}(?<!reis|rice|(?<!\p{L})(riz|rijst|roti|naan))\s(und|and|et|en|&)\s+)curry(?![-\p{L}])|(?<=(?<!(?<!\p{L})(roti|naan|reis)\s)(?<!\p{L})mit\s+(indischem\s+)?)curry(?=\s*([,)]|mariniert|$))|(?<=sweet\s*(&|and|und|n)\s*)curry|(?<!\p{L})curry[- ]?(ecken|karotten|m[öo]hren|tomaten?|zwiebeln?|bl[äa]ttern?|chutney|schaum|[öo]l|pulver|powder|mandeln|n[üu]sse|popcorn|creme|honig|vinaigrette)(?!\p{L})/giu;
 /** Nor are "Maultaschen" what a "Maultaschensuppe" is. */
 const IN_A_SOUP = /(?<!\p{L})(maultaschen|nudel|kn[öo]del|sp[äa]tzle)-?(?=suppe)/giu;
 /** No coffee is in a "Matcha Latte", but matcha is. */

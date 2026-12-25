@@ -550,7 +550,8 @@ it("wants the hotel's car park, however kindly one asks", () => {
 });
 
 it("knows which kitchen a dish comes from", () => {
-  const lexicon = { isDish: (word: string) => ["lasagne", "gyros"].includes(word) };
+  const known = ["lasagne", "gyros", "tintenfisch", "rumpsteak"];
+  const lexicon = { isDish: (word: string) => known.includes(word) };
   const said = (first: string, then: string) => {
     const { query, left } = parseRules(then, parseRules(first, undefined, lexicon).query, lexicon);
     const stop = query?.stops[0];
@@ -568,7 +569,13 @@ it("knows which kitchen a dish comes from", () => {
     ["Italiener in Ulm", "gibt es Döner?", undefined, "Döner"],
     ["Italiener in Ulm", "und wo gibt es Sushi?", undefined, "Sushi"],
     ["Lasagne in Ulm", "gibt es einen Inder?", "indian", undefined],
-    // (nobody has written down whose it is)
+    // a kitchen keeps what isn't another one's for sure
+    ["Grieche in Ulm", "gibt es auch Tintenfisch?", "greek", "Tintenfisch"],
+    ["Steakhaus in Ulm", "gibt es Rumpsteak?", "steak_house", "Rumpsteak"],
+    ["Italiener in Ulm", "gibt es frische Pasta?", "italian", "Pasta"],
+    ["Chinese in Ulm", "gibt es Nudeln?", "chinese", "Nudeln"],
+    // but nobody asks for a Greek because of the squid
+    ["Tintenfisch in Ulm", "gibt es einen Inder?", "indian", undefined],
     ["Couscous in Ulm", "gibt es einen Italiener?", "italian", undefined],
     ["Italiener in Ulm", "gibt es Couscous?", undefined, "Couscous"],
     // ("asian" is more than sushi)
@@ -592,6 +599,8 @@ it("looks for an Italian, and not for an Italian bar", () => {
     ["Bar in Ulm", "ein guter Italiener wäre schön"],
     ["Café in Ulm", "am liebsten ein gemütlicher Italiener"],
     ["bar in Ulm", "a good Italian would be nice"],
+    ["Bar in Ulm", "ein ganz guter Italiener wäre schön"],
+    ["Bar in Ulm", "ein hundefreundlicher Italiener wäre schön"],
   ] as Array<[string, string]>) {
     const { query, left } = after(first, then);
     expect(left, then).toEqual([]);
@@ -610,6 +619,13 @@ it("looks for an Italian, and not for an Italian bar", () => {
     expect(left, then).toEqual([then]);
     expect(query?.stops, then).toEqual(ask(first).query?.stops);
   }
+});
+
+it("takes 'ein günstiger Italiener' for a cheap one, not for a cheaper one", () => {
+  const { query, left } = after("Bar in Ulm", "ein günstiger Italiener wäre schön");
+  expect(left).toEqual(["günstiger"]);
+  expect(query?.than).toBeUndefined();
+  expect(after("Restaurant in Ulm", "günstiger").query?.than).toBe("cheaper");
 });
 
 it("hands back what is near a hotel, however good it is", () => {

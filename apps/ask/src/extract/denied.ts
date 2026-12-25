@@ -6,7 +6,7 @@ const NO =
 /** "nicht X", "not suitable for X", "weder … noch X", "ohne X", "fast X" */
 const before = (what: string) =>
   new RegExp(
-    `(?<!\\p{L})(?:(?:weder|neither|ni)(?!\\p{L})(?:(?!(?<!\\p{L})(?:aber|but|maar|mais)(?!\\p{L}))[^.;()\\n]){0,60}|(?:${NO})(?:\\s+|-)(?:(?!${ITS_OWN})(?:\\p{L}[\\p{L}'’-]*|\\d+\\s?%)\\s+){0,4}|(?:ohne|without|sans|zonder)\\s+(?:(?:eine?|any|an?|une|een|options?)\\s+)?|(?:fast|beinahe|nahezu|teilweise|teils|zum teil|so gut wie|halb|half|almost|nearly|partly|partially|bijna|deels|presque)\\s+|(?<!(?:scharf|spicy|hot|pikant|vegan|vegetaris\\p{L}*|vegetarian|\\p{L}*frei|\\p{L}*free)\\s*)[✗✘❌✖]\\s*(?!\\p{L}+\\s*[✓✔☑✅]))(?:${what})\\p{L}*`,
+    `(?<!\\p{L})(?:(?:weder|neither|ni)(?!\\p{L})(?:(?!(?<!\\p{L})(?:aber|but|maar|mais)(?!\\p{L}))[^.;()\\n]){0,60}|(?:${NO})(?:\\s+|-)(?:(?!${ITS_OWN})(?:\\p{L}[\\p{L}'’-]*|\\d+\\s?%)\\s+){0,4}|(?:ohne|without|sans|zonder)\\s+(?:(?:eine?|any|an?|une|een|options?)\\s+)?|(?:fast|beinahe|nahezu|teilweise|teils|zum teil|so gut wie|halb|half|almost|nearly|partly|partially|bijna|deels|presque)\\s+)(?:${what})\\p{L}*`,
     "giu",
   );
 const ABLE =
@@ -20,8 +20,20 @@ const behind = (what: string) =>
     "giu",
   );
 
+const MARKS = /[✓✔☑✅✗✘❌✖]/u;
+const NO_MARK = /[✗✘❌✖]\s*(\p{L}[\p{L}-]*)/gu;
+/** A word that such a mark stands right behind: "vegan ✓", "vegetarisch: ✗". */
+const MARKED =
+  /(?<!\p{L})(vegan|vegetar|veggie|v[ée]g[ée]t|gluten|la[ck]to|scharf|spicy|hot|pikant|halal|bio|organic|hausgemacht|regional|\p{L}+frei|\p{L}+free)\p{L}*[\s:=?(–-]*[✓✔☑✅✗✘❌✖]/iu;
+/** "✓ glutenfrei ✗ vegan" has its marks in front, "vegan ✓ scharf ✗" behind: the first one shows it. */
+function marked(text: string): string {
+  const mark = text.search(MARKS);
+  const word = text.search(MARKED);
+  if (mark < 0 || (word >= 0 && word < mark)) return text;
+  return text.replace(NO_MARK, "; nicht $1;").replace(/[✓✔☑✅]\s*/gu, "; ");
+}
 /** Takes out of a line what it says isn't so: "nicht vegan" must never prove "vegan". */
 export function denying(what: string): (text: string) => string {
   const [no, never] = [before(what), behind(what)];
-  return (text) => text.replace(never, " ").replace(no, " ");
+  return (text) => marked(text).replace(never, " ").replace(no, " ");
 }
