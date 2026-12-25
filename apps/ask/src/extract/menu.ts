@@ -159,10 +159,12 @@ const saysWhatsIn = (line: string) => !isNumbered(line) && WHATS_IN.test(bare(li
 const isSidesOf = (above: string, line: string) =>
   ONLY_SIDES.test(bare(line)) &&
   !ONLY_SIDES.test(bare(above)) &&
-  // ("Maultaschen" above "Kartoffelsalat" may be a heading, above "Reis und Brokkoli" it is none)
-  (isMeal({ name: above })
-    ? [above, line].some((l) => /\p{L}{3}\P{L}+\p{L}{3}/u.test(bare(l)))
-    : !courseOf(above));
+  // ("Flädlesuppe" above "Brot", but not "Suppen")
+  (/\p{L}{3}-?(suppe|salat|soup|salad|br[üu]he)$/iu.test(bare(above)) ||
+    // ("Maultaschen" above "Kartoffelsalat" may be a heading, above "Reis und Brokkoli" it is none)
+    (isMeal({ name: above })
+      ? [above, line].some((l) => /\p{L}{3}\P{L}+\p{L}{3}/u.test(bare(l)))
+      : !courseOf(above)));
 /** "Pommes und Salat", "Kartoffelsalat", "Käsespätzle und Salat": what a dish comes with. */
 const PLAIN_SIDE = `(?:pommes(?: frites)?|frites|fries|chips|friet(?:en)?|kroketten|croquettes|wedges|(?:basmati|duft|butter)?reis|rice|rijst|riz|(?:brat|salz|butter|back|petersilien|rosmarin)?kartoffeln|kartoffel(?:salat|p[üu]ree|brei|stampf|gratin|r[öo]sti)|r[öo]sti|potatoes|(?:gemischter |gr[üu]ner |kleiner )?(?:blatt|beilagen|kraut|gurken)?salat|salad|salade|sla|(?:gegrilltes |buntes |frisches |mediterranes )?(?:saison|grill|wok|pfannen|butter|ofen)?gem[üu]se|vegetables|l[ée]gumes|groenten|brokkoli|bohnen|speckbohnen|rotkohl|blaukraut|sauerkraut|brot|baguette|bread)`;
 const ANY_SIDE = `(?:${PLAIN_SIDE}|(?:k[äa]se|butter|eier)?sp[äa]tzle|(?:band|butter)?nudeln|(?:semmel|serviette?n|kartoffel)?kn[öo]del|noodles|pasta)`;
@@ -301,9 +303,9 @@ const NEXT_PART =
   /^\W*((unsere|our|onze|nos) )?(hauptgerichte|hauptspeisen|main (courses|dishes)|mains|hoofdgerechten|plats( principaux)?|diner|d[îi]ners?|abendessen|suppen|vorspeisen|desserts|nachspeisen|getr[äa]nke|soups|starters|drinks|soepen|voorgerechten|nagerechten|dranken|soupes|entr[ée]es|boissons|(speise|abend|haupt)karte|à la carte|dinner)\W*$/iu;
 const IN_THE_EVENING =
   /^\W*(abends|am abend|le soir|’?'?s avonds|in the evening|evenings?)(?!\p{L})/iu;
-/** "Abends", "Abends ab 17:30 Uhr", but not "Abends bitten wir um Reservierung". */
-const EVENING_HOURS =
-  /^\W*(abends|am abend|le soir|’?'?s avonds|in the evening|evenings?)(\W*$|\W*(ab|von|from|vanaf|van|dès|à partir de|de)?\s*\d.{0,25}$)/iu;
+/** "Abends bitten wir um Reservierung" is no heading. */
+const ABOUT_EVENINGS =
+  /reserv|bitte|geschlossen|closed|gesloten|ferm[ée]|ruhetag|gruppen|[.!?]\s*$/iu;
 const EVENING_PART =
   /^\W*((unsere|our|onze|nos) )?((speise|abend|haupt)karte|à la carte|dinner|diner|d[îi]ners?|abendessen)\W*$/iu;
 /** (Nobody asks for lunchtime's soups and puddings: they only don't cost that in the evening.) */
@@ -424,12 +426,20 @@ export function extractMenu(doc: Doc): Dish[] {
   let ofDay: number | undefined;
   let addOns = false;
   /** "Mittags 11:30 - 14:00 Uhr"; or "Mo - Fr 11:30 - 14:00 Uhr", where "Abends" follows. */
-  const evening = lines.findLastIndex((l) => EVENING_HOURS.test(l));
+  const evening = lines.findLastIndex(
+    (l, i) =>
+      (IN_THE_EVENING.test(l) || /^\W*(unsere )?(abendkarte|dinner( menu)?)\W*$/iu.test(l)) &&
+      l.length < 80 &&
+      !ABOUT_EVENINGS.test(l) &&
+      // (a menu follows)
+      priced.slice(i, i + 12).filter((hits) => hits.length).length > 1,
+  );
   const isLunchHours = (i: number) => {
     const line = lines[i] as string;
     return (
       LUNCH_HOURS.test(line) &&
-      !TILL_NIGHT.test(line) &&
+      // ("Mo - Fr 11:30 - 14:00 Uhr", "Mo - Sa 17:30 - 22:00 Uhr": when it is open)
+      !lines.slice(i, i + 3).some((l) => TILL_NIGHT.test(l) && !IN_THE_EVENING.test(l)) &&
       !WHEN_OPEN.test(`${lines[i - 1] ?? ""} ${line}`) &&
       (/mittags|middag|lunch|(?<!\p{L})midi/iu.test(line) || (evening > i && !priced[i]?.length)) &&
       [1, 2, 3, 4, 5, 6].some((n) => priced[i + n]?.length)
@@ -446,12 +456,14 @@ export function extractMenu(doc: Doc): Dish[] {
   let gap: string[] = [];
   let afterPrice = false;
   lines.forEach((line, i) => {
-    if (SHARED_PLATE.test(line))
-      for (let k = out.length - 1; k >= part && k >= out.length - 8; k--) {
-        const dish = out[k] as Dish;
-        if (dish.price > 12) break;
-        if (dish.course !== "drink" && dish.course !== "coffee") dish.course = "kids";
-      }
+    if (SHARED_PLATE.test(line)) {
+      const above = out.slice(part);
+      const cheap = above.slice(above.findLastIndex((d) => d.price > 12) + 1).slice(-8);
+      // (below the main courses nobody knows where the children's ones begin: no price at all)
+      const theirs = cheap.length === above.length ? "kids" : "special";
+      for (const dish of cheap)
+        if (dish.course !== "drink" && dish.course !== "coffee") dish.course = theirs;
+    }
     const hits = (priced[i] ?? []).filter((m) => list || bare || MONEY.test(m[0]));
     // (the list goes on in the next line, but a dish below it is one)
     const goesOn = hits.length > 1 || /,\s*$/.test(lines[i - 1] ?? "");

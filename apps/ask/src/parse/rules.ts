@@ -699,6 +699,11 @@ const FOOD_TRAITS = new Set<TraitId>(
   ) as TraitId[],
 );
 
+const DIETS = new Set<TraitId>(["vegan", "vegetarian", "glutenFree", "halal"]);
+/** (Written like `cooks`' kinds: what sells food without cooking it.) */
+const GROCERY =
+  /^(shop=(supermarket|convenience|greengrocer|health_food|organic|chocolate|cheese|seafood|frozen_food))$/;
+
 /** What a place without anything to eat can't have. (A museum may have cake.) */
 const EATEN = new Set<TraitId>([
   ...(["vegan", "vegetarian", "glutenFree", "halal", "breakfast", "brunch", "lunchMenu"] as const),
@@ -2519,7 +2524,10 @@ function readSpoken(
       late.time = rest;
     }
   }
-  const guessed = !named && before.some((f) => W.EATING.includes(f) || STAYS.test(f));
+  // ("Eisdiele", "vegan?", "Supermarkt", "glutenfrei?")
+  const shop = first.traits.length > 0 && first.traits.every((t) => DIETS.has(t.id));
+  const guessed =
+    !named && before.some((f) => cooks([f]) || STAYS.test(f) || (shop && GROCERY.test(f)));
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more || guessed);
   const next = !!previous && isNext(all);
   // ("Museum in Ulm", "und ein Café in der Nähe?")

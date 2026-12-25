@@ -206,11 +206,14 @@ const MADE_WITH =
   /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
 const NAMESAKE =
-  /seelachs|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
+  /seelachs|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|\p{L}+[- ]style(?!\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
 /** Nor are "Maultaschen" what a "Maultaschensuppe" is. */
 const IN_A_SOUP = /(?<!\p{L})(maultaschen|nudel|kn[öo]del|sp[äa]tzle)-?(?=suppe)/giu;
 /** No coffee is in a "Matcha Latte", but matcha is. */
 const LATTE = /(matcha|chai|golden|goldene|kurkuma)[- ]latte/giu;
+/** Nor is there a muffin in a "Muffin Latte". */
+const FLAVOUR =
+  /\p{L}*(muffin|cookie|brownie|donut|cheesecake|lebkuchen|gingerbread|spekulatius|speculoos)s?[- ](?=latte|cappuccino|frapp|shake|milkshake|macchiato|coffee|kaffee|eis(?!\p{L}))/giu;
 /** Nor is one in a "Fischplatte", a "Salatteller" or in "Rucolablätter". */
 const PLATTER = /(platten?|platters?|tellern?)(?!\p{L})|bl[äa]tter/giu;
 const plainly = (text: string) =>
@@ -219,7 +222,8 @@ const plainly = (text: string) =>
     .replace(NAMESAKE, " ")
     .replace(LATTE, "$1 ")
     .replace(PLATTER, " ")
-    .replace(IN_A_SOUP, " ");
+    .replace(IN_A_SOUP, " ")
+    .replace(FLAVOUR, " ");
 /** Whether a text names the dish. */
 function serves(text: string, dish: string): boolean {
   const whole = remember(WHOLE, dish, () => plainly(dish) !== dish);

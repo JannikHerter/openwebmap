@@ -475,6 +475,14 @@ Gutschein 50,00 €`,
       const both = `Karte\n${noon}\n${four}\nAbends\nRostbraten 24,90 €\nZander 26,90 €`;
       expect(read(both), noon).toEqual([...all("lunch"), "main", "main"]);
     }
+    for (const evening of [
+      ...["Abends Di - Sa 17:30 - 22:00 Uhr", "Abends von Dienstag bis Samstag", "Abendkarte"],
+      ...["Abends: Di - Sa ab 17:30 Uhr", "Abends (Di-Sa 17:30-22 Uhr)", "Abends à la carte"],
+      ...["Am Abend servieren wir", "Evenings from Tuesday to Saturday"],
+    ]) {
+      const both = `Karte\nMo - Fr 11:30 - 14:00 Uhr\n${four}\n${evening}\nRostbraten 24,90 €\nZander 26,90 €`;
+      expect(read(both).slice(0, 5), evening).toEqual([...all("lunch"), "main"]);
+    }
     const open = `Karte\nMo - Fr 11:30 - 14:00 Uhr\nHauptgerichte\n${four}\nAbends bitten wir um Reservierung`;
     expect(read(open)).not.toContain("lunch");
     // (soups in front are the lunch menu's own)
@@ -661,8 +669,13 @@ Gutschein 50,00 €`,
       ...["Für die kleine Auszeit", "Onze kleine lunchkaart", "Für den kleinen Hunger"],
     ])
       expect(read(`${heading}\n${four}`), heading).not.toContain("kids");
-    const plate = `Hauptgerichte\nRostbraten 24,90 €\nZander 21,90 €\n${four}\nRäuberteller 0,00 €`;
-    expect(read(plate)).toEqual(["main", "main", "kids", "kids", "kids", "kids"]);
+    const mains = "Hauptgerichte\nRostbraten 24,90 €\nZander 21,90 €";
+    const kids = `${mains}\nBeilagen\nSpätzle 3,90 €\n${four}\nRäuberteller 0,00 €`;
+    expect(read(kids)).toEqual(["main", "main", "kids", "kids", "kids", "kids", "kids"]);
+    // (in the same part as the main courses nobody knows whose they are)
+    expect(read(`${mains}\n${four}\nRäuberteller 0,00 €`)).toEqual([
+      ...["main", "main", "special", "special", "special", "special"],
+    ]);
   });
 
   it("knows a part for children by its heading", () => {

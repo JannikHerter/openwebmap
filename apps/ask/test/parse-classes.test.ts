@@ -2005,3 +2005,28 @@ it("looks for no terrace at a table tennis table in the open", () => {
       question,
     ).toEqual(["outdoorSeating"]);
 });
+
+it("stays at the ice cream parlour, the bakery or the supermarket for one more wish", () => {
+  for (const [before, wish, find, trait] of [
+    ["Eisdiele", "vegan?", "amenity=ice_cream", "vegan"],
+    ["Eisdiele", "draußen?", "amenity=ice_cream", "outdoorSeating"],
+    ["Bäckerei in Ulm", "glutenfrei?", "shop=bakery", "glutenFree"],
+    ["bakery", "gluten free?", "shop=bakery", "glutenFree"],
+    ["boulangerie", "sans gluten ?", "shop=bakery", "glutenFree"],
+    ["Supermarkt", "vegan", "shop=supermarket", "vegan"],
+  ] as const) {
+    const earlier = parseRules(before, undefined, lexicon).query;
+    const { query, left } = parseRules(wish, earlier, lexicon);
+    const stop = query?.stops[0];
+    expect([left, stop?.find, stop?.traits.map((t) => t.id)], before).toEqual([
+      ...[[], earlier?.stops[0]?.find, [trait]],
+    ]);
+    expect(stop?.find, before).toContain(find);
+    expect(query?.where, before).toEqual(earlier?.where);
+  }
+  // (a museum has no vegan ones)
+  const museum = parseRules("Museum", undefined, lexicon).query;
+  expect(parseRules("vegan?", museum, lexicon).query?.stops[0]?.find).not.toContain(
+    "tourism=museum",
+  );
+});
