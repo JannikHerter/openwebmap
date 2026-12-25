@@ -459,14 +459,21 @@ several of them, and main can't go red because two that are fine alone don't fit
    pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
 3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
    gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
-   meanwhile, the pull requests are merged one by one instead.
+   meanwhile, GitHub merges the pull requests one by one instead, and what the train tested is tested again on main.
+   Main moves by one push per pull request: for main's rules GitHub
+   [doesn't count checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)
+   of a run that `workflow_dispatch` started, as the train's are, but it accepts a merge of a pull request that has
+   passed its own. One push with several merges was refused: "5 of 5 required status checks are expected".
 4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
    the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
 
 The commit status `merge train` on a pull request says where it is. While main is red no train departs.
 
 - **Not on a train**: a pull request that changes a workflow (GitHub doesn't let a workflow's token push one) loses
-  the label. Drafts, forks and other bases than main are ignored without a comment.
+  the label. Drafts and forks are ignored without a comment.
+- **Stacks**: a pull request whose base is another one's branch, or that contains the commits of another open one, would
+  merge that along. So it keeps the label and waits, and the status names the other one: set the label there too, or
+  close it if it is superseded. When that has landed and the base is main, it goes.
 - **Trial builds**: one that touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml` first
   needs that trial build to pass (`ready-to-merge` starts it).
 - **A UI test that needs a backend change** of the same pull request fails on the train too, until the change is
