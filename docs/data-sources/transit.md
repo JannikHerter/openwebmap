@@ -1466,6 +1466,11 @@ before the last change to the patch). With the 2.5 s it depends on what fits in.
 6,141 ways on known, 1,197 → 1,198 trips with a warning, 4 plans differ. Four at once, all processors
 busy: 5,970 → 5,914 and 1,140 → 1,098, probably because one request gets less of a busy machine
 than several side by side.
+
+MOTIS' searches got faster right after that ([one look-up per
+line](../../scripts/data/transit-motis/README.md#one-look-up-per-line)). With it, one person at a time and
+286 of the plans, missed changes add 0.28 → 0.19 s (all trains) and 0.44 → 0.24 s (regional only), and the
+mean answer takes 0.55 → 0.57 s and 0.76 → 0.73 s. The ways on are the same.
 `apps/transit/scripts/missed.ts` measures this against any MOTIS.
 
 Tried and left out: a second search with at least 15 minutes at every change, for the safer
