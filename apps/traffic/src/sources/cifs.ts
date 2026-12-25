@@ -218,7 +218,7 @@ export const createCharenteMaritimeSource = (): TrafficSource =>
       homepage: "https://www.data.gouv.fr/datasets/6a2952bcef9be60f2616f426/",
       // written once a night; an unchanged file is a "304"
       pollIntervalS: 3600,
-      maxAgeS: QUIET_S,
+      maxDataAgeS: QUIET_S,
     },
     // (data.gouv.fr's address of the current file, which changes every night)
     "https://www.data.gouv.fr/api/1/datasets/r/363890cb-b506-4551-ae10-4f50e738fb36",

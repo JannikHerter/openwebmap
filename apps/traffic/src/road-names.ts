@@ -43,20 +43,44 @@ function oneTypo(a: string, b: string): boolean {
   return rest(a, 1) === rest(b, 1) || rest(a, 1) === rest(b, 0) || rest(a, 0) === rest(b, 1);
 }
 
-/** Whether a street's name stands in the text, with one typo or initials ("E.-Thälmann-Str."). */
+const SUFFIX = /(str|weg|platz|allee|gasse|ring|damm|ufer)$/;
+
+/**
+ * Whether a street's name stands in the text. However it is put together ("Bahnhof-Straße",
+ * "Töpfer Weg"); or word by word with one typo and initials ("E.-Thälmann-Str."), of which none
+ * alone makes a name.
+ */
 function named(name: readonly string[], text: readonly string[]): boolean {
-  if (!name.length) return false;
-  for (let at = 0; at + name.length <= text.length; at++) {
+  const whole = name.join("");
+  if (!whole || whole === "str") return false;
+  for (let at = 0; at < text.length; at++) {
+    let joined = "";
+    for (let i = at; i < text.length && joined.length < whole.length; i++) joined += text[i];
+    if (joined === whole) return true;
+
     let typos = 0;
+    let solid = false;
     const same = name.every((word, i) => {
-      const other = text[at + i] as string;
-      if (word === other || (other.length === 1 && word.startsWith(other))) return true;
-      return word.length >= 6 && oneTypo(word, other) && ++typos === 1;
+      const other = text[at + i] ?? "";
+      if (other.length === 1 && word.startsWith(other)) return true;
+      const typo =
+        word !== other &&
+        word.replace(SUFFIX, "").length >= 6 &&
+        oneTypo(word, other) &&
+        ++typos === 1;
+      if (word !== "str") solid ||= word === other || typo;
+      return word === other || typo;
     });
-    if (same) return true;
+    if (same && solid) return true;
   }
   return false;
 }
+
+/** "B 96", "S 46", "E 55" in a text. */
+const ROAD_NUMBERS = /\b(OD )?[ABEKLS] ?\d+[a-z]?\b/g;
+
+/** "div. Straßen": any street may be one of them. */
+const SEVERAL = /\b(div(\.|erse)|versch(\.|iedene)|mehrere|alle)\s*\p{L}*stra(ß|ss)en\b/iu;
 
 /** `edges`: the names and numbers of each matched edge. */
 export function contradicts(road: NamedRoad, edges: ReadonlyArray<readonly string[]>): boolean {
@@ -66,8 +90,10 @@ export function contradicts(road: NamedRoad, edges: ReadonlyArray<readonly strin
   if (wanted && numbers.has(wanted)) return false;
   if (wanted && numbers.size) return true;
   if (road.letter && [...numbers].some((n) => n.replace(/\d+/, "") === road.letter)) return false;
-  const streets = all.filter((name) => !numberOf(name));
-  const text = words(road.text ?? "");
+  const streets = all.filter((name) => !numberOf(name) && !/^E ?\d+$/.test(name));
+  const text = SEVERAL.test(road.text ?? "")
+    ? []
+    : words((road.text ?? "").replace(ROAD_NUMBERS, ""));
   if (!text.length || !streets.length) return false;
   return !streets.some((name) => named(words(name), text));
 }

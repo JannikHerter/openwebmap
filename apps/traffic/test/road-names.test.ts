@@ -13,6 +13,12 @@ describe("contradicts", () => {
     ["Beckerstraße, Dresden", "Traugoth-Schmiedgen-Straße"],
     ["Ratzeburg, Albsfelder Weg, Ertüchtigung der Bahnstrecke", "Alter Postweg"],
     ["Luisenstraße (Mitte)", "Margarete-Steffin-Straße"],
+    // an initial alone is no name, a road's number no initial
+    ["Rathausstraße, X, S 46", "Schulstraße"],
+    ["Rathausstraße, S. Str.", "Schulstraße"],
+    // short names with one letter's difference are two streets
+    ["Bergstraße, Zwickau", "Burgstraße"],
+    ["Ringstr.", "Ringweg"],
   ])("%s is not %s", (text, name) => expect(contradicts({ text }, [[name]])).toBe(true));
 
   it.each([
@@ -24,6 +30,14 @@ describe("contradicts", () => {
     ["E.-Thälmann-Str.", "Ernst-Thälmann-Straße"],
     ["Schildhornstraße/Joachim-Tiburtius-Brücke (Steglitz)", "Joachim-Tiburtius-Brücke"],
     ["Osterholz-Am Schloss", "Am Schloß"],
+    ["Leipzigerstr.", "Leipziger Straße"],
+    ["Bahnhof-Straße", "Bahnhofstraße"],
+    ["Töpfer Weg", "Töpferweg"],
+    ["Töpferweg", "Töpfer Weg"],
+    ["div. Straßen, Zwickau", "Marktsteig"],
+    ["diverse Gemeindestraßen", "Marktsteig"],
+    ["Rathausstraße", "E 55"],
+    ["S 46, Zwickau", "S 46"],
   ])("%s may be %s", (text, name) => expect(contradicts({ text }, [[name]])).toBe(false));
 
   it("goes by the number first", () => {

@@ -165,7 +165,7 @@ export function createSaxonySource(): TrafficSource {
       provides: ["events", "closures"],
       // written once a night; an unchanged file is a "304"
       pollIntervalS: 3600,
-      maxAgeS: QUIET_S,
+      maxDataAgeS: QUIET_S,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const sites = await file.read(ctx.userAgent);

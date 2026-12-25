@@ -156,6 +156,8 @@ export interface FeedStatus {
   pollIntervalS: number;
   /** Without news for longer than this, the feed counts as dead; a day when not given. */
   maxAgeS?: number;
+  /** The same for `dataAt`, where the publisher changes its data less often; else `maxAgeS`. */
+  maxDataAgeS?: number;
   /** Not kept over a restart of the service (the feeds with a copy on disk have its time). */
   lastSuccessAt?: string;
   lastAttemptAt?: string;

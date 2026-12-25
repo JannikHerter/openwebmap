@@ -107,9 +107,21 @@ const NEXT_PHASE = /,? ?\bim Anschluss folgen weitere Arbeiten[^.]*\.?/i;
  */
 const withoutDirection = (text: string) =>
   text.replace(
-    /\b(Fahrtrichtung|Richtungsfahrbahn|Einbahnstraße(nregelung)?|Richtung(?=[^.,]*gesperrt))\b/g,
+    /\b(Fahrtrichtung|Richtungsfahrbahn|Einbahnstraße(nregelung)?|stadt(ein|aus)wärts|Richtung(?=[^.,]*gesperrt))\b/g,
     "",
   );
+
+/**
+ * The closed street, without the others that say where on it: "Richtung Horstwalder Straße zwischen
+ * Bahnhofstraße und Briesinger Straße". (A crossing is closed itself.)
+ */
+const closedStreet = ({ street, section }: Report) => {
+  const where = (section ?? "").replace(
+    /(?<![\p{L}-])(Richtung|zwischen|von|ab|bis|Höhe|Ecke|vor)(?![\p{L}-]).*$/u,
+    "",
+  );
+  return [street, where.trim()].filter(Boolean).join(", ");
+};
 
 /** Which part of the road an editors' record closes, as far as all of its fields agree. */
 export function closedPart(p: Report): "both" | "one" | "none" {
@@ -210,7 +222,7 @@ function reportSites(tic: Feature | undefined, viz: Feature | undefined): Site[]
       start,
       end,
       ...(worksEnd > end ? { worksEnd } : {}),
-      ...(place ? { street: place } : {}),
+      ...(v ? { street: closedStreet(v) } : {}),
       changed,
     };
   });
@@ -251,7 +263,7 @@ export function createBerlinSource(): TrafficSource {
       // the reporting office's file is written every few minutes, its reports change by the day;
       // unchanged files are a "304"
       pollIntervalS: 3600,
-      maxAgeS: 4 * 86_400,
+      maxDataAgeS: 6 * 86_400,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const reports = await tic.read(ctx.userAgent);
