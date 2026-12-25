@@ -56,9 +56,8 @@ pub fn keep(store: &mut Store, file: impl BufRead) -> io::Result<()> {
     all.sort_unstable();
     store.kv.records = None;
     let old = store.kv.numbers(Section::Views, 0, u64::MAX);
+    // (one commit: whoever stops this halfway has the older table and its records)
     old.into_iter().try_for_each(|n| store.kv.put((Section::Views, n), vec![]))?;
-    store.kv.commit()?;
-    let mut writer = store.kv.start_pack()?;
     for block in all.chunk_by(|a, b| a.0 / ITEMS == b.0 / ITEMS) {
         let (mut out, mut last) = (Writer::default(), 0);
         for (item, views) in block {
@@ -66,9 +65,8 @@ pub fn keep(store: &mut Store, file: impl BufRead) -> io::Result<()> {
             out.u(*views);
             last = item % ITEMS;
         }
-        writer.add((Section::Views, block[0].0 / ITEMS), &pack(&out.0)?)?;
+        store.kv.put((Section::Views, block[0].0 / ITEMS), pack(&out.0)?)?;
     }
-    store.kv.add_pack(writer)?;
     store.kv.commit()?;
     Ok(())
 }

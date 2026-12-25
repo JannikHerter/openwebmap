@@ -26,6 +26,7 @@ in="$(realpath "${1:-$DATA/valhalla/region.osm.pbf}")"
 out="$DATA/records" name="owm-records-$$"
 mkdir -p "$out"
 views="$out/qrank.csv.gz"
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$out/store" "$out/region.jsonl.zst.part" "$out/qrank.csv.gz.part"' EXIT
 if [[ ${RECORDS_VIEWS:-} == none ]]; then
   views=/dev/null
 elif [[ -z $(find "$views" -mtime -30 2>/dev/null) ]]; then
@@ -40,7 +41,6 @@ elif [[ -z $(find "$views" -mtime -30 2>/dev/null) ]]; then
   fi
 fi
 docker build -q -t openwebmap/records:local -f "$ROOT/infra/records/Dockerfile" "$ROOT/engine" >/dev/null
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$out/store" "$out/region.jsonl.zst.part" "$views.part"' EXIT
 rm -rf "$out/store"
 start=$(date +%s)
 docker run --rm --init -e TINI_KILL_PROCESS_GROUP=1 --name "$name" --network none --cpu-shares 128 --memory "${RECORDS_MEMORY:-12g}" \
@@ -48,7 +48,7 @@ docker run --rm --init -e TINI_KILL_PROCESS_GROUP=1 --name "$name" --network non
     set -eo pipefail
     owm-living build /in.osm.pbf /out/store "$1"
     if [[ -s /views.gz ]]; then
-      owm-places records --views <(gzip -dc /views.gz) /out/store
+      gzip -dc /views.gz | owm-places records --views /dev/stdin /out/store
     else
       owm-places records /out/store
     fi

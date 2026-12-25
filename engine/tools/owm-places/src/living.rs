@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 
 use crate::compute::{Knowledge, countries, first_line};
 use crate::dump;
-use crate::importance::{self, Views};
+use crate::importance::Views;
 use crate::middle;
 use crate::objects::{Object, Raw, group, id_of};
 use crate::postcodes::{Key, Place, Sum, stated};
@@ -1033,6 +1033,7 @@ pub fn export(store: &Store, time: &str, mut out: impl io::Write) -> io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::importance;
     use owm_living::apply::apply;
     use owm_living::build::build_from;
     use owm_living::model::{Member, Node, Object as Osm, Way};
