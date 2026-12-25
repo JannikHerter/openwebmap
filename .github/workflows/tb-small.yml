@@ -41,9 +41,9 @@ jobs:
           scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >out/import.log || { tail -60 out/import.log; exit 1; }
           D=data/transit/build/data
           { echo "== $TRANSIT_COUNTRIES: $((SECONDS - s)) s, $(du -sm $D | cut -f1) MB, tt.bin $(stat -c %s $D/tt.bin)"; grep -E 'broken|peak|heap' out/import.log || true; } | tee out/summary.txt
-          sed -i '/^      rt:$/,/^      [a-z]/{/^      rt:$/d;/^        - url/d}' $D/config.yml
+          python3 -I trial/nort.py $D/config.yml
           docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/$D:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
-          scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
+          scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || { docker logs --tail 20 look; exit 1; }
       - name: Boards against the publishers' files
         run: |
           F=data/transit/feeds; X=trial/rawplaces.json

@@ -87,7 +87,7 @@ jobs:
           # the same without them: PR D's set
           old=ef zone="be"; echo "compared with $old" | tee -a out/summary.txt
           gh release download trial-transit-countries -p "set-$old.tar.zst.*" -D n; cat n/* | tar -C kept --zstd -x; rm -r n
-          sed -i '/^      rt:$/,/^      [a-z]/{/^      rt:$/d;/^        /d}' "kept/$old/config.yml"
+          python3 -I trial/nort.py "kept/$old/config.yml"
           docker run -d --name now -u "$(id -u):$(id -g)" -p 127.0.0.1:8096:8080 -v "$PWD/kept/$old:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:8096/api/v1/health --timeout 200
           mkdir -p node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared
           for z in $zone; do
