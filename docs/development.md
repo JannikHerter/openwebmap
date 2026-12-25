@@ -732,7 +732,9 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 
 ## Useful things
 
-- `http://localhost:8090/v1/sources` — status of every traffic source.
+- `http://localhost:8090/v1/sources` — status of every traffic source. The places service
+  (`http://localhost:8091/v1/sources`) and the transit service
+  (`http://localhost:8096/api/v1/sources`) have the same for their feeds.
 - `http://localhost:8096/api/v6/plan?fromPlace=50.943,6.958&toPlace=51.22,6.794` — a plan
   from the transit service (MOTIS + walks); `http://localhost:8096/health` shows the sharing
   feeds. MOTIS directly: `http://localhost:8095/api/v1/health`, departures

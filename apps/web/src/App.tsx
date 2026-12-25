@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
@@ -27,8 +27,10 @@ import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
+import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
-import { groupByList, useSaved } from "./place/saved.ts";
+import { groupByList } from "./place/saved.ts";
+import { useSaved } from "./place/savedStore.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
@@ -200,6 +202,14 @@ function SearchBar({ opening }: { opening: boolean }) {
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
+  // all saved places, by list: on phones this is the way to reach them
+  const suggestions = useMemo(
+    () => [
+      ...groupByList(saved).flatMap((g) => g.places),
+      ...recent.filter((r) => !saved.some((s) => s.id === r.id)).slice(0, 4),
+    ],
+    [saved, recent],
+  );
   const pending = view === "place" ? state.pendingLabel : undefined;
   const value = view === "place" && place && !place.isPin ? place : (pending ?? null);
   // words shared from another app (or ?q=): searched for once, when the app opens
@@ -271,11 +281,7 @@ function SearchBar({ opening }: { opening: boolean }) {
           void CategoryPanel.preload();
         }}
         placeholder={t("searchPlaceholder")}
-        // all saved places, by list: on phones this is the way to reach them
-        suggestions={[
-          ...groupByList(saved).flatMap((g) => g.places),
-          ...recent.filter((r) => !saved.some((s) => s.id === r.id)).slice(0, 4),
-        ]}
+        suggestions={suggestions}
         leading={
           view === "home" ? (
             <button
@@ -676,6 +682,7 @@ export function App() {
           <RoutePopups />
           <LiveViewer />
           <TransferImport />
+          <SavedNotice />
           {tripImport ? <DirectionsImport trip={tripImport} /> : null}
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />

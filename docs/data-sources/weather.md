@@ -178,7 +178,7 @@ time only.
   (valid until 2027-08-01). Its quota (50 requests/min, 3000/h) is shared by everyone who
   uses it, so it answers 429 at busy times; the service then keeps the last warnings and
   logs the hint. Production should set a free registered key
-  (<https://developer.dataplatform.knmi.nl/open-data-api#token>).
+  (<https://developer.dataplatform.knmi.nl/open-data-api#token>) in `infra/.env`.
 - **Content:** one warning per phenomenon (`road-ice`, `wind`, `thunderstorm`, …) with
   `onset`/`expires`, `status` and parts per severity (yellow `Moderate`, orange `Severe`,
   red `Extreme`), each with a MultiPolygon area. Only `operational_status: Actual`,

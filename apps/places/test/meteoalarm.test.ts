@@ -342,7 +342,7 @@ describe("polling MeteoAlarm", () => {
     const all = new WarningStore("test", impl, [], { store, own: [], asked: [] });
     expect(all.onMap(["ch"], ["meteoalarm"], DURING).warnings).toEqual([]);
     expect(all.areasOf(["meteoalarm:coded:0"], DURING).areas).toEqual([]);
-    expect(store.feeds(DURING)).toMatchObject([{ country: "ch", missing: true }]);
+    expect(store.mapFeeds(DURING)).toMatchObject([{ country: "ch", missing: true }]);
   });
 });
 
