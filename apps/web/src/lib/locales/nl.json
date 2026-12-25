@@ -177,6 +177,8 @@
   "noKnownOpen": "Er zijn geen passende plekken bekend die dan open zijn.",
   "closedNow": "Gesloten",
   "closesAt": "sluit om {time}",
+  "kitchen": "Keuken",
+  "hoursChecked": "Laatst gecontroleerd: {date}",
   "opensAt": "opent om {time}",
   "wheelchair": "Rolstoeltoegankelijk",
   "accessibility": "Toegankelijkheid",
@@ -1199,5 +1201,7 @@
   "transitParkRideNote": "Rijdt naar een P+R-parkeerplaats uit OpenStreetMap, tot ongeveer 25 minuten ver, en loopt van daar naar de halte. De auto blijft daar staan: de terugweg wordt niet gepland.",
   "localTime": "{time} plaatselijke tijd",
   "localTimeLabel": "plaatselijke tijd",
+  "aheadOfYou": "{span} later dan bij jou",
+  "behindYou": "{span} vroeger dan bij jou",
   "localTimes": "Tijden in de plaatselijke tijd van elke halte."
 }

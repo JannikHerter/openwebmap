@@ -134,6 +134,8 @@
     <string name="privacyPolicyPath">/privacy</string>
     <string name="publicHolidays">Public holidays</string>
     <string name="closesAt">closes %1$s</string>
+    <string name="kitchen">Kitchen</string>
+    <string name="hoursChecked">Last checked: %1$s</string>
     <string name="collapsePanel">Show more map</string>
     <string name="delay">Delay %1$s min</string>
     <string name="departAt">Depart %1$s</string>
@@ -1119,6 +1121,8 @@
     <string name="arriveAround">arrive %1$s</string>
     <string name="localTime">%1$s local time</string>
     <string name="localTimeLabel">local time</string>
+    <string name="aheadOfYou">%1$s ahead of you</string>
+    <string name="behindYou">%1$s behind you</string>
     <string name="localTimes">Times are local to each stop.</string>
     <string name="chooseCategory">Choose one or more categories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

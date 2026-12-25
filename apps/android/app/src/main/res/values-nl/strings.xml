@@ -120,6 +120,8 @@
     <string name="privacyPolicyPath">/nl/privacy</string>
     <string name="publicHolidays">Feestdagen</string>
     <string name="closesAt">sluit om %1$s</string>
+    <string name="kitchen">Keuken</string>
+    <string name="hoursChecked">Laatst gecontroleerd: %1$s</string>
     <string name="collapsePanel">Meer kaart tonen</string>
     <string name="delay">Vertraging %1$s min</string>
     <string name="departAt">Vertrek %1$s</string>
@@ -1103,6 +1105,8 @@
     <string name="arriveAround">aankomst %1$s</string>
     <string name="localTime">%1$s plaatselijke tijd</string>
     <string name="localTimeLabel">plaatselijke tijd</string>
+    <string name="aheadOfYou">%1$s later dan bij jou</string>
+    <string name="behindYou">%1$s vroeger dan bij jou</string>
     <string name="localTimes">Tijden in de plaatselijke tijd van elke halte.</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

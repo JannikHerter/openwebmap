@@ -8,6 +8,7 @@ import {
   isElsewhere,
   kilometres,
   miles,
+  minutesAhead,
   sameDay,
 } from "./format.ts";
 
@@ -53,6 +54,19 @@ describe("times elsewhere", () => {
     expect(h24(formatTimeAt(at, "Europe/Helsinki"))).toBe("00:30 local time");
     expect(h24(formatDateTimeAt(at, "Europe/Helsinki"))).toMatch(/Dec.* 2.*00:30 local time$/);
     expect(h24(formatDateTimeAt(at))).toMatch(/Dec.* 1.*23:30$/);
+  });
+
+  it("know how far a zone's clocks are ahead of the device's", () => {
+    vi.stubEnv("TZ", "Europe/Vienna");
+    expect(minutesAhead(at, "Europe/Berlin")).toBe(0);
+    expect(minutesAhead(at, "Europe/Lisbon")).toBe(-60);
+    // already the next day there
+    expect(minutesAhead(at, "Europe/Helsinki")).toBe(60);
+    // the hour that Vienna's clocks skip in spring: Reykjavik keeps UTC all year
+    expect(minutesAhead(Date.parse("2026-03-29T00:59:00Z"), "Atlantic/Reykjavik")).toBe(-60);
+    expect(minutesAhead(Date.parse("2026-03-29T01:01:00Z"), "Atlantic/Reykjavik")).toBe(-120);
+    vi.stubEnv("TZ", "Asia/Kolkata");
+    expect(minutesAhead(at, "Europe/Berlin")).toBe(-270);
   });
 
   it("follow the device into another zone", () => {

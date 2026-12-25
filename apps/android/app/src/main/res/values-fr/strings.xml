@@ -120,6 +120,8 @@
     <string name="privacyPolicyPath">/fr/privacy</string>
     <string name="publicHolidays">Jours fériés</string>
     <string name="closesAt">ferme à %1$s</string>
+    <string name="kitchen">Cuisine</string>
+    <string name="hoursChecked">Dernière vérification : %1$s</string>
     <string name="collapsePanel">Afficher plus de carte</string>
     <string name="delay">Retard %1$s min</string>
     <string name="departAt">Départ %1$s</string>
@@ -1104,6 +1106,8 @@
     <string name="arriveAround">arrivée %1$s</string>
     <string name="localTime">%1$s, heure locale</string>
     <string name="localTimeLabel">heure locale</string>
+    <string name="aheadOfYou">%1$s de plus que chez vous</string>
+    <string name="behindYou">%1$s de moins que chez vous</string>
     <string name="localTimes">Horaires à l’heure locale de chaque arrêt.</string>
     <string name="chooseCategory">Choisissez une ou plusieurs catégories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

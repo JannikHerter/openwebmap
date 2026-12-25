@@ -172,6 +172,7 @@ import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.placeShareText
 import org.openwebmap.app.core.text.simpleSchedule
+import org.openwebmap.app.core.text.socialLinks
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.Places
@@ -705,6 +706,7 @@ private fun PlacePanel(
                 )
                 if (here != null && !place.isMyLocation) PlaceTime(vm, place, prefs, here)
             }
+            if (!place.isMyLocation) PlaceLocalTime(remember(place.lngLat) { zoneAt(place.lngLat) }, vm.strings, vm::now)
         }
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
         val reservation = remember(place) { reservationUrl(place) }
@@ -773,6 +775,14 @@ private fun PlacePanel(
                 onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
             if (simple && showWeek) WeekHours(value, zone)
+            HoursChecked(place.tags, locale, vm.now())
+        }
+        // when the kitchen keeps other hours than the house (web: PlaceHours.tsx)
+        place.tags["opening_hours:kitchen"]?.takeIf { it != hours }?.let { value ->
+            val state = openState(value, remember(place.lngLat) { zoneAt(place.lngLat) })?.second
+            val text = displayHours(value, locale, stringResource(R.string.publicHolidays), stringResource(R.string.closedNow))
+            val kitchen = stringResource(R.string.kitchen)
+            DetailRow(R.drawable.ic_food, kitchen, if (state == null) "$kitchen: $text" else "$kitchen: $state\n$text", Modifier.testTag("kitchenHours"), onClick = null)
         }
         reservation?.let { url ->
             val label = stringResource(R.string.reserveTable, url.host)
@@ -796,6 +806,7 @@ private fun PlacePanel(
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
             })
         }
+        SocialRow(remember(place) { socialLinks(place.tags) })
         if (menu != null) {
             DetailRow(R.drawable.ic_food, stringResource(R.string.menuLink), stringResource(R.string.menuLink), Modifier.testTag("placeMenu")) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, menu.toUri())) }

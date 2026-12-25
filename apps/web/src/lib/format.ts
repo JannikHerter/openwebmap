@@ -144,6 +144,23 @@ export function isElsewhere(at: Date | number, timeZone: string): boolean {
   return formatDateTime(+at, new Date(at), timeZone) !== formatDateTime(+at, new Date(at));
 }
 
+/**
+ * How many minutes a zone's clocks are ahead of the device's at that moment; negative: behind.
+ * Both are read as if they were UTC, so that neither clock's change hour gets in the way.
+ */
+export function minutesAhead(at: Date | number, timeZone: string): number {
+  const clock = (zone?: string) => {
+    const format = new Intl.DateTimeFormat("sv", {
+      ...(zone && { timeZone: zone }),
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+    // Swedish writes "2026-12-25 14:05"
+    return Date.parse(`${format.format(at).replace(" ", "T")}Z`);
+  };
+  return (clock(timeZone) - clock()) / 60_000;
+}
+
 /** The time where it happens: "18:40", and "18:40 local time" where the device's clock differs. */
 export function formatTimeAt(at: Date | number, timeZone: string): string {
   const time = formatTime(at, timeZone);

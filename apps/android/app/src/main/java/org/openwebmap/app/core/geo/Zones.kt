@@ -114,6 +114,12 @@ private fun nearestCoast(p: LngLat): ZoneId {
     return zone
 }
 
+/** How many minutes a zone's clocks are ahead of the phone's at that moment; negative: behind (web: format.ts). */
+fun minutesAhead(atMs: Long, zone: ZoneId, device: ZoneId = ZoneId.systemDefault()): Int {
+    val at = Instant.ofEpochMilli(atMs)
+    return (zone.rules.getOffset(at).totalSeconds - device.rules.getOffset(at).totalSeconds) / 60
+}
+
 /** Whether the clocks of a zone show another time than the phone's at that moment (web: format.ts). */
 fun isElsewhere(atMs: Long, zone: ZoneId, device: ZoneId = ZoneId.systemDefault()): Boolean {
     val at = Instant.ofEpochMilli(atMs)

@@ -177,6 +177,8 @@
   "noKnownOpen": "Bu saatte açık olduğu bilinen uygun bir yer bulunamadı.",
   "closedNow": "Kapalı",
   "closesAt": "{time} kapanır",
+  "kitchen": "Mutfak",
+  "hoursChecked": "Son kontrol: {date}",
   "opensAt": "{time} açılır",
   "wheelchair": "Tekerlekli sandalye erişimi",
   "accessibility": "Erişilebilirlik",
@@ -1199,5 +1201,7 @@
   "transitParkRideNote": "OpenStreetMap’teki en fazla yaklaşık 25 dakika uzaklıktaki bir park et-devam et otoparkına gider, oradan durağa yürür. Araba orada kalır: dönüş yolu planlanmaz.",
   "localTime": "{time} yerel saatle",
   "localTimeLabel": "yerel saat",
+  "aheadOfYou": "sizden {span} ileride",
+  "behindYou": "sizden {span} geride",
   "localTimes": "Saatler her durağın yerel saatidir."
 }
