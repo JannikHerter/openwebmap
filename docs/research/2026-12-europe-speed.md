@@ -38,6 +38,16 @@ run and 3.5 % in the next, which counts as the same.
 Sizes: the web app's first load has 596 → 601 kB of JavaScript, all of it 1,236 → 1,343 kB, the debug APK 87.8 → 86.3 MB.
 Map tiles are smaller in cities (zoom 14: 71 → 63 kB unpacked) and larger far out (zoom 4: 44 → 81 kB, terrain 46 → 170 kB), where more countries are in them.
 
+### The limits per client
+
+Since #912 the gateway asks a small container before each route, search and tile
+([ADR 0030](../decisions/0030-limits-per-client.md)). Measured with `waits.ts --fastest` through three gateways on the same index and
+tiles: the gateway's settings before #912, after it, and after it with the container left out.
+
+- One tile: 1.9 → 2.2 ms. A search: about +0.2 ms. Nobody notices either.
+- 30 tiles at once, as a map view asks: 21 → 23 ms in the middle, on a very busy machine (load 60), so the size is uncertain.
+- Leaving the container out saves nothing: the time goes into the gateway's extra step, not into the container.
+
 ## On the live server
 
 The baseline before Türkiye: 22fffe7d4, 25 December, 10:30 to 10:57, 665 questions in three rounds from a PC in Germany, with the
