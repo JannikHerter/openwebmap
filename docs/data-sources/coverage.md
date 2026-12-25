@@ -20,22 +20,22 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Denmark | ✅ | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Estonia | – | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
 | Faroe Islands | – | – | – | – | – | ✅ | – | – | – | – | – | – |
-| Finland | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
-| France | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | ◐ | ✅ |
+| Finland | ✅ | – | – | ✅ | ✅ | – | ✅ | – | – | – | – | ✅ |
+| France | ◐ | ◐ | – | ◐ | ◐ | ✅ | ◐ | ✅ | – | – | ◐ | ✅ |
 | Germany | ✅ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | – | ◐ | ✅ | ✅ | ✅ |
 | Gibraltar | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Greece | – | – | – | – | – | – | – | – | – | – | – | – |
+| Greece | – | – | – | – | – | – | ✅ | – | – | – | – | – |
 | Guernsey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Hungary | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Iceland | ◐ | – | – | ✅ | – | – | – | – | – | – | – | ✅ |
-| Ireland | ✅ | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Ireland | ✅ | – | – | – | – | – | ✅ | – | – | – | – | ✅ |
 | Isle of Man | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Italy | ◐ | ◐ | – | ◐ | – | – | – | ✅ | – | – | – | ◐ |
 | Jersey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Kosovo | – | – | – | – | – | – | – | – | – | – | – | ◐ |
 | Latvia | ◐ | – | – | – | – | – | – | – | – | – | ◐ | ✅ |
 | Liechtenstein | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
-| Lithuania | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
+| Lithuania | ✅ | – | – | ✅ | ✅ | – | ✅ | – | – | – | – | ✅ |
 | Luxembourg | ✅ | – | ◐ | ◐ | ◐ | ✅ | ✅ | ◐ | – | – | ✅ | ✅ |
 | Malta | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Moldova | – | – | – | – | – | – | – | – | – | – | – | ✅ |
@@ -56,7 +56,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 48** | 12 ✅ 15 ◐ | 1 ✅ 7 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 13 ✅ 1 ◐ | 4 ✅ 2 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
+| **All 48** | 12 ✅ 15 ◐ | 1 ✅ 7 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 13 ✅ 1 ◐ | 8 ✅ 3 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
 
 <!-- /table -->
 
@@ -77,8 +77,8 @@ What the columns mean, and what ◐ stands for:
 - **Aerial photos** from zoom 11 on ([imagery.md](imagery.md)). Further out, Sentinel-2
   shows a box around all of them, up to a degree beyond: nothing north of about 63.4° N
   (Iceland, the north of Norway, Sweden and Finland), and not Cyprus.
-- **Charging**: ✅ says whether a charger is free, ◐ only some of them do (Germany) or none (Belgium)
-  ([charging.md](charging.md)).
+- **Charging**: ✅ says whether a charger is free, ◐ only some of them do (Germany,
+  France) or none (Belgium) ([charging.md](charging.md)).
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of

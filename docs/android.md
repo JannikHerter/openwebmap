@@ -331,7 +331,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   in driving time compared with the current ETA, excluding time spent at the new stop.
   Only **Add stop** switches guidance to that route. Moving or losing GPS closes the search.
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
-  as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
+  as vegan, outdoor seating or card payment from the web app's `place/attributes.ts`, opening
   hours with "open now" where they are simple enough to work out, on the place's clock
   (Europe/Brussels, as the web app's `place/simpleHours.ts`) and, on a tap, as a week from
   today on; phone, website, the menu: `website:menu`, or at a restaurant, café or bar without
@@ -351,7 +351,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
-  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
+  party; each photo with its credit), the weather (a tap opens the next 24 hours with rain and wind,
+  `core/model/ForecastHours.kt`), official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
   and its disclaimer) and the air quality of the nearest
   measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
@@ -695,8 +696,9 @@ keyPassword=…
 
 Without it (CI, other machines) `assembleRelease` makes `app-release-unsigned.apk` as before.
 The key (made 2026-12-05: RSA 4096, PKCS12, `CN=OpenWebMap, O=OpenWebMap`, valid until 2056)
-lives only on the maintainer's PC, outside the repository. **Back up both files**, together
-with the password: an app can only be updated with the key it was first published with.
+lives only on the maintainer's PC, outside the repository. **Back up both files** with
+`scripts/backup.sh key` (encrypted, [hosting.md](hosting.md#backup)) and keep a copy on a second
+device: an app can only be updated with the key it was first published with.
 Its SHA-256 fingerprint
 `F6:57:F4:C4:3B:0B:B6:13:42:32:F7:82:7E:56:89:6A:4C:15:9E:A8:ED:47:3A:F1:F8:BA:A1:1F:86:8D:45:48`
 is `OWM_ANDROID_CERT_SHA256` on openwebmap.org (`infra/.env`), so the server vouches for the
