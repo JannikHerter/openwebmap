@@ -64,7 +64,7 @@ impl Thing {
         let u = uses(&self.tags);
         let named = u.area || u.settlement || u.road;
         let read = move |k: &str| {
-            (named && is_name(k))
+            (named && (is_name(k) || k == "name:suffix"))
                 || k.starts_with("addr:")
                 || k.starts_with("ISO3166-1")
                 || matches!(k, "place" | "boundary" | "admin_level" | "highway" | "postal_code" | "ref")
