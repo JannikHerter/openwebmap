@@ -29,7 +29,7 @@ fn along(row: &str, houses: &[(f64, &str, &str)], more: &[(f64, &str, &str)]) ->
         (f64::from(p.x - at(0.0).x) / units(p, 1.0)).round()
     };
     assert!(found.iter().all(|t| t.id == line.id && t.tags.get("addr:postcode") == Some("4000")));
-    assert!(found.iter().all(|t| t.tags.get("addr:street") == Some("Rue Haute")));
+    assert!(found.iter().all(|t| t.tags.get("addr:street").is_some_and(|s| s.starts_with("Rue Haute"))));
     found.iter().map(|t| (t.tags.get("addr:housenumber").unwrap().to_string(), metres(t))).collect()
 }
 
@@ -63,4 +63,60 @@ fn the_houses_between_two_ends() {
     // the street of one end does, of two different ones none
     assert_eq!(numbers(row, &[(0.0, "1", S), (90.0, "5", "")]), ["3"]);
     assert!(numbers(row, &[(0.0, "1", S), (90.0, "5", "Rue Basse")]).is_empty());
+    assert_eq!(numbers(row, &[(0.0, "1", "Rue Hautestraße"), (90.0, "5", "Rue Hautestrasse")]), ["3"]);
+    // a house without a street, where the number would be and elsewhere
+    assert!(along(row, &[(0.0, "1", S), (90.0, "5", S)], &[(50.0, "3", "")]).is_empty());
+    assert_eq!(along(row, &[(0.0, "1", S), (90.0, "5", S)], &[(300.0, "3", "")]).len(), 1);
+}
+
+fn point(id: i64, east: f64, tags: &[(&str, &str)]) -> Thing {
+    Thing { id: Id::Node(id), tags: Tags::new(tags.iter().copied()), shape: Shape::Point(at(east)) }
+}
+
+fn line(corners: &[f64]) -> Thing {
+    let tags = Tags::new([("addr:interpolation", "odd")]);
+    Thing { id: Id::Way(1), tags, shape: Shape::Lines(vec![corners.iter().map(|c| at(*c)).collect()]) }
+}
+
+#[test]
+fn between_two_places_nobody_knows_where_one_ends() {
+    let between = |a: &[(&str, &str)], b: &[(&str, &str)]| {
+        let a = [&[("addr:housenumber", "1")], a].concat();
+        let b = [&[("addr:housenumber", "5")], b].concat();
+        let houses = [point(1, 0.0, &a), point(2, 90.0, &b)];
+        Evidence::new(&houses, &[]).houses_along(&line(&[0.0, 90.0]))
+    };
+    let (street, place, other) = (("addr:street", "Weg"), ("addr:place", "Adorf"), ("addr:place", "Bdorf"));
+    assert!(between(&[place], &[other]).is_empty());
+    assert!(between(&[street], &[place]).is_empty());
+    assert!(between(&[place], &[street]).is_empty());
+    assert_eq!(between(&[place], &[place]).len(), 1);
+    // on one street the hamlets may differ
+    let house = between(&[street, place], &[street, other]);
+    assert_eq!(
+        (house.len(), house[0].tags.get("addr:street"), house[0].tags.get("addr:place")),
+        (1, Some("Weg"), None)
+    );
+}
+
+#[test]
+fn a_number_on_both_sides_of_a_ring_is_nowhere() {
+    let street = ("addr:street", "Weg");
+    let houses = [
+        point(1, 0.0, &[("addr:housenumber", "1"), street]),
+        point(2, 90.0, &[("addr:housenumber", "9"), street]),
+    ];
+    assert!(Evidence::new(&houses, &[]).houses_along(&line(&[0.0, 90.0, 0.0])).is_empty());
+}
+
+#[test]
+fn a_long_line_feels_its_ends() {
+    let end = |number: &str| point(2, 3000.0, &[("addr:housenumber", number), ("addr:street", "Weg")]);
+    let start = point(1, 0.0, &[("addr:housenumber", "1"), ("addr:street", "Weg")]);
+    let along = line(&[0.0, 3000.0]);
+    let count = |end: &Thing| Evidence::new([&start, end], &[]).houses_along(&along).len();
+    let (old, new) = (end("7"), end("9"));
+    assert_eq!((count(&old), count(&new)), (2, 3));
+    // so the change has to reach the line
+    assert!(new.reach().unwrap().meets(along.looks_at().unwrap()));
 }

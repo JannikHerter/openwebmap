@@ -97,8 +97,12 @@ impl Thing {
 
 impl Thing {
     /// Where the object's own answer comes from: only things whose reach meets this can change it, however large the object
-    /// is. A place is asked about at its middle, a road along its line up to 5 km from the middle.
+    /// is. A place is asked about at its middle, a road along its line up to 5 km from the middle, houses between two others
+    /// ([`crate::Evidence::houses_along`]) along the whole line.
     pub fn looks_at(&self) -> Option<Bounds> {
+        if self.tags.get("addr:interpolation").is_some() {
+            return self.bounds();
+        }
         let at = centre(self)?;
         let at = Bounds { min: at, max: at };
         if !uses(&self.tags).road || matches!(self.shape, Shape::Point(_)) {

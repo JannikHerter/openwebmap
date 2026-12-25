@@ -2,7 +2,7 @@
 //! (https://wiki.openstreetmap.org/wiki/Addresses#Interpolation).
 
 use crate::answer::split_numbers;
-use crate::evidence::{Evidence, Witness};
+use crate::evidence::{Evidence, Witness, Word};
 use crate::geo::{Spot, distance2, metres_per_unit};
 use crate::reach::NEAR;
 use crate::thing::{Id, Shape, Tags, Thing};
@@ -14,7 +14,7 @@ impl Evidence {
     /// The houses between those at the corners of a line, each as an object that can be asked about; they all have the line's
     /// id. A number that is on the map itself isn't among them.
     ///
-    /// All of this lies within [`Thing::reach`] of the line: when something there changes, the line is asked again.
+    /// What they depend on is felt along the whole line ([`Thing::looks_at`]): when something there changes, ask again.
     pub fn houses_along(&self, line: &Thing) -> Vec<Thing> {
         let mut houses = Vec::new();
         // ("potential": all numbers there could be, whether there are houses or not)
@@ -32,6 +32,10 @@ impl Evidence {
                 self.between(a, b, step(row), &corners[*from..=*to], line.id, &mut houses);
             }
         }
+        // (around a yard from 1 to 9 and back: on which side is 3?)
+        let number = |t: &Thing| t.tags.get("addr:housenumber").map(str::to_string);
+        let all: Vec<_> = houses.iter().map(number).collect();
+        houses.retain(|t| all.iter().filter(|n| **n == number(t)).count() == 1);
         houses
     }
 
@@ -54,6 +58,17 @@ impl Evidence {
         if a.number != b.number || rest != 0 || apart * metres_per_unit(line[0]) < APART {
             return;
         }
+        let differ = |x: Option<Word>, y: Option<Word>| x.zip(y).is_some_and(|(x, y)| x != y);
+        let (a_street, b_street) = (a.house.street_key, b.house.street_key);
+        let (a_place, b_place) = (a.house.place_key, b.house.place_key);
+        // two streets, two hamlets, or a street and a hamlet: nobody knows where one ends
+        if differ(a_street, b_street)
+            || (a_street.is_none() || b_street.is_none()) && differ(a_place, b_place)
+            || a_street.is_none() && b_street.is_some() && a_place.is_some()
+            || b_street.is_none() && a_street.is_some() && b_place.is_some()
+        {
+            return;
+        }
         // what both say, or one of them if the other says nothing
         let said = [
             ("addr:street", a.house.street, b.house.street),
@@ -64,15 +79,12 @@ impl Evidence {
         let mut tags: Vec<(&str, &str)> = Vec::new();
         for (key, one, other) in said {
             match (one, other) {
-                // two streets: nobody knows where one ends
-                (Some(x), Some(y)) if x != y && key == "addr:street" => return,
-                (Some(x), Some(y)) if x != y => {}
+                (Some(x), Some(y)) if x != y && key != "addr:street" => {}
                 (Some(x), _) | (None, Some(x)) => tags.push((key, self.words.text(x))),
                 (None, None) => {}
             }
         }
-        let (street, place) =
-            (a.house.street_key.or(b.house.street_key), a.house.place_key.or(b.house.place_key));
+        let (street, place) = (a_street.or(b_street), a_place.or(b_place));
         if street.is_none() && place.is_none() {
             return;
         }
@@ -92,7 +104,13 @@ impl Evidence {
             let at = along(line, apart * f64::from(n));
             let mapped =
                 |w: &Witness| w.number.is_some_and(|m| split_numbers(self.words.text(m)).contains(&number));
-            if self.witnesses_near(at, NEAR, None).iter().any(|(_, w)| same(w) && mapped(w)) {
+            // (a house that names no street is on this one if it stands where the number would be)
+            let here = |far: f64, w: &Witness| w.street.is_none() && w.place.is_none() && far <= apart;
+            if self
+                .witnesses_near(at, NEAR, None)
+                .iter()
+                .any(|(far, w)| mapped(w) && (same(w) || here(*far, w)))
+            {
                 continue;
             }
             let tags = Tags::new(tags.iter().copied().chain([("addr:housenumber", &*number)]));

@@ -128,15 +128,17 @@ objects that can be asked about like any other. There are few: about 470 lines i
 | Rule | Source | Evidence |
 |---|---|---|
 | the numbers of the row (`odd`, `even`, `all`, `alphabetic`, or a step) lie evenly between two corners that are houses | wiki | see below |
-| nothing if the ends name two streets, or if `addr:inclusion=potential` says the houses may not exist | wiki | |
-| not a number that is on the map itself on that street within the witnesses' reach | meaning of the words | |
+| nothing if the ends name two streets, two hamlets without a street, or one of each | **assumed**: nobody knows where one ends | |
+| nothing with `addr:inclusion=potential`: such houses may not exist. With `estimate` they stay, though some may not exist either | wiki | |
+| not a number that is on the map itself on that street, or without a street where the number would be | wiki: a mapped house wins | |
+| not a number that comes twice, as around a yard from 1 to 9 and back | meaning of the words | |
 | nothing if the houses would be less than 3 m apart: one number is wrong | register | of the neighbours in Belgium's register 1 in 100 are closer |
 
 Do these houses exist? Asked of the registers where they know the street: 324 of 369 in Sachsen-Anhalt, 44 of 57 in Vienna, 30 of 30 in Tirol, 4
 of 12 around Namur, in sum **402 of 468**. Of Sachsen-Anhalt's lines `odd`, `even` and `alphabetic` all 143 do; the missing ones are on lines
-with `all`. Half are within 3 to 5 m of the register's point, nine of ten within 5 to 37 m. That is worse than what we accept for a shop's
+with `all`. Outside of Namur half are within 3 to 5 m of the register's point, nine of ten within 5 to 37 m (Namur: 26 and 80 m, of 4 houses). That is worse than what we accept for a shop's
 number ([below](#results)), and still in: a shop shows its number to everybody, but a house between two others is only found by who
-searches for it, and that number exists. The dump has such rows too, 396 of our 416.
+searches for it, and that number exists. The dump has such rows too: 396 of our 416 in Sachsen-Anhalt, Tirol and around Namur.
 
 ### Parts of a town
 
