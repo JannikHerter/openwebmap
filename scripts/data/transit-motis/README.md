@@ -347,6 +347,39 @@ same trips (later ones for "arrive by"), each asked alone, p50 / p95. For the sl
   afterwards. No connection is lost, the next page has it (10 of 475,000 random questions, all with a stop at one end or a
   longest travel time).
 
+## Equal arrival and departure times once
+
+`nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop
+one with the arrivals of all the line's vehicles and one with their departures, two bytes per vehicle. Most vehicles leave in the minute they
+arrive, so for 91 % of the arrivals the two columns were the same. Now such a stop has one column. Searches read these
+times all the time, so this is memory the server really needs, not just a smaller file.
+
+A bit per stop says whether it has one column (`route_stop_columns` in `include/nigiri/route_stop_times.h`; 64 stops with the line, more
+of them in blocks). The place of a column follows from counting the bits before it. Everything reads the times through
+`event_times_at_stop()` and `event_mam()`, and the search's inner loop does the same count (`route_times` in `raptor.h`). Delays
+aren't affected: a changed trip has its own arrivals and departures in the real-time timetable.
+
+@@NUMBERS@@
+
+**This changes the file format.** The image from before can't read a new `tt.bin`, and the new image can't read an old one. Both say
+`invalid static version` and stop, they never read it wrongly (cista compares a hash of all the timetable's types). So a server changes
+the image and the timetable **together**. The swap of the daily import only restarts MOTIS with the image it runs, and puts yesterday's
+timetable back when that fails. To switch, on the server:
+
+```bash
+old=localhost/openwebmap-motis:2.11.4-mmap
+docker tag "$old" "$old-before-times"                     # 1. keep the old image under a name of its own,
+cp -al data/transit/live data/transit/live-before-times   #    and its timetable (hard links: no extra space at first)
+# 2. load the new image (docker load) and have an import made with it staged
+# 3. swap the folder and recreate the container in one go: a restart keeps the old image
+docker compose -f infra/docker-compose.yml stop motis     #    (with the -f files this server uses)
+mv data/transit/live data/transit/live.old && mv data/transit/live.upload data/transit/live
+docker compose -f infra/docker-compose.yml up -d motis
+```
+
+**The way back** is the old image together with the old folder: `MOTIS_IMAGE=…-before-times` in `infra/.env`, `live-before-times` back to
+`live`, `up -d motis`. Until the import builds with the older patches again, its uploads can't be used: the swap refuses them.
+
 ## Optional build: compact import
 
 `MOTIS_COMPACT_IMPORT=1` (off by default) allocates GTFS Flex, frequency, stay-seated and
