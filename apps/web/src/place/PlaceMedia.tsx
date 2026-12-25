@@ -39,6 +39,8 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
   const waiting = useRef<(() => void) | undefined>(undefined);
   const tags = place.tags ?? {};
   const names = mediaNames(place);
+  // which facts its Wikidata item is read for (facts.ts): of a place without one, not a word
+  const kind = tags.wikidata || tags.wikipedia ? place.category : undefined;
   const key = [
     place.id,
     names,
@@ -47,6 +49,7 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     tags.image,
     tags.wikimedia_commons,
     panoramaxTag(tags),
+    kind,
   ].join("|");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the inputs
@@ -65,6 +68,7 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     const panoramax = panoramaxTag(tags);
     if (panoramax) params.set("panoramax", panoramax);
     if (names) params.set("name", names);
+    if (kind) params.set("cat", kind);
     params.set("hero", smallPhotos() ? "small" : "full");
     let asked = false;
     const load = () => {

@@ -2,10 +2,19 @@ import type {
   PhotoVia,
   PlaceContact,
   PlaceDescription,
+  PlaceFacts,
   PlaceMediaResponse,
   PlacePhoto,
 } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import {
+  type FactsItem,
+  itemsToName,
+  type Labels,
+  named,
+  needsNearItem,
+  parseFacts,
+} from "./facts.ts";
 import { allowedSource, proxyUrl } from "./proxy.ts";
 import {
   commonsTitlesFromTags,
@@ -46,6 +55,8 @@ export interface MediaQuery {
   /** The place's name: a Commons file taken nearby is only used if its title names it. */
   name?: string;
   lang: string;
+  /** The kind of place (`factKind`), for the facts from its Wikidata item. */
+  kind?: string;
   /**
    * For a row of the nearby list: a thumbnail and one line, nothing else (no street photos, no
    * travel guide), so a list costs Wikimedia a few requests per place, not five.
@@ -377,6 +388,7 @@ async function loadMedia(
   let wikidataDescription: { text: string; lang: string } | undefined;
   let wikivoyage: { lang: string; title: string } | undefined;
   let contact: PlaceContact | undefined;
+  let facts: Promise<PlaceFacts | undefined> | undefined;
 
   const wikidataTag = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
   const { lat, lon } = q;
@@ -520,6 +532,32 @@ async function loadMedia(
         source: "Wikidata",
         url: `https://www.wikidata.org/wiki/${wikidataId}`,
       };
+    if (q.kind && !q.brief && (located || !needsNearItem(q.kind)))
+      facts = factsOf(item as FactsItem, q.kind, `https://www.wikidata.org/wiki/${wikidataId}`);
+  }
+
+  /** The item's facts. Names of an architect or a style are items of their own: one more request. */
+  async function factsOf(item: FactsItem, kind: string, url: string) {
+    const raw = parseFacts(item, kind);
+    const ids = itemsToName(raw);
+    const labels = ids.length
+      ? await extra(async () => {
+          const answer = (await fetchJson(
+            `https://www.wikidata.org/w/api.php?${new URLSearchParams({
+              action: "wbgetentities",
+              ids: ids.join("|"),
+              props: "labels",
+              languages: `${q.lang}|mul|en`,
+              format: "json",
+            })}`,
+          )) as Labels | undefined;
+          // MediaWiki says "too busy" with a 200
+          if (!answer?.entities) throw new Error("wikidata: no names");
+          return answer;
+        })
+      : undefined;
+    const items = named(raw, labels, q.lang);
+    return items.length ? { items, url } : undefined;
   }
 
   const article = wikipedia;
@@ -587,7 +625,7 @@ async function loadMedia(
       first?.via && first.author && first.license && allowedSource(first.src)
         ? [signedPhoto(first)]
         : [];
-    if (photos.length || details.description) primary?.({ ...details, photos });
+    if (photos.length || details.description || details.facts) primary?.({ ...details, photos });
   };
   let answered = false;
   if (ready && extraPhotos) {
@@ -710,6 +748,8 @@ async function loadMedia(
       result.summary =
         wikidataDescription.text.charAt(0).toUpperCase() + wikidataDescription.text.slice(1);
     if (contact) result.contact = contact;
+    const known = await facts;
+    if (known) result.facts = known;
     let parsed = summary ? parseWikipediaSummary(summary) : undefined;
     if (!parsed && tagFallback && tagArticle) {
       parsed = parseWikipediaSummary((await tagFallback) ?? {});

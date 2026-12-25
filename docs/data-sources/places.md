@@ -8,6 +8,7 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 | Photos | Wikimedia Commons: OSM `image` and `wikimedia_commons`, Wikidata P18; files that depict the item (structured data P180) taken within 1 km, if the item's coordinates are within 5 km (a chain's item has none, or its head office's); without any of these the Wikipedia articles' lead images (the picked article's, then the OSM tag's), the tagged Commons category, or a file taken within 100 m whose title names the place (labelled "Taken nearby"). Panoramax: the pictures of OSM's `panoramax` tag (and `panoramax:0`…`:3`, which MapComplete adds), and street-level pictures within 25 m that look at the place (±25°) | per file, shown with author and licence | Images through the signed proxy. The lead image only if it is a JPEG on Commons (otherwise usually a locator map or a coat of arms). A place with only a `wikipedia` tag gets its Wikidata item from the article. Commons searches run one at a time (CirrusSearch refuses parallel ones: "too busy"); their answers are kept 3 days. Coverage and precision per category: research/2026-12-place-photos.md |
 | Description | Wikipedia summary, else Wikidata description | CC BY-SA 4.0 / CC0 | Two sentences at most. The article in the UI language, else English, else the OSM `wikipedia` tag's language (usually the local one), else de/nl/fr; the answer has the text's `lang` and the card names a language that isn't the UI's ("Wikipedia (in German)"). A Wikidata description only in the UI language or English: they are short ("museum in Germany") |
 | Address, phone | Wikidata P6375 (street address, in the UI language if there are several), P281 (postcode), P1329 (phone), from the item the photos already fetch, if it is the place's own (its coordinates within 5 km, as for the photos: a brand's item has none, or its head office's) | CC0 | Only for places (not towns: a municipality's item can carry its town hall's address and phone) where OSM has none: the card shows the geocoder's address when it has a house number, else Wikidata's, else "near ‹street›" (the geocoder's nearest named way, often wrong for areas and stations); OSM's `phone`/`contact:phone`/`contact:mobile`/`mobile` before Wikidata's, which only places without an OSM house number get (a wikidata tag that names the brand would give a shop the head office's number). Shown with a "Wikidata" link to the item. Measured on 98 well-known places: see "Addresses and phone numbers" below |
+| Facts (how high, how old, by whom, how many people) | The same Wikidata item, up to four by the kind of place; the elevation of peaks, passes, huts and viewpoints from OSM's `ele` first | CC0 / ODbL | Doubtful values are left out, counts only with their year. See [Facts](#facts) |
 | Travel guide | Wikivoyage summary, via the Wikidata sitelink (`<lang>wikivoyage`) | CC BY-SA 4.0 | Only towns and sights with an article. Languages in the same order as the description, also named |
 | Reviews | [Mangrove Reviews](https://mangrove.reviews) REST API | CC BY 4.0 or CC BY-SA 4.0 / 3.0 per review | A copy of the region's reviews in memory; matched by name (also with the town: "Rijksmuseum Amsterdam") and a 150 m radius, or by `metadata.osm_id`. See [Reviews](#reviews) |
 | Street photos | Panoramax federated catalogue (`api.panoramax.xyz`), files from each picture's instance | mostly CC BY-SA 4.0, shown per picture; non-commercial (NC) and no-derivatives (ND) pictures are left out | Nearest picture in a box of 30 m, else 150 m (any direction, not `place_position`); its sequence neighbours and `related` pictures (side streets, other dates) with positions; 360° pictures' full-resolution tiles at `/v1/street/<collection>/<id>/tiles/<col>/<row>`. The image proxy allows the federation's instances (`/api/instances`, refreshed daily, NC instances excluded). An instance may refuse requests after many in a short time (OSM-FR: about 100 in a minute, 2026-12-20; no limit published), and all our visitors are one client to it. After a 429 or 503 the proxy leaves it alone for its `Retry-After` (else 2 s), asks once more, and for a minute fetches tiles one per second; nobody waits over 10 s, then it's a 503 with `Retry-After`. [Research 2026-12](../research/2026-12-street-imagery.md) |
@@ -64,6 +65,49 @@ on historic and tourism features, parks and gardens. It skips conditional rules 
 conflicting pedestrian access. These tags reach new search indexes after the next
 geocoder import. A restriction on one feature says nothing about nearby paths,
 viewpoints or separately mapped buildings.
+
+## Facts
+
+`apps/places/src/facts.ts` picks at most four facts from the Wikidata item the photos already
+fetch. The client names the kind of place (`cat=man_made=tower`, only with a `wikidata` or
+`wikipedia` tag), the service answers `facts: {items, url}` with numbers in metres and m², and the
+clients write them in the user's language and units (`place/facts.ts`, `core/place/Facts.kt`).
+A client leaves out facts it has no words for, and one that doesn't send `cat` gets none. Names (an
+architect, a style) are items of their own: one more request, only for places that have some.
+
+| Kind | Facts, best first |
+|---|---|
+| Town, village, district | population (year), area, elevation |
+| Peak; pass, viewpoint; hut | elevation, prominence; elevation; elevation, year, capacity |
+| Lake; river; waterfall; cave | area, depth, elevation, length; length; height; length, depth |
+| Building, church, castle, tower, station | height, dates from, opened, architect, style |
+| Bridge; dam | length, then as a building; height, length, years |
+| Stadium; theatre, cinema | capacity, opened, architect; also founded |
+| Museum, library; university; zoo | founded, opened, visitors (year), architect; founded, students (year); founded, area, visitors |
+| Park, nature reserve | area, founded, opened |
+| Artwork, memorial, fountain | created by, year, height |
+
+A wrong number is worse than none, so these are **left out**:
+
+- values that disagree by more than 3 % when none is preferred (a town with elevations of 228, 316 and
+  820 m), are over (P582), "about" (P1480), or of a part (P518). Only a height may be one of a part, since
+  most are ("to the tip", "of the towers"): the highest counts;
+- population, visitors and students without a year, or older than 20 years;
+- numbers without a unit we know, and impossible ones (a tower of 3 km is a slip of the unit);
+- a list of more than three architects, and a style without a name in the user's language;
+- **facts of another thing**: the item must be within 5 km (not for borders, rivers, lakes, peaks and parks);
+  a building's may have no residents, headquarters or employees (41 % of the town halls in the sample are
+  tagged with their municipality's item), nobody's date of birth, and an institution's must not have ended;
+- everything about a **concentration camp** (by the kind of item, P31): the museum there is often tagged
+  with the camp's item, and "Opened 1943" would be its first line.
+
+Coverage, by 60 places of each kind with a `wikidata` tag in Germany, Austria, Switzerland and
+Luxembourg (24 well-known ones and 36 at random, December 2026): a population for 95 % of the towns and
+78 % of the villages; an elevation for 86 % of the peaks, 91 % of the huts and 93 % of the passes; an area for
+78 % and a depth for 40 % of the lakes; a length for 93 % of the rivers and 60 % of the bridges; a capacity for
+88 % of the stadiums; a height for 35 % of the towers and 8 % of the churches. OSM's `ele` is on 88 % of the
+60,000 peaks there, most of which have no item. It is in the search index from the next geocoder
+import on (`EXTRA_TAGS`); until then those peaks show nothing and the others Wikidata's.
 
 ## Addresses and phone numbers
 

@@ -870,6 +870,25 @@
     <string name="floorPlan">Floor plan</string>
     <string name="placeTime">Time from my location</string>
     <string name="travelGuide">Travel guide</string>
+    <string name="factPopulation">Population</string>
+    <string name="factVisitors">Visitors per year</string>
+    <string name="factStudents">Students</string>
+    <string name="factCapacity">Capacity</string>
+    <string name="factElevation">Elevation</string>
+    <string name="factHeight">Height</string>
+    <string name="factLength">Length</string>
+    <string name="factArea">Area</string>
+    <string name="factDepth">Depth</string>
+    <string name="factProminence">Prominence</string>
+    <string name="factOpened">Opened</string>
+    <!-- A label before a year: "Dates from: 1248" -->
+    <string name="factBegan">Dates from</string>
+    <string name="factFounded">Founded</string>
+    <string name="factArchitect">Architect</string>
+    <string name="factCreator">Created by</string>
+    <string name="factStyle">Style</string>
+    <string name="factCentury">%1$sth century</string>
+    <string name="factDecade">%1$ss</string>
     <!-- The source of a place's text in another language than the UI's: "Wikipedia (in German)" -->
     <string name="sourceInLanguage">%1$s (in %2$s)</string>
     <string name="reviews">Reviews</string>

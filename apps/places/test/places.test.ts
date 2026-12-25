@@ -706,6 +706,49 @@ describe("getMedia", () => {
     expect(media.photos.at(-1)?.source).toBe("Panoramax");
   });
 
+  it("reads the facts of the kind of place the request names, and an architect's name", async () => {
+    const asked: string[] = [];
+    let busy = true;
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      fetchJson: async (url) => {
+        asked.push(url);
+        if (url.includes("props=labels"))
+          return busy
+            ? { error: { code: "maxlag" } }
+            : { entities: { Q1: { labels: { mul: { value: "Ada Example" } } } } };
+        if (!url.includes("EntityData")) return {};
+        const at = { latitude: FRUEH[1], longitude: FRUEH[0] };
+        const claim = (value: object) => [{ mainsnak: { datavalue: { value } } }];
+        const metres = "http://www.wikidata.org/entity/Q11573";
+        const P2048 = claim({ amount: "+24", unit: metres });
+        return {
+          entities: { Q2: { claims: { P625: claim(at), P2048, P84: claim({ id: "Q1" }) } } },
+        };
+      },
+    });
+    const card = async (lat: number, cat: string, more = "") => {
+      const url = `/v1/media?lat=${lat}&lon=${FRUEH[0]}&wikidata=Q2&lang=en&cat=${cat}${more}`;
+      const { facts, skipped } = (await (await app.request(url)).json()) as PlaceMediaResponse;
+      return { facts: facts?.items.map((f) => f.text ?? f.value), skipped };
+    };
+    // Wikidata was too busy for the name: the rest, asked again within the hour
+    expect(await card(FRUEH[1], "man_made=tower")).toEqual({ facts: [24], skipped: true });
+    busy = false;
+    const tower = await card(FRUEH[1] + 0.001, "man_made=tower");
+    expect(tower.facts).toEqual([24, "Ada Example"]);
+    // a list row, a kind without facts, an item that is far away (a brand's): not a word
+    const names = () => asked.filter((u) => u.includes("props=labels")).length;
+    const before = names();
+    expect((await card(FRUEH[1], "man_made=tower", "&brief=1")).facts).toBeUndefined();
+    expect((await card(FRUEH[1], "shop=bakery")).facts).toBeUndefined();
+    expect((await card(FRUEH[1] + 1, "man_made=tower")).facts).toBeUndefined();
+    expect(names()).toBe(before);
+  });
+
   it("combines Commons, Wikipedia and Panoramax into proxied photos + description", async () => {
     const responses: Record<string, string> = {
       "wikidata.org": "wikidata-entity.json",

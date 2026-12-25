@@ -3335,6 +3335,8 @@ open class AppFlowTest : AppTest() {
         waitForText("DELFI e.V. (CC BY 4.0)")
         waitForTag("placeDescription")
         waitForTag("placePhotos")
+        waitForTag("placeFacts")
+        waitForText("12,345 (2024)")
         waitForTag("placeForecast")
         // the credits link their licences' texts (CC BY and CC BY-SA ask for it)
         val timetables = licenceLinks("DELFI e.V. (CC BY 4.0) · SNCF (ODbL)")
