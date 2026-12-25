@@ -119,6 +119,27 @@ that name none, on the map or not ("Aarhus C"). `addr:village` is never the town
 | there, the municipality's name with a title before it ("Hansestadt Kyritz") means the municipality, if no place has the whole name | data | 3,409 houses in Kyritz, 256 in Havelberg |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
+### Houses along a line
+
+Some houses are on the map only as a line from one number to another, with
+[`addr:interpolation`](https://wiki.openstreetmap.org/wiki/Addresses#Interpolation). `Evidence::houses_along` gives the houses between as
+objects that can be asked about like any other. There are few: about 470 lines in all the open regions together, 79 of them in Sachsen-Anhalt.
+
+| Rule | Source | Evidence |
+|---|---|---|
+| the numbers of the row (`odd`, `even`, `all`, `alphabetic`, or a step) lie evenly between two corners that are houses | wiki | see below |
+| nothing if the ends name two streets, two hamlets without a street, or one of each | **assumed**: nobody knows where one ends | |
+| nothing with `addr:inclusion=potential`: such houses may not exist. With `estimate` they stay, though some may not exist either | wiki | |
+| not a number that is on the map itself on that street, or without a street where the number would be | wiki: a mapped house wins | |
+| not a number that comes twice on the same street, as around a yard from 1 to 9 and back | meaning of the words | |
+| nothing if the houses would be less than 3 m apart: one number is wrong | register | of the neighbours in Belgium's register 1 in 100 are closer |
+
+Do these houses exist? Asked of the registers where they know the street: 324 of 369 in Sachsen-Anhalt, 44 of 57 in Vienna, 30 of 30 in Tirol, 4
+of 12 around Namur, in sum **402 of 468**. Of Sachsen-Anhalt's lines `odd`, `even` and `alphabetic` all 143 do; the missing ones are on lines
+with `all`. Outside of Namur half are within 3 to 5 m of the register's point, nine of ten within 5 to 37 m (Namur: 26 and 80 m, of 4 houses). That is worse than what we accept for a shop's
+number ([below](#results)), and still in: a shop shows its number to everybody, but a house between two others is only found by who
+searches for it, and that number exists. The dump has such rows too: 396 of our 416 in Sachsen-Anhalt, Tirol and around Namur.
+
 ### Parts of a town
 
 | Rule | Source | Evidence |
@@ -266,7 +287,8 @@ roads, which have no address of their own, say more there than houses do.
 
 ## Updates, and countries in pieces
 
-`Thing::looks_at()` says where an object's answer comes from: its middle, or for a road its line. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement (40 km for a city), the whole area for a
+`Thing::looks_at()` says where an object's answer comes from: its middle, for a road its line, for a line of
+`addr:interpolation` all around it. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement (40 km for a city), the whole area for a
 border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others. `Thing::evidence()` is the object with only the tags
 the rules read: if an edit leaves that as it was, only the object itself is asked again.
 
@@ -297,8 +319,9 @@ An outline of a settlement works alike, but if its rounded middle moves, its who
 Moves by hundreds of metres save less: more villages change sides, and more middles move, and each of them is felt for 15 km.
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
-answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Namur in 406
-(149,418) and Tirol in 428 (126,786): **0 differ**. With a reach
+answers of the whole at once, for everything with a name or an address and the houses along lines: Namur in 286 pieces (149,424 objects, 12
+houses along lines), Tirol in 428 (126,787, 30) and Vienna with its surroundings in 623 (355,194, 143). **0 differ**. Before there were houses
+along lines also Luxembourg in 46 (237,071), 0 too. With a reach
 made smaller on purpose the comparison fails, so it does look.
 
 ## When the address was never there
@@ -401,8 +424,6 @@ Bold: the dump is better. What those are:
 - **Namur**: `addr:city` of the houses names another village than the register does (Arsimont for Falisolle). We repeat it, and
   the dump leaves it out more often.
 - **Tirol, place**: small places inside a village (a hamlet of Maurach): we name the hamlet and leave the village out.
-
-What isn't there yet: numbers along a line of `addr:interpolation`. There are 55 such lines in all eleven regions together.
 
 What we leave out on purpose: the house number of a shop that only has an address point beside it, as nearly everywhere in Czechia (there we
 know 4 % of the shops' numbers, the dump 2 %). Shops that do state their number show what the nearest address would be worth: within
