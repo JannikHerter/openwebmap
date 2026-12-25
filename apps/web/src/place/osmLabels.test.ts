@@ -5,6 +5,11 @@ import { menuUrl, placeAttributes, reservationUrl, servesFood, webUrl } from "./
 const keys = (tags: Record<string, string>) => placeAttributes(tags).map((a) => a.key);
 
 describe("placeAttributes", () => {
+  it("tells only halal from halal too, and says nothing about limited or no", () => {
+    expect(keys({ "diet:halal": "only", "diet:kosher": "yes" })).toEqual(["halalOnly", "kosher"]);
+    expect(keys({ "diet:halal": "limited", "diet:kosher": "no" })).toEqual([]);
+  });
+
   it("tells recommended reservations from possible and required ones", () => {
     expect(keys({ reservation: "recommended" })).toEqual(["reservationRecommended"]);
     expect(keys({ reservation: "yes" })).toEqual(["reservation"]);

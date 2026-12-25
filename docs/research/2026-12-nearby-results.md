@@ -112,6 +112,46 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
   from a place card, the web rebuilds the list (its chips and "Search this area" start over,
   like "Open now" always did); Android keeps them.
 
+## Halal, kosher, one brand (2026-12-25)
+
+Counted in the Photon dumps of DE, AT, CH, LI, NL, BE and LU (757,000 places that lists show):
+
+| Tag | Counts |
+|---|---|
+| `diet:halal` | yes 2,032, only 304, limited 10, **no 3,220** |
+| `diet:kosher` | yes 350, only 21, **no 3,288** |
+| Gas stations (30,020) | `brand` 78 %, `operator` 50 %, `network` 0 % |
+| Charging stations (13,685) | `operator` 85 %, `brand` 46 %, `network` 16 % |
+
+- **Halal and kosher** are attribute chips like "Vegan". `yes` and `only` pass. `limited` (some
+  dishes) and `no` don't, and the place card says nothing about those two. The search index
+  gets both tags with the next build (`EXTRA_TAGS`). Until then neither chip shows.
+- **Unknown is not "no"**: while a filter hides places that don't say, the list says that others
+  may fit too. That holds for every tag filter.
+- **Brand chips** are in lists where the place's brand matters (gas and charging stations,
+  supermarkets, cash machines), not where people choose by food or sight. The three most
+  frequent have a chip, the rest are behind "More brands" (a city has 10 to 40). There are none
+  when each brand has one place. A brand chip says whose place it is, not that a fuel or charging
+  card works there.
+- **A charging station's brand is its operator**, else its `brand`: the live feeds have only the
+  operator.
+- **One brand, several spellings**: compared without case, accents and punctuation, and a longer
+  name joins the shorter one it begins with if the list has both ("Aral AG", "Shell Express", a
+  feed's "BP FERMIN FERNANDEZ"). For 96 % of the gas stations this gives the same groups as
+  `brand:wikidata`, so that tag isn't in the index. Most of the rest are Total and
+  TotalEnergies, which stay two. Known mistake: "Netto Marken-Discount" joins "Netto", another
+  chain, where a list has both (1 % of the supermarkets).
+- **Looks further**: of 1,500 sampled lists with 50 rows a halal chip would leave one row, a brand two or
+  three, though the median has 24 halal places within 20 km. So these filters ask the search
+  again (`osm_extra`, 1, 3, 8, then 20 km, until 20 are found) and add the answer to the list
+  while they are on. That took 2 to 110 ms, up to 0.6 s on a cold cache. Charging stations found
+  this way have no live counts: an answer has at most 500 stations, and the near ones could miss
+  theirs.
+- **An empty list names the filter to blame** ("No place here matches: Aral") and takes only that
+  one off.
+- **Privacy**: a chosen diet or brand is only in the browser tab's history or the app's memory,
+  not in the link and not saved. Looking further sends it to our own server with the search.
+
 ## Limits (vs. Google)
 
 - No ratings, so no "4.8 ★" and no rating filter. Notability is a weak substitute for

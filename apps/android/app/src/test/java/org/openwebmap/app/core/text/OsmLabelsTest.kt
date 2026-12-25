@@ -54,6 +54,12 @@ class OsmLabelsTest {
     private fun keys(vararg tags: Pair<String, String>) = placeAttributes(mapOf(*tags), "en").map { it.key }
 
     @Test
+    fun `tells only halal from halal too, and says nothing about limited or no`() {
+        assertEquals(listOf("halalOnly", "kosher"), keys("diet:halal" to "only", "diet:kosher" to "yes"))
+        assertEquals(emptyList<String>(), keys("diet:halal" to "limited", "diet:kosher" to "no"))
+    }
+
+    @Test
     fun `tells recommended reservations from possible and required ones`() {
         assertEquals(listOf("reservationRecommended"), keys("reservation" to "recommended"))
         assertEquals(listOf("reservation"), keys("reservation" to "yes"))

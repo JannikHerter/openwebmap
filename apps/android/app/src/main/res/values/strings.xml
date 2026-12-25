@@ -565,6 +565,11 @@
     <string name="filterVegan">Vegan</string>
     <string name="filterVegetarian">Vegetarian</string>
     <string name="filterGlutenFree">Gluten-free</string>
+    <string name="filterHalal">Halal</string>
+    <string name="filterKosher">Kosher</string>
+    <string name="moreBrands">More brands (%1$d)</string>
+    <string name="filterUnknown">Others here may fit too: not every place says.</string>
+    <string name="noneMatch">No place here matches: %1$s</string>
     <string name="filterOutdoor">Outdoor seating</string>
     <string name="filterWheelchair">Wheelchair access</string>
     <string name="filterTakeaway">Takeaway</string>

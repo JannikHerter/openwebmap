@@ -564,6 +564,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   takeaways among restaurants. Charging stations also filter by plug and fast charging
   (`core/model/ChargerFilters.kt`, the web app's `charging/filters.ts`), and offer "Search this
   area" once the map was moved by hand.
+- **Halal, kosher, one brand** (`core/model/NearbyRank.kt`, the web app's `ui/nearbyRank.ts`): chips
+  in the lists where some places have it. Few places do, so with such a chip on the app looks
+  further for more of them (`furtherPlaces` in `core/api/Nearby.kt`), offline in the downloaded
+  regions. Regions built before the search index had `diet:halal` and `diet:kosher` don't offer
+  those two ([the rules and numbers](research/2026-12-nearby-results.md#halal-kosher-one-brand-2026-12-25)).
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
   ended within 300 m of its destination, remembers where the car is (on the phone and in the
   car alike); a chip on the home screen opens it, its card forgets it.

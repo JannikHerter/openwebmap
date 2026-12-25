@@ -3,12 +3,16 @@ import { nearbyStep } from "../search/photon.ts";
 import {
   byRelevance,
   creditable,
+  emptiedBy,
   type FilterKey,
   filterOptions,
+  furtherExtra,
   hasMediaTags,
+  hidesUnknown,
   matchesFilters,
   mediaQuery,
   notability,
+  notListed,
   photoCredit,
   relevance,
   widenUntil,
@@ -164,6 +168,165 @@ describe("filters", () => {
     expect(matchesFilters({ category: "tourism=museum" }, new Set(["kind:museum"]))).toBe(true);
     expect(matchesFilters({}, new Set())).toBe(true);
   });
+});
+
+describe("halal and kosher", () => {
+  const diet = (value?: string): { tags: Record<string, string> } => ({
+    tags: value ? { "diet:halal": value } : {},
+  });
+  const halal = new Set<FilterKey>(["attr:halal"]);
+
+  it("takes yes and only, not limited or no", () => {
+    const passing = ["yes", "only", "limited", "no"].filter((v) => matchesFilters(diet(v), halal));
+    expect(passing).toEqual(["yes", "only"]);
+  });
+
+  it("offers the chip only where some places have it", () => {
+    const keys = (...values: Array<string | undefined>) =>
+      filterOptions(values.map(diet), new Set()).map((o) => o.key);
+    expect(keys("yes", undefined)).toEqual(["attr:halal"]);
+    expect(keys("no", "limited", undefined)).toEqual([]);
+    expect(keys("yes", "only")).toEqual([]);
+  });
+
+  it("knows a place that doesn't say from one that says no", () => {
+    expect(hidesUnknown([diet("yes"), diet()], halal)).toBe(true);
+    expect(hidesUnknown([diet("yes"), diet("no"), diet("limited")], halal)).toBe(false);
+    // nobody mapped whether it is halal, but the other filter rules it out
+    const both = new Set<FilterKey>([...halal, "attr:wheelchair"]);
+    expect(hidesUnknown([{ tags: { wheelchair: "no" } }], both)).toBe(false);
+    expect(hidesUnknown([diet()], new Set())).toBe(false);
+  });
+});
+
+describe("brands", () => {
+  const fuel = (...brands: Array<string | undefined>) =>
+    brands.map((brand) => ({
+      category: "amenity=fuel",
+      tags: (brand ? { brand } : {}) as Record<string, string>,
+    }));
+  const chips = (list: ReturnType<typeof fuel>, active: FilterKey[] = []) =>
+    filterOptions(list, new Set(active), undefined, true).map(
+      (o) => `${o.value} ${o.count}${o.more ? " more" : ""}`,
+    );
+
+  it("offers the most frequent first, and the rest behind 'more'", () => {
+    const list = fuel("Jet", "Shell", "Aral", "Shell", "Aral", "Aral", "bft", "Esso", "Esso");
+    expect(chips(list)).toEqual(["Aral 3", "Esso 2", "Shell 2", "bft 1 more", "Jet 1 more"]);
+    // a single one needs no "more"
+    expect(chips(list.slice(0, 6))).toEqual(["Aral 3", "Shell 2", "Jet 1"]);
+  });
+
+  it("offers none where each brand has one place, all are of one, or nobody asked", () => {
+    expect(chips(fuel("Aral", "Shell", "Jet"))).toEqual([]);
+    expect(chips(fuel("Aral", "ARAL"))).toEqual([]);
+    expect(filterOptions(fuel("Aral", "Aral", "Jet"), new Set())).toEqual([]);
+  });
+
+  it("joins the ways a brand is written, and names it as most do", () => {
+    const list = fuel("ARAL", "Aral", "Aral", "Aral AG", "BP FERMIN FERNANDEZ", "BP", undefined);
+    expect(chips(list)).toEqual(["Aral 4", "BP 2"]);
+    const accents = fuel("E.ON Drive", "E.ON", "EON", "Citroën", "CITROEN", "Ωmega");
+    expect(chips(accents)).toEqual(["E.ON 3", "Citroën 2", "Ωmega 1"]);
+    // the same beginning, but another word
+    expect(chips(fuel("Total", "TotalEnergies", "TotalEnergies"))).toEqual([
+      "TotalEnergies 2",
+      "Total 1",
+    ]);
+    // the longer name alone keeps it
+    expect(chips(fuel("Esso Express", "Esso Express", "Jet"))).toEqual(["Esso Express 2", "Jet 1"]);
+  });
+
+  it("keeps a brand that is on, also where the next area writes it otherwise or has none", () => {
+    expect(chips(fuel("ARAL", "ARAL", "Jet"), ["brand:Aral"])).toEqual(["Aral 2", "Jet 1"]);
+    expect(chips(fuel("Shell", "Jet"), ["brand:Aral"])).toEqual(["Aral 0"]);
+  });
+
+  it("asks a charging station for its operator first, and takes each of several", () => {
+    const station = (tags: Record<string, string>) => ({
+      category: "amenity=charging_station",
+      tags,
+    });
+    const enbw = new Set<FilterKey>(["brand:EnBW"]);
+    expect(matchesFilters(station({ operator: "EnBW", brand: "Mobility" }), enbw)).toBe(true);
+    expect(matchesFilters(station({ operator: "Ionity", brand: "EnBW" }), enbw)).toBe(false);
+    expect(matchesFilters(station({ brand: "ENBW" }), enbw)).toBe(true);
+    expect(matchesFilters(station({ operator: "Mer; EnBW AG" }), enbw)).toBe(true);
+    // who runs a filling station is not its brand
+    const tenant = { category: "amenity=fuel", tags: { operator: "EnBW" } };
+    expect(matchesFilters(tenant, enbw)).toBe(false);
+    expect(hidesUnknown([tenant], enbw)).toBe(true);
+  });
+
+  it("combines: one of the brands, and the other filters", () => {
+    const list = [
+      { tags: { brand: "Aral", wheelchair: "yes" } },
+      { tags: { brand: "Jet", wheelchair: "no" } },
+      { tags: { brand: "Shell", wheelchair: "yes" } },
+    ];
+    const count = (...active: FilterKey[]) =>
+      list.filter((p) => matchesFilters(p, new Set(active))).length;
+    expect(count("brand:Aral", "brand:Jet")).toBe(2);
+    expect(count("brand:Aral", "brand:Jet", "attr:wheelchair")).toBe(1);
+  });
+});
+
+it("asks further away for what few places are, a brand as the list spells it", () => {
+  const list = [
+    { category: "amenity=fuel", tags: { brand: "ARAL" } },
+    { category: "amenity=fuel", tags: { brand: "Aral AG" } },
+    { category: "amenity=fuel", tags: { brand: "Aral: Nord, Süd" } },
+    { category: "amenity=fuel", tags: { brand: "Jet" } },
+  ];
+  expect(furtherExtra(["brand:Aral"], list)).toEqual(["brand:aral,aral ag"]);
+  expect(furtherExtra(["brand:Aral", "brand:Jet"], [])).toEqual(["brand:aral,jet"]);
+  // a charging station is known by its operator
+  const station = { category: "amenity=charging_station", tags: { operator: "EnBW AG" } };
+  expect(furtherExtra(["brand:EnBW"], [station])).toEqual([
+    "brand:enbw,enbw ag|operator:enbw,enbw ag",
+  ]);
+  expect(furtherExtra(["attr:halal", "attr:vegan", "attr:kosher"], list)).toEqual([
+    "diet:halal:yes,only",
+    "diet:kosher:yes,only",
+  ]);
+  // plenty of these nearby
+  expect(furtherExtra(["cuisine:pizza", "attr:outdoor", "kind:cafe"], list)).toEqual([]);
+});
+
+it("adds no place twice, also when the list has it from a live feed", () => {
+  const station = (id: string, north: number, operator: string) => ({
+    id,
+    lngLat: [7, 51 + north / 111_000] as [number, number],
+    category: "amenity=charging_station",
+    tags: { operator },
+  });
+  const listed = [
+    station("N1", 0, "EnBW"),
+    station("overture:1", 20, "EnBW"),
+    station("charging:x:1", 1000, "EnBW AG"),
+  ];
+  const found = [
+    station("N1", 0, "EnBW"),
+    station("N2", 50, "EnBW"),
+    station("N3", 1100, "EnBW"),
+    station("N4", 1300, "EnBW"),
+  ];
+  const ids = (key: FilterKey) => notListed(found, listed, [key]).map((p) => p.id);
+  expect(ids("brand:EnBW")).toEqual(["N2", "N4"]);
+  // the feed's station is another one's
+  expect(ids("brand:Ionity")).toEqual(["N2", "N3", "N4"]);
+});
+
+it("names the filters to blame for an empty list", () => {
+  const filter = (name: string, ...passing: number[]) => ({
+    name,
+    test: (p: number) => passing.includes(p),
+  });
+  const names = (...filters: Array<ReturnType<typeof filter>>) =>
+    emptiedBy([1, 2, 3], filters).map((f) => f.name);
+  expect(names(filter("open", 1, 2), filter("Aral"))).toEqual(["Aral"]);
+  // each has places, none has both
+  expect(names(filter("open", 1), filter("Aral", 2))).toEqual(["open", "Aral"]);
 });
 
 it("knows which tags can give a thumbnail", () => {

@@ -551,6 +551,11 @@
     <string name="filterVegan">Veganistisch</string>
     <string name="filterVegetarian">Vegetarisch</string>
     <string name="filterGlutenFree">Glutenvrij</string>
+    <string name="filterHalal">Halal</string>
+    <string name="filterKosher">Koosjer</string>
+    <string name="moreBrands">Meer merken (%1$d)</string>
+    <string name="filterUnknown">Andere plekken hier kunnen ook passen: niet bij alle is het bekend.</string>
+    <string name="noneMatch">Geen plek hier past bij: %1$s</string>
     <string name="filterOutdoor">Terras</string>
     <string name="filterWheelchair">Rolstoeltoegankelijk</string>
     <string name="filterTakeaway">Afhalen</string>

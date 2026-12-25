@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -80,6 +81,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -135,6 +138,7 @@ import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.FilterGroup
+import org.openwebmap.app.core.model.FilterOption
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_ROW_MEDIA
 import org.openwebmap.app.core.model.NearbyAttr
@@ -146,9 +150,15 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.categoryOf
+import org.openwebmap.app.core.model.emptiedBy
 import org.openwebmap.app.core.model.filterOptions
+import org.openwebmap.app.core.model.filterParts
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.hasChargerData
+import org.openwebmap.app.core.model.hidesUnknown
+import org.openwebmap.app.core.model.isOpenAt
+import org.openwebmap.app.core.model.matchesCharger
+import org.openwebmap.app.core.model.matchesFilters
 import org.openwebmap.app.core.model.rowMediaWanted
 import org.openwebmap.app.core.place.AdmissionFee
 import org.openwebmap.app.core.place.admission
@@ -1085,7 +1095,10 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             }
             Load.DONE -> when {
                 ui.categories.isEmpty() -> StatusRow(stringResource(R.string.chooseCategory))
-                ui.categoryShown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
+                ui.categoryShown.isEmpty() && ui.lookingFurther -> StatusRow(stringResource(R.string.searching), loading = true)
+                ui.categoryShown.isEmpty() ->
+                    if (ui.categoryPlaces.isNotEmpty() && (ui.nearbyFilters.isNotEmpty() || ui.chargerFilters.isNotEmpty())) EmptiedByFilters(vm, ui)
+                    else StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
                 ui.categoryFromPhone -> OfflineHint()
             }
             Load.IDLE -> Unit
@@ -1096,6 +1109,14 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             stringResource(note.text),
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("askNote"),
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // unknown is not "no": most restaurants don't say whether they are halal
+        val unknown = remember(ui.categoryFilterBase, ui.nearbyFilters) { hidesUnknown(ui.categoryFilterBase, ui.nearbyFilters) }
+        if (unknown) Text(
+            stringResource(R.string.filterUnknown),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("filterUnknown"),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val shown = ui.categoryShown
@@ -1280,15 +1301,54 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
     }
 }
 
+/**
+ * What left the list empty, by name, and a button that takes off just that (web: CategoryPanel.tsx
+ * `emptied`): not "open now" when it is the brand that this area doesn't have.
+ */
+@Composable
+private fun EmptiedByFilters(vm: AppViewModel, ui: UiState) {
+    class Part(val name: String, val test: (Place) -> Boolean, val off: () -> Unit)
+    val language = vm.strings.language
+    val hours = ui.nearbyHours
+    val at = hours?.at()
+    val chargers = ui.chargerFilters
+    val parts = buildList {
+        if (hours != null && at != null) add(Part(hoursLabel(hours), { it.isOpenAt(at) }, { vm.setNearbyHours(null) }))
+        if (chargers.isNotEmpty()) add(
+            Part(
+                chargers.map { stringResource(it.label) }.joinToString(" / "),
+                { !chargingRow(it, ui.categories) || matchesCharger(it.tags, chargers) },
+                { vm.setChargerFilters(emptySet()) },
+            ),
+        )
+        for (part in filterParts(ui.nearbyFilters)) add(
+            Part(
+                part.map { nearbyFilterLabel(it, language) ?: it.value }.joinToString(" / "),
+                { matchesFilters(it, part) },
+                { for (f in part) vm.toggleNearbyFilter(f) },
+            ),
+        )
+    }
+    val blamed = emptiedBy(ui.categoryListed, parts) { part, place -> part.test(place) }
+    val names = blamed.joinToString(", ") { it.name }
+    StatusRow(stringResource(R.string.noneMatch, names))
+    TextButton(onClick = { for (part in blamed) part.off() }, Modifier.padding(horizontal = 4.dp).testTag("removeFilters")) {
+        Text(stringResource(R.string.removePlace, names))
+    }
+}
+
 /** A tag chip's name ("Vegan", "Museum", "Pizza"); null: none in the user's language. */
 @Composable
 private fun nearbyFilterLabel(filter: NearbyFilter, language: String): String? = when (filter.group) {
     FilterGroup.KIND -> kindLabel("x=${filter.value}", language)
+    FilterGroup.BRAND -> filter.value
     FilterGroup.CUISINE -> cuisineLabel(filter.value, language)
     FilterGroup.ATTR -> when (NearbyAttr.entries.firstOrNull { it.name == filter.value }) {
         NearbyAttr.VEGETARIAN -> stringResource(R.string.filterVegetarian)
         NearbyAttr.VEGAN -> stringResource(R.string.filterVegan)
         NearbyAttr.GLUTEN_FREE -> stringResource(R.string.filterGlutenFree)
+        NearbyAttr.HALAL -> stringResource(R.string.filterHalal)
+        NearbyAttr.KOSHER -> stringResource(R.string.filterKosher)
         NearbyAttr.OUTDOOR -> stringResource(R.string.filterOutdoor)
         NearbyAttr.WHEELCHAIR -> stringResource(R.string.filterWheelchair)
         NearbyAttr.TAKEAWAY -> stringResource(R.string.filterTakeaway)
@@ -1310,31 +1370,61 @@ private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
         // not a second chip for what the search asked ("Vegan" twice), its own one on or off
         val asked = ask?.filters.orEmpty().map { NearbyFilter(FilterGroup.ATTR, it.name) } +
             listOfNotNull(ask?.cuisine?.let { NearbyFilter(FilterGroup.CUISINE, it.id) })
-        filterOptions(base, ui.nearbyFilters) { f ->
+        // (a brand's own chip would move to the front with those found further away)
+        val near = if (ui.nearbyFilters.none { it.group == FilterGroup.BRAND }) base
+        else ui.categoryPlaces.map { it.id }.toSet().let { ids -> base.filter { it.id in ids } }
+        filterOptions(near, ui.nearbyFilters, brands = ui.categories.isNotEmpty() && !ui.categoryRanked) { f ->
             f.group != FilterGroup.KIND || kindLabel("x=${f.value}", language) != null
         }.filter { it.filter !in asked || it.filter in ui.nearbyFilters }
     }
     if (!ui.categoryRanked && options.isEmpty()) return
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).testTag("nearbyFilters"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val more = options.count { it.more }
+    var allBrands by rememberSaveable(ui.categories.map { it.toString() }) { mutableStateOf(false) }
+    // a chip that is on stays in view while others come and go before it
+    val scroll = rememberScrollState()
+    var chipOn by remember { mutableStateOf<IntRange?>(null) }
+    LaunchedEffect(chipOn) {
+        val at = chipOn ?: return@LaunchedEffect
+        if (at.first < scroll.value) scroll.scrollTo(at.first)
+        else if (at.last > scroll.value + scroll.viewportSize) scroll.scrollTo(at.last - scroll.viewportSize)
+    }
+    val margin = with(LocalDensity.current) { 32.dp.roundToPx() }
+    val inView = Modifier.onPlaced { it.positionInParent().x.toInt().let { x -> chipOn = x..x + it.size.width + margin } }
+    fun inViewIfOn(o: FilterOption) = if (o.filter in ui.nearbyFilters) inView else Modifier
+    val chips = @Composable {
         if (ui.categoryRanked) FilterChip(
             selected = ui.nearestFirst,
             onClick = { vm.setNearestFirst(!ui.nearestFirst) },
             label = { Text(stringResource(R.string.sortNearest)) },
             modifier = Modifier.testTag("nearestFirst"),
         )
-        for (o in options) {
-            val label = nearbyFilterLabel(o.filter, language) ?: continue
-            FilterChip(
-                selected = o.filter in ui.nearbyFilters,
-                onClick = { vm.toggleNearbyFilter(o.filter) },
-                label = { Text(label) },
-                modifier = Modifier.testTag("nearbyFilter_${o.filter.group.name.lowercase()}_${o.filter.value}"),
-            )
-        }
+        val (kindsAndBrands, others) = options.partition { it.filter.group == FilterGroup.KIND || it.filter.group == FilterGroup.BRAND }
+        for (o in kindsAndBrands) if (!o.more) NearbyFilterChip(vm, ui, o.filter, inViewIfOn(o))
+        if (more > 0) DisclosureChip(
+            stringResource(R.string.moreBrands, more), allBrands,
+            onClick = { allBrands = !allBrands },
+            modifier = Modifier.testTag("moreBrands"),
+            chevron = true,
+        )
+        if (allBrands) for (o in kindsAndBrands) if (o.more) NearbyFilterChip(vm, ui, o.filter, inViewIfOn(o))
+        for (o in others) NearbyFilterChip(vm, ui, o.filter, inViewIfOn(o))
     }
+    // one row that scrolls; with all brands open they wrap, to be found at a glance
+    val row = Modifier.fillMaxWidth().testTag("nearbyFilters")
+    if (allBrands && more > 0) FlowRow(row.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+    else Row(row.horizontalScroll(scroll).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+}
+
+@Composable
+private fun NearbyFilterChip(vm: AppViewModel, ui: UiState, filter: NearbyFilter, modifier: Modifier = Modifier) {
+    val label = nearbyFilterLabel(filter, vm.strings.language) ?: return
+    FilterChip(
+        selected = filter in ui.nearbyFilters,
+        onClick = { vm.toggleNearbyFilter(filter) },
+        // (a feed may name a company in full)
+        label = { Text(label, Modifier.widthIn(max = 240.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        modifier = modifier.testTag("nearbyFilter_${filter.group.name.lowercase()}_${filter.value}"),
+    )
 }
 
 /**

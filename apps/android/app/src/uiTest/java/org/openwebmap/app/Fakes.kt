@@ -178,6 +178,9 @@ class FakeHttp(private val context: Context) : Http {
             }
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "leisure:playground") } ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.959,50.9413]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"leisure","osm_value":"playground","name":"Räuberwald"}}]}"""
+            // one more of the brand that the list is narrowed to, 5 km away
+            path == "/api/search/reverse" && query.any { it.first == "osm_extra" && it.second.startsWith("brand:shell") } ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[7.03,50.9413]},"properties":{"osm_type":"N","osm_id":77,"osm_key":"amenity","osm_value":"fuel","name":"Shell Ost","extra":{"brand":"Shell","opening_hours":"24/7"}}}]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/search/along" ->
                 org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()

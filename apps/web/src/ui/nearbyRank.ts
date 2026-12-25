@@ -12,6 +12,8 @@
  * The Android app's core/model/NearbyRank.kt is a port of this file: change both.
  */
 
+import { distanceM, type LngLat } from "../lib/geo.ts";
+
 type Tags = Record<string, string> | undefined;
 
 /** Tags that show a place is looked after by mappers (and likely still there as mapped). */
@@ -69,17 +71,19 @@ export function byRelevance<T extends { tags?: Record<string, string>; distance:
 
 // --- filters ---------------------------------------------------------------------------------
 
-export type FilterGroup = "kind" | "attr" | "cuisine";
+export type FilterGroup = "kind" | "brand" | "attr" | "cuisine";
 export type Attr =
   | "vegetarian"
   | "vegan"
   | "glutenFree"
+  | "halal"
+  | "kosher"
   | "outdoor"
   | "wheelchair"
   | "takeaway"
   | "free";
 
-/** "kind:museum", "attr:vegan", "cuisine:pizza" */
+/** "kind:museum", "brand:Aral" (as spelled in the list), "attr:vegan", "cuisine:pizza" */
 export type FilterKey = `${FilterGroup}:${string}`;
 
 export interface FilterOption {
@@ -87,19 +91,25 @@ export interface FilterOption {
   group: FilterGroup;
   value: string;
   count: number;
+  /** A brand behind "More brands". */
+  more?: true;
 }
 
 const yes = (v: string | undefined) => v === "yes" || v === "only" || v === "designated";
 
-const ATTRS: Record<Attr, (tags: Record<string, string>) => boolean> = {
-  vegetarian: (t) => yes(t["diet:vegetarian"]) || yes(t["diet:vegan"]),
-  vegan: (t) => yes(t["diet:vegan"]),
-  glutenFree: (t) => yes(t["diet:gluten_free"]),
+/** Each attribute's tag, and which places pass. A place without the tag doesn't say. */
+const ATTRS: Record<Attr, [tag: string, test: (tags: Record<string, string>) => boolean]> = {
+  vegetarian: ["diet:vegetarian", (t) => yes(t["diet:vegetarian"]) || yes(t["diet:vegan"])],
+  vegan: ["diet:vegan", (t) => yes(t["diet:vegan"])],
+  glutenFree: ["diet:gluten_free", (t) => yes(t["diet:gluten_free"])],
+  // "limited" (some dishes) is not halal or kosher
+  halal: ["diet:halal", (t) => yes(t["diet:halal"])],
+  kosher: ["diet:kosher", (t) => yes(t["diet:kosher"])],
   // "sidewalk", "garden", "terrace", "pedestrian_zone" … say where, all mean yes
-  outdoor: (t) => !!t.outdoor_seating && t.outdoor_seating !== "no",
-  wheelchair: (t) => t.wheelchair === "yes" || t.wheelchair === "designated",
-  takeaway: (t) => yes(t.takeaway),
-  free: (t) => t.fee === "no",
+  outdoor: ["outdoor_seating", (t) => !!t.outdoor_seating && t.outdoor_seating !== "no"],
+  wheelchair: ["wheelchair", (t) => t.wheelchair === "yes" || t.wheelchair === "designated"],
+  takeaway: ["takeaway", (t) => yes(t.takeaway)],
+  free: ["fee", (t) => t.fee === "no"],
 };
 
 export const ATTR_ORDER = Object.keys(ATTRS) as Attr[];
@@ -129,11 +139,56 @@ function kindsOf(p: Filterable): string[] {
   return [...new Set([p.category, ...(p.otherCategories ?? [])].map(kindOf).filter(Boolean))];
 }
 
+/**
+ * Whose place it is: its brand. A charging station's operator first: 85 % of them name it in
+ * OSM and the live feeds name nothing else, half as many have a brand.
+ */
+function brandsOf({ category, tags }: Filterable): string[] {
+  const names = (category === "amenity=charging_station" && tags?.operator) || tags?.brand || "";
+  return names.split(";").filter((name) => brandKeys(name).length);
+}
+
+/**
+ * The names a brand goes by, the whole one last: "EnBW Energie AG" → enbw, enbwenergie,
+ * enbwenergieag. So "ARAL" is "Aral", and "Esso Express", "Aral AG" and "BP FERMIN" (feeds add
+ * the company or the station) are found under the shorter name.
+ */
+function brandKeys(name: string): string[] {
+  const known = keysOfBrand.get(name);
+  if (known) return known;
+  let joined = "";
+  const keys = name
+    .normalize("NFKD")
+    .replace(/[\p{M}'’`]/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((word) => {
+      joined += word;
+      return joined;
+    })
+    .filter((key) => key.length > 1 || key === joined);
+  keysOfBrand.set(name, keys);
+  return keys;
+}
+/** A list asks for the same few names thousands of times. */
+const keysOfBrand = new Map<string, string[]>();
+
+const brandKey = (name: string) => brandKeys(name).at(-1) ?? "";
+
 function has(p: Filterable, group: FilterGroup, value: string): boolean {
   if (group === "kind") return kindsOf(p).includes(value);
   if (group === "cuisine") return cuisines(p.tags).includes(value);
-  const test = ATTRS[value as Attr];
-  return !!test && !!p.tags && test(p.tags);
+  if (group === "brand") return brandsOf(p).some((b) => brandKeys(b).includes(brandKey(value)));
+  return !!p.tags && !!ATTRS[value as Attr]?.[1](p.tags);
+}
+
+/** Has it, or nobody mapped whether it does. */
+function mayHave(p: Filterable, group: FilterGroup, value: string): boolean {
+  if (has(p, group, value)) return true;
+  if (group === "kind") return false;
+  if (group === "brand") return !brandsOf(p).length;
+  return !p.tags?.[group === "cuisine" ? "cuisine" : ATTRS[value as Attr]?.[0]];
 }
 
 function parse(key: FilterKey): [FilterGroup, string] {
@@ -141,31 +196,126 @@ function parse(key: FilterKey): [FilterGroup, string] {
   return [key.slice(0, i) as FilterGroup, key.slice(i + 1)];
 }
 
+/** What has to hold, each by one of its chips: pizza or burger, vegan, outdoor seating. */
+export function filterParts(active: Iterable<FilterKey>): FilterKey[][] {
+  const parts = new Map<string, FilterKey[]>();
+  for (const key of active) {
+    const [group] = parse(key);
+    const part = group === "attr" ? key : group;
+    parts.set(part, [...(parts.get(part) ?? []), key]);
+  }
+  return [...parts.values()];
+}
+
 /**
  * The place passes the active filters: any of a group's (pizza or burger), and every group
  * (vegan and outdoor seating). Places without the tag don't pass: the filter promises it.
  */
-export function matchesFilters(p: Filterable, active: ReadonlySet<FilterKey>): boolean {
-  if (!active.size) return true;
-  const byGroup = new Map<FilterGroup, string[]>();
-  for (const key of active) {
-    const [group, value] = parse(key);
-    byGroup.set(group, [...(byGroup.get(group) ?? []), value]);
-  }
-  for (const [group, values] of byGroup) {
-    if (group === "attr") {
-      if (!values.every((v) => has(p, group, v))) return false;
-    } else if (!values.some((v) => has(p, group, v))) return false;
-  }
-  return true;
+export function matchesFilters(p: Filterable, active: Iterable<FilterKey>, test = has): boolean {
+  return filterParts(active).every((part) => part.some((key) => test(p, ...parse(key))));
+}
+
+/** The filters hide places that may well pass: nobody mapped whether they are halal. */
+export function hidesUnknown(places: readonly Filterable[], active: Iterable<FilterKey>): boolean {
+  return places.some((p) => !matchesFilters(p, active) && matchesFilters(p, active, mayHave));
+}
+
+/**
+ * What to ask the search for (`osm_extra`) to find more places further away that pass the
+ * filters few places do: one restaurant in a hundred says that it is halal, a brand has one or
+ * two of the nearest stations. A brand in the spellings of `places`; empty: nothing to ask.
+ */
+export function furtherExtra(active: Iterable<FilterKey>, places: readonly Filterable[]): string[] {
+  return filterParts(active).flatMap((part) => {
+    const [[group, value]] = part.map(parse) as [[FilterGroup, string]];
+    if (group === "attr" && (value === "halal" || value === "kosher"))
+      return `${ATTRS[value][0]}:yes,only`;
+    if (group !== "brand") return [];
+    const wanted = part.map((key) => brandKey(parse(key)[1]));
+    const names = [...part.map((key) => parse(key)[1]), ...places.flatMap(brandsOf)]
+      .filter((name) => brandKeys(name).some((key) => wanted.includes(key)))
+      .map((name) => name.trim().toLowerCase())
+      // the parameter's own signs
+      .filter((name) => !/[,|:]/.test(name));
+    const values = [...new Set(names)].slice(0, 16).join();
+    if (!values) return [];
+    const charging = places.some((p) => p.category === "amenity=charging_station");
+    return `brand:${values}${charging ? `|operator:${values}` : ""}`;
+  });
+}
+
+type Listed = Filterable & { id: string; lngLat: LngLat };
+
+/**
+ * The places found further away that the list doesn't have yet. A live feed's station (its id is
+ * "source:…", as an Overture place's) is the same as one of that kind and brand up to 150 m away.
+ */
+export function notListed<P extends Listed>(
+  found: readonly P[],
+  listed: readonly Listed[],
+  active: Iterable<FilterKey>,
+): P[] {
+  const ids = new Set(listed.map((p) => p.id));
+  const brands = [...active].filter((key) => key.startsWith("brand:"));
+  const feed = listed.filter((p) => /^(?!overture:).+:/.test(p.id) && matchesFilters(p, brands));
+  return found.filter(
+    (p) =>
+      !ids.has(p.id) &&
+      !feed.some((f) => f.category === p.category && distanceM(f.lngLat, p.lngLat) < 150),
+  );
+}
+
+/** Of the filters that left nothing: those no place passes, else all (none passes every one). */
+export function emptiedBy<P, F extends { test: (p: P) => boolean }>(
+  places: readonly P[],
+  filters: F[],
+): F[] {
+  const alone = filters.filter(({ test }) => !places.some(test));
+  return alone.length ? alone : filters;
 }
 
 const MAX_CUISINES = 6;
 const MAX_KINDS = 5;
+/** Brands with a chip at once; the rest are behind "More brands" (a city has 10 to 40). */
+const MAX_BRANDS = 3;
 
 /**
- * Chips for the list: kinds (when there are several: museums, parks), attributes, then the
- * most common cuisines. A chip is offered when some places have it but not all (then it would
+ * The brands of the places, the most frequent first, spelled as most of them do. A longer name
+ * joins the shorter one it begins with when the list has that too. None when each has one
+ * place: the list says as much. Chips that are on stay as they are.
+ */
+function brandOptions(places: readonly Filterable[], active: string[]): FilterOption[] {
+  const spelled = new Map<string, Map<string, number>>();
+  for (const value of active) spelled.set(brandKey(value), new Map([[value, Infinity]]));
+  for (const name of places.flatMap(brandsOf)) {
+    const key = brandKey(name);
+    const names = spelled.get(key) ?? new Map<string, number>();
+    spelled.set(key, names.set(name.trim(), (names.get(name.trim()) ?? 0) + 1));
+  }
+  const options = [...spelled]
+    .filter(
+      ([key, names]) =>
+        active.some((value) => names.has(value)) ||
+        brandKeys([...names.keys()][0] ?? "").every((k) => k === key || !spelled.has(k)),
+    )
+    .map(([, names]): FilterOption => {
+      const [value = ""] = [...names].sort((a, b) => b[1] - a[1])[0] ?? [];
+      const count = places.filter((p) => has(p, "brand", value)).length;
+      return { key: `brand:${value}`, group: "brand", value, count };
+    })
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+  const isOn = (o: FilterOption) => active.includes(o.value);
+  const several = options.some((o) => o.count > 1 && o.count < places.length);
+  const offered = options.filter((o) => isOn(o) || (several && o.count < places.length));
+  const first = offered.filter((o, i) => isOn(o) || (i < MAX_BRANDS && o.count > 1));
+  if (offered.length - first.length < 2) return offered;
+  return offered.map((o) => (first.includes(o) ? o : { ...o, more: true }));
+}
+
+/**
+ * Chips for the list: kinds (when there are several: museums, parks), `brands` where wanted (not
+ * among restaurants: their kitchen and terrace tell them apart), attributes, then the most
+ * common cuisines. A chip is offered when some places have it but not all (then it would
  * filter nothing), and always while it is on. `labelled` drops values with no name in the
  * user's language (a raw "theme_park" in a German list looks broken).
  */
@@ -173,6 +323,7 @@ export function filterOptions(
   places: readonly Filterable[],
   active: ReadonlySet<FilterKey>,
   labelled: (group: FilterGroup, value: string) => boolean = () => true,
+  brands = false,
 ): FilterOption[] {
   // each chip counted among the places it would choose from: those of the other chips that are
   // on (and of the other attributes: they add up), so no chip leads to an empty list
@@ -205,6 +356,9 @@ export function filterOptions(
       shownKinds.push([value, kinds.get(value) ?? 0]);
   }
   for (const [k, n] of shownKinds) push("kind", k, n);
+
+  const activeBrands = [...active].map(parse).flatMap(([g, value]) => (g === "brand" ? value : []));
+  if (brands || activeBrands.length) out.push(...brandOptions(baseOf("brand"), activeBrands));
 
   const attrBase = baseOf("attr");
   for (const a of ATTR_ORDER) {

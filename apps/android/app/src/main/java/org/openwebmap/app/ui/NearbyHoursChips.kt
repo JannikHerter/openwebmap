@@ -33,6 +33,17 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
+/** "Open now", "Open Sat 20:00". */
+@Composable
+internal fun hoursLabel(hours: NearbyHours): String = when (hours) {
+    NearbyHours.Now -> stringResource(R.string.openNow)
+    is NearbyHours.At -> stringResource(
+        R.string.openAtTime,
+        hours.day.dayOfWeek.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]),
+        clockTime(LocalContext.current, hours.millis, hours.zone),
+    )
+}
+
 /** `zone`: the searched area's, the clock its hours are chosen on. */
 @Composable
 internal fun NearbyHoursChips(hours: NearbyHours?, zone: ZoneId, onChange: (NearbyHours?) -> Unit) {
@@ -52,8 +63,7 @@ internal fun NearbyHoursChips(hours: NearbyHours?, zone: ZoneId, onChange: (Near
         selected = custom != null,
         onClick = { editing = true },
         label = {
-            if (custom == null) Text(stringResource(R.string.openAt))
-            else Text(stringResource(R.string.openAtTime, custom.day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), clockTime(context, custom.millis, custom.zone)))
+            Text(if (custom == null) stringResource(R.string.openAt) else hoursLabel(custom))
         },
         trailingIcon = { OwmIcon(R.drawable.ic_chevron_down, null, size = 16.dp) },
         modifier = Modifier.testTag("openAt"),

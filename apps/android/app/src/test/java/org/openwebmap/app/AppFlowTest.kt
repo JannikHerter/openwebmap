@@ -55,6 +55,8 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
 import org.openwebmap.app.core.model.EvPlug
+import org.openwebmap.app.core.model.FilterGroup
+import org.openwebmap.app.core.model.NearbyFilter
 import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
@@ -2038,6 +2040,37 @@ open class AppFlowTest : AppTest() {
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
         compose.onNodeWithTag("categoryNear").assertTextEquals(app.getString(R.string.nearby))
+    }
+
+    @Test
+    fun aFuelListIsNarrowedToOneBrandAndSaysWhichFilterEmptiedIt() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tapShortcut(hasText(app.getString(R.string.fuel)))
+        val model = vm()
+        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 4 }
+        // two of Shell, one each of the others: those wait behind "more"
+        waitForTag("nearbyFilter_brand_Shell")
+        compose.onNodeWithTag("nearbyFilter_brand_Aral").assertDoesNotExist()
+        tap("nearbyFilter_brand_Shell")
+        // the two of the list, then one that was too far away for it
+        compose.waitUntil(20_000) { model.ui.value.categoryShown.map { it.name } == listOf("Shell", "Shell", "Shell Ost") }
+        tap("moreBrands")
+        tap("nearbyFilter_brand_Aral")
+        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 4 && !model.ui.value.lookingFurther }
+        saveScreen("nearby-brands")
+
+        // a brand kept from another area that this one doesn't have, with "open now"
+        tap("nearbyFilter_brand_Aral")
+        tap("nearbyFilter_brand_Shell")
+        compose.runOnIdle { model.toggleNearbyFilter(NearbyFilter(FilterGroup.BRAND, "Jet")) }
+        tap("openOnly")
+        waitForText(app.getString(R.string.noneMatch, "Jet"))
+        saveScreen("nearby-emptied")
+        tap("removeFilters")
+        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 3 }
+        compose.onNodeWithTag("openOnly").assertIsSelected()
     }
 
     @Test
