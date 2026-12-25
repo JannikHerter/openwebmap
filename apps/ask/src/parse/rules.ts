@@ -2596,7 +2596,15 @@ function readSpoken(
     FOR_MEAL.test(talk) &&
     before.some((f) => FOODISH.has(f)) &&
     all.every((p) => (has(p, "kind")?.find ?? W.EATING).join() === W.EATING.join());
-  const there = !!previous && (eatsThere || ABOUT_IT.test(talk));
+  // "which ones are Italian?", "am liebsten Pizza": the places shown
+  const ofThese =
+    !!previous &&
+    (ONES.test(talk) || (THEN_SOMETHING.test(talk) && cooks(before))) &&
+    all.some((p) => has(p, "cuisine") || isDish(p, words)) &&
+    all.every((p) => (has(p, "kind")?.find ?? before).join() === before.join());
+  // (no museum is Italian)
+  if (ofThese && previous && !cooks(before)) return handedBack(question, previous);
+  const there = !!previous && (eatsThere || ABOUT_IT.test(talk) || ofThese);
   const more = !!previous && (comparing || there || !startsAnew(all) || addsOn(all));
   /** The places of later stops: each holds until the next one. */
   const later: AskWhere[] = [];
@@ -2841,7 +2849,7 @@ function readSpoken(
     return handedBack(question, previous);
   if (previous && stops.length === 1 && isLater(all, words)) return handedBack(question, previous);
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more || guessed);
-  const next = !!previous && isNext(all);
+  const next = !!previous && isNext(all, before, words);
   // ("Museum in Ulm", "und ein Café in der Nähe?")
   if (
     where.is?.kind === "me" &&
@@ -2872,7 +2880,9 @@ function readSpoken(
     const { than: _than, ...earlier } = previous;
     // ("und danach?")
     if (stops.some((s) => !s.find.length) || than)
-      return bounded(question, { ...earlier, notUnderstood: [...left, question] }, [question]);
+      return bounded(question, { ...earlier, notUnderstood: [...new Set([...left, question])] }, [
+        question,
+      ]);
     const last = previous.stops.at(-1) as AskStop;
     const day = last.time && !all.some(saysDay) ? { day: last.time.day } : undefined;
     const more = stops.map((s) => ({
@@ -3046,6 +3056,9 @@ function asksWhere(all: Piece[], talk: string, before: string[], lexicon: Lexico
   return /^(ein(en?|em|er)?|an?|une?|een)$/.test(article);
 }
 
+const ONES = folded(
+  /^((und|and|en|et|oder|or|of|ou|aber|but|maar|mais) )?(welche[rs]? (davon |von (denen|ihnen) )?(ist|sind|haben|hat|macht|machen|bieten|bietet|verkauf\p{L}*|servier\p{L}*)|(is|are|do|does) (any|one|some)( of (them|these|those))?( (serve|sell|make|offer|do|have))?|(which|any)( ones?| of (them|these|those))* (is|are|do|does|serves?|sells?|makes?|offers?)|(is|are) there (an? )?(\p{L}+ )?ones?|(gibt es|gibts|ist) (da |dort )?(eine?[rs]?|was) (davon|darunter)|lesquel(le)?s (sont|servent|font|proposent)|(il )?y en a t il|welke (daarvan |van deze )?(is|zijn|serveren|verkopen|maken)|is er een( \p{L}+)? bij)( |$)|(^| )(am liebsten|moglichst|vorzugsweise|bevorzugt|idealerweise|ideally|preferably|if possible|liefst|het liefst|bij voorkeur|de preference|idealement|si possible|wenn moglich|falls moglich|(ware?|waere?) (schon|schoen|nett|gut|toll|super|perfekt)|would be (nice|great|good|perfect|lovely)|zou (leuk|fijn|mooi) zijn|serait (bien|parfait|super))( |$)/u,
+);
 /** false: it begins like the second half of a talk ("und …", "what about …"). */
 function startsAnew(all: Piece[]): boolean {
   const words = all.flatMap((p) => p.words.map((t) => t.text));
@@ -3078,10 +3091,15 @@ function isLater(all: Piece[], lexicon: Lexicon): boolean {
 }
 
 const AFTERWARDS = folded(
-  /^((und|and|en|et) )?((danach|anschlie(ß|ss)end|hinterher|afterwards?|after that|daarna|ensuite|apres( ca)?)|(dann|then|dan|puis)( noch)? (was|etwas|irgendwo\p{L}*|something|somewhere|iets|ergens|quelque (chose|part))) (?!(doch|lieber|eben|statt|rather|instead|liever|toch|plutot) )/u,
+  /^((und|and|en|et) )?((danach|anschlie(ß|ss)end|hinterher|afterwards?|after that|daarna|ensuite|apres( ca)?)) (?!(doch|lieber|eben|statt|rather|instead|liever|toch|plutot) )/u,
 );
+const THEN_SOMETHING = folded(
+  /^((und|and|en|et) )?(dann|then|dan|puis)( noch)? (was|etwas|irgendwo\p{L}*|something|somewhere|iets|ergens|quelque (chose|part)) (?!(doch|lieber|eben|statt|rather|instead|liever|toch|plutot) )/u,
+);
+const THEN_WITH =
+  /(was|etwas|irgendwo\p{L}*|something|somewhere|iets|ergens|chose|part) (mit|with|met|avec) /u;
 /** "und danach ins Kino": another stop. But "dann lieber ein Café" is another wish. */
-function isNext(all: Piece[]): boolean {
+function isNext(all: Piece[], before: string[], lexicon: Lexicon): boolean {
   const at = all.findIndex((p) => !GO_ON.has(p.words.map((w) => w.text).join(" ")));
   if (!has(all[at], "then")) return false;
   // ("und dann noch vegan", "dann mit Terrasse": nowhere to go to)
@@ -3092,6 +3110,16 @@ function isNext(all: Piece[]): boolean {
   // ("und danach was Veganes": somewhere else, wherever that is)
   const talk = all.flatMap((p) => p.words.map((w) => w.text)).join(" ");
   if (AFTERWARDS.test(talk)) return true;
+  // ("Kino", "dann was Veganes". After a restaurant it is another wish)
+  // (but "dann was trinken", "dann irgendwo Kaffee und Kuchen" say where to go)
+  const meal = all.some((p) => MEALS.has(has(p, "trait")?.id as TraitId));
+  const goes =
+    all.some((p, i) => has(p, "kind") && !goesWith(all, i)) || (meal && !THEN_WITH.test(talk));
+  if (THEN_SOMETHING.test(talk) && !goes) {
+    // ("Hotel", "dann was Italienisches" isn't the hotel)
+    const eats = meal || all.some((p) => has(p, "cuisine") || isDish(p, lexicon));
+    return !cooks(before) && (eats || !before.some((f) => STAYS.test(f)));
+  }
   if (all.some((p) => has(p, "trait")) && !all.some(somewhere)) return false;
   return !all.some((p) =>
     /^(doch|lieber|eben|halt|statt\w*|rather|instead|liever|toch|plutot)$/.test(
@@ -3374,6 +3402,7 @@ function merge(
           !more.traits.some(
             (m) =>
               m.id === t.id ||
+              (m.id === "outdoor" && t.id === "indoor" && !too) ||
               (m.id === "indoor" && (t.id === "outdoor" || (rather && t.id === "outdoorSeating"))),
           ),
       ),

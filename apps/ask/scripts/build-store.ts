@@ -132,15 +132,16 @@ for await (const line of textLines(createReadStream(crawlFile))) {
   for (const p of linked) {
     let got: Read | undefined;
     try {
-      got = withinMs(5000, () =>
+      const work = () =>
         readSite(
           p,
           site.docs,
           linked.filter((o) => o !== p),
           { ...townOf(p), towns },
           readPage,
-        ),
-      );
+        );
+      // (a second try: on a busy machine an ordinary site takes longer, too)
+      got = withinMs(5000, work) ?? withinMs(20_000, work);
     } catch (e) {
       console.error(`${site.start}: ${e}`);
       broken++;

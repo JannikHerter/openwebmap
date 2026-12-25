@@ -24,9 +24,9 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     not: /musik|massage|yoga|griffe/i,
   },
   cozy: {
-    yes: /(ur)?gem[üu]tliche[rnms]? (\S+ )?(atmosph|ambiente|gastst|gastr[äa]ume|stube|caf[eé]|kneipe|restaurant|lokal|biergarten|sitz|ecke)|\bcosy|\bcozy|gezellige? (\S+ )?(sfeer|restaurant|caf)|ambiance chaleureuse/i,
+    yes: /(ur)?gem[üu]tliche[rnms]? (\S+ )?(atmosph|ambiente|gastst|gastr[äa]ume|stube|caf[eé]|kneipe|restaurant|lokal|biergarten|sitz|ecke)|\bco[sz]y (\S+ ){0,2}(atmos|ambi|bars?\b|caf|restaurant|place|spot|pub|corner|lounge|garden|interior|setting|room|nebenzimmer|stube|sitz|ecke|vibe|inn\b)|gezellige? (\S+ )?(sfeer|restaurant|caf)|ambiance chaleureuse/i,
     // ("Cosy Einzelzimmer", "Cosy One": a room is called that)
-    not: /boutiquen|(cosy|cozy) ([^\s,]+ )?(one\b|(einzel|doppel|zweibett|dreibett|mehrbett|familien|komfort)?-?zimmer|suite|apartment|(single|double|twin|family) (room|bed))|(cosy|cozy) (twin|single|double)$/i,
+    not: /boutiquen|erholsame nacht|(cosy|cozy) ([^\s,]+ )?(one\b|(einzel|doppel|zweibett|dreibett|mehrbett|familien|komfort)?-?zimmer|suite|apartment|(single|double|twin|family) (room|bed))|(cosy|cozy) (twin|single|double)$/i,
   },
   vegan: {
     yes: /\bvegan(e[rnms]?|istisch|ist[ie]sche)?\b|\bv[ée]g[ée]talien/i,

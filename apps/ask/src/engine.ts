@@ -428,12 +428,14 @@ const isGlutenFree = (quote: string) => {
   return line.includes("glutenfree") && !NO_GLUTEN_FREE.test(line) && !FREE_BESIDES.test(line);
 };
 const NO_GLUTEN_FREE =
-  /(?<!\p{L})(nicht|not|niet|non|no|kein\p{L}*|geen|pas|nie|never|leider|weder|noch|neither|nor|ni|ohne|without|zonder)[\s-]+(\p{L}+\s+){0,2}glutenfree|glutenfree\p{L}*[\s:=?–-]*((nein|no|nee|non)(?![\s-]*\p{L})|(leider\s+)?(nicht|not|niet|pas)(?!\p{L}))/iu;
+  /(?<!\p{L})(nicht|not|niet|non|no|kein\p{L}*|geen|pas|nie|never|leider|weder|noch|neither|nor|ni|ohne|without|zonder)[\s-]+(\p{L}+\s+){0,4}glutenfree|glutenfree\p{L}*[\s:=?–-]*((nein|no|nee|non)(?![\s-]*\p{L})|(\p{L}+\s+){0,3}(nicht|not|niet|pas)(?!\p{L}))|(?<!\p{L})(mit|with|met|avec|und|and|en|et)\s+\p{L}*(bier|beer|bi[èe]re|dessert|nachtisch|eis|kuchen|cake|so(ß|ss)e|sauce)\s+glutenfree/iu;
 const DOUGH =
   "\\p{L}*(teig|b[öo]den|brot|br[öo]tchen|buns?|nudeln|pasta|base|crust|dough|bread|noodles|bodem|deeg|brood|p[âa]te|pain)(?!\\p{L})";
+const TO_HAVE =
+  "(?:auch|auf|on|op|sur|m[öo]glich|erh[äa]ltlich|verf[üu]gbar|bestellbar|lieferbar|available|possible|mogelijk|verkrijgbaar|disponible|und|oder|and|or|en|of|et|ou|vegan\\p{L}*|vegetar\\p{L}*|la[ck]tos\\p{L}*)(?!\\p{L})";
 /** Something else is: "mit glutenfreiem Bier", "& glutenfreies Dessert", "avec bière sans gluten" */
 const FREE_BESIDES = new RegExp(
-  `(?:(?<!\\p{L})(?:mit|with|avec|met|und|and|et|en|dazu|plus)|[+&])\\s*(?:\\p{L}+\\s+)?glutenfree\\p{L}*\\s+(?!${DOUGH})\\p{L}|(?:(?<!\\p{L})(?:avec|et)|[+&])\\s+(?!${DOUGH})\\p{L}+\\s+glutenfree`,
+  `(?:(?<!\\p{L})(?:mit|with|avec|met|und|and|et|en|dazu|plus)|[+&])\\s*(?:\\p{L}+\\s+)?glutenfree\\p{L}*\\s+(?!${DOUGH}|${TO_HAVE})\\p{L}|(?:(?<!\\p{L})(?:avec|et)|[+&])\\s+(?!${DOUGH})\\p{L}+\\s+glutenfree`,
   "iu",
 );
 /** "auch vegan möglich", "vegan, vegetarisch oder klassisch": about the dish before it. */

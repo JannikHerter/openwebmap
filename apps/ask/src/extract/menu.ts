@@ -141,12 +141,15 @@ function called(menuName: string, menuText: string, word: RegExp, never: RegExp)
   return word.test(own) && !EITHER.test(own) && !never.test(own.replace(INSTEAD, ""));
 }
 
-/** "(nicht vegan)", "kein rein veganes Gericht", "weder vegan noch …", but not "nicht nur vegan" */
+/**
+ * "(nicht vegan)", "not suitable for vegetarians", "weder vegan noch …": up to four words in
+ * between, so that no wording proves the opposite. But not "nicht nur vegan", "nicht scharf vegan".
+ */
 const NO_DIET =
-  /(?<!\p{L})(nicht|not|niet|non|no|kein\p{L}*|geen|pas|nie|never|leider|weder|noch|neither|nor|ni)[\s-]+((rein|ganz|ein|a|als|auch|immer|komplett|fully|enti[èe]rement|helemaal|mehr|nicht|not|niet)\s+){0,2}(vegan|vegetar|veggie|v[ée]g[ée]t)\p{L}*/giu;
-/** "vegan: nein", "vegan nicht möglich" */
+  /(?<!\p{L})(?:(?:weder|neither|ni)(?!\p{L})[^.;()\n]{0,60}|(?:nicht|not|niet|non|no|kein\p{L}*|geen|pas|nie|never|leider|nor|un(?:geeignet|suitable)|ongeschikt)(?:\s+|-)(?:(?!nur|only|just|alleen|seulement|scharf|spicy|pikant|pittig|epic|piquant|fleisch|meat|viande|vlees|chicken|zu(?!\p{L})|too)(?:\p{L}[\p{L}'’-]*|\d+\s?%)\s+){0,4})(?:vegan|vegetar|veggie|v[ée]g[ée]t)\p{L}*/giu;
+/** "vegan: nein", "vegan leider nicht", "vegan auf Wunsch nicht möglich". But "vegan nicht scharf" */
 const DIET_NO =
-  /(?<!\p{L})(vegan|vegetar|veggie|v[ée]g[ée]t)\p{L}*[\s:=?–-]*((nein|no|nee|non)(?![\s-]*\p{L})|(leider\s+)?(nicht|not|niet|pas)\s+(m[öo]glich|verf[üu]gbar|erh[äa]ltlich|possible|available|mogelijk|verkrijgbaar|disponible))/giu;
+  /(?<!\p{L})(?:vegan|vegetar|veggie|v[ée]g[ée]t)\p{L}*[\s:=?–-]*(?:(?:nein|no|nee|non)(?![\s-]*\p{L})|(?:(?:leider|unfortunately|helaas|momentan|derzeit|zurzeit|auch|(?:auf|on|op|sur)\s+(?:wunsch|anfrage|request|demande|aanvraag|verzoek))\s+){0,2}(?:nicht|not|niet|pas)(?!\s*\p{L}|\s+\d)|(?:\p{L}+\s+){0,3}(?:nicht|not|niet|pas|non)\s+(?:m[öo]glich|verf[üu]gbar|erh[äa]ltlich|lieferbar|bestellbar|machbar|vorhanden|geeignet|possible|available|suitable|mogelijk|verkrijgbaar|leverbaar|geschikt|disponible|adapt[ée])|\s+(?:leider\s+)?un(?:geeignet|suitable|available))/giu;
 /** A few words on both sides of `at`. */
 const around = (text: string, at: number) => {
   const from = at < 25 ? 0 : text.indexOf(" ", at - 25) + 1;
@@ -306,12 +309,24 @@ function isShut(line: string): boolean {
   const aside = /\(([^)]*)\)/u.exec(line)?.[1] ?? "";
   if (NOT_OPEN.test(aside))
     return /wegen|due to/iu.test(aside) || !/\p{L}{2}|\d/u.test(aside.replace(SHUT_NOW, " "));
-  return NOON_FIRST.test(line) || !(line.search(DAY_NAME) >= 0 || ON_HOLIDAYS.test(line));
+  if (NOON_FIRST.test(line)) return true;
+  const from = OPEN_END.exec(line);
+  if (from) return !isShortBreak(from);
+  return !(line.search(DAY_NAME) >= 0 || ON_HOLIDAYS.test(line));
+}
+/** "bis 6.1.", "ab 24.12.", "vom 1.1. bis 31.1." */
+const OPEN_END =
+  /(?:(\d{1,2})\.\s?(\d{1,2})\.?(?:\d{2,4})?\s*)?(?:bis|ab|seit|until|till|from|since|tot|vanaf|jusqu'au|[-–])\s*(?:zum\s+)?(\d{1,2})\.\s?(\d{1,2})(?!\d|\s*(?:uhr|h|pm|am)(?!\p{L}))/iu;
+/** "24.12. bis 6.1.": holidays. Longer than three weeks, or with one end, there may be no lunch. */
+function isShortBreak([, day, month, toDay, toMonth]: RegExpExecArray): boolean {
+  if (!day || !month) return false;
+  const months = (Number(toMonth) - Number(month) + 12) % 12;
+  return months * 30 + Number(toDay) - Number(day) <= 21;
 }
 const SHUT_NOW =
   /(?<!\p{L})(ist|is|est|bleibt|zur ?zeit|derzeit|momentan|aktuell|leider|heute|vor[üu]bergehend|noch|bis auf weiteres|currently|temporarily|today|now|until further notice|nog|momenteel|tijdelijk|vandaag|actuellement|temporairement|geschlossen|closed|gesloten|ferm[ée]e?s?)(?!\p{L})/giu;
 const ON_HOLIDAYS =
-  /feiertag|holiday|feestdag|f[ée]ri[ée]|abend|evening|avond|soir|night|wochenend|week-?end|gesellschaft|veranstaltung|\d{1,2}\.\s?\d{1,2}|\d\s*(uhr|h|pm|am)(?!\p{L})/iu;
+  /feiertag|holiday|feestdag|f[ée]ri[ée]|abend|evening|avond|soir|night|wochenend|week-?end|gesellschaft|\d{1,2}\.\s?\d{1,2}|\d\s*(uhr|h|pm|am)(?!\p{L})/iu;
 const NOON_FIRST =
   /^\W*((am|zu|le|the) )?(mittags?|middag|noon|lunch(time)?|midi|d[ée]jeuner)(?!\p{L}|[- ]*(men[uü]|speci|deal|kaart|karte|tisch))/iu;
 const JUST_NOON =

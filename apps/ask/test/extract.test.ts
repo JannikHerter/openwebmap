@@ -569,15 +569,22 @@ Gutschein 50,00 €`,
       ...["Linsencurry non vegan", "Gemüsecurry leider nicht vegan möglich"],
       ...["Linseneintopf (nicht vegetarisch)", "Nudelpfanne vegan: nein"],
       ...["Linsentopf weder vegan noch glutenfrei", "Bohnentopf vegan nicht möglich"],
-      ...["Erbsensuppe (vegan? nein)"],
+      ...["Erbsensuppe (vegan? nein)", "Gemüsecurry (nicht für Vegetarier geeignet)"],
+      ...["Linsensuppe, nicht für Veganer geeignet", "Potato curry – not suitable for vegetarians"],
+      ...["Lentil curry, not entirely vegan", "Groentecurry (niet geschikt voor vegetariërs)"],
+      ...["Curry (ne convient pas aux végétariens)", "Reis, kein Gericht für Veganer"],
+      ...["Bohnen nicht vollständig vegan", "Kürbis nicht 100% vegan", "Bowl vegan leider nicht"],
+      ...["Nudeln vegan auf Wunsch nicht möglich", "Maultaschen vegan nicht lieferbar"],
+      ...["Ravioli weder glutenfrei noch vegan", "Tofu für Vegetarier nicht geeignet"],
     ];
     expect(menu(...no)).toEqual(no.map(() => [false, false]));
     expect(
       menu(
         ...["Linsen vegetarisch, nicht vegan", "Lasagne vegetarian non-vegan"],
-        ...["Veganes Curry", "Bowl vegan, nicht scharf", "Reis vegan"],
+        ...["Veganes Curry", "Bowl vegan, nicht scharf", "Reis vegan", "Suppe auch noch vegan"],
+        ...["Dal nicht nur vegan, auch gut", "Wok vegan nicht scharf", "Pilze nicht scharf vegan"],
       ),
-    ).toEqual([[false, true], [false, true], ...[1, 2, 3].map(() => [true, true])]);
+    ).toEqual([[false, true], [false, true], ...Array(7).fill([true, true])]);
   });
 
   it("doesn't take a closed noon for a lunch menu", () => {
@@ -589,6 +596,9 @@ Gutschein 50,00 €`,
       "Mittagstisch im Januar geschlossen",
       "Mittagstisch wegen Umbau geschlossen",
       "Mittagstisch (heute geschlossen)",
+      ...["Mittagstisch bis 6.1. geschlossen", "Mittagstisch ab 24.12. geschlossen"],
+      ...["Mittagstisch vom 1.1. bis 31.1. geschlossen"],
+      ...["Mittagstisch wegen Veranstaltung geschlossen"],
     ]) {
       const text = `Karte\n${shut}\nRostbraten 24,50 €\nZanderfilet 21,50 €\nLammhaxe 23,50 €\nRumpsteak 26,50 €\nGulasch 18,50 €`;
       const courses = extractMenu(doc(text, { url: "https://gasthof.example/karte" }));
