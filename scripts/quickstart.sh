@@ -137,10 +137,17 @@ else
   terrain="$(extract_size https://download.mapterhorn.com/planet.pmtiles /dev/null "$area" --maxzoom=12)" ||
     die "download.mapterhorn.com doesn't answer: try again later"
   basemap="$(si_bytes "$basemap")" world="$(si_bytes "$world")" terrain="$(si_bytes "$terrain")"
-  # a tile of 26 MB per degree, less than half of that to download
-  elevation="$(awk -F, -v size=25934402 '
+  # Heights for the router: 26 MB per degree tile, less than half of that to download, wherever its
+  # file has roads. That is more than the country when the file is a neighbour's too (Gibraltar: Spain's)
+  elevation="$(awk -v extract="${extract##*/}" -v size=25934402 '
   function floor(x) { return x < int(x) ? int(x) - 1 : int(x) }
-  { print (floor($3) - floor($1) + 1) * (floor($4) - floor($2) + 1) * size }' <<<"$TILES_BBOX")"
+  BEGIN { w = s = 999; e = n = -999 }
+  NF == 5 && $3 == extract {
+    split($5, box, ",")
+    if (box[1] + 0 < w) w = box[1] + 0; if (box[2] + 0 < s) s = box[2] + 0
+    if (box[3] + 0 > e) e = box[3] + 0; if (box[4] + 0 > n) n = box[4] + 0
+  }
+  END { print (floor(e) - floor(w) + 1) * (floor(n) - floor(s) + 1) * size }' <<<"$EUROPE_TABLE")"
   images=$GB # (about, compressed)
   row "roads and places (OpenStreetMap)" "$osm"
   row "addresses for the search" "$photon"
