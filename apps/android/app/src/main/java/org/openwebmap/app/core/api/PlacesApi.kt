@@ -498,6 +498,14 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     suspend fun warningsMap(): WarningsMapAnswer? =
         get<WarningsMapAnswer>("/api/places/v1/warnings/map", listOf("sources" to WARNING_SOURCES.joinToString(",")))
 
+    /** The hours of the wind and temperature map; null when the service has no answer (an older one never has). */
+    suspend fun forecastMap(): ForecastMapAnswer? =
+        get<ForecastMapAnswer>("/api/places/v1/weather-map", emptyList())?.takeIf { it.area != null && it.hours.isNotEmpty() }
+
+    /** An hour's picture (core/model/ForecastMap.kt); `field`: "temperature", "wind" or "direction". */
+    suspend fun forecastPicture(id: String, field: String, server: String): ByteArray? =
+        http.getBytes("/api/places/v1/weather-map/$id/$field", server = server)
+
     /** These warnings (at most 50) with their texts and their areas as published; null when the service has no answer. */
     suspend fun warningAreas(ids: List<String>): WarningAreas? =
         get<WarningAreas>("/api/places/v1/warnings/areas", ids.take(50).map { "id" to it })

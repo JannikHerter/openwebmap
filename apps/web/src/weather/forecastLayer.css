@@ -1,0 +1,45 @@
+/* wind and temperature: the time, the scale with its numbers below the colours */
+.forecast-legend .legend-body {
+  display: grid;
+  gap: 4px;
+}
+
+.forecast-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.forecast-time input {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+}
+
+.forecast-when {
+  min-width: 8.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-when[aria-busy="true"] {
+  opacity: 0.5;
+}
+
+.forecast-scale {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-scale > :first-child {
+  flex: 1 0 100%;
+  height: 8px;
+  border-radius: 4px;
+}
+
+/* (it runs from cold to warm like the numbers below it, also right to left) */
+[dir="rtl"] .forecast-scale > :first-child {
+  transform: scaleX(-1);
+}

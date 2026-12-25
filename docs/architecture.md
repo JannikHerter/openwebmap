@@ -881,6 +881,9 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
   GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
   Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
   forecast.
+- **Wind and temperature**: DWD's weather model ICON-EU for five days, read and drawn by the
+  places service (`/v1/weather-map/…`, `data-sources/weather.md`). The pictures' palette indices
+  are the values, so the apps read the numbers from what they draw.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 

@@ -53,6 +53,7 @@ class FakeHttp(private val context: Context) : Http {
     }
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
+        if (pathAndQuery.startsWith("/api/places/v1/weather-map/")) return forecastPictures[pathAndQuery.substringAfterLast('/')]
         val gallery = galleryHeld != null && pathAndQuery == "/api/places/v1/image/def?src=y"
         if (!gallery && pathAndQuery != "/api/places/v1/image/panorama") return null
         val image = android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.RGB_565)
@@ -83,6 +84,13 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var warningAreas: String? = null
+
+    /** The hours of the wind and temperature map, and the picture of each field; without them the server fails. */
+    @Volatile
+    var forecastMap: String? = null
+
+    @Volatile
+    var forecastPictures: Map<String, ByteArray> = emptyMap()
 
     /** What `/v1/fuel` answers instead of the example's prices. */
     @Volatile
@@ -257,6 +265,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
             path == "/api/places/v1/warnings/map" -> warningsMap ?: return HttpResponse(503, "")
+            path == "/api/places/v1/weather-map" -> forecastMap ?: return HttpResponse(503, "")
             path == "/api/places/v1/warnings/areas" -> warningAreas ?: return HttpResponse(503, "")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->

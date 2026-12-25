@@ -869,6 +869,31 @@ export interface RadarFramesResponse {
   around?: { bounds: [number, number, number, number] };
 }
 
+// --- Wind and temperature on the map (apps/places /v1/weather-map) -------------------------
+
+/** What can be drawn; `direction` is what the wind's arrows need, no picture. */
+export type WeatherMapField = "temperature" | "wind" | "direction";
+
+/**
+ * The hours of the newest run of DWD's model ICON-EU that are ahead. An hour's values are
+ * `/v1/weather-map/<id>/<field>`: PNGs with a palette, over `bounds` in Web Mercator, whose
+ * pixels' palette index is the value itself (0: no data). So the colours and the numbers on the
+ * map are the same file (web weather/forecastMap.ts, Android core/model/ForecastMap.kt):
+ *
+ * - `temperature`: °C + 100, two metres above the ground
+ * - `wind`: m/s + 1, the mean at ten metres
+ * - `direction`: where the wind comes from, tens of degrees (0–35) + 1. A quarter as wide and
+ *   high: one pixel for 4 × 4 of the others.
+ */
+export interface WeatherMapResponse {
+  /** When the model started (ISO): how old the forecast is. */
+  run: string;
+  hours: Array<{ id: string; time: string }>;
+  bounds: [number, number, number, number];
+  /** The pictures' colours at some values (°C, m/s), blended between them. */
+  colors: Record<"temperature" | "wind", Array<[value: number, color: string]>>;
+}
+
 export interface WarningsResponse {
   warnings: WeatherWarning[];
   fetched?: string;

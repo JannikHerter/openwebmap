@@ -578,6 +578,10 @@ The process has three parts, and together they didn't fit:
   `infra/places/Dockerfile` keeps the size fixed. (For Valhalla that cost throughput, above;
   places used no more CPU.)
 
+The wind and temperature map takes 45–70 MB while somebody looks at it and next to nothing else
+([measured on its own](data-sources/weather.md#wind-and-temperature-on-the-map)). `compose.8gb.yml`
+turns it off (`PLACES_WEATHER_MAP=0`).
+
 The radar covers Europe since 2026-12-23 (EUMETNET OPERA) without needing more memory than
 before. Measured on the radar code alone, with recorded files, 13 frames made again for each of
 8 steps of 5 minutes, and the settings above (anonymous memory, sampled from outside on a busy
