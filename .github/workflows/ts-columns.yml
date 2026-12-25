@@ -12,7 +12,7 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 130 }
+    with: { jobs: 1, minutes: 150 }
   build:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -35,6 +35,15 @@ jobs:
           S
           chmod +x run.sh
           for x in new old; do ./run.sh $x "cmake -G Ninja -S . -B build --preset=linux-amd64-release" >cmake-$x.log 2>&1 || { tail -30 cmake-$x.log; exit 1; }; done
+      - name: The image
+        if: "!cancelled()"
+        run: |
+          MOTIS_SRC=$PWD/new MOTIS_BUILD_JOBS=5 scripts/data/build-transit-motis.sh >build.log 2>&1 || { grep -A12 'error:\|FAILED' build.log | head -100; tail -20 build.log; exit 1; }
+          tail -8 build.log; python3 -I scripts/ci/smoke-transit-ticketing.py && python3 -I scripts/ci/smoke-transit-walks.py
+          docker save "$MOTIS_IMAGE" | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@v7
+        with: { name: image-new, path: image.tar.zst, retention-days: 3, compression-level: 0 }
       - name: New nigiri and its tests
         run: |
           ./run.sh new "cmake --build build --target nigiri-test nigiri-benchmark -j5" >b1.log 2>&1 || { grep -A12 'error:\|FAILED' b1.log | head -120; tail -20 b1.log; exit 1; }
@@ -56,12 +65,74 @@ jobs:
           mkdir -p out/r; for b in old new; do for s in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "$b $s"; done; done |
             xargs -P 4 -L1 sh -c './run.sh $1 "cd deps/nigiri && SEED=$2 RUNS=25 OUT=/w/out.$2 timeout 600 /b/dump-$1 --gtest_filter=routing.full" >out/r/$1.$2.log 2>&1 || echo "$1 $2 exit"; mv $1/out.$2 out/r/$1.$2' _
           python3 -I trial/cover.py r old new
-      - name: The image
-        if: "!cancelled()"
+  ask:
+    needs: [slots, build]
+    if: ${{ !cancelled() }}
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions: { contents: write, actions: read } # (write: drafts are only visible with it; the draft is only read)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: main, path: main, sparse-checkout: scripts/data }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('main/scripts/data/build-transit-motis.sh', 'main/scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - name: Images and data
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          MOTIS_SRC=$PWD/new MOTIS_BUILD_JOBS=5 scripts/data/build-transit-motis.sh >build.log 2>&1 || { grep -A12 'error:\|FAILED' build.log | head -100; tail -20 build.log; exit 1; }
-          tail -8 build.log; python3 -I scripts/ci/smoke-transit-ticketing.py && python3 -I scripts/ci/smoke-transit-walks.py
-          docker save "$MOTIS_IMAGE" | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst
-      - if: "!cancelled()"
-        uses: actions/upload-artifact@v7
-        with: { name: image-new, path: image.tar.zst, retention-days: 3, compression-level: 0 }
+          sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          docker load -qi motis.tar; rm motis.tar; docker tag "$MOTIS_IMAGE" localhost/motis:old
+          run=$GITHUB_RUN_ID; gh run download "$run" -R "$GITHUB_REPOSITORY" -n image-new -D dl; gh run download "$run" -R "$GITHUB_REPOSITORY" -n tools -D bin; chmod +x bin/*
+          zstd -dc dl/image.tar.zst | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new; for i in old new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done
+          mkdir -p w/old w/new logs dl2; gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p 'set-same.tar.zst*' -D dl2; cat dl2/* | tar -C dl2 --zstd -x; mv "$(dirname "$(find dl2 -name tt.bin)")"/* w/old/; rm -r dl2 dl
+          bin/convert-new w/old/tt.bin w/new/tt.bin; cp w/old/config.yml w/new/; ls -l w/*/tt.bin; bin/ttmap-old w/old/tt.bin | grep stop_; bin/ttmap-new w/new/tt.bin | grep stop_
+      - name: Each image refuses the other's file
+        run: |
+          for x in "old new" "new old"; do read -r i f <<<"$x"; code=0; docker run --rm -v "$PWD/w/$f:/data:ro" localhost/motis:$i timeout 60 /motis server -d /data >"logs/refuse-$i.log" 2>&1 || code=$?
+            echo "== $i image, $f file: exit $code"; tail -4 "logs/refuse-$i.log" | cut -c1-300; [[ $code != 0 && $code != 124 ]] || bad=1; done; [[ -z ${bad:-} ]]
+      - name: Ask in turns
+        run: |
+          args=(); serve() { docker run -d --name "$1" --cpus 3 --memory 2500m --memory-swap 2500m -v "$PWD/w/$2:/data" -p "127.0.0.1:$3:8080" "localhost/motis:$2" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$3/api/v1/health" --timeout 300 >/dev/null || docker logs --tail 30 "$1"
+            args+=("$1=$3=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; serve x-old old 18201; serve x-new new 18202
+          mem() { for x in x-old x-new; do c=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope; echo "$1 $x $(awk '$1=="anon"||$1=="file"{printf "%s %d MiB ", $1, $2/1048576}' $c/memory.stat) peak $(($(cat $c/memory.peak) / 1048576)) MiB"; done; }
+          mem start; cat trial/q60.txt trial/q40slow.txt >q.txt; python3 -I trial/europe.py logs q.txt 60 "${args[@]}" 2>&1 | tee logs/usual.txt; mem usual
+          python3 -I trial/boards.py 18201 18202 2026-12-28T07:00:00Z 2026-12-29T23:30:00Z 2027-01-05T16:00:00Z; mem boards
+          LOAD=0 python3 -I trial/europe.py logs trial/q-hard.txt 25 "${args[@]}" 2>&1 | tee logs/hard.txt; mem hard
+  # the feeds kept from the last daily import (only read), imported with both images
+  import:
+    needs: [slots, build]
+    if: ${{ !cancelled() }}
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    permissions: { contents: write, actions: read } # (write: drafts are only visible with it; the store is only read)
+    env: { TRANSIT_IMPORT_MEM: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: main, path: main, sparse-checkout: scripts/data }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('main/scripts/data/build-transit-motis.sh', 'main/scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      - name: Images and feeds
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          docker load -qi motis.tar; rm motis.tar; docker tag "$MOTIS_IMAGE" localhost/motis:old
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image-new -D dl; gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n tools -D bin || true; chmod +x bin/* || true
+          zstd -dc dl/image.tar.zst | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new; rm -r dl
+          python3 -I scripts/data/transit-store.py restore | tail -3; ls data/transit/feeds | wc -l
+          scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; scripts/ci/runner-disk.sh
+      - name: Import with the new image, then with the old one
+        run: |
+          mkdir -p kept
+          for x in new old; do s=$SECONDS; MOTIS_IMAGE=localhost/motis:$x scripts/data/import-transit.sh build 2>&1 | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >import-$x.log || { tail -40 import-$x.log; exit 1; }
+            echo "== $x: $((SECONDS - s)) s with preparing the feeds"; grep '==> motis import' import-$x.log; ls -l data/transit/build/data/tt.bin; mv data/transit/build/data/tt.bin kept/$x.bin; rm -rf data/transit/build/data; done
+          bin/ttmap-new kept/new.bin | grep 'stop_\|accounted'; bin/ttmap-old kept/old.bin | grep 'stop_\|accounted'
+          bin/convert-new kept/old.bin kept/conv.bin; ls -l kept; cmp kept/conv.bin kept/new.bin | head -1 || true
+          for x in new conv; do SET=city,mid LIMIT=20 bin/qbench-new run kept/$x.bin trial/q60.txt kept/$x.txt | cut -c1-120; done; diff <(grep -v '^I ' kept/new.txt) <(grep -v '^I ' kept/conv.txt) | wc -l
