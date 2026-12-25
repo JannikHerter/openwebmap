@@ -105,7 +105,7 @@ data class ForecastUi(
     val hour: ForecastMapHour? get() = answer?.let { hourOf(it.hours, chosen) }
 
     /** (Never the wind's colours under the temperature's legend.) */
-    val shown: ShownForecast? get() = loaded?.takeIf { it.hour.field == field }
+    val shown: ShownForecast? get() = loaded?.takeIf { it.hour.field == this.field }
     val current: Boolean get() = shown != null && shown?.id == hour?.id
 }
 
