@@ -4454,8 +4454,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 .forecast-hours {
+  /* (holds the visually hidden words: without it they would widen the page, not the row) */
+  position: relative;
   display: flex;
-  gap: 4px;
+  gap: 8px;
   list-style: none;
   margin: 8px 0 4px;
   padding: 0;
@@ -4470,6 +4472,12 @@ details[open] > summary:not(.plain)::after {
   min-width: 44px;
   /* "11:00 م" on one line; the row scrolls */
   white-space: nowrap;
+}
+
+.forecast-value {
+  /* a dry hour keeps the line, so that the wind stays in its row */
+  min-block-size: 1lh;
+  font-size: 0.9em;
 }
 
 .forecast-days {
