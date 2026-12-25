@@ -106,7 +106,8 @@ export const SOURCES: Record<string, Source> = {
     query: ['[admin_level=6]["ref:nuts:3"~"^HU"]'],
     match: (t) => /^HU\d{3}$/.test(t["ref:nuts:3"] ?? "") && t.admin_level === "6",
     count: 20,
-    // (the service still warns for HU10, which Budapest and Pest were together until 2018)
+    // The service still warns for HU10. NUTS 2016 split it into HU11 (Budapest) and HU12 (Pest):
+    // Eurostat's table NUTS2013-NUTS2016, Regulation (EU) 2016/2066, applied from 1 January 2018
     codes: (t) => {
       const region = t["ref:nuts:3"]?.slice(0, 4) ?? "";
       return region === "HU11" || region === "HU12" ? [region, "HU10"] : [region];
