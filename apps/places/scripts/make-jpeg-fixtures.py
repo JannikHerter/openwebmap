@@ -5,8 +5,9 @@ the image, 4:2:2 and 4:4:4 with the standard ones) and the baseline variants aro
 restart markers), cut by jpeg-crop.ts. libjpeg (djpeg, without smoothing the colours) must
 decode every tile to exactly the pixels of its part of the image; then the tiles' SHA-256 go
 to cut.json, for the test.
+`<name>.png` has the pixels libjpeg decodes, for apps/places/test/jpeg-decode.test.ts.
 `progressive.jpg` can't be cut. `flat-2x2.jpg` and `flat-2x1.jpg`: tiles of 256 px, each of one
-colour.
+colour; `flat-parts.jpg`: one tile of the same four.
 
     python3 -I apps/places/scripts/make-jpeg-fixtures.py    (needs Pillow, djpeg and Node)
 """
@@ -59,6 +60,7 @@ for name, (im, options) in variants.items():
         continue
     with open(path, "rb") as f:
         whole = pixels(f.read())
+    whole.save(os.path.join(OUT, f"{name}.png"), optimize=True)
     cut = subprocess.run(
         ["node", "--input-type=module", "-e", CUT, path],
         cwd=os.path.join(HERE, "..", "src"), capture_output=True, check=True, text=True,
@@ -77,3 +79,4 @@ for i, colour in enumerate([(200, 30, 30), (30, 200, 30), (30, 30, 200), (200, 2
     flat.paste(colour, (i % 2 * 256, i // 2 * 256, i % 2 * 256 + 256, i // 2 * 256 + 256))
 flat.save(os.path.join(OUT, "flat-2x2.jpg"), quality=75, optimize=True)
 flat.crop((0, 0, 512, 256)).save(os.path.join(OUT, "flat-2x1.jpg"), quality=75, optimize=True)
+flat.resize((256, 256), Image.Resampling.NEAREST).save(os.path.join(OUT, "flat-parts.jpg"), quality=75)

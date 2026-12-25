@@ -40,6 +40,7 @@ import {
   type TransitStop,
   type VehicleKind,
 } from "./motis.ts";
+import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
 import { transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
@@ -197,7 +198,7 @@ export function TransitDateTime() {
 }
 
 /** Now, rounded up to the next 5 minutes (a nicer default in the time field). */
-function roundedNow(): number {
+export function roundedNow(): number {
   const step = 5 * 60_000;
   return Math.ceil(Date.now() / step) * step;
 }
@@ -479,6 +480,13 @@ function ItineraryOption({
       <LegChips itinerary={itinerary} />
       <WalkWarnings itinerary={itinerary} />
       <RiskyChange itinerary={itinerary} />
+      {/* (a ride's own are with it: here only what may keep one from boarding or getting off) */}
+      <NoticeLine
+        notices={itinerary.legs.flatMap((l) => [
+          ...(l.from.notices ?? []),
+          ...(l.to.notices ?? []),
+        ])}
+      />
       {ride ? (
         <span className="itinerary-meta muted">
           {rentalLabel(ride)}
@@ -718,6 +726,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
         vehicle={leg.vehicle}
       />
       <div className="leg-body">
+        <Notices notices={leg.from.notices?.filter((x) => !x.general)} at={leg.from.lngLat} />
         <div className="leg-line">
           <LineChip leg={leg} />
           {leg.headsign ? <span className="headsign">{leg.headsign}</span> : null}
@@ -727,11 +736,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
           <div className="small">{t(leg.secondClassDepartureForecast)}</div>
         ) : null}
         {leg.stayOn ? <div className="hint">{t("stayOnBoard")}</div> : null}
-        {leg.alerts.map((a) => (
-          <p key={a} className="leg-alert">
-            <Icon name="warning" size={14} /> {a}
-          </p>
-        ))}
+        <Notices notices={leg.notices.filter((x) => !x.general)} at={leg.from.lngLat} />
         <details className="leg-stops">
           <summary>
             {n === 0 ? t("noIntermediateStops") : tn("stops", n)}
@@ -761,6 +766,9 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
         color={leg.color}
         vehicle={leg.vehicle}
       />
+      <div className="stop-notices">
+        <Notices notices={leg.to.notices?.filter((x) => !x.general)} at={leg.to.lngLat} />
+      </div>
     </li>
   );
 }
@@ -959,6 +967,16 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
           );
         })}
       </ol>
+      {itinerary.legs[0] ? (
+        <GeneralNotices
+          notices={itinerary.legs.flatMap((l) => [
+            ...l.notices,
+            ...(l.from.notices ?? []),
+            ...(l.to.notices ?? []),
+          ])}
+          at={itinerary.legs[0].from.lngLat}
+        />
+      ) : null}
     </>
   );
 }

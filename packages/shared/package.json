@@ -7,9 +7,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./addresses": "./src/addresses.ts",
+    "./closed-areas": "./src/closed-areas.ts",
+    "./closed-boxes": "./src/closed-boxes.ts",
     "./coarser-tile": "./src/coarser-tile.ts",
     "./countries": "./src/countries.ts",
     "./errors": "./src/errors.ts",
+    "./feeds": "./src/feeds.ts",
     "./geo": "./src/geo.ts",
     "./licenses": "./src/licenses.ts",
     "./limits": "./src/limits.ts",

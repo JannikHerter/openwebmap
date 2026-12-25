@@ -24,6 +24,7 @@ import {
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
+import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
 import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
@@ -41,7 +42,7 @@ import {
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { HOUR } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { type Failure, failureOf, withTimeout } from "../lib/http.ts";
 import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
@@ -71,7 +72,7 @@ import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
-import { fitPadding, mapPadding } from "./layout.ts";
+import { fitPadding, fitWhenTaller, mapPadding } from "./layout.ts";
 import {
   type Attr,
   byRelevance,
@@ -553,14 +554,8 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
     return x >= left && x <= width - right && y >= top && y <= height - bottom;
   });
   if (inView) return;
-  const [w, s, e, n] = bboxOf(pts);
-  map.fitBounds(
-    [
-      [w, s],
-      [e, n],
-    ],
-    { ...fitPadding(map), maxZoom: 16, duration: 600 },
-  );
+  const box = bboxOf(pts);
+  fitWhenTaller(map, () => map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 }));
 }
 
 /**
@@ -582,6 +577,7 @@ export function CategoryPanel() {
     brand,
     nearbyIntent,
     nearbyList: saved,
+    options: routeOptions,
   } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
   const section = useRef<HTMLElement>(null);
@@ -592,7 +588,7 @@ export function CategoryPanel() {
   const lastComplete = useRef<Nearby[]>([]);
   const lastFeeds = useRef<AreaFeeds>([]);
   const [status, setStatus] = useState<
-    "loading" | "adding" | "ready" | "error" | "zoom-in" | "no-location"
+    "loading" | "adding" | "ready" | Failure | "zoom-in" | "no-location"
   >("loading");
   const [hours, setHours] = useState(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
   const openOnly = hours !== false;
@@ -628,6 +624,10 @@ export function CategoryPanel() {
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(
     saved?.chargerFilters ?? new Set(),
   );
+  const ownCar = chosenElectric(useVehicles()[0], routeOptions);
+  const forOwnCar =
+    ownCar?.plugs.length === chargerFilters.size &&
+    ownCar.plugs.every((plug) => chargerFilters.has(plug));
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
@@ -860,7 +860,7 @@ export function CategoryPanel() {
         if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setStatus("error");
+        if ((err as Error).name !== "AbortError") setStatus(failureOf(err));
       });
     return () => controller.abort();
   }, [center, brand, map]);
@@ -1109,7 +1109,8 @@ export function CategoryPanel() {
           );
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
+        if ((err as Error).name !== "AbortError" && !controller.signal.aborted)
+          setStatus(failureOf(err));
         controller.abort(); // a failed radius lookup can leave name searches in flight
       });
     return () => controller.abort();
@@ -1244,7 +1245,7 @@ export function CategoryPanel() {
   const title = brand ? brand.name : anchor ? nearbyTitle(anchor) : t("nearby");
   const looking = defs.length > 0 || !!brand;
   // (a search that failed leaves the last rows, and nobody fills in their hours any more)
-  const linesPending = evaluated?.pending && status !== "error";
+  const linesPending = evaluated?.pending && status !== "error" && status !== "too-many";
 
   return (
     <section ref={section} className="category">
@@ -1317,6 +1318,16 @@ export function CategoryPanel() {
       {categories.includes("charging") ? (
         <fieldset className="charger-filters">
           <legend>{t("chargerFilters")}</legend>
+          {ownCar ? (
+            <button
+              type="button"
+              className={`chip-button${forOwnCar ? " active" : ""}`}
+              aria-pressed={forOwnCar}
+              onClick={() => setChargerFilters(new Set(forOwnCar ? [] : ownCar.plugs))}
+            >
+              {t("chargerFits", { name: ownCar.name })}
+            </button>
+          ) : null}
           {CHARGER_FILTERS.filter(
             ({ id }) =>
               chargerFilters.has(id) ||
@@ -1432,6 +1443,7 @@ export function CategoryPanel() {
         <p className="muted">{t("searching")}</p>
       ) : null}
       {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&

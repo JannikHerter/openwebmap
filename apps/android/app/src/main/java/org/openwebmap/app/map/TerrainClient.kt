@@ -29,7 +29,8 @@ internal class TerrainClient(
     private val language: String,
     private val layers: MapLayers,
     private val center: LngLat,
-    private val initialCamera: String,
+    /** For terrain.mjs: "lon,lat,zoom,bearing,pitch", then the served region "west,south,east,north". */
+    private val start: String,
     private val onView: (String) -> Unit,
     private val onFailure: () -> Unit,
 ) : WebViewClient() {
@@ -49,7 +50,7 @@ internal class TerrainClient(
                 if (data == "failed") onFailure() else onView(data)
             }
         })
-        view.postWebMessage(WebMessage(initialCamera, arrayOf(remote)), STYLE_ORIGIN.toUri())
+        view.postWebMessage(WebMessage(start, arrayOf(remote)), STYLE_ORIGIN.toUri())
     }
 
     fun zoomBy(delta: Double) = port?.postMessage(WebMessage(delta.toString()))

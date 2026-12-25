@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { findWaysOn, type IfMissed, lateChance, stationOffsets, suggest } from "../src/changes.ts";
-import type { MotisItinerary, MotisLeg } from "../src/motis.ts";
+import {
+  findWaysOn,
+  type IfMissed,
+  lateChance,
+  stationOffsets,
+  suggest,
+  waysAhead,
+} from "../src/changes.ts";
+import type { Departure, MotisItinerary, MotisLeg } from "../src/motis.ts";
 
 const T0 = Date.parse("2026-12-28T08:00:00Z");
 /** Minutes after 8:00. */
@@ -42,21 +49,24 @@ const lines = (it: MotisItinerary | undefined) =>
 const missed = (it: MotisItinerary | undefined, ride: string) =>
   it?.legs.find((l) => l.tripId === ride)?.ifMissed as IfMissed | undefined;
 
+const stopped = (now: boolean) => (now ? AbortSignal.abort() : new AbortController().signal);
+const minute = (d: Departure) => (Date.parse(d.time) - T0) / 60_000;
+
 /** Plans with a search that knows the ways on by the minute they are asked for. */
 async function run(
   trips: MotisItinerary[],
   ways: Record<number, MotisItinerary[]> = {},
   arriveBy = false,
 ) {
-  const asked: URLSearchParams[] = [];
+  const asked: Array<{ query: URLSearchParams; departures: Departure[] }> = [];
   const out = await suggest(trips, {
     query: new URLSearchParams({ numItineraries: "5", pageCursor: "x", transitModes: "BUS" }),
     arriveBy,
     firstPage: true,
     signal: new AbortController().signal,
-    search: async (q) => {
-      asked.push(q);
-      return ways[(Date.parse(q.get("time") ?? "") - T0) / 60_000] ?? [];
+    search: async (query, departures) => {
+      asked.push({ query, departures });
+      return departures.map((d) => ways[minute(d)] ?? []);
     },
   });
   return { out, asked, recommended: lines(out.find((t) => t.recommended)) };
@@ -73,16 +83,30 @@ describe("missed changes", () => {
     });
     expect(lines(missed(out[0], "RE 5")?.itinerary)).toEqual(["S 2", "IC 9"]);
     // from after the missed train, with the options of the plan but not its page
-    expect(asked[0]?.get("transitModes")).toBe("BUS");
-    expect(asked[0]?.get("pageCursor")).toBeNull();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.query.get("transitModes")).toBe("BUS");
+    expect(asked[0]?.query.get("pageCursor")).toBeNull();
   });
 
   it("says when there is no way on, after looking at the whole day", async () => {
-    const { out, asked } = await run([
-      trip(["ICE 1", "A", 0, "X", 60], ["RB 9", "X", 66, "B", 120]),
-    ]);
+    const { out, asked } = await run(
+      [
+        trip(["ICE 1", "A", 0, "X", 60], ["RB 9", "X", 66, "B", 120]),
+        trip(["ICE 2", "A", 0, "Y", 60], ["RB 8", "Y", 67, "B", 120]),
+      ],
+      { 68: [trip(["RB 7", "Y", 100, "B", 160])] },
+    );
     expect(missed(out[0], "RB 9")).toEqual({ risky: true });
-    expect(asked.map((q) => q.has("maxTravelTime"))).toEqual([true, false]);
+    expect(missed(out[1], "RB 8")?.itinerary).toBeDefined();
+    // both at once until two hours later than planned, then what is missing until a day later
+    const limits = asked.map((a) => a.departures.map((d) => [minute(d), d.maxTravelTime]));
+    expect(limits).toEqual([
+      [
+        [67, 53 + 120],
+        [68, 52 + 120],
+      ],
+      [[67, undefined]],
+    ]);
   });
 
   it("asks nothing for a change with plenty of time, nor where one stays seated", async () => {
@@ -103,7 +127,39 @@ describe("missed changes", () => {
       ],
       { 67: [trip(["RE 6", "X", 80, "B", 130])] },
     );
-    expect(asked).toHaveLength(1);
+    expect(asked.map((a) => a.departures.length)).toEqual([1]);
+  });
+
+  it("doesn't ask again for what was looked up ahead, but for what failed or is another trip now", async () => {
+    const change = (n: number, end = 120) =>
+      trip([`RE ${n}`, "A", 0, "X", 60], [`IC ${n}`, "X", 60 + n, "B", end]);
+    const never = new AbortController().signal;
+    const asked: number[] = [];
+    let failing = true;
+    const search = async (_: URLSearchParams, departures: Departure[]) =>
+      departures.map(({ time }) => {
+        const min = (Date.parse(time) - T0) / 60_000;
+        asked.push(min);
+        if (min === 66 && failing) return undefined;
+        return [trip([`after ${min}`, "X", min + 5, "B", 200])];
+      });
+    const query = new URLSearchParams();
+    // the one after 64 arrives later than it seemed at first, the one after 68 wasn't known yet
+    const ahead = waysAhead([change(4), change(5), change(6)], query, search, never);
+    await ahead.ways;
+    expect(asked.splice(0).sort()).toEqual([65, 66, 67]);
+    failing = false;
+    const ways = await findWaysOn(
+      [change(4, 130), change(5), change(6), change(7)],
+      query,
+      search,
+      never,
+      ahead,
+    );
+    expect(asked.sort()).toEqual([65, 66, 68]);
+    expect([...ways.values()].map((w) => lines(w ?? undefined)?.[0]).sort()).toEqual(
+      [65, 66, 67, 68].map((min) => `after ${min}`),
+    );
   });
 
   it("warns of the worst of several small risks, not of one alone", async () => {
@@ -157,8 +213,9 @@ describe("missed changes", () => {
       ),
     );
     const { asked } = await run(trips, {});
-    const minutes = asked.map((q) => (Date.parse(q.get("time") ?? "") - T0) / 60_000);
-    expect(new Set(minutes)).toEqual(new Set([65, 66, 67, 68, 69, 70]));
+    // (two of them at a time)
+    const minutes = asked[0]?.departures.map(minute);
+    expect(minutes).toEqual([65, 65, 66, 66, 67, 67, 68, 68, 69, 69, 70, 70]);
   });
 
   it("keeps the trips when a search fails or takes too long", async () => {
@@ -171,6 +228,11 @@ describe("missed changes", () => {
       new AbortController().signal,
     );
     expect(failing.size).toBe(0);
+    // no time for this one: that isn't the same as no way on
+    const late = await findWaysOn([it0], query, async () => [undefined], stopped(false));
+    expect(late.size).toBe(0);
+    const never = await findWaysOn([it0], query, async () => [[]], stopped(true));
+    expect(never.size).toBe(0);
     const stop = new AbortController();
     const hanging = findWaysOn([it0], query, () => new Promise(() => stop.abort()), stop.signal);
     expect((await hanging).size).toBe(0);

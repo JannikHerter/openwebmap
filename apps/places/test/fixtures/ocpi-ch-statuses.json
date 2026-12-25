@@ -1,0 +1,54 @@
+{
+  "data": [
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "location_id": "10",
+      "evse_uid": "1",
+      "status": "AVAILABLE",
+      "last_updated": "2026-12-04T10:00:00Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXA",
+      "location_id": "1001",
+      "evse_uid": "11",
+      "status": "AVAILABLE",
+      "last_updated": "2026-12-24T17:40:11Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "location_id": "8",
+      "evse_uid": "1",
+      "status": "AVAILABLE",
+      "last_updated": "2026-12-25T06:12:40.120Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "location_id": "8",
+      "evse_uid": "2",
+      "status": "CHARGING",
+      "last_updated": "2026-12-25T07:58:03Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXA",
+      "location_id": "1001",
+      "evse_uid": "12",
+      "status": "CHARGING",
+      "last_updated": "2026-12-25T08:01:30Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXA",
+      "location_id": "1002",
+      "evse_uid": "13",
+      "status": "AVAILABLE",
+      "last_updated": "2026-12-25T08:12:51.565Z"
+    }
+  ],
+  "status_code": 1000,
+  "timestamp": "2026-12-25T08:14:59Z"
+}

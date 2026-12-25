@@ -23,6 +23,26 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://opentransportdata.swiss/en/terms-of-use/",
   },
   {
+    name: "Schedule data created and provided by Municipality of Tirana, Directorate of Transportation and Road Traffic",
+    licence: "CC BY-SA 4.0",
+    url: "https://urbani.tirana.al",
+  },
+  {
+    name: "ÖBB-Personenverkehr AG",
+    licence: "CC BY 4.0",
+    url: "https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~",
+  },
+  {
+    name: "Sofia Municipality",
+    licence: "CC BY 4.0",
+    url: "https://www.sofia.bg/bg/transport-data",
+  },
+  {
+    name: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+    url: "https://www.traffic4cyprus.org.cy/dataset/publictransportstatic",
+  },
+  {
     name: "KORDIS JMK, Data Brno",
     licence: "CC BY 4.0",
     url: "https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about",
@@ -38,6 +58,46 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://opendata.plzen.eu/public/opendata/detail/187",
   },
   {
+    name: "Rejseplanen",
+    licence: "CC BY 4.0",
+    url: "https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs",
+  },
+  {
+    name: "Ferrocarrils de la Generalitat de Catalunya",
+    licence: "CC BY 4.0",
+    url: "https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/",
+  },
+  {
+    name: "Powered by CRTM (Consorcio Regional de Transportes de Madrid)",
+    licence: "CRTM open data",
+    url: "https://www.crtm.es/licencia-de-uso",
+  },
+  {
+    name: "Ayuntamiento de Málaga (EMT)",
+    licence: "CC BY 4.0",
+    url: "https://datosabiertos.malaga.eu/dataset/lineas-y-horarios-bus-google-transit",
+  },
+  {
+    name: "Consorci de Transports de Mallorca",
+    licence: "CC BY 4.0",
+    url: "https://www.tib.org/en/sobre-ctm/portal-de-transparencia/dades-obertes",
+  },
+  {
+    name: "Consorcio de Transportes de Bizkaia (CTB)",
+    licence: "CC BY 4.0",
+    url: "https://data.ctb.eus/en/pages/legal-notice",
+  },
+  {
+    name: "Renfe Operadora",
+    licence: "CC BY 4.0",
+    url: "https://data.renfe.com/dataset/horarios-de-alta-velocidad-larga-distancia-y-media-distancia",
+  },
+  {
+    name: "Ajuntament de València",
+    licence: "CC BY 4.0",
+    url: "https://opendata.vlci.valencia.es/dataset/google-transit-lines-stops-bus-schedules",
+  },
+  {
     name: "BlaBlaCar Bus",
     licence: "ODbL 1.0",
     url: "https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen",
@@ -46,6 +106,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Flixbus France",
     licence: "ODbL 1.0",
     url: "https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1",
+  },
+  {
+    name: "Fintraffic",
+    licence: "CC BY 4.0",
+    url: "https://www.digitraffic.fi/en/terms-of-service/",
   },
   {
     name: "COMMUNAUTE DE COMMUNES COEUR DE MAURIENNE ARVAN",
@@ -1072,6 +1137,121 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
   },
+  {
+    name: "Zagrebački električni tramvaj d.o.o.",
+    licence: "Otvorena dozvola",
+    url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
+  },
+  {
+    name: "National Transport Authority (Ireland)",
+    licence: "CC BY 4.0",
+    url: "https://www.transportforireland.ie/transitData/PT_Data.html",
+  },
+  {
+    name: "Based on data from ASHB (Strætó)",
+    licence: "Strætó open data",
+    url: "https://www.straeto.is/en/open-data",
+  },
+  {
+    name: "Regione Calabria",
+    licence: "CC BY 4.0",
+    url: "https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536",
+  },
+  {
+    name: "Comune di Genova",
+    licence: "CC BY 4.0",
+    url: "https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee",
+  },
+  {
+    name: "Regione Puglia",
+    licence: "CC BY 4.0",
+    url: "https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b",
+  },
+  {
+    name: "Comune di Milano",
+    licence: "CC BY 4.0",
+    url: "https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79",
+  },
+  {
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
+  },
+  {
+    name: "Regione Toscana",
+    licence: "CC BY 4.0",
+    url: "https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb",
+  },
+  {
+    name: "Provincia Autonoma di Trento",
+    licence: "CC BY 4.0",
+    url: "https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572",
+  },
+  {
+    name: "Lithuanian Transport Safety Administration",
+    licence: "CC BY 4.0",
+    url: "https://data.gov.lt/datasets/1929/",
+  },
+  {
+    name: "Autotransporta direkcija",
+    licence: "CC0",
+    url: "https://data.gov.lv/dati/lv/dataset?q=gtfs",
+  },
+  {
+    name: "Entur",
+    licence: "NLOD 2.0",
+    url: "https://developer.entur.org/stops-and-timetable-data",
+  },
+  {
+    name: "ZTM Gdańsk",
+    licence: "CC BY 4.0",
+    url: "https://ckan.multimediagdansk.pl/dataset/tristar",
+  },
+  {
+    name: "ZTP w Krakowie",
+    licence: "CC BY 4.0",
+    url: "https://gtfs.ztp.krakow.pl/",
+  },
+  {
+    name: "ZDiTM Szczecin",
+    licence: "CC0",
+    url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
+  },
+  {
+    name: "Carris Metropolitana (TML)",
+    licence: "CC BY 4.0",
+    url: "https://github.com/carrismetropolitana/gtfs",
+  },
+  {
+    name: "Cascais Próxima",
+    licence: "CC BY 4.0",
+    url: "https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/",
+  },
+  {
+    name: "Grad Beograd",
+    licence: "SODL",
+    url: "https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/",
+  },
+  {
+    name: "Grad Niš",
+    licence: "SODL",
+    url: "https://data.gov.rs/sr/datasets/javni-prevoz-i-gtfs/",
+  },
+  {
+    name: "Trafiklab (Samtrafiken)",
+    licence: "CC0",
+    url: "https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/",
+  },
+  {
+    name: "Družba za upravljanje javnega potniškega prometa (DUJPP), file corrected by derp-si",
+    licence: "CC BY-SA 4.0",
+    url: "https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d",
+  },
+  {
+    name: "Hlavné mesto SR Bratislava",
+    licence: "CC BY 4.0",
+    url: "https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about",
+  },
 ];
 
 /** The publishers of their delays and alerts, whose licence can be another one. */
@@ -1085,6 +1265,16 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "OpenOV",
     licence: "CC0",
     url: "https://gtfs.openov.nl/LICENSE.TXT",
+  },
+  {
+    name: "Sofia Municipality",
+    licence: "CC BY 4.0",
+    url: "https://www.sofia.bg/bg/transport-data",
+  },
+  {
+    name: "Ferrocarrils de la Generalitat de Catalunya",
+    licence: "CC BY 4.0",
+    url: "https://dadesobertes.fgc.cat/explore/dataset/trip-updates-gtfs_realtime/",
   },
   {
     name: "Communauté de Communes du Sud Corse",
@@ -1510,5 +1700,10 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Keolis Menton Riviera",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-reseau-zest",
+  },
+  {
+    name: "ZDiTM Szczecin",
+    licence: "CC0",
+    url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
   },
 ];
