@@ -16,13 +16,14 @@ import type { SavedPlace } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
-import { useDispatch } from "../state.tsx";
+import { useAppState, useDispatch } from "../state.tsx";
 import { AddressText } from "./AddressText.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Icon } from "./Icon.tsx";
 
 // The card needs the map's view. Its country outlines can wait for the map.
 const AreaCard = lazyNamed(() => import("./AreaCard.tsx"), "AreaCard");
+const FileRow = lazyNamed(() => import("../file/FileView.tsx"), "FileRow");
 
 /** Where the car was parked: set when car navigation arrives (nav/Navigation.tsx). */
 export interface ParkingSpot {
@@ -128,6 +129,7 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
 export function HomePanel() {
   const map = useMap();
   const dispatch = useDispatch();
+  const { file } = useAppState();
   const [saved] = useSaved();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   /** The list whose "Share list" dialog is open ("" for the general one). */
@@ -139,6 +141,7 @@ export function HomePanel() {
   return (
     <div className="home">
       <SharedListSection />
+      {file ? <FileRow /> : null}
       {/* (not under a shared list: it would grow the panel over the list's fitted dots) */}
       {map && sharedList?.status !== "ready" ? (
         <ErrorBoundary inline>

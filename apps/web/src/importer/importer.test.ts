@@ -67,7 +67,9 @@ describe("files of other apps", () => {
   });
 
   it("has an expectation for every file", () => {
-    const files = readdirSync(FIXTURES).filter((f) => !/^(README\.md|expected\.json)$/.test(f));
+    const files = readdirSync(FIXTURES).filter(
+      (f) => !/^(README\.md|expected\.json|drawings)$/.test(f),
+    );
     expect(files.toSorted()).toEqual(Object.keys(expected).toSorted());
   });
 

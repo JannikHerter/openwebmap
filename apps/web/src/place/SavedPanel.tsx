@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { FILE_TYPES, openFiles } from "../file/intake.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -35,6 +36,7 @@ function Lists() {
   const dispatch = useDispatch();
   const [hidden, setHidden] = useHiddenLists();
   const groups = groupByList(saved);
+  const picker = useRef<HTMLInputElement>(null);
   return (
     <section className="saved-panel" aria-label={t("savedPlaces")}>
       <h2>{t("savedPlaces")}</h2>
@@ -70,6 +72,25 @@ function Lists() {
         <p className="status">{t("noSavedPlaces")}</p>
       )}
       <p className="hint">{t("savedHint")}</p>
+      <div className="saved-actions">
+        <button type="button" className="action" onClick={() => picker.current?.click()}>
+          <Icon name="map" size={16} />
+          <span>{t("openFile")}</span>
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          accept={FILE_TYPES}
+          multiple
+          hidden
+          onChange={(e) => {
+            openFiles([...(e.target.files ?? [])]);
+            // the same file can be picked again
+            e.target.value = "";
+          }}
+        />
+      </div>
+      <p className="hint">{t("fileHint")}</p>
     </section>
   );
 }

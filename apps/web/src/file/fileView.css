@@ -1,0 +1,38 @@
+/* An opened file: loaded with its panel, after styles.css. */
+
+.file-panel {
+  display: grid;
+  gap: 8px;
+  /* (a name without a space would widen it) */
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.file-panel :is(h2, h3, p) {
+  margin: 0;
+}
+
+/* (it gets the focus from code, for screen readers) */
+.file-panel h2 {
+  outline: none;
+}
+
+.file-panel h3 {
+  margin-block-start: 8px;
+  font-size: 1em;
+}
+
+.file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.file-panel .place-list li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 52px;
+}
+
+.file-panel .list-item[aria-pressed="true"] {
+  background: var(--accent-soft);
+}

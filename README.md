@@ -22,6 +22,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
 - **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
   routes along a GPX track.
+- **Your own files**: open a GPX, KML or GeoJSON file to look at it on the map, with length,
+  climb and height profile. It stays on your device.
 - **Reachable within**: the area you can reach from a place in 10–60 min, per mode.
 - **Live traffic**: closures, roadworks, jams and measured speeds from road authorities,
   shown on the map *and used by the router*. Every report shows where it came from and how

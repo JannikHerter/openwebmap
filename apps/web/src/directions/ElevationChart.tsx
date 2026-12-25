@@ -1,30 +1,55 @@
 import type * as maplibregl from "maplibre-gl";
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { cumulative, pointAlong } from "../lib/geo.ts";
+import { cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
-import type { Route } from "./valhalla.ts";
+import type { ElevationProfile, Route } from "./valhalla.ts";
 
 const W = 300;
 const H = 72;
 
-/**
- * Elevation profile of a bike/walking route: one series as a 2px line over a light wash,
- * a hairline baseline, min/max labels in text colours. Hovering (or touching) shows a
- * crosshair with distance + height and a marker at that point on the map.
- */
+/** The elevation profile of a bike or walking route. */
 export function ElevationChart({ route }: { route: Route }) {
+  const { shape, elevation } = route;
+  const cum = useMemo(() => (elevation ? cumulative(shape) : []), [shape, elevation]);
+  if (!elevation) return null;
+  const { distancesM } = elevation;
+  const scale = (cum.at(-1) ?? 0) / (distancesM.at(-1) || 1);
+  return (
+    <ProfileChart
+      profile={elevation}
+      pointOf={(i) => pointAlong(shape, cum, (distancesM[i] ?? 0) * scale).point}
+    />
+  );
+}
+
+/**
+ * Heights along a line: one series as a 2px line over a light wash,
+ * a hairline baseline, min/max labels in text colours. Hovering (or touching) shows a
+ * crosshair with distance + height and a marker at that point on the map (`pointOf` a sample).
+ * `starts`: the samples a new line begins at, after a gap in a track.
+ */
+export function ProfileChart({
+  profile,
+  pointOf,
+  starts,
+}: {
+  profile: ElevationProfile;
+  pointOf: (sample: number) => LngLat | undefined;
+  starts?: readonly number[];
+}) {
   const { formatDistance } = useDistances();
-  const profile = route.elevation;
   const map = useMap();
   const [hover, setHover] = useState<number | undefined>();
   const marker = useRef<maplibregl.Marker | null>(null);
-  const cum = useMemo(() => (profile ? cumulative(route.shape) : []), [route.shape, profile]);
+  const point = hover === undefined ? undefined : pointOf(hover);
+  // a new profile (another track, the file's heights) may have fewer samples
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only then
+  useEffect(() => setHover(undefined), [profile]);
 
   const geometry = useMemo(() => {
-    if (!profile) return undefined;
     const { distancesM: xs, heightsM: ys } = profile;
     const total = xs[xs.length - 1] ?? 1;
     const min = Math.min(...ys);
@@ -35,34 +60,32 @@ export function ElevationChart({ route }: { route: Route }) {
     const top = floor + span * 1.2;
     const x = (d: number) => (d / total) * W;
     const y = (h: number) => H - ((h - floor) / (top - floor)) * H;
-    const line = xs.map((d, i) => `${i ? "L" : "M"}${x(d).toFixed(1)},${y(ys[i] ?? 0).toFixed(1)}`);
+    const line = xs.map((d, i) => `${x(d).toFixed(1)},${y(ys[i] ?? 0).toFixed(1)}`);
+    const breaks = new Set(starts);
     return {
-      line: line.join(""),
-      area: `${line.join("")}L${W},${H}L0,${H}Z`,
+      line: line.map((at, i) => `${!i || breaks.has(i) ? "M" : "L"}${at}`).join(""),
+      area: `M${line.join("L")}L${W},${H}L0,${H}Z`,
       min,
       max,
       total,
       x,
       y,
     };
-  }, [profile]);
+  }, [profile, starts]);
 
   // map marker at the hovered point
   useEffect(() => {
-    if (!map || hover === undefined || !profile) {
+    if (!map || !point) {
       marker.current?.remove();
       marker.current = null;
       return;
     }
-    const along =
-      (profile.distancesM[hover] ?? 0) * ((cum[cum.length - 1] ?? 0) / (geometry?.total || 1));
-    const { point } = pointAlong(route.shape, cum, along);
     if (!marker.current) {
       const el = document.createElement("div");
       el.className = "marker elevation-marker";
       marker.current = new gl.Marker({ element: el }).setLngLat(point).addTo(map);
     } else marker.current.setLngLat(point);
-  }, [map, hover, profile, route.shape, cum, geometry]);
+  }, [map, point?.[0], point?.[1]]);
   useEffect(
     () => () => {
       marker.current?.remove();
@@ -70,7 +93,6 @@ export function ElevationChart({ route }: { route: Route }) {
     [],
   );
 
-  if (!profile || !geometry) return null;
   const summary = t("elevationSummary", { up: profile.ascentM, down: profile.descentM });
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {

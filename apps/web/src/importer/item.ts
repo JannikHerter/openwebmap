@@ -9,6 +9,7 @@ import {
   sameName,
 } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
+import type { Shape } from "./shapes.ts";
 
 /*
  * What every importer reads a file into. Files are untrusted: only the fields below are taken,
@@ -35,6 +36,10 @@ export interface ImportItem {
 export interface Contents {
   items: ImportItem[];
   shapes?: boolean;
+  /** Those lines and areas, to look at (not of a CSV file). */
+  drawing?: Shape[];
+  /** The file ends in the middle: this is what there is of it. */
+  damaged?: boolean;
 }
 
 const OSM_LETTERS = { node: "n", way: "w", relation: "r" } as const;

@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { type Dispatch, useEffect, useLayoutEffect, useRef } from "react";
+import { FILE_LINE, FILE_POINTS, fileAt } from "../file/fileLayers.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
@@ -61,6 +62,8 @@ const POINTER_LAYERS = [
   "owm-nearby-dots",
   SAVED_LAYER,
   SAVED_NAMES_LAYER,
+  FILE_LINE,
+  FILE_POINTS,
 ];
 
 /**
@@ -210,11 +213,11 @@ function menuButton(label: string, onClick: () => void): HTMLButtonElement {
 
 export function MapInteractions() {
   const map = useMap();
-  const { picking, waypoints, view, place, measure, pendingLabel } = useAppState();
+  const { picking, waypoints, view, place, measure, pendingLabel, file } = useAppState();
   const panelView = usePanelView();
   const dispatch = useDispatch();
-  const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel });
-  stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel };
+  const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel, file });
+  stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel, file };
 
   // Choosing the same stop again must not revive a cancelled click's address lookup.
   const activePick = useRef<{ index: number }>(undefined);
@@ -362,8 +365,9 @@ export function MapInteractions() {
       if (overlays.length) return;
       const { panelView: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
-      // one of the user's own places: that one, not the map's label near it
-      const mine = savedAt(map, e.point);
+      const inFile = fileAt(map, e.point);
+      // one of the user's own places, or of an opened file: that one, not the map's label near it
+      const mine = savedAt(map, e.point) ?? stateRef.current.file?.places[inFile?.item ?? -1];
       const poi = mine ? savedLabel(mine) : poiAt(map, e.point);
       // a public transport line under the click: its popup, unless the line gives way
       const lines = TRANSIT_CLICK_LAYERS.filter((l) => map.getLayer(l));
@@ -391,7 +395,12 @@ export function MapInteractions() {
       if (target?.closest?.(".marker.start, .marker.via, .marker.end")) return;
 
       if (mine && !poi) {
-        dispatch({ type: "showPlace", place: mine, tapped: true });
+        const listed = currentView === "file" && ({ fromDirectory: true } as const);
+        dispatch({ type: "showPlace", place: mine, tapped: true, ...listed });
+        return;
+      }
+      if (inFile?.shape !== undefined && !poi && currentView !== "directions") {
+        dispatch({ type: "showFile", shape: inFile.shape });
         return;
       }
 

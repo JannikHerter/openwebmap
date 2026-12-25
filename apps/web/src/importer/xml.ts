@@ -18,7 +18,8 @@ const MAX_DEPTH = 100;
 /** The name without its namespace's prefix: "gpx:wpt" → "wpt". */
 export const localName = (name: string) => name.slice(name.indexOf(":") + 1);
 
-export function readXml(xml: string, reader: XmlReader): void {
+/** Returns whether the file is whole: one that ends in the middle leaves tags open. */
+export function readXml(xml: string, reader: XmlReader): boolean {
   const open: Array<{ name: string; text: string }> = [];
   const close = () => {
     const done = open.pop();
@@ -63,6 +64,7 @@ export function readXml(xml: string, reader: XmlReader): void {
     open.push({ name, text: "" });
     if (body.endsWith("/")) close();
   }
+  return !open.length;
 }
 
 /** The ">" that ends a tag: not one in an attribute. */

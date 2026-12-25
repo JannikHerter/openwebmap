@@ -305,7 +305,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   its files, KML/KMZ, GPX, GeoJSON and CSV, in the browser. `readFiles.ts` looks at the content,
   not the file's name, limits what a file may unpack to (20 MB each, 100 MB in all, which stops a
   ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader. The readers only turn
-  text into places, and count the lines and areas they leave out. Everything in a file is text to
+  text into places, and into lines and areas to look at (below). Everything in a file is text to
   show, HTML in a description included. Nothing is saved before the review
   (`ImportDialog.tsx`), which sorts the places into three groups:
   - *ready*: the file has the coordinates;
@@ -323,6 +323,25 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   the rest then. Our own GPX export keeps what GPX has no field for (further lists, home and
   work, the OSM id) in `<extensions>` as `owm:` elements, and the first list in `<type>`, where
   other apps look for it.
+- **Looking at a file** (`src/file`): a GPX, KML/KMZ or GeoJSON file dropped on the page, picked
+  under "Saved places" or opened with the installed app (`file_handlers` in the manifest, which
+  only Chromium on a computer knows: elsewhere the system doesn't offer us, and the two other ways
+  work) is drawn as it is. It has the importer's readers and limits (300,000 points and 5,000
+  shapes on top), in a worker (`readApart.ts`), so that a long recording doesn't stop the page.
+  - *Nothing is made up.* Each segment is a line of its own, nothing is drawn across a gap, and
+    a gap counts neither for the length nor for the climb. A track across the 180° line goes on
+    beyond 180° instead of around the world. The file's colours, icons and links are left out: they
+    would be requests to others.
+  - *Heights* are our terrain's (`heights.ts`), counted like a route's (ADR 0017), so two tracks
+    can be compared whatever recorded them; the file's own are one tap away, and stand in when the
+    terrain can't be read. The browser reads the tiles of the map's relief, at most 40: a long
+    track takes coarser ones. The server learns from it what it learns from a look at the map.
+  - *Work is bounded:* at most 20,000 height samples and 600 drawn profile points; the map gets
+    the lines once, and choosing another track only changes how they are painted.
+  - *Nothing is kept.* The file is in memory until it is closed or the page is loaded again, not
+    in `localStorage`, the history or the URL. "Save places…" is the importer's review, and
+    "Follow" gives the track to the router like the trip tools' "Follow a GPX track": from there
+    on it is a trip, its points go to our server, and it may leave the track where there is no road.
 - **Saved places on the map** (`src/place/SavedLayer.tsx`, `savedOnMap.ts`; `MapController`,
   `core/model/SavedOnMap.kt`): from zoom 10 on, each as a disc with the emoji of the user's
   label or of its first list that is switched on, with its name from zoom 13. They are a

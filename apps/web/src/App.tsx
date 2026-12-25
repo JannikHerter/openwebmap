@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
+import { takeFiles } from "./file/intake.ts";
 import { takeOverSearch } from "./first/handover.ts";
 import { firstMap } from "./first/started.ts";
 import { distanceM, type LngLat } from "./lib/geo.ts";
@@ -84,6 +85,9 @@ const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDia
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
+const FilePanel = lazyNamed(() => import("./file/FileView.tsx"), "FilePanel");
+const FileLayer = lazyNamed(() => import("./file/FileView.tsx"), "FileLayer");
+const FileOpener = lazyNamed(() => import("./file/FileView.tsx"), "FileOpener");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
@@ -288,7 +292,7 @@ function SearchBar({ opening }: { opening: boolean }) {
   function goBack() {
     if (view === "place") return closePlace();
     // (only opened from inside the app: from the home screen, or a list from all the lists)
-    if (view === "saved") return window.history.back();
+    if (view === "saved" || view === "file") return window.history.back();
     // A list around a place returns to that place. "Near me" has no place card.
     if (view === "category" && anchor && !anchor.isMyLocation)
       return dispatch({ type: "showPlace", place: anchor, searched });
@@ -659,6 +663,8 @@ function Panel({
       <SavedPanel />
     ) : view === "addPlace" ? (
       <AddPlacePanel />
+    ) : view === "file" ? (
+      <FilePanel />
     ) : (
       <HomePanel />
     );
@@ -703,9 +709,16 @@ function StreetSky() {
   ) : null;
 }
 
+/** Files dropped on the page, picked, or opened with the installed app: one way for all. */
+function FileIntake() {
+  const [files, setFiles] = useState<File[]>();
+  useEffect(() => takeFiles(setFiles), []);
+  return files ? <FileOpener files={files} onDone={() => setFiles(undefined)} /> : null;
+}
+
 export function App() {
   const state = useAppState();
-  const { view, measure, report, tripImport } = state;
+  const { view, measure, report, tripImport, file } = state;
   const onTrip = tripShown(state);
   const panelView = usePanelView();
   // before the first frame with both search boxes
@@ -766,6 +779,8 @@ export function App() {
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
+            {file ? <FileLayer /> : null}
+            <FileIntake />
             {view === "navigating" ? <Navigation onDriving3d={setDriving3d} /> : null}
           </ErrorBoundary>
           <ImageryCredit />
