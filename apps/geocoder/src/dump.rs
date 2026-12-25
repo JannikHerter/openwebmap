@@ -608,7 +608,12 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
     let kind = object_kind(d.address_type.as_deref(), d.rank_address);
     let country = d.country_code.map(|c| c.to_lowercase()).unwrap_or_default();
     let own = countries::languages(&country);
-    let known = importance >= KNOWN_IMPORTANCE || matches!(kind, "city" | "county" | "state" | "country");
+    // (a village that belongs to a town is a "district" there)
+    let settlement = d.osm_key.as_ref().is_some_and(|k| k.0 == "place")
+        && d.osm_value.as_ref().is_some_and(|v| matches!(&*v.0, "city" | "town" | "village"));
+    let known = importance >= KNOWN_IMPORTANCE
+        || settlement
+        || matches!(kind, "city" | "county" | "state" | "country");
     let more: &[String] = if known { &cfg.place_languages } else { &[] };
     let mut p = Place {
         osm: match (&d.object_type, d.object_id) {
@@ -836,6 +841,19 @@ mod tests {
         assert_eq!(p.extra.len(), 2);
         assert!(p.extent.is_none());
         assert_eq!(p.country, "de");
+    }
+
+    #[test]
+    fn a_village_of_a_town_keeps_its_names_in_more_languages() {
+        let polish = |key: &str, value: &str, kind: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"object_type":"N","object_id":1,"osm_key":"{key}","osm_value":"{value}","categories":[],"address_type":"{kind}","name":{{"name":"Harzé","name:pl":"Harze"}},"country_code":"be","centroid":[5.6,50.4]}}]}}"#
+            );
+            let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!("no place") };
+            p.names.contains_key("pl")
+        };
+        assert!(polish("place", "village", "district") && polish("place", "town", "city"));
+        assert!(!polish("place", "hamlet", "locality") && !polish("shop", "bakery", "house"));
     }
 
     /// The street names of an address line of the dump, and whether its context has `name`.
