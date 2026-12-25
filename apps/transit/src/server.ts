@@ -1,7 +1,9 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { FeedsResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
+import { TtlCache } from "./cache.ts";
 import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
@@ -11,6 +13,8 @@ import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { boardNotices, planNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
+import { HOUR_MS, type ReachQuery, reachedStops, thinned } from "./reach.ts";
+import { reachAreas } from "./reach-area.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";
 import { transitSources } from "./sources.ts";
 import { tourStarts } from "./tourstarts.ts";
@@ -24,6 +28,8 @@ export interface AppDeps extends PlanDeps {
   realtime?: Pick<RtRelay, "get" | "status">;
   /** Who publishes the running import's timetables (credits.ts). */
   credits?: CreditedFeed[];
+  /** From when until when the running import has timetables, epoch ms (for /v1/reach). */
+  timetable?: { from: number; until: number } | undefined;
   /** Plans computed at once, and waiting beyond that of the far and the near ones (more: 503). */
   maxPlans?: number;
   maxQueued?: number;
@@ -64,6 +70,15 @@ const STAGE_MIN_S = 3600;
 const STAGE_MAX_S = 10 * 3600;
 /** The trip there, at most: MOTIS' onetoall_max_travel_minutes (import-transit.sh). */
 const MAX_HIKE_TRAVEL_S = 3 * 3600;
+/** Travel-time areas (minutes), and how many at once: beyond, most of a country is in reach. */
+const REACH_CONTOUR = { min: 5, max: 90, most: 4 };
+/** Stops in an answer without areas. */
+const REACH_STOPS = 1500;
+/** Somebody switches between 30, 60 and 90 minutes and back: answers of up to 200 kB. */
+const REACH_KEPT = 20;
+const REACH_KEPT_MS = 10 * 60_000;
+/** Waiting for its turn (an answer takes up to 6 s then): the apps give up at 30 s. */
+const REACH_WAIT_MS = 15_000;
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
@@ -203,6 +218,82 @@ export function createApp(deps: AppDeps): Hono {
   // one at a time: a discovery reads MOTIS' answers of ~90,000 stops (~20 MB each) and looks
   // each stop up among the routes; the heap that takes is what the container has to spare
   const hikes = new Line(1, 1, 8);
+
+  // Where public transport takes one in time (reach.ts): the stops, or with `contours` the areas on
+  // the map. One at a time, and not next to a hike: the answers read are as big.
+  const kept = new TtlCache<string>(REACH_KEPT, REACH_KEPT_MS);
+  const salt = randomBytes(16);
+  app.get("/api/v1/reach", async (c) => {
+    const q = (k: string) => c.req.query(k);
+    const from = { lat: Number(q("lat") || Number.NaN), lon: Number(q("lon") || Number.NaN) };
+    const time = Number(q("time") ?? Date.now());
+    const contours = q("contours")?.split(",").map(Number);
+    const maxS = contours ? Math.max(...contours) * 60 : Number(q("max") ?? "3600");
+    const modes = q("transitModes");
+    if (!(Math.abs(from.lat) <= 90 && Math.abs(from.lon) <= 180) || !(Math.abs(time) < 8e15))
+      return c.json({ error: "lat, lon and time (epoch ms) needed" }, 400);
+    const { min, max, most } = REACH_CONTOUR;
+    if (contours && !(contours.length <= most && contours.every((m) => m >= min && m <= max)))
+      return c.json({ error: `contours: at most ${most}, ${min}–${max} min` }, 400);
+    if (!(maxS >= 300 && maxS <= MAX_HIKE_TRAVEL_S))
+      return c.json({ error: `max: 300–${MAX_HIKE_TRAVEL_S} s` }, 400);
+    if (modes !== undefined && !/^[A-Z_]+(,[A-Z_]+){0,40}$/.test(modes))
+      return c.json({ error: "transitModes: names of MOTIS' modes" }, 400);
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    const tooMany = () =>
+      c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    if (!limits.plans.take(client)) return tooMany();
+    // (no place somebody starts from is kept as such)
+    const key = createHash("sha256")
+      .update(salt)
+      .update(JSON.stringify([from, time, contours ?? maxS, modes]))
+      .digest("hex");
+    const json = { "content-type": "application/json" };
+    const known = kept.get(key);
+    if (known) return c.body(known, 200, json);
+    if (!limits.sharing.take(client)) return tooMany();
+    const { signal } = c.req.raw;
+    let leave: (() => void) | undefined;
+    try {
+      leave = await hikes.enter("near", Date.now() + REACH_WAIT_MS, signal);
+      const until = Date.now() + MAX_WAIT_MS;
+      const query: ReachQuery = { from, time, maxS, modes };
+      const turn = turnsIn(searches, "near", until);
+      const { timetable } = deps;
+      const outside = timetable && (time + HOUR_MS <= timetable.from || time >= timetable.until);
+      const found = outside
+        ? "outside-timetable"
+        : await reachedStops({ ...deps, turn }, query, signal);
+      const none = typeof found === "string" ? { none: found } : {};
+      const stops = typeof found === "string" ? [] : found;
+      const { walkSpeed } = deps.valhalla;
+      const answer = contours
+        ? {
+            type: "FeatureCollection",
+            features: stops.length
+              ? await reachAreas(from, stops, contours, walkSpeed, signal)
+              : [],
+            ...none,
+            ...(outside ? { timetable } : {}),
+          }
+        : { stops: thinned(stops, maxS, walkSpeed, REACH_STOPS), ...none };
+      const body = JSON.stringify(answer);
+      kept.set(key, body);
+      return c.body(body, 200, json);
+    } catch (e) {
+      if (signal.aborted) return c.body(null, 499 as 400);
+      if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 503);
+      // (a mode it doesn't know)
+      if (e instanceof MotisError && e.status === 400) return c.json({ error: "bad request" }, 400);
+      console.error(
+        `${new Date().toISOString()} reach failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return c.json({ error: "reach failed" }, 502);
+    } finally {
+      leave?.();
+    }
+  });
   const stageLimits = (q: (k: string) => string | undefined) => {
     const min = Number(q("min") ?? "10800");
     const max = Number(q("max") ?? "21600");
