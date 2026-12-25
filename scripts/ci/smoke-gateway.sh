@@ -67,12 +67,27 @@ else
   echo "FAIL /nl/privacy may be cached"; fail=1
 fi
 check /legal.css
+# on the page with the timetables' publishers (apps/transit/src/credits.ts)
+if curl -s "http://$HTTP/cynap-logo.png" | cmp -s - "$DIST/cynap-logo.png"; then
+  echo "ok   /cynap-logo.png"
+else
+  echo "FAIL /cynap-logo.png is not the logo"; fail=1
+fi
 # the licences of the libraries in the bundle (apps/web/third-party-licenses.ts), not the app
 if curl -s "http://$HTTP/third-party-licenses.txt" | cmp -s - "$DIST/third-party-licenses.txt"; then
   echo "ok   /third-party-licenses.txt"
 else
   echo "FAIL /third-party-licenses.txt is not the build's"; fail=1
 fi
+# where to report a security hole (apps/web/security-txt.ts); another /.well-known address is a 404
+got="$(curl -s -o "$EMPTY/security.txt" -w '%{http_code} %{content_type}' "http://$HTTP/.well-known/security.txt")"
+if [[ "$got" == "200 text/plain; charset=utf-8" ]] && cmp -s "$EMPTY/security.txt" "$DIST/.well-known/security.txt"; then
+  echo "ok   /.well-known/security.txt"
+else
+  echo "FAIL /.well-known/security.txt -> $got, or not the build's"; fail=1
+fi
+code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/.well-known/nope")"
+[[ "$code" == "404" ]] && echo "ok   /.well-known/nope -> 404" || { echo "FAIL /.well-known/nope -> $code"; fail=1; }
 # the embeddable map (embed.html) under /embed, the only page other sites may frame
 # every spelling the gateway lets be framed serves embed.html, never the app (Caddy cleans
 # /embed%2F. to /embed for its matchers, where try_files would find the app)
@@ -199,6 +214,12 @@ plain="$(curl -s -o /dev/null -w '%{http_code}' http://$TLS_PLAIN/)"
 [[ "$plain" == "200" ]] && echo "ok   :8080 next to TLS -> 200" || { echo "FAIL :8080 next to TLS -> $plain"; fail=1; }
 redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: localhost' http://$TLS_REDIRECT/x)"
 [[ "$redirect" == "308 https://localhost/x" ]] && echo "ok   :80 -> $redirect" || { echo "FAIL :80 -> $redirect"; fail=1; }
+# HSTS over TLS, on an error too, and never on plain HTTP
+hsts() { curl -sk -o /dev/null -w '%header{strict-transport-security}' "${@:2}" "$1"; } # URL, curl's options
+got="$(hsts https://$HTTPS/) $(hsts https://$HTTPS/api/nope)"
+if [[ "$got" =~ ^max-age=[0-9]+\ max-age=[0-9]+$ ]]; then echo "ok   HSTS over TLS"; else echo "FAIL HSTS over TLS: '$got'"; fail=1; fi
+got="$(hsts http://$TLS_PLAIN/)$(hsts http://$TLS_REDIRECT/x -H 'Host: localhost')"
+[[ -z "$got" ]] && echo "ok   no HSTS on plain HTTP" || { echo "FAIL HSTS on plain HTTP: '$got'"; fail=1; }
 # the SPA fallback must not swallow API misses
 code="$(curl -s -o /dev/null -w '%{http_code}' http://$HTTP/api/nope)"
 [[ "$code" == "404" ]] && echo "ok   /api/nope -> 404" || { echo "FAIL /api/nope -> $code"; fail=1; }
