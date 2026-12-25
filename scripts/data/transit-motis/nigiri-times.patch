@@ -259,7 +259,7 @@ index dae3d52..da7d797 100644
  
    delta_t rt_time_at_stop(rt_transport_idx_t const rt_t,
 diff --git a/include/nigiri/timetable.h b/include/nigiri/timetable.h
-index 0419497..9fb66d2 100644
+index 0419497..a2d74eb 100644
 --- a/include/nigiri/timetable.h
 +++ b/include/nigiri/timetable.h
 @@ -3,6 +3,7 @@
@@ -278,7 +278,7 @@ index 0419497..9fb66d2 100644
  #include "nigiri/stop.h"
  #include "nigiri/string_store.h"
  #include "nigiri/td_footpath.h"
-@@ -142,6 +144,52 @@ struct timetable {
+@@ -142,6 +144,53 @@ struct timetable {
  
    void add_transport(transport&& t);
  
@@ -289,7 +289,8 @@ index 0419497..9fb66d2 100644
 +  void add_route_stop_times(std::size_t const n_stops,
 +                            std::size_t const n_transports,
 +                            Fn&& times) {
-+    utl::verify(route_stop_times_.size() <=
++    // Columns are counted in 32 bits: also the last one must fit.
++    utl::verify(route_stop_times_.size() + n_stops * 2U * n_transports <=
 +                    std::numeric_limits<std::uint32_t>::max(),
 +                "too many stop times: {}", route_stop_times_.size());
 +    auto c = route_stop_columns{
@@ -331,7 +332,7 @@ index 0419497..9fb66d2 100644
    transport_idx_t next_transport_idx() const;
  
    bool is_transport_active(transport_idx_t const t, day_idx_t const day) const {
-@@ -157,9 +205,10 @@ struct timetable {
+@@ -157,9 +206,10 @@ struct timetable {
                                               event_type const ev_type) const {
      auto const n_transports =
          static_cast<unsigned>(route_transport_ranges_[r].size());
@@ -345,7 +346,7 @@ index 0419497..9fb66d2 100644
      return std::span<delta const>{&route_stop_times_[idx], n_transports};
    }
  
-@@ -169,9 +218,10 @@ struct timetable {
+@@ -169,9 +219,10 @@ struct timetable {
                    event_type const ev_type) const {
      auto const range = route_transport_ranges_[r];
      auto const n_transports = static_cast<unsigned>(range.size());
@@ -359,7 +360,7 @@ index 0419497..9fb66d2 100644
      auto const t_idx_in_route = to_idx(t) - to_idx(range.from_);
      return route_stop_times_[route_stop_begin + t_idx_in_route];
    }
-@@ -371,7 +421,10 @@ struct timetable {
+@@ -371,7 +422,10 @@ struct timetable {
    //  stop-1-dep: [...]
    // ...
    // RouteN: ...

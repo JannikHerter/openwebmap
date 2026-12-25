@@ -35,7 +35,7 @@ JOBS="${MOTIS_BUILD_JOBS:-4}"
 declare -A DEP_COMMITS=([motis]=${MOTIS_COMMIT:0:7} [cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
 patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks
-  nigiri.departures nigiri-times osr motis motis.departures)
+  nigiri.departures nigiri-times osr motis motis.departures motis.times)
 disabled=()
 suffix=""
 case ${MOTIS_COMPACT_IMPORT:-0} in
@@ -43,6 +43,11 @@ case ${MOTIS_COMPACT_IMPORT:-0} in
   1) patches+=(nigiri-compact); suffix+="-compact" ;;
   *) echo "MOTIS_COMPACT_IMPORT must be 0 or 1" >&2; exit 1 ;;
 esac
+# (a missing one would count as nothing to apply)
+for patch in "${patches[@]}" "${disabled[@]}"; do
+  [[ -s $PATCHES/$patch.patch && -r $PATCHES/$patch.patch ]] ||
+    { echo "can't read $PATCHES/$patch.patch" >&2; exit 1; }
+done
 IMAGE="localhost/openwebmap-motis:$VERSION-mmap$suffix"
 SRC="${MOTIS_SRC:-$ROOT/data/transit/motis-src$suffix}"
 
