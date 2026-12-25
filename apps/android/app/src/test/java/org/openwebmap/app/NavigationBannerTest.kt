@@ -235,6 +235,7 @@ class NavigationBannerTest {
         fun eta() = clock.format(Date(System.currentTimeMillis() + (total * 1000).toLong()))
         fun charger(minutes: Int) = goal.copy(id = "charger$minutes", plannedChargingMinutes = minutes)
         state = driving.copy(
+            route = route.copy(timeS = drive, legTimesS = List(3) { drive / 3 }),
             progress = driving.progress!!.copy(remainingS = drive),
             waypoints = listOf(driving.waypoints.first(), charger(49), charger(9), goal),
             options = RouteOptions(evRangeKm = 140),
