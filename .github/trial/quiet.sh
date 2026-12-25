@@ -92,8 +92,12 @@ quiet lux2 "${lux[@]}" "${health[@]}" -- terrain; finished lux2 20
 
 say "$GEN: $STEPS"
 df -h . | tail -1
-quiet big "GENERATION=$GEN" REGION_UPDATE_REPO=JannikHerter/openwebmap "${health[@]}" -- wait $STEPS
+quiet first "GENERATION=$GEN" REGION_UPDATE_REPO=JannikHerter/openwebmap "${health[@]}" -- wait; finished first 20
+want result "$(systemctl --user show first -p ExecMainStatus --value)" 0
+env -u GITHUB_API -u RELEASE_URL GENERATION="$GEN" REGION_UPDATE_REPO=JannikHerter/openwebmap scripts/data/region-update.sh disk || echo "disk: exit $?"
+quiet big "GENERATION=$GEN" REGION_UPDATE_REPO=JannikHerter/openwebmap "${health[@]}" -- $STEPS
 finished big 150; df -h . | tail -1
 want result "$(systemctl --user show big -p ExecMainStatus --value)" 0
 du -sh data/geocoder/index data/valhalla data/tiles/*.pmtiles 2>/dev/null; answers; free -m
+if [[ $STEPS == *graph* ]]; then .github/trial/bounds.sh 38.72,-9.14 39.93,32.86; fi # Lisbon to Ankara
 say "done"

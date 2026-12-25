@@ -21,7 +21,7 @@ jobs:
       RUN_A: "51751915809"
       RUN_B: "51752338047"
       OWM_IMAGES: ghcr.io/jannikherter/openwebmap
-      OWM_VERSION: 66698897046c840186b56022247320fcc275e88e
+      OWM_VERSION: f8d07c0bc3cf9e3461d16530160dd58793bf0f84
       BASEMAP: 20261224.pmtiles
       GEN: data-europe49-20261225
       STEPS: "${{ matrix.steps }}"

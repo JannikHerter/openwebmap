@@ -1,19 +1,23 @@
 # Trial, not for main: 1,530 routes on the graph of the 48 (live) and of the 49, each on a runner of its own, then side by side.
 name: Trial - routes of the 49 beside the 48
 on: { push: { branches: [t3/check-49-routes] } }
-permissions: { contents: read, actions: read }
+permissions: { contents: read, actions: read, packages: read }
 defaults: { run: { shell: bash } }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 90 }
+    with: { jobs: 1, minutes: 90 }
   ask:
     needs: slots
-    strategy: { fail-fast: false, matrix: { include: [{ n: 48, slot: 0, rel: data-europe48-20261224, run: "0" }, { n: 49, slot: 1, rel: data-europe49-20261225, run: "51753090603" }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ n: 48, slot: 0, rel: data-europe48-20261224, run: "0" }] } }
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 240
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    env:
+      GH_TOKEN: "${{ github.token }}"
+      GH_REPO: "${{ github.repository }}"
+      OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+      OWM_VERSION: f8d07c0bc3cf9e3461d16530160dd58793bf0f84
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -22,7 +26,9 @@ jobs:
       - name: The graph, plain as on the server
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL; df -B1 .
-          docker build -q -t v:patched infra/valhalla
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # as on the server: six threads, 9 GB, the graph unpacked
+          printf 'OWM_IMAGES=%s\nOWM_VERSION=%s\nUID=%s\nGID=%s\nVALHALLA_MEMORY=9g\nPACK_GRAPH=0\n' "$OWM_IMAGES" "$OWM_VERSION" "$(id -u)" "$(id -g)" >infra/.env
           mkdir -p data; time .github/trial/part.sh "${{ matrix.rel }}" "${{ matrix.run }}" routing got
           mv got/valhalla-next data/valhalla; cat data/valhalla/region.inputs; echo
           { echo "### ${{ matrix.n }}: the graph on the disk"; ls -l data/valhalla data/valhalla/lower-bounds; du -sB1 data/valhalla data/valhalla/lower-bounds; df -B1 .; } | tee size.md
@@ -30,26 +36,14 @@ jobs:
       - name: Ask
         run: |
           scripts/data/valhalla-limits.sh
-          docker run -d --name valhalla --memory 9g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" \
-            -e use_tiles_ignore_pbf=True -e build_admins=True -e build_time_zones=True -e build_elevation=False \
-            -e use_default_speeds_config=False -e traffic_name=traffic -e server_threads=3 v:patched
-          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs valhalla | tail -40; exit 1; }
+          C="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml"
+          $C pull -q valhalla; $C up -d --no-build --no-deps valhalla
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs openwebmap-valhalla-1 | tail -40; exit 1; }
+          docker inspect openwebmap-valhalla-1 --format 'mem={{.HostConfig.Memory}} {{json .Config.Env}}'; cp data/valhalla/valhalla.json "valhalla-${{ matrix.n }}.json"
+          bad=; .github/trial/bounds.sh 38.72,-9.14 60.17,24.94 || bad=1
           time node .github/trial/routes.mjs record http://127.0.0.1:8002 "routes-${{ matrix.n }}.json"
-          docker stats --no-stream; docker logs valhalla 2>&1 | grep -i "lower bounds" | grep -v 400:: | sort | uniq -c | head -5
+          docker stats --no-stream
+          .github/trial/bounds.sh 38.72,-9.14 60.17,24.94 refuse; [[ -z $bad ]]
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: "routes-${{ matrix.n }}", path: "routes-*.json\nsize.md", retention-days: 14, if-no-files-found: ignore }
-  compare:
-    needs: ask
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v7
-        with: { node-version: 24 }
-      - uses: actions/download-artifact@v8
-        with: { pattern: "routes-*", merge-multiple: true }
-      - run: node .github/trial/routes.mjs compare routes-48.json routes-49.json; cat routes.md >>"$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        with: { name: compared, path: routes.md, retention-days: 14 }
+        with: { name: "routes-${{ matrix.n }}", path: "routes-*.json\nvalhalla-*.json\nsize.md", retention-days: 14, if-no-files-found: ignore }
