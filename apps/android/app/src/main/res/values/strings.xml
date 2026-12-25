@@ -165,6 +165,9 @@
     <string name="shortest">Shortest</string>
     <string name="followingLocation">Following your location</string>
     <string name="forecast">Weather</string>
+    <string name="forecastHours">Next hours</string>
+    <string name="forecastRain">Precipitation</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Forecast: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Forecast: based on data from MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Starting point</string>
@@ -349,6 +352,7 @@
     <string name="saved">Saved</string>
     <string name="savedPlaces">Saved places</string>
     <string name="searchError">Search is not available right now.</string>
+    <string name="tooManyRequests">There were too many requests from your connection. Wait a minute, then try again.</string>
     <string name="searchOfflineHint">Offline results from saved maps</string>
     <string name="searchRegionsPending">Results from downloaded regions · Still searching online…</string>
     <string name="searchPlaceholder">Search places and addresses</string>
@@ -1081,6 +1085,7 @@
     <string name="causeWeather">Weather</string>
     <string name="arriveAround">arrive %1$s</string>
     <string name="localTime">%1$s local time</string>
+    <string name="localTimeLabel">local time</string>
     <string name="localTimes">Times are local to each stop.</string>
     <string name="chooseCategory">Choose one or more categories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->
