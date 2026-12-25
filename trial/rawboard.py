@@ -41,7 +41,7 @@ for t, q, s, x, pick in rec:
         w = (dt.datetime.combine(day + dt.timedelta(d), dt.time(12), TZ).astimezone(dt.timezone.utc) + dt.timedelta(hours=H - 12, minutes=M))
         if a <= w < b: want[s][line, w.astimezone(TZ).strftime("%H:%M"), ty] += 1
 def ask(s, t0, sec):
-    q = urllib.parse.urlencode(dict(stopId=f"{feed}_{s}", exactRadius="true", radius=0, time=t0.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), arriveBy="false", direction="LATER", n=1, window=int(sec), language="nl"))
+    q = urllib.parse.urlencode(dict(stopId=f"{feed}_{s}", exactRadius="true", radius=3, time=t0.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), arriveBy="false", direction="LATER", n=1, window=int(sec), language="nl"))
     try: j = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v6/stoptimes?{q}", timeout=60))["stopTimes"]
     except urllib.error.HTTPError as e:
         if e.code == 422 and sec > 240: return ask(s, t0, sec / 2) + ask(s, t0 + dt.timedelta(seconds=sec / 2), sec / 2)
@@ -49,7 +49,8 @@ def ask(s, t0, sec):
     o = []
     for x in j:
         w = dt.datetime.fromisoformat(x["place"]["scheduledDeparture"].replace("Z", "+00:00")) if x["place"].get("scheduledDeparture") else None
-        if w and t0 <= w < t0 + dt.timedelta(seconds=sec): o.append((x, w.astimezone(TZ).strftime("%H:%M")))
+        # (radius 0 finds nothing: the coordinates are rounded. So 3 m, and only the stop itself)
+        if w and x["place"].get("stopId") == f"{feed}_{s}" and t0 <= w < t0 + dt.timedelta(seconds=sec): o.append((x, w.astimezone(TZ).strftime("%H:%M")))
     return o
 def one(s):
     try: return s, ask(s, a, 68400)
