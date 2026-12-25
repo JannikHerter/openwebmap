@@ -346,7 +346,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.FilePlace -> if (!navigating) vm.showFilePlace(tap.index, moveMap = false)
                     // (a trip along the track lies over it: there a tap is about the spot, as anywhere on the route)
                     is MapTap.FileShape ->
-                        if (navigating || vm.ui.value.besideCard.panel in ROUTE_PANELS) vm.onMapTapped(at)
+                        if (navigating || vm.ui.value.run { panel in ROUTE_PANELS || overTrip }) vm.onMapTapped(at)
                         else vm.selectInFile(tap.index, fromMap = true)
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     // not while navigating (web: RoutePopups, AirQualityLayer)
