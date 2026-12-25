@@ -4901,6 +4901,7 @@ details[open] > summary:not(.plain)::after {
 
   .map,
   .map-controls,
+  .imagery-credit,
   .search-bar,
   .search-chips,
   .sheet-handle,
@@ -4975,12 +4976,26 @@ details[open] > summary:not(.plain)::after {
     display: none;
   }
 
+  /* the picture and its credits stay on one page */
+  .print-figure {
+    margin: 8px 0;
+    break-inside: avoid;
+  }
+
   .print-map {
     width: 100%;
     max-height: 60vh;
     object-fit: contain;
-    margin: 8px 0;
     border: 1px solid #ccc;
+  }
+
+  .print-figure figcaption {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .print-figure a {
+    color: inherit;
   }
 
   .maneuvers li {
