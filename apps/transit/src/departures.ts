@@ -210,6 +210,34 @@ function covered(group: Listing[]): Listing[] {
   return group.filter((l) => !twice.includes(l) && !reported(l.row) && reach(l) - far <= BORDER_M);
 }
 
+/** A way over a stop in between is at most this much longer than the straight line, as the crow flies. */
+const DETOUR = 1.25;
+
+/** Whether the train of `whole` also goes where the one of `part` ends (or comes from there): not if that lies off its way. */
+function onWay(part: Listing, whole: Listing, end: End): boolean {
+  const [a, b] = [point(part.row[end]), point(whole.row[end])];
+  if (!a || !b) return false;
+  return (
+    distanceM(a, b) <= BORDER_M ||
+    distanceM(whole.at, a) + distanceM(a, b) <= DETOUR * distanceM(whole.at, b)
+  );
+}
+
+/**
+ * One file has a train in parts, so twice at a station in both, and another has it whole: DELFI has rj 174 from
+ * Štúrovo and from Kúty, both only to Děčín, Slovakia's file from Budapest to Kiel. That one is the train. Not if one
+ * of them ends off its way: a portion for somewhere else. Nor with a live report, which might be about any of them.
+ */
+function whole(group: Listing[], size: Map<string, number>): Listing | undefined {
+  if (group.some((l) => reported(l.row))) return;
+  const all = group.filter((l) =>
+    group.every(
+      (o) => o === l || (o.feed !== l.feed && onWay(o, l, "tripTo") && onWay(o, l, "tripFrom")),
+    ),
+  );
+  return all.length ? furthest(all, size) : undefined;
+}
+
 /** The listing that comes from furthest away. */
 const start = (group: Listing[]): Listing =>
   group.reduce((a, b) => (beyond(a, b, "tripFrom") > 0 ? b : a));
@@ -323,6 +351,11 @@ function oncePerTrain(rows: StopTime[]): StopTime[] {
   for (const group of [...trains.values()].flatMap(despiteTimes)) {
     if (group.length < 2) continue;
     if (new Set(group.map((l) => l.feed)).size < group.length) {
+      const train = whole(group, size);
+      if (train) {
+        replace(instead, group, train, train);
+        continue;
+      }
       const third = covered(group);
       if (!third.length) continue;
       const both = group.filter((l) => !third.includes(l));

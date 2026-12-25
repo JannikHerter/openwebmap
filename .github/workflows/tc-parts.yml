@@ -1,0 +1,36 @@
+name: Trial - a train in parts and whole, on one board
+on:
+  push:
+    branches: [t3/transit-group-g-trial]
+    paths: [trial/parts.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 25 }
+  boards:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - run: |
+          mkdir -p out kept; docker load -qi motis.tar; rm motis.tar; scripts/ci/runner-swap.sh
+          gh release download trial-transit-countries -p "set-groupg.tar.zst.*" -D n; cat n/* | tar -C kept --zstd -x; rm -r n
+          sed -i '/^      rt:$/,/^      [a-z]/{/^      rt:$/d;/^        /d}' kept/groupg/config.yml
+          docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/kept/groupg:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
+          mkdir -p node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared
+          timeout 1500 node trial/parts.ts 8095 out/parts.json 2027-01-12 2027-01-16 2027-02-17 2>&1 | tee out/parts.txt | cut -c1-300 | head -60
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "parts", path: out, retention-days: 1 }
