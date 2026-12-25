@@ -862,6 +862,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     let missing_house = |hits: &[Hit], strong: bool| {
         !strong || numbered || (house && !hits.iter().any(|h| matches!(h.target, Target::Hn(_))))
     };
+    let mut rewritten: Vec<Target> = Vec::new();
     if missing_house(&hits, strong) {
         let mut others = e.rules().rewrites(&typed);
         if let Some(l) = translit::latin(raw, "") {
@@ -871,7 +872,6 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         // typed: the scores decide, and between equals the whole number
         let is_house = |h: &Hit| matches!(h.target, Target::Hn(_));
         let (mut enough, mut found_house) = (strong && !numbered, hits.iter().any(is_house));
-        let mut rewritten: Vec<Target> = Vec::new();
         for r in others {
             if (enough && (!house || found_house)) || e.out_of_time() {
                 break;
@@ -900,6 +900,16 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 let mut there = Vec::new();
                 for h in scored.hits {
                     if in_quarter(e, &h, &r.quarter)? {
+                        there.push(h);
+                    }
+                }
+                scored.strong &= !there.is_empty();
+                scored.hits = there;
+            }
+            if let Some(postcode) = &r.postcode {
+                let mut there = Vec::new();
+                for h in scored.hits {
+                    if has_postcode(e, &h, std::slice::from_ref(postcode))? {
                         there.push(h);
                     }
                 }
@@ -936,9 +946,18 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             seen.extend(rfound.keys());
             hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
-        // a house with the whole address: the postcode alone, which has less of it, comes after it
-        // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
-        let best = hits.iter().filter(|_| house).filter(|h| rewritten.contains(&h.target)).map(|h| h.score).max_by(f64::total_cmp);
+    }
+    // a house with the whole address: the postcodes alone, which have less of it, come after it
+    // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
+    if house {
+        let typed: Vec<String> = postcodes.iter().map(|&(at, n)| words[at..at + n].concat()).collect();
+        let mut best = None;
+        for h in &hits {
+            if rewritten.contains(&h.target) || has_postcode(e, h, &typed)? {
+                best = Some(h.score);
+                break;
+            }
+        }
         if let Some(best) = best {
             for h in hits.iter_mut().filter(|h| h.score >= best) {
                 if let Target::Doc(id) = h.target {
@@ -2029,6 +2048,18 @@ fn in_quarter(e: &dyn Index, h: &Hit, quarter: &[String]) -> Answer<bool> {
     }))
 }
 
+/// A house with one of these postcodes (each in one word; a Dutch one also without its letters).
+fn has_postcode(e: &dyn Index, h: &Hit, postcodes: &[String]) -> Answer<bool> {
+    let Target::Hn(i) = h.target else { return Ok(false) };
+    let Some(house) = e.house(i)?.filter(|_| !postcodes.is_empty()) else { return Ok(false) };
+    let pc = match house.postcode {
+        None => e.info(house.street)?.and_then(|street| street.pc),
+        own => own,
+    };
+    let pc = pc.map(|pc| text::norm_postcode(&pc)).unwrap_or_default();
+    Ok(postcodes.iter().any(|p| pc.starts_with(p.as_str())))
+}
+
 /// Some of these names (normalized) appear in the query as whole words, and not just because
 /// the result's own name has them ("Berliner Dom Berlin" names the city; "Berlin Hbf" doesn't).
 fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query, own: &str) -> bool {
@@ -2775,6 +2806,7 @@ mod address_vectors {
                 "Damrak 1, 1012 LG Amsterdam", "Damrak 1 1012lg", "Straße 7 12 13059 Berlin", "Hauptstr. 5a, 50667 Köln",
                 "Allée de la Jeunesse Sacrifiée 1940-1945 22A, Alzingen", "Rue du 9 mai 1944 50B, 5880 Hesperange",
                 "Münzgasse 9/1 Tübingen", "Bd de Waterloo 12 bte 3, 1000 Bruxelles", "Mariahilfer Straße 12/3/5, 1060 Wien",
+                "Hospitaalstraat 31, 9940 Sleidinge", "Hospitaalstraat 31 a Sleidinge 9940", "9940 Sleidinge, Hospitaalstraat 31",
                 "Hauptstraße 8A-8C", "Haupt Straße 12 a", "St. Gallen", "Berlin", "Hoofdstraat 12 Ter Apel",
             ],
         ),
@@ -2789,7 +2821,7 @@ mod address_vectors {
         (
             "gb ie dk se no fi is fo",
             &[
-                "Flat 3, 10 Downing Street, London SW1A 2AA", "10 Downing St SW1A2AA", "1 Grafton Street, Dublin, D02 X285",
+                "Flat 3, 10 Downing Street, London SW1A 2AA", "10 Downing St SW1A2AA", "1 High Street, Horsforth, Leeds LS18 4AP", "1 Grafton Street, Dublin, D02 X285",
                 "Vesterbro Gade 12, 2. tv, 1620 København", "Sveavägen 44, 114 55 Stockholm", "Laugavegur 1, 101 Reykjavík",
                 "Laugavegur 101", "Gl. Kongevej 5", "Storgata 12, Bø", "Storgata 12, H0201, 2406 Elverum",
             ],
@@ -2830,6 +2862,9 @@ mod address_vectors {
                     });
                     if !r.quarter.is_empty() {
                         v["quarter"] = serde_json::json!(r.quarter);
+                    }
+                    if let Some(postcode) = r.postcode {
+                        v["postcode"] = serde_json::json!(postcode);
                     }
                     v
                 };

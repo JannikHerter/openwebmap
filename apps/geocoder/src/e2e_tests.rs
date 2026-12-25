@@ -780,6 +780,53 @@ fn addresses_written_other_ways() {
     assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
 }
 
+/// The town of the post is often a village that the map only knows as part of a municipality:
+/// street, number and postcode find the house, and no postcode comes before it.
+#[test]
+fn addresses_with_a_village_and_a_postcode() {
+    let place = |cc: &str, id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}","centroid":[3.67,51.13]}}]}}"#)
+    };
+    let street = |cc: &str, id: u64, name: &str, city: &str, pc: &str| {
+        let house = format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"31","address":{{"street":"{name}","city":"{city}"}},"postcode":"{pc}""#);
+        let street = format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"postcode":"{pc}""#);
+        place(cc, id, street) + "\n" + &place(cc, id + 1, house)
+    };
+    let postcode = |cc: &str, id: u64, pc: &str, city: &str| {
+        place(cc, id, format!(r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.3,"name":{{"name":"{pc}"}},"address":{{"city":"{city}"}}"#))
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België"}},{"country_code":"dk","name":{"name":"Danmark"}}]}"#.to_string(),
+        street("be", 10, "Hospitaalstraat", "Evergem", "9940"),
+        street("be", 20, "Hospitaalstraat", "Brugge", "8000"),
+        street("be", 30, "Chaussée de Wavre", "Bruxelles", "1300"),
+        postcode("be", 40, "9940", "Evergem"),
+        postcode("dk", 41, "9940", "Læsø"),
+        postcode("be", 42, "1300", "Wavre"),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("village");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("Hospitaalstraat+31,+9940+Sleidinge", 11),
+        ("9940+Sleidinge,+Hospitaalstraat+31", 11),
+        ("Hospitaalstraat+31,+9940+Evergem", 11),
+        // the town or the postcode where nothing else is meant
+        ("1300+Wavre", 42),
+        ("9940+Evergem", 40),
+        ("9940", 40),
+    ] {
+        let p = first(&e, &format!("q={q}"), false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+    // no house of another postcode for one that isn't there
+    assert!(!features(&e, "q=Hospitaalstraat+31,+9950+Sleidinge", false).iter().any(|f| f["properties"]["housenumber"] == "31"));
+}
+
 /// Türkiye: streets with numbers for names, and the address as people write it, with the quarter
 /// (that of the house: a street runs through several), floor and flat.
 #[test]
