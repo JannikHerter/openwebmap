@@ -775,6 +775,66 @@ fn addresses_written_other_ways() {
     assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
 }
 
+/// Türkiye: streets with numbers for names, and the address as people write it, with the quarter
+/// (that of the house: a street runs through several), floor and flat.
+#[test]
+fn numbered_streets() {
+    let place = |id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"tr","centroid":[30.76,36.86]}}]}}"#)
+    };
+    let street = |id: u64, name: &str, quarter: &str| {
+        place(id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"Antalya","suburb":"{quarter}"}},"postcode":"07160""#))
+    };
+    let house = |id: u64, name: &str, hn: &str, quarter: &str| {
+        place(id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{name}","city":"Antalya","suburb":"{quarter}"}},"postcode":"07160""#))
+    };
+    let mut lines = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"tr","name":{"name":"Türkiye"}}]}"#.to_string(),
+        place(1, r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.3,"name":{"name":"07160"},"address":{"city":"Antalya"}"#.to_string()),
+        street(10, "1974. Sokak", "Fener"),
+        house(11, "1974. Sokak", "22", "Fener"),
+        street(20, "641/1. Sokak", "Fener"),
+        house(21, "641/1. Sokak", "8", "Fener"),
+        street(30, "Lara Caddesi", "Fener"),
+        house(31, "Lara Caddesi", "5", "Fener"),
+        house(32, "Lara Caddesi", "7/D", "Çağlayan Mahallesi"),
+        street(40, "20. Sokak", "Fener"),
+        house(41, "20. Sokak", "3", "Fener"),
+        street(50, "50 Sk.", "Fener").replace("30.76,36.86", "36.9,37.5"),
+        street(60, "50. Sokak", "Fener"),
+    ];
+    // the neighbours, with the same house numbers and one called like the street
+    for n in 0..200 {
+        lines.push(street(1000 + 10 * n, &format!("{}. Sokak", 2200 + n), "Fener"));
+        for (i, hn) in ["22", "8", "20"].iter().enumerate() {
+            lines.push(house(1001 + 10 * n + i as u64, &format!("{}. Sokak", 2200 + n), hn, "Fener"));
+        }
+    }
+    let dir = TempDir::new("tr");
+    let opts = options(&dir);
+    build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("1974+Sokak+22,+07160+Antalya", 11),
+        ("1974+sokak+22&lat=36.86&lon=30.76&zoom=14", 11),
+        ("Fener+Mah.+1974.+Sk.+No:22/3+07160+Antalya", 11),
+        ("1974+nolu+sokak+no+22+antalya", 11),
+        ("641/1.+Sk.+No:8+Antalya", 21),
+        ("Lara+Cad.+No:5+Kat:2+Daire:3+07160+Antalya", 31),
+        ("Çağlayan+Mah.+Lara+Cad.+No:7/D+Kat:2+Daire:3+07160+Antalya", 32),
+        // the one here, whichever way OSM writes it
+        ("50+sokak&lat=37.5&lon=36.9&zoom=14", 50),
+        // the street, not a number 20 in another one
+        ("20.+Sokak,+Antalya", 40),
+    ] {
+        let p = first(&e, &format!("q={q}"), false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+    // the house isn't in the quarter typed: no other quarter's instead
+    assert!(!features(&e, "q=Kemer+Mah.+Lara+Cad.+No:5+Antalya", false).iter().any(|f| f["properties"]["osm_id"] == 31));
+}
+
 /// House numbers that are a range of numbers ("8A-8C", "12-16"): found as typed, and by a
 /// number they cover that the street doesn't have on its own.
 #[test]

@@ -129,8 +129,12 @@ test("points too far apart for the whole route: the list says that parts are mis
   expect(app.asked("/api/search/reverse")).toHaveLength(14);
 });
 
-test("Back from a place along the route returns to the chosen walk", async () => {
+test.each([
+  ["on a phone", true],
+  ["on a big screen", false],
+])("closing a place along the route returns to the chosen walk, %s", async (_, mobile) => {
   const app = await openApp(`${TRIP}&mode=pedestrian`, {
+    mobile,
     routes: {
       ...straightRoutes(),
       ...places("amenity:cafe"),
@@ -157,7 +161,10 @@ test("Back from a place along the route returns to the chosen walk", async () =>
   const before = await searches();
   await click(screen.getByText("Halfway"));
   await waitFor(() => expect(app.$(".place-card h2")?.textContent).toBe("Halfway"));
-  await click(app.$(".search-bar button[aria-label=Back]"));
+  // a phone's card covers the directions, a big screen's is beside them
+  expect(app.$$(".route-option")).toHaveLength(mobile ? 0 : 2);
+  await click(app.$(mobile ? ".search-bar button[aria-label=Back]" : ".trip-card .icon-button"));
+  await waitFor(() => expect(app.$(".place-card")).toBeNull());
   await waitFor(() => expect(box("Start").value).toBe("Alexanderplatz"));
   expect(box("Destination").value).toBe("Berlin Hauptbahnhof");
   screen.getByRole("tab", { name: /Walk/, selected: true });

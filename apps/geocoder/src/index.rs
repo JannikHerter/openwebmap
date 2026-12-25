@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use tantivy::query::{BooleanQuery, FuzzyTermQuery, Occur, Query, TermQuery};
+use tantivy::query::{BooleanQuery, Occur, Query, TermQuery};
 use tantivy::schema::{Field as TextField, IndexRecordOption};
 use tantivy::{Searcher, Term};
 
@@ -16,9 +16,10 @@ use crate::at_least::AtLeast;
 use crate::countries::Rules;
 use crate::deadline;
 use crate::engine::Engine;
-use crate::query::{Any, Once};
+use crate::query::Any;
 use crate::store;
 use crate::text;
+use crate::words::Fuzzy;
 
 fn term(f: TextField, s: &str) -> Box<dyn Query> {
     Box::new(TermQuery::new(Term::from_field_text(f, s), IndexRecordOption::Basic))
@@ -110,17 +111,16 @@ impl Engine {
     /// within one edit while it is still being typed), or the word as a prefix.
     /// With `address`, a word of the address within the edit distance too.
     fn fuzzy(&self, typo: &Typo, address: bool) -> Box<dyn Query> {
-        let word = Term::from_field_text(self.fields.nf, typo.word);
-        let mut qs = vec![
-            self.need(&as_typed(typo.word)),
-            Box::new(Once::new(FuzzyTermQuery::new(word.clone(), typo.max, true))),
-        ];
+        let f = &self.fields;
+        let near = |field, max, start| -> Box<dyn Query> {
+            Box::new(Fuzzy::new(self.words.clone(), field, typo.word, max, start))
+        };
+        let mut qs = vec![self.need(&as_typed(typo.word)), near(f.nf, typo.max, false)];
         if address {
-            let word = Term::from_field_text(self.fields.cf, typo.word);
-            qs.push(Box::new(Once::new(FuzzyTermQuery::new(word, typo.max, true))));
+            qs.push(near(f.cf, typo.max, false));
         }
         if typo.typing {
-            qs.push(Box::new(Once::new(FuzzyTermQuery::new_prefix(word, 1, true))));
+            qs.push(near(f.nf, 1, true));
         }
         any(qs)
     }
