@@ -23,7 +23,7 @@ fun routeEnergy(routes: List<Route>, selected: Int, options: RouteOptions, fuel:
     // contribution to total time are only known for the selected route.
     fun comparable(r: Route) = !r.timeRestricted && !r.passesClosure && !r.plannedImpossible && !r.plannedIncomplete &&
         !(options.avoidPlanned && r.departAt != null) &&
-        (!options.electric || r.lengthM <= options.evRangeKm * 1000.0 * EV_USABLE)
+        (!options.electric || rangeCovers(r.lengthM, options.battery))
 
     val current = tenths[selected]
     if (current == null || !comparable(routes[selected])) return EnergyChoice(tenths)

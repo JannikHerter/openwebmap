@@ -26,6 +26,13 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows Romania's open licence, and doesn't take it for the UK's`() {
+        val url = "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf"
+        assertEquals(listOf("OGL-ROU-1.0" to url), urls("Informatică Feroviară (OGL-ROU-1.0)"))
+        assertEquals(emptyList<Pair<String, String>>(), urls("OGL-ROU-1.0.1"))
+    }
+
+    @Test
     fun `links each of several licences`() {
         assertEquals(
             listOf(
