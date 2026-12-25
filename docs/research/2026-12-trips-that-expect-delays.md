@@ -23,11 +23,12 @@ once, loses 7.8 and 34.5 minutes.
 - **A cancelled train is news about the next one of its line**, but where a line is closed all day people know it from the notices. An app that
   misses those notices strands its users: in the replay one waited twelve hours in Solothurn.
 - On four of five trips the strategy arrives at the same time as somebody who always takes what arrives first by the usual delays. A backup is worth showing only where it changes something.
-- **Most of it is a good answer at the start, with its backups.** Without any news on the way it keeps 80 % (71 to 88) of what the followed strategy wins against today's way of travelling in
-  Switzerland and 73 % (65 to 80) in Germany. A better plan without its backups keeps 46 and 58 %. Following the trip comes second.
+- **Most of it is a good answer at the start, with its backups.** Without any news on the way it keeps 80 % (72 to 87) of what the followed strategy wins against today's way of travelling in
+  Switzerland and 66 % (61 to 72) in Germany. A better plan without its backups keeps 50 and 55 %. Following the trip comes second, and is worth more in Germany.
 - **It depends on how one asks MOTIS.** A strategy among what ordinary searches find misses the trains that have left by the timetable but are late: 100 searches keep about two thirds of the gain of the answer at
   the start. One more search per change, from there and as of a quarter of an hour before one arrives, names many of them: with new questions that kept 77 % (64 to 91) in Germany, and to follow a trip 30 searches
-  kept 89 % (81 to 96). We had asked for 80 and 90 %. So the planner needs a search of its own that looks at all trips.
+  kept 89 % (81 to 96). We had asked for 80 and 90 % (the 80 after a first look at the idea), and ran only Germany, because the weaker
+  country decides. By that rule a search of its own that looks at all trips comes first; the miss is small.
 - "95 % sure" can't be named for 1 % (Switzerland) and 6 % (Germany) of the trips. Then it must not be shown.
 
 ## What nearly fooled us
