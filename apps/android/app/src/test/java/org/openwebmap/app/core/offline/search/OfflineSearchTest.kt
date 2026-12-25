@@ -96,6 +96,15 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `finds a house by street, number and postcode when it has another town`() {
+        fun first(q: String) = ask("/api", "q" to q).firstOrNull()?.let { "${it.s("street")} ${it.s("housenumber")}" }
+        assertEquals("Münzgasse 32", first("Münzgasse 32, 72070 Unterstadt"))
+        assertEquals("Münzgasse 32", first("72070 Unterstadt, Münzgasse 32"))
+        // (it has another postcode)
+        assertTrue(ask("/api", "q" to "Münzgasse 32, 10115 Unterstadt").none { it.s("housenumber") == "32" })
+    }
+
+    @Test
     fun `an address says its street's other names`() {
         val hit = ask("/api", "q" to "Kleine Reutlinger Straße 16", marktplatz, marktplatzLat).first()
         assertEquals("Reutlinger Straße", hit.s("street"))

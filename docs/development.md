@@ -459,14 +459,21 @@ several of them, and main can't go red because two that are fine alone don't fit
    pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
 3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
    gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
-   meanwhile, the pull requests are merged one by one instead.
+   meanwhile, GitHub merges the pull requests one by one instead, and what the train tested is tested again on main.
+   Main moves by one push per pull request: for main's rules GitHub
+   [doesn't count checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)
+   of a run that `workflow_dispatch` started, as the train's are, but it accepts a merge of a pull request that has
+   passed its own. One push with several merges was refused: "5 of 5 required status checks are expected".
 4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
    the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
 
 The commit status `merge train` on a pull request says where it is. While main is red no train departs.
 
 - **Not on a train**: a pull request that changes a workflow (GitHub doesn't let a workflow's token push one) loses
-  the label. Drafts, forks and other bases than main are ignored without a comment.
+  the label. Drafts and forks are ignored without a comment.
+- **Stacks**: a pull request whose base is another one's branch, or that contains the commits of another open one, would
+  merge that along. So it keeps the label and waits, and the status names the other one: set the label there too, or
+  close it if it is superseded. When that has landed and the base is main, it goes.
 - **Trial builds**: one that touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml` first
   needs that trial build to pass (`ready-to-merge` starts it).
 - **A UI test that needs a backend change** of the same pull request fails on the train too, until the change is
@@ -877,6 +884,11 @@ take longer. The answers of the backend are recorded for a day, as compressed as
 sends them, and shared by all worktrees, so both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
 CPU time.
 
+**When the app is there** (`load`). "search box" is the first one that can be seen. On a phone that may be
+the one the page itself brings along ([ADR 0024](decisions/0024-start-map-in-the-page.md)), which says
+nothing about the app. "app started" is the app's own box. Where the start page isn't shown the two
+are the same moment.
+
 **Rounds.** One round (Cologne) is enough when nothing is near its limit. Otherwise it goes on in
 Amsterdam and Munich, only with the scenarios that are still open: a metric is slower only when
 two rounds say so and none says the opposite. It also goes on when the builds load different
@@ -911,10 +923,10 @@ that, over several such series):
 
 | metric | phone: A/A, limit | desktop: A/A, limit |
 | --- | ---: | ---: |
-| load: search box | 0.2 %, 1 % | 0.5 %, 1 % |
+| load: search box, app started | 0.3 %, 1 % | 2.8 %, 4.5 % |
 | load: map drawn | 1.1 %, 3.5 % | 6.2 %, 8 % |
 | load: main thread / workers | 2.2 / 1.0 %, 6 / 3 % | 5.1 / 3.6 %, 7 / 5 % |
-| reload: search box | 0.4 %, 7 % | 5.0 %, 6 % |
+| reload: search box, app started | 4.9 %, 8 % | 5.0 %, 8 % |
 | reload: map drawn | 1.9 %, 4 % | 3.9 %, 6 % |
 | jump: map drawn | 2.6 %, 8 % | 8.9 %, 12 % |
 | zoom, pan: map drawn | 10.8, 11.5 %, 16 % | 4.3, 3.2 %, 8, 13 % |
@@ -923,6 +935,12 @@ that, over several such series):
 
 Decided as the tool does, none of 16,000 comparisons drawn from these sessions came out as slower,
 faster or unclear. (They share the 30 sessions, and the limits were set with such series in view.)
+The rows of the search box are from a second series on 2026-12-25, after the start page came. In 8,000
+comparisons drawn from that one nothing came out as slower or faster, and 33 as unclear: the workers'
+work on a phone's first load now differs by up to 3.5 %, more than its limit. Within their limits,
+but closer to them than in the table: that load's map drawn (3.2 %) and main thread (4.4 %), and a
+desktop's map drawn (7.7 %).
+
 Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 (phone, load and reload):
 
