@@ -182,6 +182,20 @@ describe("station departures", () => {
     expect(await board(named("EC 77"), delfi)).toHaveLength(2);
     // "IC 1" may be a line of many trains
     expect(await board(named("IC 1"), { ...delfi, tripShortName: "1" })).toHaveLength(2);
+    // its regional trains count too when the files' times differ: here it has most of the trains
+    const at = (time: string) => `2026-12-29T${time}:00Z`;
+    const ends = { tripFrom: { lat: 46.44, lon: 14.05 }, tripTo: delfi.tripTo };
+    const own = { ...named("EC 76"), ...ends };
+    const local = (n: number) => ({
+      ...named(`LP ${n}`),
+      mode: "REGIONAL_RAIL",
+      tripId: `si_${n}`,
+      place: { ...own.place, scheduledDeparture: at("05:00") },
+    });
+    const late = { ...delfi, ...ends, place: { ...delfi.place, scheduledDeparture: at("03:37") } };
+    const kept = { place: { scheduledDeparture: at("03:47") } };
+    const locals = [3164, 3165].map((n) => ({ tripId: `si_${n}` }));
+    expect(await board(late, own, local(3164), local(3165))).toMatchObject([kept, ...locals]);
   });
 
   it("takes the board's main file when both go to the same place", async () => {
