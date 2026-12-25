@@ -352,7 +352,7 @@
   "noStay": "Geen",
   "stayFor": "{duration} verblijf",
   "beThereBy": "Er zijn uiterlijk om",
-  "thereByTime": "er zijn om {time}",
+  "thereByTime": "er uiterlijk {time} zijn",
   "leaveNotBefore": "Niet vertrekken vóór",
   "leaveFromTime": "verder na {time}",
   "removeStopTimes": "Tijden verwijderen",

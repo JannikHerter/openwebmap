@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  arrivalAhead,
+  timesAhead,
   tripTimes,
   type Visit,
   visitFrom,
@@ -67,11 +67,19 @@ describe("tripTimes", () => {
 });
 
 it("a drive under way arrives after the stays ahead", () => {
-  const now = at("08:00");
-  expect(clock(arrivalAhead(2700, [1800], [{ stayMin: 45 }], now))).toBe("09:30");
-  expect(clock(arrivalAhead(2700, [1800], [{ leaveAfter: at("12:00") }], now))).toBe("12:30");
-  // nothing known of the legs, no stop: what is left
-  expect(clock(arrivalAhead(2700, [], [], now))).toBe("08:45");
+  const behind = { stayMin: 600 };
+  const ahead = (legsS: number[], visits: Array<Visit | null>, reached: number) =>
+    shown(timesAhead(2700, legsS, visits, reached, at("08:00")));
+  // one stop behind, 15 min to the next
+  const now = ["08:00-08:00", "08:15-09:00", "09:30-09:30"];
+  expect(ahead(legs, [null, behind, { stayMin: 45 }, null], 1)).toEqual(now);
+  // asking for a new route: the trip has only what is ahead already
+  expect(ahead(legs, [null, { stayMin: 45 }, null], 1)).toEqual(now);
+  expect(ahead(legs, [null, behind, { leaveAfter: at("12:00") }, null], 1).at(-1)).toBe(
+    "12:30-12:30",
+  );
+  // nothing known of the legs, or no stop: what is left
+  expect(ahead([], [null, behind, null], 0)).toEqual(["08:00-08:00", "08:45-08:45"]);
 });
 
 describe("shared links", () => {

@@ -32,7 +32,7 @@ import { adjustMotorwayTime } from "./motorway.ts";
 import { CUT_OFF_M, MISSED_STOP_M, post } from "./routeDetails.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
-import { isFixed, type TripTime, tripTimes, waits } from "./visits.ts";
+import { isFixed, staysS, type TripTime, tripTimes, waits } from "./visits.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -1322,8 +1322,9 @@ export async function fetchLiveRoute(
   mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
-  /** A drive planned for a time (an Outing's): no live traffic, the usual one then. */
-  when?: TransitTime,
+  /** A drive planned for a time (an Outing's): no live traffic, the usual one then. And the
+   * seconds at its stops. */
+  when?: TripTime,
   /** With the heights along a bike or walking route (a designed Tour's DIN 33466 time). */
   elevation = false,
 ): Promise<Route> {
@@ -1475,7 +1476,8 @@ async function withWaits(
   ask: boolean,
 ): Promise<TripTime> {
   const visits = when.visits ?? [];
-  const stays = { ...when, waitsS: visits.map((visit) => (visit?.stayMin ?? 0) * 60) };
+  const stays = { ...when, waitsS: staysS(visits) };
+  // (`visits` has the times to be there by only where they move a departure: state.tsx `visitsOf`)
   if (!visits.some(isFixed)) return stays;
   let legsS = lastLegs?.trip === legsKey(waypoints, options) ? lastLegs.legsS : undefined;
   if (!legsS && ask) {

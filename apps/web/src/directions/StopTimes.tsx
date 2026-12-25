@@ -103,7 +103,11 @@ export function StopTimes({
                   <span className="stop-time-clock">
                     {time.leave - time.arrive < 60_000
                       ? clock(time.arrive, zone, day)
-                      : `${formatTime(time.arrive, zone)} – ${
+                      : `${
+                          sameDay([time.arrive, zone], [day, zone])
+                            ? formatTime(time.arrive, zone)
+                            : formatDateTime(time.arrive, undefined, zone)
+                        } – ${
                           sameDay([time.arrive, zone], [time.leave, zone])
                             ? formatTimeAt(time.leave, zone)
                             : formatDateTimeAt(time.leave, zone)

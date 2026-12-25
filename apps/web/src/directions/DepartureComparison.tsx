@@ -6,6 +6,7 @@ import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
 import { fetchDepartureDuration, type Route } from "./valhalla.ts";
+import { staysS } from "./visits.ts";
 import "./departureComparison.css";
 
 type Departure = { at: number; seconds?: number | null };
@@ -25,10 +26,8 @@ export function DepartureComparison({ route }: { route: Route }) {
   const [rows, setRows] = useState<Departure[]>([]);
   const controller = useRef<AbortController | null>(null);
   const zoneAt = useZoneAt();
-  const staysS = waypoints.map((w, i) =>
-    i > 0 && i < waypoints.length - 1 ? (w?.visit?.stayMin ?? 0) * 60 : 0,
-  );
-  const stayS = staysS.reduce((sum, s) => sum + s, 0);
+  const waitsS = staysS(waypoints.map((w) => w?.visit));
+  const stayS = waitsS.reduce((sum, s) => sum + s, 0);
   useEffect(() => () => controller.current?.abort(), []);
 
   async function compare() {
@@ -46,7 +45,7 @@ export function DepartureComparison({ route }: { route: Route }) {
         at,
         signal,
         route.nearbyStops,
-        staysS,
+        waitsS,
       ).catch(() => null);
       if (signal.aborted) return;
       setRows((current) => current.map((row) => (row.at === at ? { at, seconds } : row)));

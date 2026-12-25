@@ -108,6 +108,7 @@ test("it warns of being late and of a place that is closed or closes", async () 
       "Friends is closed when you arrive at 10:00 AM · opens Tue, Dec 29, 8:00 AM",
     ]),
   );
+  const asked = (await askedRouter(app)).length;
   await click(button(/Times at Shop/));
   await click(screen.getByLabelText("Be there by"));
   await fill(
@@ -116,6 +117,8 @@ test("it warns of being late and of a place that is closed or closes", async () 
   );
   await click(button("Done"));
   await waitFor(() => expect(warnings()[0]).toBe("You reach Shop 20 min too late."));
+  // it leaves when it was going to: nothing to ask the router
+  expect((await askedRouter(app)).length).toBe(asked);
 });
 
 test("times are on the stop's clock", async () => {
@@ -135,8 +138,8 @@ test("times are on the stop's clock", async () => {
   ).toBe("2026-12-28T11:00");
 });
 
-test("the arrival shown while driving has the stays ahead in it", async () => {
-  const { $ } = await openApp(TRIP.replace("?", "?simulate=1&").replace(/&at=.*/, "&stay=1-45"), {
+test("a drive with a stay ahead arrives after it, and looks for faster ways with it", async () => {
+  const app = await openApp(TRIP.replace("?", "?simulate=1&").replace(/&at=.*/, "&stay=1-45"), {
     now: "2026-12-28T08:00:00Z",
     timeZone: "Europe/Berlin",
     routes: straightRoutes(),
@@ -144,5 +147,9 @@ test("the arrival shown while driving has the stays ahead in it", async () => {
   await click(await screen.findByRole("button", { name: "Start" }));
   await tick(1_000);
   // an hour on the road, 45 min at the shop
-  await waitFor(() => expect($(".nav-eta")?.textContent).toMatch(/^10:4[45] AM(59 min|1 h)/));
+  await waitFor(() => expect(app.$(".nav-eta")?.textContent).toMatch(/^10:4[45] AM(59 min|1 h)/));
+  const before = (await waiting(app)).length;
+  // the simulation checks after 20 s
+  await tick(20_000);
+  await waitFor(async () => expect((await waiting(app)).slice(before)).toEqual([[0, 2700, 0]]));
 });

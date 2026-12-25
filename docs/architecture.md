@@ -161,7 +161,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   - Warnings: too late for a time, and a place that is closed on arrival or closes during the
     stay. Only places picked in the search have opening hours, a shared link's stops are bare
     coordinates. Scheduled roadworks are looked up for the trip's departure, not per leg.
-  - While driving, the arrival time has the stays ahead in it. A stop reached counts as done.
+  - While driving, the arrival time has the stays ahead in it, and so does the check for a faster
+    way, on both routes it compares: a jam behind a long stay is gone by then. A stop reached
+    counts as done.
   - "Optimise stop order" isn't offered with a time on the clock: it knows only distances.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight

@@ -683,7 +683,7 @@ function OptimizeStops() {
     waypoints.length < 4 ||
     !waypoints.every(Boolean) ||
     // the shortest order knows nothing of the times to be somewhere
-    waypoints.some((w) => isFixed(w?.visit))
+    waypoints.slice(1, -1).some((w) => isFixed(w?.visit))
   )
     return null;
   const places = waypoints as Place[];
@@ -1410,7 +1410,7 @@ export function DirectionsPanel() {
               !route.timeRestricted &&
               !route.passesClosure &&
               !options.avoidPlanned &&
-              !visits.some(isFixed) &&
+              !visits.slice(1, -1).some(isFixed) &&
               routeSpeed(mode, options) === undefined ? (
                 <DepartureComparison
                   key={`${routeRequestKey(state)}:${route.departAt ?? "now"}`}

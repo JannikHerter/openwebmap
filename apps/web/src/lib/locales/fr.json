@@ -352,7 +352,7 @@
   "noStay": "Aucune",
   "stayFor": "{duration} sur place",
   "beThereBy": "Y être au plus tard à",
-  "thereByTime": "y être à {time}",
+  "thereByTime": "y être au plus tard à {time}",
   "leaveNotBefore": "Ne pas repartir avant",
   "leaveFromTime": "repartir après {time}",
   "removeStopTimes": "Supprimer les horaires",

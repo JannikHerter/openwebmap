@@ -489,15 +489,25 @@ export function routeRequestKey(state: AppState): string {
     mode === "transit"
       ? transitTime
       : mode === "auto"
-        ? { ...transitTime, ...visitsOf(waypoints) }
+        ? { ...transitTime, ...visitsOf(state) }
         : null,
     state.routeAttempt ?? 0,
   ]);
 }
 
-/** The visits of the stops on the way, by their place in the trip; nothing without any. */
-function visitsOf(waypoints: AppState["waypoints"]): Pick<TripTime, "visits"> {
-  const visits = waypoints.map((w, i) => (i > 0 && i < waypoints.length - 1 && w?.visit) || null);
+/**
+ * What moves a drive's departures from its stops, by their place in the trip; nothing without
+ * any. A time to be there by does only on the way to an arrival (the drive leaves earlier): else
+ * it is nothing to ask the router about.
+ */
+function visitsOf({ waypoints, transitTime }: AppState): Pick<TripTime, "visits"> {
+  const toArrival = transitTime.arriveBy && transitTime.time !== undefined;
+  const visits = waypoints.map((w, i) => {
+    if (!w?.visit || i === 0 || i === waypoints.length - 1) return null;
+    const { arriveBy, ...visit } = w.visit;
+    const moves = toArrival && arriveBy !== undefined ? { ...visit, arriveBy } : visit;
+    return Object.keys(moves).length ? moves : null;
+  });
   return visits.some(Boolean) ? { visits } : {};
 }
 

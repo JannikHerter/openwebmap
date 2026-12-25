@@ -82,14 +82,30 @@ export function tripTimes(
 }
 
 /**
- * When a drive under way arrives: what is left of it (`remainingS`) and the stays ahead.
- * `legsS`: the times of the legs after the next stop. `visits`: those of the stops ahead.
+ * When a trip under way is at the stops still ahead: from here (the first one), with
+ * `remainingS` left to drive. `legsS`: those of the whole route, of which `reached` stops are
+ * behind. `visits`: the trip's, up to the destination's (those behind may be gone already).
  */
-export function arrivalAhead(remainingS: number, legsS: number[], visits: Visits, now: number) {
-  const toNext = remainingS - legsS.reduce((sum, s) => sum + s, 0);
-  const legs = [Math.max(0, toNext), ...legsS];
-  return tripTimes(legs, [null, ...visits], { arriveBy: false }, now).at(-1)?.arrive ?? now;
+export function timesAhead(
+  remainingS: number,
+  legsS: ReadonlyArray<number | undefined>,
+  visits: Visits,
+  reached: number,
+  now: number,
+): StopTime[] {
+  const later = legsS.slice(reached + 1).map((s) => s ?? 0);
+  const toNext = remainingS - later.reduce((sum, s) => sum + s, 0);
+  return tripTimes(
+    [Math.max(0, toNext), ...later],
+    [null, ...visits.slice(-later.length - 1)],
+    { arriveBy: false },
+    now,
+  );
 }
+
+/** Seconds to stay at each waypoint, as far as they don't depend on the clock. */
+export const staysS = (visits: Visits) =>
+  visits.map((visit, i) => (i > 0 && i < visits.length - 1 ? (visit?.stayMin ?? 0) * 60 : 0));
 
 /** Seconds spent at each waypoint. */
 export const waits = (times: StopTime[]) =>

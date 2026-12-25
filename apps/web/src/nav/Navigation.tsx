@@ -21,7 +21,7 @@ import {
   mphAt,
   type Route,
 } from "../directions/valhalla.ts";
-import { arrivalAhead } from "../directions/visits.ts";
+import { timesAhead, waits } from "../directions/visits.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration, formatTime, isElsewhere } from "../lib/format.ts";
 import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
@@ -1161,8 +1161,16 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       remainingShape[0] = p.snap.point;
       // both with the traffic of now: the planned times of the current route say nothing
       // about a jam that built up on it since
+      // … and with the stays ahead: a jam behind a long one is gone by then, on both
+      const visits = trip.waypoints.map((w) => w?.visit);
+      const waitsS = waits(
+        timesAhead(p.remainingS, route.legTimesS ?? [], visits, reachedAsked, Date.now()),
+      );
       asking = true;
-      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal);
+      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal, {
+        arriveBy: false,
+        waitsS,
+      });
       // without it a closure can still be gone round
       const left = fetchLiveTimeS(
         remainingShape,
@@ -1170,6 +1178,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         trip.options,
         stopShapeIndices(route.maneuvers, p.snap.index),
         controller.signal,
+        undefined,
+        true,
+        waitsS.slice(1),
       ).catch(() => undefined);
       // the next check may ask when both of this one's requests are over
       void Promise.allSettled([fresh, left]).then(() => {
@@ -1321,9 +1332,11 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   // on the clock of the destination: a drive to Finland arrives on Finnish time
   // with the stays at the stops ahead
   const behind = reached.current.shape === route?.shape ? reached.current.n : 0;
-  const later = (route?.legTimesS ?? []).slice(behind + 1).map((s) => s ?? 0);
-  const visits = waypoints.slice(1 + behind, -1).map((w) => w?.visit);
-  const etaMs = progress ? arrivalAhead(progress.remainingS, later, visits, Date.now()) : 0;
+  const visits = waypoints.map((w) => w?.visit);
+  const etaMs = progress
+    ? (timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, behind, Date.now()).at(-1)
+        ?.arrive ?? 0)
+    : 0;
   const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
   const etaTime = progress ? formatTime(etaMs, etaZone) : "";
   const eta =
