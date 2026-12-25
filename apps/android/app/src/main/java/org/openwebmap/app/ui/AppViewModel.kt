@@ -170,10 +170,12 @@ import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.alongOf
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.planChargingStops
+import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.withLabel
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
@@ -1708,7 +1710,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** A search result (or saved or recent place) was chosen. */
-    fun choose(place: Place) {
+    fun choose(chosen: Place) {
+        // (a recent or saved one may have been a stop: its times were that trip's)
+        val place = chosen.copy(visit = null)
         val target = _ui.value.searchTarget.takeIf { _ui.value.panel == Panel.SEARCH } ?: SearchTarget.EXPLORE
         if (!place.isPin) c.recordRecent(place)
         if (target != SearchTarget.EXPLORE && chooseSharedStop(place)) return
@@ -2986,8 +2990,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val next = when (role) {
                 "start" -> s.from?.takeIf { it.id == id }?.let { s.copy(from = place) }
                 "destination" -> s.to?.takeIf { it.id == id }?.let { s.copy(to = place) }
+                // the same stop somewhere else: how long it takes there stays
                 "stop" -> s.via.indexOfFirst { it.id == id }.takeIf { it >= 0 }
-                    ?.let { i -> s.copy(via = s.via.toMutableList().apply { set(i, place) }) }
+                    ?.let { i -> s.copy(via = s.via.toMutableList().apply { set(i, place.copy(visit = get(i).visit)) }) }
                 else -> null
             }
             moved = next != null
@@ -3007,7 +3012,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 s.copy(
                     from = if (s.from?.id == place.id) named else s.from,
                     to = if (s.to?.id == place.id) named else s.to,
-                    via = s.via.map { if (it.id == place.id) named else it },
+                    via = s.via.map { if (it.id == place.id) named.copy(visit = it.visit) else it },
                 )
             }
         }
@@ -3410,9 +3415,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (to.isMyLocation) return null
         val p = prefs.value
         if (p.serverUrl.isEmpty()) return null
-        // A reusable shortcut always leaves now, even when pinned from a scheduled journey.
+        // A reusable shortcut always leaves now, even when pinned from a scheduled journey. The
+        // stays belong to it, the times on the clock were for that day.
+        val via = if (!forShortcut) s.via else s.via.map { stop -> stop.copy(visit = stop.visit?.stayMin?.let { Visit(it) }) }
         return directionsLink(
-            p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing,
+            p.serverUrl, listOf(s.from) + via + to, p.mode, p.transit, routing,
             if (forShortcut) null else s.tripTime, !forShortcut && s.arriveBy, s.outing,
         )
     }
@@ -4022,6 +4029,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    /** How long to stay at stop `index`, and its times (null: it is only passed). */
+    fun setVisit(index: Int, visit: Visit?) {
+        val s = _ui.value
+        if (index !in s.via.indices || s.via[index].visit == visit) return
+        // (an order being looked up is of the trip before)
+        _ui.update { it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }, optimizeLoad = Load.IDLE) }
+        // the walk and the ride take as long whenever they go, and a time to be there by moves a
+        // departure only on the way to an arrival: nothing to ask the router
+        fun asked(v: Visit?) = if (s.arriveBy) v ?: Visit() else (v ?: Visit()).copy(arriveBy = null)
+        if (!prefs.value.transit && prefs.value.mode == TravelMode.CAR && asked(visit) != asked(s.via[index].visit)) loadRoutes(keepShown = true)
+    }
+
     /**
      * Moves a point of the trip (0: the start, then the stops, last: the destination) to
      * another place in it: dragged, or "Move up / Move down". "My location" stays the start
@@ -4383,7 +4402,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun laterDepartures(server: String, options: RouteOptions, fromMs: Long, nearby: List<Int>): Map<Long, Double?> {
         val points = tripPoints()
-        return c.computeForServer(server) { c.router.laterDepartures(points, options, fromMs, nearby) }
+        val waitsS = staysS(_ui.value.visits(prefs.value))
+        return c.computeForServer(server) { c.router.laterDepartures(points, options, fromMs, nearby, waitsS) }
     }
 
     /**
@@ -4561,7 +4581,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             showRoutes(ready, bounds, selected)
                         }
                         c.ensureServer(server)
-                    }, bikeTab = bike)
+                    }, bikeTab = bike, visits = s.visits(prefs.value))
                 }
                 updateRoutes(preview.routes)
                 // Keep only a finished choice that is still the one on the screen: every route
