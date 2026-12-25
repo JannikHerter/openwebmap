@@ -1035,6 +1035,14 @@
     <string name="measureHint">Drag to preview the total, or tap the map to add a point.</string>
     <string name="measureAdd">Add point</string>
     <string name="undo">Undo</string>
+    <string name="measureArea">Area</string>
+    <string name="measurePerimeter">Perimeter %1$s</string>
+    <string name="measureCross">The lines cross or touch, so there is no area. Move a point.</string>
+    <string name="measureClose">Tap the first point to measure the area.</string>
+    <string name="measureEdit">Drag a point to move it, or a length to add a point.</string>
+    <string name="measureMove">Drag the point to move it.</string>
+    <string name="measureRemove">Remove point</string>
+    <string name="redo">Redo</string>
     <string name="done">Done</string>
     <string name="reachable">Reachable within</string>
     <string name="reachTitle">Reachable in %1$s min</string>

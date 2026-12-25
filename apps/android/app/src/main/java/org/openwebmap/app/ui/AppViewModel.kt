@@ -92,6 +92,9 @@ import org.openwebmap.app.core.geo.OutsideRegion
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.text.formatMeasuredDistance
+import org.openwebmap.app.core.geo.ShapeHistory
+import org.openwebmap.app.core.geo.Shape
 import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.distanceM
@@ -585,8 +588,8 @@ data class UiState(
     val offlineOffer: OfflineRegion? = null,
     /** The reachable area around a place (its panel). */
     val reach: ReachUi? = null,
-    /** The points of a distance being measured: taps on the map add points (web: state.tsx `measure`). */
-    val measure: List<LngLat>? = null,
+    /** The line or area being measured: taps on the map add points (web: measure/MeasureTool.tsx). */
+    val measure: MeasureUi? = null,
     /** "Add a missing place": its pin (web: state.tsx `addPlace`). */
     val addPlace: AddPlaceUi? = null,
     /** The traffic feeds and how fresh they are (the traffic panel); null until they came. */
@@ -784,6 +787,12 @@ internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, 
 private const val REACH_FILL = "#16a34a"
 private const val REACH_LINE = "#15803d"
 private const val MEASURE_COLOR = "#111827"
+private const val MEASURE_FILL = "#2563eb"
+
+/** What is measured, its steps to undo, and the point that "Remove point" is about. */
+data class MeasureUi(val history: ShapeHistory, val chosen: Int? = null) {
+    val shape get() = history.now
+}
 
 sealed interface CameraCommand {
     data class FlyTo(val at: LngLat, val zoom: Double?) : CameraCommand
@@ -2211,7 +2220,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onMapLongPress(at: LngLat) {
         if (nav.value != null) return
-        if (_ui.value.measure != null) return measureAdd(at)
+        if (_ui.value.measure != null) return measureTap(at)
         if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
         showPlace(pin(at), moveMap = false)
     }
@@ -2222,7 +2231,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * a random field). A route being planned stays under the card.
      */
     fun onMapTapped(at: LngLat) {
-        if (_ui.value.measure != null) return measureAdd(at)
+        if (_ui.value.measure != null) return measureTap(at)
         if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
         if (nav.value != null || viewZoom < 9.0) return
         showPlace(pin(at), moveMap = false)
@@ -3432,32 +3441,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---- distance measuring (web: measure/MeasureTool.tsx) ---------------------------------
+    // ---- measuring distances and areas (web: measure/MeasureTool.tsx) ------------------------
 
     fun startMeasure(at: LngLat) {
-        _ui.update { it.copy(measure = listOf(at)) }
+        _ui.update { it.copy(measure = MeasureUi(ShapeHistory(Shape(listOf(at))))) }
         push(Panel.MEASURE)
         drawMeasure()
     }
 
-    fun measureAdd(at: LngLat) {
-        _ui.update { s -> s.measure?.let { s.copy(measure = it + at) } ?: s }
+    private fun measure(chosen: Int? = null, step: (ShapeHistory) -> ShapeHistory) {
+        _ui.update { s -> s.measure?.let { s.copy(measure = MeasureUi(step(it.history), chosen)) } ?: s }
         drawMeasure()
     }
 
-    /** The last point off again; the first stays. */
-    fun measureUndo() {
-        _ui.update { s -> s.measure?.takeIf { it.size > 1 }?.let { s.copy(measure = it.dropLast(1)) } ?: s }
-        drawMeasure()
-    }
+    fun measureAdd(at: LngLat) = measure { it.change(it.now.with(it.now.points.size, at, added = true)) }
+
+    /** A tap on the map: another point, unless the shape is closed and so complete. */
+    fun measureTap(at: LngLat) = if (_ui.value.measure?.shape?.closed == true) measureChoose(null) else measureAdd(at)
+
+    fun measureUndo() = measure { it.undo() }
+
+    fun measureRedo() = measure { it.redo() }
+
+    fun measureClose(closed: Boolean) = measure { it.change(it.now.copy(closed = closed)) }
+
+    fun measureChoose(i: Int?) = measure(i) { it }
+
+    /** Point `i` dropped somewhere else, or with `added` a new one there. */
+    fun measureMove(i: Int, at: LngLat, added: Boolean) = measure(i) { it.change(it.now.with(i, at, added)) }
+
+    fun measureRemove() = _ui.value.measure?.chosen?.let { i -> measure { it.change(it.now.without(i)) } }
 
     private fun drawMeasure() {
-        val points = _ui.value.measure.orEmpty()
-        setSketch(
-            "measure",
-            listOfNotNull(points.takeIf { it.size > 1 }?.let { Sketch.Path(it, "measure", MEASURE_COLOR, 2.5f) }) +
-                points.map { Sketch.Dot(it, "measure", MEASURE_COLOR) },
-        )
+        val measure = _ui.value.measure
+        setSketch("measure", measure?.let { measureSketch(it.shape, it.chosen) }.orEmpty())
+    }
+
+    fun measureSketch(shape: Shape, chosen: Int?): List<Sketch> {
+        val line = shape.drawn
+        val locale = Locale.forLanguageTag(strings.locale)
+        return buildList {
+            if ((shape.areaM2 ?: 0.0) > 0) add(Sketch.Area(listOf(line), "measure", MEASURE_FILL, 0.2f))
+            if (line.size > 1) add(Sketch.Path(line, "measure", MEASURE_COLOR, 2.5f))
+            line.zipWithNext { a, b ->
+                add(Sketch.Length(listOf(a, b), formatMeasuredDistance(distanceM(a, b), locale, strings.distanceUnits), MEASURE_COLOR))
+            }
+            shape.points.forEachIndexed { i, p -> add(Sketch.Dot(p, "measure", MEASURE_COLOR, chosen = i == chosen)) }
+        }
     }
 
     /** The link of the trip on the screen, for the web app and this app (web: RouteActions' share). */

@@ -712,7 +712,7 @@ export function App() {
           <MapKeyboard />
           {view !== "navigating" ? <MapControls onReachLayers={preloadWeatherLayers} /> : null}
           <ErrorBoundary>
-            {measure ? <MeasureTool /> : null}
+            {measure ? <MeasureTool key={measure.join()} start={measure} /> : null}
             {report ? <ReportDialog /> : null}
             {view === "navigating" ? <Navigation onDriving3d={setDriving3d} /> : null}
           </ErrorBoundary>

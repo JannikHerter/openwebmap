@@ -96,6 +96,8 @@ const ICONS: Record<string, string> = {
   settings: "settings",
   history: "history",
   trash: "trash-2",
+  undo: "undo-2",
+  redo: "redo-2",
   volume: "volume-2",
   bell: "bell",
   volume_off: "volume-x",

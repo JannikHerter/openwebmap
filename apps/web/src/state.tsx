@@ -196,8 +196,8 @@ export interface AppState {
   trafficVisible: boolean;
   /** "Reachable within" view: travel time in minutes (around `place`, by `mode`). */
   reachMinutes: number;
-  /** Points of the distance measurement while measuring (map clicks add points). */
-  measure?: Array<[number, number]>;
+  /** Where measuring started, while measuring (its points: MeasureTool.tsx). */
+  measure?: [number, number];
   /** "Report a problem" dialog open for this spot. */
   report?: Report;
   /** "Add a missing place" (view "addPlace"). */
@@ -300,8 +300,6 @@ export type Action =
   | { type: "clearTrack" }
   | { type: "showReach"; place: Place }
   | { type: "startMeasure"; at: [number, number] }
-  | { type: "measureAdd"; at: [number, number] }
-  | { type: "measureUndo" }
   | { type: "stopMeasure" }
   | ({ type: "openReport" } & Report)
   | { type: "closeReport" }
@@ -897,13 +895,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setReachMinutes":
       return { ...state, reachMinutes: action.minutes };
     case "startMeasure":
-      return { ...state, measure: [action.at] };
-    case "measureAdd":
-      return state.measure ? { ...state, measure: [...state.measure, action.at] } : state;
-    case "measureUndo":
-      return state.measure && state.measure.length > 1
-        ? { ...state, measure: state.measure.slice(0, -1) }
-        : state;
+      return { ...state, measure: action.at };
     case "openReport":
       return {
         ...state,

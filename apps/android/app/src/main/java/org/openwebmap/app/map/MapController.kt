@@ -405,6 +405,8 @@ class MapController(
     /** A pin being moved by a finger, where it is now (until the trip says where it is). */
     private var dragged: Pair<WaypointHit, LngLat>? = null
     private var sketch: List<Sketch> = emptyList()
+    /** What a tool lets a finger take hold of at a point of the screen (measuring: its points). */
+    var gripAt: ((PointF) -> Grip?)? = null
     private var me: MePuck? = null
     private var beam: LocationIndicatorLayer? = null
     private val navigationIcons = HashSet<NavigationIcon>()
@@ -1129,7 +1131,7 @@ class MapController(
                 lineJoin(Property.LINE_JOIN_ROUND),
                 lineColor(Expression.coalesce(get("outline"), get("color"))),
                 lineWidth(get("width")),
-            ).withFilter(Expression.neq(get("kind"), literal("measure"))),
+            ).withFilter(Expression.all(Expression.neq(get("kind"), literal("measure")), Expression.neq(get("kind"), literal("length")))),
         )
         // the measured line: dashed and dark, in a white casing that keeps it seen on the dark map and on imagery
         drawing.above(
@@ -1152,11 +1154,28 @@ class MapController(
         )
         drawing.above(
             CircleLayer("owm-sketch-dots", SRC_SKETCH).withProperties(
-                circleColor("#ffffff"),
-                circleRadius(6f),
-                circleStrokeColor(get("color")),
+                // the chosen one the other way round: seen as such on the dark map too
+                circleColor(Expression.switchCase(Expression.has("chosen"), get("color"), literal("#ffffff"))),
+                circleRadius(Expression.switchCase(Expression.has("chosen"), literal(9f), literal(6f))),
+                circleStrokeColor(Expression.switchCase(Expression.has("chosen"), literal("#ffffff"), get("color"))),
                 circleStrokeWidth(3f),
             ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")))),
+        )
+        drawing.above(
+            SymbolLayer("owm-sketch-lengths", SRC_SKETCH).withProperties(
+                PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE_CENTER),
+                PropertyFactory.textField(get("text")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+                PropertyFactory.textSize(13f),
+                PropertyFactory.textColor(get("color")),
+                // a box as the web's: on the dashed line alone, "172 m" read as "-172 m"
+                iconImage(IMG_TRANSIT_BADGE),
+                PropertyFactory.iconTextFit(Property.ICON_TEXT_FIT_BOTH),
+                PropertyFactory.iconTextFitPadding(arrayOf(2f, 7f, 2f, 7f)),
+                PropertyFactory.iconColor("#ffffff"),
+                PropertyFactory.iconHaloColor(get("color")),
+                PropertyFactory.iconHaloWidth(1f),
+            ).withFilter(eq(get("kind"), literal("length"))),
         )
         // traffic lights as the web app's: small traffic-light icons, from zoom 13
         style.addImage(IMG_SIGNAL, signalBitmap())
@@ -1438,7 +1457,11 @@ class MapController(
                 addProperty("color", item.color)
             }
             when (item) {
-                is Sketch.Dot -> Feature.fromGeometry(Point.fromLngLat(item.at.lon, item.at.lat), props)
+                is Sketch.Dot -> Feature.fromGeometry(
+                    Point.fromLngLat(item.at.lon, item.at.lat),
+                    props.apply { if (item.chosen) addProperty("chosen", true) },
+                )
+                is Sketch.Length -> Feature.fromGeometry(line(item.ends), props.apply { addProperty("text", item.text) })
                 is Sketch.Path -> Feature.fromGeometry(line(item.points), props.apply { addProperty("width", item.width) })
                 is Sketch.Area -> Feature.fromGeometry(
                     Polygon.fromLngLats(item.rings.map { ring -> ring.map { Point.fromLngLat(it.lon, it.lat) } }),

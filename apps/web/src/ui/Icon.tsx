@@ -74,6 +74,7 @@ import {
   Plus,
   Printer,
   Radio,
+  Redo2,
   RotateCw,
   Route,
   Satellite,
@@ -95,6 +96,7 @@ import {
   TrainFrontTunnel,
   TramFront,
   TriangleAlert,
+  Undo2,
   Utensils,
   Volume2,
   VolumeX,
@@ -172,6 +174,8 @@ const icons: Record<string, LucideIcon> = {
   bed: BedDouble,
   hospital: Hospital,
   edit: Pencil,
+  undo: Undo2,
+  redo: Redo2,
   warning: TriangleAlert,
   info: Info,
   navigation: Navigation,
@@ -267,7 +271,7 @@ export const ICON_NAMES: string[] = [...Object.keys(icons), ...Object.keys(custo
  * Arrows that point in reading order ("back", "next photo"): mirrored in a right-to-left UI.
  * Turn arrows aren't: a right turn stays a right turn.
  */
-const FLIP_IN_RTL = new Set(["back", "chevron-left", "chevron-right"]);
+const FLIP_IN_RTL = new Set(["undo", "redo", "back", "chevron-left", "chevron-right"]);
 
 export function Icon({
   name,

@@ -97,12 +97,15 @@ function toItem(map: MapLibreMap, f: MapGeoJSONFeature): MapItem | undefined {
   };
 }
 
-/** Not hidden behind a panel, a control or the edge: a sighted user sees it too. */
+/**
+ * Not hidden behind a panel, a control or the edge: a sighted user sees it too. The measuring
+ * tool's points lie on the map, not over it: the newest one is right under the target.
+ */
 function inSight(map: MapLibreMap, point: { x: number; y: number }): boolean {
   const rect = map.getCanvas().getBoundingClientRect();
   if (point.x < 0 || point.y < 0 || point.x > rect.width || point.y > rect.height) return false;
   const hit = document.elementFromPoint(rect.left + point.x, rect.top + point.y);
-  return hit === map.getCanvas();
+  return hit === map.getCanvas() || !!hit?.closest(".measure-point, .measure-piece");
 }
 
 /**

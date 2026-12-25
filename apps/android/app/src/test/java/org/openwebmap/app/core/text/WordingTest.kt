@@ -41,6 +41,24 @@ class WordingTest {
     }
 
     @Test
+    fun `land is measured in the units people use for it`() {
+        fun metric(m2: Double) = formatArea(m2, Locale.ENGLISH, DistanceUnits.KILOMETRES)
+        assertEquals("812 m²", metric(812.4))
+        assertEquals("9999 m²", metric(9999.0))
+        assertEquals("3.25 ha", metric(32_541.0))
+        assertEquals("99.9 ha", metric(999_000.0))
+        assertEquals("1.5 km²", metric(1_500_000.0))
+        assertEquals("357,022 km²", metric(357_022e6))
+        assertEquals("3,25 ha", formatArea(32_541.0, Locale.GERMANY, DistanceUnits.KILOMETRES))
+        fun imperial(m2: Double) = formatArea(m2, Locale.ENGLISH, DistanceUnits.MILES)
+        assertEquals("1076 ft²", imperial(100.0))
+        assertEquals("1 ac", imperial(4046.9))
+        assertEquals("8.04 ac", imperial(32_541.0))
+        assertEquals("1 mi²", imperial(2.6e6))
+        assertEquals("103,701 mi²", imperial(268_584e6))
+    }
+
+    @Test
     fun `miles use local decimals and feet near the turn`() {
         val units = DistanceUnits.MILES
         assertEquals("108 mi", formatDistance(173_100.0, Locale.ENGLISH, units))

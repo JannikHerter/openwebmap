@@ -190,7 +190,7 @@ internal fun PanelContent(
     layout: PaneLayout,
     requestLocation: () -> Unit,
     steps: StepsState?,
-    measureTarget: State<LngLat?>,
+    measureLive: MeasureLive,
 ) {
     when (ui.panel) {
         Panel.HOME -> HomePanel(vm, saved)
@@ -220,7 +220,7 @@ internal fun PanelContent(
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it, ui.failed(R.string.reachError)) }
-        Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it, measureTarget) }
+        Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it, measureLive) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
         Panel.TIMELINE -> ui.timeline?.let { TimelinePanel(vm, it, prefs) }

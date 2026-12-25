@@ -1019,6 +1019,14 @@
     <string name="measureHint">Sleep voor de totale afstand of tik op de kaart om een punt toe te voegen.</string>
     <string name="measureAdd">Punt toevoegen</string>
     <string name="undo">Ongedaan maken</string>
+    <string name="measureArea">Oppervlakte</string>
+    <string name="measurePerimeter">Omtrek %1$s</string>
+    <string name="measureCross">De lijnen kruisen of raken elkaar, dus er is geen oppervlakte. Verplaats een punt.</string>
+    <string name="measureClose">Tik op het eerste punt om de oppervlakte te meten.</string>
+    <string name="measureEdit">Sleep een punt om het te verplaatsen, of een lengte om een punt toe te voegen.</string>
+    <string name="measureMove">Sleep het punt om het te verplaatsen.</string>
+    <string name="measureRemove">Punt verwijderen</string>
+    <string name="redo">Opnieuw</string>
     <string name="done">Klaar</string>
     <string name="reachable">Bereikbaar binnen</string>
     <string name="reachTitle">Binnen %1$s min bereikbaar</string>

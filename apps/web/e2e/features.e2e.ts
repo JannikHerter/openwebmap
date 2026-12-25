@@ -302,6 +302,67 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   await add.click();
   await expect(page.locator(".measure-aim")).toBeHidden();
   await expect(total).toHaveText(preview);
+  if (!isMobile) {
+    // a few pixels on, the target still over the new point: it doesn't count as in the way
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 8, y + 8, { steps: 4 });
+    await page.mouse.up();
+    await expect(add).toBeEnabled();
+    await mapIdle(page);
+  }
+
+  // The new point lies under the target: a drag there still moves the map (above, from the
+  // first one). Tapped, it is dragged itself. The finger carries it above itself.
+  const point = page.getByRole("button", { name: "Point 2" });
+  const centre = () =>
+    page.evaluate(() =>
+      (window as unknown as { __owmMap?: { getCenter(): { toArray(): number[] } } }).__owmMap
+        ?.getCenter()
+        .toArray()
+        .join(),
+    );
+  const middleOf = async () => {
+    const at = await point.boundingBox();
+    if (!at) throw new Error("no point");
+    return { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+  };
+  await point.click();
+  await expect(bar.getByRole("button", { name: "Remove point" })).toBeEnabled();
+  const held = await middleOf();
+  const still = await centre();
+  if (isMobile) {
+    const session = await page.context().newCDPSession(page);
+    const carry = (type: "touchStart" | "touchMove" | "touchEnd", by = 0) =>
+      session.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: held.x - by, y: held.y + by, id: 1 }],
+      });
+    await Promise.all([carry("touchStart"), carry("touchMove", 30), carry("touchMove", 60)]);
+    await carry("touchEnd");
+    await session.detach();
+  } else {
+    await page.mouse.move(held.x, held.y);
+    await page.mouse.down();
+    await page.mouse.move(held.x - 60, held.y + 60, { steps: 6 });
+    await page.mouse.up();
+  }
+  await expect(total).not.toHaveText(preview);
+  const dropped = await middleOf();
+  expect(Math.abs(dropped.x - (held.x - 60))).toBeLessThan(3);
+  expect(Math.abs(dropped.y - (held.y + 60 - (isMobile ? 48 : 0)))).toBeLessThan(3);
+  if (!isMobile) {
+    // let go over the bar, where the map hears no "mouseup": the point stays there
+    const over = await bar.boundingBox();
+    if (!over) throw new Error("no bar");
+    await page.mouse.move(dropped.x, dropped.y);
+    await page.mouse.down();
+    await page.mouse.move(over.x + 20, over.y + 20, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.move(x, y, { steps: 3 });
+    await expect.poll(async () => Math.abs((await middleOf()).y - over.y - 20)).toBeLessThan(3);
+  }
+  expect(await centre()).toBe(still);
 });
 
 test("bike route shows way types and surface with shares", { tag: "@desktop" }, async ({
