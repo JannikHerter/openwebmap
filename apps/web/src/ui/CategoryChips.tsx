@@ -111,8 +111,9 @@ export function CategoryChips({
       <nav ref={chips.ref} className={chips.className} aria-label={label ?? t("categories")}>
         {leading}
         {[
-          ...CATEGORIES.filter((c) => !c.searchOnly || selected?.includes(c.id)),
+          // asked for by a word in the search: first, or nobody sees what is listed
           ...(selected?.filter(isKind) ?? []).map((id) => ({ id, icon: categoryIcon(id) })),
+          ...CATEGORIES.filter((c) => !c.searchOnly || selected?.includes(c.id)),
         ].map((c) => {
           const active = selected?.includes(c.id) ?? false;
           return (
