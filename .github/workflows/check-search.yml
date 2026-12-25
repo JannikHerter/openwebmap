@@ -34,6 +34,14 @@ jobs:
           cp now/geocoder/index/meta.json meta-48.json; cp new49.d/geocoder/index/meta.json meta-49.json
       - name: Every country, Türkiye, borders
         run: node .github/trial/check-search.mjs http://127.0.0.1:2323
+      - name: Türkiye's numbered streets, as in docs/research/2026-12-european-addresses.md, and its questions of all kinds
+        if: always()
+        run: |
+          set -o pipefail
+          { echo '## Türkiye'; echo '```'
+            for q in tr-houses tr-street; do node .github/trial/tr-houses.mjs ".github/trial/$q.jsonl" "$q.out.json" new=http://127.0.0.1:2323; done
+            node apps/geocoder/eval/run.ts --queries .github/trial/tr.jsonl --engine new=http://127.0.0.1:2323 --concurrency 4 --out tr.json
+            echo '```'; } | tee tr.md
       - name: Today's questions on both
         if: always()
         run: |
@@ -44,7 +52,7 @@ jobs:
           done | tee eval.md
           docker stats --no-stream
       - if: always()
-        run: cat search49.md eval.md size.md >>"$GITHUB_STEP_SUMMARY" || true
+        run: cat search49.md tr.md eval.md size.md >>"$GITHUB_STEP_SUMMARY" || true
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: search-check, path: "eval.md\nsize.md\nsearch49.md\n*.txt\nregion.json\neurope.json\nnew5.json\nfr.json\nmeta-*.json", retention-days: 14, if-no-files-found: ignore }
+        with: { name: search-check, path: "eval.md\ntr.md\ntr.json\ntr-houses.out.json\ntr-street.out.json\nsize.md\nsearch49.md\n*.txt\nregion.json\neurope.json\nnew5.json\nfr.json\nmeta-*.json", retention-days: 14, if-no-files-found: ignore }

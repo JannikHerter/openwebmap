@@ -88,6 +88,7 @@
   "transitNoCities": "{country}: Die meisten Züge sind enthalten, aber in vielen Städten fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.",
   "routeError": "Routenplanung ist gerade nicht verfügbar.",
   "transitError": "Die ÖPNV-Verbindungssuche ist gerade nicht verfügbar.",
+  "transitBusy": "Gerade werden sehr viele Verbindungen gesucht. Versuche es gleich noch einmal.",
   "fastest": "Schnellste",
   "shortest": "Kürzeste",
   "viaRoads": "über {roads}",

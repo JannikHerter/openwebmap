@@ -32,6 +32,8 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   `BGCOLOR=0x1C404E`, the colour of the mosaic's own sea at its edge, instead of white.
 - Tile zooms 6–11 (map zoom 5 to 10.5; 256 px tiles are drawn a zoom further in), inside the
   box around all coverage polygons plus 1° (the desktop camera's range, `CAMERA_BOUNDS`).
+  So there is nothing north of about 63.4° N (Iceland, the north of Norway, Sweden and Finland),
+  and nothing for Cyprus.
   Below map zoom 5 the satellite map shows the normal map (the credit line says "zoom in").
 - Credit: the apps send `tilted=1` with `/v1/imagery/sources` when the map is pitched or a
   globe below zoom 12 (MapLibre's globe is flat from there). MapLibre then draws lower-zoom tiles towards the horizon and higher ones towards
@@ -84,13 +86,16 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `si` (off) | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0) | 25 cm |
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
 | `fo` | Faroe Islands | Umhvørvisstovan, the Faroese Environment Agency | WMS `gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer`, `1` (its newest photos) | its own terms (see below) | Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms) | 20–50 cm |
+| `it-2024` | Italy: Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise, Calabria | AGEA (Agenzia per le Erogazioni in Agricoltura) | WMTS `geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_2024/ImageServer/WMTS`, `GoogleMapsCompatible` (row before column), JPEG inside, transparent PNG at the edges, z0–18 | CC BY 4.0 (see below) | Ortofoto 2024: AGEA (CC BY 4.0) | 20 cm |
+| `it-2023` | Italy: Trentino-Alto Adige, Friuli-Venezia Giulia, Emilia-Romagna, Umbria, Lazio with the Vatican, Campania, Basilicata | AGEA | the same with `2023` | CC BY 4.0 (see below) | Ortofoto 2023: AGEA (CC BY 4.0) | 20 cm |
+| `it-2022` | Italy: Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna | AGEA | the same with `2022` | CC BY 4.0 (see below) | Ortofoto 2022: AGEA (CC BY 4.0) | 20 cm |
 | `pt-2025` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2025`, `Ortos2025-RGB` | CC BY 4.0 (see below) | Fonte: Direção-Geral do Território (DGT), Ortofotos 2025 (CC BY 4.0) | 25 cm, flown 2025 |
 | `es` | Spain with the Balearics, Ceuta and Melilla | IGN (PNOA) | WMS `www.ign.es/wms-inspire/pnoa-ma`, `OI.OrthoimageCoverage` | CC BY 4.0 (see below) | PNOA CC BY 4.0 scne.es (the wording the service asks for) | 25–50 cm |
 | `fr` | European France with Corsica, Monaco | IGN | WMS `data.geopf.fr/wms-r/wms`, `ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO`, from z19 `ORTHOIMAGERY.ORTHOPHOTOS` | Licence Ouverte 2.0 (see below) | BD ORTHO® © IGN 2026 (Licence Ouverte 2.0) | 20 cm |
 
 ### Whole countries: what their licences say
 
-Read 2026-12-23 on the publishers' own pages (Portugal's 2025 photos and the Faroe Islands 2026-12-25). Each allows copying and passing on (so also our
+Read 2026-12-23 on the publishers' own pages (Italy, Portugal's 2025 photos and the Faroe Islands 2026-12-25). Each allows copying and passing on (so also our
 cache and proxy) with the source named:
 
 - **France**: IGN's record of [BD ORTHO](https://cartes.gouv.fr/rechercher-une-donnee/dataset/IGNF_BD-ORTHO)
@@ -132,6 +137,16 @@ cache and proxy) with the source named:
   with the source line and the link to the terms. With the satellite map off, the map's own credits
   don't name it (they do name OpenStreetMap, among others): we read the condition as being about the
   data that is shown.
+- **Italy**: the [legal notes](https://geoportale.agea.gov.it/legal-notes) of AGEA's portal (it needs
+  JavaScript; read in a browser 2026-12-25): "Le ortofoto RGB, in formato GeoTiff, scaricabili dal
+  GeoPortale AgEA sono messe a disposizione per il riutilizzo alle condizioni della licenza Creative
+  Commons BY 4.0." That is about the files to download. The tile services show the same photos, and
+  AGEA's records for them name the same licence: those of
+  [2022](https://data.europa.eu/data/datasets/agea-oi-ortoimmagini-m004),
+  [2023](https://data.europa.eu/data/datasets/agea-oi-ortoimmagini-m005) and
+  [2024](https://data.europa.eu/data/datasets/agea-oi-ortoimmagini-m006) in the European data portal (from Italy's
+  catalogue RNDT, issued 2026-09-25) name the licence
+  "http://publications.europa.eu/resource/authority/licence/CC_BY_4_0" and "noLimitations" on access.
 - **Estonia**: the [open data licence](https://geoportaal.maaruum.ee/opendata-licence): "The
   licensee may produce derivatives of data, adapt and combine data […], use the data for
   commercial or non-commercial purposes and redistribute data", naming licensor, title, date
@@ -150,6 +165,27 @@ publish new photos.
 A country we don't serve yet stays harmless: the apps ask for satellite tiles only inside the
 served region plus 1° (the source's `bounds`), so its photos appear when `scripts/data/regions.sh`
 grows. Estonia's service is slow at times (a border tile took up to 11 s).
+
+### Italy
+
+- **One source per year**, the newest on top. Each year's service has other regions and is transparent
+  elsewhere. A new year is a line in `IMAGERY_SOURCES` (`agea`), and its regions leave the older one.
+- **Which regions a year has**: the download form on [AGEA's portal](https://geoportale.agea.gov.it/) lists
+  them, all 20 in the three years, and the services show the same (both 2026-12-25). Don't go by the records:
+  2024's names Puglia instead of Calabria (Puglia is in 2022), 2023's leaves out Emilia-Romagna.
+- **Zoom 19**: the services end at 18 and answer HTTP 400 further in. The apps ask up to 19, so
+  the places service cuts the quarter out of the zoom-18 tile (`maxZoom`), without loss and without
+  enlarging it: a JPEG or PNG of 128 px. The maps stretch a tile of any size over its square. In MapLibre
+  GL JS that looked the same as a tile enlarged on the server (mean difference 0.1 %), for 1 ms of CPU
+  instead of ~26. Not kept on the disk: the zoom-18 tile is, unless it
+  can't be cut (a progressive JPEG): then it is served, but asked for again next time.
+- They also answer 400 outside a box around each year's photos. All regions listed here lie inside it.
+- **Borders**: the photos of two years overlap, without a gap in the tiles looked at. Towards Switzerland and Austria they end a little beyond the border, by Menton
+  they go on for a few kilometres into France, over the French ones in the tiles at the border.
+- **San Marino**: 2023's photos have it too, though AGEA's portal doesn't list it. It has no outline of
+  its own, so only tiles that touch Emilia-Romagna or Marche show it: all of it at zoom 12 and 13, three
+  quarters at 14, about 40 % from 17 on, a strip along the border. Further inside is the normal map.
+- The three services share one server, and so one queue and one limit (next section).
 
 ### Portugal and the Faroe Islands
 
@@ -242,7 +278,7 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   | Lithuania | The [service](https://www.geoportal.lt/arcgis/rest/services/NZT/ORT10LT_2021_2023/MapServer): "Be sutikimo publikuoti duomenis, naudoti paslaugą kitose aplikacijose draudžiama" (not in other applications without consent). The files to download are CC BY 4.0, but we don't host photos |
   | Latvia | [LGIA](https://www.lgia.gov.lv/en/wms-servisi): photos since 2010 only with "authorized access", since 2019 after signing a licence; open without it is 2007–2008 |
   | Slovakia | Its [service](https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?SERVICE=WMS&REQUEST=GetCapabilities) was down for maintenance (503) and the terms page unreachable; said to be CC BY 4.0, not confirmed |
-  | Italy | The [2012 photos](http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map) name no licence. The regions' own services weren't checked |
+  | San Marino | AGEA's portal doesn't list it ([Italy](#italy)). Services of its own weren't looked for |
   | Norway | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
   | Sweden | The current photos' [view service](https://www.lantmateriet.se/en/geodata/our-products/product-list/orthophoto-view-service/) needs an account; terms not clear |
   | Ireland | [Tailte Éireann](https://tailte.ie/en/surveying/products/professional-mapping/licences-and-copyright): "must obtain prior permission" |
@@ -263,13 +299,15 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   `scripts/data/build-imagery-coverage.sh`, the others' from
   `scripts/data/imagery-coverage-land.ts`: those are cut at the coast. A border reaches 12
   nautical miles out to sea, where a JPEG tile is white; now a tile at the coast is a border
-  tile and the open sea shows the map. Finding a tile's sources in all the outlines (~34,000
-  points, 2.5 MB of memory) takes 0.4–0.9 ms (measured on a busy PC).
+  tile and the open sea shows the map. Finding a tile's sources in all the outlines (~47,000
+  points, 3.5 MB of memory) takes up to 1.1 ms (Paris; measured on a busy PC).
 - **Borders** (`tileLayers`): a tile that another publisher's area (plus ~550 m, for the
   simplified outlines) touches gets its photos from every publisher there. Each is asked for
   a PNG that is transparent outside its photos (WMS `FORMAT=image/png&TRANSPARENT=TRUE`;
   every WMS here does that, some with a [collar](#collars)), and the places service stacks them into one
-  PNG (`apps/places/src/png.ts`; a city state over the state around it). Without that, the
+  PNG (`apps/places/src/png.ts`; a city state over the state around it). A photo that comes as a JPEG
+  (Italy's) fills its tile: with nothing above it, it is the tile, else it is decoded
+  (`jpeg-decode.ts`, 7 ms) and the others drawn over it (18 ms in all). Without that, the
   tile came from the publisher of its centre only, white where that one has no photos — at
   Ulm/Neu-Ulm (Baden-Württemberg's photos stop exactly at the state border) half the tile.
   At the region's edge the map shows beside the photos instead of white. About 5 % of the
@@ -293,12 +331,14 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   keeps no list of files: 5 MB of memory at 100,000 files, where the list it kept before took
   28 MB (measured 2026-12-23; it would have been ~280 MB at a million). On 2026-12-23
   production held 24,000 tiles, 475 MB.
-- **Politeness**: per publisher at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
+- **Politeness**: per publisher (its host: Italy's three years are one) at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
   and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket);
   a small one less (`limits` in `IMAGERY_SOURCES`: the Faroe Islands 4 parallel, 5 requests/s).
+  Where a host has several sources, one gets at most two slots less than the host (4 of 6), so
+  that one that hangs doesn't hold up the others.
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
-  scraping through us can't flood a state WMS. After 5 failures in a row a publisher is paused
-  for a minute. Concurrent requests for the same tile share one upstream fetch. Turns go in
+  scraping through us can't flood a state WMS. After 5 failures in a row a source is paused
+  for a minute, the others of its host go on. Concurrent requests for the same tile share one upstream fetch. Turns go in
   the order the tiles were asked for; a tile may take waiting neighbours along (next section).
 - **Dropped tiles**: zooming or panning on, the map aborts the tiles it no longer needs, and
   Caddy passes that on by closing its connection to the service. A tile whose last client has
@@ -365,7 +405,7 @@ where the larger image shows the same photo in the same place:
 | de-mv | never | one watermark per image: 7 of 8 tiles would lose theirs |
 | de-be, eu-s2 | never | progressive JPEGs, which can't be cut this way |
 | cz, si, ee, es, pt-2025, fo, fr, de-sl | never | not compared yet |
-| nl, be-vlg, lu, ch, at | never | WMTS: fixed tiles |
+| nl, be-vlg, lu, ch, at, it-… | never | WMTS: fixed tiles |
 
 ## New photos of a source
 

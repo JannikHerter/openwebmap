@@ -684,6 +684,12 @@ typo search, wider rings) and answers with what it has. Slow requests are logged
 path and parameter names only, never the query. `geocoder health` is the container's health
 check; a missing or damaged index is a clear startup error.
 
+**In memory**: the index is far larger than the memory, and the kernel keeps what was read. But its files
+are mapped with `MADV_RANDOM` (otherwise every page read brings 128 KB), and for those the kernel
+doesn't count which pages are used again. So the server keeps them itself (`keep.rs`, `--keep-mb`):
+a page a search has touched is locked in memory, up to a limit
+([hosting](hosting.md#search-memory)).
+
 **At this place** (`/inside`, `venues.rs`): the shops, cafés and services inside a venue for
 the place card. The venues' outlines (malls, stations, airports and terminals, museums, zoos,
 hospitals, universities, exhibition centres, stadiums) come from the OSM extract
