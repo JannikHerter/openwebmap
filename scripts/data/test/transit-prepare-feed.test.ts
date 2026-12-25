@@ -858,6 +858,120 @@ describe("transit-prepare-feed.py", () => {
     expect(out("stop_times.txt").match(/^t1,/gm)).toHaveLength(2);
   });
 
+  describe("trips that are the same on other days", () => {
+    const days = ["--first-day", "2026-12-10", "--days", "10", "--same-trips", "merge"];
+    const calendar =
+      "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+      "mo,1,0,0,0,0,0,0,20261201,20261231\ntu,0,1,0,0,0,0,0,20261201,20261231\n" +
+      "motu,1,1,0,0,0,0,0,20261201,20261231\nwe,0,0,1,0,0,0,0,20261201,20261231\n";
+    const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n";
+    const calls = (trip: string, second = "8:10:00", sign = "") =>
+      `${trip},8:00:00,8:00:00,s1,1,${sign}\n${trip},${second},${second},s2,2,${sign}\n`;
+    type Trips = Record<string, [string, string, string]>;
+    /** `trips`: [service, columns of trips.txt, its calls] by id. */
+    const merged = (trips: Trips, more = {}) => {
+      const zip = feed({
+        ...FILES,
+        "calendar.txt": calendar,
+        "calendar_dates.txt": "service_id,date,exception_type\nmo,20261214,2",
+        "trips.txt": `route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,block_id,vehicle\n${Object.entries(
+          trips,
+        )
+          .map(([id, [service, rest]]) => `r1,${service},${id},${rest}\n`)
+          .join("")}`,
+        "stop_times.txt":
+          head +
+          Object.values(trips)
+            .map((t) => t[2])
+            .join(""),
+        ...more,
+      });
+      const log = run(zip, ...days);
+      const left = out("trips.txt")
+        .trim()
+        .split("\n")
+        .slice(1)
+        .map((l) => l.split(",").slice(1, 3));
+      return { log, left };
+    };
+
+    it("become the first of them, on the days of all", () => {
+      const { log, left } = merged({
+        a: ["mo", "Eu,1,,v1", calls("a")],
+        b: ["tu", "Eu,1,,v2", calls("b")],
+        c: ["we", "Eu,1,,v3", calls("c")],
+      });
+      expect(log).toContain("2 trips left out: another one is the same");
+      expect(left).toEqual([["same-trips-0", "a"]]);
+      expect(out("stop_times.txt")).toBe(head + calls("a"));
+      // (without 14 December, a week on either side of the ten days)
+      const on = ["1208", "1209", "1215", "1216", "1207", "1221", "1222", "1223"].sort();
+      expect(out("calendar_dates.txt")).toBe(
+        "service_id,date,exception_type\nmo,20261214,2\n" +
+          on
+            .filter((d) => d >= "1203" && d <= "1227")
+            .map((d) => `same-trips-0,2026${d},1\n`)
+            .join(""),
+      );
+      expect(out("calendar.txt")).toBe(calendar);
+    });
+
+    it("take a service that has their days already", () => {
+      const all = { "calendar_dates.txt": "service_id,date,exception_type\n" };
+      const two = { a: ["mo", "Eu,1,,", calls("a")], b: ["tu", "Eu,1,,", calls("b")] };
+      expect(merged(two as Trips, all).left).toEqual([["motu", "a"]]);
+    });
+
+    it("are left out as copies on the same days", () => {
+      const two = { a: ["mo", "Eu,1,,", calls("a")], b: ["mo", "Eu,1,,", calls("b")] };
+      expect(merged(two as Trips).left).toEqual([["mo", "a"]]);
+    });
+
+    it("stay when a passenger could notice a difference", () => {
+      const { left } = merged({
+        a: ["mo", "Eu,1,,", calls("a")],
+        sign: ["tu", "Lyon,1,,", calls("sign")],
+        wheelchair: ["tu", "Eu,2,,", calls("wheelchair")],
+        later: ["tu", "Eu,1,,", calls("later", "8:11:00")],
+        at_stops: ["tu", "Eu,1,,", calls("at_stops", "8:10:00", "Gare")],
+        none: ["tu", "Eu,1,,", ""],
+      });
+      expect(left).toHaveLength(6);
+    });
+
+    it("stay when another row names them, or when they share a block", () => {
+      const trips = {
+        a: ["mo", "Eu,1,,", calls("a")],
+        named: ["tu", "Eu,1,,", calls("named")],
+        block: ["tu", "Eu,1,7,", calls("block")],
+        next: ["tu", "Lyon,1,7,", calls("next", "9:00:00")],
+        alone: ["tu", "Eu,1,8,", calls("alone")],
+      } as Trips;
+      const transfers = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
+      const { left } = merged(trips, { "transfers.txt": `${transfers}s1,s2,1,named,next\n` });
+      // (a block of one trip joins nothing)
+      expect(left.map(([, id]) => id)).toEqual(["a", "named", "block", "next"]);
+    });
+
+    it("stay when the feed can't be merged, and the feed is whole", () => {
+      const { log, left } = merged(
+        { a: ["mo", "Eu,1,,", calls("a")], b: ["we", "Eu,1,,", calls("b")] },
+        { "calendar_dates.txt": "service_id,date,exception_type\nsame-trips-0,20261214,1\n" },
+      );
+      expect(log).toContain("stay as they are");
+      expect(left).toHaveLength(2);
+      expect(readdirSync(join(dir, "out")).filter((f) => f.endsWith(".new"))).toEqual([]);
+    });
+  });
+
+  it("trims headsigns, and MOTIS shows the last stop where there are only blanks", () => {
+    const trips = (...signs: string[]) =>
+      `route_id,service_id,trip_id,trip_headsign\n${signs.map((s, i) => `r1,now,t${i},${s}\n`).join("")}`;
+    const zip = feed({ ...FILES, "trips.txt": trips("      ", "Zemun ", '" Lyon, Gare"', "Eu") });
+    run(zip);
+    expect(out("trips.txt")).toBe(trips("", "Zemun", '"Lyon, Gare"', "Eu"));
+  });
+
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
     const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
     const places = [

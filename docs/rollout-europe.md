@@ -368,9 +368,9 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
   import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
-- **MOTIS' memory with today's group** (measured with Cyprus too)**:** 2 GB run without an error, but the timetable's file no longer fits beside MOTIS' own memory:
-  on a runner it read 3.7 GB of it again from disk in 1,900 searches, at 3 GB nothing (2026-12-24). So give it 3 GB first:
-  `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` ([hosting.md](hosting.md)). Without the seven small countries 2 GB are enough.
+- **MOTIS' memory** (600 searches of all kinds on a runner, 2026-12-25)**:** give it 3 GB, `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` ([hosting.md](hosting.md)).
+  With all of today's countries it then reads next to nothing twice from disk; at 2.5 GB it answers as fast, but read 7 GB again.
+  With only the seven small countries 2.5 GB are enough, at 2 GB it read 3.7 GB again. With Great Britain 3 GB don't do: old searches took 1.2 to 1.6 times the CPU.
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
   in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in the list of gaps there if big parts are missing. Deploy it before the next daily import: until then the server refuses the whole upload if a new
   feed has realtime data, and keeps yesterday's timetable.

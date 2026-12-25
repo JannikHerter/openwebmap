@@ -244,6 +244,9 @@ def shell():
         other = next((g for g in feeds if g["id"] == f.get("not_in")), None)
         if other and replaces(other, state):
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
+        # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
+        if not f.get("rt"):
+            print("prepare", f"{f['id']}|--same-trips|merge")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])

@@ -194,11 +194,15 @@ prepare_feed() { # feed id
   # on the same day reuses it)
   stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
   if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
-  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() line rest rc=0
+  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() must=0 line rest rc=0
   if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then options=(); fi
   for line in "${TRANSIT_PREPARE[@]}"; do
     rest="${line#*|}"
-    if [[ ${line%%|*} == "$id" ]]; then own+=("${rest%%|*}" "${rest#*|}"); fi
+    if [[ ${line%%|*} == "$id" ]]; then
+      own+=("${rest%%|*}" "${rest#*|}")
+      # (only makes the import smaller)
+      if [[ ${rest%%|*} != --same-trips ]]; then must=1; fi
+    fi
     if [[ $line == "$id|--not-in|"* ]]; then stamp+=" $(stat -c '%s %Y' "${rest#*|}" 2>/dev/null || true)"; fi
   done
   stamp+="${own[*]}"
@@ -210,7 +214,7 @@ prepare_feed() { # feed id
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
-  elif [[ ${#own[@]} -gt 0 ]] || seated_transfers "$src"; then
+  elif [[ $must == 1 ]] || seated_transfers "$src"; then
     echo "    could not unpack $id, and it must not be imported from the zip (stay-seated transfers, or options of its own)" >&2
     return 1
   else
@@ -251,17 +255,19 @@ prepare_feeds() {
     for id in "${ids[@]}"; do
       [[ -e "$T/build/feeds/$id.failed" ]] || continue
       feed_broken "$id" "could not be unpacked" || return 1
-      if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then again+=("$id"); fi
+      again+=("$id")
       # a feed that left out trips because this one has them (not_in): with what is there now
       for line in "${TRANSIT_PREPARE[@]}"; do
-        if [[ $line == *"|--not-in|"*"/$id.gtfs.zip" && -s "$T/feeds/${line%%|*}.gtfs.zip" ]]; then
-          again+=("${line%%|*}")
-        fi
+        if [[ $line == *"|--not-in|"*"/$id.gtfs.zip" ]]; then again+=("${line%%|*}"); fi
       done
     done
-    # (each once: two at a time would write the same folder)
+    # Each once (two at a time would write the same folder), and those that still have a file
     ids=()
-    if [[ ${#again[@]} -gt 0 ]]; then mapfile -t ids < <(printf '%s\n' "${again[@]}" | sort -u); fi
+    if [[ ${#again[@]} -gt 0 ]]; then
+      while read -r id; do
+        if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); fi
+      done < <(printf '%s\n' "${again[@]}" | sort -u)
+    fi
   done
 }
 

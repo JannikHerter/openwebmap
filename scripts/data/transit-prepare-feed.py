@@ -85,6 +85,12 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
    comes in was never offered, and the trip before it, an hour earlier, was. Between poles only
    buses call at, at most BUS_CHANGE_M apart, the filler becomes BUS_CHANGE_S. Rows with another
    time, or for certain lines or trips, stay.
+9. **The same trip once per set of days** (--same-trips merge, for every feed without realtime
+   data): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with the same
+   calls. In Great Britain's bus files these are half of all stop times. The first one in the file
+   stays and runs on the days of all. Only trips that are the same in all a passenger could notice
+   (SAME_TRIP, and every column of the stop times), and that no other row names. A realtime feed
+   names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one.
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
@@ -157,6 +163,11 @@ SEATED_MAX_CHAINS = 10_000
 # walks (apps/transit), which leaves the other minute to spare.
 BUS_CHANGE_S = 120
 BUS_CHANGE_M = 72
+# The columns of trips.txt MOTIS reads, but for the trip's id, its days and its block: trips that
+# differ in one of them stay two (9.). Of other columns (GB's vehicle_journey_code) nobody sees anything.
+SAME_TRIP = ("route_id", "trip_headsign", "trip_short_name", "direction_id", "shape_id", "bikes_allowed",
+             "cars_allowed", "wheelchair_accessible", "pickup_type", "trip_route_type", "ticketing_trip_id",
+             "ticketing_type")
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -595,7 +606,7 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, without empty lines, except the trips that change their line (`route_of`: trip_id →
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
-    them). `headsigns`: another name for that column. Adds the stops of the trips in
+    them), as blanks around one. `headsigns`: another name for that column. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
     around them, which MOTIS takes for a part of the id: Renfe pads those of trips.txt, but not the
     same ones in stop_times.txt (15 % of its trains had no stops). Line ids lose them always, as in
@@ -640,10 +651,14 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                 line = csv_line(r, line)
             if sign is not None:
                 headsign = cell(line, sign) if r is None else r[sign] if len(r) > sign else None
-                if headsign and is_code(headsign):
-                    codes.append(headsign)
+                # (Renfe's suburban trains have only blanks: without any, MOTIS shows the last stop)
+                shown = headsign.strip() if headsign else headsign
+                if shown and is_code(shown):
+                    codes.append(shown)
+                    shown = ""
+                if shown != headsign:
                     r = r or fields(line)
-                    r[sign] = ""
+                    r[sign] = shown
                     line = csv_line(r, line)
             dst.write(line)
             kept += 1
@@ -757,9 +772,140 @@ def without_white(path):
     return white
 
 
+class Folder:
+    """An unpacked feed, to be read like a zip."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def open(self, name):
+        return open(os.path.join(self.path, name), "rb")
+
+
+def named_trips(z, names):
+    """The trips that rows of other files name: transfers, frequencies, translations …"""
+    named = set()
+    for name, cols in (("transfers.txt", ("from_trip_id", "to_trip_id")), ("frequencies.txt", ("trip_id",)),
+                       ("attributions.txt", ("trip_id",)), ("translations.txt", ("record_id",))):
+        if name in names:
+            for r in read_rows(z, name):
+                named.update(trim(r[c]) for c in cols if r.get(c))
+    return named
+
+
+def merge_days(folder, lo, hi):
+    """Makes one trip of those that are the same on different days (9. above), in an unpacked feed.
+    Its days are those in [lo, hi]. Returns how many trips it left out."""
+    z, names = Folder(folder), set(os.listdir(folder))
+    if not {"trips.txt", "stop_times.txt"} <= names:
+        return 0
+    days = {k: frozenset(v) for k, v in service_days(z, names, lo, hi).items()}
+    named = named_trips(z, names)
+    # the trips that are the same but for their calls, in the file's order
+    rows, blocks, alike, service = collections.Counter(), collections.Counter(), {}, {}
+    for r in read_rows(z, "trips.txt"):
+        trip = r.get("trip_id")
+        rows[trip] += 1
+        block = r.get("block_id")
+        if block:
+            blocks[block] += 1
+        if trip and trip not in named and days.get(r.get("service_id")):
+            service[trip] = r["service_id"]
+            alike.setdefault(tuple(r.get(c, "") for c in SAME_TRIP), []).append((trip, block))
+    groups = []
+    for trips in alike.values():
+        # (MOTIS joins the trips of a block: people stay seated from one to the next)
+        trips = [t for t, block in trips if rows[t] == 1 and not (block and blocks[block] > 1)]
+        if len(trips) > 1:
+            groups.append(trips)
+    # a number for all calls of a trip: its rows without the trip's id, one after the other (of 500,000
+    # trips two different ones have the same number once in 100 million imports)
+    calls = dict.fromkeys((t for g in groups for t in g), 0)
+    if not calls:
+        return 0
+    with z.open("stop_times.txt") as raw:
+        col = header(raw.readline()).index("trip_id")
+        for line in raw:
+            if col == 0 and not line.startswith(b'"'):
+                tid, _, rest = line.partition(b",")
+                tid = tid.decode("utf-8")
+                rest = rest.rstrip(b"\r\n")
+            else:
+                r = fields(line)
+                if len(r) <= col:
+                    continue
+                tid, rest = r[col], tuple(r[:col] + r[col + 1:])
+            before = calls.get(tid)
+            if before is not None:
+                calls[tid] = hash((before, rest))
+    known = {}  # the days → a service that runs on them
+    for k, v in days.items():
+        known.setdefault(v, k)
+    gone, moved, new = set(), {}, {}
+    for group in groups:
+        same = {}
+        for t in group:
+            if calls[t]:  # (a trip without calls: MOTIS leaves it out)
+                same.setdefault(calls[t], []).append(t)
+        for first, *more in same.values():
+            if not more:
+                continue
+            own = days[service[first]]
+            on = own.union(*(days[service[t]] for t in more))
+            gone.update(more)
+            if on != own:
+                if on not in known:
+                    known[on] = f"same-trips-{len(new)}"
+                    new[known[on]] = on
+                moved[first] = known[on]
+    if not gone:
+        return 0
+    if new.keys() & days.keys():
+        raise ValueError("a service is already called same-trips-…")
+    # (in new files first: whatever goes wrong until then, the feed is as it was)
+    for name in ("trips.txt", "stop_times.txt"):
+        with z.open(name) as src, open(os.path.join(folder, name + ".new"), "wb") as dst:
+            first = src.readline()
+            dst.write(first)
+            head = header(first)
+            col, of = head.index("trip_id"), head.index("service_id") if name == "trips.txt" else None
+            for line in src:
+                if col == 0 and not line.startswith(b'"'):
+                    tid = line.partition(b",")[0].decode("utf-8")
+                else:
+                    tid = cell(line, col)
+                if tid in gone:
+                    continue
+                if of is not None and tid in moved:
+                    r = fields(line)
+                    r[of] = moved[tid]
+                    line = csv_line(r, line)
+                dst.write(line)
+    dates = os.path.join(folder, "calendar_dates.txt")
+    with open(dates + ".new", "wb") as dst:
+        head = ["service_id", "date", "exception_type"]
+        if "calendar_dates.txt" in names:
+            with z.open("calendar_dates.txt") as src:
+                first = src.readline()
+                head = header(first)
+                # (a last line without a line break)
+                dst.write(first.rstrip(b"\r\n") + b"\n")
+                for line in src:
+                    dst.write(line if line.endswith(b"\n") else line + b"\n")
+        else:
+            dst.write(b"service_id,date,exception_type\n")
+        for k, on in new.items():
+            for d in sorted(on):
+                row = {"service_id": k, "date": f"{d:%Y%m%d}", "exception_type": "1"}
+                dst.write((",".join(row.get(c, "") for c in head) + "\n").encode())
+    for name in ("calendar_dates.txt", "trips.txt", "stop_times.txt"):
+        os.replace(os.path.join(folder, name + ".new"), os.path.join(folder, name))
+    return len(gone)
+
+
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
             rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None, drop_lines=(),
-            filler=None, rail_lines=None, not_in=None):
+            filler=None, rail_lines=None, not_in=None, same_trips=None):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
@@ -890,9 +1036,20 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         if shorten:
             n = shorten_fillers(os.path.join(part, "transfers.txt"), z, filler, not_bus)
             print(f"    {n} changes between buses take {BUS_CHANGE_S} s instead of the filler {filler}")
+    if same_trips and keep:
+        n = None
+        try:
+            n = merge_days(part, lo, hi)
+        except (KeyError, ValueError, IndexError, csv.Error) as e:
+            print(f"    trips that are the same on other days stay as they are: {e!r}")
+        for name in os.listdir(part):
+            if name.endswith(".new"):
+                os.remove(os.path.join(part, name))
+        if n:
+            print(f"    {n} trips left out: another one is the same and runs on their days too now")
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
-                          f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns}".encode()) % 100_000
+                          f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -903,6 +1060,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
 def main(argv):
     args, first_day, days, drop, only, rail_class, rail_name = [], None, None, [], [], None, None
     bus_class, no_headsigns, trip_transfers, lines, filler, rail_lines, not_in = None, False, None, [], None, None, None
+    same_trips = None
     it = iter(argv)
     for a in it:
         if a == "--first-day":
@@ -931,6 +1089,8 @@ def main(argv):
             filler = int(next(it))
         elif a == "--not-in":
             not_in = next(it)
+        elif a == "--same-trips":
+            same_trips = next(it)
         else:
             args.append(a)
     if len(args) != 2 or (first_day is None) != (days is None):
@@ -938,7 +1098,7 @@ def main(argv):
         return 2
     try:
         prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns,
-                trip_transfers, lines, filler, rail_lines, not_in)
+                trip_transfers, lines, filler, rail_lines, not_in, same_trips)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)
