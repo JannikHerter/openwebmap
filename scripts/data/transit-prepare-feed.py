@@ -89,8 +89,11 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
    data): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with the same
    calls. In Great Britain's bus files these are half of all stop times. The first one in the file
    stays and runs on the days of all. Only trips that are the same in all a passenger could notice
-   (SAME_TRIP, and every column of the stop times), and that no other row names. A realtime feed
+   (SAME_TRIP, and every column of the stop times), and that no other row names. Trips that one
+   vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
    names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one.
+10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
+   those that are the same only the first. In some of Great Britain's files three of four are copies.
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
@@ -168,6 +171,8 @@ BUS_CHANGE_M = 72
 SAME_TRIP = ("route_id", "trip_headsign", "trip_short_name", "direction_id", "shape_id", "bikes_allowed",
              "cars_allowed", "wheelchair_accessible", "pickup_type", "trip_route_type", "ticketing_trip_id",
              "ticketing_type")
+# A block with more trips isn't one vehicle's day, and comparing them all takes long
+BLOCK_MAX_TRIPS = 5_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -459,6 +464,8 @@ def trips_not_by_bus(z):
 def cell(line, col):
     """One field of a line of a CSV, without parsing the rest of the line where that is safe."""
     cells = line.rstrip(b"\r\n").split(b",", col + 1)
+    if b'"' not in line:
+        return cells[col].decode("utf-8") if len(cells) > col else None
     if len(cells) > col:
         v = cells[col]
         if len(v) > 1 and v[:1] == b'"' == v[-1:]:
@@ -793,82 +800,185 @@ def named_trips(z, names):
     return named
 
 
+def chains(trips, ends, on):
+    """The trips of one block in groups that MOTIS joins, on one day or another, to one ride: people
+    stay seated from a trip to a later one that starts at its last stop (nigiri's block::rule_services).
+    `ends`: trip → (first departure, first stop, last stop). `on`: trip → its days."""
+    trips = sorted(trips, key=lambda t: ends[t][0])
+    starts, group = {}, {t: t for t in trips}
+
+    def root(t):
+        while group[t] != t:
+            group[t] = group[group[t]]
+            t = group[t]
+        return t
+
+    for t in trips:
+        starts.setdefault(ends[t][1], []).append(t)
+    for t in trips:
+        for u in starts.get(ends[t][2], ()):
+            if u != t and ends[u][0] >= ends[t][0] and on[u] & on[t]:
+                group[root(u)] = root(t)
+    out = {}
+    for t in trips:
+        out.setdefault(root(t), []).append(t)
+    return list(out.values())
+
+
+def id_and_rest(line, col):
+    """A line's id (its field `col`), and all of the rest, to compare with another line's."""
+    if col == 0 and not line.startswith(b'"'):
+        i, _, rest = line.partition(b",")
+        return i.decode("utf-8"), rest.rstrip(b"\r\n")
+    r = line.rstrip(b"\r\n").split(b",") if b'"' not in line else [x.encode() for x in fields(line)]
+    if len(r) <= col:
+        return None, None
+    i = r.pop(col).decode("utf-8")
+    return i, tuple(r)
+
+
+def slim_shapes(folder):
+    """Leaves out of an unpacked feed the shapes no trip has, and those that are another one's copy
+    (10. above). Returns (shapes, kept), None when there is nothing to leave out."""
+    z = Folder(folder)
+    if not {"trips.txt", "shapes.txt"} <= set(os.listdir(folder)):
+        return None
+    used = {r["shape_id"] for r in read_rows(z, "trips.txt") if r.get("shape_id")}
+    # (all points of a shape as a number, as in merge_days)
+    points = {}
+    with z.open("shapes.txt") as src:
+        col = header(src.readline()).index("shape_id")
+        for line in src:
+            i, rest = id_and_rest(line, col)
+            if i in used:
+                points[i] = hash((points.get(i, 0), rest))
+            elif i:
+                points[i] = None
+    first, other = {}, {}
+    for i, h in points.items():
+        if h is not None and first.setdefault(h, i) != i:
+            other[i] = first[h]
+    kept = set(first.values())
+    if len(kept) == len(points):
+        return None
+    for name, column in (("shapes.txt", "shape_id"), ("trips.txt", "shape_id")):
+        with z.open(name) as src, open(os.path.join(folder, name + ".new"), "wb") as dst:
+            line = src.readline()
+            dst.write(line)
+            head = header(line)
+            if column not in head:
+                raise ValueError(f"no {column} in {name}")
+            col = head.index(column)
+            for line in src:
+                i = cell(line, col)
+                if name == "shapes.txt":
+                    if i in kept:
+                        dst.write(line)
+                    continue
+                if i in other:
+                    r = fields(line)
+                    r[col] = other[i]
+                    line = csv_line(r, line)
+                dst.write(line)
+    for name in ("shapes.txt", "trips.txt"):
+        os.replace(os.path.join(folder, name + ".new"), os.path.join(folder, name))
+    return len(points), len(kept)
+
+
 def merge_days(folder, lo, hi):
     """Makes one trip of those that are the same on different days (9. above), in an unpacked feed.
     Its days are those in [lo, hi]. Returns how many trips it left out."""
     z, names = Folder(folder), set(os.listdir(folder))
     if not {"trips.txt", "stop_times.txt"} <= names:
         return 0
-    days = {k: frozenset(v) for k, v in service_days(z, names, lo, hi).items()}
+    # (a bit for each day)
+    days = {k: sum(1 << (d - lo).days for d in v) for k, v in service_days(z, names, lo, hi).items()}
     named = named_trips(z, names)
-    # the trips that are the same but for their calls, in the file's order
-    rows, blocks, alike, service = collections.Counter(), collections.Counter(), {}, {}
+    rows, on, looks, blocks, taken = collections.Counter(), {}, {}, {}, set()
     for r in read_rows(z, "trips.txt"):
-        trip = r.get("trip_id")
+        trip, block = r.get("trip_id"), r.get("block_id")
         rows[trip] += 1
-        block = r.get("block_id")
         if block:
-            blocks[block] += 1
+            blocks.setdefault(block, []).append(trip)
         if trip and trip not in named and days.get(r.get("service_id")):
-            service[trip] = r["service_id"]
-            alike.setdefault(tuple(r.get(c, "") for c in SAME_TRIP), []).append((trip, block))
-    groups = []
-    for trips in alike.values():
-        # (MOTIS joins the trips of a block: people stay seated from one to the next)
-        trips = [t for t, block in trips if rows[t] == 1 and not (block and blocks[block] > 1)]
-        if len(trips) > 1:
-            groups.append(trips)
-    # a number for all calls of a trip: its rows without the trip's id, one after the other (of 500,000
+            on[trip] = days[r["service_id"]]
+            looks[trip] = tuple(r.get(c, "") for c in SAME_TRIP)
+    # A block with a trip that can't be compared stays as it is (MOTIS doesn't join any trip of a block
+    # by its block_id when a stay-seated transfer names one of them), and so does a very big one
+    for block, trips in blocks.items():
+        if len(trips) > BLOCK_MAX_TRIPS or any(t not in on or rows[t] > 1 for t in trips):
+            taken.update(trips)
+    alike = collections.Counter(looks.values())
+    in_chain = {t for trips in blocks.values() if len(trips) > 1 for t in trips} - taken
+    # All calls of a trip as a number: its rows without the trip's id, one after the other (of 500,000
     # trips two different ones have the same number once in 100 million imports)
-    calls = dict.fromkeys((t for g in groups for t in g), 0)
+    calls = {t: 0 for t, look in looks.items() if rows[t] == 1 and t not in taken and (alike[look] > 1 or t in in_chain)}
     if not calls:
         return 0
+    ends, odd = {}, set()
     with z.open("stop_times.txt") as raw:
-        col = header(raw.readline()).index("trip_id")
+        head = header(raw.readline())
+        col, (dep, stop, seq) = head.index("trip_id"), map(head.index, ("departure_time", "stop_id", "stop_sequence"))
+        last = max(dep, stop, seq)
         for line in raw:
-            if col == 0 and not line.startswith(b'"'):
-                tid, _, rest = line.partition(b",")
-                tid = tid.decode("utf-8")
-                rest = rest.rstrip(b"\r\n")
-            else:
-                r = fields(line)
-                if len(r) <= col:
-                    continue
-                tid, rest = r[col], tuple(r[:col] + r[col + 1:])
+            tid, rest = id_and_rest(line, col)
             before = calls.get(tid)
-            if before is not None:
-                calls[tid] = hash((before, rest))
+            if before is None:
+                continue
+            calls[tid] = hash((before, rest))
+            if tid in in_chain:
+                c = line.rstrip(b"\r\n").split(b",", last + 1) if b'"' not in line else [x.encode() for x in fields(line)]
+                at = int(c[seq])
+                was = ends.get(tid)
+                if was is None:
+                    ends[tid] = [c[dep].strip().zfill(8), c[stop], c[stop], at]
+                elif at > was[3]:
+                    was[2:] = c[stop], at
+                else:
+                    odd.add(tid)  # (not in the order of its stops)
+    # what is merged as a whole: the trips on their own, and the chains whose trips all run on the same days
+    single = [t for t in calls if t not in in_chain]
+    whole = [[t] for t in single if calls[t]]
+    for trips in blocks.values():
+        if len(trips) > 1 and trips[0] in in_chain and all(calls.get(t) and t in ends and t not in odd for t in trips):
+            whole += [c for c in chains(trips, ends, on) if len({on[t] for t in c}) == 1]
+    order = {t: i for i, t in enumerate(on)}
+    whole.sort(key=lambda c: min(order[t] for t in c))
+    same = {}
+    for c in whole:
+        c.sort(key=lambda t: (ends[t][0] if len(c) > 1 else b"", looks[t], calls[t]))
+        same.setdefault(tuple((looks[t], calls[t]) for t in c), []).append(c)
     known = {}  # the days → a service that runs on them
     for k, v in days.items():
         known.setdefault(v, k)
-    gone, moved, new = set(), {}, {}
-    for group in groups:
-        same = {}
-        for t in group:
-            if calls[t]:  # (a trip without calls: MOTIS leaves it out)
-                same.setdefault(calls[t], []).append(t)
-        for first, *more in same.values():
-            if not more:
-                continue
-            own = days[service[first]]
-            on = own.union(*(days[service[t]] for t in more))
-            gone.update(more)
-            if on != own:
-                if on not in known:
-                    known[on] = f"same-trips-{len(new)}"
-                    new[known[on]] = on
-                moved[first] = known[on]
+    # The new days get a service of their own if there is none yet, and a chain a block of its own: on
+    # its new days another chain of its old block may run
+    gone, service, block, new = set(), {}, {}, {}
+    for first, *more in same.values():
+        if not more:
+            continue
+        gone.update(t for c in more for t in c)
+        own = all_days = on[first[0]]
+        for c in more:
+            all_days |= on[c[0]]
+        if all_days != own:
+            if all_days not in known:
+                known[all_days] = f"same-trips-{len(new)}"
+                new[known[all_days]] = all_days
+            name = f"same-trips-{len(service)}" if len(first) > 1 else ""
+            for t in first:
+                service[t], block[t] = known[all_days], name
     if not gone:
         return 0
-    if new.keys() & days.keys():
-        raise ValueError("a service is already called same-trips-…")
+    if new.keys() & days.keys() or {b for b in block.values() if b} & blocks.keys():
+        raise ValueError("a service or a block is already called same-trips-…")
     # (in new files first: whatever goes wrong until then, the feed is as it was)
     for name in ("trips.txt", "stop_times.txt"):
         with z.open(name) as src, open(os.path.join(folder, name + ".new"), "wb") as dst:
             first = src.readline()
             dst.write(first)
             head = header(first)
-            col, of = head.index("trip_id"), head.index("service_id") if name == "trips.txt" else None
+            col = head.index("trip_id")
             for line in src:
                 if col == 0 and not line.startswith(b'"'):
                     tid = line.partition(b",")[0].decode("utf-8")
@@ -876,9 +986,11 @@ def merge_days(folder, lo, hi):
                     tid = cell(line, col)
                 if tid in gone:
                     continue
-                if of is not None and tid in moved:
+                if name == "trips.txt" and tid in service:
                     r = fields(line)
-                    r[of] = moved[tid]
+                    r[head.index("service_id")] = service[tid]
+                    if "block_id" in head and len(r) > head.index("block_id"):
+                        r[head.index("block_id")] = block[tid]
                     line = csv_line(r, line)
                 dst.write(line)
     dates = os.path.join(folder, "calendar_dates.txt")
@@ -894,10 +1006,11 @@ def merge_days(folder, lo, hi):
                     dst.write(line if line.endswith(b"\n") else line + b"\n")
         else:
             dst.write(b"service_id,date,exception_type\n")
-        for k, on in new.items():
-            for d in sorted(on):
-                row = {"service_id": k, "date": f"{d:%Y%m%d}", "exception_type": "1"}
-                dst.write((",".join(row.get(c, "") for c in head) + "\n").encode())
+        for k, bits in new.items():
+            for i in range(bits.bit_length()):
+                if bits >> i & 1:
+                    row = {"service_id": k, "date": f"{lo + dt.timedelta(days=i):%Y%m%d}", "exception_type": "1"}
+                    dst.write((",".join(row.get(c, "") for c in head) + "\n").encode())
     for name in ("calendar_dates.txt", "trips.txt", "stop_times.txt"):
         os.replace(os.path.join(folder, name + ".new"), os.path.join(folder, name))
     return len(gone)
@@ -1036,17 +1149,18 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         if shorten:
             n = shorten_fillers(os.path.join(part, "transfers.txt"), z, filler, not_bus)
             print(f"    {n} changes between buses take {BUS_CHANGE_S} s instead of the filler {filler}")
-    if same_trips and keep:
-        n = None
+    if keep:
+        # (only to make it smaller: whatever can't be read stays as it is)
         try:
-            n = merge_days(part, lo, hi)
+            if shapes := slim_shapes(part):
+                print(f"    shapes.txt: {shapes[1]} of {shapes[0]} shapes are used and no copies")
+            if same_trips and (n := merge_days(part, lo, hi)):
+                print(f"    {n} trips left out: another one is the same and runs on their days too now")
         except (KeyError, ValueError, IndexError, csv.Error) as e:
-            print(f"    trips that are the same on other days stay as they are: {e!r}")
+            print(f"    the shapes or trips that are the same stay as they are: {e!r}")
         for name in os.listdir(part):
             if name.endswith(".new"):
                 os.remove(os.path.join(part, name))
-        if n:
-            print(f"    {n} trips left out: another one is the same and runs on their days too now")
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
                           f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips}".encode()) % 100_000
