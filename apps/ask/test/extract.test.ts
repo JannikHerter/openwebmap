@@ -589,6 +589,7 @@ Gutschein 50,00 €`,
       ...["Quiche teils vegan", "Pizza ✗ vegan", "Auflauf vegan und glutenfrei nicht möglich"],
       // (the marks stand in front)
       ...["Rumpsteak ✓ glutenfrei ✗ vegan", "Scharfe Suppe ✗ vegan"],
+      ...["Dal ❌ nicht vegan ❌ nicht glutenfrei", "Tajine ✅ glutenfrei ❌ rein vegan"],
     ];
     expect(menu(...no)).toEqual(no.map(() => [false, false]));
     expect(
@@ -1226,6 +1227,9 @@ describe("traits", () => {
     expect(traits("Osterbrunch für die ganze Familie")).toEqual({});
     expect(traits("Easter brunch on Easter Sunday, closed on Good Friday")).toEqual({});
     expect(traits("Brunch am Muttertag, erst ab 10 Uhr")).toEqual({});
+    expect(traits("Brunch at Easter only from 10 am")).toEqual({});
+    expect(traits("Mother's Day brunch with live music")).not.toHaveProperty("brunch");
+    expect(traits("Jeden Sonntag Brunch, Osterbrunch mit Anmeldung.")).toEqual({ brunch: true });
     expect(traits("Breakfast 7-10 am, closed on Christmas Day")).toEqual({ breakfast: true });
     expect(traits("Unser Frühstück gibt es am Neujahrstag erst ab 10 Uhr")).toEqual({
       breakfast: true,

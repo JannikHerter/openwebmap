@@ -21,7 +21,8 @@ const behind = (what: string) =>
   );
 
 const MARKS = /[✓✔☑✅✗✘❌✖]/u;
-const NO_MARK = /[✗✘❌✖]\s*(\p{L}[\p{L}-]*)/gu;
+/** All that a "no" in front is about: "❌ vegan", "❌ nicht vegan", "✗ rein vegan". */
+const NO_MARK = /[✗✘❌✖][^✓✔☑✅✗✘❌✖,;|()\n]*/gu;
 /** A word that such a mark stands right behind: "vegan ✓", "vegetarisch: ✗". */
 const MARKED =
   /(?<!\p{L})(vegan|vegetar|veggie|v[ée]g[ée]t|gluten|la[ck]to|scharf|spicy|hot|pikant|halal|bio|organic|hausgemacht|regional|\p{L}+frei|\p{L}+free)\p{L}*[\s:=?(–-]*[✓✔☑✅✗✘❌✖]/iu;
@@ -30,7 +31,7 @@ function marked(text: string): string {
   const mark = text.search(MARKS);
   const word = text.search(MARKED);
   if (mark < 0 || (word >= 0 && word < mark)) return text;
-  return text.replace(NO_MARK, "; nicht $1;").replace(/[✓✔☑✅]\s*/gu, "; ");
+  return text.replace(NO_MARK, "; ").replace(/[✓✔☑✅]\s*/gu, "; ");
 }
 /** Takes out of a line what it says isn't so: "nicht vegan" must never prove "vegan". */
 export function denying(what: string): (text: string) => string {

@@ -22,12 +22,16 @@ const FEAST =
   "(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|weihnacht\\p{L}*|heilig(morgen|abend)|silvester|neujahr\\p{L}*|muttertag|vatertag|christmas|easter|new year|(mother|father).?s day|no[ëe]l|p[âa]ques|kerst(mis)?|pasen)(?!\\p{L})";
 /** "Osterbrunch", "Christmas breakfast" */
 const COMPOUND =
-  "(oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|christmas |easter |kerst|paas)";
+  "(oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|christmas |easter |new year.?s (day |eve )?|(mother|father).?s day |kerst|paas)";
+/** "Jeden Sonntag Brunch": on other days, too. */
+const SERIES =
+  "(täglich|jede[nrs]?|daily|every|tous les|chaque|elke|dagelijks|(mon|diens|donners|frei|sams|sonn)tags|mittwochs|(mon|tues|wednes|thurs|fri|satur|sun)days|le dimanche|(mo|mon|ma|lun)[.]?\\s*([-–]|bis|to|tot)\\s*\\p{L}+)";
 /** "closed on Christmas Day", "am Neujahrstag erst ab 10 Uhr", "an Ostern geschlossen": on other days there is one. */
-const CLOSED_THEN = `((closed|geschlossen|zu|ferm[ée]\\p{L}*|gesloten) (am|an|on|at|over|à|op|le|le jour de) (\\S+ )?${FEAST}|${FEAST}( \\p{L}+)? (geschlossen|closed|gesloten|ferm[ée]|erst|only from|pas vanaf))`;
+const closedThen = (meal: string) =>
+  `((closed|geschlossen|zu|ferm[ée]\\p{L}*|gesloten) (am|an|on|at|over|à|op|le|le jour de) (\\S+ )?${FEAST}|${FEAST}( \\p{L}+)? (geschlossen|closed|gesloten|ferm[ée])|(?<!(${meal})\\S* (am|an|on|at|zu|op|à) )${FEAST} (erst|only from|pas vanaf))`;
 /** "Weißwurstfrühstück am Heiligmorgen", "Osterbrunch": on one day of the year, if no others are said. */
 const onceAYear = (meal: string) =>
-  `${COMPOUND}(${meal})|^(?!.*(?<!\\p{L})(täglich|jede[nrs]?|auch|außer|immer|daily|every|also|except|tous les|chaque|aussi|sauf|elke|dagelijks|ook|behalve|(mon|diens|donners|frei|sams|sonn)tags|mittwochs|(mon|tues|wednes|thurs|fri|satur|sun)days|le dimanche|(mo|mon|ma|lun)[.]?\\s*([-–]|bis|to|tot)\\s*\\p{L}+)(?!\\p{L}))(?!.*${CLOSED_THEN}).*(?<!\\p{L})(am|an|zum|zu|on|at|for|à|op) (\\S+ )?${FEAST}`;
+  `^(?!.*(?<!\\p{L})${SERIES}(?!\\p{L})).*(${COMPOUND}(${meal})|(${meal})\\S* (de|du|van|voor|met) (${FEAST}|la f[êe]te des))|^(?!.*(?<!\\p{L})(${SERIES}|auch|außer|immer|also|except|aussi|sauf|ook|behalve)(?!\\p{L}))(?!.*${closedThen(meal)}).*(?<!\\p{L})(am|an|zum|zu|on|at|for|à|op) (\\S+ )?${FEAST}`;
 
 const RULES: Partial<Record<TraitId, Rule>> = {
   quiet: {

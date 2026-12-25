@@ -212,7 +212,7 @@ const MADE_WITH =
   /espresso[- ]martini|(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
 const NAMESAKE =
-  /seelachs|(wal|gold)fisch(?!\p{L})|golden fish|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
+  /seelachs|(?<!\p{L})v[- ]lachs|(wal|gold)fisch(?!\p{L})|golden fish|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
 /**
  * Curry the spice: "Tofu mit Ananas, Mandeln und Curry", "mit indischem Curry, Ei", "Sweet & Curry". (But "Rind mit
  * rotem Thai-Curry" is one, and so is "Biryani und Curry".)

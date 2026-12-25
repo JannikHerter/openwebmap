@@ -626,6 +626,35 @@ it("takes 'ein günstiger Italiener' for a cheap one, not for a cheaper one", ()
   expect(left).toEqual(["günstiger"]);
   expect(query?.than).toBeUndefined();
   expect(after("Restaurant in Ulm", "günstiger").query?.than).toBe("cheaper");
+  for (const then of ["mit günstiger Pizza", "ein guter, günstiger Italiener"])
+    expect(after("Restaurant in Ulm", then), then).toMatchObject({ left: ["günstiger"] });
+  expect(after("Hotel in Ulm", "mit günstiger Tiefgarage").query?.than).toBeUndefined();
+});
+
+it("stays in the town with a price, a time and a French article", () => {
+  for (const [first, then] of [
+    ["Grieche in Ulm", "gibt es Pommes unter 12 Euro?"],
+    ["Italian in Ulm", "is there pizza under €12?"],
+    ["Italiener in Ulm", "gibt es heute Abend Pizza?"],
+    ["un italien à Ulm", "il y a des pizzas ?"],
+    ["un italien à Ulm", "il y a de la pizza ?"],
+  ] as Array<[string, string]>) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query?.where.kind, then).toBe("place");
+    expect(query?.stops[0]?.cuisine, then).toEqual(ask(first).query?.stops[0]?.cuisine);
+    expect(query?.stops[0]?.dish, then).toBeTruthy();
+  }
+});
+
+it("holds what two may spend against no main dish", () => {
+  for (const [question, left] of [
+    ["dinner for two under 40 euros", "for two"],
+    ["Abendessen zu zweit unter 40 Euro", "zu zweit"],
+    ["Dîner pour deux à moins de 50 euros", "pour deux"],
+  ] as Array<[string, string]>)
+    expect(ask(question).left, question).toEqual([left]);
+  expect(ask("dinner for two").left).toEqual([]);
 });
 
 it("hands back what is near a hotel, however good it is", () => {

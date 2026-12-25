@@ -2591,6 +2591,9 @@ function readSpoken(
     clock.unsure.push(text);
   }
   left.push(...clock.unsure, ...(price.unsure ? [price.unsure] : []));
+  // "dinner for two under 40 euros" is no main dish for 40
+  const shared = price.max === undefined ? undefined : TOGETHER.exec(spoken.text)?.[0];
+  if (shared) left.push(shared);
   for (const unsure of [way.unsure, back.unsure]) if (unsure) left.push(unsure);
   const where: { is?: AskWhere } = {};
   let sort: AskQuery["sort"];
@@ -2599,14 +2602,15 @@ function readSpoken(
   if (way.mode && !way.minutes && all.some((p) => has(p, "trip"))) way.minutes = 120;
   const reach: { from?: string } | undefined = way.minutes ? {} : undefined;
   // (a talk goes on without an "and" too: "something closer")
-  // "ein günstiger Italiener" is a cheap one, and "ein günstigeres Restaurant" costs less than those
-  for (const [i, p] of all.entries())
-    if (
-      all[i - 1]?.words[0]?.text === "ein" &&
-      /^(gunstiger|billiger)$/.test(foldWords(rawOf([p])).join(" ")) &&
-      (has(all[i + 1], "cuisine") || has(all[i + 1], "kind") || saysLike(all[i + 1]))
-    )
-      p.meanings = p.meanings.filter((m) => m.is !== "cheaper");
+  // "ein günstiger Italiener", "mit günstiger Pizza": a cheap one, and no cheaper one
+  for (const [i, p] of all.entries()) {
+    const thing = all[i + 1];
+    const named =
+      !!thing && (!thing.meanings.length || !!has(thing, "trait") || isFare(thing, words));
+    if (/^(gunstiger|billiger)$/.test(foldWords(rawOf([p])).join(" ")) && !thing?.words[0]?.comma)
+      if (named || has(thing, "kind") || saysLike(thing))
+        p.meanings = p.meanings.filter((m) => m.is !== "cheaper");
+  }
   const comparing = all.some((p) => has(p, "closer") || has(p, "cheaper"));
   const before = previous?.stops.at(-1)?.find ?? [];
   const talk = foldWords(spoken.text).join(" ");
@@ -2641,19 +2645,20 @@ function readSpoken(
   // if nothing else is said. "Italian with a terrace would be nice" is all one wish)
   const comma = all.some((p, i) => i > 0 && p.words[0]?.comma);
   const oneWish = !comma && (WHOLE_WISH.test(talk) || ANY_ONE.test(talk));
-  const plain =
-    price.max === undefined &&
-    !clock.said.length &&
+  const plainly = (when: boolean) =>
     all.every(
       (p) =>
         [has(p, "cuisine"), isDish(p, words), has(p, "ideally"), has(p, "kind")].some(Boolean) ||
         (oneWish && has(p, "trait")) ||
+        (when && (has(p, "day") || has(p, "part") || has(p, "now"))) ||
         // ("am liebsten ein gemütlicher Italiener")
         (!comma && PREFER_FIRST.test(talk) && saysLike(p)) ||
         p.words.every((w) => SAYS_LITTLE.test(w.text) || NICE.test(w.text)),
     );
+  const plain = price.max === undefined && !clock.said.length && plainly(false);
   const preferred = PREFER_FIRST.test(talk) || (plain && PREFER_LAST.test(talk));
-  const anyOne = plain && ANY_ONE.test(talk) && before.some(isRestaurant);
+  // ("gibt es Gyros unter 12 Euro?", "is there pizza tonight?")
+  const anyOne = plainly(true) && ANY_ONE.test(talk) && before.some(isRestaurant);
   const thisOne = ONES.test(talk) || anyOne;
   const next = !!previous && isNext(all, previous.stops.at(-1), words);
   // ("Bar in Ulm", "ein Italiener wäre schön": no Italian bar, but in Ulm)
@@ -3227,13 +3232,16 @@ function isBeside(all: Piece[], talk: string, eats: boolean, lexicon: Lexicon): 
   }
   return false;
 }
+/** Who pays together: with a price it is about all of them. */
+const TOGETHER =
+  /(?<!\p{L})(zu (zweit|dritt|viert|fünft)|zusammen|für (zwei|drei|vier)|for (two|three|four)|together|voor (twee|drie|vier)|met z['’]?n (tweeën|drieën|vieren)|samen|pour (deux|trois|quatre)|à (deux|trois|quatre)|ensemble)(?!\p{L})/iu;
 /** "gibt es einen Italiener?", "is there an Italian restaurant?" */
 const ANY_ONE =
   /^((und|and|en|et) )?(gibt es|gibts|ist|(is|are) there|any|zijn er|is er|(il )?y a( t il)?) /u;
 const isRestaurant = (find: string) => find === "amenity=restaurant";
 /** Words that add nothing to "a Thai restaurant would be nice". */
 const SAYS_LITTLE = folded(
-  /^(ein(e[mnrs]?)?|an?|any|some|une?|een|das|the|was|etwas|something|iets|quelque|chose|gibt|gibts|es|is|are|ist|there|er|zijn|y|t|il|en|de|du|auch|also|too|ook|aussi|noch|denn|dabei|darunter|essen|eat|food|eten|manger|to|zu|places?|ones?|restaurants?|ware?|waere|sch[öo]n|schoen|nett|gut|toll|super|perfekt|would|be|nice|great|good|perfect|lovely|zou|leuk|fijn|mooi|serait|bien|parfait|und|and|et|oder|or|of|ou|aber|but|maar|mais|mit|with|met|avec|bitte|please|if|possible|wenn|falls|m[öo]glich)$/u,
+  /^(ein(e[mnrs]?)?|an?|any|some|une?|een|das|the|was|etwas|something|iets|quelque|chose|des|la|les|l|d|gibt|gibts|es|is|are|ist|there|er|zijn|y|t|il|en|de|du|auch|also|too|ook|aussi|noch|denn|dabei|darunter|essen|eat|food|eten|manger|to|zu|places?|ones?|restaurants?|ware?|waere|sch[öo]n|schoen|nett|gut|toll|super|perfekt|would|be|nice|great|good|perfect|lovely|zou|leuk|fijn|mooi|serait|bien|parfait|und|and|et|oder|or|of|ou|aber|but|maar|mais|mit|with|met|avec|bitte|please|if|possible|wenn|falls|m[öo]glich)$/u,
 );
 /** false: it begins like the second half of a talk ("und …", "what about …"). */
 function startsAnew(all: Piece[]): boolean {
