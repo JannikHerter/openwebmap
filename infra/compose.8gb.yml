@@ -54,6 +54,9 @@ services:
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-0}"
       # the rest of Europe's rain (EUMETNET OPERA): off for the same reason
       PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-0}"
+      # wind and temperature on the map: up to ~70 MB while someone looks at them, off as well
+      # (docs/data-sources/weather.md#wind-and-temperature-on-the-map)
+      PLACES_WEATHER_MAP: "${PLACES_WEATHER_MAP:-0}"
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-384} --max-semi-space-size=16"
   # Caddy ~22 MB, its page cache and its sockets: 0.5-4 MB per offline region download in
   # progress (docs/hosting.md#a-16-gb-box)

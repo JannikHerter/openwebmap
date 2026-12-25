@@ -225,7 +225,7 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
   data for this area, and there is nothing), `notHere` (we have no data for this area) or
   `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.
   Each has one wording for all layers, which follows the layer's name. A legend with controls in
-  it (the time of the weather warnings) stays in every state: it is the `note` (Android: `always`).
+  it (the time of the weather warnings, of wind and temperature) stays in every state: it is the `note` (Android: `always`).
 - **`LegendKey`** (`ui/LegendKey.tsx`) for lines, dots and boxes with a name, **`LegendScale`** for an ordered scale:
   steps with names (air quality), or a band of colours between two words (rain).
 

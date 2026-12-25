@@ -1117,6 +1117,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The weather warnings layer (WarningsLayer.kt). */
     val warnings = WarningsFeed(c.placeInfo, viewModelScope, c.compute, ::now)
 
+    /** The wind or temperature layer (ForecastLayer.kt). */
+    val forecast = ForecastFeed(c.placeInfo, viewModelScope, c.compute, ::now)
+
     /**
      * The app is on the screen again: stations of more than a quarter hour ago are asked for
      * again (the loop's delay doesn't count while the phone sleeps).

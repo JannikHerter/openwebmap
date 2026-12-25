@@ -254,6 +254,53 @@ kept answer, `max-age=30`, 4 minutes until an open map asks again.
   between the two, with the six hours' lowest and highest in it, a sixth of the rain each), only
   for the days: the next 24 hours are always its hourly ones.
 
+## Wind and temperature on the map
+
+Two layers of the layer picker, one at a time: temperature or wind in Europe for the next five
+days, every three hours. The colours lie under the roads and the numbers under the place names, so
+the map stays readable. The card has the time (a slider that plays), the scale, the value in the
+middle of the map, and how old the forecast is.
+
+- **Product:** ICON-EU, DWD's weather model for Europe (6.5 km), parameters `T_2M` (two metres
+  above the ground), `U_10M` and `V_10M` (the mean wind at ten metres, from the west and from the south).
+  One GRIB2 file per parameter and hour, ~1 MB:
+  `https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/<PARAMETER>/r/<YYYY-MM-DDTHH%3A00>/s/PT<hhh>H00M.grib2`
+  (the older `weather/nwp/icon-eu/grib/` is gone, checked 2026-12-25). The runs of 00, 06, 12 and
+  18 UTC reach 120 hours ahead; those between them 51, we leave them out. A run is complete about
+  3 hours 10 minutes after its start, and DWD keeps a day of them. From hour 78 on there is a
+  temperature every three hours only: hence our steps.
+- **Licence:** CC BY 4.0 ([dwd.de/copyright](https://www.dwd.de/copyright), checked 2026-12-25).
+  We change the data, so the credit is "Based on data from Deutscher Wetterdienst", on the card and among
+  the map's credits.
+- **Why not MOSMIX,** which the place cards use: it has values for stations only, and between two of
+  them nothing. The map says that it is a model and that a place's own forecast is closer. The two differ
+  little: at 160 stations, 24 hours ahead (2026-12-25), the temperature by 0.6 °C in the median (90 %
+  within 1.4 °C, 7.6 °C on a summit of 2,200 m, which a cell of 6.5 km doesn't have) and the wind by 2 km/h
+  (90 % within 6 km/h).
+- **A picture's colours are its values** (`WeatherMapResponse` in `packages/shared`). The service
+  (`apps/places/src/weather/weather-map.ts`) sends PNGs with a palette whose index is the value: °C + 100,
+  m/s + 1, tens of degrees + 1 for where the wind comes from, 0 for no data. The map draws the file as it
+  is, and the apps read the numbers out of the same file (`forecastMap.ts`, Android
+  `core/model/ForecastMap.kt`, same test cases), so colour and number can't contradict each other
+  and no request is needed for a value.
+  `GET /v1/weather-map` has the hours, the area and the scale,
+  `GET /v1/weather-map/<run>-<hour>/<temperature|wind|direction>` a picture (1200 × 1173 pixels of 1/16°
+  in Web Mercator, 190, 220 and 33 kB; the direction a quarter as wide and high).
+- **GRIB2 without a library:** `grib.ts` reads just what DWD writes, the triangular grid with CCSDS (AEC)
+  packing, in ~35 ms per file. Compared with ecCodes on five whole files and two trimmed ones: every
+  value identical. Anything else is an error, not a guess. The grid is the model's own triangles:
+  a table says which cell is nearest to a pixel (made once from `CLAT` and `CLON`, 0.9 s, 5.6 MB). 0.4 % of
+  the area, its corners, is farther than 0.1° from every cell and stays clear; Iceland, the North Cape,
+  Crete, Lisbon and Tbilisi are covered.
+- **Costs:** nothing is fetched until somebody looks. An hour then takes 1 MB (temperature) or 2 MB (wind) from
+  DWD and ~0.25 s of CPU per picture, in pieces of at most ~0.1 s, and stays on disk
+  (`data/places-cache/weather-map`, 18 MB per run, two runs kept). The eight hours after it are made ahead, three at a
+  time. The process grew by 45–70 MB while it made them (measured 2026-12-25). That is too close to
+  the 448 MB of `compose.8gb.yml`, which turns the layers off; `PLACES_WEATHER_MAP=0` does so elsewhere. The
+  apps then say that the layer can't be loaded, as with a server older than this.
+- **When DWD is down** the last run stays for up to 36 hours. A run older than 14 hours is said to be old
+  on the card (all being well it is at most ten).
+
 ## Rain radar (DWD)
 
 - **Layer:** `dwd:Niederschlagsradar` from the DWD GeoServer WMS (`https://maps.dwd.de/geoserver/dwd/wms`),

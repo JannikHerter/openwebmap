@@ -197,7 +197,7 @@ internal fun withArchiveTokens(json: String, token: (String) -> String): String 
     }
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
-private const val LABELS_START_LAYER = "water_waterway_label"
+internal const val LABELS_START_LAYER = "water_waterway_label"
 internal const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 private const val SRC_OVERLAYS = "owm-overlays"
 
@@ -459,6 +459,7 @@ class MapController(
         map.addOnCameraIdleListener {
             rested = restCounts()
             if (rested) {
+                writeForecast()
                 syncBackdrop()
                 syncBuildings()
                 syncShields()
@@ -682,6 +683,7 @@ class MapController(
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
                 if (warnings != null) syncWarnings(loaded)
+                if (forecast != null) syncForecast(loaded)
                 if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
                 syncLayerStates(fresh = true)
@@ -937,6 +939,26 @@ class MapController(
             style.getLayer(LABELS_START_LAYER) != null -> style.addLayerBelow(layer, LABELS_START_LAYER)
             else -> style.addLayer(layer)
         }
+    }
+
+    private var forecast: ForecastPicture? = null
+
+    /** The wind or temperature layer (ForecastOverlay.kt). Null: off. */
+    fun setForecast(picture: ForecastPicture?) {
+        if (picture === forecast) return
+        forecast = picture
+        style?.let(::syncForecast)
+    }
+
+    private fun syncForecast(style: Style) {
+        val picture = forecast ?: return ForecastOverlay.remove(style)
+        ForecastOverlay.draw(style, picture, dark = styleKind == MapStyleKind.DARK)
+        writeForecast()
+    }
+
+    /** The numbers of the view, when the map has come to rest. */
+    private fun writeForecast() {
+        ForecastOverlay.write(style ?: return, forecast ?: return, visibleBounds, zoom)
     }
 
     private var warnings: WarningShapes? = null

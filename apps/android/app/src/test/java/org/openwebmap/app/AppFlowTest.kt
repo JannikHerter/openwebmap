@@ -3691,6 +3691,66 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("warningsAt").assertDoesNotExist()
     }
 
+    /** Web: weather/forecastLayer.app.test.ts, with the same pictures (packages/shared). */
+    @Test
+    fun windAndTemperatureShowTheirNumbersColoursAndTime() {
+        val pictures = org.json.JSONObject(java.io.File("../../../packages/shared/src/fixtures/forecast-map.json").readText())
+        val map = """{"run":"2026-11-20T12:00:00.000Z","bounds":[4,48,8,50],
+            "hours":[{"id":"2026112012-006","time":"2026-11-20T18:00:00.000Z"},{"id":"2026112012-009","time":"2026-11-20T21:00:00.000Z"}],
+            "colors":{"temperature":[[-10,"#6478dc"],[10,"#78c878"],[30,"#dc5032"]],"wind":[[0,"#f5fafa"],[11.11,"#5ab4b4"],[33.33,"#5a1e6e"]]}}"""
+        app.container.settings.update { it.copy(camera = Triple(6.1, 49.0, 7.0)) }
+        launch()
+        fun choose(layer: String) {
+            compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+            tap(layer)
+            Espresso.pressBack()
+        }
+        fun numbers() = onMap { m, _ ->
+            m.style!!.getSource("owm-forecast-numbers")?.let { Shadow.extract<ShadowGeoJsonSource>(it).shown?.features().orEmpty() }
+        }.orEmpty()
+        fun texts() = numbers().map { it.getStringProperty("text") }
+
+        // an older server has no such map: that is said
+        choose("layerTemperature")
+        waitForText(app.getString(R.string.stateFailed))
+        fakeHttp().forecastMap = map
+        fakeHttp().forecastPictures = listOf("temperature", "wind", "direction").associateWith { java.util.Base64.getDecoder().decode(pictures.getString(it)) }
+        scrollToInSheet("legend-forecast")
+        compose.onNodeWithText(app.getString(R.string.tryAgain)).scrollIntoView().performClick()
+        waitForText(app.getString(R.string.wxModelHere, "10 °C"))
+        compose.waitUntil(5_000) { "10°" in texts() }
+        assertTrue(numbers().none { it.hasProperty("to") })
+        // under the roads, the numbers under the names
+        val order = onMap { m, _ -> m.style!!.layers.map { it.id } }
+        assertTrue(order.indexOf("owm-forecast") in 1 until order.indexOf("roads_minor"))
+        assertTrue(order.indexOf("owm-forecast-numbers") in order.indexOf("roads_minor") until order.indexOf(org.openwebmap.app.map.LABELS_START_LAYER))
+        waitForText(app.getString(R.string.hoursAgo, "5"))
+        saveScreen("forecast-temperature")
+
+        // the wind instead, in the app's units, and where it comes from
+        choose("layerWind")
+        waitForText(app.getString(R.string.wxWindFrom, "29 km/h", app.getString(R.string.dirNW)))
+        compose.waitUntil(5_000) { "29" in texts() }
+        assertEquals(false, vm().prefs.value.layers.temperature)
+        assertEquals(120, numbers().first { it.getStringProperty("text") == "29" }.getNumberProperty("to").toInt())
+        saveScreen("forecast-wind")
+        app.container.settings.update { it.copy(distanceUnits = org.openwebmap.app.core.text.DistanceUnits.MILES) }
+        waitForText("18 mph")
+        compose.waitUntil(5_000) { "18" in texts() }
+
+        // the next hour, and playing begins again after the last
+        waitForText("19:00")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm().forecast.pick("2026-11-20T21:00:00.000Z") }
+        waitForText("22:00")
+        tap("forecastPlay")
+        waitForText("19:00")
+        tap("forecastPlay")
+
+        choose("layerWind")
+        compose.waitUntil(5_000) { numbers().isEmpty() && shown("legend-forecast") == 0 }
+        assertNull(onMap { m, _ -> m.style!!.getSource("owm-forecast") })
+    }
+
     @Test
     fun theStreetPhotosLegendLeavesTheReachableAreaClearAndStaysFolded() {
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }

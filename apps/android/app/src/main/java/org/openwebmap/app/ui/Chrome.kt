@@ -449,7 +449,7 @@ fun MapButtons(
     val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) Box(Modifier.weight(1f, fill = false)) { imageryLine() }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, warnings = layers.warnings, imagery = imagery)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, warnings = layers.warnings, forecast = layers.forecast != null, imagery = imagery)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
@@ -536,7 +536,7 @@ internal fun NavigationMapButtons(
             }
         }
     }
-    MapCreditsButton(satellite, radar = prefs.radar, air = prefs.layers.air, warnings = prefs.layers.warnings, imagery = imageryNote)
+    MapCreditsButton(satellite, radar = prefs.radar, air = prefs.layers.air, warnings = prefs.layers.warnings, forecast = prefs.layers.forecast != null, imagery = imageryNote)
 }
 
 @Composable
@@ -590,6 +590,9 @@ private fun LayerList(
     LayerSwitch(R.string.layerRadar, R.drawable.ic_rain, prefs.radar, "layerRadar") { onRadar(!prefs.radar) }
     LayerSwitch(R.string.airQuality, R.drawable.ic_wind, layers.air, "layerAir") { onLayers(layers.copy(air = !layers.air)) }
     LayerSwitch(R.string.wxWarnings, R.drawable.ic_warning, layers.warnings, "layerWarnings") { onLayers(layers.copy(warnings = !layers.warnings)) }
+    // (one at a time: two sets of colours can't be told apart)
+    LayerSwitch(R.string.layerTemperature, R.drawable.ic_thermometer, layers.temperature, "layerTemperature") { onLayers(layers.copy(temperature = !layers.temperature, wind = false)) }
+    LayerSwitch(R.string.layerWind, R.drawable.ic_wind_down, layers.wind, "layerWind") { onLayers(layers.copy(wind = !layers.wind, temperature = false)) }
     if (satellite) {
         // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
         Text(
@@ -712,10 +715,11 @@ fun MapCreditsButton(
     radar: Boolean = false,
     air: Boolean = false,
     warnings: Boolean = false,
+    forecast: Boolean = false,
     imagery: ImageryNote? = null,
 ) {
     var open by remember { mutableStateOf(false) }
-    if (open) MapCreditsDialog(satellite, radar, air, warnings, imagery) { open = false }
+    if (open) MapCreditsDialog(satellite, radar, air, warnings, forecast, imagery) { open = false }
     val label = stringResource(R.string.mapCredits)
     Box(
         modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
@@ -734,7 +738,7 @@ fun MapCreditsButton(
 
 /** The sources of what the map shows now; with aerial photos, their publishers too. */
 @Composable
-private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, warnings: Boolean, imagery: ImageryNote?, onClose: () -> Unit) {
+private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, warnings: Boolean, forecast: Boolean, imagery: ImageryNote?, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
@@ -748,6 +752,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, w
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
                 if (warnings) Text(licensed("${stringResource(R.string.wxWarnings)}: Deutscher Wetterdienst (CC BY 4.0), KNMI (CC BY 4.0), GeoSphere Austria (CC BY 4.0), MeteoLux (CC0), EUMETNET – MeteoAlarm (www.meteoalarm.org)"))
+                if (forecast) Text(licensed("${stringResource(R.string.layerTemperature)}, ${stringResource(R.string.layerWind)}: ${stringResource(R.string.wxModelSource)} Deutscher Wetterdienst (CC BY 4.0)"))
             }
         },
     )

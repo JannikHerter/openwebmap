@@ -399,6 +399,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Asked again every 4 minutes while the app is on the screen, not offline and not while
   navigating (web: `weather/WarningsLayer.tsx`; `ui/WarningsLayer.kt`,
   `core/model/WarningsMap.kt`, [weather.md](data-sources/weather.md#on-the-map)).
+- **Wind and temperature** (layers menu, one at a time): the forecast of the next five days as colours
+  under the roads and numbers under the names, with a time slider. Both come from the same picture
+  (`ui/ForecastLayer.kt`, `map/ForecastOverlay.kt`, `core/model/ForecastMap.kt`; web:
+  `weather/ForecastLayer.tsx`, [weather.md](data-sources/weather.md#wind-and-temperature-on-the-map)).
 - **Legends and states of the map layers** (`ui/LayerLegend.kt`, `ui/MapLegends.kt`,
   `core/model/LayerState.kt`): a card for each layer that is on, with its colours and why the
   map shows nothing of it, foldable to a button; the web app's parts, described in
