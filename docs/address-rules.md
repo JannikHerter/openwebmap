@@ -237,6 +237,12 @@ An area with a postcode of its own ([boundary=postal_code](https://wiki.openstre
 more house, at its middle. Mappers leave the postcode out at the houses where such an area says it: in Brussels no house states 1080 or
 1081. Of the register's postcodes the list has, without → with the areas: Brussels 18 → 25 of 26, Liège 92 → 95 of 95, Namur 61 of 61.
 
+A postcode's town is the one most of its objects are in, by their own answers, not the one at its middle: the middle of 6830 Bouillon is in the
+village Ucimont. Compared with the municipality or village that most of the register's houses with the postcode are in (ten samples in Belgium,
+Austria, Czechia and Brandenburg, postcodes with 20 houses or more): right for 89.5 → 96.3 % of 325, in the third nobody looks at for 93.2 → 94.7 %
+of 207. Counting only what houses say themselves in `addr:city` is worse: in Vysočina often just those in the villages
+say it (82.9 instead of 100 %).
+
 ### Importance
 
 `importance.rs`, 0 to 1: how many people want to know about a place. (log10(views) − 1) ÷ 8, so ten times the readers is an eighth more.
