@@ -1318,15 +1318,16 @@ happens when a change fails. The connection list of both apps therefore asks wit
 
 **How often a change fails** (`lateChance`) depends on the classes of the two vehicles, the minutes
 left after the walk to the platform, and the country of the stop. It goes by the stop's position:
-MOTIS' `tz` is the feed's and says "Europe/Berlin" in Zurich too.
+MOTIS' `tz` is the feed's and says "Europe/Berlin" in Zurich too. MOTIS has one mode for all regional
+trains, so a regional express (RE, IR, MEX …) is told by its name.
 
-- **Switzerland** (all kinds) and **trains in Germany** are measured: `apps/transit/src/change-risk.json`,
+- **Trains, trams, buses and metros in Switzerland** and **trains in Germany** are measured: `apps/transit/src/change-risk.json`,
   from what trains, trams and buses really did. Switzerland: 4 to 22 November and 1 to 22 December 2026,
   [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2) of opentransportdata.swiss ([terms of use](https://opentransportdata.swiss/en/terms-of-use/)). Germany:
-  1 to 24 October and November 2026 (without the 11th), [Deutsche Bahn Data](https://huggingface.co/datasets/piebro/deutsche-bahn-data)
+  1 to 24 October and 1 to 29 November 2026 (without the 11th), [Deutsche Bahn Data](https://huggingface.co/datasets/piebro/deutsche-bahn-data)
   by Piet Brömmel, CC BY 4.0.
-- **Everywhere else, and for German buses and trams, it is a guess**, the same in every country: how
-  often a class is late (65 % of long-distance trains, 35 % of other trains, 30 % of the rest) and
+- **Everywhere else, and for all other vehicles, it is a guess**, the same in every country: how
+  often a class is late (65 % of long-distance trains, coaches and planes, 35 % of other trains, 30 % of the rest) and
   how fast that gets less likely with more minutes. Onto a kind that wasn't measured counts as onto
   a regional train.
 
@@ -1340,8 +1341,8 @@ MOTIS' `tz` is the feed's and says "Europe/Berlin" in Zurich too.
 Learned from the first of those months and compared with the second (2 to 15 minutes to spare, all
 pairs of kinds), the table is wrong by 0.6 percentage points on average in Switzerland and 0.5 in
 Germany, the guess by 9.2 and 4.0. In 32 plans of openwebmap.org weighed again with it (2026-12-25),
-9 instead of 22 of 44 Swiss trips get a warning, 33 instead of 34 of 135 German ones; the suggested
-trip stayed the same in all.
+9 instead of 22 of 44 Swiss trips get a warning, 33 of 134 instead of 34 of 135 German ones; the suggested
+trip stayed the same in all. Ways on looked for: 67 instead of 74, and 163 instead of 151.
 
 What the table can't say: it is the risk before the trip starts, also when live times are known; the
 two vehicles count as independent; a train that waits for the change or doesn't run at all isn't in

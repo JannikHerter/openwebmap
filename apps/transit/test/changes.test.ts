@@ -10,7 +10,8 @@ type Ride = [line: string, from: string, dep: number, to: string, arr: number, m
 const leg = (mode: string, from: string, dep: number, to: string, arr: number): MotisLeg => ({
   mode,
   from: { name: from, stopId: from, lat: 50, lon: 7 },
-  to: { name: to, stopId: to, lat: 51, lon: 13 },
+  // in Vienna: no delays measured there, so a new table changes nothing here
+  to: { name: to, stopId: to, lat: 48.2, lon: 16.4 },
   duration: (arr - dep) * 60,
   startTime: at(dep),
   endTime: at(arr),
@@ -251,12 +252,9 @@ describe("how often a change fails", () => {
     expect(fails("HIGHSPEED_RAIL", 5, "de", "BUS")).toBe(fails("HIGHSPEED_RAIL", 5, "de"));
   });
 
-  it("goes by where the stop is, not by its time zone", async () => {
+  it("goes by where the stop is, not its time zone, and tells a regional express by its name", async () => {
     const warned = async (lat: number, lon: number) => {
-      const it0 = trip(
-        ["RE 1", "A", 0, "X", 60, "REGIONAL_FAST_RAIL"],
-        ["RE 5", "X", 68, "B", 120],
-      );
+      const it0 = trip(["RE 1", "A", 0, "X", 60, "REGIONAL_RAIL"], ["RE 5", "X", 68, "B", 120]);
       for (const l of it0.legs) Object.assign(l.to, { lat, lon, tz: "Europe/Berlin" });
       const { out } = await run([it0], { 69: [trip(["RE 5 later", "X", 188, "B", 240])] });
       return missed(out[0], "RE 5")?.risky;

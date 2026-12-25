@@ -107,10 +107,16 @@ interface Change {
   slackMin: number;
 }
 
+/** Regional trains that stop less often are late more often, and MOTIS has one mode for both. */
+const FAST = /^(IRE?|RE|RRX|MEX|FEX|PE)(?![A-Z])/;
+const modeOf = (l: MotisLeg) =>
+  l.mode === "REGIONAL_RAIL" && FAST.test(l.displayName ?? "") ? "REGIONAL_FAST_RAIL" : l.mode;
+
 /** By where the stop is: MOTIS' `tz` is the feed's, "Europe/Berlin" also in Switzerland. */
 function chanceOf({ arriving, onward, slackMin }: Change): number {
   const { lat, lon } = arriving.to;
-  return lateChance(arriving.mode, slackMin, { country: countryAt([lon, lat]), onto: onward.mode });
+  const country = countryAt([lon, lat]);
+  return lateChance(modeOf(arriving), slackMin, { country, onto: modeOf(onward) });
 }
 const runs = (it: MotisItinerary) => !it.legs.some((l) => l.cancelled === true);
 const isRide = (l: MotisLeg) => !!l.tripId;
