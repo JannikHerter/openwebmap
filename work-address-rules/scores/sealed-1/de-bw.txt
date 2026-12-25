@@ -1,0 +1,31 @@
+seen                          n     dump %     ours %
+  House  street          1982435      99.34      99.34
+  House  municipality    1982435      99.66      99.95
+  Poi    street            67432      81.62      94.07
+  Poi    municipality      77011      98.98      99.86
+  Poi    number            21415      38.58      69.74
+  Street municipality     321450      98.87      99.77
+held back                     n     dump %     ours %
+  House  street           883442      99.40      99.41
+  House  municipality     883442      99.76      99.78
+  Poi    street            31849      82.56      94.12
+  Poi    municipality      35803      99.48      99.86
+  Poi    number             9594      33.03      68.71
+  Street municipality     144221      99.39      99.60
+which rule is how often right
+  House  street    denied road                7   57.14 %
+  House  street    house                    111   61.26 %
+  House  street    house and road           602   79.07 %
+  House  street    none                      29    0.00 %
+  House  street    own                  2827460   99.40 %
+  House  street    own place              37300   98.06 %
+  House  street    relation                   7  100.00 %
+  House  street    road                     361   38.23 %
+  Poi    street    denied road              157   55.41 %
+  Poi    street    house                   5511   89.49 %
+  Poi    street    house and road         90161   96.17 %
+  Poi    street    none                     266    0.00 %
+  Poi    street    own                      876   84.59 %
+  Poi    street    own place                 39   69.23 %
+  Poi    street    relation                   1  100.00 %
+  Poi    street    road                    2270   40.09 %
