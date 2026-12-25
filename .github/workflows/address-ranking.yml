@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 4
+  asked: 5
   GH_TOKEN: ${{ github.token }}
   OURS_RUN: 51819196918
 jobs:
@@ -29,9 +29,12 @@ jobs:
         with:
           ref: t3/own-addresses-hamlets
           persist-credentials: false
+      # the main commit the branch is built on: another branch's change must not count for or against this one
+      - id: base
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...t3/search-municipality" --jq .merge_base_commit.sha)" | tee "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ steps.base.outputs.sha }}
           path: main
           persist-credentials: false
       - uses: actions/checkout@v7
@@ -73,11 +76,9 @@ jobs:
       - name: The same questions to all
         run: |
           engines=(); port=2401
-          # (-05 and -13: the bonus for the municipality, city_around, 0.05 and 0.13 instead of 0.1)
-          for i in dump dump-new ours ours-new ours-new-05 ours-new-13; do
+          for i in dump dump-new ours ours-new; do
             bin=main; case $i in *-new*) bin=new;; esac
-            weights=; case $i in *-05) weights=city_around=0.05;; *-13) weights=city_around=0.13;; esac
-            GEOCODER_WEIGHTS=$weights $bin/apps/geocoder/target/release/geocoder serve --index "index-${i%-[01]?}" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+            $bin/apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
             curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
             engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
           done
@@ -109,8 +110,9 @@ jobs:
           cat drawn/part.a?.zst > drawn/belgium.jsonl.zst; rm part.a? drawn/part.a?.zst
           node apps/geocoder/eval/gen-europe.ts --dumps drawn --files belgium --n 300 --out out/from-ours.jsonl | tail -3
           [ "$(wc -l < out/from-ours.jsonl)" -gt 1000 ]
-          for s in europe from-ours four landmarks; do
-            node apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"
+          node main/apps/geocoder/eval/gen-other-town.ts --url http://127.0.0.1:2401 --countries be --n 300 --out out/other-town.jsonl | tail -3
+          for s in europe from-ours four landmarks other-town; do
+            node main/apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"
             { echo '```'; cat "out/$s.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
       - name: Postcode and town of the registers
@@ -149,7 +151,7 @@ jobs:
               for source, c in sorted(n.items()):
                   print(f"{engine:12} {source} n {c['n']}  first is there {100 * c['there'] / c['n']:.1f} %, in five {100 * c['in five'] / c['n']:.1f} %, first is a house {c['house']}, a street {c['street']}, elsewhere {c['elsewhere']}, nothing {c['nothing']}")
           P
-          python3 -I pc-town.py dump,dump-new,ours,ours-new,ours-new-05,ours-new-13 data/addresses/jsonl/be-*.jsonl | tee out/pc-town.txt
+          python3 -I pc-town.py dump,dump-new,ours,ours-new data/addresses/jsonl/be-*.jsonl | tee out/pc-town.txt
           { echo '```'; cat out/pc-town.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Addresses of the registers
         run: |
@@ -158,7 +160,7 @@ jobs:
           jq -c '.city.default = (.loc // .city.default)' out/register-town.jsonl > out/register-post.jsonl
           jq -c '.city.default = (.pc // "") + " " + .city.default' out/register-post.jsonl > out/register-postcode.jsonl
           port=2401
-          for i in dump dump-new ours ours-new ours-new-05 ours-new-13; do
+          for i in dump dump-new ours ours-new; do
             for s in town post postcode; do
               echo "== $i, $s"
               node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples "out/register-$s.jsonl" --out "out/register-$s-$i.json"
@@ -178,14 +180,19 @@ jobs:
   # two countries nobody looked at while the change was made, with the Photon dumps
   # (the Netherlands have no register in our list: OSM has their addresses)
   others:
-    needs: slots
+    # (one after the other: another run of ours is going)
+    needs: [slots, belgium]
+    if: ${{ !cancelled() && needs.slots.result == 'success' }}
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      # the main commit the branch is built on: another branch's change must not count for or against this one
+      - id: base
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...t3/search-municipality" --jq .merge_base_commit.sha)" | tee "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
-        with: { ref: main, path: main, persist-credentials: false }
+        with: { ref: "${{ steps.base.outputs.sha }}", path: main, persist-credentials: false }
       - uses: actions/checkout@v7
         with: { ref: t3/search-municipality, path: new, persist-credentials: false }
       - uses: actions/setup-node@v7
@@ -213,29 +220,29 @@ jobs:
       - name: The questions
         run: |
           engines=(); port=2401
-          for v in main new new-05 new-13; do
-            weights=; case $v in *-05) weights=city_around=0.05;; *-13) weights=city_around=0.13;; esac
-            GEOCODER_WEIGHTS=$weights ${v%-[01]?}/apps/geocoder/target/release/geocoder serve --index "index-${v%-[01]?}" --listen "127.0.0.1:$port" > "out/$v.log" 2>&1 &
+          for v in main new; do
+            $v/apps/geocoder/target/release/geocoder serve --index "index-$v" --listen "127.0.0.1:$port" > "out/$v.log" 2>&1 &
             curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
             engines+=(--engine "$v=http://127.0.0.1:$port"); port=$((port + 1))
           done
           cd main
           node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files netherlands,austria --n 300 --out ../out/europe.jsonl | tail -3
           node apps/geocoder/eval/gen.ts --dumps data/photon --countries nl --out ../out/four.jsonl | tail -3
-          for s in europe four; do
-            [ "$(wc -l < ../out/$s.jsonl)" -gt 300 ]
+          node apps/geocoder/eval/gen-other-town.ts --url http://127.0.0.1:2401 --countries nl,at --n 150 --out ../out/other-town.jsonl | tail -3
+          for s in europe four other-town; do
+            [ "$(wc -l < ../out/$s.jsonl)" -gt 20 ]
             node apps/geocoder/eval/run.ts --queries "../out/$s.jsonl" "${engines[@]}" --out "../out/$s-report.json" | tee "../out/$s.txt"
           done
           node apps/geocoder/addresses/coverage.ts --engine http://127.0.0.1:2401 --per-source 4000 --samples ../out/register-town.jsonl data/addresses/jsonl/*.jsonl > /dev/null
           jq -c '.city.default = (.loc // .city.default)' ../out/register-town.jsonl > ../out/register-post.jsonl
           port=2401
-          for v in main new new-05 new-13; do
+          for v in main new; do
             for s in town post; do
               echo "== $v, $s"; node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples "../out/register-$s.jsonl" --out "../out/register-$s-$v.json"
             done
             port=$((port + 1))
           done | tee ../out/register.txt
-          { echo '```'; cat ../out/{sizes,times,europe,four,register}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; cat ../out/{sizes,times,europe,four,other-town,register}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
