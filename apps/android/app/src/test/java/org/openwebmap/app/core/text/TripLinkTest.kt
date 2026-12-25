@@ -207,6 +207,8 @@ class TripLinkTest {
         // a truck or a petrol car says nothing about a battery
         val camper = OwnVehicle("v2", "Camper", Vehicle.TRUCK, heightM = 3.1, weightT = 3.5).applyTo(mine)
         assertEquals(listOf(3.1, 3.5, 0.0), listOf(camper.truckHeightM, camper.truckWeightT, camper.evBatteryKwh))
+        // the link of its trip has no range either: it is still ours
+        assertEquals("v2", routeOptionsFrom(routeOptionParams(camper, "auto").toMap(), "auto", camper).ownVehicle)
         assertFalse(OwnVehicle("v3", "Golf", fuel = CarFuel.DIESEL).applyTo(mine).electric)
     }
 

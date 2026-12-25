@@ -83,7 +83,8 @@ test("an own electric car fills in the options, and its data stays on the device
 });
 
 test("an own truck brings its size, and another vehicle leaves it alone", async () => {
-  const app = await openApp(COLOGNE_BERLIN, { routes });
+  // (with an electric car's range set before)
+  let app = await openApp(`${COLOGNE_BERLIN}&ev=300`, { routes });
   await showOptions(app);
   await click(button("Add your vehicle"));
   const form = within(screen.getByRole("dialog", { name: "Your vehicle" }));
@@ -93,6 +94,9 @@ test("an own truck brings its size, and another vehicle leaves it alone", async 
   await fill(form.getByLabelText("Weight (t)"), "3.5");
   await click(form.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(location.search).toContain("veh=truck&th=3.1&tw=3.5"));
+  app = await openApp(location.pathname + location.search, { routes, keepStorage: true });
+  await showOptions(app);
+  expect(vehicle().selectedOptions[0]?.textContent).toBe("Camper");
   expect(screen.queryByLabelText("Height (m)")).toBeNull();
   await change(vehicle(), "Motorcycle");
   await waitFor(() => expect(location.search).toContain("veh=motorcycle"));

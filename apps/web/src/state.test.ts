@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_ROUTE_OPTIONS } from "./directions/valhalla.ts";
 import { parseNavigationUri } from "./lib/incoming.ts";
 import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
@@ -473,6 +474,18 @@ describe("reducer", () => {
     const changed = reducer(electric, { type: "setOptions", options: { avoidTolls: true } });
     const ready = reducer(changed, { type: "routesLoaded", routes: [{} as never] });
     expect(reducer(ready, { type: "restore", snapshot: snapshotOf(driving) }).routes).toEqual([]);
+    // an own vehicle belongs to the device: added, edited or deleted, it isn't the trip's of then
+    const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
+    const own = reducer(electric, { type: "setOptions", options: leaf });
+    expect(reducer(own, { type: "restore", snapshot: snapshotOf(driving) }).options).toMatchObject(
+      leaf,
+    );
+    const { ownVehicle, evRangeKm, evBatteryKwh } = DEFAULT_ROUTE_OPTIONS;
+    const none = { ownVehicle, evRangeKm, evBatteryKwh };
+    const deleted = reducer(own, { type: "setOptions", options: none });
+    expect(reducer(deleted, { type: "restore", snapshot: snapshotOf(own) }).options).toMatchObject(
+      none,
+    );
   });
 
   it("keeps a pin address that arrived while its stops were being reordered", () => {

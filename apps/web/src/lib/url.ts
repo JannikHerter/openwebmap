@@ -169,7 +169,8 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
     if (waypoints.length >= 2) {
       const linked = routeOptionsFrom(params, mode);
       // a link with another range is about another car: ours says nothing about its battery
-      const other = mode === "auto" && linked.evRangeKm !== options.evRangeKm;
+      // (a truck's link has no range to compare)
+      const other = linked.vehicle === "car" && linked.evRangeKm !== options.evRangeKm;
       return {
         ...initialState,
         view: "directions",

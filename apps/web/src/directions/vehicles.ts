@@ -42,6 +42,21 @@ export function vehicleOptions(v: OwnVehicle): Partial<RouteOptions> {
   };
 }
 
+/**
+ * A trip's options from before (the browser's Back) with the vehicle chosen on this device now:
+ * it may have been added, edited or deleted since. Without one in either, the trip's stay.
+ */
+export function withOwnVehicle(trip: RouteOptions, device: RouteOptions): RouteOptions {
+  if (!trip.ownVehicle && !device.ownVehicle) return trip;
+  const { ownVehicle, vehicle, truckHeightM, truckWeightT } = device;
+  const { evRangeKm, evBatteryKwh, evMaxKw, evPlugs } = device;
+  return {
+    ...trip,
+    ...{ ownVehicle, vehicle, truckHeightM, truckWeightT },
+    ...{ evRangeKm, evBatteryKwh, evMaxKw, evPlugs },
+  };
+}
+
 /** The chosen vehicle, unless the options are another's by now (a link's, or it was deleted). */
 export function chosenVehicle(vehicles: OwnVehicle[], options: RouteOptions) {
   const own = vehicles.find((v) => v.id === options.ownVehicle);

@@ -7,6 +7,7 @@ import {
   type RouteOptions,
   type TravelMode,
 } from "./directions/valhalla.ts";
+import { withOwnVehicle } from "./directions/vehicles.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
 import type { TripImport } from "./lib/sharedDirections.ts";
@@ -1124,9 +1125,13 @@ export function reducer(state: AppState, action: Action): AppState {
         addPlace: _addPlace,
         ...rest
       } = state;
-      // Back restores the trip, but our personal speeds and fuel apply to every trip.
-      const { speeds, carFuel } = state.beforeTour?.options ?? state.options;
-      const options = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
+      // Back restores the trip, but our personal speeds, fuel and vehicle apply to every trip.
+      const device = state.beforeTour?.options ?? state.options;
+      const { speeds, carFuel } = device;
+      const tour = action.snapshot.beforeTour;
+      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
+      // (a Tour's or a pinned route's vehicle is its own)
+      const options = tour ? planned : withOwnVehicle(planned, device);
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
@@ -1149,8 +1154,10 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.brand) next.brand = action.snapshot.brand;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
-      const tour = action.snapshot.beforeTour;
-      if (tour) next.beforeTour = { ...tour, options: { ...tour.options, speeds, carFuel } };
+      if (tour) {
+        const before = { ...tour.options, speeds, carFuel };
+        next.beforeTour = { ...tour, options: withOwnVehicle(before, device) };
+      }
       if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
       // (a page of the form whose pin is gone: the map)
       else if (next.view === "addPlace") next.view = "home";
