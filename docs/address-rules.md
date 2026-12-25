@@ -298,7 +298,35 @@ addresses of every twentieth street), let Nominatim import the rest, and asked b
 
 ## Results
 
-Percent right, dump → ours, 24 December 2026, only from the third of each map that nobody looked at while finding rules. No rule was
+Percent right, dump → ours, bold where the dump is better, empty where the register doesn't say it.
+
+### Whole countries and states
+
+Measured on the night to 25 December 2026, with the map of 19 December and the dump of 20 December. As in the samples below, only the third
+of each map counts that nobody looked at while finding rules (Brussels has no such cell, so all of it is shown): 4.5 million houses.
+
+| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|
+| Wallonia | 88.8 → 95.4 | 94.4 → 96.2 | 96.8 → 97.4 | 96.2 → 99.0 | 94.5 → 98.0 | **98.4 → 96.9** | 94.4 → 95.5 |
+| Brussels | 88.3 → 97.6 | | | 98.0 → 99.9 | 97.6 → 97.8 | | |
+| Czechia | 56.4 → 97.3 | 79.6 → 92.7 | 91.2 → 97.9 | 99.9 → 99.9 | 66.9 → 99.7 | 99.6 → 99.9 | 84.5 → 98.5 |
+| Austria | 75.9 → 94.3 | 91.8 → 94.2 | 92.8 → 93.3 | 99.9 → 99.9 | 96.4 → 99.6 | **99.7 → 99.3** | 72.6 → 92.5 |
+| Nordrhein-Westfalen | 89.1 → 96.8 | | | | | | |
+| Rheinland-Pfalz | 86.9 → 96.6 | | | | | | |
+| Bretagne | 70.0 → 78.5 | 98.6 → 99.8 | 99.4 → 99.9 | 99.4 → 99.7 | 99.1 → 99.7 | 99.3 → 99.8 | 37.4 → 99.8 |
+
+The table shows the most telling of 93 numbers. The dump is better in six of the 93:
+
+- Wallonia: the town shown for houses, POIs (97.35 → 96.66) and roads (96.73 → 95.42), on purpose (see below).
+- Austria: the town shown for houses. In many of the misses OSM names another town than the register.
+- Brussels: the municipality of roads, 98.25 → 98.22, and the street of houses, by less than 0.01.
+
+In the other two thirds of the maps it is also better in Austria for the place of houses (92.58 → 92.43), and in Bretagne for the town
+shown of houses (99.70 → 99.61) and the municipality and the place of roads (99.76 → 99.73).
+
+### Samples
+
+24 December 2026, only from the third of each map that nobody looked at while finding rules. No rule was
 fitted to the Eifel or Finistère before their first score, except who names the town.
 
 | | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
