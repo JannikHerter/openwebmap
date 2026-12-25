@@ -1,0 +1,85 @@
+## city-32 --wide-areas 0 --city-areas 32
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     8.0  max    13.0  mean     5.2
+  requests     p50    65.0  p95   261.0  max   406.0  mean    98.2
+  kB           p50   843.6  p95  2878.5  max  4672.6  mean  1182.0
+  CPU ms       p50    95.3  p95   519.1  max  1315.0  mean   162.6
+  work         p50 13579.0  p95 183386.0  max 492169.0  mean 41698.0
+  7 round trips, 4672 kB: 211 "3 Carretera Ba-053 La Codosera"
+  7 round trips, 4272 kB: 97 "Boulevard de la Tara 78, La Plaine-sur-Mer"
+  7 round trips, 3749 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  7 round trips, 3739 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  7 round trips, 3652 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  4 round trips, 3561 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  9 round trips, 3416 kB: 45 "Estrada do Agô 11, Vila Real"
+  7 round trips, 3416 kB: 111 "Route de la Font 1235, Rocles"
+  7 round trips, 3186 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  7 round trips, 3053 kB: 59 "Route de la Broquère 590, Gondrin"
+## city-only --wide-areas 0
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95    10.0  max    13.0  mean     5.5
+  requests     p50    65.0  p95   398.0  max   700.0  mean   119.5
+  kB           p50   843.6  p95  4261.4  max  8224.7  mean  1386.8
+  CPU ms       p50    86.5  p95   733.9  max  2081.9  mean   191.6
+  work         p50 13579.0  p95 256660.0  max 664828.0  mean 50872.7
+  9 round trips, 8224 kB: 211 "3 Carretera Ba-053 La Codosera"
+  9 round trips, 6939 kB: 97 "Boulevard de la Tara 78, La Plaine-sur-Mer"
+  9 round trips, 5863 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  9 round trips, 5583 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  9 round trips, 5393 kB: 111 "Route de la Font 1235, Rocles"
+  8 round trips, 5387 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  11 round trips, 5301 kB: 45 "Estrada do Agô 11, Vila Real"
+  9 round trips, 4780 kB: 59 "Route de la Broquère 590, Gondrin"
+  9 round trips, 4778 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  9 round trips, 4744 kB: 267 "Rua da Bela Vista 61, Mértola"
+## near-towns --wide-areas 0 --named-areas 12 --city-areas 32
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     8.0  max    13.0  mean     5.2
+  requests     p50    65.0  p95   256.0  max   406.0  mean    96.6
+  kB           p50   843.6  p95  2841.3  max  4672.6  mean  1165.6
+  CPU ms       p50    97.3  p95   483.3  max  1287.2  mean   160.1
+  work         p50 13370.0  p95 174251.0  max 462832.0  mean 40109.7
+  7 round trips, 4672 kB: 211 "3 Carretera Ba-053 La Codosera"
+  7 round trips, 4272 kB: 97 "Boulevard de la Tara 78, La Plaine-sur-Mer"
+  7 round trips, 3749 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  7 round trips, 3739 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  7 round trips, 3652 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  9 round trips, 3416 kB: 45 "Estrada do Agô 11, Vila Real"
+  7 round trips, 3416 kB: 111 "Route de la Font 1235, Rocles"
+  4 round trips, 3310 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  7 round trips, 3191 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  7 round trips, 3053 kB: 59 "Route de la Broquère 590, Gondrin"
+## new 
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95    10.0  max    13.0  mean     5.7
+  requests     p50    65.0  p95   401.0  max   704.0  mean   125.2
+  kB           p50   870.0  p95  4404.2  max  8224.7  mean  1440.7
+  CPU ms       p50    90.6  p95   838.1  max  2307.6  mean   199.4
+  work         p50 13796.0  p95 272841.0  max 720178.0  mean 53995.5
+  9 round trips, 8224 kB: 211 "3 Carretera Ba-053 La Codosera"
+  9 round trips, 6939 kB: 97 "Boulevard de la Tara 78, La Plaine-sur-Mer"
+  9 round trips, 6833 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  9 round trips, 5863 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  8 round trips, 5724 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  9 round trips, 5544 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  9 round trips, 5470 kB: 153 "6 Contrada Pietra del Gaveto Conza della Campania"
+  9 round trips, 5393 kB: 111 "Route de la Font 1235, Rocles"
+  11 round trips, 5301 kB: 45 "Estrada do Agô 11, Vila Real"
+  9 round trips, 4780 kB: 59 "Route de la Broquère 590, Gondrin"
+## none --wide-areas 0 --city-areas 0
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    13.0  mean     4.8
+  requests     p50    65.0  p95   195.0  max   283.0  mean    86.8
+  kB           p50   843.6  p95  2324.4  max  3561.9  mean  1072.9
+  CPU ms       p50   112.4  p95   423.4  max   923.2  mean   158.4
+  work         p50 13579.0  p95 158340.0  max 438147.0  mean 36221.7
+  4 round trips, 3561 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  5 round trips, 3083 kB: 97 "Boulevard de la Tara 78, La Plaine-sur-Mer"
+  5 round trips, 2918 kB: 211 "3 Carretera Ba-053 La Codosera"
+  5 round trips, 2878 kB: 228 "Carretera Cr-201 14, Villarrubia de los Ojos"
+  5 round trips, 2780 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  5 round trips, 2701 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  6 round trips, 2680 kB: 271 "Bishop's Island, West Clare Municipal District"
+  5 round trips, 2617 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  6 round trips, 2539 kB: 288 "Rosslare Point, The Borough District of Wexford"
+  5 round trips, 2527 kB: 111 "Route de la Font 1235, Rocles"

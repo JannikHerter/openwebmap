@@ -138,8 +138,19 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
   | + up to 32 more areas | 15 | 48 | 1010 / 2158 |
   | + up to 64 | 15 | 49 | 1039 / 2301 |
 
-  So more areas don't pay with the old pack. Whether they do for London shows the trial with the **new pack: run 51753709844** (artifacts `europe-0` to `-2`, 13.36 GB, +0.5 MB), `t3/trial-europe-lost`, run 51783500060. Then decide `wide_areas`.
-- Still open: Spanish road codes ("Carretera Lu-P-1412 1, Cervantes", 5 questions); the module is 201,636 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
+  With the **new pack: run 51753709844** (artifacts `europe-0` to `-2`, 13.36 GB, +0.5 MB; it knows where London is), smaller towns tried before big ones (run 51793068230, `towns.md`, `towns-loads.txt`):
+
+  | variant | correct lost | misspelt lost | pasted, mean / 95 % kB |
+  |---|---|---|---|
+  | two towns, no more areas | 13 | 45 | 1073 / 2324 |
+  | + up to 32 more areas of a big town | 12 | 46 | 1182 / 2879 |
+  | + up to 64 | 13 | 51 | 1387 / 4261 |
+  | + up to 32 of any other town too | 11 | 53 | 1441 / 4404 |
+
+  **More areas don't pay, that part is out again.** Two towns at once instead of small ones first lost 16 / 53 (run 51783500060), one town 36 / 52. Being measured: the second town only if the first has no place with all words (run 51805307725).
+- Still open: Spanish road codes ("Carretera Lu-P-1412 1, Cervantes", 5 questions). The street is found (its "1412" is rare, all places with it are loaded), so it is lost after that; a test with 100 such roads doesn't show it. Guess: `Limits::work`.
+- Module: 198,719 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
+- `main` moved on: #884 has it since 25 December (0 of 35,611 answers differ, run 51796544815). For the pack that means new names (`short`, `official`) and `house_parts` for Turkish quarters: check the reader and writer when the stack follows.
 
 ## All of Europe: the estimate before
 
