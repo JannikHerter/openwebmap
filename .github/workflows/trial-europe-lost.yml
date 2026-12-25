@@ -1,0 +1,51 @@
+name: Trial - why the pack of the 48 countries loses some questions
+on: { push: { branches: [t3/trial-europe-lost] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 45 }
+  lost:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: The programs, the index, the pack
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$(cat trial/new)" -- engine/crates/owm-search engine/tools/search-pack engine/crates/owm-store/src/write.rs
+          node trial/edit.mjs ./explain.mjs
+          export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin data
+          (for i in 0 1 2 3 4 5; do
+            curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
+          done | zstd -dc --long=31 | tar -x -C data) & index=$!
+          (for i in 0 1 2; do gh run download "$(cat trial/pack-run)" -n europe-$i -D files/$i || exit 1; cat files/$i/part.$i >> files/europe.pack; rm -r files/$i; done) & pack=$!
+          (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -40); cp target/release/search-pack bin/new || exit 1
+          (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -3); cp target/release/geocoder bin/ || exit 1
+          wait $index && wait $pack; ls -l files; df -h . | tail -1
+          echo "index=$(dirname "$(find data -name docs.bin | head -1)")" >> "$GITHUB_ENV"
+        shell: bash
+      - name: Limits
+        run: |
+          bin/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 3 2> server.log &
+          port=2340 list=
+          while read -r name flags; do
+            port=$((port + 1)); list="$list${list:+,}$name=http://127.0.0.1:$port"
+            bin/new serve --pack files/europe.pack --listen 127.0.0.1:$port --workers 2 $flags 2> pack-$name.log &
+          done < trial/variants.txt
+          for p in 2331 $(seq 2341 $port); do scripts/dev/wait-http.sh http://127.0.0.1:$p/status --timeout 180 || { tail -n +1 *.log; exit 1; }; done
+          node trial/variants.mjs http://127.0.0.1:2331 "$list" "$(cat trial/spots)" | tee variants.md | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: What it knows of the words, what each variant loads
+        run: |
+          bin/new explain --pack files/europe.pack < lost.txt > explain.txt; head -60 explain.txt
+          while read -r name flags; do (echo "## $name $flags"; bin/new pasted --pack files/europe.pack --queries typed.jsonl --every 1 $flags) > loads-$name.txt & done < trial/variants.txt; wait
+          cat loads-*.txt | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash {0}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: lost, path: "variants.*\nexplain.txt\nloads-*\nlost.txt\ntyped.jsonl\n*.log" }

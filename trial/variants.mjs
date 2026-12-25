@@ -1,8 +1,9 @@
-// The 48 countries' pack against the server with the same data: europe.mjs SERVER PACK [SPOTS]
+// The 48 countries' pack with several limits against the server with the same data: variants.mjs SERVER name=PACK,name=PACK [SPOTS]
 // Real places at random spots (from the server's own answers) are searched for as people do. Counted for both: is that very
 // place among the first five? By country and by kind of question.
 import { writeFileSync } from "node:fs";
-const [server, pack, spots = "2500"] = process.argv.slice(2);
+const [server, list, spots = "2500"] = process.argv.slice(2);
+const packs = list.split(",").map((p) => p.split("=")); // [name, url]
 const [W, S, E, N] = [-24, 34.5, 45, 70];
 let seed = 7;
 const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -34,20 +35,28 @@ await pool(4, Array.from({ length: +spots * 6 }, () => [(W + rnd() * (E - W)).to
   if (town && !seen.has(`${cc} ${town}`)) { seen.add(`${cc} ${town}`); add("a town from far away", town, { town, at: [+lon, +lat] }, { lon: 10, lat: 50, zoom: 5 }); }
 });
 const right = (f, w) => (w.id ? `${f.properties.osm_type}${f.properties.osm_id}` === w.id || (f.properties.name === w.name && km(f.geometry.coordinates, w.at) < 1) : w.house ? `${f.properties.housenumber}`.toLowerCase() === w.house.toLowerCase() && km(f.geometry.coordinates, w.at) < 0.3 : f.properties.name && km(f.geometry.coordinates, w.at) < 25);
-const rows = { country: {}, kind: {} }, lost = [];
+const rows = Object.fromEntries(packs.map(([n]) => [n, { country: {}, kind: {} }])), lost = [];
 await pool(4, questions, async (q) => {
-  const [a, b] = await Promise.all([get(server, q.path), get(pack, q.path)]);
-  if (!a || !b) lost.push({ ...q, failed: !b ? "pack" : "server" });
-  const [s, p] = [a, b].map((l) => (l ?? []).slice(0, 5).some((f) => right(f, q.want)));
-  for (const [t, k] of [["country", q.cc], ["kind", q.kind]]) { const n = (rows[t][k] ??= [0, 0, 0, 0, 0]); n[0]++; if (s) n[1]++; if (p) n[2]++; if (p && !s) n[3]++; if (s && !p) n[4]++; }
-  if (s && !p) lost.push({ ...q, server: a.slice(0, 3).map((f) => f.properties.name ?? f.properties.street), pack: b?.slice(0, 3).map((f) => f.properties.name ?? f.properties.street) });
+  const a = await get(server, q.path), s = (a ?? []).slice(0, 5).some((f) => right(f, q.want));
+  q.server = s;
+  for (const [name, pack] of packs) {
+    const b = await get(pack, q.path), p = (b ?? []).slice(0, 5).some((f) => right(f, q.want));
+    if (!a || !b) lost.push({ name, ...q, failed: !b ? "pack" : "server" });
+    for (const [t, k] of [["country", q.cc], ["kind", q.kind]]) { const n = (rows[name][t][k] ??= [0, 0, 0, 0, 0]); n[0]++; if (s) n[1]++; if (p) n[2]++; if (p && !s) n[3]++; if (s && !p) n[4]++; }
+    if (s && !p) lost.push({ name, ...q, said: a.slice(0, 3).map((f) => f.properties.name ?? f.properties.street), pack: b?.slice(0, 3).map((f) => f.properties.name ?? f.properties.street) });
+  }
 });
 const pct = (a, n) => ((a * 100) / n).toFixed(1);
-for (const [t, r] of Object.entries(rows)) {
-  console.log(`\n| ${t} | questions | server: among the first five | pack | won | lost |\n|---|---:|---:|---:|---:|---:|`);
-  for (const [k, n] of Object.entries(r).sort((a, b) => (b[1][4] - b[1][3]) / b[1][0] - (a[1][4] - a[1][3]) / a[1][0])) console.log(`| ${k} | ${n[0]} | ${pct(n[1], n[0])} % | ${pct(n[2], n[0])} % | ${n[3]} | ${n[4]} |`);
-}
-const all = Object.values(rows.kind).reduce((a, b) => a.map((v, i) => v + b[i]));
-console.log(`\nall: ${all[0]} questions, server ${pct(all[1], all[0])} %, pack ${pct(all[2], all[0])} %, won ${all[3]}, lost ${all[4]}; failed: ${lost.filter((l) => l.failed).length}`);
-for (const l of lost.filter((l) => !l.failed).slice(0, 60)) console.log(`- ${l.cc}, ${l.kind}: "${l.q}": server ${l.server?.join(" | ")}; pack ${l.pack?.join(" | ") || "nothing"}`);
-writeFileSync("europe.json", JSON.stringify({ rows, lost }, null, 1));
+const kinds = Object.keys(rows[packs[0][0]].kind);
+console.log(`| variant | all | won / lost | ${kinds.join(" | ")} |\n|---|---|---|${kinds.map(() => "---").join("|")}|`);
+const total = (r) => Object.values(r.kind).reduce((a, b) => a.map((v, i) => v + b[i]));
+const base = rows[packs[0][0]];
+console.log(`| server | ${pct(total(base)[1], total(base)[0])} % | | ${kinds.map((k) => pct(base.kind[k][1], base.kind[k][0])).join(" | ")} |`);
+for (const [name, r] of Object.entries(rows)) { const t = total(r); console.log(`| ${name} | ${pct(t[2], t[0])} % of ${t[0]} | ${t[3]} / ${t[4]} | ${kinds.map((k) => `${pct(r.kind[k][2], r.kind[k][0])} (${r.kind[k][3]}/${r.kind[k][4]})`).join(" | ")} |`); }
+console.log(`\nfailed: ${lost.filter((l) => l.failed).length}`);
+writeFileSync("variants.json", JSON.stringify({ rows, lost, questions }, null, 1));
+// for the tool: the words of what the first variant loses though it is typed right; what the app loads for some of all
+const correct = ["name + town", "address", "number first"];
+writeFileSync("lost.txt", [...new Set(lost.filter((l) => l.name === packs[0][0] && correct.includes(l.kind)).map((l) => l.q))].join("\n") + "\n");
+const typed = questions.filter((q) => correct.includes(q.kind));
+writeFileSync("typed.jsonl", typed.filter((_, i) => i % Math.ceil(typed.length / 300) === 0).map((q, i) => JSON.stringify({ id: String(i), category: "address", params: { q: q.q, lang: "en", lon: String(q.want.at[0] + 0.05), lat: String(q.want.at[1] + 0.03), zoom: "12" } })).join("\n") + "\n");
