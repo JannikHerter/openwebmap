@@ -2,7 +2,7 @@ import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { LineIndex } from "../along.ts";
 import { datesIn, type Period, type TextDates } from "../closure-dates.ts";
-import { type Closing, closingOf } from "../closure-text.ts";
+import { type Closing, closingOf, MAX_TEXT } from "../closure-text.ts";
 import { germanTime } from "../schedule.ts";
 import {
   closedWithin,
@@ -77,44 +77,58 @@ const REOPENED = /Teilfreigabe|\b(prov\w*|örtliche) Umfahrung/i;
 const TAKEN_BACK =
   /(?<!Fußgängerverkehr |Radverkehr )(wieder frei|freigegeben|aufgehoben)|\bAn(lieger|wohner)[^.!]{0,40}\bfrei\b|\bnachts\b|\bnur (am|an|von|zwischen|in)\b/i;
 
+/** The detour's heading, kept with it: "Umleitung ab 05.01.2027:". */
+const DETOUR = /\n(?=[^\n]*Umleitung[^\n]*:)/;
+
+const TOTAL = /Gesamt(zeitraum|dauer|maßnahme)/;
+/** "Geplanter Gesamtzeitraum der Baumaßnahme: 23.06.2025 bis 31.12.2027", and nothing else. */
+const PROJECT =
+  /^\W*(Geplante[rs]? )?Gesamt(zeitraum|dauer)( der (Baum|M)aßnahme)?:? *(vom )?[\d.]+ (bis|-|–) [\d.]+\s*$/;
+
 /**
  * The closure of `road` that the text describes, with its dates; undefined when it describes none,
  * or one of another road.
  */
 export function closureInText(
-  text: string,
+  whole: string,
   road: string,
   record?: Period,
 ): TextClosure | undefined {
   // the detour is a list of road numbers of its own, up to the next paragraph
-  const [what = "", ...detours] = text.split(/\n\s*[^\n]*Umleitung[^\n]*:/);
-  const below = detours.map((t) => /\n\s*\n[\s\S]*/.exec(t)?.[0] ?? "").join("\n");
+  const [what = "", ...detours] = whole.slice(0, MAX_TEXT).split(DETOUR);
   // the whole project's time says nothing about the closure
-  const lines = what.split("\n").filter((l) => !/Gesamt(zeitraum|dauer|maßnahme)/.test(l));
-  const told = lines.join("\n");
+  const lines = what.split("\n").filter((l) => !PROJECT.test(l));
+  const told = lines.filter((l) => !TOTAL.test(l)).join("\n");
   const at = told.indexOf("VOLLSPERRUNG");
   if (at < 0) return undefined;
   // "VOLLSPERRUNG auf der L30, …", "VOLLSPERRUNG vom … bis …\nauf der B5 ab …"
-  const [item = ""] = told.slice(at).split(/\n\s*>/);
+  const [item = "", ...later] = told.slice(at).split(/\n\s*>/);
   const first = /\b([ABLK]) ?(\d{1,4}[a-zA-Z]?)\b/.exec(item);
   if (!first || `${first[1]}${first[2]}` !== road) return undefined;
   if (/Abzweig|kommunale/i.test(item.slice(0, first.index))) return undefined;
 
   const [paragraph = ""] = item.split(/\n\s*\n/);
   const closing = closingOf(paragraph);
-  const closes = closing === "hard" && TAKEN_BACK.test(text) ? "soft" : closing;
+  const closes = closing === "hard" && TAKEN_BACK.test(whole) ? "soft" : closing;
   // what stands above it ("3. Bauabschnitt vom … bis …\n> VOLLSPERRUNG"), but not another item
   // ("> Halbseitige Sperrung vom …")
   const above = told.slice(0, at).split(/\n\s*>/);
-  const heading = [above[0], above.length > 1 ? above.at(-1) : ""]
-    .filter((s) => !/halbseitig/i.test(s ?? ""))
-    .join("\n");
+  const near = (s: string, i: number) =>
+    (i === 0 || i === above.length - 1) && !/halbseitig/i.test(s);
+  const heading = above.filter(near).join("\n\n");
   const own = datesIn(paragraph, record);
-  // the dates of its own count before those above it; more of them anywhere cast a doubt
+  // the dates of its own count before those above it; anything about time elsewhere casts a doubt
   const has = own.periods.length > 0 || own.unsure;
   const dates = has ? own : datesIn(`${heading}\n${item}`, record);
-  const others = has ? [heading, item.slice(paragraph.length), below] : [below];
+  const others = [
+    ...(has ? [heading, item.slice(paragraph.length)] : []),
+    ...above.filter((s, i) => !near(s, i)),
+    ...later,
+    ...lines.filter((l) => TOTAL.test(l)),
+    ...detours,
+  ];
   const unsure =
+    whole.length > MAX_TEXT ||
     dates.unsure ||
     others.map((t) => datesIn(t, record)).some((d) => d.unsure || d.periods.length > 0);
   return { dates: { ...dates, unsure }, closes };

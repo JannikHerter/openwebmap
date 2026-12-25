@@ -12,7 +12,7 @@ import {
   type Source,
   zxyToTileId,
 } from "pmtiles";
-import { savesData } from "../lib/http.ts";
+import { fetchPatiently, savesData } from "../lib/http.ts";
 
 /**
  * How the map reads its PMTiles archives (basemap, terrain, overlays …): one protocol for
@@ -174,7 +174,7 @@ export class RangeSource implements Source {
     etag?: string,
   ): Promise<[Response, ArrayBuffer]> {
     const range = `bytes=${offset}-${offset + length - 1}`;
-    const response = await fetch(url, {
+    const response = await fetchPatiently(url, {
       // the service worker: no saved copy of the old version, however slow the server is
       headers: { range, ...(this.mustReload ? { "x-owm-newer": "1" } : {}) },
       cache: reload ? "reload" : noStore ? "no-store" : "default",

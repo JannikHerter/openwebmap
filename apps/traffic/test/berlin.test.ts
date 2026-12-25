@@ -78,6 +78,7 @@ describe("Berlin", () => {
       "rechter Fahrstreifen gesperrt, Bauarbeiten",
       "nachts gesperrt",
       "wieder frei",
+      "nicht mehr gesperrt",
       "Bauarbeiten",
     ])
       expect([content, saying(content)]).toEqual([content, []]);
@@ -86,14 +87,27 @@ describe("Berlin", () => {
       "gesperrt, Baupause vom 21.12.2026 bis 03.01.2027",
       "gesperrt, 7-16 h",
       "gesperrt, Arbeiten abgeschlossen",
+      "nicht gesperrt, Bauarbeiten",
+      "Sperrung entfällt",
+      "gesperrt, nur Di und Do",
+      // (what is closed then? only "Vollsperrung" is sure to be the road)
+      "gesperrt vom 01.12.2026 bis 20.12.2026",
     ]) {
       const changed = tic.map((f) => ({ ...f, properties: { ...f.properties, content } }));
       const found = Object.values(effects(parseBerlin(changed, viz)));
       expect([content, found.filter((e) => e.startsWith("soft")).length]).toEqual([content, 5]);
       expect([content, saying(content)]).toEqual([content, []]);
     }
-    expect(saying("gesperrt vom 01.12.2026 bis 20.12.2026")).toEqual([]);
-    expect(saying("gesperrt vom 01.12.2026 bis 20.01.2027")).toHaveLength(5);
+    expect(saying("voll gesperrt vom 01.12.2026 bis 20.12.2026")).toEqual([]);
+    expect(saying("voll gesperrt vom 01.12.2026 bis 20.01.2027")).toHaveLength(5);
+    // the next phase is none of the closure's business, unless it closes the road itself
+    const next = "voll gesperrt. Im Anschluss folgen weitere Arbeiten";
+    const edited = (content: string) => {
+      const changed = viz.map((f) => ({ ...f, properties: { ...f.properties, content } }));
+      return Object.values(effects(parseBerlin(tic, changed))).filter((e) => e === "hard").length;
+    };
+    expect(edited(`${next} (bis Anfang 2027)`)).toBeGreaterThan(0);
+    expect(edited(`${next}, Vollsperrung ab 05.01.2027`)).toBe(0);
     // a street closed one way is a one-way street
     expect(saying("gesperrt, Einbahnstraßenregelung, Baustelle")).toEqual(
       Array(3).fill("hard one way"),

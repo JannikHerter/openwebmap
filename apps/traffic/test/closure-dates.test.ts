@@ -33,7 +33,6 @@ describe("datesIn", () => {
     for (const text of [
       `Vollsperrung vom ${october} und vom ${february}`,
       `Vollsperrung ${february}, ${october}`,
-      `Vollsperrung vom ${october}. Vollsperrung vom ${february}`,
       `vom ${october} und vom ${february} Vollsperrung`,
     ])
       expect([text, ...read(text)]).toEqual([text, OCTOBER, FEBRUARY]);
@@ -42,6 +41,14 @@ describe("datesIn", () => {
     expect(read(`Vollsperrung ${october} und 11.10.26 bis 12.10.26`)).toEqual([
       "2026-09-30T22/2026-10-12T22",
     ]);
+    // … but not over the end of a line, or from two places
+    for (const text of [
+      `Vollsperrung\n${october}\n${february}\nNebenarbeiten`,
+      `Vollsperrung vom ${october}. Vollsperrung vom ${february}`,
+      `Vollsperrung der Talstraße ${october}. Vollsperrung der Bauernhofstraße ${february}`,
+      `Talstraße\nVollsperrung ${october}\nBauernhofstraße\nVollsperrung ${february}`,
+    ])
+      expect([text, read(text).at(-1)]).toEqual([text, "?"]);
     // one within the other
     expect(read(`Vollsperrung 01.03.2026 bis 30.06.2027, ${february}`).at(-1)).toBe("?");
   });
@@ -55,6 +62,12 @@ describe("datesIn", () => {
       OCTOBER,
       "?",
     ]);
+    for (const part of ["Bushaltestelle", "Nebenanlagen", "Parkbuchten", "Linksabbiegespur"])
+      expect(read(`Sperrung der ${part} ${october}, Vollsperrung ${february}`)).toEqual([
+        FEBRUARY,
+        "?",
+      ]);
+    expect(read(`Vorarbeiten\n${october}\nVollsperrung\n${february}`)).toEqual([FEBRUARY, "?"]);
     for (const text of [
       `Vorarbeiten vom ${october}, danach Vollsperrung`,
       `Vollsperrung vom ${october} und vom ${february} Restarbeiten`,
@@ -127,12 +140,47 @@ describe("datesIn", () => {
     "danach",
     "Arbeiten abgeschlossen",
     "Verkehrsfreigabe erfolgt",
+    // not closed
+    "Fahrbahn nicht gesperrt",
+    "nicht mehr gesperrt",
+    "ohne Vollsperrung",
+    "Vollsperrung entfällt",
+    "Vollsperrung verschoben",
+    "Vollsperrung abgesagt",
+    "Vollsperrung geplant",
+    "Straße geräumt",
+    // some days
+    "Vollsperrung nur Di und Do",
+    "Vollsperrung Sa/So",
+    "Vollsperrung Di-Do",
+    "Vollsperrung am WE",
+    "Vollsperrung werkt.",
+    // not all the time
+    "Vollsperrung punktuell",
+    "Vollsperrung teilweise",
+    "Vollsperrung phasenweise",
+    "Vollsperrung witterungsabhängig",
+    "Vollsperrung je nach Baufortschritt",
+    "Vollsperrung bei Veranstaltungen",
+    "Vollsperrung temp.",
+    "Vollsperrung zweitweise",
+    // later
+    "Vollsperrung nach Heiligabend",
+    "Vollsperrung nach Ferienende",
+    "Vollsperrung ab übermorgen",
+    "Vollsperrung nach der Frostperiode",
+    "Vollsperrung in der Saison",
+    "Vollsperrung ab Jänner",
+    // (capitals and a year aren't a code like "DN 150")
+    "VOLLSPERRUNG AB ENDE 2026",
+    "VOLLSPERRUNG NICHT VOR 2027",
+    "VOLLSPERRUNG MITTE 2027",
+    "HWSB 2021 - Beräumung und Instandsetzung",
   ])("knows that it doesn't understand: %s", (text) => expect(read(text).at(-1)).toBe("?"));
 
   /** Of real records, whose numbers and words have nothing to do with time. */
   it.each([
     "Deckenerneuerung auf 7,5 km",
-    "HWSB 2021 - Beräumung und Instandsetzung",
     "2. BA, TA 2.5. Grundhafter Ausbau S 24",
     "Umleitung über Straße des 9. November",
     "Havarie (RB2026-1137), Julius-Seifert-Straße, Nähe Haus-Nr. 37",
@@ -148,5 +196,14 @@ describe("datesIn", () => {
     "0 - nicht frei fuer Blaulichtfahrzeuge Vollsperrung - kein Winterdienst",
     "das Enddatum ist technisch bedingt und sagt nichts über die tatsächliche Verkehrsfreigabe aus.",
     "Ab dem 04.06.2026 ist die Brücke für den Fußgängerverkehr freigegeben.",
+    "Die Verkehrsführung wird je nach Baufortschritt angepasst.",
+    "Die Verkehrssicherheit ist nicht mehr gegeben, so dass die Ausfahrt nicht möglich ist",
+    "Am Junger-Löwe-Schacht, Fußgänger u. Transportübergang FAB 3 zu FAB 4",
   ])("sees nothing about time in: %s", (text) => expect(read(text)).toEqual([]));
+
+  it("reads the start of an endless text, and doubts it", () => {
+    expect(read(`Vollsperrung vom ${october}.${"\n".repeat(8000)}`)).toEqual([OCTOBER, "?"]);
+    expect(read(`Kanalbau.${" Rohre".repeat(300)}`)).toEqual([]);
+    expect(read(`Kanalbau.${" Rohre".repeat(400)}`)).toEqual(["?"]);
+  });
 });
