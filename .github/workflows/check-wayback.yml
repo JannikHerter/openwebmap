@@ -6,12 +6,12 @@ defaults: { run: { shell: bash } }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 30 }
+    with: { jobs: 1, minutes: 20 }
   ways:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 22
     env:
       GH_TOKEN: "${{ github.token }}"
       GH_REPO: "${{ github.repository }}"
