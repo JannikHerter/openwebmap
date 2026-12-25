@@ -122,6 +122,9 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
       onClose={() => onDone(outcome.current)}
     >
       <h2>{t("importPlaces")}</h2>
+      {/* (what is missing comes first: the lists below can be long) */}
+      {read.tooBig ? <p>{t("importTooBig")}</p> : null}
+      {read.damaged ? <p>{t("importDamaged")}</p> : null}
       <Lookup items={items} setItems={setItems} />
       {count ? (
         <section>
@@ -187,8 +190,6 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
         </section>
       ) : null}
       {read.shapes ? <p className="hint">{t("importShapes")}</p> : null}
-      {read.tooBig ? <p className="hint">{t("importTooBig")}</p> : null}
-      {read.damaged ? <p className="hint">{t("importDamaged")}</p> : null}
       {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
       <div className="import-actions">
         <button
