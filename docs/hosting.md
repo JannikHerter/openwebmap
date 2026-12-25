@@ -439,7 +439,7 @@ machine's memory, the pages that every search needs are dropped like all others,
 the disk again.
 
 So the geocoder locks a page in memory once a search has used it, up to `GEOCODER_KEEP_MB` (300; 0 turns it
-off). Nothing is read for it in advance. Above the limit the index is let go part by part until there is room
+off). Above the limit the index is let go part by part until there is room
 again, and pages used again are locked again (`apps/geocoder/src/keep.rs`).
 
 Measured in a virtual machine with openwebmap.org's kernel (6.12) and too little memory (1.3 GB): 83 addresses
@@ -461,6 +461,9 @@ ones waited 142–191 times. _Not measured_: public transport plans next to it.
 - It needs `ulimits: memlock: -1` of `infra/docker-compose.yml`. `docker logs openwebmap-geocoder-1 2>&1 | grep memory`
   says whether it works: "keeping up to 300 MB of the index in memory". Rootless Docker may not raise that limit
   and then doesn't start the container _(not tested)_: take the `ulimits` out there.
+
+A new address reads what it needs side by side ([architecture](architecture.md#geocoding-appsgeocoder)). That
+locks somewhat more than its own pages: 110 instead of 78 MB for those 83 addresses. The limit is the same.
 
 ### Router queue
 
@@ -855,7 +858,7 @@ one line per feed with its publisher, licence, last success, last error and its 
 
 - **Age** counts from the last success or, if that is older, from the newest time in the data
   itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
-  Traffic's speeds go by their measurements, the closures of three German states by the newest
+  Traffic's speeds go by their measurements, the closures of three German states and Berlin by the newest
   change in the file. Traffic's other events (roadworks, closures) and a few
   others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
 - **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
@@ -863,7 +866,7 @@ one line per feed with its publisher, licence, last success, last error and its 
   day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
   Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
   `apps/transit/src/sources.ts`. A traffic feed has a day. Data that changes seldom has a limit of
-  its own (`maxDataAgeS`, 20 days for the German states): a server that is down is still reported
+  its own (`maxDataAgeS`, 20 days for the German states, 6 for Berlin): a server that is down is still reported
   after a day.
 - **When it mails**: once when a feed dies, once more for each further one, and once when all are
   back. (healthchecks.io mails when a check changes between up and down. For a further feed the

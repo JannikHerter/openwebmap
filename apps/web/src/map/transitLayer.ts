@@ -23,6 +23,28 @@ export function lineName(ref = "", name = ""): string | undefined {
   return !ref || name.startsWith(ref) ? name : `${ref} ${name}`;
 }
 
+/** `sample`: three lines' colours, for the legend (each line has its own on the map). */
+export const TRANSIT_COLORS = {
+  light: {
+    casing: "#ffffff",
+    rail: "#4b5563",
+    bus: "#7c3aed",
+    ferry: "#0369a1",
+    stop: "#ffffff",
+    stopRing: "#1f2937",
+    sample: ["#e2001a", "#008d4f", "#0063b0"],
+  },
+  dark: {
+    casing: "#15171b",
+    rail: "#a3a9b4",
+    bus: "#a78bfa",
+    ferry: "#7dd3fc",
+    stop: "#e5e7eb",
+    stopRing: "#111418",
+    sample: ["#e2001a", "#008d4f", "#0063b0"],
+  },
+};
+
 /** Width of one urban line, by zoom; a bundle is as wide as its lines together. */
 const URBAN_WIDTH: Array<[number, number]> = [
   [9, 1.6],
@@ -82,10 +104,7 @@ export function transitPois(layer: LayerSpecification): LayerSpecification {
 
 function layers(dark: boolean): LayerSpecification[] {
   const ground = dark ? "#1d2025" : "#f3eee4";
-  const casing = dark ? "#15171b" : "#ffffff";
-  const rail = dark ? "#a3a9b4" : "#4b5563";
-  const bus = dark ? "#a78bfa" : "#7c3aed";
-  const ferry = dark ? "#7dd3fc" : "#0369a1";
+  const { casing, rail, bus, ferry, stop, stopRing } = TRANSIT_COLORS[dark ? "dark" : "light"];
   const halo = dark ? "#111418" : "#ffffff";
   const text = dark ? "#e5e7eb" : "#374151";
   const colour: ExpressionSpecification = dark ? ["get", "cd"] : ["get", "c"];
@@ -209,8 +228,8 @@ function layers(dark: boolean): LayerSpecification[] {
       source: TRANSIT_SOURCE,
       "source-layer": "stops",
       paint: {
-        "circle-color": dark ? "#e5e7eb" : "#ffffff",
-        "circle-stroke-color": dark ? "#111418" : "#1f2937",
+        "circle-color": stop,
+        "circle-stroke-color": stopRing,
         "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 1, 14, 1.8],
         "circle-radius": [
           "interpolate",
