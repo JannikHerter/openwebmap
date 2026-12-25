@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, BufRead};
 
 use owm_address::answer::{Kind as What, Rules};
@@ -215,19 +215,21 @@ pub fn postcode<'a>(
 ) -> Option<Value> {
     let answer = owm_address::postcodes::answer(country, code, &houses.homes, |id| tags(id)?.get("name"));
     let mut parts = parts(&answer, None, &tags);
-    // the other towns can be searched for, if one house in 20 is there (a town can lie in two municipalities, and be an
-    // object for some houses and a text for others)
-    let mut towns: BTreeMap<String, (u64, &Named)> = BTreeMap::new();
+    // the other towns can be searched for, if one house in 20 is there. (A town can lie in two municipalities, and be its
+    // point for some houses, its border for others and a text for more: each can have names that the others don't.)
+    let mut towns: BTreeMap<Result<String, Id>, (u64, BTreeSet<&Named>)> = BTreeMap::new();
     for (town, n) in houses.homes.iter().filter_map(|(home, n)| Some((home.town.as_ref()?, n))) {
         let name = match town {
-            Named::Object(id) => tags(*id).and_then(|t| t.get("name")),
-            Named::Text(name) => Some(&**name),
+            Named::Object(id) => tags(*id).and_then(|t| t.get("name")).ok_or(*id),
+            Named::Text(name) => Ok(&**name),
         };
-        towns.entry(names::key(name.unwrap_or_default())).or_insert((0, town)).0 += n;
+        let (count, forms) = towns.entry(name.map(names::key)).or_default();
+        *count += n;
+        forms.insert(town);
     }
     let mut others: Vec<_> = towns.into_values().filter(|(n, _)| n * 20 >= houses.count).collect();
     others.sort_by_key(|(n, _)| Reverse(*n));
-    for (_, town) in others {
+    for town in others.into_iter().flat_map(|(_, forms)| forms) {
         match town {
             Named::Object(id) => parts.also_in(tags(*id).into_iter().flat_map(|t| t.iter())),
             Named::Text(name) => parts.also_in([("name", &**name)].into_iter()),
@@ -316,24 +318,34 @@ mod tests {
     use owm_address::postcodes::Home;
 
     #[test]
-    fn a_town_in_two_municipalities_is_one_for_a_postcode() {
+    fn a_town_is_one_for_a_postcode_whatever_its_form() {
         let text = |name: &str| Named::Text(name.into());
-        let home = |town: &str, around: &str| Home {
-            town: Some(text(town)),
+        let home = |town: Named, around: &str| Home {
+            town: Some(town),
             parts: vec![(Role::Municipality, text(around))],
         };
+        // 4 of 53 are in Dorf, 2 in Hof
         let homes = [
-            (home("Ort", "Ort"), 47),
-            (home("Dorf", "Ort"), 2),
-            (home("Dorf", "Au"), 2),
-            (home("Hof", "Au"), 2),
+            (home(text("Ort"), "Ort"), 47),
+            (home(text("Dorf"), "Ort"), 1),
+            (home(Named::Object(Id::Node(1)), "Ort"), 1),
+            (home(Named::Object(Id::Relation(1)), "Au"), 2),
+            (home(text("Hof"), "Au"), 2),
         ];
+        let point = thing::Tags::new([("name", "Dorf"), ("name:de", "Dorf")]);
+        let border = thing::Tags::new([("name", "dorf"), ("name:fr", "Village")]);
+        let tags = |id| match id {
+            Id::Node(1) => Some(&point),
+            Id::Relation(1) => Some(&border),
+            _ => None,
+        };
         let one = Spot { x: 2_200_000_000, y: 1_400_000_000 };
         let (x, y) = (one.x as u64, one.y as u64);
         let (xx, yy) = (53 * (x * x) as u128, 53 * (y * y) as u128);
         let houses = Sum { count: 53, x: 53 * x, y: 53 * y, xx, yy, homes: homes.into() };
-        let line = postcode(&("de".into(), "12345".into()), &houses, |_| None).unwrap();
-        assert_eq!(line["content"][0]["address"], json!({"city": "Ort", "other": ["Ort", "Dorf"]}));
+        let line = postcode(&("de".into(), "12345".into()), &houses, tags).unwrap();
+        let expected = json!({"city": "Ort", "other": ["Ort", "Dorf", "dorf"], "other:de": "Dorf", "other:fr": "Village"});
+        assert_eq!(line["content"][0]["address"], expected);
     }
 
     #[test]
