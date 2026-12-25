@@ -246,6 +246,17 @@ test("an answer that comes after the choice brings no list", async () => {
   expect(option()).toBeNull();
 });
 
+test("without a connection the old list goes, so the app can say what is wrong", async () => {
+  await openPage();
+  vi.stubGlobal("fetch", async () => Response.json(COLOGNE));
+  const options = () => document.querySelectorAll("#first-list [role=option]").length;
+  type("Köl");
+  await waitFor(() => expect(options()).toBe(1));
+  vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+  type("Köln");
+  await waitFor(() => expect(options()).toBe(0));
+});
+
 test("a place chosen in the old list opens in the app that has arrived meanwhile", async () => {
   await openPage();
   type("Köln");

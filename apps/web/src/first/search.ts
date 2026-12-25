@@ -76,9 +76,12 @@ export function startSearch(
         const answer = await fetch(`/api/search/api?${params}`);
         found = (await answer.json()).features ?? [];
       } catch {
-        asked = "";
+        if (id !== sent) return; // a newer one is on its way
+        // without a list the app's search takes over, and says what is wrong
+        asked = listed = "";
         entered = false;
-        return; // the app's search says what is wrong
+        show([]);
+        return;
       }
     }
     // a late answer doesn't replace a newer one
