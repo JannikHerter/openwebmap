@@ -3761,7 +3761,8 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { shown("fold-fires") == 0 }
         fakeHttp().fires = answer.replace("2026-11-20T17:30:00Z", "2026-11-20T12:30:00Z")
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.fires.retry() }
-        waitForText(app.getString(R.string.stateOld, app.getString(R.string.hoursAgo, "5")))
+        // (its age is by the real clock, not the test's)
+        waitForText(app.getString(R.string.stateOld, "").substringBefore(','))
         compose.onNodeWithTag("fold-fires").assertDoesNotExist()
 
         toggle()
