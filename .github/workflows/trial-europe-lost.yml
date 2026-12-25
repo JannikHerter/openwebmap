@@ -44,6 +44,7 @@ jobs:
         run: |
           bin/new explain --pack files/europe.pack < lost.txt > explain.txt; head -60 explain.txt
           while read -r name flags; do (echo "## $name $flags"; bin/new pasted --pack files/europe.pack --queries typed.jsonl --every 1 $flags) > loads-$name.txt & done < trial/variants.txt; wait
+          while read -r name flags; do (echo "## typed: $name $flags"; bin/new typing --pack files/europe.pack --queries typed.jsonl --every 4 $flags) > loads-typing-$name.txt & done < trial/variants.txt; wait
           cat loads-*.txt | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash {0}
       - uses: actions/upload-artifact@v7
