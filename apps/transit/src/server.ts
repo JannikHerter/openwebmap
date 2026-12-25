@@ -51,7 +51,7 @@ export const MAX_PLANS = 16;
  * walks, and pages: 30 at once then one every 2 s is far above a person planning trips. A
  * plan with shared vehicles costs Valhalla seconds of CPU: 15 at once, then one per 5 s. Not more
  * at once: each holds one of the MAX_PLANS slots while it waits for its turn (RentalPlanner), and
- * one client mustn't hold them all.
+ * one client's burst has to leave a slot free.
  */
 export function defaultLimits() {
   return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(15, 0.2) };

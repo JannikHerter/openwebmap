@@ -154,6 +154,8 @@ if [[ $MODE == upload ]]; then
   check_urls "$copy" || reject "names feeds this box doesn't list"
   # the shared vehicles from this checkout's list, whatever the upload says about them: no
   # address, header or credit comes from outside, and the two lists may differ
+  # (new files: the copy keeps hard links, and writing into one would change the other file too)
+  rm -rf -- "$copy/gbfs-feeds.json" "$copy/gbfs-header-feeds.json"
   python3 -I "$ROOT/scripts/data/sharing-feeds.py" json >"$copy/gbfs-feeds.json"
   python3 -I "$ROOT/scripts/data/sharing-feeds.py" json-header >"$copy/gbfs-header-feeds.json"
   # never back to older data (an upload that waited while the box imported itself), nor to a
