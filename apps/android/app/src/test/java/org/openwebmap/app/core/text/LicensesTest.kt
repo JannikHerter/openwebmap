@@ -101,6 +101,10 @@ class LicensesTest {
             listOf("Estonian open data licence" to "https://geoportaal.maaruum.ee/opendata-licence"),
             urls("Estonian open data licence"),
         )
+        assertEquals(
+            listOf("Føroyakort terms" to "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"),
+            urls("Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)"),
+        )
     }
 
     @Test
