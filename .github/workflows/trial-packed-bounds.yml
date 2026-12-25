@@ -20,6 +20,7 @@ jobs:
       MOTIS_IMAGE: localhost/none
       COUNTRIES: all
       MAP_GB: "4"
+      VALHALLA_MEMORY: 9g
       B: data/valhalla/lower-bounds
     steps:
       - uses: actions/checkout@v7
