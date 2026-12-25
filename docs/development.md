@@ -1134,6 +1134,49 @@ size), and work per query of the services (where it fits, a unit test counts it 
 `apps/transit/test/gbfs-store.test.ts` does for the candidates a query looks at). Times are
 the bench's, above.
 
+## Dependencies and security
+
+### Pinned actions
+
+Every action in `.github/workflows` is named by commit, with its version behind it:
+`uses: actions/checkout@3d3c42e… # v7.0.1`. A tag like `v7` can be moved: whoever takes over an action's
+repository could run their code in ours, and some of our workflows may push to main or publish images. For a
+new action: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. Dependabot moves commit and comment together.
+
+### Dependency updates
+
+Dependabot opens **one pull request a week** (Mondays, `.github/dependabot.yml`) with all updates for npm,
+Cargo, Gradle, Docker images and actions that are at least a week old (images on ghcr.io, which gives no dates, at
+once). One, because each costs a full CI run.
+
+- It mostly changes workflows too, and then can't take the [merge train](#merge-train). Set `ready-to-merge`, which starts
+  the UI tests and the trial builds, and merge it by hand when those have passed as well: the required checks alone
+  don't show whether a new MapLibre or React works.
+- If one update breaks it, comment `@dependabot ignore <name> major version` (or fix the code on its branch). The
+  others stay.
+- **Left out on purpose** are those that need more than a new number, each with its reason in that file: Valhalla,
+  MOTIS, tantivy, our MapLibre and its OkHttp, `valhalla-mobile`, setup-gradle v6, and new major versions of base images.
+- The images' bases (`node:24-slim`, `caddy:2.11`) aren't pinned: each build on main takes the newest, patched one.
+
+### Security scan
+
+`security-scan.yml` runs on Mondays, not on pull requests, because new holes turn up without a change of ours and
+[runners are scarce](#ci-runners). A finding makes the run fail, and GitHub sends a mail. The same here (needs Docker, `jq` and `gh`):
+
+```bash
+scripts/ci/security-scan/scan.sh workflows   # zizmor: floating tags, unsafe triggers, script injection
+scripts/ci/security-scan/scan.sh scripts     # ShellCheck, from its level "warning" up
+scripts/ci/security-scan/scan.sh images      # Trivy: known holes in the newest images of main, and in MOTIS
+```
+
+- **Images** fail only for a *critical* hole that a newer version of the package closes. The run's summary lists the
+  high ones too: nearly all wait for the next build of a base image, so rebuild (any merge does) and deploy.
+  The server runs what was [deployed](hosting.md#deploying) last: a fix on main doesn't help it until then.
+- **A false alarm** gets a comment with the reason at its place: `# zizmor: ignore[<rule>] …`,
+  `# shellcheck disable=SC… # …`.
+- `pipe | grep -q` is a real mistake with `pipefail`: grep stops reading at the first match, the program before it dies
+  of the closed pipe, and the match counts as a failure. Write `| grep … >/dev/null`, or `grep -q … <<<"$text"`.
+
 ## Tests
 
 ```bash

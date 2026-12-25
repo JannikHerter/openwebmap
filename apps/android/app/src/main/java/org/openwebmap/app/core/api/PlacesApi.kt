@@ -133,7 +133,14 @@ fun rowMediaOf(media: PlaceMedia): RowMedia {
 data class ForecastStation(val name: String = "", val distanceKm: Double = 0.0)
 
 @Serializable
-data class ForecastHour(val time: String = "", val tempC: Double = 0.0, val sky: String = "cloudy")
+data class ForecastHour(
+    /** The temperature and the wind are at this time, [sky] and [precipMm] of the hour before it (`hoursAhead`). */
+    val time: String = "",
+    val tempC: Double = 0.0,
+    val sky: String = "cloudy",
+    val precipMm: Double? = null,
+    val windKph: Double? = null,
+)
 
 @Serializable
 data class ForecastDay(

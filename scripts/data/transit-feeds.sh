@@ -34,6 +34,7 @@ unset -f transit_feeds
 # Shared bikes, scooters and cars (GBFS), polled by the transit service (apps/transit) for rental
 # legs: "id|url|licence|publisher" of each system in sharing-feeds.jsonl (sharing-feeds.py says
 # how to read it). import-transit.sh writes them to data/transit/live/gbfs-feeds.json.
+# shellcheck disable=SC2034 # read by the scripts that source this file
 TRANSIT_GBFS_FEEDS=()
 transit_sharing="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/sharing-feeds.py" shell)" ||
   { echo "cannot read the list of sharing systems" >&2; exit 1; }

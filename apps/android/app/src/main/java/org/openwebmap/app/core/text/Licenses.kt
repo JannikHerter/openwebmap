@@ -63,6 +63,10 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bNLOD 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://data.norge.no/nlod/en/2.0") },
     // the Estonian land board's (its aerial photos)
     Regex("""\bEstonian open data licence\b""", I) to { m -> LicensePart.Licence(m.value, "https://geoportaal.maaruum.ee/opendata-licence") },
+    // the Faroese Environment Agency's (its aerial photos), which ask for a link to them
+    Regex("""\bFøroyakort terms\b""", I) to { m ->
+        LicensePart.Licence(m.value, "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english")
+    },
     // Croatia's open licence: its address register
     Regex("""\bOtvorena dozvola\b""", I) to { m -> LicensePart.Licence(m.value, "https://data.gov.hr/otvorena-dozvola") },
     // Serbia's and Strætó's in Iceland (their timetables)
