@@ -1171,16 +1171,18 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         arriveBy: false,
         waitsS,
       });
+      const stops = stopShapeIndices(route.maneuvers, p.snap.index);
       // without it a closure can still be gone round
       const left = fetchLiveTimeS(
         remainingShape,
         route.costing,
         trip.options,
-        stopShapeIndices(route.maneuvers, p.snap.index),
+        stops,
         controller.signal,
         undefined,
         true,
-        waitsS.slice(1),
+        // (from the end: a stop counts as reached a little before its point on the route)
+        waitsS.slice(-stops.length - 1, -1),
       ).catch(() => undefined);
       // the next check may ask when both of this one's requests are over
       void Promise.allSettled([fresh, left]).then(() => {
