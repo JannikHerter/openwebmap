@@ -17,7 +17,7 @@ import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
-import type { TransitItinerary, VehicleKind } from "./transit/motis.ts";
+import type { TransitItinerary, TripChances, VehicleKind } from "./transit/motis.ts";
 import { storedModes, usesPreferredMode } from "./transit/preferences.ts";
 import type { FilterKey } from "./ui/nearbyRank.ts";
 
@@ -374,6 +374,8 @@ export type Action =
       /** Earlier/later page: add to the list instead of replacing it. */
       page?: "earlier" | "later";
     }
+  /** How sure the arrival is, by trip id; of `asked`, those that aren't in `trips` have none. */
+  | { type: "chancesLoaded"; asked: string[]; trips: Map<string, TripChances> }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
   | { type: "setPreferredModes"; modes: VehicleKind[] }
@@ -533,6 +535,7 @@ export function routeRequestKey(state: AppState): string {
           regionalOnly: options.regionalOnly,
           bikeOnBoard: options.bikeOnBoard,
           parkRide: options.parkRide,
+          chances: options.chances,
         }
       : street,
     mode === "transit"
@@ -1174,6 +1177,21 @@ export function reducer(state: AppState, action: Action): AppState {
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       });
     }
+    case "chancesLoaded": {
+      // (the chosen trip stays: somebody may be reading it)
+      const suggests = [...action.trips.values()].some((c) => c.recommended);
+      const itineraries = state.itineraries.map((it) => {
+        if (!action.asked.includes(it.id)) return it;
+        const { chances: _asked, recommended: before, ...trip } = it;
+        const { chances, recommended = false } = action.trips.get(it.id) ?? {};
+        return {
+          ...trip,
+          ...(chances ? { chances } : {}),
+          ...((suggests ? recommended : before) ? { recommended: true } : {}),
+        };
+      });
+      return { ...state, itineraries: suggestInTime(itineraries) };
+    }
     case "setFewerTransfers": {
       // Restoring timetable order keeps the chosen trip. After paging, the first or
       // last trip in the list can be outside the requested time.
@@ -1343,6 +1361,25 @@ function selectTransitDefault(state: AppState): AppState {
     : choices.find(([, it]) => it.recommended && !it.cancelled);
   const choice = suggested ?? (last ? choices.at(-1) : choices[0]);
   return { ...state, selectedRoute: choice?.[0] ?? 0 };
+}
+
+/** What counts as sure. */
+export const SURE = 0.95;
+
+/**
+ * To be there by a time: the last one to leave that is there in time in 95 of 100 cases, or the
+ * surest, of all pages (the service, which has the same rule, only knows the first).
+ */
+function suggestInTime(all: TransitItinerary[]): TransitItinerary[] {
+  const chance = (it: TransitItinerary) => (it.chances === "asked" ? 0 : (it.chances?.inTime ?? 0));
+  if (!all.some((it) => chance(it) > 0)) return all;
+  const sure = all.filter((it) => chance(it) >= SURE);
+  const [top] = sure.length
+    ? sure.sort((a, b) => b.start - a.start)
+    : all.toSorted((a, b) => chance(b) - chance(a) || b.start - a.start);
+  return all.map(({ recommended: _before, ...it }) =>
+    it.id === top?.id ? { ...it, recommended: true } : it,
+  );
 }
 
 /** Itineraries of two pages, without duplicates, sorted by departure. */
