@@ -4,9 +4,9 @@
 //!
 //! An area's places stand in blocks by the words of their names, each block with the words of
 //! one range: three letters typed need one or two of them, and the letters after that none.
-//! A place is in one block per word, with all of its details. A word that very many of the
-//! area's places have ("strasse") only lists the best known ones: a query always has a better
-//! one, or that is all it has.
+//! A place is in one block per word, with all but its longest tags (`details.rs`). A word that
+//! very many of the area's places have ("strasse") only lists the best known ones: a query always
+//! has a better one, or that is all it has.
 //!
 //! What a place is, is a word too ([`tag_word`]): "the restaurants around here".
 

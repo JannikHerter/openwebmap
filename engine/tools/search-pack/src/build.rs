@@ -913,8 +913,9 @@ const STREET: u32 = 1 << 31;
 
 /// Tags that only the place on the screen needs: links, contacts, texts, ids in other collections
 /// ("contact:website", "wheelchair:description", "overture:id"). They are a third of what a search
-/// would load, so they stand apart (`owm_search::pack::details`). What filters ask for and what the
-/// apps look at while somebody types stays with the place.
+/// would load, so they stand apart (`owm_search::pack::details`). What filters ask for stays with the
+/// place. (An app that asks with `details=0` lacks `overture:id` too, which names a place that isn't in
+/// OSM: it has to ask again before it saves one.)
 fn stands_apart(key: &str) -> bool {
     const APART: [&str; 12] = [
         "website",
@@ -1327,6 +1328,11 @@ mod tests {
     }
 
     fn packed_of(name: &str, places: &str, tags: &[&str]) -> std::path::PathBuf {
+        packed_in(8, name, places, tags)
+    }
+
+    /// … with so many places in an area.
+    fn packed_in(area: usize, name: &str, places: &str, tags: &[&str]) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("search-pack-{name}-{}", std::process::id()));
         let options = index::Options {
             out: dir.join("index"),
@@ -1341,7 +1347,7 @@ mod tests {
         };
         index::build(places.as_bytes(), &options).unwrap();
         let shape = Shape { node: 2, ..Options::default().shape };
-        build(&options.out, &dir.join("pack"), &Options { area: 8, shape, ..Options::default() }).unwrap();
+        build(&options.out, &dir.join("pack"), &Options { area, shape, ..Options::default() }).unwrap();
         dir
     }
 
@@ -1396,6 +1402,60 @@ mod tests {
             }
         }
         assert!(apart > 50, "{apart}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The same in an area of many blocks of such tags, for places found by their names too. Without
+    /// the tags less is loaded, not only shown.
+    #[test]
+    fn tags_that_stand_apart_are_found_in_any_block() {
+        let place = |i: u32| {
+            let what = r#""osm_key":"amenity","osm_value":"cafe","address_type":"other","importance":0.01"#;
+            // (some have none, more of them in a row than a block has)
+            let tags = match i {
+                40..80 => String::new(),
+                _ if i.is_multiple_of(3) => r#","extra":{"cuisine":"cake"}"#.into(),
+                _ => format!(r#","extra":{{"cuisine":"cake","website":"https://example.org/{i}"}}"#),
+            };
+            let id = format!(r#""place_id":{0},"object_type":"N","object_id":{0}"#, 70_000 + i);
+            let name = format!(r#""name":{{"name":"Kiosk{i}"}},"country_code":"de""#);
+            let at = format!(r#""centroid":[{:.4},51.4]"#, 9.8 + 0.002 * i as f64);
+            format!(r#"{{"type":"Place","content":[{{{id},{what},{name},{at}{tags}}}]}}"#) + "\n"
+        };
+        let places = PLACES.to_string() + &(100..300).map(place).collect::<String>();
+        let places = places + &(0..100).map(place).collect::<String>();
+        let dir = packed_in(1000, "blocks", &places, &["cuisine", "website"]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let host = || {
+            let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+            Host::open(file, 1 << 24, Limits::default()).unwrap()
+        };
+        let first = |answer: &str| -> (Value, Value) {
+            let mut v: Value = serde_json::from_str(answer).unwrap();
+            let p = v["features"][0]["properties"].take();
+            (p["osm_id"].clone(), p["extra"].clone())
+        };
+        let (mut warm, mut right) = (host(), 0);
+        for i in 0..300 {
+            let at = format!("lon={:.4}&lat=51.4", 9.8 + 0.002 * i as f64);
+            let name = format!("q=Kiosk{i}&limit=1");
+            let server = [server::handle_search(&e, &name), server::handle_reverse(&e, &at)];
+            let questions = [format!("/api?{name}"), format!("/reverse?{at}")];
+            let (answers, _) = warm.round(&questions).unwrap();
+            for ((server, (status, answer)), q) in server.iter().zip(&answers).zip(&questions) {
+                let server = first(server.as_ref().unwrap());
+                right += u32::from(server.0 == 70_000 + i);
+                assert_eq!((first(answer), *status), (server, 200), "{q}");
+            }
+            if [1, 100, 151, 299].contains(&i) {
+                let (all, with) = host().round(&questions[..1]).unwrap();
+                let (few, without) = host().round(&[format!("{}&details=0", questions[0])]).unwrap();
+                assert_eq!(first(&few[0].1).1["website"], Value::Null);
+                assert_eq!(first(&all[0].1).1["website"], *format!("https://example.org/{i}"));
+                assert!(without.bytes < with.bytes && without.round_trips < with.round_trips, "{i}");
+            }
+        }
+        assert!(right > 550, "{right}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -153,6 +153,9 @@ fn extras_pass(e: &dyn Index, id: u32, filters: &[ExtraFilter]) -> Answer<bool> 
     let Some(mut info) = e.info(id)? else { return Ok(false) };
     // (only what is asked for: an index may have to load the others)
     if filters.iter().flat_map(|f| &f.0).any(|(key, _)| e.is_apart(key)) {
+        if e.out_of_time() {
+            return Ok(false);
+        }
         info.x.extend(e.details(id)?);
     }
     Ok(filters.iter().all(|f| f.passes(&info.x)))

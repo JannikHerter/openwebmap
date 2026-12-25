@@ -35,7 +35,7 @@ pub fn link(bytes: &[u8], list: Link, number: u32) -> Option<Link> {
 /// The tags of that place in its block.
 pub fn tags(bytes: &[u8], number: u32, shared: &Shared) -> Option<Names> {
     let mut r = Reader(bytes);
-    let n = r.count()?;
+    let n = r.count().filter(|n| *n <= IN_BLOCK as usize)?;
     for i in r.take(n)? {
         let tags = names(&mut r, &shared.extra_keys)?;
         if *i as u32 == number % IN_BLOCK {

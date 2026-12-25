@@ -437,7 +437,8 @@ impl<'a> Searcher<'a> {
     /// depend on how often something was missing.
     ///
     /// With `details=0` the answer lacks the tags that don't stand with the places (websites, phone
-    /// numbers, …): one round trip less. The same question without it has them.
+    /// numbers, …): two round trips less, three for places of areas whose headers aren't loaded. The
+    /// same question without it has them.
     pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
         self.work.set(0);
         {
@@ -584,6 +585,8 @@ impl<'a> Searcher<'a> {
         let list = self.store.linked(self.pack.id, "areas", h.details)?;
         let link = details::link(&list, h.details, number).ok_or(Stop::Damaged)?;
         let block = self.store.linked(self.pack.id, "areas", link)?;
+        // (for a filter this may be read for thousands of places)
+        self.worked((list.len() + block.len()) / 64);
         details::tags(&block, number, &self.pack.shared).ok_or(Stop::Damaged)
     }
 
