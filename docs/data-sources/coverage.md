@@ -75,8 +75,8 @@ What the columns mean, and what ◐ stands for:
 - **Closures**: closures, queues and roadworks that the router knows; **Speeds**: measured speeds or
   traffic states. ◐ some roads, regions or cities ([traffic.md](traffic.md)).
 - **Aerial photos** from zoom 11 on ([imagery.md](imagery.md)). Further out, Sentinel-2
-  shows a box around all of them, up to a degree beyond: nothing north of about 60.7° N
-  (Iceland, the Faroe Islands, most of Norway, Sweden and Finland), and not Cyprus.
+  shows a box around all of them, up to a degree beyond: nothing north of about 63.4° N
+  (Iceland, the north of Norway, Sweden and Finland), and not Cyprus.
 - **Charging**: ✅ says whether a charger is free, ◐ only some of them do (Germany) or none (Belgium)
   ([charging.md](charging.md)).
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).
