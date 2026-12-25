@@ -235,6 +235,13 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
     assert_eq!(is_in(8, &river(12_000.0, ", addr:city=Trier")), (true, false));
     assert_eq!(is_in(4, &river(12_000.0, "")), (true, false));
 
+    // nor in a municipality around the town
+    let municipality = |river| {
+        let answer = ask("be", &city(8, "village", 150.0), &[], &river);
+        answer.parts.iter().any(|(role, _)| *role == Role::Municipality)
+    };
+    assert_eq!((municipality(river(8_000.0, "")), municipality(river(12_000.0, ""))), (true, false));
+
     // a part of the city that is longer than its border here says; the line between two cities; an island
     let long = |what| area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), what);
     assert_eq!(is_in(8, &long("boundary=administrative, admin_level=11, name=Au")), (true, true));
