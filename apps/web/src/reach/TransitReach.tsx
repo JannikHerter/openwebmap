@@ -63,13 +63,15 @@ export function TransitReach({
         </p>
       ) : null}
       {area && partly ? <p className="hint">{t(TRANSIT_GAP_TEXTS[partly.gap], named)}</p> : null}
-      <p className="hint">
-        {t("reachHintTransit", {
-          hour: formatSpan([time, zone], [time + HOUR_MS, zone], "–", true),
-        })}
-      </p>
-      {options.regionalOnly ? <p className="hint">{t("transitRegional")}</p> : null}
-      {options.wheelchair ? <p className="hint">{t("reachSteps")}</p> : null}
+      {none ? null : (
+        <p className="hint">
+          {t("reachHintTransit", {
+            hour: formatSpan([time, zone], [time + HOUR_MS, zone], "–", true),
+          })}
+        </p>
+      )}
+      {!none && options.regionalOnly ? <p className="hint">{t("transitRegional")}</p> : null}
+      {!none && options.wheelchair ? <p className="hint">{t("reachSteps")}</p> : null}
       {area?.features.length ? <TransitAttribution /> : null}
     </>
   );
