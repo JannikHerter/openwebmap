@@ -490,6 +490,50 @@ describe("answers come from stored facts only", () => {
     db.close();
   });
 
+  it("proves a vegan döner by one line, and matcha by a matcha latte", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const add = (id: string, dishes: Dish[], tags = {}) =>
+      db.add(
+        { id, lon: 10, lat: 48.4, tags: { amenity: "restaurant", name: id, ...tags } },
+        [],
+        dishes,
+      );
+    const vegan = (name: string) => dish(name, 9, { vegan: true });
+    add("n1", [dish("Döner", 7), vegan("Bowl"), dish("Matcha Latte", 4, { course: "coffee" })]);
+    add("n2", [dish("Döner", 7), vegan("Döner mit Seitan"), dish("Apfelkuchen", 4)]);
+    add("n3", [dish("Döner", 7), dish("Käsekuchen", 4)], { "diet:vegan": "only" });
+    add("n4", [dish("Apfelkuchen", 4), vegan("Schokokuchen")], { "diet:vegan": "yes" });
+    const found = (traits: string[], food?: string) => {
+      const stop = {
+        ...{ find: ["amenity=restaurant"], nearby: [], ...(food ? { dish: [food] } : {}) },
+        traits: traits.map((id) => ({ id })),
+      };
+      const query = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer(
+        { query: query as unknown as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      return stops[0]?.fits ?? [];
+    };
+    const fits = (traits: string[], food?: string) =>
+      found(traits, food)
+        .map((p) => p.id)
+        .sort();
+    expect(fits(["vegan"], "döner")).toEqual(["n2", "n3"]);
+    // (and the döner with meat is no proof)
+    const [first] = found(["vegan"], "döner").filter((p) => p.id === "n2");
+    const seitan = "Döner mit Seitan";
+    expect(first?.checks.map((c) => c.detail?.dish)).toEqual([seitan, seitan]);
+    expect(fits(["vegan"])).toEqual(["n1", "n2", "n3", "n4"]);
+    expect(fits([], "matcha")).toEqual(["n1"]);
+    // (nor is a latte in these)
+    add("n5", [dish("Fischplatte", 20), dish("Salatteller", 8), dish("Rucolablätter", 5)]);
+    expect(fits([], "latte")).toEqual([]);
+    for (const food of ["fisch", "salat", "fischplatte"]) expect(fits([], food)).toEqual(["n5"]);
+    db.close();
+  });
+
   it("looks at everything in reach of a day out by train, the nearest first", () => {
     const db = new Store(":memory:", true);
     db.setMeta("area", "[5,50,8,52]");

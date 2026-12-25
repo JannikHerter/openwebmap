@@ -385,6 +385,22 @@ Gutschein 50,00 €`,
     expect(dishes.map((d) => d.price)).toEqual([9.5, 12, 8, 5]);
   });
 
+  it("takes what is on top for no dish, whatever stands behind it", () => {
+    const lines = ["Pizza Margherita 9,50 €", "Burger 12,00 €", "Salat 8,00 €", "Suppe 5,00 €"];
+    const added = [
+      ...["3 Medaillons auf Wunsch 8,00€ Aufpreis 2, a, c, l , 4", "Käse Plus 1,50 €"],
+      ...["Glutenfreier Teig 2,50 € Aufpreis pro Pizza", "Steak Plus 5,50 €"],
+      ...["Rinderfilet statt Schwein 6,50 € Aufpreis zum Gericht"],
+      ...["Supplément frites 6,00 € en plus du plat", "Glutenvrije bodem 2,00 € toeslag per pizza"],
+      ...["Glutenfreier Boden 2,50 € Aufpreis pro Pizza, Käse 1,50 € Aufpreis"],
+    ];
+    const read = (more: string[]) =>
+      extractMenu(doc(["Speisekarte", ...lines, ...more].join("\n"))).map((d) => d.price);
+    for (const line of added) expect(read([line]), line).toEqual([9.5, 12, 8, 5]);
+    // (that is the cheese's)
+    expect(read(["Döner 6,50 € Aufpreis Käse 1,00 €"])).toContain(6.5);
+  });
+
   it("keeps the dish in front of a 'more', and takes no price that isn't its own", () => {
     const lines = [
       ...["Schnitzel 12,90 € Mehr erfahren", "Burger 9,90 € mehr Infos"],

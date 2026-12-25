@@ -59,6 +59,17 @@ const EXTRA = /^(\+|mit\b|zzgl|aufpreis|extra|portion|zusätzlich|pfand|inkl)/i;
 /** "glutenfreie Pizza Aufpreis 3 €", "Burger + 4,90 €": what is added to a price, not a price. */
 const SURCHARGE =
   /(\+|(?<!\p{L})(auf|mehr)preis|(?<!\p{L})(zzgl|zuz[üu]gl(ich)?|plus|aufschlag|surcharge|suppl([ée]ment)?|toeslag|meerprijs)\.?)\s*(von|of|de|van)?[\s(:]*(€|eur|euro)?\s*$/iu;
+/** "Frühstück Plus 12,50 €" is called that, "Käse plus 1,50 €" costs more. */
+const CALLED_PLUS =
+  /(frühstück|brunch|breakfast|ontbijt|menüs?|menu|paket|buffet) plus[\s:]*(€|eur)?\s*$/iu;
+/** "1,50 € mehr", but "12,90 € Mehr erfahren", "8,50 € extra Käse 1,50 €". */
+const MORE_FOR =
+  /^\s*(€|euro?)?\s*(mehr|extra|more)\s*([.,;:!)*|]|(für|for|voor|pour|bij)(?!\p{L})|$)/iu;
+/** "2,50 € Aufpreis pro Pizza" */
+const ON_TOP =
+  /^\s*(€|euro?)?\s*(aufpreis|aufschlag|zuschlag|en plus|en suppl[ée]ment|surcharge|toeslag|meerprijs)(?!\p{L})/iu;
+const ON_WHAT =
+  /(aufpreis|schlag|plus|ment|surcharge|toeslag|prijs) (pro|je|zum|zur|f[üu]r|per|du|pour|voor|bij)(?!\p{L})/iu;
 /** What goes into a coffee isn't one: "mit Cappuccino 1,20", "verfeinern Sie Ihren Kaffee mit …". */
 const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|sirup|syrup)s?\b/i;
 const NOT_FOOD =
@@ -217,14 +228,15 @@ export function extractMenu(doc: Doc): Dish[] {
         gap = [];
         continue;
       }
+      const rest = line.slice(m.index + m[0].length);
+      const following = hits[hits.indexOf(m) + 1];
+      const further = following ? following.index - m.index - m[0].length : 0;
       const surcharge =
-        // ("Frühstück Plus 12,50 €" is called that)
-        (SURCHARGE.test(line.slice(at, m.index)) &&
-          !/\p{L} Plus[\s:]*(€|EUR)?\s*$/u.test(line.slice(at, m.index))) ||
-        // (but "12,90 € Mehr erfahren", "8,50 € extra Käse 1,50 €")
-        /^\s*(€|euro?)?\s*(mehr|extra|more|en plus|aufpreis)\s*([.,;:!)*|]|(für|for|voor|pour|bij)(?!\p{L})|$)/iu.test(
-          line.slice(m.index + m[0].length),
-        );
+        (SURCHARGE.test(line.slice(at, m.index)) && !CALLED_PLUS.test(line.slice(at, m.index))) ||
+        MORE_FOR.test(rest) ||
+        // (but "Pizza 8,50 € Aufpreis glutenfrei 2,00 €": that is the next price's)
+        (ON_TOP.test(rest) &&
+          (ON_WHAT.test(rest) || !/\p{L}{3}/u.test(rest.slice(0, further).replace(ON_TOP, ""))));
       const before = clean(line.slice(at, m.index));
       at = m.index + m[0].length;
       const price = Number(m[1] ?? m[3] ?? m[4]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);

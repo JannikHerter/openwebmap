@@ -1476,3 +1476,86 @@ it("reads the English article in a follow-up, and a Dutch menu's 'Indisch'", () 
   expect(sure("Indisch restaurant in Den Haag")?.cuisine).toEqual(["indonesian"]);
   expect(sure("Indisches Restaurant in Ulm")?.cuisine).toEqual(["indian"]);
 });
+
+it("takes neither the hour nor the breakfast along to something else", () => {
+  const next = (before: string, question: string) =>
+    parseRules(question, ask(before), lexicon).query?.stops[0];
+  for (const [before, question, day] of [
+    ["Restaurant heute um 20 Uhr", "und ein Museum?", "today"],
+    ["dinner tonight", "and a museum?", "today"],
+    ["restaurant tonight at 8", "and a park?", "today"],
+    ["Frühstück morgen um 9 Uhr", "und ein Museum?", "tomorrow"],
+    ["Bäckerei morgen um 8 Uhr", "und am Sonntag Pizza?", "su"],
+  ] as const)
+    expect(next(before, question)?.time, `${before}, ${question}`).toEqual({ day });
+  // (instead of the dinner)
+  expect(next("Restaurant heute um 20 Uhr", "lieber ein Kino")?.time?.at).toBe("20:00");
+  for (const [before, question, at] of [
+    ["breakfast tomorrow", "and pizza tonight?", "19:00"],
+    ["Frühstück morgen", "und heute Abend Pizza?", "19:00"],
+    ["brunch on Sunday", "and an Italian tonight?", "19:00"],
+    ["petit-déjeuner demain", "et une pizza ce soir ?", "19:00"],
+    ["ontbijt morgen", "en vanavond een pizza?", "19:00"],
+    ["Frühstück", "und ein Restaurant für heute Abend?", "19:00"],
+    ["Mittagstisch heute", "und heute Abend Sushi?", "19:00"],
+    ["Frühstück morgen um 9 Uhr", "und am Sonntag Pizza?", undefined],
+  ] as const) {
+    const stop = next(before, question);
+    expect([stop?.traits, stop?.time?.at], `${before}, ${question}`).toEqual([[], at]);
+  }
+  // what the breakfast is like is still about it
+  for (const question of ["und mit Pizza?", "und vegan?", "und am Sonntag?"])
+    expect(
+      next("Frühstück morgen um 9 Uhr", question)?.traits.map((t) => t.id),
+      question,
+    ).toContain("breakfast");
+});
+
+it("looks beyond the café or the bakery when asked for another place", () => {
+  for (const [before, question] of [
+    ["Café", "und ein Italiener?"],
+    ["café", "en een Italiaan?"],
+    ["Bäckerei", "und wo gibt es Pizza?"],
+    ["bar tonight", "and where can I get pizza?"],
+    ["Bar heute Abend", "und wo kann ich morgen frühstücken?"],
+  ] as const)
+    expect(sure(question, before)?.find, question).toContain("amenity=restaurant");
+  expect(sure("und wo gibt es Pizza?", "Thailänder")?.cuisine).toBeUndefined();
+  expect(sure("mit Pizza", "Café")?.find).toEqual(["amenity=cafe"]);
+  expect(sure("und wo kann ich dort frühstücken?", "Hotel")?.find).toEqual(["tourism=hotel"]);
+});
+
+it("knows how something is served from where it is", () => {
+  for (const question of [
+    ...["où acheter un pain au chocolat ?", "un pain au chocolat à Metz"],
+    ...["Parkplatz am Haus", "Frühstück im Zimmer", "Pizza im Holzofen", "breakfast in bed"],
+    ...["Pizza im Brötchen", "Pizza in Butter", "Pizza im Speckmantel"],
+    ...["petit-déjeuner au thon", "une pizza végane au thon"],
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left.length, question).toBeGreaterThan(0);
+    const { where } = query ?? {};
+    expect(where?.kind === "place" ? where.text : "Metz", question).toBe("Metz");
+  }
+  expect(parseRules("Pizza im Brötchen", undefined, lexicon).query?.stops[0]?.find).toContain(
+    "amenity=restaurant",
+  );
+  for (const [question, text] of [
+    ["Hotel am Rennsteig", "Rennsteig"],
+    ["Hotel in Mantel", "Mantel"],
+    ["Hotel in Pfaffenhofen", "Pfaffenhofen"],
+    ["restaurant végan au port", "port"],
+  ] as const) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect([left, query?.where], question).toEqual([[], { kind: "place", text }]);
+  }
+});
+
+it("keeps the evening for a cinema after dinner and for a bar after the cinema", () => {
+  for (const [before, question] of [
+    ["Restaurant heute Abend", "und ein Kino?"],
+    ["cinema tonight", "and a bar?"],
+  ] as const)
+    expect(sure(question, before)?.time, question).toEqual({ day: "today", at: "19:00" });
+  expect(sure("und eine Bar?", "Museum morgen um 9 Uhr")?.time).toEqual({ day: "tomorrow" });
+});

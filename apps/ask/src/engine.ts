@@ -206,8 +206,13 @@ const MADE_WITH =
   /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
 const NAMESAKE =
-  /seelachs|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|(matcha|chai|golden|goldene|kurkuma)[- ]latte/giu;
-const plainly = (text: string) => text.replace(MADE_WITH, " ").replace(NAMESAKE, " ");
+  /seelachs|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte/giu;
+/** No coffee is in a "Matcha Latte", but matcha is. */
+const LATTE = /(matcha|chai|golden|goldene|kurkuma)[- ]latte/giu;
+/** Nor is one in a "Fischplatte", a "Salatteller" or in "Rucolablätter". */
+const PLATTER = /(platten?|platters?|tellern?)(?!\p{L})|bl[äa]tter/giu;
+const plainly = (text: string) =>
+  text.replace(MADE_WITH, " ").replace(NAMESAKE, " ").replace(LATTE, "$1 ").replace(PLATTER, " ");
 /** Whether a text names the dish. */
 function serves(text: string, dish: string): boolean {
   const whole = remember(WHOLE, dish, () => plainly(dish) !== dish);
@@ -281,6 +286,27 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
   return { verdict: "unknown" };
 }
 
+/**
+ * "Veganer Döner", "vegan cake": a vegan bowl next to a döner with meat is none. One line has to
+ * say both, unless there is nothing else at that place.
+ */
+function inOne(check: AskCheck, place: Known, { dish, traits }: AskStop, now: Date): AskCheck {
+  const { wish } = check;
+  if (wish.type !== "trait" || check.verdict !== "yes" || wish.not) return check;
+  if (wish.id !== "vegan" && wish.id !== "vegetarian") return check;
+  const cake = traits.some((t) => t.id === "cake" && !t.not && !t.optional);
+  if (!(dish?.length || cake) || place.tags[`diet:${wish.id}`] === "only") return check;
+  const isIt = (text: string) => (dish?.length ? dish.some((w) => serves(text, w)) : isCake(text));
+  if (check.evidence?.quote && !check.detail?.dish && isIt(check.evidence.quote)) return check;
+  const diet = wish.id;
+  const line = place.dishes.find(
+    (d) => fresh(d.seen, now) && d[diet] && isIt(`${d.name} ${d.text}`),
+  );
+  return line
+    ? { wish, verdict: "yes", evidence: fromSite(line), detail: priced(line) }
+    : { wish, verdict: "unknown" };
+}
+
 /** What "a coffee" is, the plain cup first. */
 const COFFEE = [
   /(^|\P{L})(tasse )?(kaffee|coffee|koffie|caf[eé]( cr[eè]me?a?)?|americano|filterkaffee)(?!\p{L})/iu,
@@ -291,11 +317,12 @@ const CAKE = /kuchen|torte(?!ll)|cake|taart|gebak(?!k)|g[âa]teau/iu;
 /** "Flammkuchen", "Pancakes": they are called cakes, and are none. */
 const SAVOURY =
   /(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|gem[üu]se|fisch|krabben|pizza)kuchen|(pan|hot|fish|crab|rice)[- ]?cakes?|(hartige|groente)[- ]?taart/giu;
+const isCake = (name: string) => CAKE.test(name.replace(SAVOURY, " "));
 /** What the price is about, if something other than a main dish is wished for. */
 const SORTS: Array<[TraitId[], (d: Dish) => boolean]> = [
   [["breakfast", "brunch"], (d) => d.course === "breakfast" && d.price >= 3],
   [["kidsMenu"], (d) => d.course === "kids"],
-  [["cake"], (d) => CAKE.test(d.name.replace(SAVOURY, " "))],
+  [["cake"], (d) => isCake(d.name)],
 ];
 /** So many (or so large a share) have to fit the budget: one soup doesn't make a place cheap. */
 const ENOUGH = 3;
@@ -814,7 +841,14 @@ export class Engine {
         wish: { type: "dish", dish: stop.dish },
         ...checkDish(place, stop.dish, clock.now),
       });
-    out.push(...this.traits(place, stop.traits, clock, look));
+    for (const trait of this.traits(place, stop.traits, clock, look)) {
+      const check = inOne(trait, place, stop, clock.now);
+      out.push(check);
+      // (and the döner's proof is that line, too)
+      const food = out.find((c) => c.wish.type === "dish");
+      if (check !== trait && check.evidence && food)
+        Object.assign(food, { evidence: check.evidence, detail: check.detail });
+    }
     if (stop.price)
       out.push({
         wish: { type: "price", price: stop.price },
