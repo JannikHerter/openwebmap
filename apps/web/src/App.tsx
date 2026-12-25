@@ -16,6 +16,7 @@ import {
 } from "./lib/url.ts";
 import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
 import { IndoorLevels } from "./map/IndoorLevels.tsx";
+import { useMapLayers } from "./map/layers.ts";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
 import { currentView, MapFailure, MapView, useMap } from "./map/MapView.tsx";
@@ -40,6 +41,7 @@ import { DirectionsImport } from "./ui/DirectionsImport.tsx";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
+import { LayerStack } from "./ui/LayerLegend.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
@@ -64,6 +66,7 @@ const SettingsPanel = lazyNamed(() => import("./ui/SettingsPanel.tsx"), "Setting
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
+const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
@@ -575,6 +578,12 @@ function Panel({
   );
 }
 
+/** The legends of the style's own layers: their code comes with the first one that is on. */
+function StyleLegends() {
+  const [{ transit, hiking, cycling, contours, indoor }] = useMapLayers();
+  return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
+}
+
 export function App() {
   const { view, trafficVisible, measure, report, mode, tripImport } = useAppState();
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
@@ -648,6 +657,8 @@ export function App() {
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>
           <IndoorLevels />
+          <StyleLegends />
+          <LayerStack />
           <RoutePopups />
           <LiveViewer />
           <TransferImport />

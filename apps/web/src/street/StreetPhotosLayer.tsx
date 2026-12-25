@@ -1,22 +1,20 @@
 import type { StreetPicture, StreetPictureRef } from "@openwebmap/shared";
 import type {
   CircleLayerSpecification,
-  ErrorEvent,
   ExpressionSpecification,
   MapLayerMouseEvent,
-  MapSourceDataEvent,
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
-import { readStored, writeStored } from "../lib/storage.ts";
+import { useDrawnState, useWholeZoom } from "../map/layerState.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { useAppState } from "../state.tsx";
-import { Icon } from "../ui/Icon.tsx";
+import { type KeyItem, LayerLegend, LegendKey, useFolded } from "../ui/LayerLegend.tsx";
 import { onOpenStreetPhotos } from "./open.ts";
 import { DOT_ZOOM, watchViewpoints } from "./viewpoints.ts";
 
@@ -36,8 +34,19 @@ const HIT_LAYER = "owm-street-hit";
  * bar shows 3 km; further out the lines cover whole regions and say little.
  */
 const MIN_ZOOM = 10;
-const HINT_KEY = "street-hint-done";
 const COLOR = "#0284c7";
+/** The legend's id (useFolded). */
+const LEGEND = "street-photos";
+const KEY: KeyItem[] = [
+  { label: "legendPhotoStreet", from: MIN_ZOOM, swatch: { line: [COLOR], width: 3 } },
+  { label: "legendPhoto", from: DOT_ZOOM, swatch: { dot: COLOR, ring: "#fff" } },
+  { label: "legendPanorama", from: DOT_ZOOM, swatch: { dot: "#fff", ring: COLOR } },
+];
+const DRAWN = {
+  source: SOURCE,
+  layers: ["owm-street-sequences", TILE_DOT_LAYERS[0], DOT_LAYERS[0]],
+  from: MIN_ZOOM,
+};
 
 /** Photos as filled dots, panoramas as rings, with a larger target around them for fingers. */
 function dotLayers(
@@ -82,43 +91,9 @@ export function StreetPhotosLayer({ browsing }: { browsing: boolean }) {
   }>();
   // from the map's context menu ("Street photos here"), with or without the layer
   useEffect(() => onOpenStreetPhotos((lngLat) => setOpen({ lngLat })), []);
-  /** How to use the layer, until dismissed or a photo was opened from it once. */
-  const [hintDone, setHintDone] = useState(() => readStored(HINT_KEY, false));
-  const finishHint = () => {
-    setHintDone(true);
-    writeStored(HINT_KEY, true);
-  };
-  const [zoomedOut, setZoomedOut] = useState(false);
-  useEffect(() => {
-    if (!map || !layers.streetPhotos) return;
-    const update = () => setZoomedOut(map.getZoom() < MIN_ZOOM);
-    update();
-    map.on("zoomend", update);
-    return () => {
-      map.off("zoomend", update);
-    };
-  }, [map, layers.streetPhotos]);
-  /** Tiles failed (Panoramax down): say so, an empty layer looks like "no photos here". */
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!map || !layers.streetPhotos) {
-      setFailed(false);
-      return;
-    }
-    const onError = (e: ErrorEvent & { sourceId?: string }) => {
-      if (e.sourceId === SOURCE) setFailed(true);
-    };
-    const onData = (e: MapSourceDataEvent) => {
-      if (e.sourceId === SOURCE && e.tile) setFailed(false);
-    };
-    map.on("error", onError);
-    map.on("sourcedata", onData);
-    return () => {
-      map.off("error", onError);
-      map.off("sourcedata", onData);
-    };
-  }, [map, layers.streetPhotos]);
+  const [state, retry] = useDrawnState(map, DRAWN, layers.streetPhotos);
+  const zoom = useWholeZoom(map);
+  const [, setFolded] = useFolded();
 
   useEffect(() => {
     if (!map) return;
@@ -210,9 +185,8 @@ export function StreetPhotosLayer({ browsing }: { browsing: boolean }) {
         best = distance;
       }
       setOpen({ lngLat, selected });
-      // opened from the layer once: the hint has done its job
-      setHintDone(true);
-      writeStored(HINT_KEY, true);
+      // opened from the layer once: the legend has done its job
+      setFolded((ids) => (ids.includes(LEGEND) ? ids : [...ids, LEGEND]));
     };
     map.on("style.load", add);
     map.on("click", LAYERS, onClick);
@@ -221,7 +195,7 @@ export function StreetPhotosLayer({ browsing }: { browsing: boolean }) {
       map.off("style.load", add);
       map.off("click", LAYERS, onClick);
     };
-  }, [map, layers.streetPhotos, browsing]);
+  }, [map, layers.streetPhotos, browsing, setFolded]);
 
   if (open)
     return (
@@ -232,22 +206,18 @@ export function StreetPhotosLayer({ browsing }: { browsing: boolean }) {
         onClose={() => setOpen(undefined)}
       />
     );
-  if (failed)
-    return (
-      <div className="radar-bar street-alert" role="status">
-        <span>{t("streetPhotosUnavailable")}</span>
-      </div>
-    );
-  if (!layers.streetPhotos || (hintDone && !zoomedOut)) return null;
+  const navigating = view === "navigating";
+  if (!layers.streetPhotos || (navigating && state !== "failed")) return null;
   return (
-    <div className="radar-bar street-hint" role="status">
-      <Icon name="camera" size={18} />
-      <span>{t(zoomedOut ? "streetPhotosZoomIn" : "streetPhotosHint")}</span>
-      {zoomedOut ? null : (
-        <button type="button" className="icon-button" aria-label={t("close")} onClick={finishHint}>
-          <Icon name="close" size={16} />
-        </button>
-      )}
-    </div>
+    <LayerLegend
+      id={LEGEND}
+      icon="camera"
+      title={t("layerStreetPhotos")}
+      state={state}
+      onRetry={navigating ? undefined : retry}
+      className={state === "failed" ? "street-alert" : ""}
+    >
+      <LegendKey items={KEY} zoom={zoom} />
+    </LayerLegend>
   );
 }

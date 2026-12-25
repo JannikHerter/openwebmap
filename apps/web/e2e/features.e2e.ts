@@ -121,7 +121,7 @@ test("short landscape screens keep both turns, speed and position in view", {
     await expect(alert).toBeInViewport({ ratio: 1 });
     await alert.locator("span").click({ trial: true });
     await alert.getByRole("button").click({ trial: true });
-    await page.getByText("Straßenfotos können gerade nicht geladen werden.").click({ trial: true });
+    await page.locator(".street-alert > span").click({ trial: true });
   }
   await overviewFits();
 });

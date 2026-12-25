@@ -395,7 +395,8 @@ where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/oper
 
 ### Map layer ("Air quality" in the layer picker)
 
-A dot per measuring station in the index colour, the five levels as a legend, and on click
+A dot per measuring station in the index colour, the five levels as a legend
+([its parts](map-layers.md#legends-and-states)), and on click
 what was measured there (time, components, publisher, licence). `GET
 /api/places/v1/air/stations` lists every station with a reading of at most 4 h (DE + BE,
 ~540 stations, 180 kB or 20 kB gzipped, `max-age=600`). It comes from the hourly polls above, so

@@ -16,6 +16,7 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
+import { LayerLegend } from "../ui/LayerLegend.tsx";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
 import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
 import { compactTransfer, packedFlow } from "./flowTransfer.ts";
@@ -809,11 +810,12 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
 
   if (!visible || !failed) return null;
   return (
-    <div className="radar-bar traffic-alert" role="status">
-      <span>{t("trafficUnavailable")}</span>{" "}
-      <button type="button" className="link-button" onClick={() => refreshRef.current()}>
-        {t("tryAgain")}
-      </button>
-    </div>
+    <LayerLegend
+      icon="traffic"
+      title={t("layerTraffic")}
+      state="failed"
+      onRetry={() => refreshRef.current()}
+      className="traffic-alert"
+    />
   );
 }
