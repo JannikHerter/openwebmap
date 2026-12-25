@@ -45,6 +45,8 @@ describe("waits", () => {
     expect(table(answers).split("\n").at(-1)).toBe(
       "| k | 2 | 151 / 201 (900) | 181 / 231 (900) | +30 | 2.0 | 0 / 1 |",
     );
+    // the fastest rounds instead: 100 and 200, 130 and 230
+    expect(table(answers, true)).toContain("| 150 / 200 (900) | 180 / 230 (900) | +30 |");
   });
 
   it("puts two files next to each other and leaves out what only one has", () => {

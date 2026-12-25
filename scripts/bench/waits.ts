@@ -10,7 +10,9 @@
 //
 // A target is a gateway's address, or addresses of the services themselves (the gateway's prefix
 // /api/<service> is left out for them). --region seven: only questions in the countries of a
-// small setup (de nl be lu at ch li). --rounds 3, --pause ms between two requests (openwebmap.org:
+// small setup (de nl be lu at ch li). --only: services, or a kind as the table names it, also several
+// times. --fastest: a question's time is its fastest round instead of the middle one, for a busy
+// machine (with --rounds 8 or more). --rounds 3, --pause ms between two requests (openwebmap.org:
 // 300, else 0). openwebmap.org isn't asked between 05:30 and 08:30, when the timetables arrive.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -73,11 +75,13 @@ const middle = (xs: number[]) => {
  * A question's time for a target: the middle of its rounds without the first one. Per kind the
  * middle and the 95th percentile over the questions (the slowest, with fewer than 20), the middle of
  * the first rounds, and against the first target the middle of the questions' differences.
+ * `fastest`: a question's time is its fastest round, which other work on the machine changes least.
  */
-export function table(answers: Answer[]): string {
+export function table(answers: Answer[], fastest = false): string {
   const names = [...new Set(answers.flatMap((a) => Object.keys(a.ms)))];
   const again = (a: Answer, n: string) => {
     const ms = a.ms[n] as number[];
+    if (fastest) return Math.min(...ms);
     return middle(ms.length > 1 ? ms.slice(1) : ms);
   };
   const f = (ms: number) => (ms < 10 ? ms.toFixed(1) : ms.toFixed(0));
@@ -170,12 +174,13 @@ async function main() {
   const { values: opts } = parseArgs({
     options: {
       to: { type: "string", multiple: true, default: [] },
-      only: { type: "string" },
+      only: { type: "string", multiple: true },
       region: { type: "string", default: "europe" },
       rounds: { type: "string", default: "3" },
       pause: { type: "string" },
       out: { type: "string" },
       compare: { type: "string", multiple: true, default: [] },
+      fastest: { type: "boolean", default: false },
     },
   });
   if (opts.compare.length) {
@@ -183,7 +188,7 @@ async function main() {
       const file = JSON.parse(readFileSync(f, "utf8")) as { at: string; answers: Answer[] };
       return { label: file.at.slice(0, 16), answers: file.answers };
     });
-    console.log(table(merge(files)));
+    console.log(table(merge(files), opts.fastest));
     return;
   }
   const targets = opts.to.map(target);
@@ -192,12 +197,17 @@ async function main() {
   if (live && importing(new Date()))
     throw new Error("openwebmap.org gets its timetables between 05:30 and 08:30: ask later");
   const pause = Number(opts.pause ?? (live ? 300 : 0));
-  const only = opts.only?.split(",");
+  // services ("search,route") or one kind ("car, over 900 km": kinds have commas)
+  const only = opts.only?.flatMap((o) => {
+    const parts = o.split(",");
+    return parts.every((x) => SERVICES.includes(x as Service)) ? parts : [o];
+  });
   const set = questions(opts.region === "seven", travelDay(new Date())).filter(
     (q) =>
       (!only || only.includes(q.service) || only.includes(q.kind)) &&
       targets.every((t) => address(t, q)),
   );
+  if (!set.length) throw new Error(`--only ${opts.only}: no such service or kind of question`);
   const answers = new Map<string, Answer>();
   const rounds = Number(opts.rounds);
   const t0 = performance.now();
@@ -228,7 +238,7 @@ async function main() {
     }
   }
   const all = [...answers.values()];
-  console.log(table(all));
+  console.log(table(all, opts.fastest));
   console.log(
     `\n${set.length} questions, ${rounds} rounds, ${((performance.now() - t0) / 1000).toFixed(0)} s`,
   );

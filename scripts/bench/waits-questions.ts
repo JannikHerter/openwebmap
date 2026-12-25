@@ -250,6 +250,8 @@ function trip(id: string, kind: string, from: LngLat, to: LngLat, time: string):
     searchWindow: "3600",
     detailedTransfers: "false",
     joinInterlinedLegs: "false",
+    // (the apps' list of connections asks for it: a good part of the work)
+    missedChanges: "true",
     time,
   });
   const at = (cursor?: string) => {
