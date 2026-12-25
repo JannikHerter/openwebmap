@@ -97,6 +97,7 @@ scripts/data/refresh-transit.sh # public transport timetables: download + import
 node scripts/data/transit-credits.ts   # the publishers the apps credit, after a change of transit-feeds.jsonl or of `TIMETABLES` in regions.sh
 node scripts/data/terrain-credits.ts   # the terrain's publishers on the legal pages, after a Mapterhorn release (download-terrain.sh warns)
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
+node scripts/data/place-kinds.ts <dir>   # the kinds of place the search knows, for web and Android, after a change of place-kinds-list.ts (docs/development.md)
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
@@ -293,8 +294,8 @@ reviewed, the specs it touches pass here, its required checks are green and you 
 UI tests included, and merges them. Then wait for the merge (`watch_pull_request` in T3 Code): often 10 to
 20 minutes, an hour or more when CI is busy. The status `merge train` says where it is.
 
-- The base must be main and the pull request not a draft (`gh pr ready <n>`): the train ignores others
-  without a word.
+- The pull request must not be a draft (`gh pr ready <n>`): the train ignores those without a word. One that
+  builds on another open pull request waits for it: the status says for which.
 - If the train can't take or merge it, it loses the label and gets a comment with the reason: solve that and
   set the label again. If it still has the label after a failed train, it is tested again automatically.
   If the status stays at "waits for its own run" and that run was cancelled: `gh run rerun <id>`.

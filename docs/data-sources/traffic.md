@@ -630,6 +630,56 @@ Rules (`src/sources/french-cities-flow.ts`):
   of Alsace: 388 of 391 (the other 3 lie on a one-way street against its direction), 95 % within 15 m.
 - Nantes (ODbL too) isn't used: its speeds are averages of an hour.
 
+### Closures of Zagreb and Charente-Maritime (HR, FR) — `zagreb`, `charente-maritime`
+
+Two publishers, one format: CIFS, the JSON that Waze takes from cities and road authorities
+([specification](https://developers.google.com/waze/data-feed/cifs-specification)). It is written for
+navigation apps: a closed road comes with its line, its times and whether one or both directions
+are closed. One parser (`src/sources/cifs.ts`).
+
+| | `zagreb` | `charente-maritime` |
+|---|---|---|
+| Publisher | Grad Zagreb, ["Zatvaranje prometnica na području Grada Zagreba"](https://data.zagreb.hr/dataset/prometnice) | Département de la Charente-Maritime, ["Incidents et routes fermées"](https://www.data.gouv.fr/datasets/6a2952bcef9be60f2616f426/) |
+| Licence (read 2026-12-25) | **"Otvorena dozvola (OD)"** in the city's record: use for any purpose, naming the source with a link | **Licence Ouverte 2.0** (`lov2` on data.gouv.fr): naming the publisher |
+| File | Bare array, 5 KB, written every 3 minutes; asked every 10 | `{incidents: [{incident}]}`, 58 KB, written once a night; asked hourly, an unchanged file is a "304" |
+
+On 25 December 2026:
+
+| Area | Records | Closed now | With a line / only a point | Closed for the router (+ penalty only) | Placed on a road |
+|---|---|---|---|---|---|
+| Zagreb | 7 | 7 | 7 / 0 | 7 | 7 |
+| Charente-Maritime | 65 (54 closures) | 36 | 36 / 0 | 26 (+ 5) | 30 |
+
+(Five of Charente-Maritime's 36 are the same closure a second time, or the mouth of a side road next
+to a long closure.) All 37 placed ones were compared by hand with the street or number in the record:
+31 have it in OpenStreetMap too, the other six lie on the drawn road, which has no name there or
+another number (the Velika cesta twice, the D735eb1, D225e2 and D226e2, the Rue de la Barbotière).
+None is on a wrong road. The one that isn't placed is the Rue de Saintonge in Les Églises-d'Argenteuil: its middle is
+missing among the map's open roads, a match would lead round it.
+
+What closes a road: `ROAD_CLOSED` with a direction, a line, a start and an end. Shown only: every other type,
+a `schedule` (some hours of the day), a direction that is neither `BOTH_DIRECTIONS` nor
+`ONE_DIRECTION`. A penalty only: a text with "Phase" and a number (phases 1, 2 and 3 of "Travaux réseaux
+eaux potables" had the same dates, though they follow each other), and pipes or cables along more than
+a kilometre. What drivers report (`JAM`, `POLICE`, `CHIT_CHAT`) is left out, and so is a malformed record;
+when no record can be read, the poll fails. A different street name or road number contradicts a match
+(["The road's name and number"](#the-roads-name-and-number)): none of the 37 goes.
+
+Quirks:
+
+- `polyline` is "lat lon lat lon …" and runs in driving direction only for `ONE_DIRECTION`
+  (`maxSnapM`, [below](#lines-without-a-driving-direction)). None was in either file.
+- Zagreb has no ids and no dates of change: the id is made of the street and the start. The
+  file is written every 3 minutes, so the poll fails when its `Last-Modified` is more than a day old. A
+  job that keeps writing old content isn't noticed; the closures all have an end, the last one on
+  29 March.
+- 46 of Charente-Maritime's 65 records have the same `updatetime`, 1 December 2026, though some are
+  much older: the penalty for a record untouched for a year hardly works there. The D152e1, closed
+  since February 2025, is closed for the router.
+- Charente-Maritime's streets carry the part of the road: "D212e2" is a road of its own, "D735eb1"
+  a slip road of the D735. Only the number before the "e" is compared with the map's: a D226e2 on
+  the "D 226E3" counts as the same road.
+
 ### Traffic state of Barcelona (ES) — `barcelona-flow`
 
 | | |
@@ -1114,10 +1164,10 @@ compares the matched edges with the record, and a closure on another road is sho
 (`notPlaced`):
 
 - **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
-  three German states and Berlin. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
+  three German states, Berlin and Charente-Maritime. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
   Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
   no number or the other road's. A ramp in the other sources can only speak for a closure.
-- **A different street name** contradicts for the three states and Berlin, unless the number, or its letter where
+- **A different street name** contradicts for the three states, Berlin, Zagreb and Charente-Maritime, unless the number, or its letter where
   the record has only that, agrees or any edge of the line carries the name. The comparison is loose:
   case, accents, spaces and hyphens, "Str.", "Alte" and "Verlängerte" don't matter, nor do initials
   beside a whole word, or one wrong letter in a longer one ("Moorchausee"). A record without a street
@@ -1200,6 +1250,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | FR | DiaLog (traffic orders of towns and départements, transport.data.gouv.fr) | ~7,000 orders, DATEX II 3 | Licence Ouverte, but **not used: an order in force doesn't mean a closed road** (checked 2026-12-23). End dates are placeholders (a pass "closed" until 25 December had opened on 12 June; the order that lifts it is another one), hours the export can't read are dropped (5 of 13 night closures looked up in the orders themselves were published as round the clock). What passes stricter rules is 5 to 31 closures in all of France. Worth another look when orders get lifted in the feed |
 | FR | Bordeaux, Rennes, Strasbourg | Traffic states of city streets, in Rennes with km/h | ✅ live (`bordeaux-flow`, `rennes-flow`, `strasbourg-flow`) |
 | FR | Lyon `pvotrafic` | Traffic state of the main streets, every minute | Account (401 without, 2026-12-23) |
+| FR, HR | Closures of Charente-Maritime and Zagreb | Closed roads with lines (CIFS) | ✅ in use (`charente-maritime`, `zagreb`) |
 | FR | Info route of Loire-Atlantique, works in Sarthe, closed roads in Mayenne | 19, 3 and 11 reports | Licence Ouverte; points only, or too few to be worth a source (2026-12-23) |
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
 | FI | Digitraffic | TMS speeds, traffic messages | ✅ live (`digitraffic`, `digitraffic-tms`) |

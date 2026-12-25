@@ -117,8 +117,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.isTourGoal
-import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
-import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.canCompareDepartures
 import org.openwebmap.app.core.api.feedSourceOf
@@ -128,13 +126,13 @@ import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.staysS
-import org.openwebmap.app.core.api.upcoming
 import org.openwebmap.app.core.api.withoutNumber
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Filter
 import org.openwebmap.app.core.model.parseQuery
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.FilterGroup
 import org.openwebmap.app.core.model.Fix
@@ -152,6 +150,7 @@ import org.openwebmap.app.core.model.filterOptions
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
+import org.openwebmap.app.core.nav.PARKED_ID
 import org.openwebmap.app.core.place.AdmissionFee
 import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
@@ -199,6 +198,7 @@ internal fun PanelContent(
         Panel.PLACE -> ui.place?.let { place ->
             val directory = ui.directory
             if (directory != null && directory.venue.id == place.id) VenueDirectoryPanel(vm, directory)
+            else if (place.id == PARKED_ID) ParkedPanel(vm, prefs.parked, ui.movingParked, prefs.serverUrl)
             else PlacePanel(
                 vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
@@ -449,9 +449,11 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
             }
         }
     }
-    val intent = remember(ui.query, ui.searchTarget) {
-        if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
+    val parsed = remember(ui.query, ui.searchTarget, vm.strings.language) {
+        if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query, kindWords(vm.strings.language)) else null
     }
+    // "Köln Apotheke": once Köln was found to be a town
+    val intent = parsed?.intent ?: parsed?.guess?.takeIf { ui.query in ui.townQueries }
     // the user's own words for places come first: their label for one, or the name of a list
     val own = remember(ui.query, saved.saved) { calledBy(saved.saved, ui.query) }
     val editor = remember { mutableStateOf(TextFieldValue(ui.query, TextRange(ui.query.length))) }
@@ -517,13 +519,13 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         val near = ui.near
                         // the cuisine's name ("Pizza"), else the categories' names (web: intentTitle)
                         val title = intent.cuisine?.let { cuisineLabel(it.id, vm.strings.language) }
-                            ?: intent.categories.map { stringResource(it.label) }.joinToString(" · ")
+                            ?: intent.categories.map { label(it) }.joinToString(" · ")
                         val where = when {
                             intent.location != null -> stringResource(R.string.nearbyPlace, intent.location)
                             near != null && !intent.nearMe -> nearbyTitle(near)
                             else -> stringResource(R.string.nearby)
                         }
-                        val details = listOfNotNull(intent.cuisine?.let { stringResource(category.label) }) +
+                        val details = listOfNotNull(intent.cuisine?.let { label(category) }) +
                             intent.filters.map { stringResource(it.label) } + where
                         PlaceRow(
                             Place(
@@ -830,45 +832,7 @@ private fun PlacePanel(
         }
         // what our servers know about it, each as it arrives
         var boardNow by remember { mutableLongStateOf(vm.now()) }
-        if (extras != null && isTransitStop(place)) {
-            // a stop's board, new every minute while the card is looked at (not behind another
-            // app, not after the card was closed)
-            val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner) {
-                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) {
-                        vm.refreshDepartures(place, serverUrl)
-                        boardNow = vm.now()
-                        delay(DEPARTURES_REFRESH_MS)
-                    }
-                }
-            }
-        }
-        // Keep the selected run open even when its row ages off the board.
-        var selectedDeparture by remember(place.id, serverUrl) { mutableStateOf<Departure?>(null) }
-        selectedDeparture?.let { departure ->
-            TripStopsDialog(vm, departure, zoneAt(place.lngLat), serverUrl) { selectedDeparture = null }
-        }
-        // only what is still to come: a board that could not be asked for again loses its rows
-        // as they leave, and says that it is of a while ago
-        extras?.departures?.let { upcoming(it.departures, boardNow) }?.takeIf { it.isNotEmpty() }?.let { departures ->
-            HorizontalDivider(Modifier.padding(top = 12.dp))
-            Text(
-                stringResource(R.string.departures),
-                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeDepartures"),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            if (extras.departuresStale) {
-                Text(
-                    stringResource(R.string.departuresStale),
-                    Modifier.padding(horizontal = 16.dp).testTag("departuresStale"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            DepartureRows(departures, place.name, zoneAt(place.lngLat)) { selectedDeparture = it }
-            TransitAttribution()
-        }
+        if (extras != null && isTransitStop(place)) key(place.id, serverUrl) { DepartureBoard(vm, place, serverUrl) }
         // Refresh live readings only while their card is visible.
         if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || osmKey(place) != null)) {
             val owner = LocalLifecycleOwner.current
@@ -914,9 +878,9 @@ private fun PlacePanel(
             AtThisPlaceSection(vm, place, inside)
         }
         // open reviews, then what to do when the map is wrong (web: PlaceReviews, the card's footer)
-        extras?.reviews?.let { reviews ->
+        if (extras?.reviews != null || extras?.reviewDone != null) {
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceReviewsSection(vm, place, reviews, extras.server)
+            PlaceReviewsSection(vm, place, extras.reviews, extras.reviewDone, extras.server)
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
         PlaceFooter(vm, place)
@@ -951,16 +915,6 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
             )
         } else {
             Button(onClick = { vm.directionsTo(place) }, Modifier.testTag("directionsButton"), content = directions)
-        }
-        if (place.id == PARKED_ID) {
-            OutlinedButton(
-                onClick = { vm.forgetParking() },
-                Modifier.testTag("forgetParking"),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                OwmIcon(R.drawable.ic_close, null, size = 18.dp)
-                Text(stringResource(R.string.forgetParking), Modifier.padding(start = 8.dp))
-            }
         }
         // the secondary actions share one look: outlined, the saved state in the brand's green
         OutlinedButton(
@@ -1017,6 +971,14 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
             leadingIcon = { OwmIcon(R.drawable.ic_timer, null, size = 18.dp) },
             modifier = Modifier.testTag("reachChip"),
         )
+        if (place.isPin || isCarPark(place)) {
+            AssistChip(
+                onClick = { vm.parkHere(place.lngLat) },
+                label = { Text(stringResource(R.string.parkedHere)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_parking, null, size = 18.dp) },
+                modifier = Modifier.testTag("parkedHere"),
+            )
+        }
         // a spot or a house without a place: the one the user looks for may be missing (web:
         // PlaceCard's "Add a place here")
         if (place.isPin || place.category == "place=house" || place.category?.startsWith("building=") == true) {
@@ -1102,7 +1064,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
     }
     Column {
         // the chosen categories (one or more: their chips below; web: CategoryPanel.tsx)
-        val title = ui.categories.map { stringResource(it.label) }.joinToString(", ").ifEmpty { stringResource(R.string.nearby) }
+        val title = ui.categories.map { label(it) }.joinToString(", ").ifEmpty { stringResource(R.string.nearby) }
         PanelHeader(title, onBack = { vm.back() })
         // around what: a place (and the distances from it), or where the map looks
         val near = ui.near
@@ -1282,9 +1244,9 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
                 FilterChip(
                     selected = c in ui.categories,
                     onClick = { vm.toggleCategory(c) },
-                    label = { Text(stringResource(c.label)) },
+                    label = { Text(label(c)) },
                     leadingIcon = { OwmIcon(c.icon, null, size = 18.dp) },
-                    modifier = Modifier.testTag("categoryChip_${c.name}"),
+                    modifier = Modifier.testTag("categoryChip_$c"),
                 )
             }
         }
@@ -1292,22 +1254,24 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val prefs by vm.prefs.collectAsStateWithLifecycle()
+            prefs.vehicle?.takeIf { it.electric }?.let { car ->
+                val fits = car.plugs.map { it.filter }.toSet()
+                val on = ui.chargerFilters == fits
+                FilterChip(
+                    selected = on,
+                    onClick = { vm.setChargerFilters(if (on) emptySet() else fits) },
+                    label = { Text(stringResource(R.string.chargerFits, car.name)) },
+                    modifier = Modifier.testTag("charger_own"),
+                )
+            }
             for (filter in ChargerFilter.entries) {
                 val on = filter in ui.chargerFilters
                 if (!on && ui.categoryPlaces.none { hasChargerData(it.tags, filter) }) continue
                 FilterChip(
                     selected = on,
                     onClick = { vm.toggleChargerFilter(filter) },
-                    label = {
-                        Text(
-                            when (filter) {
-                                ChargerFilter.TYPE2 -> stringResource(R.string.plugType2)
-                                ChargerFilter.CCS -> stringResource(R.string.plugCcs)
-                                ChargerFilter.CHADEMO -> stringResource(R.string.plugChademo)
-                                ChargerFilter.FAST -> stringResource(R.string.chargerFast)
-                            },
-                        )
-                    },
+                    label = { Text(stringResource(filter.label)) },
                     modifier = Modifier.testTag("charger_${filter.name.lowercase()}"),
                 )
             }
@@ -1622,6 +1586,8 @@ private fun sourceName(id: String): String = when (id) {
     "bordeaux-flow" -> "Bordeaux Métropole"
     "rennes-flow" -> "Rennes Métropole"
     "strasbourg-flow" -> "Eurométropole de Strasbourg"
+    "charente-maritime" -> "Département de la Charente-Maritime"
+    "zagreb" -> "Grad Zagreb"
     "digitraffic", "digitraffic-tms" -> "Fintraffic"
     "eismoinfo", "eismoinfo-flow" -> "Via Lietuva"
     "vegagerdin" -> "Vegagerðin"

@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { PinnedRoutes } from "../directions/PinnedRoutes.tsx";
-import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { parkedPlace, parkedSummary, useNow, useParked } from "../parking/parked.ts";
 import { ListIcon } from "../place/ListIcon.tsx";
 import { groupByList, splitEmoji } from "../place/lists.ts";
 import { PlaceList } from "../place/PlaceList.tsx";
@@ -24,23 +24,21 @@ import { Icon } from "./Icon.tsx";
 // The card needs the map's view. Its country outlines can wait for the map.
 const AreaCard = lazyNamed(() => import("./AreaCard.tsx"), "AreaCard");
 
-/** Where the car was parked: set when car navigation arrives (nav/Navigation.tsx). */
+/** Where the car was parked: set by hand or when car navigation arrives (parking/parked.ts). */
 export interface ParkingSpot {
   lngLat: LngLat;
   /** ISO time */
   at: string;
+  note?: string;
+  /** When the parking time ends, ISO. */
+  until?: string;
 }
 
 function ParkedCar() {
-  const [parking, setParking] = useStored<ParkingSpot | null>("parking", null);
+  const [parking, setParking] = useParked();
+  const now = useNow();
   const dispatch = useDispatch();
   if (!parking) return null;
-  const place: Place = {
-    id: "parking",
-    name: t("parkedCar"),
-    lngLat: parking.lngLat,
-    category: "amenity=parking",
-  };
   return (
     // also shown on phones, where the home screen hides the other lists
     <section className="place-list parked-car">
@@ -49,14 +47,13 @@ function ParkedCar() {
           <button
             type="button"
             className="list-item"
-            onClick={() => dispatch({ type: "showPlace", place })}
+            onClick={() => dispatch({ type: "showPlace", place: parkedPlace(parking) })}
           >
             <Icon name="parking" />
             <span>
               <span className="result-name">{t("parkedCar")}</span>
-              <span className="result-address">
-                {t("parkedSince", { time: formatTime(new Date(parking.at)) })}
-              </span>
+              <span className="result-address">{parkedSummary(parking, now)}</span>
+              {parking.note ? <span className="result-address">{parking.note}</span> : null}
             </span>
           </button>
           <button

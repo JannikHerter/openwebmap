@@ -1,0 +1,27 @@
+import { CLOSED_BOXES } from "./closed-boxes.ts";
+import { CLOSED_OUTLINES } from "./closed-outlines.ts";
+import type { Position } from "./index.ts";
+import { decodePolyline } from "./polyline.ts";
+
+/**
+ * Areas that no route may enter, leave or cross (CLOSED_AREAS in scripts/data/regions.sh). The
+ * routing graph has no road over their outlines, so the router finds no way there. The apps ask
+ * here first, to say why and because the roads inside are still connected with each other. The
+ * Android port is in core/geo/ClosedAreas.kt.
+ */
+let outlines: Position[][] | undefined;
+
+/** Whether a point is in a closed area of one of these countries (ISO codes in lower case). */
+export function inClosedArea([x, y]: Position, countries: readonly string[]): boolean {
+  outlines ??= CLOSED_OUTLINES.map((line) => decodePolyline(line, 4));
+  return outlines.some((line, area) => {
+    if (!countries.includes(CLOSED_BOXES[area]?.[0] ?? "")) return false;
+    let inside = false;
+    for (let i = 1; i < line.length; i++) {
+      const [x1, y1] = line[i - 1] as Position;
+      const [x2, y2] = line[i] as Position;
+      if (y1 > y !== y2 > y && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) inside = !inside;
+    }
+    return inside;
+  });
+}

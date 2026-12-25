@@ -220,19 +220,6 @@ class TransitTest {
     }
 
     @Test
-    fun `a board only shows what is still to come`() {
-        val deps = departures("stoptimes-koeln-hbf")
-        val first = deps.minOf { it.expected }
-        val last = deps.maxOf { it.expected }
-        assertEquals(deps, upcoming(deps, first))
-        // a minute's grace for the train that leaves "now"
-        assertEquals(deps, upcoming(deps, first + 60_000))
-        assertTrue(upcoming(deps, first + 60_001).size < deps.size)
-        // a board that could not be asked for again, hours later: nothing of it
-        assertEquals(emptyList<Departure>(), upcoming(deps, last + 3_600_000))
-    }
-
-    @Test
     fun `Amsterdam Centraal, realtime and cancellations`() {
         val deps = departures("stoptimes-amsterdam-centraal")
         assertTrue(deps.any { it.realTime })
@@ -570,7 +557,7 @@ class TransitTest {
         val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"realtime":[],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
         http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"credits":{$named,"page":"/api/transit/v1/credits"}}""") }
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"credits":{$named,"page":"//elsewhere.example"}}""") }
-        api.departures(at)
+        api.board(at, BoardQuery())
         assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), emptyList(), listOf(Credit("Vélib", "ODbL")), "/api/transit/v1/credits"), api.credits.value)
         // only a page of the server itself is linked
         api.directRentals(at, at)
@@ -679,14 +666,44 @@ class TransitTest {
     }
 
     @Test
-    fun `the departures of a stop come with its name`() = runTest {
+    fun `asks for a board's kind, time and arrivals`() = runTest {
         val http = FakeHttp()
         http.on("/api/transit/v6/stoptimes") { ok(fixture("transit/stoptimes-koeln-hbf.json")) }
-        val board = TransitApi(http) { "de" }.departures(LngLat(6.9589, 50.9432))
-        assertEquals(8, board.departures.size)
-        assertTrue(board.stopName.isNotEmpty())
-        val asked = http.to("/api/transit/v6/stoptimes").single().query.toMap()
-        assertEquals("50.943200,6.958900", asked["center"])
-        assertEquals("de", asked["language"])
+        val api = TransitApi(http) { "de" }
+        suspend fun asked(query: BoardQuery): Map<String, String> {
+            assertEquals(8, api.board(LngLat(6.9589, 50.9432), query).size)
+            return http.to("/api/transit/v6/stoptimes").last().query.toMap()
+        }
+        val plain = mapOf("center" to "50.943200,6.958900", "radius" to "150", "n" to "60", "language" to "de")
+        assertEquals(plain, asked(BoardQuery()))
+        assertEquals(
+            plain + mapOf("n" to "150", "time" to "2026-11-20T17:50:00Z", "mode" to "TRAM", "arriveBy" to "true", "direction" to "LATER"),
+            asked(BoardQuery(arrivals = true, time = ms("2026-11-20T17:50:00Z"), kind = VehicleKind.TRAM, n = 150)),
+        )
+        // each kind is asked for by the modes that make it
+        for ((kind, modes) in MODES_OF) assertEquals(setOf(kind), modes.split(",").map(::vehicleKind).toSet())
+        assertEquals(VehicleKind.entries.toSet(), MODES_OF.keys)
+    }
+
+    @Test
+    fun `an arrival has its own times, where it comes from and its call of the trip`() {
+        val json = """{"stopTimes":[{"tripId":"t","mode":"HIGHSPEED_RAIL","displayName":"42","tripShortName":"000104","realTime":true,
+            "headsign":"Basel SBB","tripFrom":{"name":"Amsterdam Centraal"},"place":{"name":"Köln Hbf","stopId":"k",
+            "scheduledArrival":"2026-11-20T17:49:00Z","arrival":"2026-11-20T17:53:00Z",
+            "scheduledDeparture":"2026-11-20T17:55:00Z","departure":"2026-11-20T17:55:00Z"}}]}"""
+        val res = lenientJson.decodeFromString<MotisStopTimesResponse>(json)
+        val row = parseDepartures(res, arrival = true).single()
+        assertEquals(listOf(ms("2026-11-20T17:49:00Z"), ms("2026-11-20T17:53:00Z")), listOf(row.scheduled, row.expected))
+        assertEquals(4, row.delayMin)
+        assertEquals("Amsterdam Centraal", row.origin)
+        // the filter knows the train by its class, not by its number
+        assertEquals("ICE 104" to "ICE", row.line to row.service)
+        assertEquals(ms("2026-11-20T17:55:00Z"), parseDepartures(res).single().scheduled)
+        assertEquals("S 12", departures("stoptimes-koeln-hbf").first().service)
+        val trip = lenientJson.decodeFromString<MotisItinerary>(
+            """{"legs":[{"from":{"name":"A","stopId":"a"},"intermediateStops":[{"name":"Köln Hbf","stopId":"k","scheduledArrival":"2026-11-20T17:49:00Z"}],"to":{"name":"B","stopId":"b"}}]}""",
+        )
+        assertEquals(1, tripStops(trip, row)?.boarding)
+        assertNull(tripStops(trip, row.copy(arrival = false)))
     }
 }

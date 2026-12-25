@@ -16,7 +16,7 @@ import {
   withTimeout,
 } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
-import { type CountryAt, loadCountryAt } from "../lib/region.ts";
+import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
@@ -94,6 +94,13 @@ export interface RouteOptions {
   evStartPct: number;
   /** Percent that must be left at every charger and at the destination. */
   evReservePct: number;
+  /** Of the chosen own vehicle (`vehicles.ts`), never part of shared links: 0 = not known. */
+  evBatteryKwh: number;
+  /** Its fastest charging. */
+  evMaxKw: number;
+  evPlugs: EvPlug[];
+  /** The id of the own vehicle these options came from ("": any). */
+  ownVehicle: string;
   /** For local estimates only. An electric range takes precedence. */
   carFuel: CarFuel;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
@@ -124,6 +131,8 @@ export function routeSpeed(mode: StreetMode, o: RouteOptions): number | undefine
 /** The ranges shared by the web and Android trip links. */
 export const TRUCK_HEIGHT = { min: 1.5, max: 5 };
 export const TRUCK_WEIGHT = { min: 2, max: 60 };
+
+export type EvPlug = "type2" | "ccs" | "chademo";
 
 /** Steps of five: nobody knows their battery better. The links take the same ones. */
 const fives = (from: number, to: number) =>
@@ -163,6 +172,11 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   evRangeKm: 0,
   evStartPct: 100,
   evReservePct: 20,
+  evBatteryKwh: 0,
+  evMaxKw: 0,
+  // the plug every electric car sold in Europe takes
+  evPlugs: ["ccs"],
+  ownVehicle: "",
   carFuel: "petrol",
   eco: false,
   speeds: {},
@@ -792,6 +806,9 @@ async function request(
     speculative?: boolean;
   } = {},
 ): Promise<ValhallaResponse> {
+  // (no wait where there is nothing to look up)
+  const closed = inClosedArea(waypoints);
+  if (closed && (await closed)) throw new RoutingError("a stop is in a closed area", true);
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
   if (extra.weights || extra.throughClosures)

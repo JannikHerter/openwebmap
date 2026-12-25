@@ -1,5 +1,5 @@
-# Trial, not for main: the search index of the 49 beside the live one of the 48.
-name: Trial - search of the 49 beside the 48
+# Trial, not for main: a release with only a new search index beside the index of the 49's release, one program for both.
+name: Trial - the new search index beside the 49's
 on: { push: { branches: [t3/check-49-search] } }
 permissions: { contents: read, actions: read }
 defaults: { run: { shell: bash } }
@@ -12,7 +12,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", OLD: data-europe49-20261225, NEW: data-europe49-search-20261225 }
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -22,8 +22,7 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
           docker build -q -t geocoder:here -f infra/geocoder/Dockerfile .
-          .github/trial/part.sh data-europe48-20261224 0 search now & .github/trial/part.sh data-europe49-20261225 51753090603 search new49.d
-          wait
+          .github/trial/part.sh $OLD 0 search now & a=$!; .github/trial/part.sh $NEW 0 search new49.d; wait $a
           python3 -I scripts/data/check-search-index.py new49.d/geocoder/index/meta.json now/geocoder/index/meta.json $(. scripts/data/regions.sh; echo "${COUNTRY_CODES[@]}") | tail -60
           du -sB1 now new49.d | tee size.md; port=2322
           for n in now new49.d; do
@@ -31,7 +30,7 @@ jobs:
             scripts/dev/wait-http.sh "http://127.0.0.1:$port/api?q=Berlin" --timeout 300 || { docker logs "$n" | tail; exit 1; }
             port=$((port + 1))
           done
-          cp now/geocoder/index/meta.json meta-48.json; cp new49.d/geocoder/index/meta.json meta-49.json
+          cp now/geocoder/index/meta.json meta-old.json; cp new49.d/geocoder/index/meta.json meta-new.json
       - name: Every country, Türkiye, borders
         run: node .github/trial/check-search.mjs http://127.0.0.1:2323
       - name: Türkiye's numbered streets, as in docs/research/2026-12-european-addresses.md, and its questions of all kinds
@@ -39,8 +38,8 @@ jobs:
         run: |
           set -o pipefail
           { echo '## Türkiye'; echo '```'
-            for q in tr-houses tr-street; do node .github/trial/tr-houses.mjs ".github/trial/$q.jsonl" "$q.out.json" new=http://127.0.0.1:2323; done
-            node apps/geocoder/eval/run.ts --queries .github/trial/tr.jsonl --engine new=http://127.0.0.1:2323 --concurrency 4 --out tr.json
+            for q in tr-houses tr-street; do node .github/trial/tr-houses.mjs ".github/trial/$q.jsonl" "$q.out.json" now=http://127.0.0.1:2322 new=http://127.0.0.1:2323; done
+            node apps/geocoder/eval/run.ts --queries .github/trial/tr.jsonl --engine now=http://127.0.0.1:2322 --engine new=http://127.0.0.1:2323 --concurrency 4 --out tr.json
             echo '```'; } | tee tr.md
       - name: Today's questions on both
         if: always()
@@ -51,8 +50,20 @@ jobs:
             awk -F'|' '/^ *[a-z]/ && NF>=3 {split($2,a," ");split($3,b," "); if (b[1]<a[1]||b[2]<a[2]) print "WORSE",$0}' "$q.txt"
           done | tee eval.md
           docker stats --no-stream
+      - name: Abbreviations, made from the dumps of three countries, and the well-known places' own
+        if: always()
+        run: |
+          set -o pipefail
+          REGION_COUNTRIES="nl be lu" scripts/data/download.sh photon; ls -la data/photon
+          node apps/geocoder/eval/gen.ts --dumps data/photon --countries nl,be,lu --out abb.jsonl
+          node apps/geocoder/eval/landmarks.ts --out landmarks.jsonl
+          { echo '## abbreviations'; echo '```'
+            node apps/geocoder/eval/run.ts --queries abb.jsonl --category abbreviation --engine now=http://127.0.0.1:2322 --engine new=http://127.0.0.1:2323 --by-country --by-variant --concurrency 4 --out abb.json
+            echo '```'; echo '## landmarks'; echo '```'
+            node apps/geocoder/eval/run.ts --queries landmarks.jsonl --engine now=http://127.0.0.1:2322 --engine new=http://127.0.0.1:2323 --by-country --by-variant --concurrency 4 --out landmarks.json
+            echo '```'; } | tee abb.md
       - if: always()
-        run: cat search49.md tr.md eval.md size.md >>"$GITHUB_STEP_SUMMARY" || true
+        run: cat search49.md tr.md eval.md abb.md size.md >>"$GITHUB_STEP_SUMMARY" || true
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: search-check, path: "eval.md\ntr.md\ntr.json\ntr-houses.out.json\ntr-street.out.json\nsize.md\nsearch49.md\n*.txt\nregion.json\neurope.json\nnew5.json\nfr.json\nmeta-*.json", retention-days: 14, if-no-files-found: ignore }
+        with: { name: search-check, path: "eval.md\nabb.md\nabb.json\nlandmarks.json\ntr.md\ntr.json\ntr-houses.out.json\ntr-street.out.json\nsize.md\nsearch49.md\n*.txt\nregion.json\neurope.json\nnew5.json\nfr.json\nmeta-*.json", retention-days: 14, if-no-files-found: ignore }

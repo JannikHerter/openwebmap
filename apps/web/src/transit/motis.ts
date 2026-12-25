@@ -161,6 +161,7 @@ export interface MotisStopTime {
   mode: MotisMode;
   realTime: boolean;
   headsign: string;
+  tripFrom?: Pick<MotisPlace, "name">;
   tripTo?: Pick<MotisPlace, "name">;
   routeColor?: string;
   routeTextColor?: string;
@@ -229,6 +230,8 @@ export interface TransitLeg {
   vehicle?: VehicleKind;
   /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
   mode?: MotisMode;
+  /** The run and the planned times on it (epoch ms), to ask how it goes now (live.ts). */
+  run?: { id: string; start: number; end: number };
   from: TransitStop;
   to: TransitStop;
   /** Epoch milliseconds (realtime when known). */
@@ -295,17 +298,23 @@ export interface TransitPlan {
   laterCursor?: string;
 }
 
+/** A row of a stop's board: something that leaves there or, on the board of arrivals, gets there. */
 export interface Departure {
   id: string;
   tripId: string;
   stationId?: string;
-  /** Planned and expected departure (epoch ms). */
+  /** Of the board of arrivals: the times are those, and `origin` is where it comes from. */
+  arrival: boolean;
+  /** Planned and expected departure or arrival (epoch ms). */
   scheduled: number;
   expected: number;
   delayMin?: number;
   realTime: boolean;
   line: string;
+  /** What the board can be filtered by: the line, or "ICE" for the ICE 104. */
+  service: string;
   headsign: string;
+  origin: string;
   vehicle: VehicleKind;
   color?: string;
   textColor?: string;
@@ -551,6 +560,10 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const vehicle = vehicleKind(leg.mode);
     out.vehicle = vehicle;
     out.mode = leg.mode;
+    if (leg.tripId) {
+      const { tripId: id, scheduledStartTime, scheduledEndTime } = leg;
+      out.run = { id, start: Date.parse(scheduledStartTime), end: Date.parse(scheduledEndTime) };
+    }
     const line = lineLabel(leg);
     if (line) out.line = line;
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
@@ -671,22 +684,32 @@ export function withWalk({ itineraries, walk }: TransitPlan): TransitItinerary[]
   return itineraries.toSpliced(after < 0 ? itineraries.length : after, 0, walk);
 }
 
-export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
+/** "ICE" of the ICE 104 and "TGV" of the TGV 6607: numbers of trains, not of lines. */
+function serviceOf(line: string, tripShortName: string | undefined): string {
+  const [, name, number] = /^(.*\S) (\d+)$/.exec(line) ?? [];
+  return name && number === tripShortName?.replace(/^0+/, "") ? name : line;
+}
+
+export function parseDepartures(res: MotisStopTimesResponse, arrival = false): Departure[] {
   return res.stopTimes.map((st) => {
     const p = st.place;
-    const scheduled = Date.parse(p.scheduledDeparture ?? p.departure ?? "");
-    const expected = Date.parse(p.departure ?? p.scheduledDeparture ?? "");
+    const planned = arrival ? p.scheduledArrival : p.scheduledDeparture;
+    const current = arrival ? p.arrival : p.departure;
+    const line = lineLabel(st);
     const vehicle = vehicleKind(st.mode);
     const color = cssColor(st.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
     const dep: Departure = {
-      id: `${st.tripId}|${p.scheduledDeparture ?? ""}|${p.stopId ?? ""}`,
+      id: `${st.tripId}|${planned ?? ""}|${p.stopId ?? ""}`,
       tripId: st.tripId,
       stationId: p.parentId || p.stopId,
-      scheduled,
-      expected,
+      arrival,
+      scheduled: Date.parse(planned ?? current ?? ""),
+      expected: Date.parse(current ?? planned ?? ""),
       realTime: st.realTime,
-      line: lineLabel(st),
+      line,
+      service: serviceOf(line, st.tripShortName),
       headsign: headsignOf(st.headsign, st.tripTo?.name),
+      origin: st.tripFrom?.name ?? "",
       vehicle,
       color,
       textColor: lineTextColor(color, cssColor(st.routeTextColor)),
@@ -698,7 +721,7 @@ export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
     const track = platformOf(p);
     if (track) dep.track = track;
     if (st.realTime) {
-      const d = delayMin(p.departure, p.scheduledDeparture);
+      const d = delayMin(current, planned);
       if (d !== undefined) dep.delayMin = d;
     }
     return dep;
@@ -730,7 +753,8 @@ export function parseTripStops(trip: MotisItinerary, departure: Departure) {
   const matches = places.filter(
     (p) =>
       (p.parentId || p.stopId) === departure.stationId &&
-      Date.parse(p.scheduledDeparture ?? "") === departure.scheduled,
+      Date.parse((departure.arrival ? p.scheduledArrival : p.scheduledDeparture) ?? "") ===
+        departure.scheduled,
   );
   if (matches.length !== 1 || !matches[0]) return null;
   return {
@@ -987,20 +1011,53 @@ export async function planTransit(
   };
 }
 
-/** Next departures at the stop(s) around a point: a station's platforms are grouped. */
-export async function fetchDepartures(
+/** The MOTIS modes `vehicleKind` makes each kind of. */
+const MODES_OF: Record<VehicleKind, string> = {
+  train: "HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,REGIONAL_FAST_RAIL,SUBURBAN,OTHER",
+  subway: "SUBWAY",
+  tram: "TRAM",
+  bus: "BUS,COACH,ODM,RIDE_SHARING,FLEX",
+  ferry: "FERRY",
+  plane: "AIRPLANE",
+  cable: "FUNICULAR,AERIAL_LIFT,CABLE_CAR",
+};
+
+export interface BoardQuery {
+  arrivals: boolean;
+  /** Epoch ms; none: from now on. */
+  time?: number;
+  kind?: VehicleKind;
+  /** Rows, at most `MAX_ROWS` (board.ts). */
+  n: number;
+}
+
+/** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
+export async function fetchBoard(
   at: LngLat,
+  { arrivals, time, kind, n }: BoardQuery,
   signal?: AbortSignal,
-  n = 12,
-): Promise<{ stopName: string; departures: Departure[] }> {
+): Promise<Departure[]> {
   const params = new URLSearchParams({
     center: latLon(at),
     radius: "150",
     n: String(n),
     language,
   });
+  if (time !== undefined) params.set("time", new Date(time).toISOString());
+  if (kind) params.set("mode", MODES_OF[kind]);
+  if (arrivals) {
+    params.set("arriveBy", "true");
+    // (else MOTIS lists the arrivals before the time)
+    params.set("direction", "LATER");
+  }
   const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
-  return { stopName: res.place.name, departures: parseDepartures(res) };
+  return parseDepartures(res, arrivals);
+}
+
+/** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */
+export function fetchRun(tripId: string, signal: AbortSignal): Promise<MotisItinerary> {
+  const params = new URLSearchParams({ tripId, detailedLegs: "false", language });
+  return getJson<MotisItinerary>(`${BASE}/v6/trip?${params}`, signal);
 }
 
 export async function fetchTripStops(departure: Departure, signal: AbortSignal) {

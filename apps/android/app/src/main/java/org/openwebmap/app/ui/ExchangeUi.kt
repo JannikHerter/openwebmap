@@ -36,12 +36,9 @@ import org.openwebmap.app.core.text.transferLink
 import java.io.IOException
 import java.time.LocalDate
 
-/** Bigger files are no list of saved places: MAX_SAVED of them with long notes stay below (web: the same). */
-private const val MAX_IMPORT_BYTES = 20_000_000
-
 /**
  * Settings → "Your data": saved places as a GeoJSON or GPX file, a link that carries them to
- * another device, and importing a file (web: SettingsPanel's `DataSettings`). The system's file
+ * another device, and importing files (web: SettingsPanel's `DataSettings`). The system's file
  * picker writes and reads the files; nothing goes through the server.
  */
 @Composable
@@ -72,32 +69,8 @@ fun DataSettings(vm: AppViewModel) {
     }
     val geojson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { write(it, toGeoJSON(vm.places.value.saved)) }
     val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { write(it, toGPX(vm.places.value.saved)) }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val text = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(64 * 1024)
-                        while (out.size() <= MAX_IMPORT_BYTES) {
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            out.write(buffer, 0, n)
-                        }
-                        if (out.size() > MAX_IMPORT_BYTES) "" else out.toByteArray().toString(Charsets.UTF_8)
-                    }
-                }.getOrNull().orEmpty()
-            }
-            val (_, added, updated, skipped) = vm.importPlaces(text)
-            // (also those saved already that came with a list)
-            val n = added + updated
-            message = when {
-                skipped > 0 -> resources.getString(R.string.importFull, MAX_SAVED.toString(), n.toString(), skipped.toString())
-                n > 0 -> resources.getString(R.string.importedN, n.toString())
-                else -> resources.getString(R.string.importNone)
-            }
-        }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.importFiles { uris.map { pickedFile(context.applicationContext.contentResolver, it) } }
     }
     Column(Modifier.padding(horizontal = 16.dp).testTag("dataSettings")) {
         Text(stringResource(R.string.dataHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -125,6 +98,8 @@ fun DataSettings(vm: AppViewModel) {
         }
         TextButton(
             onClick = {
+                message = null
+                vm.closeImport()
                 // GPX and KML files come with all sorts of types (often application/octet-stream):
                 // any file, and what isn't places says so
                 try {
@@ -137,6 +112,8 @@ fun DataSettings(vm: AppViewModel) {
         ) {
             Text(stringResource(R.string.importPlaces))
         }
+        Text(stringResource(R.string.importHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FileImportStatus(vm)
         if (saved.isEmpty()) Text(stringResource(R.string.noSavedPlaces), color = MaterialTheme.colorScheme.onSurfaceVariant)
         message?.let { Text(it, Modifier.testTag("dataMessage"), style = MaterialTheme.typography.bodyMedium) }
     }
