@@ -11,13 +11,13 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 45 }
+    with: { jobs: 2, minutes: 90 }
   # the new files from their publishers, once: kept in the draft (never published)
   feeds:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 100
     permissions: { contents: write }
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
@@ -25,15 +25,22 @@ jobs:
         with: { persist-credentials: false }
       - run: |
           mkdir -p out data/transit/feeds; sed -i 's|^UA = .*|UA = "Mozilla/5.0 (compatible; timetable-check)"|' scripts/data/transit-feeds.py; grep -n '^UA' scripts/data/transit-feeds.py
-          # does Romania's portal answer a runner now? (one small request)
-          curl -sS -o /dev/null -m 40 -A "Mozilla/5.0 (compatible; timetable-check)" -w 'data.gov.ro %{http_code} %{time_total} s\n' 'https://data.gov.ro/api/3/action/package_show?id=regiocalatori' 2>&1 | tee out/ro.txt || true; date -u | tee -a out/ro.txt
-          if gh release download trial-transit-countries -p g-feeds.tar -O /dev/null 2>/dev/null; then echo "already there"; exit; fi
+          if gh release view trial-transit-countries --json assets --jq '.assets[].name' | grep -qx g-feeds.tar; then echo "already there"; exit; fi
           TRANSIT_ONLY_FEEDS="$FEEDS" python3 -I scripts/data/transit-feeds.py download 2>&1 | tee out/download.txt || true
           cp data/transit/feeds/state.json g-state.json; ls -l data/transit/feeds
           tar -cf g-feeds.tar g-state.json $(cd . && ls data/transit/feeds/*.gtfs.zip); gh release upload trial-transit-countries g-feeds.tar --clobber
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: downloads, path: out, retention-days: 1, if-no-files-found: ignore }
+      # main has no MOTIS with today's patches before its next import: build it once, for both sets
+      - id: motis
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}" }
+      - if: steps.motis.outputs.cache-hit != 'true'
+        run: scripts/data/build-transit-motis.sh && docker save -o motis.tar "$MOTIS_IMAGE"
+      - if: steps.motis.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "${{ steps.motis.outputs.cache-primary-key }}" }
   set:
     needs: [slots, feeds]
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
