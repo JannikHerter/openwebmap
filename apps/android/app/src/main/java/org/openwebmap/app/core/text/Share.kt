@@ -4,12 +4,15 @@ import org.openwebmap.app.core.api.visitParams
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.DEFAULT_HIKE_DIFFICULTY
+import org.openwebmap.app.core.model.EV_RESERVE_PCT
+import org.openwebmap.app.core.model.EV_START_PCT
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingSettings
 import org.openwebmap.app.core.place.overtureParams
@@ -76,7 +79,13 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
     if (mode == "transit" && o.sharing) p += "rent" to "1"
     if (mode == "transit" && o.bikeOnBoard) p += "bikes" to "1"
     if (mode == "transit" && o.parkRide) p += "pr" to "1"
-    if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) p += "ev" to o.evRangeKm.toString()
+    if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) {
+        p += "ev" to o.evRangeKm.toString()
+        // the stops in the link were planned with these
+        val usual = RouteOptions()
+        if (o.evStartPct != usual.evStartPct) p += "evs" to o.evStartPct.toString()
+        if (o.evReservePct != usual.evReservePct) p += "evr" to o.evReservePct.toString()
+    }
     if (car && o.vehicle != Vehicle.SCOOTER && o.eco) p += "eco" to "1"
     if (avoid.isNotEmpty()) p += "avoid" to avoid.joinToString(",")
     return p
@@ -95,6 +104,10 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
         val w = params["tw"]?.toDoubleOrNull()
         val ev = params["ev"]?.toIntOrNull()
         val vehicle = Vehicle.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["veh"] } ?: Vehicle.CAR
+        val range = ev?.takeIf { it in 50..1000 } ?: 0
+        // a link with another range is about another car: ours says nothing about its battery
+        // (a truck's link has no range to compare)
+        if (vehicle != o.vehicle || (vehicle == Vehicle.CAR && range != o.evRangeKm)) o = o.anyVehicle(vehicle)
         o = o.copy(
             vehicle = vehicle,
             avoidTolls = "tolls" in avoid,
@@ -102,9 +115,16 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
             avoidPlanned = "planned" in avoid,
             truckHeightM = h?.takeIf { it in 1.5..5.0 } ?: o.truckHeightM,
             truckWeightT = w?.takeIf { it in 2.0..60.0 } ?: o.truckWeightT,
-            evRangeKm = ev?.takeIf { it in 50..1000 } ?: 0,
+            evRangeKm = range,
             eco = vehicle != Vehicle.SCOOTER && params["eco"] == "1",
         )
+        if (o.evRangeKm > 0) {
+            val usual = RouteOptions()
+            o = o.copy(
+                evStartPct = params["evs"]?.toIntOrNull()?.takeIf { it in EV_START_PCT } ?: usual.evStartPct,
+                evReservePct = params["evr"]?.toIntOrNull()?.takeIf { it in EV_RESERVE_PCT } ?: usual.evReservePct,
+            )
+        }
     }
     if (mode == "bicycle") o = o.copy(bikeType = BikeType.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["bike"] } ?: BikeType.CITY)
     if (mode == "pedestrian" || mode == "transit") o = o.copy(wheelchair = params["wc"] == "1")

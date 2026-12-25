@@ -413,23 +413,114 @@ Switzerland is asked first and France, with its 133 MB, after it.
 With "Electric car" and a range in the route options (URL `ev=<km>`), the directions panel
 plans charging stops (`apps/web/src/directions/ev.ts`):
 
-- Usable range is 80 % of the given range (start full, arrive with reserve); a stop is
-  looked for when the battery would fall below that, between 60 % and 100 % of the usable
-  range driven since the last charge.
+- The driver says how full the battery is at the start ("Charge at departure", 100 % unless
+  changed) and how much must be left at every charger and at the destination ("Keep at least",
+  20 %). The reserve is remembered on the device, the charge is not: it is today's. A link has
+  both when they differ from these (`evs=`, `evr=`), as its stops were planned with them.
+- A stop is looked for in the last 40 % of the way the car gets without touching the reserve. It
+  counts on charging to 80 %, because every car gets slow above that. Where there is no charger
+  on that stretch, it looks as far as a full battery goes, and then for an earlier one (for the
+  first stop the other way round: getting further then uses up the reserve). The last stop
+  charges above 80 % too when that saves another stop.
+- With less than twice the reserve at the start, up to half of the charge may be used to get to
+  the first charger, if there is none before. The plan says when the charge may drop below the
+  reserve.
+- What the car uses on the way is a range ([below](#what-a-trip-uses)). The stops are planned for
+  its upper end, so the reserve is kept on a drive that uses much too.
+- Each stop shows the charge on arrival as a range and the one to drive on with, in steps of 5 %,
+  and the time in steps of 5 minutes. Charging takes what the next leg needs, at the charger's
+  power up to 150 kW, above 80 % at 50 kW at most.
 - Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)
   within 1.5 km of the route, the most powerful first, then the nearest; ones the live
   feeds report as fully taken only as a last resort.
+- An [own electric car](#own-vehicles) changes three things. Only chargers with one of its plugs
+  count (a car with nothing but Type 2: from 11 kW). The size of its battery replaces the assumed
+  15.5 kWh per 100 km of range in the charging time and the kWh. And it charges at 70 % of its fastest charging, since
+  that is reached only for a while.
 - That endpoint has a per-client rate limit of its own (60 at once, then one a second), not
   shared with the place cards' lookups: browsing places doesn't stop a trip from being planned.
 - The suggested stops are drawn on the map, numbered as in the list.
 - "Add them to the route" inserts the stops as via points in order, so Valhalla routes
-  through them and the times include the detour (charging time itself isn't modelled).
+  through them and the times include the detour.
 
 Under **Car → Options → Engine**, web and Android show litres and tailpipe CO₂ for
 petrol, diesel or a non-plug-in petrol hybrid. Electric uses the range in kilometres
 for charging stops and shows kWh. The fuel selection stays on the device. Both clients
 apply the [same assumptions](../android.md#car-energy-estimates) to the distance and
-duration of each manoeuvre. The separate fuel-saving option caps speed at 100 km/h
+duration of each manoeuvre, and for an electric car also the ones below. The separate fuel-saving option caps speed at 100 km/h
 (Valhalla `top_speed`).
+
+### What a trip uses
+
+`directions/evUse.ts` (Android `core/api/EvUse.kt`) works out how much of the range each stretch of
+the selected route takes, once for a drive that uses little and once for one that uses much:
+
+| What | From | Little | Much |
+| --- | --- | --- | --- |
+| The car | The range the driver typed. It is read as the maker's (WLTP), which fits a flat road at 90 km/h and 20 °C | | |
+| Speed | Length and time of each manoeuvre, on the [curve of a mid-size car](../android.md#car-energy-estimates) | | |
+| Climbs | Mean height of each road from the router. 1,000 m up take 6 kWh (2 t). Downhill gives back | 70 % | 45 % |
+| Cold | Forecast for the hour the car gets there. Below 20 °C 0.5 % more per degree for driving, and the heating per degree | 0.05 kW | 0.15 kW |
+| Heat | Above 25 °C the air conditioning per degree | 0.1 kW | 0.1 kW |
+| Load, wind, tyres, driver | Not known | −10 % | +10 % |
+
+- **Heights** are part of the answer the panel already asks for to show the road types
+  (`edge.mean_elevation`), so the router gets no more requests. In a tunnel that is the height of
+  the mountain above, so tunnels are left out: on Göschenen–Airolo that makes 96 m of climb of 312. Ups and
+  downs of less than 20 m are left out too: they are bumps in the height data more often than hills
+  (bridges, cuttings). A descent never charges the battery in the plan, since it may be full.
+- **Forecast** from `/api/places/v1/forecast` ([weather.md](weather.md#forecast-dwd-mosmix)): one place per 200 km, four at
+  most, rounded to 0.01 degrees. For later days it is the middle of the day's range. Where there is
+  none it counts with 10 °C, and the panel says so.
+- The panel names what it knew: the metres uphill, the temperatures and whose forecast they are
+  from, and that the range counts as the maker's figure. Until both have answered it says that it is
+  looking for chargers, and shows one plan rather than one that moves.
+- Only the selected route is worked out like this. The others in the list count with the same
+  climbs and weather, in whole kWh.
+- Android Auto knows the forecast but not the climbs, since they would need a request per route.
+- A ferry counts as driving at its speed.
+
+Checked in December 2026 against:
+
+- [ADAC, 31 January 2025](https://www.adac.de/rund-ums-fahrzeug/elektromobilitaet/elektroauto/e-auto-autobahn-reichweite-winter/):
+  18 cars at 0 °C on a simulated motorway drive with 111 km/h on average used about 50 % more than
+  their brochures say, from 10 % to over 80 %. The estimate for that is 25 to 65 % more.
+- [Geotab](https://www.geotab.com/blog/ev-heat-pump-range-efficiency/): at 0 °C 81 % of the range is
+  left with a heat pump and 71 % without. At 60 km/h the estimate has 82 % and 68 %.
+- The heights on openwebmap.org (metres up/down without tunnels): Göschenen–Airolo 96/86,
+  Munich–Innsbruck 420/358, Innsbruck–Bozen 954/1,266, Hamburg–Bremen 94/86, Kassel–Fulda 1,012/914,
+  Hannover–Magdeburg 126/136. No road was without a height.
+
+These say that the size is right, not that a single car's trip is. Single cars differ by more than
+the range shown, as the ADAC's do. Whoever knows their car better types the range it really has at
+90 km/h in mild weather.
+
+### Own vehicles
+
+"Add your vehicle" in the route options saves a car, motorcycle, moped or truck by name (web
+`directions/vehicles.ts`, Android `core/model/OwnVehicle.kt`): a car with its engine, an electric
+one also with its range, plugs, and if the driver knows them the usable battery and the fastest
+charging, a truck with its height and weight. Choosing it fills in the route options, so the rest
+of the app needs to know nothing about it. The list of charging stations offers a filter for its
+plugs. It isn't on from the start, because it hides stations whose plugs OSM doesn't say.
+
+Vehicles stay on the device (`localStorage`, Android's settings). A link has only what it had
+before, the range or a truck's size. Opening one with another range is about someone else's car:
+the plan then uses the usual plug and battery.
+
+### Why there is no list of car models
+
+A list to choose the car from would save typing, but only if its figures can be trusted. Checked
+in December 2026:
+
+- [open-ev-data](https://github.com/open-ev-data/open-ev-data-dataset) 1.24.0 has a fitting
+  licence (CDLA-Permissive-2.0) but not the coverage. Of its 1,189 vehicles 781 are marked as sold
+  in one of nine large European markets, of 151 models. There is no Kia and no Opel among them, and
+  707 have a WLTP range. It doesn't say where a single figure is from: 262 vehicles name nothing but
+  a manufacturer's home page. All its changes are by one author, from one week in December 2025.
+- The EEA's [monitoring of new cars' CO₂ emissions](https://www.eea.europa.eu/en/datahub/datahubitem-view/fa8b1229-3db6-495d-b18e-9c9b3267c02b)
+  (Regulation (EU) 2019/631) covers the cars really registered in the EU, and the EEA's legal
+  notice allows reuse with attribution. It was not reachable on 25 December 2026 (HTTP 503), so
+  what it says about consumption and range, and for how many models, is still to be measured.

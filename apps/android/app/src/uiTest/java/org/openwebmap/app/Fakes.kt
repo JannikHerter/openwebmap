@@ -66,6 +66,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var reviews: String? = null
 
+    /** While set, a place's reviews wait for it; false: the request fails. */
+    @Volatile
+    var reviewsHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
     /** A review as signed, by its id. */
     val reviewOriginals = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -77,6 +81,13 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var warnings: String? = null
 
+    /** The answers about the warnings on the map, and about those that were tapped; without one the server fails. */
+    @Volatile
+    var warningsMap: String? = null
+
+    @Volatile
+    var warningAreas: String? = null
+
     /** What `/v1/fuel` answers instead of the example's prices. */
     @Volatile
     var fuelPrices: String? = null
@@ -84,6 +95,19 @@ class FakeHttp(private val context: Context) : Http {
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** What stops' boards were asked for, and whether they get an answer. */
+    val boardAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+
+    @Volatile
+    var boardDown = false
+
+    /** The publishers of the aerial photos in a view, by its west edge; null: the request fails. */
+    @Volatile
+    var imagery: (Double) -> List<String>? = { null }
+
+    /** The areas whose publishers were asked for (`bbox`), in order. */
+    val imageryAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** Lets a test keep a contour tile in flight until MapLibre retires its source. */
     @Volatile
@@ -106,8 +130,13 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
+        if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
+        if (path == "/api/transit/v6/stoptimes") {
+            boardAsked += query.toMap()
+            if (boardDown) return HttpResponse(503, "")
+        }
         if (path == "/api/search/reverse" && query.any { it.first == "osm_tag" }) nearbyAsked += query.toMap()
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
@@ -125,6 +154,8 @@ class FakeHttp(private val context: Context) : Http {
             // The stop in route/koeln-car-stop.json.
             path == "/api/search/api" && q == "köln hauptbahnhof" ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.9573,50.9430]},"properties":{"name":"Köln Hbf","osm_type":"N","osm_id":1,"osm_key":"railway","osm_value":"station"}}]}"""
+            path == "/api/search/api" && q == "köln" ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[6.96,50.938]},"properties":{"name":"Köln","type":"city","osm_type":"R","osm_id":62578,"osm_key":"place","osm_value":"city"}}]}"""
             path == "/api/search/api" -> """{"features":[]}"""
             path == "/api/search/inside" && query.contains("osm" to "W9393789") -> fixture("inside-zoo.json")
             // car parks: the same places as car parks (a card opened from the list is one)
@@ -150,7 +181,11 @@ class FakeHttp(private val context: Context) : Http {
                 val all = if (wide) near + shop(99, "Night Shop", 7.05, "24/7") else near
                 """{"type":"FeatureCollection","features":[${all.joinToString(",")}]}"""
             }
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "leisure:playground") } ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[6.959,50.9413]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"leisure","osm_value":"playground","name":"Räuberwald"}}]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
+            path == "/api/search/along" ->
+                org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/search/inside" && query.contains("osm" to "W101") -> {
                 // A museum where neither restaurant is in the four-place preview.
@@ -189,7 +224,11 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
             // the server names a publisher the app wasn't built with, and its page with all of them
-            path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json").replaceFirst(
+            path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json").replace(
+                // (recorded without the trips' first stops)
+                """"headsign":""",
+                """"tripFrom":{"name":"Köln Hansaring"},"headsign":""",
+            ).replaceFirst(
                 "{",
                 """{"credits":{"timetables":[{"name":"DELFI e.V.","licence":"CC BY 4.0"},{"name":"SNCF","licence":"ODbL"}],"realtime":[{"name":"DELFI e.V.","licence":"CC BY-SA 4.0"}],"sharing":[],"page":"/api/transit/v1/credits"},""",
             )
@@ -199,11 +238,22 @@ class FakeHttp(private val context: Context) : Http {
                   "from":{"name":"Köln Hansaring","scheduledDeparture":"2026-11-20T17:47:00Z"},
                   "intermediateStops":[{"name":"Köln Hbf","stopId":"de_de:05315:11201","scheduledArrival":"2026-11-20T17:49:00Z","scheduledDeparture":"2026-11-20T17:50:00Z"}],
                   "to":{"name":"Hennef Bf","scheduledArrival":"2026-11-20T18:20:00Z"}}]}"""
+            path == "/api/transit/v6/trip" -> {
+                val id = query.toMap()["tripId"].orEmpty()
+                runsAsked += id
+                run(id) ?: return HttpResponse(503, "")
+            }
             // hikes by public transport: a Stage of 3.5 km between two stops, and one the service
             // had no heights for (no ascentM/descentM: the climb is unknown, not 0 m)
             path == "/api/transit/v1/hikes" ->
                 """{"stages":[{"route":{"id":"r1","name":"Rheinsteig","network":"rwn"},"from":{"stopId":"a","name":"Köln West","lat":50.94,"lon":6.93,"travelS":1800},"to":{"stopId":"b","name":"Köln Süd","lat":50.92,"lon":6.94},"lengthM":3500,"ascentM":120,"descentM":80,"hikeS":11000,"shape":"_f|uHoohi@n}@g^n}@g^"},""" +
                     """{"route":{"id":"r2","name":"Eifelsteig","network":"rwn"},"from":{"stopId":"c","name":"Kall","lat":50.55,"lon":6.56,"travelS":3600},"to":{"stopId":"d","name":"Gemünd","lat":50.58,"lon":6.5},"lengthM":12000,"hikeS":10800,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
+            path == "/api/places/v1/imagery/sources" -> {
+                val box = query.toMap()["bbox"].orEmpty()
+                imageryAsked += box
+                val names = imagery(box.substringBefore(',').toDouble()) ?: return HttpResponse(502, "")
+                """{"sources":[${names.joinToString(",") { """{"id":"x","attribution":"$it"}""" }}],"minZoom":5,"maxZoom":19}"""
+            }
             path == "/api/places/v1/media" -> fixture("place-media.json")
             path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
@@ -220,6 +270,8 @@ class FakeHttp(private val context: Context) : Http {
             """.trimIndent()
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
+            path == "/api/places/v1/warnings/map" -> warningsMap ?: return HttpResponse(503, "")
+            path == "/api/places/v1/warnings/areas" -> warningAreas ?: return HttpResponse(503, "")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
                 """{"frames":[{"id":"202611201745","time":"2026-11-20T17:45:00Z"},{"id":"202611201800","time":"2026-11-20T18:00:00Z","forecast":true}],"now":"202611201745","bounds":[1,45,17,56],"around":{"bounds":[-12,36,32,64]}}"""
@@ -273,6 +325,27 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    /** How late the rides of [transitPlan] run now, in minutes by trip id. The others' runs don't answer. */
+    @Volatile
+    var runsLate = emptyMap<String, Int>()
+
+    /** The runs asked about, in order. */
+    val runsAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** The run of a ride of [transitPlan] as `/v6/trip` answers it: with live times, from platform 12. */
+    private fun run(id: String): String? {
+        val late = runsLate[id] ?: return null
+        fun later(time: String) = java.time.Instant.parse(time).plusSeconds(late * 60L).toString()
+        fun legs(trip: org.json.JSONObject): List<org.json.JSONObject> = trip.getJSONArray("legs").let { legs -> (0 until legs.length()).map(legs::getJSONObject) }
+            .flatMap { leg -> listOf(leg) + leg.optJSONObject("ifMissed")?.optJSONObject("itinerary")?.let(::legs).orEmpty() }
+        val trips = org.json.JSONObject(fixture(transitPlan)).getJSONArray("itineraries")
+        val leg = (0 until trips.length()).flatMap { legs(trips.getJSONObject(it)) }.first { it.optString("tripId") == id }
+        leg.getJSONObject("from").put("departure", later(leg.getString("startTime"))).put("track", "12")
+        leg.getJSONObject("to").put("arrival", later(leg.getString("endTime")))
+        leg.put("realTime", true).put("startTime", later(leg.getString("startTime"))).put("endTime", later(leg.getString("endTime")))
+        return org.json.JSONObject().put("legs", org.json.JSONArray().put(leg)).toString()
+    }
 
     /** No connection at the time asked for, only a way on foot; earlier and later pages have some. */
     @Volatile
@@ -380,6 +453,12 @@ class FakeHttp(private val context: Context) : Http {
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
                 else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            // five minutes everywhere, also from the first to the last (a stop's way without the stop)
+            "/api/route/sources_to_targets" -> {
+                val asked = org.json.JSONObject(body)
+                val row = List(asked.getJSONArray("targets").length()) { """{"time":300}""" }
+                HttpResponse(200, """{"sources_to_targets":${List(asked.getJSONArray("sources").length()) { row }}}""")
+            }
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/reviews" -> if (onReview(org.json.JSONObject(body).getString("jwt"))) HttpResponse(200, """{"ok":true}""") else HttpResponse(502, "")
