@@ -1641,6 +1641,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun submitSearch() = search(_ui.value.query, submit = true)
 
+    val speech get() = c.speech
+
+    /** Goes on when the settings are left. */
+    fun downloadSpeech(language: String) {
+        c.scope.launch { c.speech.download(language) }
+    }
+
     private fun search(text: String, submit: Boolean) {
         val query = text.take(200)
         _ui.update { it.copy(query = query) }

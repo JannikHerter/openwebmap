@@ -359,6 +359,10 @@ private fun SearchField(
     vm: AppViewModel, query: String, target: SearchTarget, near: Place?, editor: MutableState<TextFieldValue>, focus: FocusRequester,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    val voice = rememberVoiceSearch(vm.speech, onWords = vm::onQueryChange) {
+        vm.onQueryChange(it)
+        vm.submitSearch()
+    }
     LaunchedEffect(Unit) { focus.requestFocus() }
     // A text that wasn't typed here (cleared, shared from another app, cut to the longest query).
     // Compared with the newest query: this one can be a key behind the editor.
@@ -374,12 +378,16 @@ private fun SearchField(
                 // (moving the cursor alone is no new search)
                 val typed = it.text != editor.value.text
                 editor.value = it
-                if (typed) vm.onQueryChange(it.text)
+                if (typed) {
+                    voice.cancel()
+                    vm.onQueryChange(it.text)
+                }
             },
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("searchField"),
             placeholder = {
                 Text(
                     when {
+                        voice.phase == VoiceSearch.Phase.LISTENING -> stringResource(R.string.speakNow)
                         target != SearchTarget.EXPLORE || near == null -> stringResource(
                             when (target) {
                                 SearchTarget.EXPLORE -> R.string.searchPlaceholder
@@ -402,7 +410,9 @@ private fun SearchField(
                 vm.submitSearch()
             }),
             trailingIcon = {
-                if (query.isNotEmpty()) {
+                if (query.isEmpty() || voice.active) {
+                    VoiceButton(voice)
+                } else {
                     IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
                 }
             },
@@ -414,6 +424,7 @@ private fun SearchField(
             ),
         )
     }
+    VoiceProblem(voice)
 }
 
 @Composable

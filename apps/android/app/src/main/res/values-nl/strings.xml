@@ -342,6 +342,15 @@
     <string name="searchOfflineHint">Offline resultaten uit opgeslagen kaarten</string>
     <string name="searchRegionsPending">Resultaten uit gedownloade regio\'s · Online zoeken gaat door…</string>
     <string name="searchPlaceholder">Zoek plaatsen en adressen</string>
+    <string name="speakSearch">Zoeken met je stem</string>
+    <string name="speakNow">Spreek nu…</string>
+    <string name="speakStop">Stoppen met luisteren</string>
+    <string name="speakRefused">OpenWebMap mag de microfoon niet gebruiken. Typen werkt zoals altijd.</string>
+    <string name="speakNothing">Niets verstaan. Probeer het opnieuw of typ.</string>
+    <string name="speakFailed">Luisteren is niet gelukt. Probeer het opnieuw of typ.</string>
+    <string name="speakMissing">Je telefoon kan zelf spraak verstaan, maar %1$s nog niet. Tik om de taal te downloaden.</string>
+    <string name="speakDownloading">Android downloadt %1$s. Daarna heeft de zoekfunctie een microfoon.</string>
+    <string name="speakDownloadAsk">De spraakherkenning van je telefoon downloadt %1$s van de aanbieder ervan, mogelijk via mobiele data. OpenWebMap zet daarmee op deze telefoon om wat je zegt.</string>
     <string name="searching">Zoeken…</string>
     <string name="server">Server</string>
     <string name="serverAddress">Serveradres</string>

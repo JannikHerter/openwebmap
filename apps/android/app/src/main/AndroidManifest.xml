@@ -19,6 +19,9 @@
          location "all the time", which the user may give in Settings → Timeline) or says it is paused -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- search by voice: asked for at the first tap on the microphone. The phone itself understands
+         the speech (speech/OnDeviceSpeech.kt), the sound goes nowhere -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android Auto: the templates of navigation apps, and the surface the map is drawn on -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
@@ -33,6 +36,7 @@
     <!-- tablets without GPS can still look at the map and plan routes -->
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!--
       usesCleartextTraffic: a self-hosted server in the home network is often plain http. The

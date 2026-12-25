@@ -2,14 +2,20 @@ package org.openwebmap.app
 
 import android.content.Context
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.flow
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.location.LocationProvider
+import org.openwebmap.app.speech.Heard
+import org.openwebmap.app.speech.SpeechInput
+import org.openwebmap.app.speech.SpeechSupport
+import java.util.Locale
 
 /** In front of Cologne Cathedral: where the test phone "is". */
 val COLOGNE = LngLat(6.9583, 50.9413)
@@ -402,5 +408,38 @@ class FakeLocation(at: LngLat?) : LocationProvider {
 
     suspend fun moveTo(at: LngLat, elapsedMs: Long? = null, speedMps: Double = 0.0, bearingDeg: Double? = null) {
         flow.emit(Fix(at, speedMps = speedMps, accuracyM = 5.0, bearingDeg = bearingDeg, elapsedMs = elapsedMs))
+    }
+}
+
+/** A phone with the speech recognition the test gives it, which hears what the test says. */
+class FakeSpeech : SpeechInput {
+    var support: SpeechSupport = SpeechSupport.None
+    val downloads = ArrayList<String>()
+
+    /** Open while the app listens. */
+    var microphone: Channel<Heard>? = null
+        private set
+
+    override suspend fun supportFor(wanted: Locale) = support
+
+    override suspend fun download(language: String) {
+        downloads += language
+    }
+
+    override fun listen(language: String) = flow {
+        val heard = Channel<Heard>(Channel.UNLIMITED)
+        microphone = heard
+        try {
+            for (next in heard) emit(next)
+        } finally {
+            microphone = null
+        }
+    }
+
+    /** The last words, nothing and a failure end it, as with the phone's recogniser. */
+    fun hears(heard: Heard) {
+        val open = checkNotNull(microphone) { "the app isn't listening" }
+        open.trySend(heard)
+        if (heard == Heard.Nothing || heard == Heard.Failed || heard is Heard.Words && heard.final) open.close()
     }
 }

@@ -99,6 +99,9 @@ const ICONS: Record<string, string> = {
   volume: "volume-2",
   bell: "bell",
   volume_off: "volume-x",
+  // search by voice (the phone's only)
+  mic: "mic",
+  stop: "solid:square",
   traffic: "custom:traffic",
   // maneuvers (directions/maneuvers.ts)
   arrow_straight: "arrow-up",

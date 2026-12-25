@@ -61,6 +61,7 @@ import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.angleDiff
@@ -147,6 +148,8 @@ import org.openwebmap.app.ui.stopTimes
 import org.openwebmap.app.data.ThemeChoice
 import org.maplibre.geojson.Point
 import org.openwebmap.app.map.VehicleView
+import org.openwebmap.app.speech.Heard
+import org.openwebmap.app.speech.SpeechSupport
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
@@ -525,6 +528,151 @@ open class AppFlowTest : AppTest() {
         assertTrue(state.results.isEmpty())
         enterText("searchField", "Tankstelle")
         waitForTag("searchCategory")
+    }
+
+    /** Android's answer to the app's question for the microphone. */
+    @Suppress("DEPRECATION") // how Android gives it to the activity
+    private fun answerMicrophone(granted: Boolean) {
+        scenario!!.onActivity {
+            val asked = shadowOf(it).lastRequestedPermission
+            assertEquals(listOf(android.Manifest.permission.RECORD_AUDIO), asked.requestedPermissions.toList())
+            if (granted) shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+            val answer = if (granted) android.content.pm.PackageManager.PERMISSION_GRANTED else android.content.pm.PackageManager.PERMISSION_DENIED
+            it.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(answer))
+        }
+        compose.waitForIdle()
+    }
+
+    private fun lastPermission(): Any? {
+        var asked: Any? = null
+        scenario!!.onActivity { asked = shadowOf(it).lastRequestedPermission }
+        return asked
+    }
+
+    private fun openSearch() {
+        compose.onNodeWithTag("searchBar").performClick()
+        waitForTag("searchField")
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun theSearchHasNoMicrophoneWhereThePhoneCannotUnderstandSpeechItself() {
+        launch()
+        openSearch()
+        compose.onNodeWithTag("speakStart").assertDoesNotExist()
+        // installed in the phone's settings meanwhile
+        speech.support = SpeechSupport.Ready("en-US")
+        scenario!!.moveToState(Lifecycle.State.STARTED)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        waitForTag("speakStart")
+    }
+
+    @Test
+    fun aMissingLanguageForSpeechIsDownloadedOnlyAfterAYes() {
+        speech.support = SpeechSupport.Downloadable("de-DE")
+        launch()
+        openSearch()
+        compose.onNodeWithTag("speakStart").assertDoesNotExist()
+        pressBack()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("speechSetting")
+        waitForText("German (Germany)")
+        saveScreen("speech-setting")
+        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+        assertEquals(emptyList<String>(), speech.downloads)
+        tap("speechSetting")
+        tap("speechDownload")
+        waitForText(app.getString(R.string.speakDownloading, "German (Germany)"))
+        assertEquals(listOf("de-DE"), speech.downloads)
+        // Google's recogniser asks once more itself: not downloading after a "no" there
+        scenario!!.moveToState(Lifecycle.State.STARTED)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        waitForText(app.getString(R.string.speakMissing, "German (Germany)"))
+    }
+
+    @Test
+    fun aSpokenSearchShowsTheWordsAsTheyComeAndSearchesForTheLastOnes() {
+        speech.support = SpeechSupport.Ready("en-US")
+        launch()
+        openSearch()
+        saveScreen("speak-start", "searchField")
+        assertNull("nothing is asked before the tap", lastPermission())
+        tap("speakStart")
+        assertNull("no microphone without the permission", speech.microphone)
+        answerMicrophone(granted = true)
+        compose.waitUntil(5_000) { speech.microphone != null }
+        speech.hears(Heard.Ready)
+        waitForText(app.getString(R.string.speakNow))
+        saveScreen("speak-now", "searchField")
+        speech.hears(Heard.Words("Rudolf", final = false))
+        waitForText("Rudolf")
+        compose.onNodeWithTag("speakStop").assertIsDisplayed()
+        speech.hears(Heard.Words("Rudolfplatz", final = true))
+        compose.waitUntil(20_000) { vm().ui.value.results.isNotEmpty() }
+        assertEquals("Rudolfplatz", vm().ui.value.query)
+        assertNull(speech.microphone)
+        saveScreen("speak-found")
+
+        // allowed already: the next one listens at once, and the stop button keeps what was understood
+        compose.onNodeWithContentDescription(app.getString(R.string.clearSearch)).performClick()
+        tap("speakStart")
+        compose.waitUntil(5_000) { speech.microphone != null }
+        speech.hears(Heard.Words("Marie", final = false))
+        waitForText("Marie")
+        tap("speakStop")
+        assertNull(speech.microphone)
+        compose.waitUntil(20_000) { vm().ui.value.results.any { it.name.startsWith("Marie") } }
+    }
+
+    @Test
+    fun aRefusedMicrophoneLeavesTheSearchAsItIs() {
+        speech.support = SpeechSupport.Ready("en-US")
+        launch()
+        openSearch()
+        tap("speakStart")
+        answerMicrophone(granted = false)
+        waitForText(app.getString(R.string.speakRefused))
+        assertNull(speech.microphone)
+        saveScreen("speak-refused")
+        enterText("searchField", "Rudolfplatz")
+        compose.waitUntil(20_000) { vm().ui.value.results.isNotEmpty() }
+        compose.onNodeWithTag("speakProblem").assertDoesNotExist()
+    }
+
+    @Test
+    fun aSpokenSearchEndsWithoutWordsByTypingAndByLeaving() {
+        speech.support = SpeechSupport.Ready("en-US")
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        launch()
+        openSearch()
+        fun speak() {
+            tap("speakStart")
+            compose.waitUntil(5_000) { speech.microphone != null }
+            speech.hears(Heard.Ready)
+            waitForText(app.getString(R.string.speakNow))
+        }
+        speak()
+        speech.hears(Heard.Nothing)
+        waitForText(app.getString(R.string.speakNothing))
+        assertEquals("", vm().ui.value.query)
+        speak()
+        compose.onNodeWithTag("speakProblem").assertDoesNotExist()
+        speech.hears(Heard.Failed)
+        waitForText(app.getString(R.string.speakFailed))
+        speak()
+        enterText("searchField", "Marie")
+        compose.waitUntil(5_000) { speech.microphone == null }
+        compose.onNodeWithTag("searchField").assertTextContains("Marie")
+        compose.onNodeWithContentDescription(app.getString(R.string.clearSearch)).performClick()
+        speak()
+        // another app on the screen
+        scenario!!.moveToState(Lifecycle.State.STARTED)
+        compose.waitUntil(5_000) { speech.microphone == null }
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        speak()
+        pressBack()
+        waitForTag("searchBar")
+        assertNull(speech.microphone)
     }
 
     @Test
@@ -1367,6 +1515,15 @@ open class AppFlowTest : AppTest() {
         saveScreen("drive-stop-search")
         tap("cancelStopSearch")
         assertEquals(stops, navigation.state.value?.waypoints)
+        // … or spoken: the words are searched for without another tap
+        speech.support = SpeechSupport.Ready("en-US")
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        tap("navSearch")
+        tap("speakStart")
+        compose.waitUntil(5_000) { speech.microphone != null }
+        speech.hears(Heard.Words("Köln Hbf", final = true))
+        waitForTag("addDriveStop-0")
+        tap("cancelStopSearch")
         tap("navSearch")
         waitForTag("stopQuery")
         runBlocking { phone.moveTo(drive.shape.first(), speedMps = 10.0) }

@@ -51,6 +51,9 @@ abstract class AppTest {
     /** Where the app does its calculations. */
     protected open val compute: CoroutineDispatcher = Dispatchers.Default
 
+    /** What the phone understands: nothing, until a test gives it a language. */
+    protected val speech = FakeSpeech()
+
     /** Where [saveScreen] puts its pictures: on a device, where Gradle collects them after the tests. */
     protected open val screens: File? = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
 
@@ -108,6 +111,7 @@ abstract class AppTest {
                 onlineOverride = true,
                 offlineDirOverride = regions,
                 compute = compute,
+                speechOverride = speech,
             ).also {
                 it.simulationSpeedup = 40.0
                 it.askForNotifications = false
