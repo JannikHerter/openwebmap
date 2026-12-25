@@ -23,6 +23,7 @@ import {
   type TripPrices,
 } from "./tripCost.ts";
 import type { Route } from "./valhalla.ts";
+import "./tripCost.css";
 
 interface Trip {
   route: Route;
@@ -83,8 +84,8 @@ export function TripCost(trip: Trip) {
   const each = people > 1 ? ` · ${t("tripCostEach", { cost: cost(people) ?? "" })}` : "";
   return (
     <>
-      {" · "}
-      <button type="button" className="link-button" onClick={() => setOpen(true)}>
+      {" "}
+      <button type="button" className="link-button trip-cost" onClick={() => setOpen(true)}>
         {price
           ? `${t("tripCost", { cost: cost() ?? "" })}${each}${
               own && isOld(own) ? ` · ${t("tripCostOld", { date: monthOf(own.at) })}` : ""
@@ -173,7 +174,8 @@ function CostDialog({
       </p>
       {around ? (
         <p className="dialog-note">
-          {around.label}, {formatUnitPrice(around.price, "EUR")}/{unit}:{" "}
+          {around.label}, {formatUnitPrice(around.price, "EUR")}/{unit}
+          {around.max ? ". " : ": "}
           {around.max
             ? t("fuelMaxNote", {
                 country: countryName(around.max.country) ?? around.max.country.toUpperCase(),

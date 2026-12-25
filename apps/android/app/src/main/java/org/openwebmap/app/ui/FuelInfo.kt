@@ -114,7 +114,7 @@ private fun Note(
 }
 
 /** "2026-12-05" → "5 Dec" / "5. Dez." (web: FuelInfo.tsx `formatDay`). */
-private fun formatDay(day: String, locale: Locale): String =
+internal fun formatDay(day: String, locale: Locale): String =
     runCatching { LocalDate.parse(day).format(DateTimeFormatter.ofPattern(if (locale.language == "de") "d. MMM" else "d MMM", locale)) }.getOrDefault(day)
 
 /**
