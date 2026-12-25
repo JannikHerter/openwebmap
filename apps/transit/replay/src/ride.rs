@@ -182,8 +182,9 @@ pub fn follow(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model) -> 
 }
 
 /// Has the whole strategy of the start on paper, with what to take after a missed change. Hears no news on the way, and asks again only
-/// when the vehicle on the paper is cancelled, or nothing on it is left. `searches`: as for [`among`].
-pub fn paper(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, searches: usize) -> Trace {
+/// when the vehicle on the paper is cancelled, nothing on it is left, or the next one leaves only in more than `patience` seconds.
+/// `searches`: as for [`among`].
+pub fn paper(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, searches: usize, patience: i32) -> Trace {
     let w: &World = s.w;
     let mut trace = Trace { arrival: GIVE_UP, ..Trace::default() };
     let mut here = Here { now: start, stop: from, ready: start, aboard: None };
@@ -205,6 +206,9 @@ pub fn paper(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, sear
                 here.now += if here.now == known { LOOK } else { 0 };
                 continue 'asks;
             };
+            if here.now > known && take.leave - here.now > patience {
+                continue 'asks;
+            }
             if take.walk > 0 {
                 let now = here.now.max(take.leave - 300) + take.walk;
                 here = Here { now, stop: w.calls[take.call as usize].stop, ready: now, aboard: None };

@@ -132,7 +132,7 @@ fn on_a_punctual_day_everybody_arrives_as_planned() {
         assert_eq!(ride::follow(&mut s, 2, 21_600, 3, &m).arrival, want, "seed {seed}, today");
         // who takes no risks gets there too, by what was planned at the start alone
         let guess = Model::guessed();
-        let asked = [ride::follow(&mut s, 2, 21_600, 3, &guess).arrival, ride::paper(&mut s, 2, 21_600, 3, &guess, 0).arrival];
+        let asked = [ride::follow(&mut s, 2, 21_600, 3, &guess).arrival, ride::paper(&mut s, 2, 21_600, 3, &guess, 0, i32::MAX).arrival];
         assert!(asked[0] < ride::GIVE_UP && asked[1] < ride::GIVE_UP, "seed {seed}: {asked:?}");
     }
     assert!(there > 100, "{there}");
@@ -151,8 +151,8 @@ fn nobody_beats_foresight() {
         assert!(ride::follow(&mut s, 2, 21_600, 3, &models[0]).arrival >= want.min(108_000), "seed {seed}");
         let asked = [
             ride::follow(&mut s, 2, 21_600, 3, &models[2]).arrival,
-            ride::paper(&mut s, 2, 21_600, 3, &models[2], 0).arrival,
-            ride::paper(&mut s, 2, 21_600, 3, &models[2], 5).arrival,
+            ride::paper(&mut s, 2, 21_600, 3, &models[2], 0, i32::MAX).arrival,
+            ride::paper(&mut s, 2, 21_600, 3, &models[2], 5, 300).arrival,
             ride::among(&mut s, 2, 21_600, 3, &models[2], false, 5).arrival,
         ];
         assert!(asked.iter().all(|a| *a >= want.min(108_000)), "seed {seed}: {asked:?}");
