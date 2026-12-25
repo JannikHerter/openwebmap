@@ -1,0 +1,85 @@
+## new 
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     9.0  max    14.0  mean     5.1
+  requests     p50    64.0  p95   200.0  max   689.0  mean    83.3
+  kB           p50   817.6  p95  2300.5  max  6200.0  mean  1038.6
+  CPU ms       p50    92.1  p95   361.3  max  1366.0  mean   132.7
+  work         p50 13370.0  p95 118797.0  max 424398.0  mean 29855.0
+  9 round trips, 6200 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  9 round trips, 3934 kB: 187 "L’Ancien Presbytere 4, Saint-Aubin"
+  9 round trips, 3857 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  9 round trips, 3599 kB: 243 "Велико поље 2, Општина Апатин"
+  9 round trips, 3188 kB: 198 "Вука Караџића 13a, Општина Ћуприја"
+  9 round trips, 3112 kB: 96 "221 Lappach - Lappago Mühlwald - Selva dei Molini"
+  9 round trips, 2917 kB: 266 "Donja Podgora 192A, Donja Podgora"
+  7 round trips, 2900 kB: 193 "58 Ulica Ivana Pavla II Dolića Draga"
+  7 round trips, 2835 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  7 round trips, 2681 kB: 153 "6 Contrada Pietra del Gaveto Conza della Campania"
+## one-town --towns 1 --wide-areas 0
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    14.0  mean     4.7
+  requests     p50    63.0  p95   134.0  max   203.0  mean    71.7
+  kB           p50   807.3  p95  1689.7  max  2438.3  mean   924.2
+  CPU ms       p50   107.8  p95   278.9  max   550.6  mean   127.3
+  work         p50 12001.0  p95 82445.0  max 244579.0  mean 22431.9
+  4 round trips, 2438 kB: 28 "Regato do Vidoedo, Vila Pouca de Aguiar"
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  6 round trips, 2189 kB: 271 "Bishop's Island, West Clare Municipal District"
+  5 round trips, 2170 kB: 187 "L’Ancien Presbytere 4, Saint-Aubin"
+  5 round trips, 2145 kB: 228 "Carretera Cr-201 14, Villarrubia de los Ojos"
+  5 round trips, 2069 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  4 round trips, 2054 kB: 168 "Rue de la Bonne Dame 330, Aschères-le-Marché"
+  5 round trips, 2002 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  5 round trips, 1947 kB: 97 "Boulevard de la Tara 78, La Plaine-sur-Mer"
+  14 round trips, 1798 kB: 2 "Ευρωπαϊκού μονοπατιού Ε4, Αεροδρομιο Παφου - Τςαδα, Κοινότητα Αχέλειας"
+## only-joined --towns 1 --wide-areas 0 --anywhere 98304
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    14.0  mean     4.7
+  requests     p50    63.0  p95   134.0  max   203.0  mean    71.7
+  kB           p50   807.3  p95  1637.3  max  2308.4  mean   913.0
+  CPU ms       p50   107.1  p95   277.8  max   571.5  mean   128.1
+  work         p50 12001.0  p95 82445.0  max 244579.0  mean 22431.9
+  4 round trips, 2308 kB: 28 "Regato do Vidoedo, Vila Pouca de Aguiar"
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  6 round trips, 2189 kB: 271 "Bishop's Island, West Clare Municipal District"
+  5 round trips, 2170 kB: 187 "L’Ancien Presbytere 4, Saint-Aubin"
+  5 round trips, 2015 kB: 228 "Carretera Cr-201 14, Villarrubia de los Ojos"
+  5 round trips, 1939 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  5 round trips, 1872 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  4 round trips, 1833 kB: 168 "Rue de la Bonne Dame 330, Aschères-le-Marché"
+  5 round trips, 1818 kB: 97 "Boulevard de la Tara 78, La Plaine-sur-Mer"
+  14 round trips, 1798 kB: 2 "Ευρωπαϊκού μονοπατιού Ε4, Αεροδρομιο Παφου - Τςαδα, Κοινότητα Αχέλειας"
+## two-towns --wide-areas 0
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    14.0  mean     4.8
+  requests     p50    63.0  p95   144.0  max   221.0  mean    74.3
+  kB           p50   814.4  p95  1734.3  max  2644.7  mean   950.7
+  CPU ms       p50   100.4  p95   287.3  max   582.3  mean   128.0
+  work         p50 13257.0  p95 94905.0  max 392522.0  mean 25035.4
+  4 round trips, 2644 kB: 28 "Regato do Vidoedo, Vila Pouca de Aguiar"
+  5 round trips, 2365 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  6 round trips, 2189 kB: 271 "Bishop's Island, West Clare Municipal District"
+  5 round trips, 2171 kB: 228 "Carretera Cr-201 14, Villarrubia de los Ojos"
+  5 round trips, 2170 kB: 187 "L’Ancien Presbytere 4, Saint-Aubin"
+  5 round trips, 2156 kB: 239 "Camino de Santiago 18, Rabé de las Calzadas"
+  4 round trips, 2054 kB: 168 "Rue de la Bonne Dame 330, Aschères-le-Marché"
+  5 round trips, 2002 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  5 round trips, 1947 kB: 97 "Boulevard de la Tara 78, La Plaine-sur-Mer"
+## wide-32 --wide-areas 32
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     7.0  max    14.0  mean     5.1
+  requests     p50    64.0  p95   182.0  max   441.0  mean    80.5
+  kB           p50   817.6  p95  2157.9  max  4168.3  mean  1010.1
+  CPU ms       p50    97.9  p95   334.4  max  1015.3  mean   131.9
+  work         p50 13370.0  p95 106652.0  max 424398.0  mean 28849.5
+  7 round trips, 4168 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  7 round trips, 3390 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  7 round trips, 3222 kB: 187 "L’Ancien Presbytere 4, Saint-Aubin"
+  7 round trips, 2900 kB: 193 "58 Ulica Ivana Pavla II Dolića Draga"
+  7 round trips, 2835 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  7 round trips, 2681 kB: 153 "6 Contrada Pietra del Gaveto Conza della Campania"
+  4 round trips, 2644 kB: 28 "Regato do Vidoedo, Vila Pouca de Aguiar"
+  7 round trips, 2632 kB: 243 "Велико поље 2, Општина Апатин"
+  7 round trips, 2367 kB: 198 "Вука Караџића 13a, Општина Ћуприја"
+  7 round trips, 2339 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"

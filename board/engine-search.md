@@ -127,8 +127,19 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
 
   So a larger `anywhere` is cheap, more areas are not. **Proven: a word in more than 64 areas keeps none of them** ("london: 518900 in 0, cut"; `AREAS` in `words.rs`): the pack doesn't know where London is.
   Also: words that a hyphen joins ("sa220", "plainesurmer") are in the pack, but the search doesn't use them; the densest word isn't always the town ("Tankstelle mit Shop, Budoradz").
-- **The repair, being tested:** `t3/search-word-areas` (on #934): the writer keeps the 64 areas with most of such a word's places if they have half of them; the reader looks for joined words, tries the words after the last comma as the town too,
-  looks in more areas only if no place has all words; `anywhere` 256 kB. The reader's part is measured on the stored pack (`t3/trial-europe-lost`), London needs a new build.
+- **The repair:** `t3/search-word-areas` (on #934, no PR yet; 87 tests, fmt and clippy pass): the writer keeps the 64 areas with most of such a word's places if they have half of them; the reader looks for joined words, tries the words after the last comma as the town too,
+  looks in more areas (`wide_areas`) only if no place has all words; `anywhere` 256 kB. Measured on the old pack, without the towns' areas (run 51769053758): correct questions lost **31 -> 15**, misspelt ones 45 -> 46 to 49.
+
+  | variant | correct lost | misspelt lost | pasted, mean / 95 % kB |
+  |---|---|---|---|
+  | joined words only | 27 | 45 | 913 / 1637 |
+  | + `anywhere` 256 kB | 18 | 45 | 924 / 1690 |
+  | + two towns | 16 | 46 | 951 / 1734 |
+  | + up to 32 more areas | 15 | 48 | 1010 / 2158 |
+  | + up to 64 | 15 | 49 | 1039 / 2301 |
+
+  So more areas don't pay with the old pack. Whether they do for London shows the trial with the **new pack: run 51753709844** (artifacts `europe-0` to `-2`, 13.36 GB, +0.5 MB), `t3/trial-europe-lost`, run 51783500060. Then decide `wide_areas`.
+- Still open: Spanish road codes ("Carretera Lu-P-1412 1, Cervantes", 5 questions); the module is 201,636 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
 
 ## All of Europe: the estimate before
 
