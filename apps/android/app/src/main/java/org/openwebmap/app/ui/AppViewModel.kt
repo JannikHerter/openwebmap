@@ -48,7 +48,7 @@ import org.openwebmap.app.core.api.isSlowSearch
 import org.openwebmap.app.core.api.Geocoder
 import org.openwebmap.app.core.api.RegionSuggestions
 import org.openwebmap.app.core.api.ImageryNote
-import org.openwebmap.app.core.api.imageryNote
+import org.openwebmap.app.core.api.imageryNotes
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.tooManyRequests
@@ -166,11 +166,13 @@ import org.openwebmap.app.core.api.RadarFrame
 import org.openwebmap.app.core.api.RadarFrames
 import org.openwebmap.app.core.api.WeatherWarning
 import org.openwebmap.app.core.api.samplesAlong
+import org.openwebmap.app.core.api.ChargingPlace
 import org.openwebmap.app.core.api.ChargingStop
-import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.alongOf
-import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.battery
+import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.planChargingStops
+import org.openwebmap.app.core.api.rangeCovers
 import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
@@ -378,7 +380,7 @@ data class HikesUi(
     val stages: List<Stage> = emptyList(),
 )
 
-enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
+enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, BUSY, NO_LOCATION }
 
 /**
  * Whether the routes of before stay on the panel, dimmed, while new ones are on their way (an
@@ -743,7 +745,7 @@ fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.st
  * `stops` null: no fast charger found for part of the route; `ERROR`: the chargers could not
  * be looked up. `needed` false: the range covers the trip.
  */
-data class EvPlan(val route: Route, val needed: Boolean, val load: Load = Load.LOADING, val stops: List<ChargingStop>? = null) {
+data class EvPlan(val route: Route, val needed: Boolean, val load: Load = Load.LOADING, val stops: List<ChargingStop>? = null, val charged: List<ChargingPlace> = emptyList()) {
     // Keep the range warning when its route stays on screen. An empty list means the
     // driver's own waypoints already cover the route, independent of the station feed.
     fun withoutServerSuggestions() =
@@ -1283,8 +1285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val zoom = viewZoom
         val tilted = viewTilted
         imageryJob = viewModelScope.launch {
-            delay(300)
-            _imagery.value = imageryNote(c.http, bounds, zoom, tilted)
+            imageryNotes(c.http, bounds, zoom, tilted).collect { _imagery.value = it }
         }
     }
 
@@ -3106,6 +3107,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A change of the options: from then on they are this device's, the link's ones included (as the web app's). */
     fun setOptions(options: RouteOptions) {
+        val old = routing
         val link = _ui.value.linkOptions
         if (link != null && _ui.value.tripOnly) {
             _ui.update { it.copy(linkOptions = options.copy(wheelchair = link.wheelchair)) }
@@ -3114,7 +3116,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         c.settings.update { it.copy(routeOptions = options, wheelchair = link?.wheelchair ?: it.wheelchair) }
         _ui.update { it.copy(linkOptions = null) }
-        loadRoutes(keepShown = true)
+        // the battery changes where to charge, not the way (web: state.tsx `routeRequestKey`)
+        if (options.withBatteryOf(old) == old) planEv() else loadRoutes(keepShown = true)
     }
 
     /** Changing fuel alone keeps the selected route. Leaving electric also clears charging plans. */
@@ -3800,10 +3803,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Keep the results already shown with the route, but don't mix in late estimates
         // from a different router. Only another explicit plan asks for times again.
         if (modeTimesJob?.isActive == true && _ui.value.modeTimesFor?.routerChanged() == true) modeTimesJob?.cancel()
+        val switched = _ui.value.offline != active
         _ui.update {
             if (it.offline == active && it.canGoOnline == canGoOnline && it.offlineMap == file && it.offlineCovered == covered) it
             else it.copy(offline = active, canGoOnline = canGoOnline, offlineMap = file, offlineCovered = covered)
         }
+        // (the offline map has no photos, and the map may stay where it is)
+        if (switched) refreshImagery()
         syncTraffic()
     }
 
@@ -4234,7 +4240,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (found) fitTransit()
         } catch (e: TransitException) {
             val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
-            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) noRoute(outside) else RouteLoad.ERROR, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+            val load = if (e.noRoute) noRoute(outside) else if (e.busy) RouteLoad.BUSY else RouteLoad.ERROR
+            _ui.update { it.copy(transitSearch = null, routeLoad = load, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
     }
 
@@ -4339,7 +4346,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(ev = null) }
             return
         }
-        val needed = route.lengthM > options.evRangeKm * 1000 * EV_USABLE
+        val needed = !rangeCovers(route.lengthM, options.battery)
         if (!needed) {
             _ui.update { it.copy(ev = EvPlan(route, needed = false, load = Load.DONE)) }
             return
@@ -4353,8 +4360,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         evJob = viewModelScope.launch {
             val plan = try {
                 c.computeForServer(server) {
-                    val chargedAt = s.via.filter { it.category == "amenity=charging_station" }.map { alongOf(route.shape, it.lngLat) }
-                    EvPlan(route, true, Load.DONE, planChargingStops(c.charging, route.shape, options.evRangeKm, chargedAt, server))
+                    val charged = s.via.filter { it.category == "amenity=charging_station" }
+                        .map { p -> ChargingPlace(alongOf(route.shape, p.lngLat), p.plannedChargingMinutes.takeIf { it > 0 }) }
+                    EvPlan(route, true, Load.DONE, planChargingStops(c.charging, route.shape, options.battery, charged.map { it.alongM }, server), charged)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -4378,7 +4386,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val stops = plan.stops.orEmpty()
         if (plan.route !== route || stops.isEmpty() || s.via.size + stops.size > MAX_STOPS) return
         // Keep the minutes shown with the suggestion, before the route changes to visit the chargers.
-        val minutes = chargingMinutes(stops, route.lengthM, routing.evRangeKm * 1000 * EV_USABLE)
+        val minutes = chargePlan(stops, route.lengthM, routing.battery, plan.charged).minutes
         val fallback = getApplication<Application>().getString(org.openwebmap.app.R.string.charging)
         val chargers = stops.mapIndexed { i, stop -> stop.alongM to stop.waypoint(fallback, minutes[i]) }
         val via = (s.via.map { alongOf(route.shape, it.lngLat) to it } + chargers).sortedBy { it.first }.map { it.second }
