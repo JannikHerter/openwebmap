@@ -376,8 +376,8 @@ Without any extra tag hardly better (617 kB). The upper limit of what the move c
 JSON's keys, a fault of the script; the ranking reads the tags only for `osm_extra`. To be compared when it is built.)
 
 **Other packers** (25 December, run 51693016684, `size/packers.txt`): the same blocks with zopfli are 8.3 to 9.2 % smaller, with libdeflate 12 only 1.6 to 2.8 %, with a dictionary of 32 kB 2.8 to 5.8 %. Zopfli needs about a
-second a block (100 hours of computing for the 7 countries), but its gain is mostly that it begins new tables of codes where the text begins and ends: zlib can do that at our columns' borders (run 51704349646 measures it).
-Needs nothing new in the reader.
+second a block (100 hours of computing for the 7 countries), but its gain is mostly that it begins new tables of codes where the text begins and ends: zlib can do that at our columns' borders:
+**3.6 to 5.5 % smaller at every border, 4.2 to 5.8 % at the best ones** (run 51704349646, `size/packers-2.txt`), at hardly any or at 60 ms a block. Needs nothing new in the reader. About 25 kB of a search's 640: worth it, but last.
 
 ## Format 5 (begun 25 December, branch `t3/search-details` on #915)
 

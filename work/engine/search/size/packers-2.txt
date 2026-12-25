@@ -1,0 +1,83 @@
+
+areas, all details: 1277 blocks, 17086695 bytes
+
+| packer | bytes | of now |
+|---|---:|---:|
+| miniz 9 (now) | 9385064 | 100.0 % |
+| miniz 10 | 9385064 | 100.0 % |
+| libdeflate 9 | 9259809 | 98.7 % |
+| libdeflate 12 | 9154801 | 97.5 % |
+| zlib 9, new tables at the best columns | 8842580 | 94.2 % |
+| zlib 9, at every column | 8873121 | 94.5 % |
+| zlib 9, before names and after streets | 9063469 | 96.6 % |
+| (microseconds for the best) | 109923360 | 1171.3 % |
+| names, streets and a dictionary of 32 kB | 8844943 | 94.2 % |
+
+areas, without the large details: 1277 blocks, 10400038 bytes
+
+| packer | bytes | of now |
+|---|---:|---:|
+| miniz 9 (now) | 6142362 | 100.0 % |
+| miniz 10 | 6142362 | 100.0 % |
+| libdeflate 9 | 6099662 | 99.3 % |
+| libdeflate 12 | 6044533 | 98.4 % |
+| zlib 9, new tables at the best columns | 5859455 | 95.4 % |
+| zlib 9, at every column | 5903804 | 96.1 % |
+| zlib 9, before names and after streets | 5884316 | 95.8 % |
+| (microseconds for the best) | 74176051 | 1207.6 % |
+| names, streets and a dictionary of 32 kB | 5704621 | 92.9 % |
+
+tree, all details: 1715 blocks, 19814714 bytes
+
+| packer | bytes | of now |
+|---|---:|---:|
+| miniz 9 (now) | 10588254 | 100.0 % |
+| miniz 10 | 10588256 | 100.0 % |
+| libdeflate 9 | 10449200 | 98.7 % |
+| libdeflate 12 | 10290125 | 97.2 % |
+| zlib 9, new tables at the best columns | 10084957 | 95.2 % |
+| zlib 9, at every column | 10124529 | 95.6 % |
+| zlib 9, before names and after streets | 10400201 | 98.2 % |
+| (microseconds for the best) | 131444841 | 1241.4 % |
+| names, streets and a dictionary of 32 kB | 10134308 | 95.7 % |
+
+tree, without the large details: 1715 blocks, 14645509 bytes
+
+| packer | bytes | of now |
+|---|---:|---:|
+| miniz 9 (now) | 8127768 | 100.0 % |
+| miniz 10 | 8127769 | 100.0 % |
+| libdeflate 9 | 8036600 | 98.9 % |
+| libdeflate 12 | 7931372 | 97.6 % |
+| zlib 9, new tables at the best columns | 7783212 | 95.8 % |
+| zlib 9, at every column | 7832049 | 96.4 % |
+| zlib 9, before names and after streets | 7968643 | 98.0 % |
+| (microseconds for the best) | 101698486 | 1251.2 % |
+| names, streets and a dictionary of 32 kB | 7741951 | 95.3 % |
+section                      unpacked       stored
+houses                      121692098     98086912
+areas                       370113638    204074373
+  headers                           0      1780455
+  top                               0       783975
+  points                            0      7668291
+  word lists                        0      3655055
+  street starts                     0       627574
+tree                        399216573    213656900
+  of countries, kinds               0     11633253
+pages of the tree              703602       546473
+words of addresses            1609674       555024
+slips                        66637248     14180352
+with the root                   25599        17348
+all                                 0    531117518
+streets reach out of a side of their area: middle 0.018°, 90 % 0.04, most 0.183
+1274175 places, each 2.62 times in the areas
+tree, words: 4638 nodes, 18905461 bytes, 0.19 times each place, 78.3 bytes a place, 52.1 places of 21.5 areas a block
+tree, words: 16591 leaves, 111477981 bytes, 1.09 times each place, 80.2 bytes a place, 83.8 places of 33.7 areas a block
+tree, words: 10502 parts, 71640205 bytes, 0.90 times each place, 62.5 bytes a place, 109.2 places of 18.4 areas a block
+tree, words of countries, kinds: 465 nodes, 1908137 bytes, 0.02 times each place, 80.9 bytes a place, 50.7 places of 17.1 areas a block
+tree, words of countries, kinds: 1909 leaves, 8267687 bytes, 0.13 times each place, 49.0 bytes a place, 88.4 places of 18.3 areas a block
+tree, words of countries, kinds: 421 parts, 1457429 bytes, 0.03 times each place, 34.1 bytes a place, 101.5 places of 8.4 areas a block
+684819 words with 4164828 forms in 3462 sheets
+root, countries, kinds: 8523 bytes, 3346 on their own
+root, areas: 3287 bytes, 3154 on their own
+root, one-letter nodes: 7445 bytes, 5090 on their own
