@@ -300,9 +300,11 @@ describe("station departures", () => {
     it("is there once, at the time in the board's main file", async () => {
       expect(await board(dutch, german, other)).toEqual([german, other]);
       expect(await board(german, dutch, other)).toEqual([german, other]);
-      // the earlier one if no file has more trains here: nobody should miss it
+      // the earlier one if no file has twice as many trains here: nobody should miss it
       expect(await board(dutch, german)).toEqual([dutch]);
       expect(await board(german, dutch)).toEqual([dutch]);
+      const second = { ...dutch, tripShortName: "123", tripId: "z" };
+      expect(await board(dutch, second, german, other)).toEqual([dutch, second, other]);
     });
 
     it("has the destination of the file that knows it to the end", async () => {
@@ -371,6 +373,11 @@ describe("station departures", () => {
         [dutch, { ...german, tripFrom: undefined }],
         [dutch, { ...german, place: { ...german.place, lat: 50.96 } }],
         [dutch, { ...german, realTime: true }],
+        // two operators of one country
+        [
+          { ...dutch, place: at("fr-a_2", "08:17") },
+          { ...german, place: at("fr-b_2", "08:26") },
+        ],
         [{ ...dutch, cancelled: true }, german],
         // one file has the number twice
         [dutch, german, { ...german, tripId: "y", place: at("de_2", "08:28") }],

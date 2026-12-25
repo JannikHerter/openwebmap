@@ -214,11 +214,12 @@ it). The legal notices link to the page too.
   two live reports all listings stay. With the number twice in one file (DELFI's RJX 260 to Salzburg and to München) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
   **A long-distance train may be there up to 40 minutes apart**, when only one file knows of work on the track: it is listed
-  once, at the time in the file with most of the board's trains (usually the country's own). On 2026-12-29, 2027-01-12 and
-  2027-01-23 we compared all numbers at the 459 stations that such trains reach: 67 were in two files at one station, 2 to 34 minutes apart
+  once, at the time in the file with most of the board's trains (usually the country's own), or the earliest time if none has twice as many as the other. On 2026-12-29, 2027-01-12 and
+  2027-01-23 we compared all numbers at the 459 stations that such trains reach: 64 were in two countries' files at one station, 2 to 34 minutes apart
   (ICE 121 Amsterdam – Frankfurt at Köln, ICE 71 at Basel Bad Bf, the TGV 9563, Eurostar 9414), and by their routes each was one train, never two.
-  Both listings stay if they go in opposite directions, if a file has the number twice, or if one has a live report: it may be about the other
-  time.
+  Both listings stay if both files are of one country (two operators there may use a number for two trains), if they go in opposite directions, if a file has the
+  number twice, or if one has a live report: it may be about the other time. Also if they are on two pages of a board. Not caught: a train that the file with the new time
+  has shortened. The board then shows the old destination of the other file, as it does for two files with the same time; the trip's own page ends where the train does.
   "Further" is as the crow flies. When the two ends are at least 50 km from each other but about as far from here, that says nothing (from Berlin the border at Padborg
   is further than København): then the longer way from first to last stop decides.
   On whole-day boards of these three days at the 116 places with trains of two files, 190 second listings went, no train was lost and no other row changed.

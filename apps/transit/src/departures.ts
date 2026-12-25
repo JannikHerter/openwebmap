@@ -89,7 +89,7 @@ const LONG_DISTANCE = new Set(["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL"])
 const SAME_TRAIN_MS = 60_000;
 /**
  * But one file may not know yet that a long-distance train leaves earlier or later. At 459 stations on
- * three days, 67 numbers were in two files 2 to 34 minutes apart: each time it was one train (transit.md).
+ * three days, 64 numbers were in two countries' files 2 to 34 minutes apart: each time one train (transit.md).
  */
 const SAME_FAR_TRAIN_MS = 40 * 60_000;
 /** Two files' positions of one station: up to 350 m apart (Basel SBB). */
@@ -141,6 +141,7 @@ const APART_M = 50_000;
 /**
  * How much further b goes than a. Two ends far from each other, but about as far from here, say nothing: from
  * Berlin the border at Padborg is further than København behind it. There the file that knows more of the way counts.
+ * (Not always right if each file has another part of the way: no such train in 3,363 pairs.)
  */
 function beyond(a: Listing, b: Listing): number {
   const [near, far] = [reach(a), reach(b)];
@@ -162,12 +163,15 @@ function furthest(group: Listing[], size: Map<string, number>): Listing {
   });
 }
 
-/** The listing of the file with most of the board's trains, the earliest of two that have as many. */
+/**
+ * Whose time counts: the file's with most of the board's trains, if it has twice as many as the one with the
+ * earliest time. Else the earliest (at Ljubljana, from Germany's and Austria's files): nobody should miss the train.
+ */
 function mainFile(group: Listing[], size: Map<string, number>): Listing {
-  return group.reduce((a, b) => {
-    const more = (size.get(b.feed) ?? 0) - (size.get(a.feed) ?? 0);
-    return more > 0 || (!more && b.leaves < a.leaves) ? b : a;
-  });
+  const trains = (l: Listing) => size.get(l.feed) ?? 0;
+  const main = group.reduce((a, b) => (trains(b) > trains(a) ? b : a));
+  const first = group.reduce((a, b) => (b.leaves < a.leaves ? b : a));
+  return trains(main) >= 2 * trains(first) ? main : first;
 }
 
 /**
@@ -222,8 +226,12 @@ function opposite({ row: a }: Listing, { row: b }: Listing): boolean {
   return distanceM(aTo, bFrom) < together && distanceM(bTo, aFrom) < together;
 }
 
+/** "fr" of "fr-sncf-tgv-intercites-ter". */
+const country = (l: Listing) => l.feed.split("-")[0];
+
 /**
- * Joins the listings of one long-distance train that two files have at different times. Not when a
+ * Joins the listings of one long-distance train that two countries' files have at different times. Not two files
+ * of one country: two operators there may both have a train 9250, one to Milano, one to Marseille. Not when a
  * file has the number twice: it may mean two trains. Nor with a live report: whether it is about the
  * other file's time, nobody knows.
  */
@@ -248,8 +256,11 @@ function despiteTimes(groups: Listing[][]): Listing[][] {
   }
   return near.flatMap((n) => {
     const all = n.flat();
+    const countries = n.flatMap((group) => [...new Set(group.map(country))]);
     const joined =
-      new Set(all.map((l) => l.feed)).size === all.length && !all.some((l) => reported(l.row));
+      new Set(all.map((l) => l.feed)).size === all.length &&
+      new Set(countries).size === countries.length &&
+      !all.some((l) => reported(l.row));
     return joined ? [all] : n;
   });
 }
