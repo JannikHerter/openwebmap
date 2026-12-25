@@ -54,9 +54,10 @@ Options looked at:
   the other one stops too, and both are asked again one after the other with Valhalla's second pass.
   Whatever is cheaper or faster than it, or mostly the same, isn't offered as an alternative. Of
   288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
-- **The searches' queues start at 0**, not at the bound for the whole route: they don't sort what costs less than their
-  start. A start in the sea, 28 km from the next road, cost a little less than nothing, and its route was 0.43 % dearer
-  than the best. Without a departure time, none of 289 car trips of 300–1,100 km without a customs post is dearer with the bounds.
+- **With the bounds the searches' queues start at 0**, not at the bound for the whole route: they don't sort what costs
+  less than their start. A start in the sea, 28 km from the next road, cost less than nothing (Valhalla rounds its score), and its
+  route was 0.43 % dearer than the best. Without a departure time and live speeds, none of 289 car trips of 300–1,100 km
+  without a customs post is dearer with the bounds.
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking

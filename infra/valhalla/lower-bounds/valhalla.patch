@@ -569,7 +569,7 @@ index b52bc51..bf8db6f 100644
        // (such road lies in a small connectivity component that is not connected to other locations)
        // we should leave only high reachability candidates and try to route again
 diff --git a/src/thor/unidirectional_astar.cc b/src/thor/unidirectional_astar.cc
-index b1b882f..eb02bad 100644
+index b1b882f..bb713b1 100644
 --- a/src/thor/unidirectional_astar.cc
 +++ b/src/thor/unidirectional_astar.cc
 @@ -11,16 +11,14 @@ using namespace valhalla::baldr;
@@ -655,8 +655,8 @@ index b1b882f..eb02bad 100644
    }
 +  if (bounds_) {
 +    // Not the bound for the whole route: what costs less than the queue's minimum comes out of it in
-+    // any order. A start many kilometers from any road can cost a little less than nothing, as its
-+    // distance to the road is a difference of large numbers.
++    // any order. A start many kilometers from any road can cost less than nothing: its score is a
++    // difference of large, rounded numbers.
 +    mincost = 0.f;
 +  }
    edgelabels_.reserve(std::min(max_reserved_labels_count_, kInitialEdgeLabelCountAstar));
