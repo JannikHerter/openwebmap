@@ -58,8 +58,10 @@ const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<
 };
 
 /**
- * MeteoAlarm's countries whose warnings carry an outline, all or some of them. The others' name
- * their area by a code, and we may not use its outlines yet (weather.md#meteoalarm).
+ * MeteoAlarm's countries whose warnings we can place, all or some of them: they carry an outline, or
+ * name an administrative area OSM has (weather.md#outlines-from-openstreetmap). The others' areas
+ * are codes whose outlines we may not use yet. "part" also for a country with a rule (be, ie, ro)
+ * until a real warning for its land was seen.
  */
 const WARNING_OUTLINES: Record<string, Cell> = {
   no: "whole",
@@ -70,8 +72,22 @@ const WARNING_OUTLINES: Record<string, Cell> = {
   ee: "whole",
   si: "whole",
   ad: "whole",
-  fr: "part",
+  bg: "whole",
+  cz: "whole",
+  fr: "whole",
+  hu: "whole",
+  it: "whole",
+  lt: "whole",
+  sk: "whole",
   lv: "part",
+  be: "part",
+  fi: "part",
+  hr: "part",
+  ie: "part",
+  md: "part",
+  pl: "part",
+  pt: "part",
+  ro: "part",
 };
 
 /**

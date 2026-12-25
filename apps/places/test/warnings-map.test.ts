@@ -31,8 +31,7 @@ const warned = (
   severity: WeatherWarning["severity"] = "moderate",
 ): DrawnWarning => ({
   warning: { id, group: "WIND", severity, headline: "Sturm", description: "Text", source: "dwd" },
-  area: {},
-  polygons: () => polygons,
+  parts: [{ area: {}, polygons: () => polygons }],
 });
 
 const feed = (country: string, more: Partial<MapFeed> = {}): MapFeed => ({
@@ -82,6 +81,28 @@ describe("the areas on the map", () => {
     expect(points(coarse)).toBeLessThanOrEqual(500);
     for (const map of [fine, coarse])
       for (let i = 0; i < 30; i++) expect(ringsOf(map, i)).toHaveLength(2);
+  });
+
+  it("simplifies an area once, however many warnings and answers need it", () => {
+    let read = 0;
+    const part = (x: number) => ({
+      area: {},
+      polygons: () => {
+        read++;
+        return [[circle(x, 50, 0.4)]];
+      },
+    });
+    const parts = [part(10), part(12), part(14)];
+    const warnings = Array.from({ length: 100 }, (_, i) => ({
+      warning: warned(`w${i}`, []).warning,
+      parts: i % 2 ? parts : parts.slice(1),
+    }));
+    const store = new WarningsMap();
+    const input = { warnings, feeds: [], countries: [] };
+    const first = store.build(input, NOW, 50);
+    expect(store.build(input, NOW, 50)).toEqual(first);
+    expect(first.shapes.map((shape) => shape.length)).toEqual([2, 3]);
+    expect(read).toBe(3);
   });
 
   it("keeps a warning whose whole area is tiny", () => {

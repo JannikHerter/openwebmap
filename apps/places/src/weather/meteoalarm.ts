@@ -221,6 +221,9 @@ function fromEumetnet(ids: string[], codes: CodeAreas): Placed {
   return best;
 }
 
+/** More codes than this in one `<area>` are no list of areas: it counts as one without an outline. */
+const MAX_CODES = 1_000;
+
 /** An info block's areas: polygons, or (a file may ask for them) the outlines of its codes. */
 function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean) {
   const parts: Shape[][] = [];
@@ -238,6 +241,12 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
       const rings = texts.map(parsePolygon).filter((r) => r !== undefined);
       if (rings.length < texts.length) unplaced++;
       if (rings.length) parts.push([shapeOf(rings.map((r) => [r]))]);
+      continue;
+    }
+    // (a feed gone wrong: the longest list seen has 30)
+    if (ids.length > MAX_CODES) {
+      key.push(`${ids.length} codes`);
+      unplaced++;
       continue;
     }
     key.push(ids.join());
@@ -304,6 +313,8 @@ export function parseCap(
     infos: { info: XmlNode; lang: string }[];
   }
   const groups = new Map<string, Group>();
+  /** How often a language has said the same. */
+  const times = new Map<string, number>();
   for (const info of childrenOf(alert, "info")) {
     const parameter = (name: string) => {
       const found = childrenOf(info, "parameter").find((p) => textOf(p, "valueName") === name);
@@ -320,8 +331,10 @@ export function parseCap(
     const expires = iso(textOf(info, "expires"));
     const lang = (textOf(info, "language") ?? "en").toLowerCase();
     // the same twice in one language: two warnings
-    let key = JSON.stringify([severity, group, onset, expires, area.key]);
-    while (groups.get(key)?.infos.some((g) => g.lang === lang)) key += "+";
+    const same = JSON.stringify([severity, group, onset, expires, area.key]);
+    const nth = times.get(`${lang} ${same}`) ?? 0;
+    times.set(`${lang} ${same}`, nth + 1);
+    const key = `${nth} ${same}`;
     const known = groups.get(key);
     if (known) {
       known.infos.push({ info, lang });
@@ -332,7 +345,7 @@ export function parseCap(
 
   for (const { severity, group, onset, expires, area, infos } of groups.values()) {
     const ends = expires ? Date.parse(expires) : Number.POSITIVE_INFINITY;
-    out.unplaced.push(...Array<number>(area.unplaced).fill(ends));
+    for (let i = 0; i < area.unplaced; i++) out.unplaced.push(ends);
     if (!area.shapes.length) continue;
     const primary = (lang: string) => lang.split("-")[0] as string;
     // the service's own language first; English is its translation
@@ -367,6 +380,7 @@ export function parseCap(
       issued,
       // the outline isn't the service's, so its own words for the area belong to it
       ...(area.osmArea ? { osmArea: area.osmArea.slice(0, 1000) } : {}),
+      ...(area.osmArea && area.unplaced ? { osmAreaPart: true } : {}),
       lang: primary(own.lang),
       ...(Object.keys(translations).length ? { translations } : {}),
       ...(onset ? { onset } : {}),

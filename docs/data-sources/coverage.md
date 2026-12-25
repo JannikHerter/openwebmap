@@ -11,52 +11,52 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Albania | ◐ | – | – | – | – | – | – | – | – | – | – | ◐ |
 | Andorra | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Austria | ◐ | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
-| Belgium | – | – | ◐ | ◐ | ◐ | ✅ | ◐ | ◐ | ◐ | ✅ | – | ✅ |
+| Belgium | – | – | ◐ | ◐ | ◐ | ✅ | ◐ | ◐ | ◐ | ✅ | ◐ | ✅ |
 | Bosnia & Herzegovina | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Bulgaria | – | – | – | – | – | – | – | – | – | – | – | ◐ |
-| Croatia | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Bulgaria | – | – | – | – | – | – | – | – | – | – | ✅ | ◐ |
+| Croatia | ◐ | – | – | – | – | – | – | – | – | – | ◐ | ✅ |
 | Cyprus | – | – | – | – | – | – | – | – | – | – | – | – |
-| Czechia | ◐ | – | – | – | – | ✅ | – | – | – | – | – | ✅ |
+| Czechia | ◐ | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
 | Denmark | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Estonia | – | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
 | Faroe Islands | – | – | – | – | – | – | – | – | – | – | – | – |
-| Finland | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
-| France | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | ◐ | ✅ |
+| Finland | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | ◐ | ✅ |
+| France | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | ✅ | ✅ |
 | Germany | ✅ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | – | ◐ | ✅ | ✅ | ✅ |
 | Gibraltar | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Greece | – | – | – | – | – | – | – | – | – | – | – | – |
 | Guernsey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Hungary | – | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Hungary | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Iceland | ◐ | – | – | ✅ | – | – | – | – | – | – | – | ✅ |
-| Ireland | ✅ | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Ireland | ✅ | – | – | – | – | – | – | – | – | – | ◐ | ✅ |
 | Isle of Man | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Italy | ◐ | – | – | ◐ | – | – | – | ✅ | – | – | – | ◐ |
+| Italy | ◐ | – | – | ◐ | – | – | – | ✅ | – | – | ✅ | ◐ |
 | Jersey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Kosovo | – | – | – | – | – | – | – | – | – | – | – | ◐ |
 | Latvia | ◐ | – | – | – | – | – | – | – | – | – | ◐ | ✅ |
 | Liechtenstein | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
-| Lithuania | – | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
+| Lithuania | – | – | – | ✅ | ✅ | – | – | – | – | – | ✅ | ✅ |
 | Luxembourg | ✅ | – | ◐ | ◐ | ◐ | ✅ | ✅ | ◐ | – | – | ✅ | ✅ |
 | Malta | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Moldova | – | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Moldova | – | – | – | – | – | – | – | – | – | – | ◐ | ✅ |
 | Monaco | – | – | – | – | – | ✅ | – | – | – | – | – | ✅ |
 | Montenegro | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Netherlands | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | – | ◐ | – | ✅ | ✅ |
 | North Macedonia | – | – | – | – | – | – | – | – | – | – | – | – |
 | Norway | ✅ | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
-| Poland | ◐ | ◐ | – | – | – | – | – | – | – | – | – | ✅ |
-| Portugal | ◐ | – | – | – | – | ✅ | – | ✅ | – | – | – | ✅ |
-| Romania | – | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Poland | ◐ | ◐ | – | – | – | – | – | – | – | – | ◐ | ✅ |
+| Portugal | ◐ | – | – | – | – | ✅ | – | ✅ | – | – | ◐ | ✅ |
+| Romania | – | – | – | – | – | – | – | – | – | – | ◐ | ✅ |
 | San Marino | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Serbia | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Slovakia | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Slovakia | ◐ | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Slovenia | ◐ | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Spain | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | – | ✅ |
 | Sweden | ✅ | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 48** | 9 ✅ 14 ◐ | 1 ✅ 4 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
+| **All 48** | 9 ✅ 14 ◐ | 1 ✅ 4 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 19 ✅ 9 ◐ | 39 ✅ 4 ◐ |
 
 <!-- /table -->
 
@@ -82,7 +82,8 @@ What the columns mean, and what ◐ stands for:
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
-  the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them say where they hold.
+  the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them
+  can be placed on the map (not those for the sea, say), or no real one was seen yet (Belgium, Ireland, Romania).
 
 Low-emission zones come from OpenStreetMap everywhere ([lez.md](lez.md)). Street photos, place
 photos and reviews are Europe-wide too, as far as people have added them.

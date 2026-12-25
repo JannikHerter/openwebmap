@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WarningStore } from "../src/weather/dwd.ts";
 import { MeteoAlarm, parseCap } from "../src/weather/meteoalarm.ts";
 import {
   AREA_PRECISION,
   AREA_RULES,
+  byType,
   foldName,
   loadOsmAreas,
   OsmAreas,
@@ -126,6 +127,38 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
     const { warnings, unplaced } = parseCap(cap, "x", undefined, { osm });
     expect(warnings).toMatchObject([{ warning: { osmArea: "powiat poznański, Zatoka" } }]);
     expect(unplaced).toEqual([ENDS]);
+    expect(warnings[0]?.warning.osmAreaPart).toBe(true);
+    const [whole] = parseCap(capFor(POZNAN), "x", undefined, { osm }).warnings;
+    expect(whole?.warning.osmAreaPart).toBeUndefined();
+  });
+
+  it("doesn't look at a list of codes that is far too long", () => {
+    const asked: number[] = [];
+    const counting = Object.assign(Object.create(osm) as OsmAreas, {
+      place: (ids: string[], name: string) => {
+        asked.push(ids.length);
+        return osm.place(ids, name);
+      },
+    });
+    const ids = Array.from({ length: 60_000 }, (_, i) => `EMMA_ID:PL${i}`);
+    const cap = capFor(POZNAN, ["Everything", ...ids]);
+    const { warnings, unplaced } = parseCap(cap, "x", undefined, { osm: counting });
+    expect(warnings).toHaveLength(1);
+    expect(unplaced).toEqual([ENDS]);
+    // (the fixture has the area in two languages)
+    expect(new Set(asked)).toEqual(new Set([1]));
+  });
+
+  it("sorts codes by type without copying the list for each", () => {
+    const set = vi.spyOn(Map.prototype, "set");
+    const types = byType([
+      ...Array.from({ length: 1_000 }, (_, i) => `EMMA_ID:PL${i}`),
+      "NUTS3:PL418",
+    ]);
+    const stored = set.mock.calls.length;
+    set.mockRestore();
+    expect(types.map((list) => list.length)).toEqual([1_000, 1]);
+    expect(stored).toBe(2);
   });
 
   it("prefers them to EUMETNET's; a warning with one of those stays coded", () => {

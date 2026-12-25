@@ -652,7 +652,8 @@
     <string name="wxFire">Waldbrandgefahr</string>
     <string name="wxDrought">Trockenheit</string>
     <string name="wxIssued">ausgegeben %1$s</string>
-    <string name="wxOsmArea">Vom Dienst genanntes Gebiet: %1$s. Als Umriss dient dessen Verwaltungsgrenze aus OpenStreetMap.</string>
+    <string name="wxOsmArea">Vom Dienst genanntes Gebiet: %1$s. Der Umriss stammt aus Verwaltungsgrenzen in OpenStreetMap.</string>
+    <string name="wxOsmAreaPart">Nicht alle diese Gebiete sind auf der Karte eingezeichnet, die Warnung gilt aber für alle.</string>
     <string name="wxSourceMeteoalarm">Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0)</string>
     <string name="wxWarnings">Wetterwarnungen</string>
     <string name="wxMapTime">Zeitraum der Warnungen</string>

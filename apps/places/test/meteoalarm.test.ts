@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WarningStore } from "../src/weather/dwd.ts";
 import {
   MeteoAlarm,
@@ -169,6 +169,20 @@ describe("CAP files", () => {
     expect(
       parseCap(both("True"), "x", undefined, { eumetnet: codes }).warnings[0]?.shapes,
     ).not.toEqual([outline]);
+  });
+
+  it("makes a warning each of blocks that say the same, paired by language", () => {
+    const [block = ""] = /<info>[\s\S]*<\/info>/.exec(CAP) ?? [];
+    // (a feed gone wrong can repeat one thousands of times)
+    const get = vi.spyOn(Map.prototype, "get");
+    const { warnings } = parseCap(CAP.replace(block, block.repeat(50)), "x", undefined);
+    const lookups = get.mock.calls.length;
+    get.mockRestore();
+    expect(warnings).toHaveLength(50);
+    for (const { warning } of warnings)
+      expect([warning.lang, Object.keys(warning.translations ?? {})]).toEqual(["de", ["en"]]);
+    // a few for each block, not one for each block before it
+    expect(lookups).toBeLessThan(50 * 3 * 10);
   });
 
   it("refuses broken polygons", () => {

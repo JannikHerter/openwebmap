@@ -754,6 +754,8 @@ export interface WeatherWarning {
    * outline is an administrative boundary from OSM. The apps show both facts with the warning.
    */
   osmArea?: string;
+  /** Not all of `osmArea` has an outline: the warning also holds where the map doesn't draw it. */
+  osmAreaPart?: true;
   /**
    * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
    * with German and English as translations). GeoSphere's have none: headline "". MeteoAlarm's

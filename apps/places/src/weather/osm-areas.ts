@@ -217,7 +217,9 @@ export function byType(ids: readonly string[]): string[][] {
   const types = new Map<string, string[]>();
   for (const id of new Set(ids)) {
     const type = id.slice(0, id.indexOf(":"));
-    types.set(type, [...(types.get(type) ?? []), id]);
+    const list = types.get(type);
+    if (list) list.push(id);
+    else types.set(type, [id]);
   }
   return [...types.values()];
 }

@@ -93,7 +93,19 @@ test("a warning with an outline from OSM says so, with the area in the service's
   });
   const card = await screen.findByRole("region", { name: "Weather warnings" });
   expect(card.textContent).toContain(
-    "Area named by the service: powiat <b>poznański</b>. The outline we use is that administrative boundary in OpenStreetMap.",
+    "Area named by the service: powiat <b>poznański</b>. The outline comes from administrative boundaries in OpenStreetMap.",
+  );
+  expect(card.textContent).not.toContain("Not all of these areas");
+});
+
+test("a warning of which only some areas have an outline says that it holds for all", async () => {
+  const cahul = { ...meteoalarm, osmArea: "Cahul, Comrat", osmAreaPart: true } as const;
+  await openApp("/?place=28.19,45.91&name=Cahul", {
+    routes: { [WARNINGS]: { warnings: [cahul] } satisfies WarningsResponse },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toContain(
+    "Cahul, Comrat. The outline comes from administrative boundaries in OpenStreetMap. Not all of these areas are drawn on the map, but the warning is for all of them.",
   );
 });
 

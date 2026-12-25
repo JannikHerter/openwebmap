@@ -41,7 +41,8 @@ a new country in `regions.sh` is polled without a change here).
   neighbour's area reaches across (`imagery-coverage.json`'s outlines, ~300 m).
 - **Languages:** the service's own and, of the others in the file, the apps' six. A card shows
   the UI language's text, else English, else the service's own.
-- **Not used:** `altitude`/`ceiling` (a Swiss warning may hold only below 800 m; its text says so).
+- **Not used:** `altitude`/`ceiling` (a Swiss warning may hold only below 800 m; its text says so). The card and the
+  map show such a warning for its whole area, at every height.
 
 **Terms** ([§5](https://meteoalarm.org/en/live/page/terms-and-conditions), last updated
 2024-03-15, read 2026-12-23): "All Information on the MeteoAlarm Website may be used and
@@ -50,7 +51,7 @@ License (CC BY 4.0), along with the following additional requirements". How we m
 
 | Requirement | Here |
 |---|---|
-| Modified information only together with the original | our translated type above the service's own text, uncut. With an outline from OSM: the area in the service's own words, and that the outline is an administrative boundary from OpenStreetMap |
+| Modified information only together with the original | our translated type above the service's own text, uncut. With an outline from OSM: the area in the service's own words, and that the outline comes from administrative boundaries in OpenStreetMap |
 | Several countries: source "EUMETNET – MeteoAlarm"; one country: the national service's name | both, with every warning (the service by MeteoAlarm's list of providers, as a file's `senderName` may be a forecaster's name) |
 | The time of issue | next to the service (`sent`) |
 | A link to www.meteoalarm.org | in the source lines |
@@ -203,13 +204,14 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   time and 0.35 s after a poll. An answer is kept for 30 s for all users.
   With OSM's outlines the recorded feeds of 2026-12-23 give 98 warnings instead of 69 and **43 kB gzipped** instead
   of 24. Made-up storms of warnings for these areas alone: 400 for one area each 67 kB gzipped, built in
-  0.15 s; 400 for three each 97 kB, 0.3 s; 4,000 for three each (every area several times) 79 kB, but 3 s of CPU at the first time and
-  1.7 s for each later answer, on a very busy machine.
+  0.15 s; 400 for three each 97 kB, 0.3 s; 4,000 for three each (every area several times) 79 kB, 0.5 s of CPU at the first time and
+  0.1 s for each later answer, on a very busy machine. Each area is simplified and encoded once, however many warnings share it.
 - **`GET /api/places/v1/warnings/areas?id=…`** (1 to 50 ids): the full texts and the areas as
   published, or [OSM's outline](#outlines-from-openstreetmap) of the administrative area the warning names. A tap on
   the map asks for them, shows the texts uncut and draws that area as a
   dashed line. A warning with OSM's outline has `osmArea`, the area in the service's own words: the card shows it and says
-  where the outline is from. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
+  where the outline is from. `osmAreaPart` says that some of these areas have no outline: the card adds that the warning is
+  for all of them. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
   exact areas the same way.
 - **Not available is not "no warning".** `gaps` names the countries whose warnings the map can't
   show, or not all of them. They are hatched in grey, the legend names those in view, a tap says
@@ -236,7 +238,7 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
 | DWD, KNMI, GeoSphere Austria | CC BY 4.0: name the source, link the licence, say what was changed | credit on the map and in the legend, "The areas are simplified" |
 | MeteoLux | CC0 | credited all the same |
 | MeteoAlarm, areas in the warnings | [§5](https://meteoalarm.org/en/live/page/terms-and-conditions) lets everyone redistribute the "Information". Modified, it "must be redistributed along with the same Information without any material change" | the simplified area only together with the exact one and the text, one tap away, with service, time of issue, link and disclaimer |
-| MeteoAlarm, areas named by a code, outline from OSM | the warning as above; the outline is ours to give, under the ODbL | the service's text and its own words for the area, with a note that the outline is an administrative boundary from OpenStreetMap |
+| MeteoAlarm, areas named by a code, outline from OSM | the warning as above; the outline is ours to give, under the ODbL | the service's text and its own words for the area, with a note that the outline comes from administrative boundaries in OpenStreetMap, and that not all areas are drawn where one is missing |
 | MeteoAlarm, EUMETNET's outlines of the area codes | "Content" of EUMETNET (§4), no licence to pass it on | **never sent**, also not with `PLACES_METEOALARM_AREAS=1`: the country is a gap (`areas`). [Asked](licence-requests.md#meteoalarms-area-outlines) |
 
 MeteoAlarm's "at most ten minutes, five on average" holds: 4 minutes for our poll, 30 s for the
