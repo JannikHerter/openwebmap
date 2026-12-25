@@ -107,9 +107,12 @@ fn is_zero(v: &u32) -> bool {
 pub fn rescoring_terms(terms: Vec<String>, postcode: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(terms.len() + 2);
     let pc = postcode.map(|pc| [crate::text::norm_phrase(pc), crate::text::norm_postcode(pc)]);
-    for t in pc.into_iter().flatten().chain(terms) {
-        // (the postcode's two are first)
-        if !t.is_empty() && !out.iter().take(2).any(|pc| *pc == t) {
+    out.extend(pc.into_iter().flatten().filter(|t| !t.is_empty()));
+    out.dedup();
+    let n = out.len();
+    for t in terms {
+        // (one of them may be there twice, as in the file)
+        if !t.is_empty() && !out[..n].contains(&t) {
             out.push(t);
         }
     }
@@ -246,6 +249,8 @@ mod tests {
         let t = rescoring_terms(vec!["amsterdam".into()], Some("1012 AB"));
         assert_eq!(t, ["1012 ab", "1012ab", "amsterdam"]);
         assert_eq!(rescoring_terms(vec![String::new()], None), Vec::<String>::new());
+        let twice = ["antwerpen", "borgerhout", "antwerpen"].map(String::from);
+        assert_eq!(rescoring_terms(twice.to_vec(), None), twice, "a municipality called like its county");
     }
 
     #[test]

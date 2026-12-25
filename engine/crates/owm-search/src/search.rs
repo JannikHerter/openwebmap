@@ -2280,8 +2280,9 @@ fn city_named(
 }
 
 /// The names typed that an address has only among its terms (folded), such as the municipality of
-/// its village: no name of its county, state or country, nor its postcode. None when all that is
-/// typed is a name of the address: then the town itself is meant.
+/// its village: no name of its county, state or country, nor its postcode. (Antwerpen, a municipality
+/// called like its county, is there twice.) None when all that is typed is a name of the address: then
+/// the town itself is meant.
 fn towns_around(
     e: &dyn Index,
     missing: &Missing,
@@ -2296,27 +2297,27 @@ fn towns_around(
     let (qq, own) = (format!(" {} ", q.norm), format!(" {own} "));
     let cc = info.cc.to_lowercase();
     let pc = info.pc.as_ref().map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]);
-    let mut named: Vec<String> = info
-        .r
-        .iter()
-        .filter(|t| {
-            let pat = format!(" {t} ");
-            !t.is_empty() && qq.contains(&pat) && !own.contains(&pat)
-        })
-        .filter(|t| **t != cc && !pc.iter().flatten().any(|pc| pc == *t))
-        .cloned()
-        .collect();
+    let mut named: Vec<String> = Vec::new();
+    for t in &info.r {
+        let pat = format!(" {t} ");
+        let typed = !t.is_empty() && qq.contains(&pat) && !own.contains(&pat);
+        if typed && *t != cc && !pc.iter().flatten().any(|pc| pc == t) && !named.contains(t) {
+            named.push(t.clone());
+        }
+    }
+    let twice = |t: &String| info.r.iter().filter(|x| *x == t).count() > 1;
     if !named.is_empty()
         && let Some(names) = e.country_names(&cc)
     {
-        named.retain(|t| !names.values().any(|n| text::norm_phrase(n) == *t));
+        named.retain(|t| twice(t) || !names.values().any(|n| text::norm_phrase(n) == *t));
     }
-    for id in info.a.iter().filter(|id| **id != 0) {
+    for (i, id) in info.a.iter().enumerate().filter(|(_, id)| **id != 0) {
         if named.is_empty() {
             break;
         }
+        let county = i >= 3;
         let names = part_names(e, missing, cache, *id)?;
-        named.retain(|t| !names.iter().any(|n| text::norm_phrase(n) == *t));
+        named.retain(|t| county && twice(t) || !names.iter().any(|n| text::norm_phrase(n) == *t));
     }
     Ok(named)
 }

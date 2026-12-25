@@ -806,6 +806,12 @@ fn the_municipality_of_a_village_is_typed() {
         // the town has the street, but not the number that its municipality's village has
         (13, "Rue Longue", "9", 0.00001, r#""city":"Ougrée","other":["Seraing"]"#, 5.53),
         (14, "Rue Longue", "2", 0.00001, r#""city":"Seraing""#, 5.5),
+        // a municipality called like its province: a house there, and one elsewhere in the province
+        (15, "Rue de Dave", "4", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
+        (16, "Rue de Dave", "4", 0.00001, r#""city":"Anseremme","county":"Namur","other":["Dinant"]"#, 4.91),
+        // a village called like a town of another province, and a name that is a town's only in France
+        (18, "Rue Large", "8", 0.00001, r#""city":"Recogne","suburb":"Morlanwelz","other":["Seraing"]"#, 4.6),
+        (17, "Rue Large", "6", 0.00001, r#""city":"Halle","county":"Antwerpen","other":["Zoersel","Givet"]"#, 4.6),
     ] {
         dump.push(format!(
             r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","importance":{importance},"housenumber":"{hn}","address":{{"street":"{street}",{address},"state":"Wallonie"}},"country_code":"be","centroid":[{lon},50.6]}}]}}"#
@@ -817,6 +823,23 @@ fn the_municipality_of_a_village_is_typed() {
     }
     // the arrondissement Dinant, which the village's address names besides its municipality
     dump.extend([municipality("be", 26, "Dinant", 7), municipality("be", 27, "Ciney", 8)]);
+    let of = |line: String, county: &str| {
+        line.replace(r#""country_code""#, &format!(r#""address":{{"county":"{county}"}},"country_code""#))
+    };
+    dump.push(of(municipality("be", 40, "Halle", 8), "Vlaams-Brabant"));
+    dump.push(of(municipality("be", 41, "Zoersel", 8), "Antwerpen"));
+    dump.push(municipality("fr", 42, "Givet", 8));
+    // (no border: a park with the level of the town that owns it)
+    dump.push(municipality("be", 45, "Rue Basse", 8).replace(r#""place","osm_value":"town""#, r#""leisure","osm_value":"park""#));
+    // two streets without houses, the more important one only in the province
+    for (id, importance, address) in [
+        (43, 0.05, r#""city":"Jambes","county":"Namur","other":["Namur"]"#),
+        (44, 0.08, r#""city":"Dinant","county":"Namur""#),
+    ] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"highway","osm_value":"residential","address_type":"street","importance":{importance},"name":{{"name":"Rue Courte"}},"address":{{{address}}},"country_code":"be","centroid":[5.{id},50.6]}}]}}"#
+        ));
+    }
     dump.push(
         r#"{"type":"Place","content":[{"place_id":28,"object_type":"W","object_id":28,"osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"1","address":{"street":"Rue Verte","city":"Chevetogne","other":["Ciney","Dinant"]},"country_code":"be","centroid":[5.12,50.2]}]}"#.to_string(),
     );
@@ -856,6 +879,8 @@ fn the_municipality_of_a_village_is_typed() {
         ("q=Rue+Haute+1+Ougr%C3%A9e", 11),
         ("q=Rue+Longue+9+Seraing", 13),
         ("q=Rue+Longue+9+Ougr%C3%A9e+Seraing", 13),
+        ("q=Rue+de+Dave+4+Namur", 15),
+        ("q=Rue+Courte+Namur", 43),
         // a town's name alone is the town
         ("q=Wavre-Sainte-Catherine", 30),
         ("q=Sint-Katelijne-Waver", 30),
@@ -870,6 +895,10 @@ fn the_municipality_of_a_village_is_typed() {
     assert!(has(r#""morlanwelz mariemont","wallonie","morlanwelz"]"#), "{terms:?}");
     assert!(has(r#""ougree","wallonie","seraing"]"#), "{terms:?}");
     assert!(has(r#""chevetogne","ciney"]"#), "{terms:?}");
+    assert!(has(r#""jambes","namur","wallonie","namur"]"#), "{terms:?}");
+    // (the municipality is the suburb)
+    assert!(has(r#""recogne","wallonie"]"#), "{terms:?}");
+    assert!(has(r#""halle","wallonie","zorsel"]"#), "{terms:?}");
     assert!(has(r#""spiere helkijn espierres helchin","espierres helchin","spiere helkijn"]"#), "{terms:?}");
     assert!(!has(r#""seraing","morlanwelz"]"#) && !has(r#""morlanwelz","seraing"]"#), "{terms:?}");
     assert!(!terms.iter().any(|t| t.contains("basse") || t.contains("be wal")), "{terms:?}");

@@ -585,18 +585,17 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
     })
 }
 
-/// The names of an address's context that may be areas its parts don't say: the municipality
-/// "Seraing" of a house whose city is its village Ougrée. Also in Latin letters. There are regions'
-/// codes ("BE-WAL") and other streets' names among them too (`translations_of_another_street`): the
-/// build keeps a municipality's.
-fn areas(others: &[String], parts: &[Names; 6], country: &str) -> Vec<String> {
+/// The names of an address's context that may be areas its locality, district and city don't say: the
+/// municipality "Seraing" of a house whose city is its village Ougrée. (A county or state may be
+/// called like the municipality: Antwerpen.) There are regions' codes ("BE-WAL") and other streets'
+/// names among them too (`translations_of_another_street`): the build keeps a municipality's.
+fn areas(others: &[String], parts: &[Names; 6]) -> Vec<String> {
     let said: HashSet<String> =
-        parts[1..].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
+        parts[1..4].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
     let mut out: Vec<String> = others
         .iter()
-        .flat_map(|n| [Some(n.clone()), translit::latin(n, country)])
-        .flatten()
         .filter(|n| n.chars().any(char::is_alphabetic) && !said.contains(&text::norm_phrase(n)))
+        .cloned()
         .collect();
     out.sort_unstable();
     out.dedup();
@@ -751,7 +750,11 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         for names in &mut parts {
             add_latin(names, None, &p.country);
         }
-        p.areas = areas(&p.areas, &parts, &p.country);
+        // (not kept where the build wouldn't know a municipality)
+        p.areas = match countries::municipality(&p.country) {
+            Some(_) => areas(&p.areas, &parts),
+            None => Vec::new(),
+        };
         for (i, names) in parts.into_iter().enumerate() {
             if !names.is_empty() {
                 p.parts[i] = Some(names);
@@ -880,9 +883,10 @@ mod tests {
         };
         // not what the city says already, nor a number
         assert_eq!(areas("be", r#""city":"Ougrée","other":["Seraing","Ougrée","5"]"#), ["Seraing"]);
-        // in Latin letters, as the parts are
-        let latin = translit::latin("Μαραθώνας", "gr").unwrap();
-        assert!(areas("gr", r#""city":"Βαρνάβας","other":["Μαραθώνας"]"#).contains(&latin));
+        // the county may have the municipality's name
+        assert_eq!(areas("be", r#""city":"Borgerhout","county":"Antwerpen","other":["Antwerpen"]"#), ["Antwerpen"]);
+        // a country whose municipalities countries.json doesn't know
+        assert!(areas("gr", r#""city":"Βαρνάβας","other":["Μαραθώνας"]"#).is_empty());
     }
 
     /// The street names of an address line of the dump, and whether its context has `name`.

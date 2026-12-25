@@ -20,7 +20,7 @@
 //! by which thread came first.
 
 use std::cmp::Ordering as CmpOrdering;
-use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, hash_map};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -511,63 +511,98 @@ struct Parsed {
     municipalities: Municipalities,
 }
 
-/// The names of the dump's municipalities (`countries::municipality`), as hashes: what tells a
-/// village's municipality from the other names in an address's context, such as another street's.
+/// The names of the dump's municipalities (`countries::municipality`): what tells a village's
+/// municipality from the other names in an address's context, such as another street's. Kept as
+/// hashes, 8 bytes instead of a text: a planet has millions.
 #[derive(Default)]
 struct Municipalities {
-    /// (8 bytes instead of a text: a planet has millions)
-    names: HashSet<u64>,
+    /// the county and state of each municipality of a name (0 = the dump says none)
+    places: HashMap<u64, Vec<[u64; 2]>>,
     /// names of larger areas: France's arrondissements are called like their main town
     larger: HashSet<u64>,
 }
 
 impl Municipalities {
-    fn hash(country: &str, folded: &str) -> u64 {
+    fn hash(country: &str, name: &str) -> u64 {
         let mut h = DefaultHasher::new();
-        (country, folded).hash(&mut h);
+        (country, text::norm_phrase(name)).hash(&mut h);
         h.finish()
+    }
+
+    /// A county and a state, by their default names.
+    fn within(country: &str, parts: [Option<&Names>; 2]) -> [u64; 2] {
+        parts.map(|p| p.and_then(|n| n.get("default")).map_or(0, |n| Self::hash(country, n)))
     }
 
     fn add(&mut self, p: &Place) {
         let (Some(level), Some(own)) = (p.level, countries::municipality(&p.country)) else { return };
-        let names = p.names.values().map(|n| Self::hash(&p.country, &text::norm_phrase(n)));
+        let names = p.names.values().map(|n| Self::hash(&p.country, n));
         match level.cmp(&own) {
             CmpOrdering::Less => self.larger.extend(names),
-            CmpOrdering::Equal => self.names.extend(names),
+            CmpOrdering::Equal => {
+                // (`Place.parts` has the street before `Address.parts`)
+                let at = Self::within(&p.country, [COUNTY, STATE].map(|i| p.parts[i + 1].as_ref()));
+                for n in names {
+                    self.places.entry(n).or_default().push(at);
+                }
+            }
             CmpOrdering::Greater => {}
         }
     }
 
     fn merge(&mut self, other: Municipalities) {
-        self.names.extend(other.names);
+        for (name, at) in other.places {
+            self.places.entry(name).or_default().extend(at);
+        }
         self.larger.extend(other.larger);
     }
 
-    /// The municipality among `names`, the further ones of an address in `city`: folded, the longer
+    /// The locality, district or city of an address is a municipality: one of that name is in the address's
+    /// county or, where one of the two has no county, in its state. (Halle in Zoersel is a village,
+    /// though there is a town of Halle in another province.)
+    fn is_in(&self, country: &str, parts: &[Option<Names>; 5]) -> bool {
+        let [county, state] = Self::within(country, [COUNTY, STATE].map(|i| parts[i].as_ref()));
+        let same = |a: u64, b: u64| a == 0 || b == 0 || a == b;
+        parts[..=CITY].iter().flatten().filter_map(|n| n.get("default")).any(|n| {
+            self.places.get(&Self::hash(country, n)).is_some_and(|all| {
+                all.iter().any(|[c, s]| if *c != 0 && county != 0 { *c == county } else { same(*s, state) })
+            })
+        })
+    }
+
+    /// The municipality among `names`, the further ones of an address with these parts: folded, the longer
     /// names first, as the rescoring takes them out of the query one after another. Of one with two names
     /// ("Spiere-Helkijn - Espierres-Helchin") also each of them, but not of a road "Smiltene - Gulbene".
     ///
-    /// None if `city` is a municipality itself: then "Versailles" in an address of Vélizy is the
+    /// None if the address has its municipality already: then "Versailles" in an address of Vélizy is the
     /// arrondissement. In a village (Ougrée in Seraing) that may be there besides the municipality; the
     /// one without a larger namesake is meant.
-    fn among(&self, country: &str, city: &str, names: &[String]) -> Vec<String> {
-        let hash = |n: &str| Self::hash(country, &text::norm_phrase(n));
-        if self.names.contains(&hash(city)) {
-            return Vec::new();
+    fn among(
+        &self,
+        country: &str,
+        names: &[String],
+        parts: impl FnOnce() -> io::Result<[Option<Names>; 5]>,
+    ) -> io::Result<Vec<String>> {
+        let mut found: Vec<(&String, u64)> = names
+            .iter()
+            .map(|n| (n, Self::hash(country, n)))
+            .filter(|(_, h)| self.places.contains_key(h))
+            .collect();
+        if found.is_empty() || self.is_in(country, &parts()?) {
+            return Ok(Vec::new());
         }
-        let mut found: Vec<&String> = names.iter().filter(|n| self.names.contains(&hash(n))).collect();
-        if found.iter().any(|n| !self.larger.contains(&hash(n))) {
-            found.retain(|n| !self.larger.contains(&hash(n)));
+        if found.iter().any(|(_, h)| !self.larger.contains(h)) {
+            found.retain(|(_, h)| !self.larger.contains(h));
         }
         let halves = |n: &String| {
             let halves = n.split(" - ").flat_map(|s| s.split(" / ")).map(text::norm_phrase);
             halves.chain([text::norm_phrase(n)]).collect::<Vec<_>>()
         };
-        let mut out: Vec<String> = found.into_iter().flat_map(halves).collect();
+        let mut out: Vec<String> = found.into_iter().flat_map(|(n, _)| halves(n)).collect();
         out.retain(|n| n.chars().any(char::is_alphabetic));
         out.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         out.dedup();
-        out
+        Ok(out)
     }
 }
 
@@ -863,8 +898,10 @@ fn parse(
     })
 }
 
-/// The city among an address's parts (`Address.parts`).
+/// The city, county and state among an address's parts (`Address.parts`).
 const CITY: usize = 2;
+const COUNTY: usize = 3;
+const STATE: usize = 4;
 
 /// An address: the parts of a place but its street, its country, and the names that may be areas
 /// besides them (`Place::areas`). Many places share one.
@@ -986,21 +1023,6 @@ fn number_addresses(
     let areas: Vec<Vec<String>> =
         areas.into_list().iter().map(|json| Ok(serde_json::from_slice(json)?)).collect::<io::Result<_>>()?;
     let areas_of = |a: &Address| a.areas.checked_sub(1).map(|i| &areas[i as usize]);
-    // of the names besides an address's parts, the municipality's
-    let mut besides: HashMap<(u32, u32, u32), Vec<String>> = HashMap::new();
-    let key = |a: &Address| (a.country, a.parts[CITY], a.areas);
-    for a in list.iter().filter(|a| a.areas != 0) {
-        if let hash_map::Entry::Vacant(new) = besides.entry(key(a)) {
-            let city: Names = match a.parts[CITY] {
-                0 => Names::new(),
-                id => serde_json::from_slice(&parts[id as usize - 1])?,
-            };
-            let city = city.get("default").map_or("", String::as_str);
-            let names = areas_of(a).map_or(&[][..], Vec::as_slice);
-            new.insert(municipalities.among(&codes[a.country as usize], city, names));
-        }
-    }
-    drop(municipalities);
     let mut order: Vec<u32> = (0..list.len() as u32).collect();
     order.sort_unstable_by_key(|i| {
         let a = &list[*i as usize];
@@ -1011,10 +1033,21 @@ fn number_addresses(
             .iter()
             .map(|a| {
                 let a = &list[*a as usize];
-                let parts = a.parts.iter().filter(|id| **id != 0).map(|id| &phrases[*id as usize - 1]);
+                let names_of = || {
+                    let mut out: [Option<Names>; 5] = Default::default();
+                    for (names, id) in out.iter_mut().zip(a.parts).filter(|(_, id)| *id != 0) {
+                        *names = Some(serde_json::from_slice(&parts[id as usize - 1])?);
+                    }
+                    Ok(out)
+                };
+                let municipality = match areas_of(a) {
+                    Some(names) => municipalities.among(&codes[a.country as usize], names, names_of)?,
+                    None => Vec::new(),
+                };
+                let own = a.parts.iter().filter(|id| **id != 0).map(|id| &phrases[*id as usize - 1]);
                 Ok(serde_json::to_string(&address_terms(
-                    parts.chain([&of_country[a.country as usize]]),
-                    besides.get(&key(a)).map_or(&[], Vec::as_slice),
+                    own.chain([&of_country[a.country as usize]]),
+                    &municipality,
                 ))?)
             })
             .collect::<io::Result<Vec<_>>>()
@@ -1052,19 +1085,16 @@ fn number_addresses(
 }
 
 /// What the rescoring compares query words with, besides names and the postcode (added when
-/// read: Info.t): address parts in all languages and the country, sorted, then the municipality the
-/// address names besides them, so that a part's whole name counts before a municipality that is its first word
-/// ("Morlanwelz-Mariemont" in Morlanwelz). Without duplicates. (`parts`: the folded names of each
-/// part, and of the country with its code.)
+/// read: Info.t): address parts in all languages and the country, sorted, without duplicates, then the
+/// municipality the address names besides them, so that a part's whole name counts before a municipality
+/// that is its first word ("Morlanwelz-Mariemont" in Morlanwelz). A municipality with its county's name is
+/// there twice: that tells the search that it isn't only the county (`towns_around`). (`parts`: the
+/// folded names of each part, and of the country with its code.)
 fn address_terms<'a>(parts: impl Iterator<Item = &'a Vec<String>>, municipality: &'a [String]) -> Vec<&'a str> {
     let mut out: Vec<&str> = parts.flatten().map(String::as_str).filter(|s| !s.is_empty()).collect();
     out.sort_unstable();
     out.dedup();
-    for t in municipality {
-        if !out.contains(&t.as_str()) {
-            out.push(t);
-        }
-    }
+    out.extend(municipality.iter().map(String::as_str));
     out
 }
 
