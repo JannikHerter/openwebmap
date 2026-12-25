@@ -163,6 +163,8 @@ export interface AskQuery {
   than?: "closer" | "cheaper";
   /** "back home by 7 pm": when a day out with `where.kind` "reach" ends, "HH:MM". */
   back?: string;
+  /** "for two", as it was said: a price in a later question ("under 40 euros") is about all of them. */
+  together?: string;
   /**
    * Demands that no fact can answer ("kosher"), in the user's words: said, not ignored, and no
    * place fits for sure then. Words of taste ("good", "nice") are left out, they aren't checks.

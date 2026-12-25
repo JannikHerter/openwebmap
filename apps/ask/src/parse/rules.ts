@@ -2427,14 +2427,22 @@ function inTheOpen(question: string, previous: AskQuery): RulesResult | undefine
 /** "as well as" is an "and", and what is shown stays the person's words. */
 export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   const phrase = /(?<!\S)as\s+well\s+as(?=\s+\S)/iu.exec(asked)?.[0];
-  if (!phrase) return parseOne(asked, previous, lexicon);
-  const { left, query } = parseOne(asked.replaceAll(phrase, "and"), previous, lexicon);
+  const { left, query } = withCompany(
+    asked,
+    parseOne(phrase ? asked.replaceAll(phrase, "and") : asked, previous, lexicon),
+  );
+  if (!phrase) return { left, query };
   const own = (text: string) =>
     asked.includes(text) ? text : text.replace(/(?<!\S)and(?!\S)/u, phrase);
   return {
     left: left.map(own),
     ...(query ? { query: { ...query, notUnderstood: query.notUnderstood.map(own) } } : {}),
   };
+}
+/** "dinner for two" says little, until a price follows. */
+function withCompany(asked: string, read: RulesResult): RulesResult {
+  const together = TOGETHER.exec(asked)?.[0];
+  return together && read.query ? { ...read, query: { ...read.query, together } } : read;
 }
 function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   // "which ones have a car park?" is about the places shown: "with a car park?"
@@ -2511,7 +2519,12 @@ function readSpoken(
   if (always) left.push(always);
   left.push(...spoken.unsure);
   const price = takePrice(spoken.text);
-  const back = takeBack(price.rest);
+  // ("in total" is no town)
+  const inTotal =
+    price.max === undefined
+      ? undefined
+      : /(?<!\p{L})(in total|in totaal|au total|insgesamt)(?!\p{L})/iu.exec(price.rest)?.[0];
+  const back = takeBack(inTotal ? price.rest.replace(inTotal, " ") : price.rest);
   const way = takeReach(back.rest);
   const asked = pieces(tokensOf(way.rest));
   const talked = previous?.stops.at(-1)?.time?.at;
@@ -2594,6 +2607,7 @@ function readSpoken(
   // "dinner for two under 40 euros" is no main dish for 40
   const shared = price.max === undefined ? undefined : TOGETHER.exec(spoken.text)?.[0];
   if (shared) left.push(shared);
+  if (inTotal) left.push(inTotal);
   for (const unsure of [way.unsure, back.unsure]) if (unsure) left.push(unsure);
   const where: { is?: AskWhere } = {};
   let sort: AskQuery["sort"];
@@ -2602,14 +2616,28 @@ function readSpoken(
   if (way.mode && !way.minutes && all.some((p) => has(p, "trip"))) way.minutes = 120;
   const reach: { from?: string } | undefined = way.minutes ? {} : undefined;
   // (a talk goes on without an "and" too: "something closer")
-  // "ein günstiger Italiener", "mit günstiger Pizza": a cheap one, and no cheaper one
+  // "ein günstiger, guter Italiener", "mit günstiger Pizza", "günstiger Mittagstisch": a cheap one, and
+  // no cheaper one. (But "etwas günstiger mit Terrasse", "günstiger draußen sitzen")
   for (const [i, p] of all.entries()) {
+    // ("il y a des restaurants": no "à")
+    if (p.words[0]?.text === "a" && all[i - 1]?.words.at(-1)?.text === "y")
+      p.meanings = p.meanings.filter((m) => m.is === "stop");
+    if (!/^(gunstiger|billiger)$/.test(foldWords(rawOf([p])).join(" "))) continue;
+    let front = i - 1;
+    while (saysLike(all[front])) front--;
     const thing = all[i + 1];
-    const named =
-      !!thing && (!thing.meanings.length || !!has(thing, "trait") || isFare(thing, words));
-    if (/^(gunstiger|billiger)$/.test(foldWords(rawOf([p])).join(" ")) && !thing?.words[0]?.comma)
-      if (named || has(thing, "kind") || saysLike(thing))
-        p.meanings = p.meanings.filter((m) => m.is !== "cheaper");
+    const kindOfThing =
+      !!thing &&
+      !thing.words[0]?.comma &&
+      !NO_THING.test(thing.words[0]?.text ?? "") &&
+      (!thing.meanings.length ||
+        !!has(thing, "trait") ||
+        !!has(thing, "kind") ||
+        isFare(thing, words));
+    // ("günstiger, guter Italiener", but "günstiger, vegan")
+    const like = saysLike(thing) && (!thing?.words[0]?.comma || !!all[i + 2]);
+    if (/^(ein|mit)$/.test(all[front]?.words[0]?.text ?? "") || kindOfThing || like)
+      p.meanings = p.meanings.filter((m) => m.is !== "cheaper");
   }
   const comparing = all.some((p) => has(p, "closer") || has(p, "cheaper"));
   const before = previous?.stops.at(-1)?.find ?? [];
@@ -2653,7 +2681,16 @@ function readSpoken(
         (when && (has(p, "day") || has(p, "part") || has(p, "now"))) ||
         // ("am liebsten ein gemütlicher Italiener")
         (!comma && PREFER_FIRST.test(talk) && saysLike(p)) ||
-        p.words.every((w) => SAYS_LITTLE.test(w.text) || NICE.test(w.text)),
+        p.words.every(
+          (w) =>
+            SAYS_LITTLE.test(w.text) ||
+            NICE.test(w.text) ||
+            // ("am Sonntag", "for under €12")
+            (when &&
+              /^(am|on|an|fur|for|pour|voor|at|um|a|om|op|bis|until|till|tot|ab|from)$/.test(
+                w.text,
+              )),
+        ),
     );
   const plain = price.max === undefined && !clock.said.length && plainly(false);
   const preferred = PREFER_FIRST.test(talk) || (plain && PREFER_LAST.test(talk));
@@ -2991,6 +3028,8 @@ function readSpoken(
     return bounded(question, query, left);
   }
   if (goesOn && previous) {
+    // ("dinner for two", "under 40 euros")
+    if (price.max !== undefined && previous.together && !shared) left.push(previous.together);
     const whole = { sort, than, back: back.back };
     return bounded(
       question,
@@ -3232,9 +3271,12 @@ function isBeside(all: Piece[], talk: string, eats: boolean, lexicon: Lexicon): 
   }
   return false;
 }
+/** What can't be the thing that is cheap: "günstiger mit Terrasse", "günstiger draußen". */
+const NO_THING =
+  /^(mit|ohne|zum|zur|zu|im|in|am|an|auf|bei|beim|nach|bis|unter|und|oder|als|bitte|draussen|drinnen|essen|parken)$/;
 /** Who pays together: with a price it is about all of them. */
 const TOGETHER =
-  /(?<!\p{L})(zu (zweit|dritt|viert|fünft)|zusammen|für (zwei|drei|vier)|for (two|three|four)|together|voor (twee|drie|vier)|met z['’]?n (tweeën|drieën|vieren)|samen|pour (deux|trois|quatre)|à (deux|trois|quatre)|ensemble)(?!\p{L})/iu;
+  /(?<!\p{L})(zu (zweit|dritt|viert|fünft)|zusammen|für (zwei|drei|vier)|for (two|three|four)|together|voor (twee|drie|vier)|met z['’]?n (tweeën|drieën|vieren)|samen|pour (deux|trois|quatre)|à (deux|trois|quatre)|ensemble|mit der (ganzen )?familie|with the (whole )?family|met het (hele )?gezin)(?!\p{L})/iu;
 /** "gibt es einen Italiener?", "is there an Italian restaurant?" */
 const ANY_ONE =
   /^((und|and|en|et) )?(gibt es|gibts|ist|(is|are) there|any|zijn er|is er|(il )?y a( t il)?) /u;
@@ -3579,7 +3621,12 @@ function merge(
     ...rest,
     ...(cuisine?.length && !other ? { cuisine } : {}),
     ...(old.dish && !other ? { dish: old.dish } : {}),
-    ...(old.price && !apart ? { price: old.price } : {}),
+    // ("Restaurant unter 15 Euro", "und ein Eis?": the ice cream costs something else)
+    ...(old.price &&
+    !apart &&
+    (rather || too || !kindNew || (isMeal(old.find) && isMeal(more.find)))
+      ? { price: old.price }
+      : {}),
     // ("lieber ein Café" after Rewe is no Rewe)
     ...(old.name && (same || too) && !more.not?.names?.includes(old.name)
       ? { name: old.name }

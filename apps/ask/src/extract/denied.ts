@@ -16,16 +16,17 @@ const ABLE =
  * "X: nein", "X? Leider nein", "X (nicht möglich)", "X gibt es leider nicht". But "X nicht scharf" */
 const behind = (what: string) =>
   new RegExp(
-    `(?<!\\p{L})(?:${what})\\p{L}*(?:(?:\\s*[/&+]|\\s+(?:und|oder|and|or|et|ou|en|of)(?!\\p{L}))\\s*(?:vegan|vegetar|v[ée]g[ée]t|gluten)\\p{L}*)*[\\s:=?(–-]*(?:[✗✘❌✖]|(?:(?:leider|unfortunately|helaas|malheureusement|h[ée]las)[\\s,]+)?(?:nein|no|nee|non)(?![\\s-]*\\p{L})|(?:\\p{L}+\\s+){0,4}(?:nicht|not|niet|pas|non|nie|never)(?:(?![\\s-]*\\p{L}|\\s+\\d)|\\s+(?:mehr\\s+)?(?:${ABLE}))|(?:\\p{L}+\\s+){0,3}(?:un(?:geeignet|suitable|available)|ausverkauft|sold out|uitverkocht|[ée]puis[ée]))`,
+    `(?<!\\p{L})(?:${what})\\p{L}*(?:(?:\\s*[/&+]|\\s+(?:und|oder|and|or|et|ou|en|of)(?!\\p{L}))\\s*(?:vegan|vegetar|v[ée]g[ée]t|gluten)\\p{L}*)*[\\s:=?(–-]*(?:[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]|×(?!\\s*\\d)|(?:(?:leider|unfortunately|helaas|malheureusement|h[ée]las)[\\s,]+)?(?:nein|no|nee|non)(?![\\s-]*\\p{L})|(?:\\p{L}+\\s+){0,4}(?:nicht|not|niet|pas|non|nie|never)(?:(?![\\s-]*\\p{L}|\\s+\\d)|\\s+(?:mehr\\s+)?(?:${ABLE}))|(?:\\p{L}+\\s+){0,3}(?:un(?:geeignet|suitable|available)|ausverkauft|sold out|uitverkocht|[ée]puis[ée]))`,
     "giu",
   );
 
-const MARKS = /[✓✔☑✅✗✘❌✖]/u;
+const MARKS = /[✓✔☑✅✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]|(?<!\d\s?)×(?!\s*\d)/u;
 /** All that a "no" in front is about: "❌ vegan", "❌ nicht vegan", "✗ rein vegan". */
-const NO_MARK = /[✗✘❌✖][^✓✔☑✅✗✘❌✖,;|()\n]*/gu;
+const NO_MARK =
+  /([✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]|(?<!\d\s?)×(?!\s*\d))\s*\(?((?!\s[–—-]\s)[^✓✔☑✅✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝,;|()\n])*/gu;
 /** A word that such a mark stands right behind: "vegan ✓", "vegetarisch: ✗". */
 const MARKED =
-  /(?<!\p{L})(vegan|vegetar|veggie|v[ée]g[ée]t|gluten|la[ck]to|scharf|spicy|hot|pikant|halal|bio|organic|hausgemacht|regional|\p{L}+frei|\p{L}+free)\p{L}*[\s:=?(–-]*[✓✔☑✅✗✘❌✖]/iu;
+  /(?<!\p{L})(vegan|vegetar|veggie|v[ée]g[ée]t|gluten|la[ck]to|scharf|spicy|hot|pikant|halal|bio|organic|hausgemacht|regional|\p{L}+frei|\p{L}+free)\p{L}*[\s:=?(–-]*[✓✔☑✅✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×]/iu;
 /** "✓ glutenfrei ✗ vegan" has its marks in front, "vegan ✓ scharf ✗" behind: the first one shows it. */
 function marked(text: string): string {
   const mark = text.search(MARKS);

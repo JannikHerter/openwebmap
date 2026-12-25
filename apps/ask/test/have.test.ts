@@ -2,6 +2,7 @@ import type { AskQuery } from "@openwebmap/shared/ask";
 import { expect, it } from "vitest";
 import { asWith, kindWith } from "../src/parse/have.ts";
 import { parseRules } from "../src/parse/rules.ts";
+import { readQuery } from "../src/query.ts";
 
 const ask = (question: string, previous?: AskQuery) => parseRules(question, previous);
 const after = (first: string, then: string) => ask(then, ask(first).query);
@@ -675,4 +676,77 @@ it("leaves the hotel's car park at the hotel", () => {
   // (whoever has a dog still has it)
   expect(traits("Hotel in Ulm mit Hund", "und ein Restaurant?")).toEqual([["dogs"]]);
   expect(traits("Schwimmbad in Ulm mit Parkplatz", "lieber ein See")).toEqual([["parking"]]);
+});
+
+it("remembers for whom it is until a price comes", () => {
+  for (const [first, then, left] of [
+    ["dinner for two", "under 40 euros", "for two"],
+    ["Abendessen zu zweit in Ulm", "unter 40 Euro", "zu zweit"],
+    ["Dîner pour deux", "à moins de 40 euros", "pour deux"],
+    ["Abendessen mit der Familie", "unter 50 Euro", "mit der Familie"],
+  ] as Array<[string, string, string]>)
+    expect(after(first, then).left, then).toEqual([left]);
+  const outside = after("dinner for two", "outside");
+  expect(outside.left).toEqual([]);
+  expect(parseRules("under 40 euros", readQuery(outside.query)).left).toEqual(["for two"]);
+  // (a question of its own, about somebody else)
+  expect(after("dinner for two", "pizza under 12 euros in Ulm").left).toEqual([]);
+  for (const total of [
+    "dinner under 40 euros in total",
+    "restaurant in Ulm under 40 euros in total",
+  ])
+    expect(ask(total).left, total).toEqual(["in total"]);
+});
+
+it("tells a cheap one from a cheaper one", () => {
+  const than = (then: string) => after("Restaurant in Ulm", then).query?.than;
+  for (const cheap of [
+    ...[
+      "ein günstiger, guter Italiener",
+      "ein billiger, netter Grieche",
+      "ein günstiger Italiener",
+    ],
+    ...["ein günstiger und guter Italiener", "ein günstiger, aber guter Italiener"],
+    ...["mit günstiger, guter Pizza", "günstiger Mittagstisch", "ein günstiger, veganer Imbiss"],
+  ]) {
+    expect(than(cheap), cheap).toBeUndefined();
+    expect(after("Restaurant in Ulm", cheap).left.length, cheap).toBeGreaterThan(0);
+  }
+  for (const cheaper of [
+    ...["günstiger", "etwas günstiger", "günstiger mit Terrasse", "etwas günstiger mit Terrasse"],
+    ...["günstiger mit Hund", "günstiger zum Mitnehmen", "günstiger draußen sitzen"],
+    ...["günstiger, mit Terrasse", "günstiger und vegan", "günstiger, vegan"],
+  ])
+    expect(than(cheaper), cheaper).toBe("cheaper");
+});
+
+it("leaves a price with what it was for", () => {
+  const price = (first: string, then: string) => after(first, then).query?.stops.at(-1)?.price?.max;
+  for (const [first, then] of [
+    ["Pizza unter 12 Euro", "und wo kann man danach noch was trinken?"],
+    ["Restaurant unter 15 Euro", "und ein Eis?"],
+    ["Restaurant unter 15 Euro", "und eine Bar?"],
+    ["Restaurant unter 15 Euro", "und eine Bäckerei?"],
+    ["Café unter 4 Euro", "und ein Restaurant?"],
+  ] as Array<[string, string]>)
+    expect(price(first, then), then).toBeUndefined();
+  expect(price("Restaurant unter 15 Euro", "lieber ein Biergarten")).toBe(15);
+  expect(price("Restaurant unter 15 Euro", "und vegan?")).toBe(15);
+  expect(price("Café unter 4 Euro", "und mit WLAN?")).toBe(4);
+});
+
+it("keeps the kitchen when a dish is asked for a day or a price", () => {
+  for (const [first, then] of [
+    ["Italiener in Ulm", "gibt es am Sonntag Pizza?"],
+    ["Italian in Ulm", "is there pizza on Sunday?"],
+    ["Italian in Ulm", "is there pizza for under €12?"],
+  ] as Array<[string, string]>) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query?.where.kind, then).toBe("place");
+    expect(query?.stops[0]?.cuisine, then).toEqual(ask(first).query?.stops[0]?.cuisine);
+    expect(query?.stops[0]?.dish, then).toBeTruthy();
+  }
+  const french = after("Restaurant à Ulm", "il y a des restaurants italiens ?");
+  expect(french).toMatchObject({ left: [], query: { where: { kind: "place" } } });
 });

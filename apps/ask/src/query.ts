@@ -200,6 +200,7 @@ export const readQuery = (v: unknown): AskQuery | undefined =>
       ...(q.sort != null ? { sort: oneOf(["distance", "price"] as const)(q.sort) } : {}),
       ...(q.than != null ? { than: oneOf(["closer", "cheaper"] as const)(q.than) } : {}),
       ...(q.back != null ? { back: matching(CLOCK)(q.back) } : {}),
+      ...(q.together != null ? { together: text(q.together) } : {}),
       notUnderstood: list(q.notUnderstood, MAX.words, "notUnderstood", text),
     };
   });

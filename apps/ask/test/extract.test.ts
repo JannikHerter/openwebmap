@@ -590,6 +590,7 @@ Gutschein 50,00 €`,
       // (the marks stand in front)
       ...["Rumpsteak ✓ glutenfrei ✗ vegan", "Scharfe Suppe ✗ vegan"],
       ...["Dal ❌ nicht vegan ❌ nicht glutenfrei", "Tajine ✅ glutenfrei ❌ rein vegan"],
+      ...["Dal ✕ vegan", "Tajine 🚫 vegan", "Wok × vegan", "Bowl ❌ (vegan)", "Suppe ❎ vegan"],
     ];
     expect(menu(...no)).toEqual(no.map(() => [false, false]));
     expect(
@@ -1230,6 +1231,16 @@ describe("traits", () => {
     expect(traits("Brunch at Easter only from 10 am")).toEqual({});
     expect(traits("Mother's Day brunch with live music")).not.toHaveProperty("brunch");
     expect(traits("Jeden Sonntag Brunch, Osterbrunch mit Anmeldung.")).toEqual({ brunch: true });
+    for (const once of [
+      "Osterfrühstück: Jedes Kind bekommt ein Ei",
+      "Jedes Jahr laden wir zum Osterfrühstück ein",
+      "Easter brunch with something for every taste",
+      "Easter brunch, a surprise for every child",
+      ...["Jeden Ostersonntag Brunch", "Brunch every Easter Sunday"],
+      ...["Oster-Brunch im Saal", "Muttertags-Brunch", "Brunch zum Valentinstag"],
+    ])
+      expect(traits(once), once).toEqual({});
+    expect(traits("Easter brunch, and brunch every Sunday")).toEqual({ brunch: true });
     expect(traits("Breakfast 7-10 am, closed on Christmas Day")).toEqual({ breakfast: true });
     expect(traits("Unser Frühstück gibt es am Neujahrstag erst ab 10 Uhr")).toEqual({
       breakfast: true,
