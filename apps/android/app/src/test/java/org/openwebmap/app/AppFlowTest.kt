@@ -2786,6 +2786,61 @@ open class AppFlowTest : AppTest() {
         assertEquals(asked, tripsAsked())
     }
 
+    /** Whether the panel is beside the map: a place opened over a trip is a small card there. */
+    private fun panelBesideMap() = app.resources.configuration.screenWidthDp >= org.openwebmap.app.ui.SIDE_PANEL_MIN_WIDTH_DP
+
+    @Test
+    fun aSpotTappedOverATripOpensItsCardAndCanBecomeAStop() {
+        launch()
+        val vm = vm()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        val planned = vm.ui.value
+        val shape = planned.route!!.shape
+        val spot = shape[shape.size / 2]
+        // (what a tap on the map calls, zoomed in)
+        compose.runOnIdle {
+            vm.onViewChanged(spot, 15.0, org.openwebmap.app.core.geo.BBox(spot.lon - 0.01, spot.lat - 0.01, spot.lon + 0.01, spot.lat + 0.01))
+            vm.onMapTapped(spot)
+        }
+        waitForText(app.getString(R.string.droppedPin))
+        waitForTag("addCardStop")
+        // the trip is still there under the card, and after it
+        assertTrue(vm.ui.value.routes.isNotEmpty())
+        saveScreen("card-over-trip")
+        // beside a side panel it is a small card: the trip stays in the panel, until its details are asked for
+        val beside = panelBesideMap()
+        assertEquals(beside, compose.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty())
+        if (beside) {
+            tap("placeDetails")
+            waitForTag("placePanel")
+            assertTrue(compose.onAllNodesWithTag("route-0").fetchSemanticsNodes().isEmpty())
+            pressBack()
+            waitForTag("tripCard")
+            waitForTag("route-0")
+        }
+        pressBack()
+        assertEquals(null, vm.ui.value.place)
+        waitForTag("route-0")
+        assertEquals(planned.to, vm.ui.value.to)
+        if (beside) {
+            // what is opened from the trip's panel closes the card
+            compose.runOnIdle { vm.onMapTapped(spot) }
+            waitForTag("tripCard")
+            compose.runOnIdle { vm.showSteps() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("tripCard").fetchSemanticsNodes().isEmpty() }
+            pressBack()
+            waitForTag("route-0")
+            assertEquals(null, vm.ui.value.place)
+        }
+        compose.runOnIdle { vm.onMapTapped(spot) }
+        tap("addCardStop")
+        waitForTag("stopField-0")
+        assertEquals(listOf(spot), vm.ui.value.via.map { it.lngLat })
+        assertEquals(planned.to, vm.ui.value.to)
+    }
+
     @Test
     fun drivingTimeAppearsWhileTheBikeIsPendingWithoutMovingTheTabs() {
         val routes = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -2936,6 +2991,11 @@ open class AppFlowTest : AppTest() {
         tap("directRentals")
         waitForText("DemoRad")
         compose.runOnIdle { model.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
+        if (panelBesideMap()) {
+            waitForTag("tripCard")
+            waitForText("DemoRad")
+            tap("placeDetails")
+        }
         waitForTag("placePanel")
         assertEquals("DemoRad", model.ui.value.visiblePlan?.itineraries?.singleOrNull()?.legs?.getOrNull(1)?.rentalSystem)
         tap("directionsButton")
@@ -2965,9 +3025,9 @@ open class AppFlowTest : AppTest() {
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         fakeHttp().noTransitRoute = true
-        runBlocking { phone.moveTo(LngLat(12.5683, 55.6761)) } // Copenhagen
+        runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotIn, "Denmark"))
+        waitForText(app.getString(R.string.transitNotIn, "Romania"))
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague

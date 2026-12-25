@@ -1115,6 +1115,7 @@ class Router(
         // A cancelled gateway call can still deliver a response. Avoid decoding
         // it, especially before a no-path retry or a motorway speed lookup.
         currentCoroutineContext().ensureActive()
+        if (res.status == 429) throw RoutingException("too many requests", cause = TooManyRequestsException())
         // The small place summary has no room for Directions' warnings. Never retry a
         // failed trip through closures, outside opening hours or to a road nearby.
         if (purpose == Purpose.PLACE_TIME && (!res.ok || res.retriedWithoutClosures)) throw RoutingException("No place estimate")
@@ -2093,9 +2094,9 @@ class Router(
                     // on foot and by bike with heights: a Stage's time is DIN 33466 (Outing.kt tourDuration)
                     if (mode != TravelMode.CAR) put("elevation_interval", ELEVATION_INTERVAL_M.toInt())
                 }.toString(),
-            )
+            ).also { it.checkShare() }
         } catch (e: ApiException) {
-            throw RoutingException(e.message ?: "track", noRoute = false)
+            throw RoutingException(e.message ?: "track", cause = e)
         }
         val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         val trip = data?.trip
@@ -2108,9 +2109,9 @@ class Router(
     /** The area reachable from `at` within `minutes` (web: isochrone.ts `fetchIsochrone`). */
     suspend fun isochrone(at: LngLat, minutes: Int, mode: TravelMode, options: RouteOptions): List<Rings> {
         val res = try {
-            http.postJson("/api/route/isochrone", isochroneBody(at, minutes, mode, options).toString())
+            http.postJson("/api/route/isochrone", isochroneBody(at, minutes, mode, options).toString()).also { it.checkShare() }
         } catch (e: ApiException) {
-            throw RoutingException(e.message ?: "isochrone", noRoute = false)
+            throw RoutingException(e.message ?: "isochrone", cause = e)
         }
         val error = runCatching { lenientJson.decodeFromString<VResponse>(res.body).error }.getOrNull()
         return parseIsochrone(res.body)?.takeIf { res.ok } ?: throw RoutingException(error ?: "isochrone failed: HTTP ${res.status}")

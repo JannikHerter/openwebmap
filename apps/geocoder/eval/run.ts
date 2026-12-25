@@ -75,6 +75,7 @@ const VARIANT_ROWS = new Set<Category>([
   "popular_far",
   "common_near",
   "landmark",
+  "abbreviation",
 ]);
 
 /** Where the expected answer is, for the distances in the report. */

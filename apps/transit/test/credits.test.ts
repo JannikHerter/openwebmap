@@ -66,6 +66,20 @@ it("puts our own rights under CC BY-SA once a timetable under it is loaded, not 
   }
 });
 
+it("shows the logo a publisher asks for, from our own server, while its timetable is loaded", () => {
+  const cyprus = {
+    country: "cy",
+    credit: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+  };
+  const logo = /<a class="logo"[^>]*><img src="\/cynap-logo\.png" alt="CYNAP"/g;
+  expect(creditsPage(FEEDS, "en")).not.toMatch(logo);
+  // (once for its seven files, and before the long lists)
+  const page = creditsPage([...FEEDS, cyprus, cyprus], "en");
+  expect(page.match(logo)).toHaveLength(1);
+  expect(page.search(logo)).toBeLessThan(page.indexOf("<table>"));
+});
+
 it("speaks the language asked for, then the browser's", async () => {
   const app = createApp({ credits: FEEDS } as AppDeps);
   const ask = async (query: string, header = "") => {

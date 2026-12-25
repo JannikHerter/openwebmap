@@ -77,6 +77,11 @@ class LicensesTest {
             ),
             urls("Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)"),
         )
+        assertEquals(
+            listOf("digitraffic.fi" to "https://www.digitraffic.fi/en/", "CC BY 4.0" to "https://creativecommons.org/licenses/by/4.0/"),
+            urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified"),
+        )
+        assertEquals("https://ev.vialietuva.lt/en/data-provision", urls("Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified").first().second)
     }
 
     @Test
@@ -100,6 +105,10 @@ class LicensesTest {
         assertEquals(
             listOf("Estonian open data licence" to "https://geoportaal.maaruum.ee/opendata-licence"),
             urls("Estonian open data licence"),
+        )
+        assertEquals(
+            listOf("Føroyakort terms" to "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"),
+            urls("Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)"),
         )
     }
 

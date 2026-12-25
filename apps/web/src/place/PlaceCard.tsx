@@ -1,6 +1,7 @@
 import type { PlaceDescription } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
+import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { formatTime } from "../lib/format.ts";
@@ -10,6 +11,7 @@ import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
 import { cardLocalName, type Place } from "../search/photon.ts";
 import { plusCodeOf } from "../search/plusCode.ts";
+import { SunOutside } from "../sky/SunOutside.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
 import { Departures } from "../transit/Departures.tsx";
@@ -200,6 +202,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
     };
   }, [tags.opening_hours, place.lngLat, place.country, place.state]);
 
+  // opened while a trip is planned
+  const stop = useAddStop(place);
+
   const [qr, setQr] = useState(false);
   const [embed, setEmbed] = useState(false);
   const [streetPhotos, setStreetPhotos] = useState(false);
@@ -297,9 +302,10 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       </header>
 
       <ScrollRow className="place-actions">
+        {stop ? <AddStopButton {...stop} /> : null}
         <button
           type="button"
-          className="action primary"
+          className={`action${stop ? "" : " primary"}`}
           onClick={() => dispatch({ type: "openDirections", to: place })}
         >
           <Icon name="directions" />
@@ -418,6 +424,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       <WeatherWarnings points={[place.lngLat]} />
       <Forecast lngLat={place.lngLat} />
       <AirQualityInfo lngLat={place.lngLat} />
+      <SunOutside place={place} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
       {venue ? (
