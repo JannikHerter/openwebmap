@@ -675,7 +675,8 @@ impl<'a> Scan<'a> {
 
     /// From now on only the trips that `most` ordinary searches find: the first arrival, the ones that leave after it, from each change the
     /// way on if it is missed, and so on. Each also as if every change could be a quarter of an hour too short (a train that has left by the
-    /// timetable may be late), the first also with 5 minutes more for every change. What was found before on this trip stays. 0: all trips again.
+    /// timetable may be late), the first also with 5 minutes more for every change (`late_too`), or
+    /// also from each change as of a quarter of an hour before one gets there (`early`). What was found before on this trip stays. 0: all trips again.
     pub fn narrow(&mut self, here: Here, dest: u32, most: usize) {
         self.narrowed = false;
         if most == 0 {

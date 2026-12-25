@@ -169,6 +169,7 @@ fn main() {
                             ride::paper(&mut scan, q.from, q.start, q.to, &learned, n, 1200)
                         });
                         timed(&scan, "once and on paper");
+                        (scan.late_too, scan.early) = (false, true);
                         let net_early = if early { ride::among(&mut scan, q.from, q.start, q.to, &learned, false, 30) } else { skipped() };
                         (scan.late_too, scan.early) = (true, false);
                         let net = [0, 1].map(|i| few.get(i).map_or_else(skipped, |n| ride::among(&mut scan, q.from, q.start, q.to, &learned, false, *n)));

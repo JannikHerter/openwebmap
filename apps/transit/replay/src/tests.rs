@@ -311,6 +311,23 @@ fn early_where_it_waits_is_not_early_after_it() {
     s.narrow(Here { ready: 23_100, ..here }, 2, 10);
 }
 
+/// The train to change to is 4 minutes late and would leave as one arrives. Only the search that starts before that names it.
+#[test]
+fn asked_early_a_late_train_is_named() {
+    let (_, mut late) = ride_of(1, &[(3, 21_600), (1, 21_900), (2, 22_800)], true);
+    late.iter_mut().for_each(|c| (c.real_arr, c.real_dep) = (c.real_arr + 240, c.real_dep + 240));
+    let w = World::from_trips(4, &[ride_of(1, &[(0, 21_960), (1, 22_200)], true), (1, late), ride_of(1, &[(1, 25_800), (2, 26_700)], true)], 60);
+    let plain = Model::Point { buffer: 0, tight: 0.0, usual: Vec::new(), wary: None };
+    let here = Here { stop: 0, ready: 21_900, now: 21_900, aboard: None };
+    for (early, arrives) in [(false, 26_700), (true, 23_040)] {
+        let mut s = Scan::new(&w);
+        (s.late_too, s.early) = (false, early);
+        s.narrow(here, 2, 10);
+        s.plan(Here { stop: 1, ..here }, 2, &plain, false, true);
+        assert_eq!(s.best(), arrives, "early: {early}");
+    }
+}
+
 /// What is cancelled, and when one hears of it, as the converters write it down.
 #[test]
 fn a_cancellation_is_only_where_it_is_said() {
