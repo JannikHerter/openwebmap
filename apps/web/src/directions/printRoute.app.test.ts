@@ -21,6 +21,8 @@ async function print(routes: Routes, stored = {}) {
   app.map.getCanvas().toDataURL = () => "data:image/png;base64,AA==";
   // a drawn frame, as the picture waits for one
   app.map.triggerRepaint = () => queueMicrotask(() => app.map.fire("render"));
+  // MapLibre is idle some time after a move, the stub map already during it
+  app.map.on("moveend", () => queueMicrotask(() => app.map.fire("idle")));
   const printed = vi.fn();
   window.print = printed;
   // somewhere else than the route
