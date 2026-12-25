@@ -1,0 +1,41 @@
+# What the next run measures. Copied to serve.run, a push starts it (see serve-timetables.yml).
+# Europe 32's timetables: a file of the draft release, or its parts (<name>.0, .1 …)
+TIMETABLE=trial-transit-countries/set-all2.tar.zst
+# <run id>/<artifact> with the MOTIS image, 51639207058's is kept until 31 December
+MOTIS=51639207058/motis-image
+# main's images (CI builds them for every commit on main)
+OWM_VERSION=ae561e4722985699f65c7ba0232d4d8bb078234c
+# a normal day that all timetables have (Milan has no trips on 5 January)
+DAY=2027-01-04
+# <folder>:<Valhalla>:<MOTIS>, one after another on one machine, about 28 minutes each
+SPLITS=v90-m25:9g:2560m v85-m30:8.5g:3g
+# connection searches in the phase with many of them: so many times the usual ones, next to the usual rest
+PLAN_FACTOR=30
+Model name:                              AMD EPYC 7763 64-Core Processor
+7.0.0-1024-azure
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   25G  120G  18% /
+7b49b665331f65f256e5cefe2885d601efa2b45699a1f69f0417eb45783b84cb  ./set-all2.tar.zst.0
+c4eed5bd0c0c33b81931b81b63f6d2708bd64dd4d06ba9e27c32f5986ec5d236  ./set-all2.tar.zst.1
+  first_day: 2026-12-24
+  num_days: 60
+data/valhalla:
+total 33758788
+-rw-r--r-- 1 runner runner   143998976 Dec 24 00:37 admins.sqlite
+drwxr-xr-x 2 runner runner        4096 Dec 25 00:09 lower-bounds
+-rw-r--r-- 1 runner runner   123133952 Dec 24 00:37 timezones.sqlite
+-rw-r--r-- 1 runner runner  2785679360 Dec 24 02:53 traffic.tar
+-rw-r--r-- 1 runner runner        9885 Dec 25 00:16 valhalla.json
+-rw-r--r-- 1 runner runner 31516160000 Dec 24 02:53 valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 20689824
+-rw-r--r-- 1 runner runner 4358350780 Dec 24 03:51 bicycle-city.bounds
+-rw-r--r-- 1 runner runner 4350334972 Dec 24 04:11 bicycle-electric.bounds
+-rw-r--r-- 1 runner runner 4444061044 Dec 24 04:56 bicycle-mountain.bounds
+-rw-r--r-- 1 runner runner 4329383008 Dec 24 04:30 bicycle-road.bounds
+-rw-r--r-- 1 runner runner 3704218532 Dec 24 03:32 road.bounds
+11G	data/transit/live
+16G	data/geocoder/index
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G  105G   41G  73% /

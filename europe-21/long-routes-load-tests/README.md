@@ -11,3 +11,4 @@ Reports of the runs on GitHub's runners (report.md, start.txt, one JSON line per
 - To repeat "less" with other timetables: branch t3/europe-serve-timetables. In a checkout of it
   `cp .github/trial/serve.env.example .github/trial/serve.run`, set TIMETABLE (and MOTIS, SPLITS, DAY), commit, push. Its MOTIS image
   (run 51639207058) is kept until 31 December, the requests until 23 January 2027, graph and search come from the release data-europe48-20261224.
+- all-countries: run 51687047793 (25 December, night), timetables of groups 2 and 3 with Great Britain, 9 / 2.5 and 8.5 / 3 GB. SUMMARY.md first.
