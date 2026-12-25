@@ -977,8 +977,15 @@ fn a_street_without_the_number_in_the_town_typed() {
         house(94, "Straße 17 Juni", "18", village),
         // another street in the town than the village's
         street(100, "Alte Kirchstraße", town),
-        street(101, "Kirchstraße", village),
-        house(102, "Kirchstraße", "5", village),
+        street(101, "Zur Kirchstraße", village),
+        house(102, "Zur Kirchstraße", "5", village),
+        // a house on another street of the town, which has the typed words too
+        street(110, "Schulstraße", town),
+        street(111, "Schulstraße", village),
+        house(112, "Schulstraße", "9", village),
+        // too far away for the town's district, but a longer name than the one typed
+        street(113, "Alte Schulstraße", ("Fern", "94000", (12.5, 48.55))),
+        house(114, "Alte Schulstraße", "9", ("Fern", "94000", (12.5, 48.55))),
     ]
     .join("\n")
         + "\n";
@@ -1011,6 +1018,7 @@ fn a_street_without_the_number_in_the_town_typed() {
         ("Mühlgasse 4 Tübingen", 51),
         ("Gartenstraße 300 Tübingen", 23),
         ("Kirchstr. 5 Tübingen", 102),
+        ("Schulstr. 9 Tübingen", 110),
     ] {
         assert_eq!(ids(&e, &format!("q={}", q.replace(' ', "+")))[0], id, "{q}");
     }

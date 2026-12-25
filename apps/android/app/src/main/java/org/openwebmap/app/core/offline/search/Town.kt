@@ -64,8 +64,15 @@ internal fun wholeName(names: Map<String, String>, query: String): Boolean =
     names.values.flatMap { it.split(';') }.flatMap { it.split(" - ") }
         .map(::normPhrase).any { it.isNotEmpty() && query.contains(" $it ") }
 
-/** The streets that come before houses in other towns. */
-internal class Before(val streets: Set<Int> = emptySet(), val houses: Set<Target> = emptySet())
+/**
+ * The streets that come before houses in other towns. `unlike`: a street, and houses on streets of
+ * another name: "Alte Schulstraße 9" for "Schulstr. 9".
+ */
+internal class Before(
+    val streets: Set<Int> = emptySet(),
+    val houses: Set<Target> = emptySet(),
+    val unlike: Set<Pair<Int, Target>> = emptySet(),
+)
 
 /** A street to look for in the town typed: no candidate is one. `country`: of the houses found elsewhere. */
 internal data class Look(val street: List<String>, val town: List<String>, val country: String)
@@ -93,8 +100,10 @@ internal class TypedTown(
         val reading: Int,
         /** the whole name of its street was typed */
         val whole: Boolean,
-        /** `beyond` of its street */
-        val beyond: Int,
+        /** the words of its street's names */
+        val name: Set<String>,
+        /** `besides` of its street */
+        val besides: List<List<String>>,
         /** per word of the reading */
         val levels: List<Level>,
     )
@@ -128,12 +137,14 @@ internal class TypedTown(
         (same[word].orEmpty() + word).maxOf { level(it, own) }
 
     /**
-     * How many words a street's name has beyond those of a reading: none of "Schulstraße" for
-     * "Schulstr.", one of "Alte Schulstraße".
+     * Per name of a street, what it has besides the words of a reading and short ones like articles:
+     * nothing of "Calle de la Cruz" for "Calle Cruz", but the last word of "Calle Cruz de Alcaravaca".
      */
-    private fun beyond(names: Map<String, String>, reading: Int): Int =
-        names.values.flatMap { it.split(';') }.flatMap { it.split(" - ") }
-            .minOfOrNull { n -> words(n).count { x -> readings[reading].all { levelOf(it, listOf(setOf(x))) == Level.NONE } } } ?: 0
+    private fun besides(names: Map<String, String>, reading: Int): List<List<String>> {
+        val typed = readings[reading].flatMapTo(HashSet()) { same[it].orEmpty() + it }
+        return names.values.flatMap { it.split(';') }.flatMap { it.split(" - ") }
+            .map { n -> normPhrase(n).split(' ').filter { it.codePointCount(0, it.length) > 3 && it !in typed } }
+    }
 
     /** A house on a street. `quarter`: the names of its own quarter. */
     fun house(target: Target, hn: Hn, reading: Int, info: DocInfo, whole: Boolean, quarter: List<Map<String, String>>) {
@@ -142,7 +153,8 @@ internal class TypedTown(
         val levels = readings[reading].map { levelOf(it, own) }
         there = whole && levels.all { it == Level.WORD }
         val postcode = index.postcodeText(hn.postcode) ?: info.postcode
-        houses += House(target, hn.lon, hn.lat, postcode, reading, whole, beyond(today(info.names), reading), levels)
+        val names = today(info.names)
+        houses += House(target, hn.lon, hn.lat, postcode, reading, whole, wordsOf(names.values), besides(names, reading), levels)
     }
 
     private fun typedPostcode(postcode: String?) = postcode != null && normPostcode(postcode) in postcodes
@@ -158,6 +170,8 @@ internal class TypedTown(
         val onStreet = HashSet<Target>()
         // "3 Maja 3" for "3 Maja 8", in any town: after the street if that comes before others
         val misread = ArrayList<Pair<Int, Target>>()
+        val unlike = HashSet<Pair<Int, Target>>()
+        fun differs(besides: List<List<String>>, name: Set<String>) = besides.all { n -> n.any { it !in name } }
         var inTown = false
         for (street in lacks) {
             val id = street.id
@@ -179,7 +193,7 @@ internal class TypedTown(
             // (of "3 Maja 8" the 8 is left when 3 is read as the number)
             val lacking = readings.indices.filter { it !in street.has && Level.NONE !in explained[it] }
             if (lacking.isEmpty()) continue
-            val beyond = readings.indices.map { beyond(today(info.names), it) }
+            val besides = readings.indices.map { besides(today(info.names), it) }
             val mayHave = lacking.any { mayHave(street.highest, numbers[it]) }
             val lon = index.lon(id)
             val lat = index.lat(id)
@@ -189,7 +203,8 @@ internal class TypedTown(
                 val left = Level.NONE in levels
                 if (h.reading in street.has && !left) continue
                 // ("Rue de l'Église" in the next town, not "Rue du Champ de l'Église" in this one)
-                val other = !street.whole && (h.whole || beyond[h.reading] > h.beyond)
+                if (!h.whole && differs(h.besides, name)) unlike += id to h.target
+                val other = !street.whole && (h.whole || differs(besides[h.reading], h.name))
                 if (other || levels.indices.any { levels[it] < h.levels[it] }) continue
                 if (left) {
                     misread += id to h.target
@@ -229,7 +244,7 @@ internal class TypedTown(
         val (first, after) = pairs.filter { it.second !in onStreet }.unzip()
         val streets = first.toSet()
         val behind = after.toSet() + misread.filter { it.first in streets }.map { it.second }
-        return Before(streets, behind) to if (done) null else houses.find { it.target == best }?.let(::look)
+        return Before(streets, behind, unlike) to if (done) null else houses.find { it.target == best }?.let(::look)
     }
 
     /**

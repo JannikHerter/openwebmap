@@ -1511,15 +1511,23 @@ class OfflineSearch(val index: RegionIndex) {
 
     /**
      * Puts the best street of the town typed before the houses of other towns (`TypedTown`): it
-     * takes the place of the best of them, but stays after houses that are as typed. (search.rs
+     * takes the place of the best of them, but stays after houses that are as typed.
+     * Those on a street of another name only count if they come before the best one too. (search.rs
      * `street_first`)
      */
     private fun streetFirst(hits: List<Hit>, before: Before): List<Hit> {
-        val house = hits.find { it.target in before.houses }?.score ?: return hits
+        val first = hits.indexOfFirst { it.target in before.houses }
+        if (first < 0) return hits
+        val house = hits[first].score
         val at = hits.indexOfFirst { !it.target.isHn && it.target.doc in before.streets }
         if (at < 0 || hits[at].score > house) return hits
-        val here = hits.take(at).filter { it.target.isHn && it.target !in before.houses }.minOfOrNull { it.score - 0.001 } ?: house
-        val score = max(min(house, here), hits[at].score)
+        val street = hits[at].target.doc
+        val here = hits.take(at)
+            .filterIndexed { i, h ->
+                h.target.isHn && h.target !in before.houses && (i < first || street to h.target !in before.unlike)
+            }.minOfOrNull { it.score - 0.001 } ?: Double.MAX_VALUE
+        // (before others with the same score)
+        val score = max(min(house + 0.0005, here), hits[at].score)
         val less = house - score + 0.001
         for (h in hits) if (h.target in before.houses) h.score -= less
         hits[at].score = score

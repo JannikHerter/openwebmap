@@ -1990,14 +1990,20 @@ fn score(
 }
 
 /// Puts the best street of the town typed before the houses of other towns (`town`): it takes the
-/// place of the best of them, but stays after houses that are as typed.
+/// place of the best of them, but stays after houses that are as typed. Those on a street of
+/// another name only count if they come before the best one too.
 fn street_first(hits: &mut [Hit], before: &town::Before) {
     let elsewhere = |h: &Hit| before.houses.contains(&h.target);
-    let Some(house) = hits.iter().find(|h| elsewhere(h)).map(|h| h.score) else { return };
+    let Some(first) = hits.iter().position(elsewhere) else { return };
+    let house = hits[first].score;
     let is_street = |h: &Hit| matches!(h.target, Target::Doc(id) if before.streets.contains(&id));
     let Some(at) = hits.iter().position(is_street).filter(|&i| hits[i].score <= house) else { return };
-    let here = hits[..at].iter().filter(|h| matches!(h.target, Target::Hn(_)) && !elsewhere(h));
-    let score = here.map(|h| h.score - 0.001).fold(house, f64::min).max(hits[at].score);
+    let Target::Doc(street) = hits[at].target else { return };
+    let as_typed = |i: usize, h: &Hit| i < first || !before.unlike.contains(&(street, h.target));
+    let here = hits[..at].iter().enumerate();
+    let here = here.filter(|(i, h)| matches!(h.target, Target::Hn(_)) && !elsewhere(h) && as_typed(*i, h));
+    // (before others with the same score)
+    let score = here.map(|(_, h)| h.score - 0.001).fold(house + 0.0005, f64::min).max(hits[at].score);
     let less = house - score + 0.001;
     for (i, h) in hits.iter_mut().enumerate() {
         let (was, note) = (h.score, if i == at { "in the town typed" } else { "another town" });

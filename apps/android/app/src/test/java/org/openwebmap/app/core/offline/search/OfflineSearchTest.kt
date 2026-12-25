@@ -162,6 +162,7 @@ class OfflineSearchTest {
             "Mühlgasse 4 Tübingen" to "51",
             "Gartenstraße 300 Tübingen" to "23",
             "Kirchstr. 5 Tübingen" to "102",
+            "Schulstr. 9 Tübingen" to "110",
         )) {
             assertEquals(q, id, ids(q).first())
         }

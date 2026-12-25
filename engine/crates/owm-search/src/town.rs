@@ -98,8 +98,10 @@ struct House {
     reading: usize,
     /// the whole name of its street was typed
     whole: bool,
-    /// `Found::beyond` of its street
-    beyond: usize,
+    /// the words of its street's names
+    name: HashSet<String>,
+    /// `Found::besides` of its street
+    besides: Vec<Vec<String>>,
     /// per word of the reading
     levels: Vec<Level>,
 }
@@ -137,6 +139,8 @@ pub struct Found {
 pub struct Before {
     pub streets: HashSet<u32>,
     pub houses: HashSet<Target>,
+    /// a street, and houses on streets of another name: "Alte Schulstraße 9" for "Schulstr. 9"
+    pub unlike: HashSet<(u32, Target)>,
 }
 
 /// A street to look for in the town typed: no candidate is one.
@@ -186,15 +190,15 @@ impl Found {
         level(word, own()).max(same.unwrap_or(Level::None))
     }
 
-    /// How many words a street's name has beyond those of a reading: none of "Schulstraße" for "Schulstr.", one of
-    /// "Alte Schulstraße".
-    fn beyond(&self, names: &Names, reading: usize) -> usize {
-        let typed = |x: String| {
-            let x = HashSet::from([x]);
-            self.words[reading].iter().any(|w| self.level(w, || [&x].into_iter()) != Level::None)
+    /// Per name of a street, what it has besides the words of a reading and short ones like articles: nothing of
+    /// "Calle de la Cruz" for "Calle Cruz", but the last word of "Calle Cruz de Alcaravaca".
+    fn besides(&self, names: &Names, reading: usize) -> Vec<Vec<String>> {
+        let typed = |x: &str| self.words[reading].iter().any(|w| w == x || others(&self.same, w).iter().any(|o| o == x));
+        let words = |n: &str| -> Vec<String> {
+            let n = text::norm_phrase(n);
+            n.split(' ').filter(|x| x.chars().count() > 3 && !typed(x)).map(str::to_string).collect()
         };
-        let names = names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(text::words);
-        names.map(|n| n.into_iter().filter(|x| !typed(x.clone())).count()).min().unwrap_or(0)
+        names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(words).collect()
     }
 
     /// A house on a street: its document and details, the words of its name and whether the whole name
@@ -217,8 +221,9 @@ impl Found {
         let levels: Vec<Level> = self.words[reading].iter().map(|w| self.level(w, own)).collect();
         self.there = whole && levels.iter().all(|l| *l == Level::Word);
         let postcode = postcode.or_else(|| info.pc.clone());
-        let beyond = self.beyond(&today(&info.n), reading);
-        self.houses.push(House { target, street, lon, lat, postcode, reading, whole, beyond, levels });
+        let names = today(&info.n);
+        let (name, besides) = (word_set(names.values()), self.besides(&names, reading));
+        self.houses.push(House { target, street, lon, lat, postcode, reading, whole, name, besides, levels });
         Ok(())
     }
 
@@ -275,7 +280,7 @@ impl Found {
             if lacking.is_empty() {
                 continue;
             }
-            let beyond: Vec<usize> = (0..levels.len()).map(|r| self.beyond(&names, r)).collect();
+            let besides: Vec<_> = (0..levels.len()).map(|r| self.besides(&names, r)).collect();
             let may_have = lacking.iter().any(|n| may_have(street.highest, n));
             let (lon, lat) = (model::dec_coord(doc.lon), model::dec_coord(doc.lat));
             for h in &self.houses {
@@ -285,7 +290,13 @@ impl Found {
                     continue;
                 }
                 // ("Rue de l'Église" in the next town, not "Rue du Champ de l'Église" in this one)
-                let other = !street.whole && (h.whole || beyond[h.reading] > h.beyond);
+                let differs = |besides: &[Vec<String>], name: &HashSet<String>| {
+                    besides.iter().all(|n| n.iter().any(|x| !name.contains(x)))
+                };
+                if !h.whole && differs(&h.besides, &name) {
+                    out.unlike.insert((street.id, h.target));
+                }
+                let other = !street.whole && (h.whole || differs(&besides[h.reading], &h.name));
                 if other || levels.iter().zip(&h.levels).any(|(s, h)| s < h) {
                     continue;
                 }
