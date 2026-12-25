@@ -127,6 +127,7 @@ import org.openwebmap.app.core.api.forCard
 import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.api.upcoming
 import org.openwebmap.app.core.api.withoutNumber
 import org.openwebmap.app.core.geo.LngLat
@@ -218,7 +219,7 @@ internal fun PanelContent(
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
-        Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
+        Panel.REACH -> ui.reach?.let { ReachPanel(vm, it, ui.failed(R.string.reachError)) }
         Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it, measureTarget) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
@@ -243,6 +244,10 @@ fun PanelHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Un
         actions()
     }
 }
+
+/** What a panel says after an `ERROR`: `other`, unless the server has had enough of this connection for now. */
+@Composable
+fun UiState.failed(other: Int): String = stringResource(if (tooManyRequests) R.string.tooManyRequests else other)
 
 @Composable
 fun StatusRow(text: String, loading: Boolean = false, onRetry: (() -> Unit)? = null) {
@@ -533,7 +538,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 }
                 when {
                     ui.searchLoad == Load.ERROR -> item {
-                        StatusRow(stringResource(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
+                        StatusRow(ui.failed(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
                         if (ui.searchNeedsRegion) OfflineMapsLink(vm)
                     }
                     ui.searchLoad == Load.DONE && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.noResults)) }
@@ -894,7 +899,7 @@ private fun PlacePanel(
         // open reviews, then what to do when the map is wrong (web: PlaceReviews, the card's footer)
         extras?.reviews?.let { reviews ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceReviewsSection(vm, place, reviews)
+            PlaceReviewsSection(vm, place, reviews, extras.server)
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
         PlaceFooter(vm, place)
@@ -1117,7 +1122,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
         when (ui.categoryLoad) {
             Load.LOADING -> StatusRow(stringResource(R.string.searching), loading = true)
             Load.ERROR -> {
-                StatusRow(stringResource(R.string.searchError), onRetry = { vm.retryCategory() })
+                StatusRow(ui.failed(R.string.searchError), onRetry = { vm.retryCategory() })
                 if (ui.searchNeedsRegion) OfflineMapsLink(vm)
             }
             Load.DONE -> when {
@@ -1394,7 +1399,7 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
     return ui.routeServer?.takeIf {
         it == prefs.serverUrl && !ui.offline && ui.routeLoad == RouteLoad.READY && ui.activeTrack == null &&
             route.mode.motorised && !route.onPhone && !route.timeRestricted && !route.passesClosure &&
-            (ui.linkOptions ?: prefs.routing).canCompareDepartures()
+            (ui.linkOptions ?: prefs.routing).canCompareDepartures() && ui.via.none { it.visit?.isFixed == true }
     }
 }
 
@@ -1472,9 +1477,10 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     val start = steps.departure
                     if (steps.comparing && start != null) {
                         val later = steps.later
-                        DepartureRow(drive, start, drive.timeS, strings, selected = true)
+                        val stayS = staysS(ui.visits(prefs)).sum()
+                        DepartureRow(drive, start, drive.timeS, strings, stayS, selected = true)
                         if (later == null) StatusRow(stringResource(R.string.loading), loading = true)
-                        else for ((departure, seconds) in later) DepartureRow(drive, departure, seconds, strings)
+                        else for ((departure, seconds) in later) DepartureRow(drive, departure, seconds, strings, stayS)
                         Text(
                             stringResource(R.string.departureEstimatesNote), Modifier.padding(vertical = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1510,12 +1516,12 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
 }
 
 @Composable
-private fun DepartureRow(route: Route, at: Long, seconds: Double?, strings: AppStrings, selected: Boolean = false) {
+private fun DepartureRow(route: Route, at: Long, seconds: Double?, strings: AppStrings, stayS: Int, selected: Boolean = false) {
     val context = LocalContext.current
     val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
         val span = if (seconds == null) stringResource(R.string.departAt, localClock(context, at, route.startZone))
-        else clockSpan(context, at, route.startZone, at + (seconds * 1000).toLong(), route.endZone)
+        else clockSpan(context, at, route.startZone, at + ((seconds + stayS) * 1000).toLong(), route.endZone)
         Text(span, Modifier.weight(1f), color = color)
         Text(seconds?.let { formatDuration(it, strings) } ?: stringResource(R.string.noDepartureEstimate), color = color, fontWeight = FontWeight.Medium)
     }

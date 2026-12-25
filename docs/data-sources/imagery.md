@@ -309,6 +309,8 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
 - **Attribution**: `GET /v1/imagery/sources?bbox=w,s,e,n&zoom=z[&tilted=1]` lists the publishers in a
   view (sampled grid + coverage borders in view); the web app shows them in a credit line
   while the satellite layer is on. Without `bbox` it lists all sources.
+  A printed route asks again for the area of its picture and prints them under it, with the licences'
+  addresses (`apps/web/src/directions/printCredits.ts`); if it gets no answer it prints without the picture.
 - Responses carry `x-imagery-source: <id>` (debugging, e2e tests).
 
 ## Several tiles in one request
