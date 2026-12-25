@@ -1765,12 +1765,9 @@ fn score(
                             (!around.is_empty()).then_some(Named::Around)
                         };
                         if let Some(town) = &mut in_town {
-                            // (the municipality is as much the house's town as its village is)
-                            let around = around.into_iter().map(|n| Some(Names::from([("default".into(), n)])));
-                            let parts: Vec<_> = hparts.into_iter().chain(around).collect();
                             let house = (Target::Hn(i), hlon, hlat, h.postcode.clone());
                             let street = (id, &info, &name_words, whole_street);
-                            town.house(e, &missing, house, reading, street, &parts)?;
+                            town.house(e, &missing, house, reading, street, (&hparts, &around))?;
                         }
                         // houses have (almost) no importance of their own, as in Photon: of
                         // many "Schulstraße 29" the nearest wins

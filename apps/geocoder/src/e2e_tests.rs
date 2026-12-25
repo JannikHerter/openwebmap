@@ -806,6 +806,10 @@ fn the_municipality_of_a_village_is_typed() {
         // the town has the street, but not the number that its municipality's village has
         (13, "Rue Longue", "9", 0.00001, r#""city":"Ougrée","other":["Seraing"]"#, 5.53),
         (14, "Rue Longue", "2", 0.00001, r#""city":"Seraing""#, 5.5),
+        // the same, and a house in another town of the province that is called like the town
+        (47, "Rue Grande", "9", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
+        (48, "Rue Grande", "2", 0.00001, r#""city":"Namur","county":"Namur""#, 4.86),
+        (49, "Rue Grande", "9", 0.00001, r#""city":"Dinant","county":"Namur""#, 4.91),
         // a municipality called like its province: a house there, and one elsewhere in the province
         (15, "Rue de Dave", "4", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
         (16, "Rue de Dave", "4", 0.00001, r#""city":"Anseremme","county":"Namur","other":["Dinant","Rue Basse"]"#, 4.91),
@@ -845,6 +849,9 @@ fn the_municipality_of_a_village_is_typed() {
     );
     dump.push(
         r#"{"type":"Place","content":[{"place_id":29,"object_type":"W","object_id":29,"osm_key":"highway","osm_value":"residential","address_type":"street","importance":0.05,"name":{"name":"Rue Longue"},"address":{"city":"Seraing","state":"Wallonie"},"country_code":"be","centroid":[5.5,50.6]}]}"#.to_string(),
+    );
+    dump.push(
+        r#"{"type":"Place","content":[{"place_id":46,"object_type":"W","object_id":46,"osm_key":"highway","osm_value":"residential","address_type":"street","importance":0.05,"name":{"name":"Rue Grande"},"address":{"city":"Namur","county":"Namur","state":"Wallonie"},"country_code":"be","centroid":[4.86,50.6]}]}"#.to_string(),
     );
     // a town of two languages, and the station named after it in a village of its municipality
     for (id, tags, importance, address) in [
@@ -888,6 +895,11 @@ fn the_municipality_of_a_village_is_typed() {
         let p = first(&e, q, false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
     }
+    let ids: Vec<u64> = features(&e, "q=Rue+Grande+9+Namur", false)
+        .iter()
+        .filter_map(|f| f["properties"]["osm_id"].as_u64())
+        .collect();
+    assert_eq!(ids[..3], [47, 46, 49], "the village's house, the town's street, another town's house");
     // of the names in "other" only the towns' are there, after the address's own parts
     let table = crate::store::Table::open(&opts.out, "terms").unwrap();
     let terms: Vec<&str> = (0..).map_while(|i| table.get_str(i)).collect();

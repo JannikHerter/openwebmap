@@ -202,7 +202,10 @@ impl Found {
     }
 
     /// A house on a street: its document and details, the words of its name and whether the whole name
-    /// was typed. `parts`: the names of the house's own quarter, and of its village's municipality.
+    /// was typed. `parts`: the names of the house's own quarter. `around`: the municipality typed, if the
+    /// house is in a village of it. That is no other town, but the town's street still comes before houses
+    /// that are in one ("Kalverstraat 1 Utrecht": De Meern, a village of Utrecht, then Utrecht's
+    /// street, then Loosdrecht in the province).
     pub fn house(
         &mut self,
         e: &dyn Index,
@@ -210,16 +213,20 @@ impl Found {
         (target, lon, lat, postcode): (Target, f64, f64, Option<String>),
         reading: usize,
         (street, info, name, whole): (u32, &Info, &HashSet<String>, bool),
-        parts: &[Option<Names>],
+        (parts, around): (&[Option<Names>], &[String]),
     ) -> Answer<()> {
         if self.there {
             return Ok(());
         }
         self.parts.read(e, missing, &info.a, &self.words)?;
         let parts: HashSet<String> = parts.iter().flatten().flat_map(|n| town_words(n, &self.words)).collect();
+        let around: HashSet<String> = around.iter().flat_map(|n| text::words(n)).collect();
         let own = || self.parts.own(&info.a).chain([name, &parts]);
-        let levels: Vec<Level> = self.words[reading].iter().map(|w| self.level(w, own)).collect();
-        self.there = whole && levels.iter().all(|l| *l == Level::Word);
+        let in_town = |w: &String| self.level(w, own) == Level::Word;
+        let there = whole && self.words[reading].iter().all(in_town);
+        let or_around = |w: &String| self.level(w, || own().chain([&around]));
+        let levels: Vec<Level> = self.words[reading].iter().map(or_around).collect();
+        self.there = there;
         let postcode = postcode.or_else(|| info.pc.clone());
         let names = today(&info.n);
         let (name, besides) = (word_set(names.values()), self.besides(&names, reading));
