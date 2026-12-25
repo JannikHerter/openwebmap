@@ -32,12 +32,14 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
   autobahn: "motorways",
   "barcelona-flow": "Barcelona",
+  berlin: "Berlin",
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
   "bordeaux-flow": "Bordeaux",
   brandenburg: "Brandenburg",
   "bw-incidents": "Baden-Württemberg",
   "bw-roadworks": "Baden-Württemberg",
+  "charente-maritime": "Charente-Maritime",
   cita: "motorways",
   "cita-flow": "motorways",
   gipod: "Flanders",
@@ -50,6 +52,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   sct: "Catalonia",
   "strasbourg-flow": "Strasbourg",
   verkeerscentrum: "Flanders",
+  zagreb: "Zagreb",
 };
 
 /**

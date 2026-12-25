@@ -192,6 +192,13 @@ update. When the new version doesn't answer `wait-stack.sh`, the services get th
 images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
 dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
 
+**The MOTIS image isn't updated by `update-stack.sh`.** It is our own build
+(`scripts/data/build-transit-motis.sh`, about an hour), and no CI job publishes it. `stack-version.sh` says when it is
+older than the newest patch on main: on 2026-12-25 it was a month old, and measurements with it
+showed three times the memory the server needs. To replace it, ask who measures with it, keep the old
+image (`docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-<date>`),
+build or `docker load` the new one, then `docker compose … up -d motis` as below.
+
 Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
 `apps/traffic`, `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`; a T3 scheduled task runs it every
 evening on the desktop. `wait-stack.sh` and the e2e tests print a notice when the stack is

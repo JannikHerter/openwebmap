@@ -1,11 +1,13 @@
 import { createA22Source } from "./a22.ts";
 import { createAutobahnSource } from "./autobahn.ts";
 import { createBarcelonaFlowSource } from "./barcelona-flow.ts";
+import { createBerlinSource } from "./berlin.ts";
 import { createBisonFuteSource } from "./bison-fute.ts";
 import { createBisonFuteFlowSource } from "./bison-fute-flow.ts";
 import { createBrandenburgSource } from "./brandenburg.ts";
 import { createBwIncidentsSource } from "./bw-incidents.ts";
 import { createBwRoadworksSource } from "./bw-roadworks.ts";
+import { createCharenteMaritimeSource, createZagrebSource } from "./cifs.ts";
 import { createCitaSource } from "./cita.ts";
 import { createCitaFlowSource } from "./cita-flow.ts";
 import { createDgtSource } from "./dgt.ts";
@@ -44,6 +46,7 @@ export const createSources = (): TrafficSource[] => [
   createGipodSource(),
   createBwRoadworksSource(),
   createBwIncidentsSource(),
+  createBerlinSource(),
   createHamburgSource(),
   createHamburgFlowSource(),
   createMivSource(),
@@ -54,6 +57,8 @@ export const createSources = (): TrafficSource[] => [
   createBordeauxFlowSource(),
   createRennesFlowSource(),
   createStrasbourgFlowSource(),
+  createCharenteMaritimeSource(),
+  createZagrebSource(),
   createDigitrafficSource(),
   createDigitrafficTmsSource(),
   createEismoinfoSource(),
