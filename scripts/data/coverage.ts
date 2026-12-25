@@ -80,6 +80,7 @@ const RADAR_GAPS: Record<string, Cell> = {
   xk: "part",
   gr: undefined,
   mk: undefined,
+  cy: undefined, // outside the composite
   fo: undefined,
   va: undefined,
 };
