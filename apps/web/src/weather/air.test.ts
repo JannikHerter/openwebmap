@@ -1,6 +1,6 @@
 import type { AirStation } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
-import { newestReading, stationsToGeoJson } from "./air.ts";
+import { airState, newestReading, stationsToGeoJson } from "./air.ts";
 
 const station = (
   id: string,
@@ -48,6 +48,22 @@ describe("air quality layer", () => {
       ["fresh", false],
       ["old", true],
     ]);
+  });
+
+  it("tells an empty view from one without a network of stations, and old readings", () => {
+    const at = (lon: number, lat: number) => ({
+      bounds: [lon - 0.1, lat - 0.1, lon + 0.1, lat + 0.1] as [number, number, number, number],
+      center: [lon, lat] as [number, number],
+    });
+    const stations = [station("a", 0), station("b", 1, "2026-12-06T07:00:00.000Z")];
+    const now = Date.parse("2026-12-06T10:00:00.000Z");
+    expect(airState(stations, at(6.9, 50.9), now)).toBeUndefined();
+    expect(airState(stations, at(7.5, 50.9), now)).toBe("empty");
+    expect(airState(stations, at(2.35, 48.86), now)).toBe("notHere");
+    expect(airState([], at(6.9, 50.9), now)).toBe("notHere");
+    expect(airState(stations, at(6.9, 50.9), now + 3 * 3600_000)).toEqual({
+      old: "2026-12-06T09:00:00.000Z",
+    });
   });
 
   it("finds the newest reading", () => {

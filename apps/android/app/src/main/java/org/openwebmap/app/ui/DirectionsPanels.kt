@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -99,6 +100,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -684,7 +686,7 @@ internal val BikeType.label: Int
         BikeType.EBIKE -> R.string.bikeEbike
     }
 
-private val CarFuel.label: Int
+internal val CarFuel.label: Int
     get() = when (this) {
         CarFuel.PETROL -> R.string.enginePetrol
         CarFuel.DIESEL -> R.string.engineDiesel
@@ -722,16 +724,16 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
     ) {
         if (prefs.transit) TransitOptions(vm, prefs) else when (prefs.mode) {
             TravelMode.CAR -> {
-                ChoiceChip(stringResource(o.vehicle.label), o.vehicle != Vehicle.CAR, Vehicle.entries.map { it to stringResource(it.label) }, "vehicle") {
-                    vm.setOptions(o.copy(vehicle = it))
-                }
-                if (o.vehicle == Vehicle.TRUCK) {
+                VehicleChip(vm, prefs)
+                // an own vehicle knows its engine, range and size
+                val own = prefs.vehicle != null
+                if (o.vehicle == Vehicle.TRUCK && !own) {
                     FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${number(o.truckHeightM)}") }, Modifier.testTag("truckHeight"))
                     FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${number(o.truckWeightT)}") }, Modifier.testTag("truckWeight"))
                 }
                 FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
                 FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
-                if (o.vehicle == Vehicle.CAR) {
+                if (o.vehicle == Vehicle.CAR && !own) {
                     val engine = stringResource(if (o.electric) R.string.engineElectric else prefs.carFuel.label)
                     ChoiceChip<CarFuel?>(
                         stringResource(R.string.carEngine, engine),
@@ -748,17 +750,17 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                         Modifier.testTag("evRange"),
                         leadingIcon = { OwmIcon(R.drawable.ic_charging, null, size = 16.dp) },
                     )
-                    if (o.electric) {
-                        val locale = LocalLocale.current.platformLocale
-                        ChoiceChip(
-                            "${stringResource(R.string.evStart)}: ${percent(o.evStartPct, locale)}", o.evStartPct != 100,
-                            EV_START_PCT.reversed().map { it to percent(it, locale) }, "evStart",
-                        ) { vm.setOptions(o.copy(evStartPct = it)) }
-                        ChoiceChip(
-                            "${stringResource(R.string.evReserve)}: ${percent(o.evReservePct, locale)}", o.evReservePct != 20,
-                            EV_RESERVE_PCT.map { it to percent(it, locale) }, "evReserve",
-                        ) { vm.setOptions(o.copy(evReservePct = it)) }
-                    }
+                }
+                if (o.electric) {
+                    val locale = LocalLocale.current.platformLocale
+                    ChoiceChip(
+                        "${stringResource(R.string.evStart)}: ${percent(o.evStartPct, locale)}", o.evStartPct != 100,
+                        EV_START_PCT.reversed().map { it to percent(it, locale) }, "evStart",
+                    ) { vm.setOptions(o.copy(evStartPct = it)) }
+                    ChoiceChip(
+                        "${stringResource(R.string.evReserve)}: ${percent(o.evReservePct, locale)}", o.evReservePct != 20,
+                        EV_RESERVE_PCT.map { it to percent(it, locale) }, "evReserve",
+                    ) { vm.setOptions(o.copy(evReservePct = it)) }
                 }
                 if (o.vehicle.supportsEco) {
                     FilterChip(
@@ -851,11 +853,11 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
 private fun percent(n: Int, locale: Locale): String = NumberFormat.getPercentInstance(locale).format(n / 100.0)
 
 /** "4" or "3.8": a dimension as typed. */
-private fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+internal fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
 
 /** A chip that opens a menu of choices (the vehicle, the kind of bike). */
 @Composable
-private fun <T> ChoiceChip(label: String, selected: Boolean, choices: List<Pair<T, String>>, tag: String, onChoice: (T) -> Unit) {
+internal fun <T> ChoiceChip(label: String, selected: Boolean, choices: List<Pair<T, String>>, tag: String, onChoice: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(
@@ -1284,13 +1286,21 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                 )
             }
         }
+        AlongName(vm, along)
+        val note = when {
+            along?.load != Load.DONE -> null
+            !along.complete -> stringResource(R.string.alongPartial)
+            along.places.isNotEmpty() && along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
+            else -> null
+        }
+        note?.let {
+            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("alongNote"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         when {
             along == null -> Unit
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
-            along.load == Load.ERROR -> StatusRow(ui.failed(R.string.searchError), onRetry = {
-                vm.searchAlong(null)
-                vm.searchAlong(along.category)
-            })
+            along.load == Load.ERROR ->
+                StatusRow(stringResource(if (along.tooManyRequests) R.string.tooManyRequests else R.string.searchError), onRetry = vm::retryAlong)
             along.places.isEmpty() -> StatusRow(stringResource(R.string.nothingAlong))
             else -> for (found in along.places) {
                 val full = ui.via.size >= MAX_STOPS
@@ -1303,7 +1313,11 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                         Text(found.place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         val where = buildString {
                             append(stringResource(R.string.alongAt, displayDistance(found.alongM, locale)))
-                            if (found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, displayDistance(found.offRouteM, locale)))
+                            // What the stop costs. How far off the route it is only says little: an exit can be far away.
+                            val seconds = along.detours[found.place.id]
+                            val unknown = found.place.id in along.detours || ui.route?.onPhone == true
+                            if (seconds != null) append(" · ").append(stringResource(R.string.minutesShort, "+${(seconds / 60).roundToInt()}"))
+                            else if (unknown && found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, displayDistance(found.offRouteM, locale)))
                         }
                         Text(where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1314,6 +1328,33 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
             }
         }
     }
+}
+
+/** The box for a chain, a name or any other kind of place. */
+@Composable
+private fun AlongName(vm: AppViewModel, along: AlongSearch?) {
+    var text by rememberSaveable { mutableStateOf(along?.text.orEmpty()) }
+    // a chip chosen replaces what was typed
+    LaunchedEffect(along?.category) { if (along?.category != null) text = "" }
+    val submit = { vm.searchAlong(text) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = {
+            text = it
+            // what is listed is no longer what the box says
+            if (along != null) vm.searchAlong("")
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("alongName"),
+        placeholder = { Text(stringResource(R.string.alongName), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit() }),
+        trailingIcon = {
+            IconButton(onClick = submit, enabled = text.isNotBlank(), modifier = Modifier.testTag("alongSearch")) {
+                OwmIcon(R.drawable.ic_search, stringResource(R.string.searchAlongDrive))
+            }
+        },
+    )
 }
 
 /**

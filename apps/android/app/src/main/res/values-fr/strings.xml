@@ -22,11 +22,12 @@
     <string name="attrImagerySources">Sources des images et licences</string>
     <string name="aboutTraffic">Les gestionnaires routiers publient les informations de trafic en temps réel sous forme de données ouvertes.</string>
     <string-array name="aboutTrafficSources">
-        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg, la ville de Hambourg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg et LBV.SH</item>
+        <item>Allemagne – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, la ville de Hambourg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg et LBV.SH</item>
         <item>Pays-Bas – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
-        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole et Eurométropole de Strasbourg</item>
+        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg et Département de la Charente-Maritime</item>
+        <item>Croatie – Grad Zagreb</item>
         <item>Finlande – Fintraffic</item>
         <item>Lituanie – Via Lietuva</item>
         <item>Islande – Vegagerðin</item>
@@ -136,6 +137,16 @@
     <string name="tripArrival">Arr. %1$s</string>
     <string name="tripDeparture">Dép. %1$s</string>
     <string name="departuresStale">Mise à jour impossible : les horaires ont pu changer.</string>
+    <string name="arrivals">Arrivées</string>
+    <string name="noArrivals">Aucune arrivée dans les prochaines heures.</string>
+    <string name="noDepartures">Aucun départ dans les prochaines heures.</string>
+    <string name="departuresError">Les départs ne sont pas disponibles pour le moment.</string>
+    <string name="arrivalsError">Les arrivées ne sont pas disponibles pour le moment.</string>
+    <string name="chooseTime">Choisir l’heure</string>
+    <string name="allLines">Toutes les lignes</string>
+    <string name="showMore">Afficher plus</string>
+    <string name="fromPlace">depuis %1$s</string>
+    <string name="arrivalStop">Arrêt d’arrivée</string>
     <string name="destinationLeft">sur la gauche</string>
     <string name="destinationRight">sur la droite</string>
     <string name="directions">Itinéraire</string>
@@ -223,6 +234,9 @@
     <string name="stopPronunciation">Arrêter</string>
     <string name="placeVoiceError">Lecture impossible. Dans les paramètres de synthèse vocale, vérifiez qu’une voix hors connexion est installée pour cette langue.</string>
     <string name="noResults">Aucun résultat</string>
+    <string name="generalNotices">Infos générales (%1$s)</string>
+    <string name="noticeSince">Depuis le %1$s</string>
+    <string name="noticeUntil">Jusqu’au %1$s</string>
     <string name="noRoute">Aucun itinéraire trouvé.</string>
     <string name="noSavedPlaces">Pas encore de lieux enregistrés.</string>
     <string name="noServerText">OpenWebMap est auto-hébergé : saisissez l\'adresse de votre serveur OpenWebMap dans les paramètres.</string>
@@ -556,8 +570,20 @@
     <string name="nothingAlong">Rien trouvé près de cet itinéraire.</string>
     <string name="alongAt">après %1$s</string>
     <string name="offRoute">à %1$s de l\'itinéraire</string>
+    <string name="alongName">Enseigne, nom ou type de lieu</string>
+    <string name="alongSome">%1$d sur %2$d, répartis sur tout l\'itinéraire.</string>
+    <string name="alongPartial">La recherche n\'a pas pu couvrir tout l\'itinéraire.</string>
     <string name="addAsStop">Ajouter comme étape</string>
-    <string name="addListOrNote">Ajouter une liste ou une note</string>
+    <string name="ownVehicle">Votre véhicule</string>
+    <string name="addVehicle">Ajouter votre véhicule</string>
+    <string name="changeVehicle">Modifier %1$s</string>
+    <string name="deleteVehicle">Supprimer le véhicule</string>
+    <string name="vehicleName">Nom</string>
+    <string name="vehicleOnDevice">Reste sur ce téléphone. Vos liens ne contiennent que l’autonomie ou les dimensions.</string>
+    <string name="evBattery">Batterie utilisable (kWh)</string>
+    <string name="evMaxKw">Puissance de recharge maximale (kW)</string>
+    <string name="evPlugs">Prises</string>
+    <string name="chargerFits">Compatible avec %1$s</string>
     <string name="vehicleCar">Voiture</string>
     <string name="vehicleMotorcycle">Moto</string>
     <string name="vehicleScooter">Cyclomoteur / scooter (45 km/h)</string>
@@ -679,6 +705,24 @@
     <string name="wxDrought">sécheresse</string>
     <string name="wxIssued">émis %1$s</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
+    <string name="wxWarnings">Alertes météo</string>
+    <string name="wxMapTime">Moment des alertes</string>
+    <string name="wxMapLevels">Gravité, de modérée à extrême</string>
+    <string name="wxMapModerate">Modérée</string>
+    <string name="wxMapSevere">Forte</string>
+    <string name="wxMapExtreme">Extrême</string>
+    <string name="wxMapNone">Non disponible</string>
+    <string name="wxMapGaps">Ici, alertes absentes ou incomplètes : %1$s.</string>
+    <string name="wxMapNote">Touchez une zone pour voir ses alertes. Les alertes mineures ne sont pas affichées. Les zones sont simplifiées.</string>
+    <string name="wxMapSources">Sources et ancienneté</string>
+    <string name="wxMapChecked">vérifié %1$s</string>
+    <string name="wxMapTextsFailed">Les textes ne peuvent pas être chargés pour le moment.</string>
+    <string name="wxGapNone">Nous n\'avons pas d\'alertes météo pour ce pays : %1$s.</string>
+    <string name="wxGapAreas">%1$s : il y a des alertes que nous ne pouvons pas montrer sur la carte.</string>
+    <string name="wxGapOld">%1$s : les alertes ne peuvent pas être chargées pour le moment.</string>
+    <string name="wxGapNote">Une carte vide ici ne veut pas dire qu\'il n\'y a pas d\'alerte.</string>
+    <string name="wxMapToday">Aujourd\'hui</string>
+    <string name="wxMapTomorrow">Demain</string>
     <string name="airQuality">Qualité de l\'air</string>
     <string name="airVeryGood">Très bonne</string>
     <string name="airGood">Bonne</string>
@@ -694,10 +738,7 @@
     <string name="airMeasuredAt">Mesuré à %1$s</string>
     <string name="airLatest">Dernière mesure à %1$s</string>
     <string name="airOld">Points pâles : mesure de plus de 2 heures</string>
-    <string name="airUnavailable">La qualité de l\'air est indisponible pour le moment.</string>
     <string name="layerRadar">Radar de pluie</string>
-    <string name="radarUnavailable">Le radar de pluie ne peut pas être chargé pour le moment.</string>
-    <string name="radarFramesLoading">Chargement du radar de pluie…</string>
     <string name="radarNow">Maintenant</string>
     <string name="radarForecast">prévision</string>
     <string name="radarForecastArea">Europe centrale uniquement</string>
@@ -821,8 +862,27 @@
     <string name="sharedListFull">Vos lieux enregistrés sont pleins. Ajoutés : %1$s ; sans place : %2$s.</string>
     <string name="sharedListInvalid">Impossible d\'ouvrir cette liste partagée : le lien est incomplet ou endommagé. Demandez-le à nouveau, ou demandez la liste sous forme de fichier.</string>
     <string name="cancel">Annuler</string>
-    <string name="placeList">Liste</string>
-    <string name="placeListNone">Lieux enregistrés</string>
+    <string name="savedHint">Les listes d\'un lieu et le nom que vous lui donnez (« Maman », « Salle de sport ») se trouvent sur sa fiche.</string>
+    <string name="notOnList">Dans aucune liste</string>
+    <string name="listEmpty">Aucun lieu dans cette liste.</string>
+    <string name="renameList">Renommer</string>
+    <string name="listNoIcon">Sans icône</string>
+    <string name="listIconHint">Tout autre emoji convient aussi : saisissez-le au début du nom.</string>
+    <string name="deleteList">Supprimer la liste</string>
+    <string name="deleteListKeep">Supprimer la liste, garder ses lieux</string>
+    <string name="deleteListAll">Supprimer la liste et ses lieux</string>
+    <string name="deleteListHint">Les lieux qui sont dans une autre liste ou qui ont un libellé restent enregistrés dans tous les cas.</string>
+    <string name="listOnMap">Sur la carte</string>
+    <string name="listOnMapNamed">« %1$s » sur la carte</string>
+    <string name="listZoom">Zoomer sur les lieux</string>
+    <string name="listDeleted">Liste « %1$s » supprimée</string>
+    <string name="listsMerged">« %1$s » fait maintenant partie de « %2$s »</string>
+    <string name="placeOffList">%1$s n\'est plus dans « %2$s »</string>
+    <string name="placeLists">Listes</string>
+    <string name="newList">Nouvelle liste</string>
+    <string name="newListHint">p. ex. 🏖️ Vacances</string>
+    <string name="ownLabel">Libellé personnel</string>
+    <string name="ownLabelHint">p. ex. Maman</string>
     <string name="placeNote">Note</string>
     <string name="placeNoteHint">Uniquement sur cet appareil</string>
     <string name="transferNone">Aucun nouveau lieu dans ce lien.</string>
@@ -842,6 +902,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Ferry</string>
+    <string name="ptCable">Téléphérique</string>
+    <string name="ptPlane">Avion</string>
     <string name="layerHiking">Itinéraires de randonnée</string>
     <string name="layerCycling">Itinéraires cyclables</string>
     <string name="layerIndoor">Plans intérieurs</string>
@@ -1072,9 +1134,26 @@
     <string name="previousPhoto">Photo précédente</string>
     <string name="nextPhoto">Photo suivante</string>
     <string name="layerStreetPhotos">Photos de rue</string>
-    <string name="streetPhotosZoomIn">Zoomez pour voir où il y a des photos de rue.</string>
-    <string name="streetPhotosHint">Touchez une ligne bleue pour voir les photos de rue. Zoomez et touchez un point pour une photo ou un cercle pour un panorama.</string>
     <string name="layerContours">Courbes de niveau</string>
+    <string name="stateLoading">Chargement…</string>
+    <string name="stateFailed">Chargement impossible pour le moment.</string>
+    <string name="stateZoom">Zoomez pour afficher.</string>
+    <string name="stateEmpty">Rien dans cette partie de la carte.</string>
+    <string name="stateNotHere">Pas encore de données pour cette zone.</string>
+    <string name="stateOld">Peut-être périmé, mis à jour %1$s.</string>
+    <string name="legendShow">Afficher la légende : %1$s</string>
+    <string name="legendHide">Masquer la légende : %1$s</string>
+    <string name="legendMore">Zoomez pour en voir plus</string>
+    <string name="legendLongRoute">Itinéraire international ou national</string>
+    <string name="legendJunction">Point-nœud numéroté</string>
+    <string name="legendLongDistance">Train grandes lignes</string>
+    <string name="legendRegionalTrain">Train régional</string>
+    <string name="legendUrban">RER, métro et tram dans la couleur de la ligne</string>
+    <string name="legendStop">Gare ou arrêt</string>
+    <string name="legendEvery">tous les %1$s m</string>
+    <string name="legendPhotoStreet">Rue avec photos</string>
+    <string name="legendPhoto">Photo</string>
+    <string name="legendPanorama">Photo à 360°</string>
     <string name="noTrafficDelay">Aucun retard connu d\'après le trafic en direct</string>
     <string name="avoidsAClosure">Évite une route fermée</string>
     <string name="avoidsClosure">Évite une fermeture sur %1$s</string>

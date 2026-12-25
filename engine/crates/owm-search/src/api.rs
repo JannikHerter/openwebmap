@@ -99,7 +99,7 @@ impl Params {
     }
 
     /// A finite number (Java's Double.parseDouble, as Photon uses, rejects "nan" and "inf").
-    fn float(&self, k: &str) -> Result<Option<f64>, String> {
+    pub fn float(&self, k: &str) -> Result<Option<f64>, String> {
         let Some(v) = self.get(k) else { return Ok(None) };
         let v = json::number(v.trim()).filter(|v| v.is_finite());
         v.map(Some).ok_or_else(|| format!("Invalid value for '{k}' parameter."))
@@ -132,10 +132,19 @@ impl Params {
         Ok(out)
     }
 
-    fn tags(&self) -> Result<Vec<TagFilter>, String> {
+    pub fn tags(&self) -> Result<Vec<TagFilter>, String> {
         self.all("osm_tag")
             .into_iter()
             .map(|t| TagFilter::parse(t).ok_or_else(|| "Invalid format for osm_tag parameter.".to_string()))
+            .collect()
+    }
+
+    pub fn extra(&self) -> Result<Vec<ExtraFilter>, String> {
+        self.all("osm_extra")
+            .into_iter()
+            .map(|t| {
+                ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string())
+            })
             .collect()
     }
 }
@@ -204,13 +213,7 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
         limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, 50),
         tags: p.tags()?,
         layers: p.layers()?,
-        extra: p
-            .all("osm_extra")
-            .iter()
-            .map(|t| {
-                ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string())
-            })
-            .collect::<Result<_, _>>()?,
+        extra: p.extra()?,
     };
     let Some(steps) = p.get("radius_steps") else {
         return Ok(format::collection(e, &search::reverse(e, &rp)?, &lang)?);

@@ -42,8 +42,8 @@ import { PlaceTime } from "./PlaceTime.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
-import { withSaved } from "./saved.ts";
-import { useSaved } from "./savedStore.ts";
+import { type SavedPlace, withSaved } from "./saved.ts";
+import { changeWithUndo, useSaved } from "./savedStore.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
 import { VenueBusyness } from "./VenueBusyness.tsx";
 import { visitorAccess } from "./visitorAccess.ts";
@@ -320,13 +320,15 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           type="button"
           className={`action${isSaved ? " active" : ""}`}
           aria-pressed={isSaved}
-          onClick={() =>
-            setSaved((prev) =>
-              prev.some((p) => p.id === place.id)
-                ? prev.filter((p) => p.id !== place.id)
-                : withSaved(prev, place),
-            )
-          }
+          onClick={() => {
+            const mine = saved.find((p) => p.id === place.id);
+            const remove = (prev: SavedPlace[]) => prev.filter((p) => p.id !== place.id);
+            if (!mine) setSaved((prev) => withSaved(prev, place));
+            // its lists, note and label go with it: more than the star can bring back
+            else if (mine.list || mine.note || mine.label || mine.ownLabel)
+              changeWithUndo(t("placeRemoved", { name: place.name }), remove);
+            else setSaved(remove);
+          }}
         >
           <Icon name="star" filled={isSaved} />
           <span>{isSaved ? t("saved") : t("save")}</span>
@@ -391,7 +393,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
         />
       ) : null}
 
-      {isTransitStop(place) ? <Departures lngLat={place.lngLat} cardName={place.name} /> : null}
+      {isTransitStop(place) ? (
+        <Departures key={`board-${place.lngLat}`} lngLat={place.lngLat} cardName={place.name} />
+      ) : null}
 
       {/* (SavedDetails, its sibling, has the bare id as key) */}
       <PlaceAccessibility key={`access-${place.id}`} place={place} inside={inside} />

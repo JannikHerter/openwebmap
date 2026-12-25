@@ -10,6 +10,7 @@ import okhttp3.Response
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.contours.ContourTiles
@@ -58,10 +59,12 @@ class ContourCallsTest {
     }
 
     @Test
-    fun `a tile whose terrain can't be read is empty`() {
-        val response = ContourCalls(OkHttpClient()) { DemSource { _, _, _ -> throw IOException("offline") } }.newCall(request).start().get(10, TimeUnit.SECONDS)
-        assertEquals(204, response.code)
-        assertEquals(0, response.body!!.bytes().size)
+    fun `a tile whose terrain can't be read fails, one without terrain is empty`() {
+        val failed = ContourCalls(OkHttpClient()) { DemSource { _, _, _ -> throw IOException("offline") } }.newCall(request).start()
+        assertTrue(assertThrows(ExecutionException::class.java) { failed.get(10, TimeUnit.SECONDS) }.cause is IOException)
+        val none = ContourCalls(OkHttpClient()) { DemSource { _, _, _ -> null } }.newCall(request).start().get(10, TimeUnit.SECONDS)
+        assertEquals(204, none.code)
+        assertEquals(0, none.body!!.bytes().size)
     }
 
     @Test

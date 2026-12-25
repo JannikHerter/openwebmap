@@ -146,6 +146,30 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
+- **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long
+  the trip stays, when it leaves at the earliest and when it has to be there. That is `visit` on
+  the place in the list of stops, so it moves with the stop, and it goes into links as
+  `stay=1-45&after=1-…Z&by=2-…Z` (the stop's index in `dir`; older versions ignore them).
+  `tripTimes` works out arrival and departure at every stop from the time of each leg, on the
+  device. A trip with "arrive by" leaves early enough for the stays and for the stops'
+  own times.
+  - **One request still plans the whole drive.** Valhalla takes `waiting` (seconds) per location
+    and moves the next leg's clock by it, forwards and, for "arrive by", backwards. So each leg
+    gets the usual traffic and time restrictions of its own departure, and live speeds fade
+    out within an hour (`LIVE_SPEED_FADE`). Live closures don't fade: the router avoids one of
+    now also on a leg that starts hours later.
+  - A stay costs no request more than the trip without it. A time on the clock ("leave after", or
+    "be there by" on an "arrive by" trip) does, once: the wait depends on when the car gets
+    there, so a short request (`directions_type: none`) asks for the legs' times first. Changing
+    a time of the same trip takes them from the last answer. A reroute doesn't ask for them.
+  - Bike and walking routes don't depend on the clock: no request at all.
+  - Warnings: too late for a time, and a place that is closed on arrival or closes during the
+    stay. Only places picked in the search have opening hours, a shared link's stops are bare
+    coordinates. Scheduled roadworks are looked up for the trip's departure, not per leg.
+  - While driving, the arrival time has the stays ahead in it, and so does the check for a faster
+    way, on both routes it compares: a jam behind a long stay is gone by then. A stop reached
+    counts as done.
+  - "Optimise stop order" isn't offered with a time on the clock: it knows only distances.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
@@ -180,7 +204,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
   GTFS colours, platforms, realtime delays), `TransitLayer` draws the selected one, and place
-  cards of stations show the next departures.
+  cards of stations show the next departures or arrivals (`Departures.tsx`,
+  [Stop boards](data-sources/transit.md#stop-boards)).
 - **Traffic overlay** fetches `/v1/flow/speeds` and `/v1/events` for the visible bbox every
   60 s. The road shapes (`/v1/flow/shapes`, most of the bytes) are fetched once per view and
   kept, as encoded polylines (`format=polyline`, a third of GeoJSON's gzipped size); speeds
@@ -263,8 +288,50 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can
-  be home or work (one tap to directions from the home screen), carry a note and belong to a
-  named list (`src/place/saved.ts`); export, import and transfer keep these.
+  be home, work or have a label of the user's own (one tap to directions from the home
+  screen), carry a note and be on several lists; export, import and transfer keep these.
+- **Lists of saved places** (`src/place/lists.ts`, `core/model/Lists.kt`): a list is its name
+  and nothing else. It exists as long as a place carries the name, so there is no second
+  record that could disagree with the places, and files, links and older versions need nothing
+  new to know about it. Its icon is the emoji its name begins with ("🏖️ Holiday"). A place has
+  its first list in `list`, which is all that the versions before December 2026 read, and any
+  further ones in `moreLists`; `ownLabel` is the user's own label, instead of `label` (home or
+  work). Data from before needs no conversion. An older version that changes a place on several
+  lists changes only the first. The GeoJSON file and the transfer link carry all four fields.
+  A shared list carries only its own name: never the places' other lists or labels.
+  Importing (`mergePlaces`) finds a list by its words, whatever the case or a missing emoji
+  (`listNamed`), and puts places that are saved already on the imported lists too.
+- **Importing places** (`src/importer`): Settings → "Import places" reads a Google Takeout ZIP or
+  its files, KML/KMZ, GPX, GeoJSON and CSV, in the browser. `readFiles.ts` looks at the content,
+  not the file's name, limits what a file may unpack to (20 MB each, 100 MB in all, which stops a
+  ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader. The readers only turn
+  text into places, and count the lines and areas they leave out. Everything in a file is text to
+  show, HTML in a description included. Nothing is saved before the review
+  (`ImportDialog.tsx`), which sorts the places into three groups:
+  - *ready*: the file has the coordinates;
+  - *only roughly known*: Takeout's lists have no coordinates, only a link with Google's id
+    of the place, and the first half of that id is a map cell (S2) near it. For famous sights we
+    measured 6 m to 3.4 km from the cell to the place, so it is a hint for a search, never a
+    position: these are imported only if the user ticks them;
+  - *without a position*: not imported, but listed by name.
+
+  "Look up positions" asks our own search for the last two, after saying what is sent
+  (`locate.ts`): the name near the hint, or the house of the address. A place counts as found only
+  if nothing else of that name could be meant: not one of several branches, and not a quarter,
+  which often shares its name with the sight in it (the Sagrada Família). Places with exact coordinates are not looked up at
+  the import. The card of one asks the search when it is opened, and has the opening hours and
+  the rest then. Our own GPX export keeps what GPX has no field for (further lists, home and
+  work, the OSM id) in `<extensions>` as `owm:` elements, and the first list in `<type>`, where
+  other apps look for it.
+- **Saved places on the map** (`src/place/SavedLayer.tsx`, `savedOnMap.ts`; `MapController`,
+  `core/model/SavedOnMap.kt`): from zoom 10 on, each as a disc with the emoji of the user's
+  label or of its first list that is switched on, with its name from zoom 13. They are a
+  symbol layer of our own over the basemap: its labels make room, and where two of the user's
+  places overlap the first is drawn. An open list is seen from any zoom, with all of its
+  places. No sprite has every emoji, so the app draws the ones it needs into images. The
+  lists that are switched off are remembered by name on the device (`hidden-lists`,
+  `Places.hiddenLists`), apart from the places: no file or link carries that. While navigating
+  no saved place is shown.
 - **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
   3,000, and a full list or a full storage refuses the new one and says so. On the web they are
   one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both
@@ -648,6 +715,24 @@ chalets: all within 3 km), and nothing when the nearest store is over 150 km awa
 means something else there (the Dutch DIY chain "Praxis" is 509 km from Munich; nowhere in DE,
 NL, BE or LU is farther than 133 km from an IKEA).
 
+**Along a route** (`along.rs`, `/along?line=&within=&osm_tag=&osm_extra=&q=&limit=`, our own
+endpoint): the places of some kinds, of a chain or with some words in their name within `within`
+metres of `line` (an encoded polyline with 5 decimals, at most 5,000 km). The z12 cells the line
+runs through are asked row by row, by up to 8 threads (they mostly wait for the disk), and each
+match is measured against the parts of the line near its cell, so the work grows with the length of
+the route and nothing between two search points is missed. Hamburg–Barcelona (1,800 km, 12,092
+restaurants) takes 0.1 s of CPU. Of more places than `limit` the answer has the closest to the line of each part of the
+route, not the first ones, in the order they come. `total` says how many there are, `complete`
+whether the time was enough for the whole line. The apps simplify the line until it fits into the
+request, and ask with a wider `within` by as much as it may be off. A server without `/along`
+(Photon, an older one) answers 404: then they search around 14 points of the route as before, and
+say so when that leaves gaps.
+
+What a stop costs comes from the router: one `sources_to_targets` matrix from a point of the route
+15 km before a group of places to them and on to a point 15 km after them (less on foot and by
+bike), minus the way without a stop. Only that part of the trip changes, so no route is computed,
+except to the few places (a tenth of the motorway service areas) the matrix finds no way to.
+
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
 z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no
 ring can hold anything nearer or the radius is exhausted (Photon's distance sort). With an
@@ -826,6 +911,11 @@ and the offline regions follow from it. The apps learn it from the server:
   (`ROAD_ROUTE_LIMIT_M` in regions.sh, the same for every set of countries).
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
+
+**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS`
+([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
+(`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
+instead of a request to the router.
 
 **Which country a point is in** doesn't depend on the server: `countryAt`
 (`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52

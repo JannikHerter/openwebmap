@@ -11,6 +11,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import {
+  type Battery,
   batteryOf,
   ChargersUnavailableError,
   type ChargingStop,
@@ -168,11 +169,10 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
   const dispatch = useDispatch();
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();
   const [unavailable, setUnavailable] = useState(false);
-  const { evRangeKm, evStartPct, evReservePct } = options;
-  const battery = useMemo(
-    () => batteryOf({ evRangeKm, evStartPct, evReservePct }),
-    [evRangeKm, evStartPct, evReservePct],
-  );
+  const { evStartPct, evReservePct } = options;
+  // another option doesn't change where the car can charge
+  const batteryKey = JSON.stringify(batteryOf(options));
+  const battery = useMemo(() => JSON.parse(batteryKey) as Battery, [batteryKey]);
   const needed = !rangeCovers(route.lengthM, battery);
   useStopsLayer(stops);
   // A leg ends at each waypoint. Use that visit even if the route passes the same
