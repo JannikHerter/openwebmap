@@ -21,7 +21,7 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
    window (DELFI: a quarter of its trips).
    Calendars, stops, routes and shapes stay complete, and so does transfers.txt but for 4.
    With --not-in (`not_in`) neither are the trips that another file of the same publisher has
-   whole: Renfe's regional trains are in its file of the suburban ones too, without their numbers.
+   for all their passengers: some of Renfe's regional trains are in its file of the suburban ones too.
 3. **Long-distance trains coded as plain rail** (route_type 2): the Dutch feed has NS
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
@@ -357,28 +357,48 @@ def service_days(z, names, lo, hi):
 
 
 def trips_in(z, other, keep, lo, hi):
-    """The trips of `keep` that another file of the same publisher has too: with every stop (by its id)
-    at the same minute in one of its trips, on each of their days in [lo, hi]."""
+    """The trips of `keep` that another file of the same publisher has too, for everybody who takes them:
+    with every stop (by its id) at the same minute in one of its trips, on each of their days in [lo, hi],
+    and boarding and leaving allowed wherever they allow it. (Renfe's regional trains often don't between
+    a city's stations: the suburban file has those rides.)"""
+
+    def times(r):
+        return {trim(r[c]).zfill(8)[:5] for c in ("arrival_time", "departure_time") if trim(r.get(c, ""))}
+
+    def allows(r):
+        return tuple(trim(r.get(c, "")) != "1" for c in ("pickup_type", "drop_off_type"))
+
     names = {i.filename for i in other.infolist()}
     theirs, running = service_days(other, names, lo, hi), {}
     for r in read_rows(other, "trips.txt"):
         if r.get("trip_id") and theirs.get(r.get("service_id")):
             running[r["trip_id"]] = theirs[r["service_id"]]
     # (at the last stop of the one trip the other one may wait: the arrival counts as well)
-    def times(r):
-        return {trim(r[c]).zfill(8)[:5] for c in ("arrival_time", "departure_time") if trim(r.get(c, ""))}
-
-    at = {}
+    at = {}  # (stop, minute) → {trip: (boarding, leaving)}
     for r in read_rows(other, "stop_times.txt"):
         if r.get("trip_id") in running:
             for t in times(r):
-                at.setdefault((r["stop_id"], t), set()).add(r["trip_id"])
+                at.setdefault((r["stop_id"], t), {})[r["trip_id"]] = allows(r)
     same = {}
     for r in read_rows(z, "stop_times.txt"):
         trip = r.get("trip_id")
-        if trip in keep and same.get(trip) != frozenset():
-            here = frozenset().union(*(at.get((r["stop_id"], t), ()) for t in times(r)))
+        if trip in keep and same.get(trip) != set():
+            here = {u for t in times(r) for u in at.get((r["stop_id"], t), ())}
             same[trip] = here & same[trip] if trip in same else here
+    same = {t: us for t, us in same.items() if us}
+    calls = {t: [] for t in same}
+    for r in read_rows(z, "stop_times.txt"):
+        if r.get("trip_id") in calls:
+            calls[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"], times(r), allows(r)))
+    for trip, stops in calls.items():
+        stops.sort(key=lambda c: c[0])
+        for i, (_, stop, minutes, ours) in enumerate(stops):
+            # nobody leaves at the first stop or boards at the last
+            need = ours[0] and i < len(stops) - 1, ours[1] and i > 0
+            for u in list(same[trip]):
+                can = next(at[stop, t][u] for t in minutes if u in at.get((stop, t), ()))
+                if any(n and not c for n, c in zip(need, can)):
+                    same[trip].discard(u)
     ours = service_days(z, {i.filename for i in z.infolist()}, lo, hi)
     found = set()
     for r in read_rows(z, "trips.txt"):
@@ -573,7 +593,7 @@ def is_code(headsign):
 def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None, codes=None,
                 trim_ids=False):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
-    accepts, byte for byte, except the trips that change their line (`route_of`: trip_id →
+    accepts, byte for byte, without empty lines, except the trips that change their line (`route_of`: trip_id →
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
     them). `headsigns`: another name for that column. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
@@ -590,6 +610,8 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     line_col = head.index("route_id") if "route_id" in head else None
     rows = kept = 0
     for line in src:
+        if line in (b"\n", b"\r\n"):
+            continue
         rows += 1
         r = None
         if col == 0 and not line.startswith(b'"'):  # the usual layout: no CSV parsing
@@ -785,10 +807,16 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                           " stay-seated transfers name them")
                     keep |= seated
             if keep and not_in and os.path.exists(not_in):
-                with zipfile.ZipFile(not_in) as other:
-                    twice = trips_in(z, other, keep - seated, lo, hi)
-                print(f"    {len(twice)} trips left out: {os.path.basename(not_in)} has them")
-                keep -= twice
+                twice = None
+                try:
+                    with zipfile.ZipFile(not_in) as other:
+                        twice = trips_in(z, other, keep - seated, lo, hi)
+                except (zipfile.BadZipFile, zlib.error, OSError, EOFError, KeyError, ValueError, csv.Error) as e:
+                    # (better twice than not at all)
+                    print(f"    all trips kept, {os.path.basename(not_in)} can't be compared: {e!r}")
+                if twice is not None:
+                    print(f"    {len(twice)} trips left out: {os.path.basename(not_in)} has them")
+                    keep -= twice
         if others is not None:
             keep = others if keep is None else keep & others
         stops = stops_of(z, keep) if only_agencies and keep is not None else None

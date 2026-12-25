@@ -402,7 +402,7 @@ it). The legal notices link to the page too.
 ### Prague, Brno and Plzeň (CZ)
 
 **Czechia is covered in part**: Prague with Central Bohemia, South Moravia and the city of Plzeň. The
-apps say so under every result there (`PARTLY` in `apps/web/src/transit/coverage.ts` and Android's
+apps say so under every result there (`GAPS` in `apps/web/src/transit/coverage.ts` and Android's
 `TransitCoverage.kt`). Trains are in it as far as the two regions' tariffs reach, and those across the
 border that DELFI has, FlixBus' coaches among them (Prague to Brno or Olomouc too). The country's own
 long-distance trains and coaches are missing.
@@ -433,7 +433,7 @@ downloaded daily, and the import's report calls for a look when most of its trip
 
 ### France (FR)
 
-**France is covered in part**, and the apps say so under every result there (`PARTLY`, as for Czechia).
+**France is covered in part**, and the apps say so under every result there (`GAPS`, as for Czechia).
 
 - **There:** SNCF's trains in the whole country (TGV, Ouigo, Intercités, TER), Eurostar, Trenitalia and Renfe; the
   city networks of Marseille, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
@@ -537,7 +537,7 @@ No errors, never out of memory.
 ### Seven small countries
 
 Slovakia, Slovenia, Croatia, Serbia, Albania, Latvia and Iceland. In most the open file is one city's or
-only the trains', and the apps say so under a result (`PARTLY` in the coverage lists), for all seven. Read and compared on 2026-12-24:
+only the trains', and the apps say so under a result (`GAPS` in the coverage lists), for all seven. Read and compared on 2026-12-24:
 
 | | Has | Valid until | Compared with the publisher's site |
 |---|---|---|---|
@@ -574,7 +574,7 @@ on 2026-12-24 (Tuesday, 12 January 2027):
 | NO | 74,400 | 2,054, all operators | |
 | SE | 130,400 | 4,199, all operators | |
 | IE | 25,400 with the ferries | 880 | Northern Ireland but the trains to Belfast: its file is no longer on the publisher's page |
-| AT | 6,800 | ÖBB's 6,296, Montafonerbahn's 58 | the cities, Postbus, Westbahn (partly in DELFI's file): `PARTLY` |
+| AT | 6,800 | ÖBB's 6,296, Montafonerbahn's 58 | the cities, Postbus, Westbahn (partly in DELFI's file): `GAPS` |
 
 - **Names and classes.** Norway's long-distance lines are F4 to F7, Ireland calls most of its lines "rail" (now "Irish Rail"):
   `rail_lines` in the list. ÖBB's lines are codes ("A3") that trains of several classes share, but every train's number has its
@@ -605,13 +605,15 @@ Only what is open, read on 2026-12-24:
 | IT | Rome, Milan, Genoa, Calabria, Lecce, Trento's city, Arezzo | **all trains** but those in the neighbours' files; every other city |
 | PL | Kraków, Gdańsk, Szczecin | **all trains** but those in the neighbours' files; Warsaw and the other cities |
 
-- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Portugal, Italy or Poland says that most
+- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Portugal, Italy or Poland, and in Slovakia, Croatia and Serbia, says that most
   trains are missing and there may be one (`noTrains` in both coverage lists). In Spain and Austria it's the other way round: trains, but few cities (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
-  Trips that the regional file has whole, on all their days, are left out of the suburban one (`not_in`, about 290 a day). What stays has a stop more or another minute.
+  Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
+  Many stay: in the regional file one often can't board or leave between the stations of a city's suburban network, so those rides are only in the other file.
+  Such a train can be on a board twice.
 - **Padded ids.** The suburban file pads the line ids of `routes.txt` and many trip ids of `trips.txt` with blanks, but not where other files name them.
   MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
-- **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, MD, Regional) regional: `rail_lines`.
+- **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, Regional) regional: `rail_lines`.
 - **How long a file lasts.** Gdańsk's covers two weeks and is made anew every day, Milan's about a month. Both come in anew by themselves. Milan's of
   1 December has few trips after 24 December, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".
   Six files end with 2026 and had no successor on 24 December: Lisbon's metro, Messina, Florence's trams and three small operators near Bilbao. They are `off` until

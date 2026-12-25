@@ -54,7 +54,7 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
   },
   {
     name: "Powered by CRTM (Consorcio Regional de Transportes de Madrid)",
-    licence: "CRTM",
+    licence: "CRTM open data",
     url: "https://www.crtm.es/licencia-de-uso",
   },
   {

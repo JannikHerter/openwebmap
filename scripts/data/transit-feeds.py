@@ -48,7 +48,8 @@ The list is transit-feeds.jsonl, one feed per line:
     filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
                   bus poles next to each other (transit-prepare-feed.py, 8.)
     not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
-                  that one are left out here, while it's good enough to replace them (see replaces)
+                  that one, for all their passengers, are left out here, while it's good enough to
+                  replace them (see replaces)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -108,7 +109,7 @@ LICENCES = {
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/pages/legal/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
-    "CRTM-open-data": ("CRTM", "https://www.crtm.es/licencia-de-uso"),
+    "CRTM-open-data": ("CRTM open data", "https://www.crtm.es/licencia-de-uso"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
