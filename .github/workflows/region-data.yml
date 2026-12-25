@@ -116,7 +116,7 @@ jobs:
       groups: ${{ steps.plan.outputs.groups }}
       parts: ${{ steps.name.outputs.parts }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: plan
@@ -138,15 +138,15 @@ jobs:
           echo "parts=$(jq -cn --arg p "$PARTS" '$p | split(" ") | map(select(. != ""))')" >>"$GITHUB_OUTPUT"
       # the serve host has neither Node nor pnpm: the shields' builder as one file
       # (build-shields.sh), part of the layers
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
       - run: |
           pnpm install --frozen-lockfile --filter @openwebmap/web...
           cd apps/web && node scripts/bundle-shield-builder.ts
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shield-builder
           path: apps/web/scripts/build-shield-tiles.bundle.mjs
@@ -167,7 +167,7 @@ jobs:
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - env:
@@ -176,7 +176,7 @@ jobs:
         run: |
           read -ra extracts <<<"$EXTRACTS"
           scripts/ci/measure.sh "filter $EXTRACTS" scripts/data/download.sh layers "${extracts[@]}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extracts-${{ matrix.group.id }}
           path: data/layers/parts
@@ -189,16 +189,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: extracts-*
           path: data/layers/parts
           merge-multiple: true
       - run: scripts/ci/measure.sh "merge the countries" scripts/data/download.sh layers-merge
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: layer-data
           path: |
@@ -220,13 +220,13 @@ jobs:
         layer: [places, routes, transit, boundaries, small]
     name: layer ${{ matrix.layer }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: layer-data
           path: data
@@ -263,7 +263,7 @@ jobs:
                 overture/search/places.jsonl overture/stats.csv ;;
           esac
           du -ah out | tail -n 30
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: layer-${{ matrix.layer }}
           path: out
@@ -277,18 +277,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: layer-[!d]*
           path: data
           merge-multiple: true
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shield-builder
           path: data/tools
@@ -298,7 +298,7 @@ jobs:
             tiles geocoder/venues.geojsonl worship/names/names.jsonl overture/search/places.jsonl \
             overture/stats.csv tools
           ls -la data/tiles part
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-layers
           path: part
@@ -316,7 +316,7 @@ jobs:
     env:
       LAYERS_READY: 0
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - &space
@@ -334,7 +334,7 @@ jobs:
           OSM_DATE: ${{ needs.plan.outputs.osm_date }}
         run: |
           scripts/ci/measure.sh "routing: OSM extracts" scripts/data/download.sh osm
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: region-osm
           path: |
@@ -354,11 +354,11 @@ jobs:
     env:
       LAYERS_READY: 0
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - *space
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: region-osm
           path: data/valhalla
@@ -374,7 +374,7 @@ jobs:
           rm -f data/valhalla-next/{region.osm.pbf,file_hashes.txt}
           scripts/ci/measure.sh "pack the graph" scripts/data/region-release.py pack graph data part valhalla-next
           ls -la data/valhalla-next part
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: graph
           path: part
@@ -386,11 +386,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - *space
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: graph
           path: graph
@@ -403,7 +403,7 @@ jobs:
           scripts/ci/measure.sh "lower bounds" scripts/data/build-routing.sh bounds
           scripts/ci/measure.sh "pack routing" scripts/data/region-release.py pack routing data part valhalla-next
           ls -la data/valhalla-next part
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-routing
           path: part
@@ -423,10 +423,10 @@ jobs:
     outputs:
       missing: ${{ steps.download.outputs.missing }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - id: download
@@ -441,7 +441,7 @@ jobs:
           # (never an empty artifact: "search" fails without it)
           mkdir -p data/addresses/jsonl
           ls data/addresses/jsonl | tee data/addresses/jsonl/registers.txt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: registers
           path: data/addresses/jsonl
@@ -455,10 +455,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - timeout-minutes: 105 # (as above)
@@ -468,7 +468,7 @@ jobs:
           read -ra missing <<<"$MISSING"
           echo "::notice::address registers fetched by a second runner: $MISSING"
           scripts/ci/measure.sh "address registers again" scripts/data/download-addresses.sh "${missing[@]}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: registers-again
           path: data/addresses/jsonl
@@ -488,24 +488,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - *space
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: layer-places
           path: data
       # (by name: a pattern that finds nothing isn't an error, and it finds an earlier attempt's too)
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: registers
           path: data/addresses/jsonl
       - if: needs.registers-again.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: registers-again
           path: data/addresses/jsonl
@@ -524,7 +524,7 @@ jobs:
           mv data/geocoder/index.next data/geocoder/index
           scripts/ci/measure.sh "pack search" scripts/data/region-release.py pack search data part geocoder/index
           ls -la data/geocoder/index part
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-search
           path: part
