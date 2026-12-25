@@ -1036,6 +1036,8 @@
   "forecast": "Weer",
   "forecastHours": "Komende uren",
   "forecastDays": "Komende dagen",
+  "forecastRain": "Neerslag",
+  "forecastWind": "Wind",
   "forecastSource": "Verwachting voor het station {station} ({distance} verderop) · Deutscher Wetterdienst (CC BY 4.0)",
   "forecastSourceMetno": "Verwachting voor dit gebied · Gebaseerd op gegevens van MET Norway (CC BY 4.0)",
   "skyClear": "helder",
