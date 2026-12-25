@@ -75,6 +75,7 @@ describe("closingOf", () => {
     "nachts gesperrt",
     "Vollsperrung aufgehoben",
     "wieder freigegeben",
+    "nicht mehr gesperrt",
     "seit dem 18.12.2026 wieder frei",
     "Durchfahrt möglich",
   ])("open: %s", (text) => expect(closingOf(text)).toBe("none"));
@@ -83,5 +84,10 @@ describe("closingOf", () => {
     const text = "Stützwand und Gehweg am Sportplatz";
     expect(closingOf(text)).toBe("none");
     expect(closingOf(text, true)).toBe("hard");
+  });
+
+  it("closes no road by a text too long to read", () => {
+    expect(closingOf(`Vollsperrung${"\n".repeat(8000)}`)).toBe("soft");
+    expect(closingOf(`Durchfahrt möglich${"\n".repeat(8000)}`)).toBe("none");
   });
 });

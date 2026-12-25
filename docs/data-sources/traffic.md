@@ -310,7 +310,7 @@ How many closures there are, on 25 December 2026:
 
 | Area | Records | "Vollsperrung" in force, without motorways | Closed for the router (+ penalty only) | Line / only a point | Placed on a road | On another road: not placed |
 |---|---|---|---|---|---|---|
-| Saxony | 335 | 146 | 108 (+ 14) | 122 / 0 | 90 | 6 |
+| Saxony | 335 | 146 | 107 (+ 15) | 122 / 0 | 90 | 6 |
 | Brandenburg | 198 | 60 (30 sections, once per direction) | 19 (+ 2) | 21 / 0 | 17 | 0 |
 | Schleswig-Holstein | 545 | 115 current | 61 (+ 20) | 81 / 0 | 56 | 2 |
 
@@ -352,11 +352,21 @@ is over.
 **When** it is closed is read from a few forms only (`src/closure-dates.ts`): the closure and its period
 in one clause ("Vollsperrung auf der … vom 12.10.26 bis 23.10.26"), a list of periods ("vom … bis … und
 vom … bis …", open between them), the record's own period, and "vstl. bis: …" with an end that isn't
-before the record's. They limit the closure where they are narrower than the record's dates. Any other
-word or number about time adds a doubt, and the closure only the penalty: "Baupause vom … bis …",
-"Vorarbeiten vom … bis …, danach Vollsperrung", "vom 05.01. bis 09.01.", "KW 2", "7-16 h",
-"abgeschlossen". Numbers of roads, houses and phases don't count. On 25 December 2026 that cost one of
-189 hard closures (Am Glaswerk 3 in Freital: a house number the rule doesn't know as one).
+before the record's. They limit the closure where they are narrower than the record's dates. A list ends
+with its line, and two different periods in two places are a doubt: one may be another street's.
+
+What else the text says about time casts a doubt, and then the closure gets only the penalty. **Every
+number** does that isn't known to be one of a road, a house, a phase or a length ("vom 05.01. bis
+09.01.", "KW 2", "7-16 h"), and the **words on a list** (`TIME`): months and weekdays, "danach",
+"Baupause", "teilweise", "nicht gesperrt", "entfällt", "nach Ferienende", "abgeschlossen". A list can't be
+complete: a word that isn't on it goes unnoticed. In Brandenburg the text's other parts are read for
+doubts, too; only the line with the whole project's period isn't. A text over 2,000 characters is cut
+and a doubt (the longest had 906).
+
+On 25 December 2026 the doubts cost two of 189 hard closures: Am Glaswerk 3 in Freital (a house number
+the rule doesn't know as one) and the Mittelweg in Papstdorf ("HWSB 2021", the name of a programme).
+Two that begin in January will only get the penalty: the S 168 near Struppen ("teilweise auf beiden
+Seiten" is about the trees) and the L 96 near Böhne (the text has the dates of other works on it).
 
 In all three, only a penalty: open to residents or farmers, a site that moves along the road or is
 built in phases, pipe or cable works over more than a kilometre, day sites with hours, a record

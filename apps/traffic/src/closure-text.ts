@@ -9,6 +9,9 @@
  */
 export type Closing = "hard" | "soft" | "none";
 
+/** Longer texts are cut before they are read, and never close a road. (The longest had 906.) */
+export const MAX_TEXT = 2000;
+
 /** The road can be driven on, or one direction of it. */
 const OPEN = new RegExp(
   [
@@ -34,9 +37,9 @@ const OPEN = new RegExp(
 const LORRIES =
   /sperr[^.!;,]{0,40}\bfür\b[^.!;,]{0,20}(Lkw|Lastkraft|Schwer(last)?verkehr)|(Lkw|Schwer(last)?verkehr)\b[^.!;,]{0,20}\bgesperrt|(?<![a-zäöüß])(über|ab) \d+([.,]\d+)? ?(t|to|Tonnen)\b/i;
 
-/** Over: "aufgehoben", "seit dem 18.12.2026 wieder frei". */
+/** Over: "aufgehoben", "seit dem 18.12.2026 wieder frei", "nicht mehr gesperrt". */
 const OVER =
-  /\baufgehoben\b|\bbeendet\b|\bwieder\b[^.!]{0,30}(\bfrei|\boffen\b|geöffnet)|(?<![a-zäöüß-])Verkehr freigegeben|\b(Straße|Fahrbahn|Brücke) (ist |wurde )?freigegeben/i;
+  /\bnicht mehr (voll )?gesperrt|\baufgehoben\b|\bbeendet\b|\bwieder\b[^.!]{0,30}(\bfrei|\boffen\b|geöffnet)|(?<![a-zäöüß-])Verkehr freigegeben|\b(Straße|Fahrbahn|Brücke) (ist |wurde )?freigegeben/i;
 
 /** Not all the time, or not yet, or not any more. */
 const AT_TIMES =
@@ -60,6 +63,8 @@ const LOCAL =
 
 /** `signedDetour`: over other classified roads, so the road itself is what is closed. */
 export function closingOf(text: string, signedDetour = false): Closing {
+  if (text.length > MAX_TEXT)
+    return closingOf(text.slice(0, MAX_TEXT), signedDetour) === "none" ? "none" : "soft";
   if ([OPEN, LORRIES, OVER, AT_TIMES].some((says) => says.test(text))) return "none";
   if (NOT_THE_ROAD.test(text) && !THE_ROAD.test(text) && !signedDetour) return "none";
   if (/Privatstraße/i.test(text)) return "none";

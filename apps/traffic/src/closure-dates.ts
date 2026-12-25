@@ -1,14 +1,16 @@
+import { MAX_TEXT } from "./closure-text.ts";
 import { germanTime } from "./schedule.ts";
 
 /**
  * When a German road authority's text says that its road is closed. It may as well say when the
  * road is open, when other works are, or how long something takes, in any words. So a few forms
- * that say for certain when the road is closed are read, and any other word or number about time
- * makes the text `unsure`: then nobody may be kept off the road by it (`closedWithin`).
+ * that say for certain when the road is closed are read, and anything else about time makes the text
+ * `unsure`: then nobody may be kept off the road by it (`closedWithin`). That is any number not known
+ * to be something else, and the words in `TIME`: a word missing there goes unnoticed.
  *
  * The forms: a closure with one period or a list of them in the same clause ("Vollsperrung auf der
  * L 30 vom … bis … und vom … bis …", "Vom … bis … Vollsperrung"), the record's own period, and
- * "bis …" on its own.
+ * "bis …" on its own. Only one of them: of two periods in two places, one may be another street's.
  */
 export interface TextDates {
   /** In order, apart from each other; NaN for an end that isn't given. */
@@ -26,15 +28,16 @@ export interface Period {
 const DATE = String.raw`(\d{1,2})\. ?(\d{1,2})\. ?(\d{4}|\d{2})(?![\d:])`;
 /** "12.10.2026 - 23.10.2026", "12.10.26 bis 23.10.26", "14.12. bis zum 16.12.2026", "14. bis 16.12.26" */
 const RANGE = String.raw`(?<!\d)(\d{1,2})\.(?: ?(\d{1,2})\.(?: ?(\d{4}|\d{2})(?!\d))?)?\s*(?:bis(?: zum)?|-|–)\s*${DATE}`;
-/** Periods with nothing but "und vom" between them. */
+/** Periods with nothing but "und vom" between them, on one line. */
 const LIST = new RegExp(
-  String.raw`(?:(?:im Zeitraum|in der Zeit)\s+)?(?:\bvo[mn]\s+)?${RANGE}(?:[\s,;]*(?:(?:und|sowie)\s+)?(?:vom\s+)?${RANGE})*`,
+  String.raw`(?:(?:im Zeitraum|in der Zeit)\s+)?(?:\bvo[mn]\s+)?${RANGE}(?:[^\S\n]*[,;]?[^\S\n]*(?:(?:und|sowie)[^\S\n]+)?(?:vom[^\S\n]+)?${RANGE})*`,
   "gi",
 );
 const SINCE = String.raw`\b(?:ab|seit)(?: dem| zum)? ${DATE}`;
 const UNTIL = String.raw`\b(?:(?:voraussichtlich|vstl\.?)\s+)?bis(?: zum| voraussichtlich| einschließlich)*:? ${DATE}`;
 
-const CLOSED = String.raw`(?:Vollsperrung|voll gesperrt|Sperrung|gesperrt)\b`;
+/** Not "Sperrung der Bushaltestelle". */
+const CLOSED = String.raw`(?:Vollsperrung|voll gesperrt)\b`;
 /** … and what follows it up to the dates; at the start of its clause: not "keine Sperrung". */
 const CLOSED_BEFORE = new RegExp(
   String.raw`^[\s\S]*(?:^|[.;:!>,\n])\s*(?:Die )?${CLOSED}([\s\S]*)$`,
@@ -42,6 +45,8 @@ const CLOSED_BEFORE = new RegExp(
 );
 /** The dates start the clause: "Vom … bis … Vollsperrung", "3. Bauabschnitt vom … bis …\n> VOLLSPERRUNG". */
 const NOTHING_BEFORE = /(?:^|[.;!>,\n])\s*(?:\d\. ?(?:Bauabschnitt|Bauphase|BA):?\s+)?$/i;
+/** … and no line above them that they may belong to: "Vorarbeiten\n01.12. bis …\nVollsperrung". */
+const OWN_PARAGRAPH = /(?:^|[.;!>]|\n\s*\n)\s*(?:\d\. ?(?:Bauabschnitt|Bauphase|BA):?\s+)?$/i;
 const CLOSED_AFTER = new RegExp(String.raw`^\s*:?\s*>?\s*${CLOSED}([\s\S]*)$`, "i");
 
 /** Small words between the names of a place. */
@@ -69,7 +74,8 @@ function endsAfter(rest: string, list: boolean): boolean {
   return /^\s*(ab|auf|der|des|zwischen|in|im)\s/.test(clause) && isPlace(clause);
 }
 
-const MONTHS = "Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember";
+const MONTHS =
+  "Januar|Jänner|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember";
 /** Everything else about time, and that the road is open or the works rest. */
 const TIME = new RegExp(
   [
@@ -77,8 +83,11 @@ const TIME = new RegExp(
     String.raw`\b(${MONTHS})(?![\p{L}-])|\b(Jan|Feb|Mrz|Apr|Jun|Jul|Aug|Sept?|Okt|Nov|Dez)\b(?!-)`,
     String.raw`\b(Winter|Sommer|Herbst|Frühling|Frühjahr)(s|halbjahr|pause)?\b`,
     String.raw`(?<!e)tags?\b|(?<!mon|e)tage[ns]?\b|tägig|täglich|woche|monat|jahr(?!markt)|quartal|\bKW|\bUhr\b|stunde|minute|(?<!\p{L})h(?!\p{L})`,
-    String.raw`mittag|\bmorgens?\b|\babends?\b|nachts?\b|nächt|\bfrüh|spät|hälfte|\bzum Ende\b`,
-    String.raw`weihnacht|\bOstern|pfingst|silvester|dreikönig|karneval|fasching|advent|himmelfahrt|ferien\b`,
+    String.raw`mittag|\b(über)?morgens?\b|übermorgen|\babends?\b|nachts?\b|nächt|\bfrüh|spät|hälfte|\bzum Ende\b`,
+    String.raw`weihnacht|\bOstern|pfingst|silvester|dreikönig|karneval|fasching|advent|himmelfahrt|heiligabend|ferien|saison|frostperiode`,
+    String.raw`punktuell|\bteilw|zum Teil\b|phasenw|witterung|\bje nach\b|veranstaltung|\btemp\b|zweitweise|werkt\b`,
+    // (not "nicht möglich", "nicht mehr gegeben")
+    String.raw`\bnicht (voll )?gesperrt|\bnicht mehr\b(?! gegeben)|\bnicht vor\b|\bohne\b|entfällt|entfallen|verschoben|abgesagt|geplant|geräumt|ausgesetzt|storniert`,
     String.raw`\b(danach|dann|darauf|anschließend|zuvor|vorher|vorab|zunächst|zuerst|erst|während|solange|sobald|bevor|nachdem|sofort|weiteres|demnächst|heute|derzeit|momentan|aktuell|vorerst|vorübergehend|noch|bereits|schon|bald|voraussichtlich|vstl|ca|circa)\b|\bseit\b|in Kürze`,
     String.raw`\b(bau|sperr|gesamt|rest)?dauer\b|\bzeit|zeit(en|raum)?\b|termin|datum|beginn|fertig|abschluss|abgeschlossen|beendet`,
     String.raw`(?<!\p{L})offen\b|öffn|\bfrei\b|freigabe|freigegeben|pause|unterbr[eo]ch|\bruh(en|t)\b|außer\b|ausgenommen|\bkeine?\b|aufheb|aufgehob`,
@@ -86,11 +95,16 @@ const TIME = new RegExp(
   "iu",
 );
 
+/** "nur Di und Do", "Sa/So", "am WE": in capitals only, "so" is a word. */
+const WEEKDAYS = /(?<!\p{L})(M[oO]|D[iI]|M[iI]|D[oO]|F[rR]|S[aA]|S[oO]|WE)(?!\p{L})/u;
+
 /** Sentences with such words that say nothing about when the road is closed. */
 const SAYS_NOTHING = [
   /\b[01] - (nicht )?frei fuer Blaulichtfahrzeuge|\bkein Winterdienst\b/gi,
   /\bdas Enddatum ist technisch bedingt und sagt nichts über die tatsächliche Verkehrsfreigabe aus\b/gi,
   new RegExp(String.raw`${SINCE} ist die \p{L}+ für den (Fußgänger|Rad)verkehr freigegeben`, "giu"),
+  /\bDie Verkehrsführung wird je nach Baufortschritt angepasst\b/gi,
+  /\bDa der (Geh|Rad|Geh- und Rad)weg teilweise oder voll gesperrt wird\b/gi,
   /\bStraße (des|der) \d{1,2}\. ?\p{L}+/giu,
 ];
 
@@ -103,7 +117,7 @@ const NUMBERS = new RegExp(
     String.raw`\b\d{1,2}\. ?(BA|TA|\p{L}*([Aa]bschnitt|[Pp]hase))(?!\p{L})|\b\d{1,2} \p{L}*([Aa]bschnitt|[Pp]hase)en\b`,
     String.raw`\b(BA|TA|Bauphase|Bauabschnitt) \d{1,2}(\.\d{1,2})?\b\.?(?!\d)`,
     String.raw`\b\d+([.,]\d+)? ?(m|km|cm|mm|lfm|t|[Kk]V)\b`,
-    String.raw`\b(?!(AB|AM|VOM|VON|BIS|ZUM|UM|IM|IN|MO|DI|MI|DO|FR|SA|SO|UND|CA|NUR|KW) ?\d)\p{Lu}{2,4} ?(20\d\d-\d+|\d{1,4})(?![\d.:/-]*\d| ?(h|[Uu]hr|UHR)\b)`,
+    String.raw`\b(?!(AB|AM|VOM|VON|BIS|ZUM|UM|IM|IN|MO|DI|MI|DO|FR|SA|SO|UND|CA|NUR|KW|VOR|NACH|SEIT|ENDE) ?\d)\p{Lu}{2,4} ?(20\d\d-\d+|(?!20\d\d)\d{1,4})(?![\d.:/-]*\d| ?(h|[Uu]hr|UHR)\b)`,
   ].join("|"),
   "gu",
 );
@@ -137,7 +151,8 @@ function closurePeriods(found: readonly Found[], before: string, after: (to: num
   if (!last || !found.every((p) => p.start < p.end)) return [];
   const place = CLOSED_BEFORE.exec(before)?.[1];
   const behind = CLOSED_AFTER.exec(after(last.to))?.[1];
-  if (behind !== undefined && NOTHING_BEFORE.test(before) && endsAfter(behind, false)) return found;
+  const start = /^[^\S\n]*\n/.test(after(last.to)) ? OWN_PARAGRAPH : NOTHING_BEFORE;
+  if (behind !== undefined && start.test(before) && endsAfter(behind, false)) return found;
   if (place === undefined || !isPlace(place)) return [];
   for (let n = found.length; n > 0; n--)
     if (endsAfter(after((found[n - 1] as Found).to), n > 1)) return found.slice(0, n);
@@ -147,12 +162,18 @@ function closurePeriods(found: readonly Found[], before: string, after: (to: num
 /** `own`: the record's period, which the text may repeat. */
 export function datesIn(text: string, own?: Period): TextDates {
   const periods: Period[] = [];
-  let unsure = false;
-  let rest = SAYS_NOTHING.reduce((t, re) => t.replace(re, " "), text);
+  let unsure = text.length > MAX_TEXT;
+  let rest = SAYS_NOTHING.reduce((t, re) => t.replace(re, " "), text.slice(0, MAX_TEXT));
+  let told: string | undefined;
   rest = rest.replace(LIST, (list, ...args) => {
     const [at, all] = [args.at(-2), args.at(-1)] as [number, string];
     const found = periodsOf(list);
     const mine = closurePeriods(found, all.slice(0, at), (to) => all.slice(at + to));
+    if (mine.length) {
+      const once = mine.map(({ start, end }) => `${start}-${end}`).join();
+      if (told !== undefined && told !== once) unsure = true;
+      told = once;
+    }
     periods.push(...mine.map(({ start, end }) => ({ start, end })));
     const [only] = found;
     const same = (a: number, b = Number.NaN) => Math.abs(a - b) < DAY_MS;
@@ -178,7 +199,7 @@ export function datesIn(text: string, own?: Period): TextDates {
   lone(SINCE, false);
   lone(UNTIL, true);
 
-  unsure ||= TIME.test(rest) || /\d/.test(rest.replace(NUMBERS, " "));
+  unsure ||= TIME.test(rest) || WEEKDAYS.test(rest) || /\d/.test(rest.replace(NUMBERS, " "));
   return { ...apart(periods), ...(unsure ? { unsure } : {}) };
 }
 
