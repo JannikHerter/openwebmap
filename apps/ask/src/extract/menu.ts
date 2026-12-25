@@ -166,6 +166,29 @@ const courseOf = (line: string): Course | undefined => {
   return COURSES.find(([re]) => re.test(line))?.[1];
 };
 
+const DAY =
+  "(?:(?:mon|diens|donners|frei|sams|sonn)tags?|mittwochs?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|(?:maan|dins|woens|donder|vrij|zater|zon)dag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)";
+/** "Dienstag", "MONTAG, 21.12.2026", "Montags ab 15:00 Uhr": what follows is that day's. */
+const ON_DAY = new RegExp(
+  `^\\W*${DAY}(\\s?[&+,/]\\s?${DAY}|\\s(und|and|en|et)\\s${DAY})?[\\s,·:]*(\\d{1,2}\\.\\s?(\\d{1,2}\\.?|\\p{L}+)\\s?(\\d{2,4})?)?[\\s,]*((ab|from|vanaf|dès)\\s\\d{1,2}([.:]\\d\\d)?(\\suhr|h)?)?\\W*$`,
+  "iu",
+);
+const IS_DAY = new RegExp(`^\\W*${DAY}(?!\\p{L})`, "iu");
+/** "Wochenkarte vom 21.12. - 27.12.2026", but not "mittags von 11.30 bis 14.30 Uhr". */
+const DATE = String.raw`\d{1,2}\.\s?(?:0?[1-9]|1[0-2])(?!\d|\s?(?:uhr|h)(?!\p{L}))`;
+const THAT_WEEK = new RegExp(
+  `(woche|mittag|speise|karte|men[uü]|lunch|week).*${DATE}.{0,30}(bis|-|–|to|tot|au).{0,20}${DATE}`,
+  "iu",
+);
+const WEEKLY_FILE = /[-_/]kw[-_ ]?\d{1,2}(?!\d)/i;
+/** "Jeder Burger nur 10,90 €" */
+const DEAL =
+  /^(jede[rsnm]?|alle|every|each|elke|chaque)\s.*\s(nur|only|f[üu]r|for|slechts|voor|seulement)$/iu;
+const HOURS_NEXT =
+  /\d\s*(uhr|h)?\s*([-–]|bis|to|tot)\s*\d|geschlossen|ruhetag|closed|gesloten|fermé/iu;
+/** "EXTRAS mit Aufpreis: Rahmsoße 2,00 €, Kässpätzle 3,00 €" */
+const ADD_ONS = /^\W*extras?\b.*:|(?<!ohne |without )\b(mit|gegen) aufpreis\s*:/iu;
+
 /** Prices older than this aren't today's. */
 const MENU_AGE_DAYS = 550;
 /** "/uploads/2023/05/", "speisekarte_nov_2022.pdf", "getraenke-11-22.pdf": a file that says its age. */
@@ -204,10 +227,26 @@ export function extractMenu(doc: Doc): Dish[] {
   const seen = new Set<string>();
   let course: Course = "other";
   let heading = "";
+  const weekly = WEEKLY_FILE.test(doc.url);
+  /** How many dishes stood under a day's name or a week's dates so far. */
+  let ofDay: number | undefined;
+  let addOns = false;
   /** Lines since the last price: a heading, a name, a description. */
   let gap: string[] = [];
   lines.forEach((line, i) => {
     const hits = (priced[i] ?? []).filter((m) => list || bare || MONEY.test(m[0]));
+    addOns = ADD_ONS.test(line) || (addOns && hits.length > 0);
+    if (THAT_WEEK.test(line)) ofDay = 0;
+    // (not the days of the opening hours)
+    else if (IS_DAY.test(line) && line.length < 60) {
+      const beneath = lines[i + 1] ?? "";
+      const day = ON_DAY.test(line) && !HOURS_NEXT.test(beneath) && !ON_DAY.test(beneath);
+      if (day) ofDay = 0;
+      if (day && !hits.length) {
+        gap = [];
+        return;
+      }
+    }
     if (!hits.length) {
       const found = courseOf(line);
       const next = lines[i + 1] ?? "";
@@ -218,6 +257,8 @@ export function extractMenu(doc: Doc): Dish[] {
         else {
           course = found;
           heading = line;
+          // ("DIENSTAG", "Kässpätzle & Drinks", and then the dishes)
+          if (ofDay) ofDay = undefined;
           gap = [];
         }
       } else if (!NOISE.test(line)) gap.push(line);
@@ -264,6 +305,8 @@ export function extractMenu(doc: Doc): Dish[] {
       // ("9,50 € Zuschlag glutenfrei 2,00 €")
       if (surcharge || ON_TOP.test(before)) continue;
       if (TIME_OR_DATE.test(name)) continue;
+      // (sauce for 2 €, or cheese noodles beside another dish)
+      if (addOns) continue;
       // (a line with a price of its own: this one is something else's)
       // ("Matcha latte 5.90 · 1.00", but "Aperol Spritz 2,10" has allergens)
       if (/\d[.,]\d\d\s?€|\s\d{1,2}\.\d\d$/.test(name)) continue;
@@ -286,10 +329,13 @@ export function extractMenu(doc: Doc): Dish[] {
             ? "coffee"
             : DRINK.test(`${name} ${line}`)
               ? "drink"
-              : course;
+              : weekly || ofDay !== undefined || DEAL.test(name)
+                ? "special"
+                : course;
       // "Cola 0,33" is how much, not how dear
       if (kind === "drink" && price < 1) continue;
       const key = `${name.toLowerCase()} ${price}`;
+      if (ofDay !== undefined) ofDay++;
       if (seen.has(key)) continue;
       seen.add(key);
       const vegan = called(name, itself, VEGAN, new RegExp(`${MEAT.source}|${ANIMAL.source}`, "i"));
@@ -320,15 +366,27 @@ export function extractMenu(doc: Doc): Dish[] {
   return out.length >= 4 ? out : [];
 }
 
+/** "Süßkartoffel-Fritten groß", "Fritten mit Cheddarcreme", but not "Burger mit Pommes". */
 const ONLY_SIDE =
-  /^(?!.*(mit |with |avec |met |und |and |et |en |&|,|\+)).*(fritten|pommes|frites|fries|wedges)$/iu;
-/** What is left of "nach … € 9,95". */
-const NO_NAME = /^(nach|von|ab|bis|für|pro|je|nur|statt|and|for|from|per|pour|voor|vanaf)$/iu;
+  /^(?!.*((mit|with|avec|met|und|and|et|en) |&|,|\+).*(fritten|pommes|frites|fries|wedges)).*(fritten|pommes|frites|fries|wedges)( (gro(ß|ss)|klein|normal|xl|large|small))?( (mit|with|met) \S*(creme?|mayo\S*|dip|so(ß|ss)e|sauce|saus|ketchup))?( .{0,3})?$/iu;
+/** "Steak frites", "Currywurst Pommes": a meal. */
+const A_MEAL =
+  /burger|schnitzel|wurst|w[üu]rst|falafel|gyros|d[öo]ner|kebab|moules|muschel|mussel|mossel|fish|fisch|nugget|bowl|sandwich|wrap/iu;
+const NO_MAIN =
+  /^(vorspeisen?|starters?|voorgerecht(en)?|entrées?|beilagen?|desserts?|nachspeisen?)\s|apfelk[üu]chle|apfelstrudel|kaiserschmarr|tiramis[uù]|panna cotta|eisbecher/i;
+/** What is left of "nach … € 9,95", "Groß 7,90 €". */
+const NO_NAME =
+  /^(gro(ß|ss)|klein|normal|large|small|medium|groot|grande?|petite?|nach|von|ab|bis|für|pro|je|nur|statt|and|for|from|per|pour|voor|vanaf)$/iu;
 
 /** Main dishes: what stands under a main heading, or what is priced like one on a plain list. */
 export function mains(dishes: Dish[]): Dish[] {
   // ("Süßkartoffel-Fritten" are none, wherever they stand)
-  const own = dishes.filter((d) => !ONLY_SIDE.test(d.name) && !NO_NAME.test(d.name));
+  const own = dishes.filter(
+    (d) =>
+      (!ONLY_SIDE.test(d.name) || MEAT.test(d.name) || A_MEAL.test(d.name)) &&
+      !NO_MAIN.test(d.name) &&
+      !NO_NAME.test(d.name),
+  );
   const main = own.filter((d) => d.course === "main" && d.price >= 5 && d.price <= 60);
   if (main.length >= 3) return main;
   return own.filter(

@@ -39,6 +39,8 @@ export type Course =
   | "kids"
   | "breakfast"
   | "party"
+  /** Costs that much on one day of the week, or in one week. */
+  | "special"
   | "other";
 
 export interface Dish extends Source {

@@ -2411,7 +2411,9 @@ function readSpoken(
     (!!previous && !about && (!where.is || ASKS_WHAT.test(talk)));
   if (!named && vain && !left.length) left.push(question);
   // "with a view of the lake" looks for no lake, and "etwas mit Terrasse am See" neither
-  if (VIEW_OF.test(talk) && kind && !left.length) left.push(question);
+  // (but "a café with a view on Sunday")
+  if (VIEW_OF.test(talk) && kind && first.find.every((f) => OUTSIDE.test(f)) && !left.length)
+    left.push(question);
   else if (!previous && first.traits.some((t) => INDOORS.has(t.id)) && isPlaced(groups[0] ?? []))
     left.push(question);
   // "Restaurant, das nach zehn noch offen hat" is about the evening. A bakery isn't, and what has

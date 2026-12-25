@@ -595,6 +595,37 @@ describe("answers come from stored facts only", () => {
     db.close();
   });
 
+  it("says neither yes nor no by a price for lunch or for one day", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const dear = [dish("Rostbraten", 24), dish("Schnitzel", 18), dish("Gulasch", 17)];
+    for (const [id, dishes] of [
+      ["dear", dear],
+      ["lunch", [...dear, ...[1, 2, 3].map((i) => dish(`Mittagsmenü ${i}`, 9.5))]],
+      ["monday", [...dear, dish("Schnitzel mit Salat", 8.5, { course: "special" })]],
+      ["side", [...dear, dish("Kässpätzle", 3, { course: "side" })]],
+    ] as Array<[string, Dish[]]>)
+      db.add({ id, lon: 10, lat: 48.4, tags: { amenity: "restaurant", name: id } }, [], dishes);
+    const says = (more: object) => {
+      const price = { max: 10, of: "main", currency: "EUR" };
+      const stop = { find: ["amenity=restaurant"], traits: [], nearby: [], price, ...more };
+      const query = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer(
+        { query: query as unknown as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      const unknown = stops[0]?.closest.filter((p) =>
+        p.checks.some((c) => c.wish.type === "price" && c.verdict === "unknown"),
+      );
+      return [stops[0]?.fits, unknown].map((list) => list?.map((p) => p.id).sort());
+    };
+    expect(says({ traits: [{ id: "lunchMenu", optional: true }] })[0]).toEqual(["lunch"]);
+    expect(says({})).toEqual([[], ["lunch", "monday"]]);
+    expect(says({ dish: ["schnitzel"] })).toEqual([[], ["monday"]]);
+    expect(says({ dish: ["kässpätzle"] })[0]).toEqual([]);
+    db.close();
+  });
+
   it("proves a vegetarian burger by its own words, and by no list it stands in", () => {
     const db = new Store(":memory:", true);
     db.setMeta("area", "[9.9,48.3,10.1,48.5]");

@@ -122,24 +122,34 @@ const EVENING = /abend|nacht(?!isch|smarkt)|avond|evening|night(?!club)|soir|nui
 const CLAUSE =
   /([,;!?]|[.:](?=\s)|(?<!\p{L})(?:danach|dann|anschließend|then|afterwards|daarna|dan|puis|ensuite)(?!\p{L}))/iu;
 const THEN = /^\p{L}/u;
+const STILL_OPEN =
+  /(?<!\p{L})(?:noch|nog|still|encore)(?!\p{L}).*(?<!\p{L})(?:auf|offen\p{L}*|geöffnet|open|ouvert\p{L}*|warm|essen|eat|food|eten|manger|serv\p{L}*)(?!\p{L})/iu;
 /** "das nach zehn noch offen hat", "where can I still eat after ten?" */
-const STILL =
-  /(?<!\p{L})(?:noch|nog|still|encore)(?!\p{L})(?!\s+(?:kurz|mit|with|met|avec|ins?|zum|zur|to)(?!\p{L}))/iu;
+const STILL = /(?<!\p{L})(?:noch|nog|still|encore)(?!\p{L})/iu;
 /** "noch ein Café", "und noch ein Museum": another one. (But "wo ist noch ein Café offen?".) */
 const ANOTHER =
-  /(?:^\s*|(?<!\p{L})(?:und|and|en|et)\s+)(?:noch|nog|still|encore)\s+(?:ein\p{L}*|an?|another|een|une?)(?!\p{L})/iu;
-const STILL_OPEN =
-  /(?<!\p{L})(?:noch|nog|still|encore)\s+(?:auf(?!\p{L})|offen|geöffnet|open|ouvert|warm|etwas|was(?!\p{L})|serv)/iu;
-function isStill(before: string, after: string): boolean {
+  /(?:^\s*|(?<!\p{L})(?:und|and|en|et)\s+)(?:noch|nog|still|encore)\s+(?:ein\p{L}*|an?|another|een|une?|ins?|zum|zur)(?!\p{L})/iu;
+/** "am besten noch mit Terrasse", "still with a terrace": one more wish, if it stands apart. */
+const ONE_MORE =
+  /(?<!\p{L})(?:noch|nog|still|encore)\s+(?:mit|with|met|avec|ein\p{L}*|an?|een|une?|ins?|zum|zur|to)(?!\p{L})/iu;
+const ASKS =
+  /(?<!\p{L})(?:wo|welche\p{L}*|gibt|where|which|is|are|waar|welke?|où|quels?|quelles?|y a)(?!\p{L})/iu;
+/** Whether the question says it's late: "no" is about something else, "maybe" nobody knows. */
+function isStill(before: string, after: string): "yes" | "maybe" | "no" {
   if (!/(?<!\p{L})(nach|na|after|past|après)\s*$/iu.test(before) || BRUNCH.test(before + after))
-    return false;
+    return "no";
   const [front, back] = [before.split(CLAUSE), after.split(CLAUSE)];
-  // ("Restaurant nach 11 Uhr, danach noch ein Museum": that isn't about the restaurant)
   const own = `${front.at(-1)} ${back[0]}`;
-  if (STILL.test(own) && !ANOTHER.test(own)) return true;
-  return [front, back].some((parts) =>
-    parts.some((part, i) => STILL_OPEN.test(part) && !THEN.test(parts[i - 1] ?? "")),
+  if (STILL.test(own)) return ANOTHER.test(own) ? "no" : "yes";
+  // ("Restaurant nach 11 Uhr, danach noch ein Museum": that isn't about the restaurant. But
+  // "after ten, where can we still eat?" is)
+  const apart = [front, back].flatMap((parts) =>
+    parts.filter((part, i) => STILL.test(part) && !THEN.test(parts[i - 1] ?? "")),
   );
+  if (!apart.length) return "no";
+  if (apart.some((part) => STILL_OPEN.test(part))) return "yes";
+  // ("after ten, where is there still a restaurant?")
+  return apart.every((part) => ONE_MORE.test(part) && !ASKS.test(part)) ? "no" : "maybe";
 }
 /** Nothing is open from nine until five the next morning. */
 const LONG_MIN = 16 * 60;
@@ -255,6 +265,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
     const minute = m[2] ?? m[5] ?? "00";
     const clock = (h: number) => `${String(h % 24).padStart(2, "0")}:${minute}`;
     let h: number | undefined = typed;
+    const still = isStill(before, after);
     if (/^[ap]m$/.test(unit)) h = (typed % 12) + (unit === "pm" ? 12 : 0);
     else if (typed >= 1 && typed <= 12) {
       const from = until ? (out.at ?? talked) : undefined;
@@ -273,8 +284,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
         h = wait(typed) <= wait(typed + 12) ? typed : typed + 12;
       } else if (BREAKFAST.test(after))
         h = (part && part !== "morning") || typed < 5 ? undefined : typed;
-      else if (!until && !part && typed > 4 && typed < 12 && isStill(before, after)) {
-        h = typed + 12;
+      else if (!until && !part && typed > 4 && typed < 12 && still !== "no") {
+        h = still === "yes" ? typed + 12 : undefined;
         if (!EVENING.test(text) && (talked ?? "") < "18:00") out.still = m[0].trim();
       }
       // "4 Uhr morgens", but "vormittags bis 1 Uhr"

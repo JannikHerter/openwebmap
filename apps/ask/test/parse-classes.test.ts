@@ -1737,6 +1737,14 @@ it("means the evening by 'still open after ten'", () => {
     ["waar is na 10 uur nog een restaurant open?", "22:00"],
     ["où trouver encore un restaurant après 10h ?", "22:00"],
     ["Noch offene Restaurants nach 10 Uhr", "22:00"],
+    ["wo kann man nach 10 Uhr noch in Ulm essen?", "22:00"],
+    ["wo kann man nach 10 Uhr noch mit Kindern essen?", "22:00"],
+    ["wo kann man nach 10 Uhr noch zum Essen gehen?", "22:00"],
+    ["waar kan ik na 10 uur nog in Gent eten?", "22:00"],
+    ["After 10 o'clock, where can we still eat?", "22:00"],
+    ["Es ist nach 10 Uhr, wo kann ich noch essen?", "22:00"],
+    ["Après 10h, où peut-on encore manger ?", "22:00"],
+    ["Na 10 uur, waar kunnen we nog eten?", "22:00"],
     // (that "still" is about something else)
     ["Restaurant am Sonntag nach 11 Uhr, danach noch ein Museum", "11:00"],
     ["Restaurant on Sunday after 11:30, then still a park", "11:30"],
@@ -1760,6 +1768,10 @@ it("means the evening by 'still open after ten'", () => {
     "Bäckerei neben einem Restaurant, die sonntags nach 11 Uhr noch offen hat",
     "Bäckerei in Essen, die sonntags nach 11 Uhr noch offen hat",
     "wo gibt es nach 11 Uhr noch Mittagessen?",
+    "Wo kann man nach 11 Uhr noch in eine Bar gehen?",
+    "It's after 10 o'clock, where can I still get a pizza?",
+    "Après 10h, où trouver encore un restaurant ?",
+    "Am Sonntag nach 10 Uhr, wo gibt es noch Brötchen?",
   ])
     expect(sure(question), question).toBeUndefined();
   const again = "und nach 11 Uhr noch offen?";
@@ -1874,6 +1886,11 @@ it("looks for the same places by the lake, and for no lake with a terrace", () =
       [[[near], []]],
     ]);
   }
+  // (a view, and then the day or the meal)
+  expect(sure("a café with a view on Sunday")?.time?.day).toBe("su");
+  expect(sure("café met uitzicht op zondag")?.time?.day).toBe("su");
+  expect(sure("Restaurant mit Aussicht zum Mittagessen")?.time?.at).toBe("12:30");
+  expect(sure("schwäbisches Restaurant")?.cuisine).toEqual(["swabian"]);
   for (const question of ["etwas mit Terrasse am See", "with a view of the lake"]) {
     expect(sure(question), question).toBeUndefined();
     expect(sure("with a view of the lake", "restaurant in Ulm")).toBeUndefined();

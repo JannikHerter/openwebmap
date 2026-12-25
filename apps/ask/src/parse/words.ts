@@ -257,7 +257,7 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ["french", "franzose|französisch|french|frans|français"],
   ["spanish,tapas", "spanier|spanisch|spanish|spaans|espagnol"],
   ["regional,german,swabian,bavarian", "deutsche küche|gutbürgerlich|german food|german"],
-  ["regional,swabian", "schwäbisch|schwäbische küche|swabian"],
+  ["swabian", "schwäbisch|schwäbische küche|swabian"],
   ["bavarian", "bayrisch|bayerisch|bavarian"],
   ["steak_house", "steakhaus|steakhouse"],
   ["burger", "burgerladen|burger restaurant"],

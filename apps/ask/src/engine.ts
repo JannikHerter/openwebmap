@@ -356,9 +356,10 @@ const ENOUGH = 3;
 
 const SIDES =
   /^(salat|salad|sla$|pommes|frites|fries|reis$|rice|rijst|riz$|brot$|bread|pain$|curr(y|ys|ies)$)|\p{L}(salate?|salade|salad)$/iu;
-/** A price for some days or for lunchtime only. */
+/** A price for some days only. */
 const ON_DAYS =
-  /(?<!\p{L})(mon|diens|donners|frei|sams|sonn)tags?(?!\p{L})|(?<!\p{L})mittwochs?(?!\p{L})|(?<!\p{L})(mon|tues|wednes|thurs|fri|satur|sun)days?(?!\p{L})|(?<!\p{L})(maan|dins|woens|donder|vrij|zater|zon)dag|(?<!\p{L})(lun|mar|mercre|jeu|vendre|same)di(?!\p{L})|dimanche|^(mo|di|mi|do|fr|sa|so)\.?\s*[-–&+]|^mittags/iu;
+  /(?<!\p{L})(mon|diens|donners|frei|sams|sonn)tags?(?!\p{L})|(?<!\p{L})mittwochs?(?!\p{L})|(?<!\p{L})(mon|tues|wednes|thurs|fri|satur|sun)days?(?!\p{L})|(?<!\p{L})(maan|dins|woens|donder|vrij|zater|zon)dag|(?<!\p{L})(lun|mar|mercre|jeu|vendre|same)di(?!\p{L})|dimanche|^(mo|di|mi|do|fr|sa|so)\.?\s*[-–&+]/iu;
+const AT_NOON = /^(mittag|lunch|menu du midi|formule midi)/iu;
 const AS_SIDE =
   /(?<!\p{L})(als|as a|comme) (beilage|side|bijgerecht|accompagnement)|^(reis|pommes|brot|rice|fries) ?\//iu;
 
@@ -385,7 +386,14 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
   const paidIn = currencyAt(place.lon, place.lat);
   if (!paidIn || paidIn !== price.currency) return { verdict: "unknown" };
   // ("DONNERSTAG . Schnitzel 12,90 €" is no price for a Sunday)
-  const menu = place.dishes.filter((d) => fresh(d.seen, now) && !ON_DAYS.test(d.name));
+  // (and what lunch costs is a price for lunch only)
+  const at = stop.time?.at ?? "";
+  const noon =
+    stop.traits.some((t) => t.id === "lunchMenu" && !t.not) || (at >= "11:00" && at <= "14:30");
+  const known = place.dishes.filter((d) => fresh(d.seen, now));
+  const holds = (d: Dish) =>
+    d.course !== "special" && !ON_DAYS.test(d.name) && (noon || !AT_NOON.test(d.name));
+  const menu = known.filter(holds);
   if (price.of === "coffee") {
     const cups = menu.filter((d) => d.course === "coffee" && d.price >= 1 && d.price < 12);
     // ("cappuccino under €4": a plain coffee's price says nothing about that)
@@ -420,6 +428,8 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
     const some = withDish(menu, dish).filter(
       (d) =>
         d.course !== "kids" &&
+        // ("Beilagen: Kässpätzle 3,00 €")
+        (d.course !== "side" || d.price >= 7 || dish.some((w) => SIDES.test(w))) &&
         !AS_SIDE.test(d.name) &&
         dish.some((w) => serves(SIDES.test(w) ? headOf(d.name) : `${d.name} ${d.quote}`, w)),
     );
@@ -443,6 +453,11 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
   }
   if (!list.length || (!named && list.length < ENOUGH)) return { verdict: "unknown" };
   const cheap = list.filter((d) => d.price <= price.max);
+  // (what is cheap enough on some day only: no yes, and no no)
+  const some = known.some(
+    (d) => !holds(d) && d.price <= price.max && d.price >= 5 && (!dish?.length || hasDish(d, dish)),
+  );
+  if (!cheap.length && some) return { verdict: "unknown" };
   const verdict: Verdict = !cheap.length
     ? "no"
     : named || cheap.length >= ENOUGH || cheap.length >= list.length / 4
