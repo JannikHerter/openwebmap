@@ -178,7 +178,6 @@ function keepValidators(s: FileState, r: Fetched): void {
 }
 
 /**
-/**
  * Before a station/vehicle status is asked for: whether the store may have deleted it by the time the
  * answer is here. Then "not modified" is no answer.
  */
