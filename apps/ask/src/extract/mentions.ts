@@ -24,9 +24,19 @@ const NO_FOOD = new Set(
   ),
 );
 
-/** Words that stand on the menus of at least two places. */
+/** A word as it is spelled, if that has an umlaut: a "Bürger" is no "Burger", "Küchen" no "Kuchen". */
+const umlaut = (word: string) => {
+  const small = word.toLowerCase().normalize("NFC");
+  return /[äöü]/.test(small) ? small : undefined;
+};
+
+/**
+ * Words that stand on the menus of at least two places, folded; those with an umlaut are in it
+ * the way they are spelled, too.
+ */
 export function dishWords(menus: Dish[][]): Set<string> {
   const seen = new Map<string, number>();
+  const umlauts = new Map<string, string>();
   for (const menu of menus) {
     const own = new Set(
       menu
@@ -35,8 +45,15 @@ export function dishWords(menus: Dish[][]): Set<string> {
         .filter((w) => w.length >= 5 && !NOT_A_DISH.test(w) && !LIKE.test(w) && !NO_FOOD.has(w)),
     );
     for (const w of own) seen.set(w, (seen.get(w) ?? 0) + 1);
+    for (const { name } of menu)
+      for (const word of name.match(/\p{L}+/gu) ?? []) {
+        const spelled = umlaut(word);
+        if (spelled) umlauts.set(spelled, fold(word));
+      }
   }
-  return new Set([...seen].filter(([, n]) => n > 1).map(([w]) => w));
+  const known = new Set([...seen].filter(([, n]) => n > 1).map(([w]) => w));
+  const spelled = [...umlauts].filter(([, w]) => known.has(w)).map(([word]) => word);
+  return new Set([...known, ...spelled]);
 }
 
 /** How often a word stands on the websites of places to eat, and of all others. */
@@ -61,6 +78,19 @@ export function everyday(words: Map<string, Spread>, places: Spread): Set<string
   );
 }
 
+/** "Sushi, ein Gyros-Teller vom Griechen, ein Curry vom Inder": what a delivery site has elsewhere. */
+const NOT_OURS =
+  /(?<!\p{L})(vom|beim) (Griechen|Inder|Italiener|Chinesen|Thail[äa]nder|Thai|T[üu]rken|Japaner|Vietnamesen|Mexikaner)(?!\p{L})/iu;
+/** "Eier · Fisch · Erdnüsse · Soja · Sellerie": what the letters behind a dish stand for. */
+const isAllergens = (s: string) =>
+  new Set(
+    [
+      ...s.matchAll(
+        /krebstier|schalenfr[üu]cht|weichtier|lupin|schwefeldioxid|sulfit|erdn[üu]ss|sesam|sellerie|senf|soja|gluten|crustace|mollus|celery|mustard|peanut|arachide|moutarde|c[ée]leri|selderij|mosterd|pinda|schaaldier|weekdier/giu,
+      ),
+    ].map((m) => m[0].toLowerCase()),
+  ).size > 3;
+
 /** The dish words on a place's pages, each with the first sentence that has it and no "no". */
 export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, Source> {
   const out = new Map<string, Source>();
@@ -69,9 +99,12 @@ export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, S
       let no: boolean | undefined;
       for (const m of s.matchAll(/\p{L}+/gu)) {
         const w = fold(m[0]);
-        if (!known.has(w) || out.has(w)) continue;
-        no ??= NEGATED.test(s);
+        if (!known.has(w) || !known.has(umlaut(m[0]) ?? w) || out.has(w)) continue;
+        // ("Was ist Ihre Lieblingspizza?" says nothing about the menu)
+        no ??= NEGATED.test(s) || /\?\P{L}*$/u.test(s) || NOT_OURS.test(s) || isAllergens(s);
         if (no) break;
+        // "Ruff's Burger" is a name, and may be another business's
+        if (/\p{Lu}\p{L}*['’`´]s\s+$/u.test(s.slice(0, m.index))) continue;
         out.set(w, {
           url: doc.url,
           quote: shown(doc, quote(s, m.index, m.index + m[0].length)),

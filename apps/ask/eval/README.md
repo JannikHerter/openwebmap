@@ -35,13 +35,16 @@ the raw data.
 | | Right place first | Right place in the top ten | Good places found | Known-wrong shown |
 |---|---|---|---|---|
 | Today's search (name search and categories, 48 questions) | 2 | 4 | 8 % | 2 |
-| Word lists alone (54 stops) | 31 | 37 | 60 % | 3 |
-| The gold queries: the engine and the facts alone (54 stops) | 46 | 51 | 83 % | 6 |
+| Word lists alone (54 stops) | 31 | 37 | 59 % | 3 |
+| The gold queries: the engine and the facts alone (54 stops) | 46 | 51 | 80 % | 4 |
 
 **The scripts**
 
 - `run.ts`: the answers, with the gold queries, the word lists or recorded readings.
 - `parse.ts`: only the reading, also on a set that you must not look at (`--ids`).
+- `places.ts`: questions about other towns, each against the store of its own (`<questions.json> <places.tsv> <stores dir>`):
+  how many a perfect or a recorded reading answers from the map alone. Prints counts only.
+- `scale.ts`: how many places a question looks at in a big region, and the CPU time of that.
 - `proofs.ts`: every website proof the questions show, for a person to read.
 - `model.ts`: asks real models once and records what they said. Costs money, has a hard limit.
 

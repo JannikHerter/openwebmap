@@ -205,9 +205,9 @@ http://:8080 {$OWM_SITE} {
 	# service isn't running: the app then shows no sign of it. Questions are POST bodies, so no
 	# log or cache in between sees them.
 	handle_path /api/ask/* {
-		# (a route's line is the biggest thing it is sent)
+		# (the stops one gets to on each day of an outing are the biggest thing it is sent)
 		request_body {
-			max_size 96KB
+			max_size 220KB
 		}
 		reverse_proxy {$ASK_UPSTREAM} {
 			header_up X-Client-IP {client_ip}
@@ -243,7 +243,7 @@ http://:8080 {$OWM_SITE} {
 	# hikes by public transport (the transit service, OSM data; per-client limits there).
 	# MOTIS' one-to-all, which hikes ask, stays inside: its limits are set for that. And the
 	# page naming the timetables' publishers
-	@transitService path /api/transit/v1/credits /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/hikes /api/transit/v1/hikes/route
+	@transitService path /api/transit/v1/credits /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/reach /api/transit/v1/hikes /api/transit/v1/hikes/route
 	handle @transitService {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {

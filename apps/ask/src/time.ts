@@ -22,11 +22,20 @@ const at = (day: Date, clock: string) => {
 };
 const plusDays = (day: Date, n: number) =>
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + n);
+const earlier = (a: Date, b: Date) => (a.getTime() < b.getTime() ? a : b);
 const later = (a: Date, b: Date) => (a.getTime() < b.getTime() ? b : a);
 const plusMinutes = (d: Date, n: number) => new Date(d.getTime() + n * 60_000);
 
-/** The spans a question's time can mean; open in one of them is enough. */
-export function spansOf(time: AskTime, now: Date): Span[] {
+/** Nobody is done with the stop before in less than that, if nobody says when it ends. */
+const STAY_MIN = 60;
+/** The stop before this one: when it begins, or when it ends. */
+export type After = { begins: string } | { ends: string };
+
+/**
+ * The spans a question's time can mean; open in one of them is enough. `after`: the stop before
+ * ("the cinema at eight, then a bar"), for a stop that names no hour of its own.
+ */
+export function spansOf(time: AskTime, now: Date, after?: After): Span[] {
   // before five in the morning "today" is still the evening that began yesterday
   const today = plusDays(now, now.getHours() < DAY_ENDS_H ? -1 : 0);
   const days: Date[] = [];
@@ -59,8 +68,13 @@ export function spansOf(time: AskTime, now: Date): Span[] {
       return { from: plusMinutes(to, -30), to, all: true };
     }
     const from = at(day, `0${DAY_ENDS_H}:00`);
+    const free = () => {
+      if (!after) return from;
+      if ("ends" in after) return clock(after.ends);
+      return plusMinutes(after.begins === "now" ? now : clock(after.begins), STAY_MIN);
+    };
     return {
-      from: later(from, now),
+      from: later(free(), now),
       to: at(plusDays(day, 1), `0${DAY_ENDS_H}:00`),
       all: false,
     };
@@ -73,15 +87,33 @@ export interface Holidays {
   state?: string;
 }
 
+/**
+ * `Mo 07:00-07:30 "blood tests", 07:30-10:00`: for the library, what follows a comment is a rule
+ * of its own, for every day. A mapper means the same days.
+ */
+const sameDays = (value: string) =>
+  value
+    .split(";")
+    .map((rule) => {
+      const days = /^\s*((?:[A-Z][a-z]\b|PH|SH|[\s,-])+)(?=\d\d:)/.exec(rule)?.[1]?.trim();
+      return days ? rule.replace(/("[^"]*"\s*,\s*)(?=\d\d:)/g, `$1${days} `) : rule;
+    })
+    .join(";");
+
 const KEPT = 5000;
 const parsed = new Map<string, OpeningHours | undefined>();
+/** ("sunrise-sunset" is another time in Hamburg than in Munich: by degrees, four minutes each) */
+const keyOf = (value: string, lon: number, lat: number, h: Holidays) => {
+  const sun = /sun(rise|set)|dawn|dusk/i.test(value);
+  return `${h.country} ${h.state ?? ""} ${sun ? `${lon.toFixed(1)} ${lat.toFixed(1)}` : ""} ${value}`;
+};
 
 function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHours | undefined {
-  const key = `${h.country} ${h.state ?? ""} ${value}`;
+  const key = keyOf(value, lon, lat, h);
   if (parsed.has(key)) return parsed.get(key);
   let hours: OpeningHours | undefined;
   try {
-    hours = new OpeningHours(value, {
+    hours = new OpeningHours(sameDays(value), {
       lat: String(lat),
       lon: String(lon),
       address: {
@@ -97,6 +129,31 @@ function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHou
   return hours;
 }
 
+/** Where some states have holidays the others don't, by their codes (ISO 3166-2). */
+const STATES: Record<string, string> = {
+  de: "BW BY BE BB HB HH HE MV NI NW RP SL SN ST SH TH",
+  ch: "AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH",
+};
+const regional = new Map<string, string | undefined>();
+/** A state that has a holiday on that day when the whole country doesn't: "DE-BY" on 15 August. */
+function holidayState(day: Date, { country }: Holidays): string | undefined {
+  const states = STATES[country];
+  if (!states) return undefined;
+  const noon = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12);
+  const key = `${country} ${noon.toDateString()}`;
+  if (regional.has(key)) return regional.get(key);
+  const isHoliday = (h: Holidays) => parse("PH", 10, 48, h)?.getState(noon) ?? false;
+  const found = isHoliday({ country })
+    ? undefined
+    : states
+        .split(" ")
+        .map((s) => `${country.toUpperCase()}-${s}`)
+        .find((state) => isHoliday({ country, state }));
+  if (regional.size >= KEPT) regional.clear();
+  regional.set(key, found);
+  return found;
+}
+
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
@@ -106,10 +163,39 @@ export interface OpenThen {
   hours?: string;
 }
 
+const DAY_MS = 86_400_000;
+const WEEKS = 3;
+
+/** Nobody gets in for the next weeks: an outdoor pool in winter, a shop that was given up. */
+export function closedForNow(
+  value: string,
+  now: Date,
+  place: { lon: number; lat: number },
+  holidays: Holidays,
+): boolean {
+  // (hours that name no month or date are the same every week)
+  if (
+    !/off|closed|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|easter|summer|winter|week/i.test(
+      value,
+    )
+  )
+    return false;
+  try {
+    const hours = parse(value, place.lon, place.lat, holidays);
+    return hours?.getOpenIntervals(now, plusDays(now, 7 * WEEKS)).length === 0;
+  } catch {
+    parsed.set(keyOf(value, place.lon, place.lat, holidays), undefined);
+    return false;
+  }
+}
+
 /** "17:00+" says when it opens, not when it closes: two hours are safe to assume. */
 const OPEN_END_MIN = 120;
 /** The library's own remark. Other vague hours ("by appointment") may be none at all. */
 const OPEN_END = /^Specified as open end/;
+/** `Su open "Notdienst"`: the one pharmacy on duty is, not each of them, and not for everybody. */
+const ONLY_BY =
+  /notdienst|notfall|emergenc|on duty|de garde|urgence|spoed|wachtdienst|termin|vereinbarung|absprache|anmeldung|appointment|request|reservation|rendez|\brdv\b|afspraak/i;
 
 export function openThen(
   value: string,
@@ -117,32 +203,135 @@ export function openThen(
   now: Date,
   place: { lon: number; lat: number },
   holidays: Holidays,
+  after?: After,
+): OpenThen {
+  const said = openIn(value, time, now, place, holidays, after);
+  // 1 November is a holiday in half of Germany: where that changes the answer and nobody told us
+  // the state, nobody knows
+  if (holidays.state || !/PH/.test(value)) return said;
+  for (const span of spansOf(time, now, after)) {
+    const state = holidayState(span.from, holidays);
+    if (
+      state &&
+      openIn(value, time, now, place, { ...holidays, state }, after).verdict !== said.verdict
+    )
+      return { verdict: "unknown" };
+  }
+  return said;
+}
+
+type Interval = [from: Date, to: Date, vague: boolean, remark: string | undefined];
+/** "18:00-02:00", "18:00-26:00", "20:00+" */
+const PAST_MIDNIGHT = (value: string) =>
+  [...value.matchAll(/(\d\d):(\d\d)\s*(?:-\s*(\d\d):(\d\d)|\+)/g)].some(
+    ([, h, m, toH, toM]) => !toH || `${toH}${toM}` <= `${h}${m}` || `${toH}${toM}` > "2400",
+  );
+
+/**
+ * "Fr 18:00-02:00; Sa 18:00-02:00": the night belongs to the day it begins on. For the library a
+ * day with a rule of its own begins at midnight, so that Friday's guests would have to go at
+ * twelve, and after "Mo-Su 18:00-02:00; Tu off" the bar opens on Wednesday at midnight.
+ */
+function nightsOf(
+  oh: OpeningHours,
+  value: string,
+  from: Date,
+  to: Date,
+  read: (rule: string) => OpeningHours | undefined,
+): Interval[] {
+  const found = oh.getOpenIntervals(from, to) as Interval[];
+  if (!/[;,|]/.test(value) || !PAST_MIDNIGHT(value)) return found;
+  let out = found;
+  for (let night = plusDays(from, 1); night < to; night = plusDays(night, 1)) {
+    const [before, behind] = [plusMinutes(night, -1), plusMinutes(night, 1)];
+    /** The hours over this midnight as the rule alone has them that holds at `at`. */
+    const alone = (at: Date): Interval | undefined => {
+      const rule = oh.getMatchingRule(at);
+      if (rule === undefined) return undefined;
+      const text = oh.prettifyValue({ rule_index: rule } as Parameters<
+        OpeningHours["prettifyValue"]
+      >[0]);
+      const hours = read(text)?.getOpenIntervals(plusMinutes(night, -12 * 60), at12(night));
+      return (hours as Interval[] | undefined)?.find(([a, b]) => a <= before && b >= behind);
+    };
+    const evening = out.find(([a, b]) => a <= before && b >= night);
+    const morning = out.find(([a, b]) => a <= night && b >= behind);
+    if (!evening && !morning) continue;
+    const same = oh.getMatchingRule(before) === oh.getMatchingRule(behind);
+    if (evening && morning && same) continue;
+    // the evening goes on, and a night isn't opened by an evening there wasn't
+    const until = (evening && alone(before)?.[1]) ?? night;
+    const stray = morning && alone(behind)?.[1];
+    out = out.flatMap((i): Interval[] => {
+      const parts: Interval[] = [];
+      if (i[0] < night) parts.push([i[0], earlier(i[1], night), i[2], i[3]]);
+      const from = later(i[0], i === morning && stray ? later(stray, until) : until);
+      if (i === evening && until > night) parts.push([night, until, i[2], i[3]]);
+      if (i[1] > from) parts.push([from, i[1], i[2], i[3]]);
+      return parts;
+    });
+    // (what goes on without a break is one)
+    out = out.reduce<Interval[]>((all, i) => {
+      const last = all.at(-1);
+      if (last && last[2] === i[2] && last[3] === i[3] && +last[1] === +i[0])
+        all[all.length - 1] = [last[0], i[1], i[2], i[3]];
+      else all.push(i);
+      return all;
+    }, []);
+  }
+  return out;
+}
+const at12 = (day: Date) => at(day, "12:00");
+
+function openIn(
+  value: string,
+  time: AskTime,
+  now: Date,
+  place: { lon: number; lat: number },
+  holidays: Holidays,
+  after?: After,
 ): OpenThen {
   const oh = parse(value, place.lon, place.lat, holidays);
   if (!oh) return { verdict: "unknown" };
   let best: OpenThen = { verdict: "no" };
-  for (const span of spansOf(time, now)) {
+  for (const span of spansOf(time, now, after)) {
     // the day the span is in, for its hours and for what runs past midnight
     const day = plusDays(span.from, span.from.getHours() < DAY_ENDS_H ? -1 : 0);
     let intervals: Array<{ from: Date; to: Date; vague: boolean; openEnd: boolean }>;
     try {
-      intervals = oh
-        .getOpenIntervals(day, at(plusDays(day, 1), "12:00"))
-        .map(([from, to, vague, remark]) => ({
-          from,
-          to,
-          vague: !!vague,
-          openEnd: !!vague && OPEN_END.test(remark ?? ""),
-        }));
+      intervals = nightsOf(oh, value, day, at12(plusDays(day, 1)), (rule) =>
+        parse(rule, place.lon, place.lat, holidays),
+      ).map(([from, to, vague, remark]) => ({
+        from,
+        to,
+        vague: !!vague || ONLY_BY.test(remark ?? ""),
+        openEnd: !!vague && OPEN_END.test(remark ?? ""),
+      }));
     } catch {
+      // (school holidays of a country the library has none for: it logs an error each time)
+      parsed.set(keyOf(value, place.lon, place.lat, holidays), undefined);
       return { verdict: "unknown" };
     }
     const next = plusDays(day, 1);
+    const lasts = (i: (typeof intervals)[number]) => i.to.getTime() - i.from.getTime();
     const hours =
       intervals
-        // (until one in the morning: that was the evening before)
-        .filter((i) => i.from < next && i.from >= day && (i.from > day || i.to > at(day, "05:00")))
-        .map((i) => (i.openEnd ? `${hhmm(i.from)}+` : `${hhmm(i.from)}–${hhmm(i.to)}`))
+        // ("by appointment" alone names no hours)
+        .filter((i) => !i.vague || i.openEnd || lasts(i) < DAY_MS)
+        // (until one in the morning, or "24:00+": that was the evening before)
+        .filter(
+          (i) =>
+            i.from < next &&
+            i.from >= day &&
+            (i.from > day || (!i.openEnd && i.to > at(day, "05:00"))),
+        )
+        .map((i) => {
+          if (i.openEnd) return `${hhmm(i.from)}+`;
+          // "08:30-24:00+" are two for the library
+          const goesOn = intervals.some((j) => j.openEnd && +j.from === +i.to) ? "+" : "";
+          // (we look until noon of the next day: open round the clock goes on after that)
+          return `${hhmm(i.from)}–${lasts(i) > DAY_MS ? "24:00" : hhmm(i.to)}${goesOn}`;
+        })
         .join(", ") || undefined;
     const reaches = (i: (typeof intervals)[number], end: Date) =>
       !i.vague || (i.openEnd && end <= plusMinutes(i.from, OPEN_END_MIN));

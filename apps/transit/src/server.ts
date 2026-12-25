@@ -1,3 +1,4 @@
+import { ASK_REACH_STOPS } from "@openwebmap/shared/ask";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
@@ -8,6 +9,7 @@ import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { readableNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
+import { transitReach } from "./reach.ts";
 import { type RtAnswer, readCopy } from "./realtime.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
@@ -195,12 +197,45 @@ export function createApp(deps: AppDeps): Hono {
     }
   });
 
-  // Hikes by public transport: Stages of waymarked routes a trip reaches, and the Stages of
-  // one route (hikes.ts). Each answer asks MOTIS and Valhalla a lot: limited like plans with
-  // shared vehicles.
   // one at a time: a discovery reads MOTIS' answers of ~90,000 stops (~20 MB each) and looks
   // each stop up among the routes; the heap that takes is what the container has to spare
   const hikesGate = new Gate(1, 8);
+
+  // Where public transport takes one in time, for "at most an hour by train" (reach.ts)
+  app.get("/api/v1/reach", async (c) => {
+    const lat = Number(c.req.query("lat"));
+    const lon = Number(c.req.query("lon"));
+    const time = Number(c.req.query("time") ?? Date.now());
+    const max = Number(c.req.query("max") ?? "3600");
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || !Number.isFinite(time))
+      return c.json({ error: "lat, lon and time (epoch ms) needed" }, 400);
+    if (!(max >= 600 && max <= MAX_HIKE_TRAVEL_S))
+      return c.json({ error: `max: 600–${MAX_HIKE_TRAVEL_S} s` }, 400);
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    if (!limits.plans.take(client) || !limits.sharing.take(client))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    const leave = await hikesGate.enter();
+    if (!leave) return c.json({ error: "busy" }, 503);
+    try {
+      const { signal } = c.req.raw;
+      return c.json({
+        stops: await transitReach(deps, { lat, lon }, new Date(time), max, ASK_REACH_STOPS, signal),
+      });
+    } catch (e) {
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      console.error(
+        `${new Date().toISOString()} reach failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return c.json({ error: "reach failed" }, 502);
+    } finally {
+      leave();
+    }
+  });
+
+  // Hikes by public transport: Stages of waymarked routes a trip reaches, and the Stages of
+  // one route (hikes.ts). Each answer asks MOTIS and Valhalla a lot: limited like plans with
+  // shared vehicles.
   const stageLimits = (q: (k: string) => string | undefined) => {
     const min = Number(q("min") ?? "10800");
     const max = Number(q("max") ?? "21600");

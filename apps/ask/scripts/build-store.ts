@@ -1,27 +1,40 @@
 /**
  * Builds what the service answers from (src/store.ts):
  *   node apps/ask/scripts/build-store.ts <w,s,e,n> <osm.geojsonl> <overture.jsonl> <crawl.jsonl> <out.sqlite> [<pages.jsonl> [model|both]]
- * <osm.geojsonl>: `osmium export -f geojsonseq -a type,id` of the area; <overture.jsonl>: our
+ * An empty file (/dev/null) stands for a source there is none of. <osm.geojsonl>: `osmium export -f geojsonseq -a type,id` of the area; <overture.jsonl>: our
  * geocoder's import of Overture, cut to the area; <crawl.jsonl>: scripts/crawl.ts;
  * <pages.jsonl>: a language model's readings of the pages (eval/model.ts), to be used alone or
  * for what the rules don't find on a page.
  */
 import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
+import { geoJsonSeq, lines as textLines } from "../../../scripts/data/lines.ts";
 import type { Site } from "../src/crawl/site.ts";
+import { townsIn, wordsIn } from "../src/extract/match.ts";
 import { dishWords, everyday, mentions, type Spread } from "../src/extract/mentions.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { byRules, type Read, type ReadPage, readSite, withinMs } from "../src/extract/site.ts";
 import type { Place } from "../src/facts.ts";
-import { kindsOf, notInOsm, osmPlace, overturePlace, websiteOf } from "../src/places.ts";
+import {
+  brandsOf,
+  kindsOf,
+  markNamesakes,
+  notInOsm,
+  osmPlace,
+  overturePlace,
+  websiteOf,
+} from "../src/places.ts";
 import { Store } from "../src/store.ts";
+import { TRAFFIC, Traffic } from "../src/traffic-noise.ts";
 
 const FOOD =
   /^(amenity=(restaurant|fast_food|cafe|bar|pub|biergarten|food_court|ice_cream)|shop=(bakery|pastry|confectionery|butcher))$/;
 
-const [area, osmFile, overtureFile, crawlFile, out, pagesFile, mode = "both"] =
-  process.argv.slice(2);
+const [area, osmFile, overtureFile, crawlFile, out, pagesFile, mode = "both"] = process.argv
+  .slice(2)
+  .filter((a) => !a.startsWith("--"));
+/** `--roads=<roads.geojsonl>` of scripts/extract-osm.sh, for how quiet parks and hotels are. */
+const roads = process.argv.find((a) => a.startsWith("--roads="))?.slice(8);
 if (!area || !osmFile || !overtureFile || !crawlFile || !out) {
   console.error(
     "build-store.ts <w,s,e,n> <osm.geojsonl> <overture.jsonl> <crawl.jsonl> <out.sqlite>",
@@ -29,27 +42,30 @@ if (!area || !osmFile || !overtureFile || !crawlFile || !out) {
   process.exit(2);
 }
 
-async function* lines(file: string) {
-  for await (const line of createInterface({ input: createReadStream(file, "utf8") })) {
-    // (geojsonseq puts a record separator in front)
-    const text = line.slice(Math.max(0, line.indexOf("{")));
-    if (text) yield JSON.parse(text);
-  }
-}
+const lines = <T>(file: string) => geoJsonSeq<T>(createReadStream(file));
 
 // (a closed way comes twice, as a line and as an area)
 const byId = new Map<string, Place>();
-for await (const f of lines(osmFile)) {
+for await (const f of lines<Parameters<typeof osmPlace>[0]>(osmFile)) {
   const p = osmPlace(f);
   if (p) byId.set(p.id, p);
 }
 const osm = [...byId.values()];
 const overture: Place[] = [];
-for await (const f of lines(overtureFile)) {
+for await (const f of lines<Parameters<typeof overturePlace>[0]>(overtureFile)) {
   const p = overturePlace(f);
   if (p) overture.push(p);
 }
 const places = [...osm, ...notInOsm(overture, osm)];
+markNamesakes(places);
+if (roads) {
+  const traffic = new Traffic(area.split(",").map(Number) as [number, number, number, number]);
+  for await (const way of lines<Parameters<Traffic["add"]>[0]>(roads)) traffic.add(way);
+  for (const p of places) {
+    const near = traffic.near(p);
+    if (near) p.tags[TRAFFIC] = near;
+  }
+}
 
 const bySite = new Map<string, Place[]>();
 for (const p of places) {
@@ -70,7 +86,7 @@ const townOf = (p: Place) => {
 };
 const pages = new Map<string, PageReading>();
 if (pagesFile)
-  for await (const p of lines(pagesFile) as AsyncIterable<{ id: string; reading?: PageReading }>)
+  for await (const p of lines<{ id: string; reading?: PageReading }>(pagesFile))
     if (p.reading) pages.set(p.id, p.reading);
 const readPage: ReadPage = (doc) => {
   const reading = pages.get(doc.sha256);
@@ -87,21 +103,49 @@ const readPage: ReadPage = (doc) => {
     dishes: model.dishes.length ? model.dishes : rules.dishes,
   };
 };
+const small = new Map<string, number>();
+/** Which towns there are: those of the addresses on all these websites. */
+const written = new Map<string, number>();
+for await (const line of textLines(createReadStream(crawlFile))) {
+  for (const town of townsIn(line)) written.set(town, (written.get(town) ?? 0) + 1);
+  for (const word of wordsIn(line)) small.set(word, (small.get(word) ?? 0) + 1);
+}
+// (Senden is a town here, though one can "senden" an email as well)
+const towns = new Set(
+  [...written].filter(([t, n]) => (small.get(t) ?? 0) <= 2 * n).map(([town]) => town),
+);
 const read = new Map<string, Read>();
 let slow = 0;
-for await (const site of lines(crawlFile) as AsyncIterable<Site>) {
+/** Lines that a crawl which was cut off left, and sites our code stumbles over: one site less. */
+let broken = 0;
+for await (const line of textLines(createReadStream(crawlFile))) {
+  if (!line.trim()) continue;
+  let site: Site;
+  try {
+    site = JSON.parse(line) as Site;
+  } catch {
+    broken++;
+    continue;
+  }
   const linked = bySite.get(site.start) ?? [];
   if (site.outcome !== "ok") continue;
   for (const p of linked) {
-    const got = withinMs(5000, () =>
-      readSite(
-        p,
-        site.docs,
-        linked.filter((o) => o !== p),
-        townOf(p),
-        readPage,
-      ),
-    );
+    let got: Read | undefined;
+    try {
+      got = withinMs(5000, () =>
+        readSite(
+          p,
+          site.docs,
+          linked.filter((o) => o !== p),
+          { ...townOf(p), towns },
+          readPage,
+        ),
+      );
+    } catch (e) {
+      console.error(`${site.start}: ${e}`);
+      broken++;
+      continue;
+    }
     if (got) read.set(p.id, got);
     else slow++;
   }
@@ -137,9 +181,10 @@ store.transaction(() => {
     const got = read.get(p.id);
     store.add(p, got?.facts, got?.dishes);
   }
+  for (const b of brandsOf(places)) store.addBrand(b);
 });
 console.log(
-  JSON.stringify({ osm: osm.length, overture: overture.length, ...store.counts(), slow }),
+  JSON.stringify({ osm: osm.length, overture: overture.length, ...store.counts(), slow, broken }),
 );
 store.close();
 // (a service that has the old file open keeps it)

@@ -935,6 +935,37 @@ export async function reverseGeocodeAll(
   return data.features.map(placeFromPhoton);
 }
 
+/** The languages the geocoder has names in. */
+const NAME_LANGS = ["en", "de", "fr", "nl", "default"];
+
+/** Whether a place has that name in one of the languages: "Munich" is München. */
+export async function calledAbroad(
+  place: Place,
+  name: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const plain = (text: string) => brandWords(text).join(" ");
+  // ("Hague" is "The Hague")
+  const said = plain(name);
+  const answers = await Promise.all(
+    NAME_LANGS.filter((lang) => lang !== photonLang).map(async (lang) => {
+      const params = new URLSearchParams({ q: name, limit: "5", lang });
+      params.set("lon", place.lngLat[0].toFixed(1));
+      params.set("lat", place.lngLat[1].toFixed(1));
+      const res = await fetch(photonUrl(params), { signal: withTimeout(signal) }).catch(
+        () => undefined,
+      );
+      return res?.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
+    }),
+  );
+  signal?.throwIfAborted();
+  return answers
+    .flat()
+    .some(
+      (p) => p.id === place.id && plain(p.name).replace(/^(the|la|le|den|der|die) /, "") === said,
+    );
+}
+
 /** Most `osm_tag` values one nearby question takes (the geocoder's `MAX_LIST`). */
 export const MAX_OSM_TAGS = 16;
 

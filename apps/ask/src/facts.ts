@@ -7,6 +7,10 @@ export interface Place {
   lat: number;
   lon: number;
   tags: Record<string, string>;
+  /** Points along the outline of something big, for what is beside it. */
+  edge?: Array<[number, number]>;
+  /** ... and all over it, for what is in it. */
+  inner?: Array<[number, number]>;
 }
 
 /** Where a fact stands: the page, its words, and when we read them. */
@@ -48,6 +52,18 @@ export interface Dish extends Source {
 }
 
 export const QUOTE_MAX = 120;
+
+/** People aren't facts about a place: a line that may name one isn't shown. */
+const PERSON =
+  /\b(herrn?|frau|inhaber(in)?|gesch[äa]ftsf[üu]hr\S*|chefin|k[üu]chenchef\S*|familie|owner|manager|mrs?|eigenaar)\b[.:,]?\s+\p{Lu}|@|\b0\d{2,5}[ /-]?\d{3,}/iu;
+/** "Inhaber: Max Muster", "unser Koch Max Muster", "Sterneköchin Maria Muster" */
+const TITLED =
+  /(?<!\p{L})(\p{L}*[Kk](och|öchin)|[Ww]irt(in)?|\p{L}*[Gg]astgeber(in)?|\p{L}*[Cc]hef(in|fe)?( de cuisine)?|[Pp]atron(ne)?|[Kk]ok|[Bb]arista|[Kk]onditor(in)?|[Bb]äcker(in)?|(\p{L}+[ct]h?en|\p{L}*[Kk]och|\p{L}*[Kk]onditor|\p{L}*[Bb]äcker|\p{L}*[Mm]etzger|\p{L}*[Bb]rau)?[Mm]eister(in)?|[Ll]eitung|[Bb]etreiber(in)?|[Pp]ächter(in)?|[Ee]igentümer(in)?|[Ss]ommeli(er|ère|erin))[.:,]?\s+(\p{Ll}+\s+)?\p{Lu}[\p{L}'’.-]*\s+(von |van |de )?\p{Lu}/u;
+/** "Max Muster, Inhaber" */
+const ENTITLED =
+  /\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+,? \(?([Ii]nhaber|[Gg]eschäftsführer|[Kk]üchenchef|[Ee]igentümer|[Oo]wner|[Mm]anager|[Cc]hef|[Kk]och|[Kk]öchin)/u;
+export const namesPerson = (text: string) =>
+  PERSON.test(text) || TITLED.test(text) || ENTITLED.test(text);
 
 /** A sentence cut to what we show: around the words that count, on word borders. */
 export function quote(text: string, from = 0, to = from): string {

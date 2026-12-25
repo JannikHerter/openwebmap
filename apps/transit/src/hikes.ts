@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { TtlCache } from "./cache.ts";
 import { distanceM, type LatLon, METRES_PER_DEG_LAT, metresPerDegLon } from "./geo.ts";
-import type { Motis } from "./motis.ts";
+import type { Motis, MotisStop } from "./motis.ts";
 import type { Valhalla } from "./valhalla.ts";
 
 /**
@@ -736,6 +736,28 @@ const LENGTHS = [
 ] as const;
 const salt = randomBytes(16);
 
+/** The stops a trip can start at, with the walk to each, the quickest first. */
+export async function firstStops(
+  deps: { motis: Motis; valhalla: Valhalla },
+  from: LatLon,
+  signal?: AbortSignal,
+): Promise<Array<{ s: MotisStop; walkS: number }>> {
+  const near = await deps.motis.stopsNear(from, START_WALK_S * deps.valhalla.walkSpeed, signal);
+  const byName = new Map<string, MotisStop>();
+  for (const s of near.sort((a, b) => distanceM(from, a) - distanceM(from, b)))
+    if (!byName.has(s.name)) byName.set(s.name, s);
+  const starts = [...byName.values()].slice(0, 10);
+  if (!starts.length) return [];
+  const [walks] = await deps.valhalla.matrix([from], starts, "pedestrian", signal);
+  return starts
+    .map((s, i) => ({ s, walkS: walks?.[i]?.timeS }))
+    .filter(
+      (x): x is { s: MotisStop; walkS: number } => x.walkS !== undefined && x.walkS <= START_WALK_S,
+    )
+    .sort((a, b) => a.walkS - b.walkS)
+    .slice(0, START_STOPS);
+}
+
 /**
  * Stages of waymarked routes reachable from `from` by public transport within `maxTravelS`
  * and starting no sooner than `minTravelS` (out of town), each between two stops, DIN time
@@ -752,22 +774,7 @@ export async function discoverHikes(
   signal?: AbortSignal,
   minTravelS = 0,
 ): Promise<Stage[]> {
-  // the stops to start from, with the walk to them
-  const near = await deps.motis.stopsNear(from, START_WALK_S * deps.valhalla.walkSpeed, signal);
-  const byName = new Map<string, (typeof near)[number]>();
-  for (const s of near.sort((a, b) => distanceM(from, a) - distanceM(from, b)))
-    if (!byName.has(s.name)) byName.set(s.name, s);
-  const starts = [...byName.values()].slice(0, 10);
-  if (!starts.length) return [];
-  const [walks] = await deps.valhalla.matrix([from], starts, "pedestrian", signal);
-  const first = starts
-    .map((s, i) => ({ s, walkS: walks?.[i]?.timeS }))
-    .filter(
-      (x): x is { s: (typeof starts)[number]; walkS: number } =>
-        x.walkS !== undefined && x.walkS <= START_WALK_S,
-    )
-    .sort((a, b) => a.walkS - b.walkS)
-    .slice(0, START_STOPS);
+  const first = await firstStops(deps, from, signal);
   if (!first.length) return [];
 
   // Always refresh the starts and their walks. Only share the work *after* them for the

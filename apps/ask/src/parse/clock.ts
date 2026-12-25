@@ -3,13 +3,42 @@
  * say otherwise ("heute Abend um 8 Uhr"). What isn't sure is handed back as not understood. Pure.
  */
 
+import { IDEALLY as WORDS } from "./words.ts";
+
+const IDEALLY = WORDS.replaceAll(" ", "\\P{L}+");
+/** In front of it, but "vegan if possible, under €15" is about the vegan. */
+const LEADS = `(?:(?<=(?:^|[,;])\\s*)(?:${IDEALLY})\\s*,|(?<!\\p{L})(?:${IDEALLY}))(?!\\p{L})`;
+const IDEALLY_BEFORE = new RegExp(`${LEADS}[^\\p{L},;]*(?:\\p{L}+[^\\p{L},;]+)*$`, "iu");
+/** Behind it, and nothing that it could be about instead. */
+// ("de préférence en terrasse": the French "en" joins nothing)
+const ENDS =
+  "(?!\\p{L})(?=\\P{L}*$|\\s*[,;.!?]|\\s+(?:und|and|et|(?<!(?:pr[ée]f[ée]rence|possible|id[ée]alement)\\s+)en)\\s)";
+const IDEALLY_AFTER = new RegExp(
+  `^(?:[^\\p{L},;]*(?:${IDEALLY})${ENDS}|\\P{L}*(?:${IDEALLY})\\P{L}*$)`,
+  "iu",
+);
+/** "ideally under €15", "unter 15 Euro wenn möglich, vegan"; "€15, if possible vegan" isn't. */
+export const ideally = (before: string, after: string) =>
+  IDEALLY_BEFORE.test(before) || IDEALLY_AFTER.test(after) ? { optional: true } : {};
+
+/** Stands where a price or hours were, so that "ideally until ten, vegan" isn't "ideally vegan". */
+export const TAKEN = "\u0001";
+const ITS_IDEALLY = new RegExp(
+  `${LEADS}[^\\p{L},;${TAKEN}]*(?=${TAKEN})|(?<=${TAKEN}[^\\p{L},;]*)(?:${IDEALLY})${ENDS}|(?<=${TAKEN}\\P{L}*)(?:${IDEALLY})(?=\\P{L}*$)`,
+  "giu",
+);
+/** The "ideally" of a price or of hours goes with them: it doesn't ease the wish next to it. */
+export const withoutIts = (rest: string) => rest.replace(ITS_IDEALLY, " ");
+
 export interface TakenClock {
   /** The question without its hours. */
   rest: string;
   at?: string;
   until?: string;
-  /** The end's words when it was taken as typed, without knowing: "10 Uhr", not "22 Uhr" or "10 pm". */
-  vague?: string;
+  /** "ideally at eight" */
+  optional?: boolean;
+  /** The end was taken as typed, without knowing: "10 Uhr", not "22 Uhr" or "10 pm". */
+  vague?: boolean;
   /** Where in the question the hours stand that were understood. */
   said: Array<{ index: number; text: string; as: "at" | "until" }>;
   /** Hours nobody can place: a second one, or an eight that an evening elsewhere may mean. */
@@ -17,13 +46,13 @@ export interface TakenClock {
 }
 
 const CLOCK =
-  /(?<![\d.,€])([01]?\d|2[0-4])(?:[:.h]([0-5]\d))?\s*(uhr|h\b|o'?clock|uur|heures?|am\b|pm\b|a\.m\.|p\.m\.)|(?<![\d.,€])([01]?\d|2[0-4]):([0-5]\d)/giu;
+  /(?<![\d.,€])([01]?\d|2[0-4])(?:[:.h]([0-5]\d))?\s*(uhr|h\b|o'?clock|uur|heures?|am\b|pm\b|a\.m\.|p\.m\.)|(?<![\d.,€])([01]?\d|2[0-4])[:h]([0-5]\d)(?!\d)/giu;
 /** An hour without a unit is one only beside a part of the day. */
 const BARE =
   /(?<=(?<!\p{L})(?:um|gegen|ab|bis|at|around|until|om|rond|tot|à|vers)\s+)(1[0-2]|[1-9])(?![\d:.,]*\d)(?!\s*(?:€|eur|\p{L}*personen|people|leute|kinder|min|km|m\b))/iu;
 const UNTIL = /(bis|until|till|tot|jusqu'à|jusque)\s*$/i;
 const FILLER =
-  /(um|gegen|ab|nach|von|at|around|after|from|om|rond|na|van|vanaf|de|à|après|vers|so um|noch um)\s*$/i;
+  /([àa] partir d[e'’]|past|um|gegen|ab|nach|von|at|around|after|from|om|rond|na|van|vanaf|de|à|après|vers|dès|so um|noch um)\s*$/i;
 /** "7:00 to 9:30" */
 const TO = /^\s*(?:to|und|and|en|et|à|-|–)\s*$/i;
 
@@ -67,9 +96,24 @@ const FORENOON = /(?<!\p{L})vormittags?\s*$/iu;
 const GERMAN_AM = /^\s+(?:\p{L}*(?:tag|abend|morgen|nacht|mittag)|mittwoch|wochenende)(?!\p{L})/iu;
 const CAPITAL = /^\s+\p{Lu}/u;
 const GERMAN = /(?<!\p{L})(?:um|gegen|ab|bis|von|nach)\s*$/iu;
-/** "Kinder ab 3", "kids until 6" is an age. */
-const AGE =
-  /(?:kind(?:er[nes]*)?|kids?|children|kinderen|enfants?|bab(?:y|ys|ies))\s*(?:ab|from|vanaf|dès|bis|until|till|tot|jusqu'à)\s*$/i;
+/** "à 1h30 de Nantes en train" says how far, not when. */
+const TRIP =
+  /^\s*(?:en (?:train|voiture|bus|car|avion|bateau|tram|métro|vélo)(?!\p{L})|(?:de (?:la |l['’])?|d['’]|du )(?=\p{Lu}|ici))/u;
+/** "un lac à 2 heures": how far, unless something says that it is a time. */
+const FRENCH_TIME =
+  /ouvert|soir|matin|midi|nuit|d[îi]ner|déjeuner|demain|aujourd|\p{L}{3,}di(?!\p{L})/iu;
+/** "à 1h de metz", "à 2h de bus" (but "2h du matin"): nobody asks for five hours that way. */
+const FROM =
+  /^\s*(?:(?:de|du|en)\s|d['’])(?!\s*(?:matin|soir|la nuit|l['’]apr|préf|pref|terrasse|ville|famille|semaine|centre|soirée))/iu;
+export const isFar = (lead: string, h: number, text: string, after: string) =>
+  /(^|\s)[àa]\s*$/iu.test(lead) &&
+  (TRIP.test(after) || (h < 5 && (FROM.test(after) || !FRENCH_TIME.test(text))));
+/** "Kinder ab 3", "kids until 6" is an age, "Gruppen ab 6" a number of people. */
+export const AGE =
+  /(?:kind(?:er[nes]*)?|kids?|children|kinderen|enfants?|bab(?:y|ys|ies)|gruppen?|groups?|groep(?:en)?|groupes?|part(?:y|ies)|personen|people|leuten?)\s*(?:ab|von|from|vanaf|van|dès|à partir de|bis|until|till|tot|jusqu['’]à)\s*$/i;
+/** "dinner for around ten": o'clock, or people? */
+export const FOR_MANY =
+  /(?<!\p{L})(?:for|für|voor|pour)\s+(?:um|gegen|etwa|around|about|rond|vers)\s*$/iu;
 /** With one of these a twelve may be midnight. */
 const EVENING = /abend|nacht(?!isch|smarkt)|avond|evening|night(?!club)|soir|nuit|dinner|dîner/iu;
 /** Nothing is open from nine until five the next morning. */
@@ -149,8 +193,12 @@ const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock
 /** Nobody means from eight in the evening until one the next afternoon. */
 export const tooLong = (from: string, until: string, most = LONG_MIN) =>
   ((minutes(until) - minutes(from) + 1440) % 1440 || 1440) > most;
-/** Whether an end lies in the next morning; until midnight is still today. */
-const nextDay = (from: string, until: string) => until !== "00:00" && until <= from;
+/** An end in the next morning that is too far off; until midnight is still today. */
+const farOff = (from: string, until: string) =>
+  until !== "00:00" && until <= from && tooLong(from, until);
+/** Whether an end can't belong to the hour a question before was about. */
+export const wrongEnd = (from: string, { until, vague }: Pick<TakenClock, "until" | "vague">) =>
+  !!until && (vague ? tooLong(from, until, 12 * 60) : farOff(from, until));
 
 /** `talked`: the hour the question before was about, for "and at nine?". */
 export function takeClock(text: string, talked?: string): TakenClock {
@@ -177,6 +225,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
       m[3] === "am" && (GERMAN_AM.test(after) || (GERMAN.test(before) && CAPITAL.test(after)));
     if (/^[ap]m$/.test(unit) && (typed > 12 || german)) unit = "";
     if (!unit && !m[2] && !m[4] && (!lead || AGE.test(before))) continue;
+    // ("à 20h30", but "1h30 de marche")
+    if (/^\d+h\d/i.test(m[0]) && (!lead || TRIP.test(after))) continue;
     const minute = m[2] ?? m[5] ?? "00";
     const clock = (h: number) => `${String(h % 24).padStart(2, "0")}:${minute}`;
     let h: number | undefined = typed;
@@ -209,15 +259,19 @@ export function takeClock(text: string, talked?: string): TakenClock {
       )
         h = undefined;
     }
+    Object.assign(out, ideally(before, after));
+    if (/^h(eures?)?$/.test(unit) && isFar(before, typed, text, after)) h = undefined;
+    if (!unit && !m[2] && !m[4] && FOR_MANY.test(before)) h = undefined;
+    // "before 6 am": from when, nobody said
+    if (/(?<!\p{L})(vor|before|voor|avant)\s*$/iu.test(before)) h = undefined;
     // "mit Hund bis 13 Uhr" after an evening: nobody means the whole next morning
-    if (until && !out.at && talked && h !== undefined)
-      if (nextDay(talked, clock(h)) && tooLong(talked, clock(h))) h = undefined;
+    if (until && !out.at && talked && h !== undefined) if (farOff(talked, clock(h))) h = undefined;
     // "12:00 - 2:00 am Bahnhof" or "12:00 - 2:00 am Near Me"
     if (m[3] === "am" && !german && /[-–]\s*$/.test(before) && CAPITAL.test(after))
       if (!/[ap]\.?m\.?\s*[-–]\s*$/i.test(before)) h = undefined;
     // (the German "am" stays)
     const taken = m[3] && !unit ? m[0].slice(0, -m[3].length) : m[0];
-    out.rest = out.rest.replace(`${lead?.[0] ?? ""}${taken}`, " ");
+    out.rest = out.rest.replace(`${lead?.[0] ?? ""}${taken}`, ` ${TAKEN} `);
     end = m.index + m[0].length;
     if (h === undefined || (until ? out.until : (out.at ?? out.until)))
       out.unsure.push(m[0].trim());
@@ -225,7 +279,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
       out.until = clock(h);
       // ("01:00" is a 24 hour clock)
       const typedOnly = /^([1-9]|1[0-2])$/.test(said) && !/^[ap]m$/.test(unit) && !part;
-      if (typedOnly && !out.at && !talked) out.vague = m[0].trim();
+      if (typedOnly && !out.at && !talked) out.vague = true;
       // "heute Nacht bis 8 Uhr (morgens)": tomorrow's eight, so the night is in it
       const night = [...before.matchAll(ANY)].some((w) => /evening|night/.test(partOf(w) ?? ""));
       if (!out.at && night && h >= 5 && h < 12) out.at = "23:00";
@@ -233,7 +287,13 @@ export function takeClock(text: string, talked?: string): TakenClock {
       out.at = clock(h);
     }
     if (h !== undefined && !out.unsure.includes(m[0].trim()))
-      out.said.push({ index: m.index, text: m[0].trim(), as: until ? "until" : "at" });
+      out.said.push({
+        index: m.index,
+        // (the German "am" isn't the hour's)
+        text: (german ? taken : m[0]).trim(),
+        as: until ? "until" : "at",
+      });
   }
+  out.rest = withoutIts(out.rest);
   return out;
 }

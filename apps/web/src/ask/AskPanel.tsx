@@ -3,13 +3,19 @@ import {
   type AskAnswer,
   type AskAnswerRequest,
   type AskCheck,
+  type AskCurrency,
+  type AskLook,
   type AskParseResponse,
   type AskPlace,
+  type AskPrice,
   type AskQuery,
+  type AskWhere,
 } from "@openwebmap/shared/ask";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import {
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -25,19 +31,28 @@ import { readStored } from "../lib/storage.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { addPins, PIN_DOTS, PINS, removePins } from "../map/nearbyPins.ts";
-import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import { type Place, searchPlaces } from "../search/photon.ts";
 import type { Bounds } from "../search/pivot.ts";
-import { type Asked, useAppState, useDispatch } from "../state.tsx";
+import { type Asked, type AskedAt, type AskedBefore, useAppState, useDispatch } from "../state.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { fitPadding } from "../ui/layout.ts";
 import { fetchAnswer, keptAnswer, parseQuestion } from "./api.ts";
 import { useModelConsent } from "./consent.ts";
+import { isPast } from "./dayOut.ts";
+import { kindName, useKindNames } from "./kindNames.ts";
 import { useAskStatus } from "./status.ts";
-import { locate, type Missing, START, travelMode } from "./where.ts";
+import {
+  byTransit,
+  locateAll,
+  type Missing,
+  ownDay,
+  START,
+  travelMode,
+  withinReach,
+} from "./where.ts";
 import {
   type Chip,
   checkDetails,
@@ -53,6 +68,8 @@ import {
   verdictOf,
 } from "./wording.ts";
 import "./ask.css";
+
+const DayOut = lazy(() => import("./DayOut.tsx").then((m) => ({ default: m.DayOut })));
 
 const WORLD: Bounds = [-180, -90, 180, 90];
 /** Stops a trip can have (the app's directions). */
@@ -77,9 +94,78 @@ export function AskPanel() {
   return ask ? <Question key={ask.id} asked={ask} /> : null;
 }
 
+const whereOf = ({ where, stops }: AskQuery) =>
+  JSON.stringify([where, ...stops.map((stop) => stop.where)]);
+
+/** ... and when: another day the trains reach something else. */
+const whenOf = ({ where, stops }: AskQuery) =>
+  [where, ...stops.map((stop) => stop.where)].some(byTransit)
+    ? JSON.stringify(stops.map(({ time }) => time ?? null))
+    : "";
+const isThere = (a: AskQuery, b: AskQuery) => whereOf(a) === whereOf(b) && whenOf(a) === whenOf(b);
+
+const lookAt = ({ around, radiusM, route, reach }: AskedAt): AskLook => ({
+  around,
+  ...(radiusM ? { radiusM } : {}),
+  ...(route ? { route } : {}),
+  ...(reach ? { reach } : {}),
+});
+
+/** What the next question may compare with: the first place of the last stop, "something closer". */
+function bestOf(answer: AskAnswer | undefined): Omit<AskedBefore, "at"> | undefined {
+  const last = answer?.stops.at(-1);
+  const place = last?.fits[0] ?? last?.closest[0];
+  if (!place) return undefined;
+  const { wish, detail } = place.checks.find((c) => c.wish.type === "price") ?? {};
+  return {
+    id: place.id,
+    name: placeOf(place).name,
+    distanceM: place.distanceM,
+    ...(wish?.type === "price" && detail?.price !== undefined
+      ? { price: { ...omitOptional(wish.price), max: detail.price } }
+      : {}),
+  };
+}
+
+/** "Cheaper", and cheaper still: what was compared with before doesn't come back. */
+const pastOf = ({ id, past = [] }: AskedBefore) => [...new Set([id, ...past])].slice(0, 19);
+
+const omitOptional = ({ optional: _, ...price }: AskPrice): AskPrice => price;
+
+/** Cheaper than what costs nothing, or a cent, is nothing. */
+const LEAST = 0.01;
+/** Whether "cheaper" or "closer" has something to hold against: `near`, the distance's place. */
+function comparable({ than, stops }: AskQuery, before: AskedBefore | undefined, near: boolean) {
+  if (than !== "cheaper") return !than || (!!before && near);
+  const [was, own] = [before?.price, stops.at(-1)?.price];
+  return (was?.max ?? 0) > LEAST && (!own || (own.of === was?.of && inSameMoney(own, was)));
+}
+const inSameMoney = (a: AskPrice, b: AskPrice) =>
+  a.among && b.currency
+    ? a.among.includes(b.currency)
+    : !a.currency || !b.currency || a.currency === b.currency;
+
+/** "Cheaper" than the place before: that is a price like any other, "under €10" holds too. */
+function compared(query: AskQuery, before: AskedBefore | undefined): AskQuery {
+  const price = query.than === "cheaper" ? before?.price : undefined;
+  if (!price) return query;
+  const last = query.stops.length - 1;
+  return {
+    ...query,
+    stops: query.stops.map((stop, i) => {
+      if (i !== last) return stop;
+      const own = stop.price && !stop.price.optional ? stop.price.max : Infinity;
+      return {
+        ...stop,
+        price: { ...price, max: Math.min(own, Math.max(LEAST, price.max - LEAST)) },
+      };
+    }),
+  };
+}
+
 /** What the service made of the question. A query without anything to look for is none. */
 function understood(asked: Asked, answer: AskParseResponse): Asked {
-  const query = answer.query?.stops.length ? answer.query : undefined;
+  const query = answer.query?.stops.length ? withinReach(answer.query) : undefined;
   const model = "model" in answer ? answer.model : query ? undefined : "unrelated";
   return {
     ...asked,
@@ -91,15 +177,16 @@ function understood(asked: Asked, answer: AskParseResponse): Asked {
 
 /** The question with another query. Where to look stays, unless that is what changed. */
 function withQuery({ at, taken: _taken, ...asked }: Asked, query: AskQuery): Asked {
-  const same = JSON.stringify(asked.query?.where) === JSON.stringify(query.where);
+  const same = asked.query && isThere(asked.query, query);
   return { ...asked, query, ...(at && same ? { at } : {}) };
 }
 
 function Question({ asked }: { asked: Asked }) {
-  const { id, question, previous, agreed, query, model, picked, at } = asked;
+  const { id, question, previous, before, agreed, query, model, picked, moved, at } = asked;
   const { options } = useAppState();
   const dispatch = useDispatch();
   const area = useAskStatus(true)?.area ?? WORLD;
+  useKindNames();
   const [consent, setConsent] = useModelConsent();
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -147,16 +234,34 @@ function Question({ asked }: { asked: Asked }) {
 
   // 2. Where? Found out on the device.
   const where = undecided ? undefined : query?.where;
-  const whereKey = where && JSON.stringify(where);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `whereKey` stands for `where`; a changed route option or area asks nothing again
+  const whereKey = where && query && `${whereOf(query)} ${whenOf(query)}`;
+  // "closer" than a place was means from where that was measured
+  const near =
+    query?.than && previous && !moved && whereOf(previous) === whereOf(query)
+      ? before?.at
+      : undefined;
+  const same =
+    near && previous && query && isThere(previous, query) && !isPast(near.leave, Date.now());
+  // yesterday's question about "tomorrow" is about another day now
+  const stale = !!at && isPast(at.leave, Date.now());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `whereKey` stands for all places of the query, and `same` comes with it; a changed route option or area asks nothing again
   useEffect(() => {
     setMissing(undefined);
-    if (!where || at) return;
+    if (!query || !where || (at && !stale)) return;
+    if (same) {
+      update((asked) => ({ ...asked, at: near }));
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     setFailed(false);
-    const known = { picked: picked ?? {}, saved: readStored<SavedPlace[]>("saved", []) };
-    locate(where, area, options, known, signal)
+    // (closer on another day: the trains are others, where one starts isn't)
+    const start = where.kind === "reach" && !where.from ? near?.places[0] : undefined;
+    const known = {
+      picked: { ...(start ? { [START]: start } : {}), ...picked },
+      saved: readStored<SavedPlace[]>("saved", []),
+    };
+    locateAll(query, area, options, known, signal)
       .then((found) => {
         if (signal.aborted) return;
         if ("need" in found) setMissing(found);
@@ -164,21 +269,49 @@ function Question({ asked }: { asked: Asked }) {
       })
       .catch(() => !signal.aborted && setFailed(true));
     return () => controller.abort();
-  }, [whereKey, picked, at, update, attempt]);
+  }, [whereKey, picked, at, stale, update, attempt]);
 
   // 3. The places
+  const unsure = !!query && (query.notUnderstood.length > 0 || !comparable(query, before, !!near));
   const request = useMemo<AskAnswerRequest | undefined>(
     () =>
-      query && at && !undecided
+      query && at && !stale && !undecided
         ? {
             // where it is was found out here, "my mother" is nobody else's business
-            query: { ...query, where: { kind: "map" } },
-            around: at.around,
-            ...(at.radiusM ? { radiusM: at.radiusM } : {}),
-            ...(at.route ? { route: at.route } : {}),
+            query: {
+              ...query,
+              where: { kind: "map" },
+              // (words nobody understood are the user's own)
+              notUnderstood: [],
+              stops: compared(query, before).stops.map(({ where: _where, ...stop }, i) => {
+                const day = ownDay(query, i) ? undefined : (at.stops?.[i]?.day ?? at.day);
+                return {
+                  ...stop,
+                  // a day out says when it is open that day, asked or not
+                  ...(day && stop.time?.at !== "now"
+                    ? { time: { ...(stop.time ?? { optional: true }), day } }
+                    : {}),
+                };
+              }),
+            },
+            ...(unsure ? { unsure: true } : {}),
+            ...lookAt(at),
+            ...(at.stops
+              ? {
+                  looks: query.stops.map((_, i) => {
+                    const own = at.stops?.[i];
+                    return own ? lookAt(own) : null;
+                  }),
+                }
+              : {}),
+            ...(query.than === "closer" && before && near ? { nearerThanM: before.distanceM } : {}),
+            // (its other dish for a euro less isn't "something cheaper")
+            ...(query.than && before
+              ? { except: [...new Set([before.id, ...(before.past ?? [])])] }
+              : {}),
           }
         : undefined,
-    [query, at, undecided],
+    [query, at, stale, before, near, unsure, undecided],
   );
   const [fetched, setFetched] = useState<{ request: AskAnswerRequest; answer: AskAnswer }>();
   const fresh = fetched?.request === request ? fetched?.answer : undefined;
@@ -231,6 +364,7 @@ function Question({ asked }: { asked: Asked }) {
     [dispatch],
   );
   const hover = usePins(answer, !!fresh, open);
+  const best = useMemo(() => bestOf(answer), [answer]);
 
   const searchInstead = (
     <button
@@ -248,7 +382,10 @@ function Question({ asked }: { asked: Asked }) {
       <button
         type="button"
         className="action"
-        onClick={() => update((asked) => withQuery(asked, { ...query, where: { kind: "map" } }))}
+        onClick={() => {
+          const { back: _back, ...rest } = query;
+          update((asked) => withQuery(asked, { ...rest, where: { kind: "map" } }));
+        }}
       >
         {t("askUseMap")}
       </button>
@@ -289,17 +426,21 @@ function Question({ asked }: { asked: Asked }) {
         <Understood
           asked={asked}
           query={query}
+          compares={comparable(query, before, !!near)}
+          currency={answer?.currency}
           onChange={(next) => {
             // (the pressed chip goes away: the focus mustn't go with it)
             heading.current?.focus({ preventScroll: true });
             update((asked) => withQuery(asked, next));
           }}
-          onPick={(words, place) =>
+          onPick={(words, place) => {
+            heading.current?.focus({ preventScroll: true });
             update(({ at: _at, ...asked }) => ({
               ...asked,
               picked: { ...asked.picked, [words]: place },
-            }))
-          }
+              moved: true,
+            }));
+          }}
           missing={missing}
         />
       ) : null}
@@ -333,8 +474,20 @@ function Question({ asked }: { asked: Asked }) {
       ) : null}
       <p className="muted" role="status">
         {busy ? t(busy === true ? "askLooking" : busy) : null}
+        {answer?.outside ? t("askOutside") : null}
+        {answer && !answer.outside && query ? (
+          // the lists below show it; who listens hears that they are there
+          <span className="visually-hidden">
+            {answer.stops
+              .map(({ fits }, i) => {
+                const found = t("askFound", { n: fits.length });
+                return answer.stops.length > 1 ? `${stopTitle(query, i)}: ${found}` : found;
+              })
+              .join(". ")}
+          </span>
+        ) : null}
       </p>
-      {answer && query ? (
+      {answer && !answer.outside && query ? (
         <Answers asked={asked} query={query} answer={answer} onOpen={open} onHover={hover} />
       ) : null}
       {answer?.outside ? <div className="ask-note">{searchInstead}</div> : null}
@@ -346,6 +499,15 @@ function Question({ asked }: { asked: Asked }) {
               question: next,
               previous: query,
               ...(picked ? { picked } : {}),
+              ...(best && at
+                ? {
+                    before: {
+                      ...best,
+                      at,
+                      ...(query.than && before ? { past: pastOf(before) } : {}),
+                    },
+                  }
+                : {}),
             })
           }
         />
@@ -417,32 +579,37 @@ function Consent({
 
 /** The question as chips to take away, what nobody can tell, and which places its words mean. */
 function Understood({
-  asked: { by, at },
+  asked: { by, at, before },
   query,
+  compares,
+  currency,
   missing,
   onChange,
   onPick,
 }: {
   asked: Asked;
   query: AskQuery;
+  /** false: "cheaper", but nobody knows what the place before costs. */
+  compares: boolean;
+  currency: AskCurrency | undefined;
   missing: Missing | undefined;
   onChange: (query: AskQuery) => void;
   onPick: (words: string, place: Place) => void;
 }) {
   const { formatDistance } = useDistances();
-  const { stops, whole } = chipsOf(query, formatDistance);
+  const { stops, whole } = chipsOf(query, formatDistance, { currency, than: before?.name });
   /** The words the user wants to mean another place. */
   const [changing, setChanging] = useState<string>();
-  const { where } = query;
-  const names: [words: string, place: Place | undefined][] =
-    where.kind === "place"
-      ? [[where.text, at?.places[0]]]
-      : where.kind === "route"
-        ? [
-            ...(where.from ? [[where.from, at?.places[0]] as [string, Place | undefined]] : []),
-            [where.to, at?.places[1]],
-          ]
-        : [];
+  /** The user's words for places, and what they were taken for. */
+  const names = new Map<string, Place | undefined>();
+  const name = (where: AskWhere, [first, second]: Place[] = []) => {
+    if (where.kind === "place") names.set(where.text, first);
+    if ("from" in where && where.from) names.set(where.from, first);
+    if (where.kind === "route") names.set(where.to, second);
+  };
+  name(query.where, at?.places);
+  for (const [i, { where }] of query.stops.entries())
+    if (where) name(where, at?.stops?.[i]?.places);
   const picking = changing ?? (missing?.need === "place" ? missing.text : undefined);
   return (
     <div className="ask-understood">
@@ -462,8 +629,14 @@ function Understood({
           <span>{t("askNotUnderstood", { words: query.notUnderstood.join(" · ") })}</span>
         </p>
       ) : null}
+      {compares ? null : (
+        <p className="ask-unanswered">
+          <Icon name="info" size={16} />
+          <span>{t(query.than === "cheaper" ? "askNoPrice" : "askNoDistance")}</span>
+        </p>
+      )}
       {by === "model" ? <p className="hint">{t("askByModel")}</p> : null}
-      {names.map(([words, place]) =>
+      {[...names].map(([words, place]) =>
         place && picking !== words ? (
           <p key={words} className="ask-meant">
             <span dir="auto">
@@ -481,6 +654,7 @@ function Understood({
           key={picking}
           words={picking}
           among={missing?.need === "place" ? missing.among : []}
+          wanted={picking === changing}
           onPick={(place) => {
             setChanging(undefined);
             onPick(picking, place);
@@ -529,17 +703,22 @@ function Chips({
 function PickPlace({
   words,
   among,
+  wanted,
   onPick,
 }: {
   words: string;
   among: SavedPlace[];
+  /** The user asked for it: its button is gone, and the focus goes on here. */
+  wanted: boolean;
   onPick: (place: Place) => void;
 }) {
   const [saved] = useState(() => readStored<SavedPlace[]>("saved", []));
   const title = words === START ? t("askWhichStart") : t("askWhichPlace", { words });
   return (
     <div className="ask-pick">
-      <p dir="auto">{title}</p>
+      <p dir="auto" role={wanted ? undefined : "alert"}>
+        {title}
+      </p>
       {among.length ? (
         <ul className="place-list">
           {among.map((place) => (
@@ -564,6 +743,7 @@ function PickPlace({
         placeholder={t("searchPlaceholder")}
         suggestions={saved}
         allowMyLocation={words === START}
+        quietFocus={wanted}
         floating
         onChange={(place) => {
           if (place) onPick(place);
@@ -687,6 +867,9 @@ function usePins(
   );
 }
 
+const stopTitle = (query: AskQuery, i: number) =>
+  `${i + 1}. ${kindsLabel(query.stops[i]?.find ?? [])}`;
+
 /** The places per stop, what fits first. For an outing or a way they can go into a trip. */
 function Answers({
   asked,
@@ -702,15 +885,15 @@ function Answers({
   onHover: (id: string | undefined) => void;
 }) {
   const dispatch = useDispatch();
-  if (answer.outside) return <p>{t("askOutside")}</p>;
   const { at, taken } = asked;
   const { where } = query;
   const several = answer.stops.length > 1;
-  const trip = several || where.kind === "route";
+  const trip = several || where.kind === "route" || where.kind === "reach";
   const chosen = answer.stops.map(({ fits, closest }, i) => {
     const all = [...fits, ...closest];
     return all.find((p) => p.id === taken?.[i]) ?? all[0];
   });
+  const ownDays = query.stops.some((_, i) => (ownDay(query, i) ?? at?.day) !== at?.day);
   const planTrip = () => {
     const mode = travelMode(where);
     const [from = null, to] = where.kind === "place" ? [] : (at?.places ?? []);
@@ -731,8 +914,9 @@ function Answers({
               <Result
                 key={place.id}
                 place={place}
+                currency={answer.currency}
                 missed={missed}
-                onTheWay={query.where.kind === "route"}
+                onTheWay={(query.stops[i]?.where ?? query.where).kind === "route"}
                 onOpen={onOpen}
                 onHover={onHover}
                 choose={
@@ -740,6 +924,7 @@ function Answers({
                     <label className="ask-choose">
                       <input
                         type="radio"
+                        aria-label={`${t("askTake")}: ${placeOf(place).name}`}
                         name={`ask-stop-${i}`}
                         checked={chosen[i]?.id === place.id}
                         onChange={() =>
@@ -761,29 +946,42 @@ function Answers({
             ))}
           </ul>
         );
-        const title = `${i + 1}. ${kindsLabel(query.stops[i]?.find ?? [])}`;
+        const title = stopTitle(query, i);
+        const Group = several ? "h4" : "h3";
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: a stop is known by its place in the row
           <section key={i} className="ask-stop" aria-label={several ? title : t("askTheMap")}>
             {several ? <h3>{title}</h3> : null}
-            {fits.length ? (
-              <>
-                <h4>{t("askFits")}</h4>
-                {rows(fits, false)}
-              </>
-            ) : (
-              <p>{t(closest.length ? "askNoneFits" : "askNothing")}</p>
-            )}
-            {closest.length ? (
-              <>
-                <h4>{t("askClosest")}</h4>
-                {rows(closest, true)}
-              </>
-            ) : null}
+            <div {...(trip ? { role: "radiogroup", "aria-label": title } : {})}>
+              {fits.length ? (
+                <>
+                  <Group className="ask-group">{t("askFits")}</Group>
+                  {rows(fits, false)}
+                </>
+              ) : (
+                <p>{t(closest.length ? "askNoneFits" : "askNothing")}</p>
+              )}
+              {closest.length ? (
+                <>
+                  <Group className="ask-group">{t("askClosest")}</Group>
+                  {rows(closest, true)}
+                </>
+              ) : null}
+            </div>
             <p className="muted small">{t("askLookedAt", { n: looked })}</p>
           </section>
         );
       })}
+      {at?.leave && at.places[0] && chosen.some(Boolean) && !ownDays ? (
+        <Suspense fallback={null}>
+          <DayOut
+            from={at.places[0].lngLat}
+            stops={chosen.flatMap((p) => p ?? [])}
+            leave={at.leave}
+            back={query.back}
+          />
+        </Suspense>
+      ) : null}
       {trip && chosen.some(Boolean) ? (
         <button type="button" className="action primary ask-trip" onClick={planTrip}>
           <Icon name="directions" size={18} /> {t("askDirections")}
@@ -795,6 +993,7 @@ function Answers({
 
 function Result({
   place,
+  currency,
   missed,
   onTheWay,
   choose,
@@ -802,6 +1001,7 @@ function Result({
   onHover,
 }: {
   place: AskPlace;
+  currency: AskCurrency | undefined;
   /** Say which wishes it doesn't meet. */
   missed: boolean;
   /** The distance is one from the way, not from the middle. */
@@ -812,8 +1012,8 @@ function Result({
 }) {
   const { formatDistance } = useDistances();
   const name = placeOf(place).name;
-  const kind = kindLabel(place.kind);
-  const short = missed ? shortfall(place, formatDistance) : undefined;
+  const kind = kindName(place.kind);
+  const short = missed ? shortfall(place, formatDistance, currency) : undefined;
   const distance = formatDistance(place.distanceM);
   return (
     <li
@@ -856,7 +1056,7 @@ function Result({
       <ul className="ask-checks">
         {place.checks.map((check, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the checks of an answer don't move
-          <Check key={i} check={check} />
+          <Check key={i} check={check} currency={currency} />
         ))}
       </ul>
     </li>
@@ -872,14 +1072,14 @@ const VERDICT_ICON = {
 } as const;
 
 /** One wish: yes, no, not sure or not known, in words, and who says so. */
-function Check({ check }: { check: AskCheck }) {
+function Check({ check, currency }: { check: AskCheck; currency: AskCurrency | undefined }) {
   const { formatDistance } = useDistances();
   const { evidence } = check;
   const verdict = verdictOf(check);
   const claim = isClaim(check);
   const url = pageUrl(evidence?.url);
   const [open, close] = t(claim ? "askWebsiteSays" : "askQuote").split("{quote}");
-  const details = checkDetails(check, formatDistance).map((detail) => (
+  const details = checkDetails(check, formatDistance, currency).map((detail) => (
     <span key={detail}>
       {" · "}
       <bdi>{detail}</bdi>
@@ -889,7 +1089,7 @@ function Check({ check }: { check: AskCheck }) {
     <li className={`ask-check ${verdict}`}>
       <Icon name={VERDICT_ICON[verdict]} size={16} />
       <span>
-        <span className="ask-verdict">{checkLabel(check, formatDistance)}</span>
+        <span className="ask-verdict">{checkLabel(check, formatDistance, currency)}</span>
         {verdict === "unsure" ? null : details}
         {verdict === "likely" ? <span className="ask-evidence">{likelyReason(check)}</span> : null}
         {evidence ? (

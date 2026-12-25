@@ -1,11 +1,21 @@
 import type { AskQuery } from "@openwebmap/shared/ask";
 import { describe, expect, it } from "vitest";
-import { parseRules } from "../src/parse/rules.ts";
+import { type Lexicon, parseRules } from "../src/parse/rules.ts";
 import { EATING } from "../src/parse/words.ts";
 import { kindsOf } from "../src/places.ts";
 import { readQuery } from "../src/query.ts";
 
-const lexicon = { isDish: (w: string) => ["kasespatzle", "maultaschen", "pizza"].includes(w) };
+const lexicon: Lexicon = {
+  isDish: (w) => ["kasespatzle", "maultaschen", "pizza"].includes(w),
+  brand: (words) =>
+    ({
+      dm: { name: "dm", find: ["shop=chemist"] },
+      starbucks: { name: "Starbucks", find: ["amenity=cafe"] },
+      "burger king": { name: "Burger King", find: ["amenity=fast_food"] },
+      real: { name: "real", find: ["shop=supermarket"] },
+      only: { name: "Only", find: ["shop=clothes"] },
+    })[words],
+};
 const read = (question: string, previous?: AskQuery) => parseRules(question, previous, lexicon);
 /** The query, of a question that has to be understood completely. */
 function sure(question: string, previous?: AskQuery): AskQuery {
@@ -14,6 +24,8 @@ function sure(question: string, previous?: AskQuery): AskQuery {
   return query as AskQuery;
 }
 const first = (question: string) => sure(question).stops[0];
+/** The first stop of a question behind another one. */
+const next = (question: string, before: string) => sure(question, sure(before)).stops[0];
 
 describe("reading a question by word lists", () => {
   it("reads kinds, traits, prices and days in four languages", () => {
@@ -21,7 +33,7 @@ describe("reading a question by word lists", () => {
       find: EATING,
       traits: [{ id: "quiet" }, { id: "vegan" }],
       nearby: [],
-      price: { max: 15, of: "main" },
+      price: { max: 15, of: "main", currency: "EUR" },
       time: { day: "su" },
     });
     expect(first("a vegetarian restaurant with a terrace, open on Monday")).toMatchObject({
@@ -74,7 +86,10 @@ describe("reading a question by word lists", () => {
       ...noon,
       kitchen: true,
     });
-    expect(read("und am Samstag?", before).query?.stops[0]?.time).toEqual({ day: "sa" });
+    // (at the same hour on another day)
+    expect(read("und am Samstag?", before).query?.stops[0]?.time).toEqual({
+      ...{ day: "sa", at: "12:00", until: "14:00" },
+    });
     // a second hour has no place in the query
     expect(read("Kino um 8 Uhr abends, danach Café um 10 Uhr").left).toEqual(["10 Uhr"]);
     // (an hour in front of the second stop is that one's too)
@@ -90,6 +105,9 @@ describe("reading a question by word lists", () => {
     const evening = sure("Bar heute Abend um 20 Uhr");
     expect(read("um 9 Uhr?", evening).left).toEqual(["9 Uhr"]);
     expect(sure("bis 10 Uhr?", evening).stops[0]?.time?.until).toBe("22:00");
+    expect(sure("piscine à 1h30 de train").where).toMatchObject({
+      ...{ kind: "reach", mode: "transit", withinMin: 90 },
+    });
     expect(sure("Café um 9 Uhr", evening).stops[0]?.time?.at).toBe("09:00");
     expect(read("um 12 Uhr?", evening).left).toEqual(["12 Uhr"]);
     // something else to look for has hours of its own
@@ -111,6 +129,8 @@ describe("reading a question by word lists", () => {
       "mit Hund bis 13 Uhr",
       "mit Hund bis 20 Uhr",
       "heute bis 10 Uhr",
+      "heute bis 13 Uhr",
+      "today until 1 pm",
       "mit Hund mittags bis 2 Uhr",
     ])
       expect(read(q, evening).left, q).not.toEqual([]);
@@ -166,20 +186,20 @@ describe("reading a question by word lists", () => {
       return [query?.where, left];
     };
     expect(where("Café auf dem Weg nach Blaubeuren mit dem Fahrrad")).toEqual([
-      { kind: "route", to: "Blaubeuren" },
-      ["Fahrrad"],
+      { kind: "route", to: "Blaubeuren", mode: "bike" },
+      [],
     ]);
     expect(where("a playground on the way to my mother by train")).toEqual([
-      { kind: "route", to: "my mother" },
-      ["train"],
+      { kind: "route", to: "my mother", mode: "transit" },
+      [],
     ]);
     expect(where("Café zwischen Ulm und Blaubeuren für 10 Personen")).toEqual([
       { kind: "route", from: "Ulm", to: "Blaubeuren" },
       ["10", "Personen"],
     ]);
     expect(where("un café sur le chemin de la gare à vélo")).toEqual([
-      { kind: "route", to: "la gare" },
-      ["vélo"],
+      { kind: "route", to: "la gare", mode: "bike" },
+      [],
     ]);
     for (const to of ["Frankfurt am Main", "Weil der Stadt", "Neustadt an der Weinstraße"])
       expect(where(`Café auf dem Weg nach ${to}`), to).toEqual([{ kind: "route", to }, []]);
@@ -288,7 +308,7 @@ describe("reading a question by word lists", () => {
         expect(query?.where, question).toEqual({ kind: "place", text: place });
         expect(!!left.length, `${question}: ${left}`).toBe(!!tail);
         const way = `Café auf dem Weg nach ${place} ${tail}`.trim();
-        expect(parseRules(way).query?.where, way).toEqual({ kind: "route", to: place });
+        expect(parseRules(way).query?.where, way).toMatchObject({ kind: "route", to: place });
       }
   });
 
@@ -333,11 +353,11 @@ describe("reading a question by word lists", () => {
       ["Italiener in Essen heute Abend", "Essen", []],
       ["Restaurant in Essen am Baldeneysee", "Essen am Baldeneysee", []],
       ["Restaurant à Nice avec terrasse", "Nice", []],
-      ["Hotel in Nice near the beach", "Nice", ["beach"]],
-      ["Restaurant à Nice près de la plage", "Nice", ["plage"]],
+      ["Hotel in Nice near the beach", "Nice", []],
+      ["Restaurant à Nice près de la plage", "Nice", []],
       ["Essen in Ulm", "Ulm", []],
       ["Nice restaurant in Ulm", "Ulm", []],
-      ["Hotel am See in Konstanz", "Konstanz", ["See"]],
+      ["Hotel am See in Konstanz", "Konstanz", []],
     ] as const)
       expect(parseRules(question), question).toMatchObject({
         query: { where: { kind: "place", text: place } },
@@ -390,12 +410,15 @@ describe("reading a question by word lists", () => {
   });
 
   it("tells a lake and a river from small words", () => {
-    expect(parseRules("Café am See").left).toEqual(["See"]);
+    expect(parseRules("Café am See")).toMatchObject({
+      query: { stops: [{ nearby: [{ find: ["water=lake"] }] }] },
+      left: [],
+    });
     for (const text of [
+      "Zell am See",
       "Ulm am See",
       "Velden am Wörther See",
       "Frankfurt an der Oder",
-      "London near the station",
     ])
       expect(parseRules(`Restaurant in ${text}`), text).toMatchObject({
         query: { where: { kind: "place", text } },
@@ -463,17 +486,426 @@ describe("reading a question by word lists", () => {
 
   it("never takes a wish for its opposite, even if a menu says 'nicht'", () => {
     for (const [question, not] of [
-      ["Café nicht vegan", "nicht"],
-      ["Restaurant in Ulm, nicht italienisch", "nicht"],
-      ["Café in Ulm ohne Hunde", "ohne"],
-      ["Restaurant mit keinen Hunden", "keinen"],
-      ["a café without dogs", "without"],
+      ["Café in Ulm nicht romantisch", "nicht"],
+      ["Restaurant in Ulm ohne Reservierung", "ohne"],
+      ["Café ohne Rollstuhlrampe", "ohne"],
+      ["a café without jazz", "without"],
     ] as const) {
       const { left, query } = parseRules(question, undefined, { isDish: (w) => w === "nicht" });
       expect(left, question).toContain(not);
       expect(query?.stops[0]?.dish, question).toBeUndefined();
       if (question.includes("Ulm")) expect(query?.where).toEqual({ kind: "place", text: "Ulm" });
     }
+  });
+
+  it("reads what a place must not be", () => {
+    expect(first("Café nicht vegan")?.traits).toEqual([{ id: "vegan", not: true }]);
+    expect(first("a café without dogs")?.traits).toEqual([{ id: "dogs", not: true }]);
+    expect(first("Restaurant in Ulm, nicht italienisch")?.not?.cuisine).toContain("italian");
+    expect(first("coffee, but not Starbucks")?.not).toEqual({ names: ["Starbucks"] });
+    expect(first("museum but no gallery")?.not?.find).toContain("tourism=gallery");
+    expect(first("Café, keine Kette")?.traits).toEqual([{ id: "independent" }]);
+  });
+
+  it("tells a wish from a must, for prices and times too", () => {
+    expect(first("Restaurant, am liebsten unter 15 €")?.price).toEqual({
+      max: 15,
+      currency: "EUR",
+      of: "main",
+      optional: true,
+    });
+    expect(first("Restaurant unter 15 €, wenn möglich mit Terrasse")).toMatchObject({
+      price: { max: 15, of: "main" },
+      traits: [{ id: "outdoorSeating", optional: true }],
+    });
+    expect(first("Restaurant unter 15 €")?.price).not.toHaveProperty("optional");
+    expect(first("café with a terrace if possible")?.traits).toEqual([
+      { id: "outdoorSeating", optional: true },
+    ]);
+    expect(first("café ideally open on Sunday")?.time).toEqual({ day: "su", optional: true });
+    expect(first("café open on Sunday")?.time).toEqual({ day: "su" });
+  });
+
+  it("compares with the answers before, only in a talk", () => {
+    const before = sure("vegan restaurant in Ulm");
+    expect(sure("something closer?", before)).toMatchObject({
+      than: "closer",
+      stops: [{ find: ["amenity=restaurant"], traits: [{ id: "vegan" }] }],
+      where: { kind: "place", text: "Ulm" },
+    });
+    expect(sure("geht das auch billiger?", before).than).toBe("cheaper");
+    expect(read("a closer restaurant").query?.than).toBeUndefined();
+    // the next question starts from the answers it follows on
+    expect(sure("and with a terrace?", sure("something closer?", before)).than).toBeUndefined();
+  });
+
+  it("knows the brands of the area", () => {
+    expect(first("nearest dm")).toMatchObject({ find: ["shop=chemist"], name: "dm" });
+    expect(first("Burger King mit WLAN")).toMatchObject({ name: "Burger King" });
+    // a word that only looks like one
+    expect(read("a restaurant with real food").query?.stops[0]?.name).toBeUndefined();
+  });
+
+  it('knows the area\'s towns without an "in"', () => {
+    const towns = ["augsburg", "wien", "leopoldstadt", "hasselt", "den haag", "essen", "au"];
+    const read = (q: string) =>
+      parseRules(q, undefined, { ...lexicon, isTown: (w) => towns.includes(w) });
+    for (const [q, text] of [
+      ["Zahnarzt Augsburg", "Augsburg"],
+      ["cinema hasselt", "hasselt"],
+      ["indisch restaurant den haag", "den haag"],
+      ["Pizzeria Wien Leopoldstadt mit Terrasse", "Wien Leopoldstadt"],
+    ] as const)
+      expect(read(q), q).toMatchObject({ left: [], query: { where: { kind: "place", text } } });
+    // "au" is a word
+    expect(read("Zahnarzt Augsburg Wien").left).toEqual([]);
+    expect(read("Essen mit Terrasse").query?.where).toEqual({ kind: "map" });
+  });
+
+  it("knows dishes by name, with OSM's word for them", () => {
+    expect(first("pannenkoeken eten")).toMatchObject({
+      find: EATING,
+      dish: ["pannenkoeken", "pancake", "crepe"],
+    });
+    // (no castle)
+    expect(first("burger")).toMatchObject({ find: EATING, dish: ["burger"] });
+    expect(first("Burgen")?.find).toEqual(["historic=castle"]);
+  });
+
+  it("gives a stop a place of its own", () => {
+    const { stops, where } = sure("Frühstück in Ulm, danach ein Museum in Blaubeuren");
+    expect(where).toEqual({ kind: "place", text: "Ulm" });
+    expect(stops.map((s) => s.where)).toEqual([undefined, { kind: "place", text: "Blaubeuren" }]);
+  });
+
+  it("reads how far one wants to go, and when to be back", () => {
+    expect(sure("Zoo, höchstens eine Stunde mit dem Zug").where).toEqual({
+      kind: "reach",
+      mode: "transit",
+      withinMin: 60,
+    });
+    expect(sure("a café within 10 minutes on foot from the station").where).toEqual({
+      kind: "reach",
+      mode: "walk",
+      withinMin: 10,
+      from: "station",
+    });
+    expect(sure("Tagesausflug mit dem Zug ins Museum, um 19 Uhr wieder zu Hause")).toMatchObject({
+      stops: [{ find: ["tourism=museum"] }],
+      where: { kind: "reach", mode: "transit" },
+      back: "19:00",
+    });
+    // how long isn't said by what
+    expect(read("Café in 10 Minuten").left).not.toEqual([]);
+    expect(read("Café in Ulm in 10 Minuten zu Fuß").left).not.toEqual([]);
+  });
+
+  it("carries a not on to everything it is about", () => {
+    const not = (question: string) => first(question)?.not;
+    const traits = (question: string) =>
+      first(question)?.traits.map((t) => `${t.not ? "no " : ""}${t.id}${t.optional ? "?" : ""}`);
+    expect(not("coffee, but not Starbucks or Burger King")?.names).toEqual([
+      "Starbucks",
+      "Burger King",
+    ]);
+    expect(not("Restaurant, kein Grieche oder Chinese")?.cuisine).toEqual(["greek", "chinese"]);
+    expect(not("museum, no gallery, zoo or library")?.find).toEqual(
+      expect.arrayContaining(["tourism=gallery", "tourism=zoo", "amenity=library"]),
+    );
+    expect(traits("Restaurant, weder vegan noch vegetarisch")).toEqual([
+      "no vegan",
+      "no vegetarian",
+    ]);
+    expect(traits("a bar without live music or dogs")).toEqual(["no liveMusic", "no dogs"]);
+    expect(traits("restaurant ni vegan ni végétarien")).toEqual(["no vegan", "no vegetarian"]);
+    // what a place is like is wished for again
+    expect(traits("a bar without live music, vegan")).toEqual(["no liveMusic", "vegan"]);
+    expect(first("Restaurant, nicht griechisch, sondern vietnamesisch")).toMatchObject({
+      cuisine: ["vietnamese"],
+      not: { cuisine: ["greek"] },
+    });
+    // nobody knows whether these are meant too
+    expect(read("a bar without live music and dogs").left).toEqual(["dogs"]);
+    expect(read("Restaurant, kein Grieche, Chinese").left).toEqual(["Chinese"]);
+    expect(read("Restaurant ohne Hunde oder Maultaschen").left).toEqual(["Maultaschen"]);
+    expect(read("Café ohne Spielplatz in der Nähe").left).toEqual(["ohne Spielplatz in der Nähe"]);
+    // a talk adds to what it must not be
+    const greek = sure("Restaurant, kein Grieche");
+    expect(sure("und kein Chinese", greek).stops[0]?.not?.cuisine).toEqual(["greek", "chinese"]);
+    expect(first("Grieche oder Chinese")?.cuisine).toEqual(["greek", "chinese"]);
+  });
+
+  it("ends an ideally at the comma, and an if possible at the wish in front of it", () => {
+    const wishes = (question: string) =>
+      first(question)?.traits.map((t) => `${t.id}${t.optional ? "?" : ""}`);
+    expect(wishes("Café, idealerweise ruhig, mit Terrasse")).toEqual(["quiet?", "outdoorSeating"]);
+    expect(wishes("café, ideally, with a terrace, vegan")).toEqual(["outdoorSeating?", "vegan"]);
+    expect(wishes("ideally under €15, vegan")).toEqual(["vegan"]);
+    expect(wishes("café, ideally until 10 pm, with a terrace")).toEqual(["outdoorSeating"]);
+    // a place ends it too, and what follows is about the café, not the playground
+    expect(wishes("Restaurant, idealerweise in Ulm, vegan")).toEqual(["vegan"]);
+    expect(wishes("Restaurant am liebsten am Bahnhof, vegan")).toEqual(["vegan"]);
+    expect(wishes("ideally Starbucks, with wifi")).toEqual(["wifi"]);
+    expect(wishes("Restaurant, am liebsten nahe einem Spielplatz, vegan")).toEqual(["vegan"]);
+    expect(wishes("Café ideally near a playground, with a terrace")).toEqual(["outdoorSeating"]);
+    expect(wishes("Café am liebsten mit Spielplatz, barrierefrei")).toEqual(["wheelchair"]);
+    expect(wishes("Restaurant, ideally near a park, no live music")).toEqual(["liveMusic"]);
+    expect(wishes("Hotel, am liebsten nahe einem Restaurant, mit Frühstück")).toEqual([
+      "breakfast",
+    ]);
+    expect(first("Restaurant mit Spielplatz, der eingezäunt ist, vegan")).toMatchObject({
+      traits: [{ id: "vegan" }],
+      nearby: [{ traits: [{ id: "fenced" }] }],
+    });
+    expect(first("a playground near a café with a changing table")?.nearby).toMatchObject([
+      { find: ["amenity=cafe"], traits: [{ id: "changingTable" }] },
+    ]);
+    expect(wishes("café with a terrace if possible, vegan")).toEqual(["outdoorSeating?", "vegan"]);
+    // a place's name or kind can't be eased, and nor can what was said before it
+    expect(wishes("vegan Greek restaurant if possible")).toEqual(["vegan"]);
+    expect(first("Café nahe einem Spielplatz, wenn möglich")?.nearby).toMatchObject([
+      { find: ["leisure=playground"], optional: true },
+    ]);
+  });
+
+  it("keeps the money a price is in, and hands back a price at least", () => {
+    const price = (question: string) => first(question)?.price;
+    expect(price("Restaurant unter 20 Franken")).toMatchObject({ max: 20, currency: "CHF" });
+    expect(price("restaurant under CHF 20")).toMatchObject({ max: 20, currency: "CHF" });
+    expect(price("Restaurant unter 250 Kč")).toMatchObject({ max: 250, currency: "CZK" });
+    expect(price("Restaurant unter 20 €")).toMatchObject({ max: 20, currency: "EUR" });
+    expect(price("restaurant under £15")).toMatchObject({ max: 15, currency: "GBP" });
+    expect(price("Restaurant unter 60 zł")).toMatchObject({ max: 60, currency: "PLN" });
+    for (const said of ["3000 HUF", "3.000 HUF", "3 000 forints"])
+      expect(price(`restaurant under ${said}`), said).toMatchObject({ max: 3000, currency: "HUF" });
+    // one word for the money of four countries: the place says which
+    const crowns = price("restaurant under 100 kr");
+    expect(crowns).toMatchObject({ max: 100, among: ["DKK", "SEK", "NOK", "ISK"] });
+    expect(crowns?.currency).toBeUndefined();
+    expect(read("cafe within 300 ft").query?.stops[0]?.price).toBeUndefined();
+    for (const said of ["nicht über 20 Euro", "no more than €20", "pas plus de 20 euros"])
+      expect(price(`restaurant ${said}`), said).toMatchObject({ max: 20 });
+    expect(read("Museum ab 20 Euro").left).toEqual(["ab 20 Euro"]);
+    expect(read("a restaurant for more than 20 €").left).toEqual(["more than 20 €"]);
+  });
+
+  it("knows how long from how far, and when a day out ends", () => {
+    expect(read("a park for a 30 minute walk").left).not.toEqual([]);
+    expect(read("Park, wo man 30 Minuten laufen kann").left).not.toEqual([]);
+    for (const long of ["a 30 minute walk", "an hour walk", "a half hour walk"])
+      expect(read(`${long} in the park`).left, long).toHaveLength(1);
+    expect(sure("museum an hour by train, back by midnight").back).toBe("00:00");
+    expect(sure("Musée à une heure en train, retour avant 19h").back).toBe("19:00");
+    const trip = sure("Museum, höchstens eine Stunde mit dem Zug");
+    const home = sure("und um 19 Uhr zurück", trip);
+    expect(home).toMatchObject({ where: { kind: "reach", withinMin: 60 }, back: "19:00" });
+    expect(sure("und in Ulm?", home)).not.toHaveProperty("back");
+    expect(read("und um 19 Uhr zurück", sure("Museum in Ulm")).left).not.toEqual([]);
+  });
+
+  it("compares one thing with the place before", () => {
+    const before = sure("Restaurant in Ulm");
+    expect(sure("something closer", before).than).toBe("closer");
+    expect(read("something cheaper and closer", before).left).toEqual(["closer"]);
+    // (from another place that distance says nothing)
+    const other = sure("something closer in Blaubeuren", before);
+    expect(other).not.toHaveProperty("than");
+    expect(other).toMatchObject({ where: { text: "Blaubeuren" }, sort: "distance" });
+  });
+
+  it("asks for nothing that was named after a without", () => {
+    const left = (question: string) => read(question).left;
+    expect(left("Restaurant ohne Fleisch und Maultaschen")).toEqual(["Maultaschen"]);
+    expect(left("Restaurant ohne Fleisch, Maultaschen")).toEqual(["Maultaschen"]);
+    expect(left("restaurant without meat and pizza")).toEqual(["pizza"]);
+    expect(left("Restaurant ohne Fleisch oder Pizza")).toEqual(["Pizza"]);
+    expect(first("Restaurant ohne Fleisch, mit Terrasse")?.traits).toHaveLength(2);
+    expect(left("Restaurant ohne Hunde und Kinder")).toEqual(["Kinder"]);
+    expect(left("bar without dogs or kids")).toEqual(["kids"]);
+    // signs join like words do
+    expect(left("Restaurant ohne Fleisch & Pizza")).toEqual(["Pizza"]);
+    expect(left("Restaurant ohne Fleisch/Pizza")).toEqual(["Pizza"]);
+    expect(left("bar without dogs & live music")).toEqual(["live music"]);
+    expect(left("bar without dogs/kids")).toEqual(["kids"]);
+    expect(left("Restaurant, ohne Hunde, Kinder")).toEqual(["Kinder"]);
+    for (const sign of [" & ", "/"])
+      expect(first(`Restaurant, kein Grieche${sign}Italiener`)?.not?.cuisine).toContain("italian");
+    expect(first("Restaurant, Grieche & Italiener")?.cuisine).toContain("greek");
+    expect(first("Restaurant ohne Hunde, mit Terrasse")?.traits).toHaveLength(2);
+  });
+
+  it("doesn't call a place fine for not being what it never is", () => {
+    const left = (question: string, before?: string) =>
+      read(question, before ? sure(before) : undefined).left;
+    expect(left("Hotel ohne Bar nebenan")).toEqual(["ohne Bar nebenan"]);
+    expect(left("Restaurant, keine Bar nebenan")).toEqual(["keine Bar nebenan"]);
+    expect(left("Café ohne Spielplatz")).toEqual(["ohne Spielplatz"]);
+    expect(left("aber kein Spielplatz", "Café nahe einem Spielplatz")).toEqual(["kein Spielplatz"]);
+    for (const said of ["ohne Spielplatz in der Nähe", "no playground nearby"]) {
+      const { query, left } = read(said, sure("Supermarkt in Ulm"));
+      expect(left).toEqual([said]);
+      expect(query?.where).toEqual({ kind: "place", text: "Ulm" });
+    }
+    expect(first("Museum, keine Galerie")?.not).toEqual({ find: ["tourism=gallery"] });
+  });
+
+  it("knows what needn't be from what mustn't", () => {
+    for (const said of ["muss nicht vegan sein", "muss nicht ruhig sein", "brauche kein WLAN"]) {
+      const { query, left } = read(`Restaurant, ${said}`);
+      expect(left, said).toHaveLength(1);
+      expect(query?.stops[0]?.traits, said).toEqual([]);
+    }
+    expect(first("I need a bar with no live music")?.traits).toHaveLength(1);
+  });
+
+  it("goes on with the place before, when nothing else is looked for", () => {
+    const cafe = sure("Café in Ulm");
+    for (const said of ["mit Terrasse", "vegan", "ohne Hunde", "unter 5 €", "mit Spielplatz"])
+      expect(sure(said, cafe), said).toMatchObject({
+        stops: [{ find: ["amenity=cafe"] }],
+        where: { text: "Ulm" },
+      });
+    expect(sure("only open on Sunday", cafe).stops[0]).not.toHaveProperty("name");
+    expect(first("Only")?.name).toBe("Only");
+    expect(first("only under €15")).not.toHaveProperty("name");
+    expect(next("only under €15", "restaurant near a playground")?.find).toEqual([
+      "amenity=restaurant",
+    ]);
+    expect(sure("mit Frühstück", sure("Hotel in Ulm")).stops[0]?.find).toEqual(["tourism=hotel"]);
+    expect(sure("unter 8 €", sure("Museum in Ulm")).stops[0]?.price?.of).toBe("entry");
+    expect(sure("Pizza", sure("Museum in Ulm")).stops[0]?.find).toEqual(EATING);
+  });
+
+  it("gives an outing the day that is said, wherever it stands", () => {
+    const days = (query: AskQuery) => query.stops.map((s) => s.time?.day);
+    expect(days(sure("Frühstück und danach Museum am Samstag"))).toEqual(["sa", "sa"]);
+    const outing = sure("Museum am Samstag, dann Schwimmbad");
+    expect(days(sure("und am Sonntag?", outing))).toEqual(["su", "su"]);
+    const two = sure("Museum am Samstag, dann Schwimmbad am Sonntag");
+    expect(days(two)).toEqual(["sa", "su"]);
+    expect(days(sure("und am Freitag?", two))).toEqual(["sa", "fr"]);
+  });
+
+  it("reads which six o'clock one is back at", () => {
+    const trip = (said: string) => sure(`Museum, eine Stunde mit dem Zug, ${said}`);
+    for (const [said, back] of [
+      ["zurück um 0:30", "00:30"],
+      ["zurück um 0 Uhr", "00:00"],
+      ["back by 12 am", "00:00"],
+      ["back by 12:30 am", "00:30"],
+      ["back by 1 in the morning", "01:00"],
+      ["zurück um 2 Uhr nachts", "02:00"],
+      ["back by 6 in the evening", "18:00"],
+      ["abends um 6 zurück", "18:00"],
+      ["zurück um 7", "19:00"],
+    ] as const) {
+      expect(trip(said).back, said).toBe(back);
+      expect(trip(said).stops[0], said).not.toHaveProperty("time");
+    }
+  });
+
+  it("takes a no back when the next question asks for it, and a wish when it says no", () => {
+    expect(next("und Griechen?", "Restaurant, kein Grieche")).toMatchObject({ cuisine: ["greek"] });
+    expect(next("und Griechen?", "Restaurant, kein Grieche")).not.toHaveProperty("not");
+    expect(next("und Starbucks?", "Café, nicht Starbucks")).toMatchObject({ name: "Starbucks" });
+    expect(next("und Starbucks?", "Café, nicht Starbucks")).not.toHaveProperty("not");
+    expect(next("aber kein Grieche", "Restaurant beim Griechen")).not.toHaveProperty("cuisine");
+  });
+
+  it("takes a price at the end for the last stop's, of three it is nobody's", () => {
+    const prices = (q: string) => read(q).query?.stops.map((s) => s.price?.max);
+    expect(prices("erst ein Museum, dann vegan essen unter 15 €")).toEqual([undefined, 15]);
+    expect(prices("vegan essen unter 15 €, dann ein Museum")).toEqual([15, undefined]);
+    expect(sure("Frühstück, dann Museum unter 5 €").stops[1]?.price).toMatchObject({
+      max: 5,
+      of: "entry",
+    });
+    expect(read("Museum, dann Café, danach Bar unter 10 €").left).toEqual(["10"]);
+  });
+
+  it("drops neither of two things that don't go together", () => {
+    for (const q of [
+      "nach dem Kino etwas essen gehen",
+      "vegan essen nach dem Kino",
+      "nach dem Zoo Mittagessen",
+      "nach dem Museum essen unter 15 €",
+      "Pizza nach dem Kino",
+      "Kino und Italiener",
+      "Bar mit gutem Essen",
+      "Restaurant mit Hochstuhl oder Kinderkarte",
+      "nicht unter 15 € essen",
+      "Hotel unter 100 €",
+      "Friseur unter 20 €",
+      "Café am Wasser",
+      "café by the river",
+    ])
+      expect(read(q).left, q).toHaveLength(1);
+    expect(first("Restaurant zum Essen")?.find).toEqual(["amenity=restaurant"]);
+    expect(first("asiatischer Supermarkt")?.cuisine).toContain("asian");
+    expect(first("vegan oder vegetarisch")?.traits).toEqual([{ id: "vegetarian" }]);
+    expect(first("Schwimmbad unter 10 €")?.price?.of).toBe("entry");
+  });
+
+  it('gives an hour in front of a lone "dann" to what follows', () => {
+    const times = (q: string) => sure(q).stops.map((s) => s.time?.at);
+    expect(read("Museum und um 18 Uhr dann essen").left).toEqual(["18 Uhr"]);
+    expect(times("Museum um 18 Uhr, dann essen")).toEqual(["18:00", undefined]);
+    expect(times("Museum, abends dann eine Bar")).toEqual([undefined, "19:00"]);
+    expect(times("Museum am Abend, dann eine Bar")).toEqual(["19:00", undefined]);
+    expect(read("Museum abends dann Bar").left).toEqual(["abends"]);
+  });
+
+  it("knows the limit behind the time too", () => {
+    for (const q of [
+      "a pool, an hour by train at most",
+      "een museum, een uur met de trein hooguit",
+      "un musée, une heure en train au maximum",
+    ])
+      expect(sure(q).where, q).toEqual({ kind: "reach", mode: "transit", withinMin: 60 });
+  });
+
+  it("says that one query can't ask for either of two chains, or a chain and a dish", () => {
+    const more = (q: string, before: string) => read(q, sure(before)).left;
+    expect(more("oder Burger", "Italiener")).toEqual(["oder Burger"]);
+    expect(more("oder eine Bar", "Restaurant beim Griechen")).toEqual(["oder eine Bar"]);
+    expect(more("und Pizza", "Kino")).toEqual(["und Pizza"]);
+    expect(next("oder Maultaschen", "Pizza")?.dish).toEqual(["Pizza", "Maultaschen"]);
+  });
+
+  it("keeps where one is apart from what is close by", () => {
+    for (const q of [
+      "Restaurant near a playground, near me",
+      "Restaurant nahe einem Spielplatz in meiner Nähe",
+    ]) {
+      const query = sure(q);
+      expect(query.where).toEqual({ kind: "me" });
+      expect(query.stops[0]?.nearby).toHaveLength(1);
+    }
+  });
+
+  it("comes home in the evening, and at noon only if it says so", () => {
+    const back = (time: string) => read(`museum at most an hour by train, back home by ${time}`);
+    expect(back("9").query?.back).toBe("21:00");
+    expect(back("10").query?.back).toBe("22:00");
+    expect(back("12").left).toEqual(["back home by 12"]);
+    const zurueck = (time: string) => read(`Museum, eine Stunde mit dem Zug, zurück bis ${time}`);
+    expect(zurueck("10 Uhr").left).toEqual(["zurück bis 10 Uhr"]);
+    expect(zurueck("12 Uhr mittags").query?.back).toBe("12:00");
+    expect(zurueck("22 Uhr").query?.back).toBe("22:00");
+  });
+
+  it("looks for a bar too when it is asked for besides", () => {
+    const bar = first("Bar")?.find ?? [];
+    for (const more of ["oder eine Bar", "auch Bars", "und auch Bars"])
+      expect(next(more, "Café in Ulm")?.find, more).toEqual(["amenity=cafe", ...bar]);
+    expect(next("und Bars?", "Café in Ulm")?.find).toEqual(bar);
+    expect(next("oder Italiener", "Restaurant beim Griechen")?.cuisine).toContain("greek");
+  });
+
+  it("asks about one day only", () => {
+    expect(read("Restaurant, Samstag und Sonntag offen").left).toEqual(["Sonntag"]);
+    expect(read("Restaurant, heute oder morgen offen").left).toEqual(["morgen"]);
+    expect(first("Restaurant, Sonntag morgen offen")?.time).toEqual({ day: "su", at: "09:00" });
   });
 
   it("writes no query that the service refuses", () => {

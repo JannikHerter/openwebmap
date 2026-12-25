@@ -7,7 +7,7 @@ import { RateLimiter } from "@openwebmap/shared/limits";
 import { describe, expect, it } from "vitest";
 import { Budget } from "../src/model/budget.ts";
 import { Claude, costOf, type Messages, MODELS } from "../src/model/claude.ts";
-import { SCHEMA, SYSTEM } from "../src/model/prompt.ts";
+import { EXAMPLES, SCHEMA, SYSTEM } from "../src/model/prompt.ts";
 import { Reader } from "../src/model/reader.ts";
 import { redact, restore } from "../src/model/redact.ts";
 import { readAnswerRequest, readQuery } from "../src/query.ts";
@@ -23,6 +23,25 @@ describe("a query from outside", () => {
     expect(readQuery(QUERY)).toEqual(QUERY);
     expect(readQuery({ ...QUERY, extra: "x" })).toEqual(QUERY);
     const stop = QUERY.stops[0];
+    const full = {
+      stops: [
+        {
+          ...stop,
+          traits: [{ id: "dogs", not: true }],
+          not: { find: ["tourism=gallery"], cuisine: ["pizza"], names: ["Starbucks"] },
+          price: { max: 15, of: "main", optional: true },
+          time: { day: "su", optional: true },
+          where: { kind: "place", text: "Blaubeuren" },
+        },
+      ],
+      where: { kind: "reach", mode: "transit", withinMin: 90, from: "Ulm" },
+      than: "closer",
+      back: "19:00",
+      notUnderstood: [],
+    };
+    expect(readQuery(full)).toEqual(full);
+    expect(readQuery({ ...full, than: "better" })).toBeUndefined();
+    expect(readQuery({ ...full, where: { ...full.where, withinMin: 9999 } })).toBeUndefined();
     const bad = (change: object) => readQuery({ ...QUERY, stops: [{ ...stop, ...change }] });
     expect(bad({ find: ["amenity=restaurant; DROP TABLE place"] })).toBeUndefined();
     expect(bad({ find: ["name=Anna"] })).toBeUndefined();
@@ -59,6 +78,19 @@ describe("what the model doesn't get to see", () => {
       "bij Keizersgracht 100",
     ])
       expect(redact(q).text, q).toMatch(/\[address 1\]/);
+  });
+
+  it("takes out a point on the map, however it is written", () => {
+    for (const point of [
+      ...["48.3984, 9.9916", "48,3984 9,9916", "48.3984;-9.9916", "52.5200N 13.4050E"],
+      ...["48°23'54\"N 9°59'30\"E", "N 48° 23.904' E 9° 59.496'", "48° N, 9° E"],
+    ]) {
+      const { text, taken } = redact(`halal ${point}`);
+      expect(text, point).not.toMatch(/\d{2}|°/);
+      expect(restore(text, taken), point).toBe(`halal ${point}`);
+    }
+    for (const q of ["Pool über 25° warm", "unter 15,50 € um 20.30", "Tisch für 12, 3 Kinder"])
+      expect(redact(q).text).toBe(q);
   });
 
   it("puts back a link with a dollar in it as it was", () => {
@@ -147,6 +179,49 @@ function recorded(answer: () => Anthropic.Message | Promise<Anthropic.Message>) 
   return { sent, claude: new Claude({ model: "claude-haiku-5-5", messages }) };
 }
 
+describe("the form of the reply", () => {
+  interface Form {
+    type: string;
+    properties?: Record<string, Form>;
+    required?: string[];
+    items?: Form;
+  }
+  const formsIn = (form: Form): Form[] => [
+    form,
+    ...[...Object.values(form.properties ?? {}), ...(form.items ? [form.items] : [])].flatMap(
+      formsIn,
+    ),
+  ];
+  const objects = formsIn(SCHEMA as Form).filter((f) => f.properties);
+
+  it("has no more optional fields than the API takes, and all of them last", () => {
+    const optional = objects.map(
+      ({ properties, required }) => Object.keys(properties ?? {}).slice(required?.length).length,
+    );
+    expect(optional.reduce((a, b) => a + b)).toBeLessThanOrEqual(24);
+    for (const { properties, required = [] } of objects)
+      expect(Object.keys(properties ?? {}).slice(0, required.length)).toEqual(required);
+  });
+
+  it("is the form of the prompt's examples, which are the queries they stand for", () => {
+    const check = (value: unknown, form: Form): void => {
+      if (Array.isArray(value)) for (const v of value) check(v, form.items as Form);
+      if (!form.properties) return;
+      const keys = Object.keys(value as object);
+      expect(keys).toEqual(Object.keys(form.properties).filter((key) => keys.includes(key)));
+      expect(keys).toEqual(expect.arrayContaining(form.required ?? []));
+      for (const key of keys)
+        check((value as Record<string, unknown>)[key], form.properties[key] as Form);
+    };
+    for (const [question, query] of EXAMPLES) {
+      const [, shown = ""] = SYSTEM.split(`${JSON.stringify(question)}\n`);
+      const json = JSON.parse(shown.split("\n")[0] as string);
+      check(json, SCHEMA as Form);
+      if (query.stops.length) expect(readQuery(json), question).toEqual(query);
+    }
+  });
+});
+
 describe("asking Claude", () => {
   it("sends the question, the fixed instructions, and nothing else", async () => {
     const { sent, claude } = recorded(() => reply(QUERY));
@@ -232,6 +307,39 @@ describe("rules first, then the model", () => {
     });
     return { r, sent, budget, file, log };
   }
+
+  it("takes the place of an only stop as the question's", () => {
+    const ulm = { kind: "place", text: "Ulm" } as const;
+    const stop = { find: ["amenity=cafe"], traits: [], nearby: [] };
+    const read = (...[stops, where]: [unknown[], unknown]) =>
+      readQuery({ stops, where, notUnderstood: [] });
+    const plain = { stops: [stop], where: ulm, notUnderstood: [] };
+    expect(read([{ ...stop, where: ulm }], { kind: "map" })).toEqual(plain);
+    expect(read([{ ...stop, where: ulm }], ulm)).toEqual(plain);
+    // two places are two places
+    const two = [{ ...stop, where: ulm }, stop];
+    expect(read(two, { kind: "me" })).toMatchObject({ stops: two, where: { kind: "me" } });
+  });
+
+  it("keeps the money that the question names, for a model gives the number only", async () => {
+    const price = { max: 20, of: "main" as const };
+    const stops = [{ find: ["amenity=restaurant"], traits: [], nearby: [], price }];
+    const r = new Reader({
+      lexicon: { isDish: () => false },
+      model: {
+        name: "test",
+        most: () => 0,
+        read: async () => ({ query: { stops, where: { kind: "map" }, notUnderstood: [] } }),
+      },
+      budget: new Budget(join(folder(), "b.json"), 1, () => new Date("2026-12-24T10:00Z")),
+    });
+    const money = async (question: string) => {
+      const answer = await r.read({ question, model: true }, "a");
+      return answer.query?.stops[0]?.price?.currency;
+    };
+    expect(await money("kosher for under 20 francs")).toBe("CHF");
+    expect(await money("kosher for under 20")).toBeUndefined();
+  });
 
   it("keeps easy questions to itself, and asks before it sends a hard one", async () => {
     const { r, sent } = reader();

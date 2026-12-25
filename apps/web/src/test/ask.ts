@@ -27,6 +27,7 @@ import { bodyOf } from "./drive.ts";
 export const PARSE = "/api/ask/v1/parse";
 export const ANSWER = "/api/ask/v1/answer";
 export const STATUS = "/api/ask/v1/status";
+export const KINDS = "/api/ask/v1/kinds/en";
 export const SEARCH = "/api/search/api";
 const AREA: AskAnswer["area"] = [9.8, 48.2, 10.2, 48.6];
 export const ULM = "/#map=14/48.4/10";
@@ -70,6 +71,7 @@ export const service = (
   }),
 ): Routes => ({
   [STATUS]: { area: AREA, model: true },
+  [KINDS]: { "rental=ski": "Ski rental" },
   [PARSE]: async (request) =>
     typeof parsed === "function" ? parsed(await bodyOf(request)) : parsed,
   [ANSWER]: async (request) =>

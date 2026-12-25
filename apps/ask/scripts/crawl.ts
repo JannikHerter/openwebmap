@@ -41,7 +41,15 @@ const lines = (file: string) =>
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-const done = new Set(existsSync(out) ? lines(out).map((l) => (JSON.parse(l) as Site).start) : []);
+const done = new Set<string>();
+if (existsSync(out)) {
+  // (a run that was cut off left half a line: that site is read again)
+  for (const line of lines(out))
+    try {
+      done.add((JSON.parse(line) as Site).start);
+    } catch {}
+  if (!readFileSync(out, "utf8").endsWith("\n")) appendFileSync(out, "\n");
+}
 const queue = [...new Set(lines(list))].filter((l) => !done.has(l)).reverse();
 const turns = new Turns({ hostMs: 5000, serverMs: 1000 });
 const counts: Record<string, number> = {};

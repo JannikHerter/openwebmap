@@ -1568,6 +1568,17 @@ or Monday morning:
 | Rheinbach-Todenfeld → Bonn Hbf | 64 min (13 min walk, bus, S 23) | 44 min (22 min to a P+R, S 23) |
 | Köln Neumarkt → Düsseldorf Hbf | 39–50 min | the same: no drive saves time |
 
+## Where a train gets one in time
+
+- `GET /api/transit/v1/reach?lat&lon&time&max` (`apps/transit/src/reach.ts`): the stops public transport reaches
+  within `max` seconds (600 to 10,800) door to door, as `[lon, lat, metres one can still walk]`. For "a pool, an hour by train at most" ("Ask the
+  map", ADR 0024): it says what is in reach, not how to get there, that is a plan.
+- MOTIS' one-to-all from the closest stops, for four departures in the hour (two for trips over 90 min). One departure is
+  not enough: from Ulm it reaches 318 squares of a kilometre in an hour, four reach 713.
+- At most 1,500 stops: of more, those close together become one. From Ulm in an hour 955 (23 kB, about a second), from
+  Utrecht 1,319.
+- Rate-limited like a plan with shared vehicles, and through the same gate as hikes: one at a time costs MOTIS enough.
+
 ## Designed Tours
 
 "Hike up here" on a summit's, hut's or viewpoint's card designs a Tour to it (GLOSSARY.md;

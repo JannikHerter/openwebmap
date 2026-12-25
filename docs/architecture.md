@@ -718,7 +718,9 @@ Answers questions like "vegan under €15, open on Sunday" with places and the p
   (`src/parse`), and with the user's consent a Claude model for what they don't understand
   (`src/model`: redaction, daily budget, shares per visitor). It gets no position.
 - `POST /v1/answer` checks the query against the stored facts (`src/engine.ts`, one SQLite file). It gets the
-  position, or the route's line, but not the question.
+  position, the route's line or the shape of what one gets to in time, but not the question.
+- `GET /v1/kinds/<language>` has the names of the kinds of places the app itself knows no word for ("Ski rental"),
+  from OSM's id-tagging-schema.
 - `src/crawl` and `src/extract` make the facts out of the places' websites, offline
   ([website-facts.md](data-sources/website-facts.md)).
 - The web app (`apps/web/src/ask`) asks `/v1/status` when somebody goes to search, resolves "my mother" and routes

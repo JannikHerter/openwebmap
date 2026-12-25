@@ -11,7 +11,7 @@
   margin-block: 14px 4px;
 }
 
-.ask h4 {
+.ask-group {
   color: var(--fg-muted);
 }
 
@@ -179,4 +179,12 @@
 .ask-follow input {
   flex: 1;
   min-inline-size: 0;
+}
+
+.ask-day-parts {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 12px;
+  list-style: none;
 }

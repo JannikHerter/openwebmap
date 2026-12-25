@@ -7,10 +7,14 @@ import { type Course, type Dish, quote } from "../facts.ts";
  * the words around it are the dish. Pure.
  */
 
-/** "12,90", "€ 12.90", "12,–"; whole euros ("11 €") only with their sign, "3, 11" are allergens. */
+/**
+ * "12,90", "€ 12.90", "12,–"; whole euros ("11 €") only with their sign, "3, 11" are allergens.
+ * Francs and pounds are worth about as much; what a crown or a złoty buys these rules don't know.
+ * ("Fr. 11.30" is a Friday.)
+ */
 const PRICE =
-  /(?<![\d.,])(?:(?:€\s?)?(\d{1,3})[.,](\d{2}|\s?-{1,2}|\s?–)(?:\s?(?:€|eur\b|euro\b))?|(\d{1,3})\s?(?:€|euro\b))(?![\d.,]*\d)/giu;
-const MONEY = /€|\beur(o)?\b/i;
+  /(?<![\d.,])(?:(?:(?:€|£|\bchf|\bsfr\.)\s?)?(\d{1,3})[.,](\d{2}|\s?-{1,2}|\s?–)(?:\s?(?:€|eur\b|euro\b|chf\b))?|(\d{1,3})\s?(?:€|euro\b|chf\b)|(?:£|\bchf)\s?(\d{1,3}))(?![\d.,]*\d)/giu;
+const MONEY = /€|\beur(o)?\b|£|\bchf\b|\bsfr\./i;
 
 /** Headings of a menu's parts, in the languages menus here are printed in. */
 const COURSES: Array<[RegExp, Course]> = [
@@ -48,16 +52,44 @@ const COURSES: Array<[RegExp, Course]> = [
 
 /** Drinks and extras under a wrong or missing heading. */
 const DRINK =
-  /\b0[.,]\d{1,2}\s?(l|cl|ltr)?\b|\b\d{1,2}\s?cl\b|\bflasche\b|\bglas\b|\bcola\b|fanta|sprite|mineralwasser|apfelsaft|schorle|\bpils\b|weizen(bier)?\b|\bhelles\b|radler|spezi\b|red ?bull|spritz|\bgin\b|prosecco|riesling|chardonnay|merlot|primitivo|limonade|ayran|\beistee\b|\btee\b|\btea\b|hugo\b|aperol/i;
+  /\b0[.,]\d{1,2}\s?(l|cl|ltr)?\b|\b\d{1,2}\s?cl\b|\bflasche\b|\bglas\b|\bcola\b|fanta|sprite|mineralwasser|apfelsaft|schorle|\bpils\b|weizen(bier)?\b|\bhelles\b|radler|spezi\b|red ?bull|spritz|\bgin\b|prosecco|riesling|chardonnay|merlot|primitivo|limonade|ayran|\beistee\b|\btee\b|\btea\b|hugo\b|aperol|\bma(ß|ss)\b|\brum\b|\bsoda(wasser)?\b|schaumwein|martini|campari/i;
 const COFFEE =
   /cappuccino|latte|espresso|caf[eé] cr[eè]me|milchkaffee|americano|flat white|\bkaffee\b(?! (und|&))|filterkaffee|\bkoffie\b/i;
 const EXTRA = /^(\+|mit\b|zzgl|aufpreis|extra|portion|zusätzlich|pfand|inkl)/i;
+/** "glutenfreie Pizza Aufpreis 3 €", "Burger + 4,90 €": what is added to a price, not a price. */
+const SURCHARGE =
+  /(\+|(?<!\p{L})(auf|mehr)preis|(?<!\p{L})(zzgl|zuz[üu]gl(ich)?|plus|aufschlag|surcharge|suppl([ée]ment)?|toeslag|meerprijs)\.?)\s*(von|of|de|van)?[\s(:]*(€|eur|euro)?\s*$/iu;
 /** What goes into a coffee isn't one: "mit Cappuccino 1,20", "verfeinern Sie Ihren Kaffee mit …". */
 const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|sirup|syrup)s?\b/i;
 const NOT_FOOD =
-  /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied/i;
+  /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied|konzert(?!men[üu]|teller)|concerts?\b|live-?musi[ck]|lesung|pubquiz|open mic|karaoke|flohmarkt|\bvvk\b|vorverkauf|abendkasse|erm[äa](ß|ss)igt|^\W*erm\.|^\W*(jan|feb|m[äa]r|mrz|apr|mai|jun|jul|aug|sept?|okt|nov|dez)\.?$/i;
 
 const TIME_OR_DATE = /\buhr\b|\bjahre?\b|\btel\b|telefon|januar|februar|\bbis\b.*\d|^eur$|öffnung/i;
+
+/** Not a price but opening hours, a day or allergens: "11.30 - 14.00", "12.00 Uhr", "ab 15.00", "7.30pm", "am 24.12.". */
+const CLOCK_BEHIND =
+  /^\.?\s*(uhr|h|am|pm|a\.m|p\.m|noon|heures?|uur)(?!\p{L})|^\s*(uhr\s*)?(-|–|—|bis|to|until|till|tot|à)\s*\d{1,2}([.:]\d\d|\s?(uhr|h|am|pm)(?!\p{L}))/iu;
+const CLOCK_BEFORE =
+  /\d{1,2}([.:]\d\d)?\s*(uhr|h|am|pm)?\s*(-|–|—|bis|to|until|till|tot|à)\s*$|(?<!\p{L})(ab|von|um|bis|from|at|until|till|vanaf|tot|dès|à|check-?(in|out))\s*:?\s*$/iu;
+const DAY_NAME =
+  /(?<!\p{L})((mon|diens|donners|frei|sams|sonn|feier)tag(abend)?s?|mittwochs?|sonnabends?|(mon|tues|wednes|thurs|fri|satur|sun)days?|(maan|dins|woens|donder|vrij|zater|zon)dag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|täglich|daily|dagelijks|werktags|wochenende?|weekends?|mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)\.?(?!\p{L})/giu;
+function isOther(line: string, m: RegExpExecArray, before: string): boolean {
+  if (MONEY.test(m[0]) || /eur(o)?\s*$/i.test(before)) return false;
+  const [hour, minute] = [Number(m[1]), Number(m[2])];
+  // (no price begins with a nought, but "09.30" and "03.12." do; and "Tagliatelle 10,12" are its
+  // allergens, "am 24.12" is a day: prices end in 0, 5 or 9)
+  if (/^0\d|\d[1-46-8]$/.test(m[0].trim()) && m[2]) return true;
+  const behind = line.slice(m.index + m[0].length);
+  // "11,30 - 14,00 Uhr"
+  if (/^\s*((-|–|—|bis)\s*\d{1,2}([,.:]\d\d)?\s*)?uhr(?!\p{L})/iu.test(behind)) return true;
+  if (!m[0].includes(".") || !(hour <= 31) || !(minute < 60)) return false;
+  // "Weinabend 15.10."
+  if (/^\.(?!\d)/.test(behind) && minute >= 1 && minute <= 12) return true;
+  if (hour > 24) return false;
+  if (CLOCK_BEHIND.test(behind)) return true;
+  // ("ab 8.90" is a price, "ab 15.00" is not)
+  return CLOCK_BEFORE.test(before) && (minute % 15 === 0 || /\d\s*\S*\s*$/.test(before));
+}
 
 export const VEGAN = /\bvegan(e[rnms]?)?\b|\bv[ée]g[ée]tal|\bveganistisch/i;
 export const VEGETARIAN = /\bvegetari|\bveggie|\bv[ée]g[ée]tarien/i;
@@ -103,7 +135,7 @@ const SHOP = /^(normaler|regul[äa]rer|verkaufs|sonder)?\s*-?preis$|^(einzel)?pr
 
 /** Lines that a shop system puts under every price. */
 const NOISE =
-  /^(inkl\.|zzgl\.|in den warenkorb|ausw[äa]hlen|details|mehr|neu|bio|scharf|vegan|vegetarisch|[a-z0-9]{1,2}(,\s?[a-z0-9]{1,2})*|\W*)$/i;
+  /^(allergene?\b.*|zusatzstoffe?\b.*|inkl\.|zzgl\.|in den warenkorb|ausw[äa]hlen|details|mehr|neu|bio|scharf|vegan|vegetarisch|[a-z0-9]{1,2}(,\s?[a-z0-9]{1,2})*|\W*)$/i;
 
 const clean = (s: string) =>
   s
@@ -144,10 +176,17 @@ export function extractMenu(doc: Doc): Dish[] {
   // (a line of a whole page's length is a shop's data, not a menu)
   const lines = doc.text.split("\n").map((l) => l.slice(0, 1000));
   const priced = lines.map((l) => [...l.matchAll(PRICE)]);
-  const count = priced.reduce((n, p) => n + p.length, 0);
+  const all = priced.flatMap((hits, i) =>
+    hits.filter((m) => !isOther(lines[i] as string, m, (lines[i] as string).slice(0, m.index))),
+  );
+  const count = all.length;
+  // (where nearly all have their "€", what has none is something else)
+  const signed = all.filter((m) => MONEY.test(m[0])).length;
+  const each = signed > 3 * (count - signed);
   // some price lists print no "€" at all; a page with a few numbers needs it on each
-  const list = count >= 10 && MONEY.test(doc.text + doc.url);
-  const bare = count >= 15 && /speise|karte|menu|menü|carte|kaart/i.test(`${doc.url} ${doc.title}`);
+  const list = !each && count >= 10 && MONEY.test(doc.text + doc.url);
+  const bare =
+    !each && count >= 15 && /speise|karte|menu|menü|carte|kaart/i.test(`${doc.url} ${doc.title}`);
   const out: Dish[] = [];
   const seen = new Set<string>();
   let course: Course = "other";
@@ -173,9 +212,22 @@ export function extractMenu(doc: Doc): Dish[] {
     }
     let at = 0;
     for (const m of hits) {
+      if (isOther(line, m, line.slice(0, m.index))) {
+        at = m.index + m[0].length;
+        gap = [];
+        continue;
+      }
+      const surcharge =
+        // ("Frühstück Plus 12,50 €" is called that)
+        (SURCHARGE.test(line.slice(at, m.index)) &&
+          !/\p{L} Plus[\s:]*(€|EUR)?\s*$/u.test(line.slice(at, m.index))) ||
+        // (but "12,90 € Mehr erfahren", "8,50 € extra Käse 1,50 €")
+        /^\s*(€|euro?)?\s*(mehr|extra|more|en plus|aufpreis)\s*([.,;:!)*|]|(für|for|voor|pour|bij)(?!\p{L})|$)/iu.test(
+          line.slice(m.index + m[0].length),
+        );
       const before = clean(line.slice(at, m.index));
       at = m.index + m[0].length;
-      const price = Number(m[1] ?? m[3]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
+      const price = Number(m[1] ?? m[3] ?? m[4]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
       const near = gap.slice(-3);
       const own = before.replace(/[^\p{L}]/gu, "").length >= 3 && !EXTRA.test(before);
       // the name: on the price's line, else the first line since the last price that is short
@@ -193,9 +245,20 @@ export function extractMenu(doc: Doc): Dish[] {
       // (the next line belongs to this dish only if it says what is in it)
       const itself = DESCRIPTION.test(after) ? `${words} ${after}` : words;
       gap = [];
+      if (surcharge) continue;
       if (TIME_OR_DATE.test(name)) continue;
+      // (a line with a price of its own: this one is something else's)
+      // ("Matcha latte 5.90 · 1.00", but "Aperol Spritz 2,10" has allergens)
+      if (/\d[.,]\d\d\s?€|\s\d{1,2}\.\d\d$/.test(name)) continue;
+      // ("Ohne Beilagen erhältst Du 2,90": that much less)
+      if (/(erh[äa]lt(st)?|bekommst|spar(st|en)) (du|sie|ihr)?$/i.test(name)) continue;
       if (SIZE.test(name) && heading) name = `${heading} ${name}`;
-      const bareName = name.replace(VEGAN, "").replace(VEGETARIAN, "").replace(SHOP, "");
+      const bareName = name
+        .replace(VEGAN, "")
+        .replace(VEGETARIAN, "")
+        .replace(SHOP, "")
+        // ("Samstag · 12.00": when, and not what)
+        .replace(MONEY.test(m[0]) ? "" : DAY_NAME, "");
       if (bareName.replace(/[^\p{L}]/gu, "").length < 3 || !price || price > 400) continue;
       if (NOT_FOOD.test(name) || NOT_FOOD.test(line)) continue;
       const kind: Course = KIDS.test(name)

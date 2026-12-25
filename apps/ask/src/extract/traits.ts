@@ -93,7 +93,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     no: /(nicht|leider nicht|nur (eingeschr[äa]nkt|teilweise|bedingt)|kein) (\S+ )?(barrierefrei|rollstuhlgerecht|stufenlos)|not wheelchair|niet rolstoel/i,
     // (one room or a parking space says nothing about the door)
     not: new RegExp(
-      `${WEBSITE.source}|zimmer|app?arte?ment|wohnung|suite|parkpl|stellpl|parking|dusche|toiletten sind`,
+      `${WEBSITE.source}|zimmer|app?arte?ment|wohnung|wohnheim|\\bwgs?\\b|suite|parkpl|stellpl|parking|dusche|toiletten sind`,
       "i",
     ),
   },
@@ -128,7 +128,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   takeaway: {
     yes: /zum mitnehmen|to[- ]?go\b|abhol(ung|service|preis|karte|en)|take[- ]?away|take[- ]?out|afhalen|[àa] emporter/i,
     no: /keine? (abholung|abholservice|take[- ]?away|mitnahme)/i,
-    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug/i,
+    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug|ausweis|dokument|unterlagen|b[üu]cher|medien|fundsache/i,
   },
   delivery: {
     yes: /liefer(service|dienst|gebiet|zeiten)|wir liefern (\S+ ){0,8}(nach hause|zu (dir|euch|ihnen))|bringdienst|home delivery|we deliver|bezorg(en|dienst|ing)|livraison/i,
@@ -136,7 +136,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     not: /liste an|l[äa]nder|versand|lieferzeit(en)? betr|dhl|werktage/i,
   },
   groups: {
-    yes: /(familien|betriebs|firmen|geburtstags|hochzeits)-?(feier(?!tag)|fest(?!tag)|essen)|weihnachts(feier(?!tag)|essen)|(gruppen|gesellschaften) (bis|ab|von)|nebenzimmer|nebenraum|private (dining|events|parties)|groepen (tot|vanaf)/i,
+    yes: /(familien|betriebs|firmen|geburtstags|hochzeits)-?(feier(?!tag)|fest(?!tag)|essen)|weihnachts(feier(?!tag)|essen)|(gruppen|gesellschaften) (bis|ab|von)|nebenzimmer|nebenraum(?=.{0,40}(f[üu]r|bis|person|feier|gruppe|gesellschaft))|private (dining|events|parties)|groepen (tot|vanaf)/i,
     not: /kinderbetreuung|gruppenkurs|schulleitung|wir hatten|traditionellen weihnachtsfeier/i,
   },
   liveMusic: {
@@ -177,7 +177,7 @@ const TURN =
 const THEN_NO =
   /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|(?<!['’])n(?!['’](?:hésit|oubli)|\. ?(?:vereinb|abspr))|nö|nope|k\. ?a|false|falsch|faux)(?!\p{L})|^[\s:=]*0\.?\s*$/iu;
 const ONLY_NO =
-  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|nope|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\.?\s*$/iu;
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|nope|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x—–-])$|^[\s:=]*0\.?\s*$/iu;
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
@@ -207,7 +207,7 @@ const ONLY_BOX = /^\P{L}*([☐□⬜◻▢○◯⚪]|\[ *\]|\( *\))\P{L}*$/u;
 const ANSWER = /^\P{L}*(ja|yes|oui|nein|nee|no|non|[jyon])(\P{L}+\p{L}+)?\P{L}*$/iu;
 /** The words of a no to whatever stands above; "No smoking" is about a thing of its own. */
 const REFUSING = new Set(
-  "nein nee no non none kein keine keinen geen aucun aucune nö nope n na nvt ka nicht not niet pas false falsch faux 0 verboten interdit forbidden".split(
+  "nein nee no non none kein keine keinen geen aucun aucune nö nope n na nvt nv nz ka nicht not niet pas nie niemals never nooit jamais entfällt false falsch faux 0 verboten interdit forbidden".split(
     " ",
   ),
 );
@@ -223,7 +223,7 @@ function refuses(s: string): boolean {
     .toLowerCase()
     // (a footnote)
     .replace(/[¹²³⁴-⁹*]|(?<=\p{L}) ?\d\)$/gu, "")
-    .replace(/(?<!\p{L})(?:n ?[./] ?a|k\. ?a|n\. ?v\. ?t)(?!\p{L})/gu, (m) =>
+    .replace(/(?<!\p{L})(?:n ?[./] ?[avz]|k\. ?a|n\. ?v\. ?t)(?!\p{L})/gu, (m) =>
       m.replace(/\P{L}/gu, ""),
     )
     .match(/[\p{L}\p{N}]+/gu);
@@ -232,10 +232,12 @@ function refuses(s: string): boolean {
   );
 }
 const deniedBy = (s: string) => ONLY_NO.test(s) || refuses(s);
-const ONLY_TICK = /^\P{L}*[✓✔✅☑]\P{L}*$/u;
+/** "✓", or "✓ kostenlos"; "✓ WLAN" is a claim of its own. */
+const ONLY_TICK =
+  /^\P{L}*[✓✔✅☑]\P{L}*((kostenlos|kostenfrei|gratis|free|gratuite?|inklusive|included|inclus|vorhanden|verfügbar|erlaubt|möglich|allowed|possible|available)\P{L}*)?$/iu;
 const answers = (s: string) =>
   ANSWER.test(s) || ONLY_TICK.test(s) || ONLY_CROSS.test(s) || refuses(s);
-const IS_YES = /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})|^\P{L}*[✓✔✅☑]\P{L}*$/iu;
+const isYes = (s: string) => /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})/iu.test(s) || ONLY_TICK.test(s);
 /** "○ ja", below what it is about. */
 const BOX_FIRST = /^\s*[☐□⬜◻▢○◯⚪]\s*(ja|yes|oui|nein|nee|no|non)(?!\p{L})/iu;
 const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]\P{L}*$/u;
@@ -254,7 +256,8 @@ function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
     const denied =
       THEN_NO.test(after) ||
       ONLY_NO.test(after) ||
-      refuses(s.slice(end)) ||
+      // ("Chiens acceptés: aucune" was read up to "accept")
+      refuses(s.slice(end).replace(/^\p{L}+/u, "")) ||
       crossed(s, m.index, end);
     if (!NEGATED.test(part) && !denied) return m;
     from = end;
@@ -278,9 +281,24 @@ export const sentences = (text: string): string[] =>
 const NOT_THE_PLACE =
   /(einigen|ausgew[äa]hlten|teilnehmenden) (standorten|filialen|restaurants|h[äa]usern)|(some|selected|participating) (locations|restaurants|branches)|heilig ?abend|silvester|feiertag|stellenangebot|m\/w\/d|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
 
+/** What was, will be, or is for some only is nothing that a guest finds there. */
+const NOT_NOW =
+  /(?<!\p{L})(ehemalig\p{L}*|vormalig\p{L}*|einstig\p{L}*|früher(e[rnms]?)?|eingestellt|vorübergehend|bis auf weiteres|geschlossen|nicht mehr|in planung|geplant|demnächst|in kürze|(?<!bis )bald|coming soon|soon|former(ly)?|temporarily|(currently|permanently) closed|no longer|used to|binnenkort|voormalige?|tijdelijk|niet meer|bientôt|ancien(ne)?|temporairement|ne plus)(?!\p{L})/iu;
+/** "Wir planen einen Biergarten", "Our beer garden will open in spring", "bis 2024 hatten wir": */
+const OTHER_TIMES =
+  /(?<!\p{L})(planen|plant|plans?|planned|planning|wir hatten|es gab|gab es|we had|there was|used to|will (open|be)|opens in|eröffnen|entsteht|hadden|komt er|nous avions|il y avait|ouvrira|(bis|until|till|tot|jusqu'en) (ende |anfang |mitte |\p{L}+ )?20\d\d)(?!\p{L})/iu;
+/** What a sentence says about another time than the day it was read (`year`). */
+const notNow = (s: string, year: number) =>
+  NOT_NOW.test(s) ||
+  OTHER_TIMES.test(s) ||
+  [...s.matchAll(/(?<!\d)20\d\d(?!\d)/g)].some(([y]) => Number(y) > year);
+const FOR_SOME =
+  /(nur|ausschlie(ß|ss)lich|exklusiv|only|alleen|uniquement|réservé\p{L}*) (\S+ ){0,2}(für|for|voor|pour|aux?) (\S+ ){0,3}(haus|hotel|übernachtungs|pensions)?-?(gäste|guests|gasten|clients|mitglieder|members|bewohner)|(haus|hotel|pensions|übernachtungs|overnight|resident)[- ]?(gäste|guests|gasten)|(guests|members|residents) only/iu;
+
 /** `menu`: words that a dish's name brings along don't describe the place. */
 export function extractTraits(doc: Doc): Fact[] {
   const out = new Map<TraitId, Fact>();
+  const year = Number(doc.fetchedAt.slice(0, 4));
   // (an emoji's invisible second half and the colour of its skin)
   const all = sentences(doc.text.replace(/\uFE0F|\p{Emoji_Modifier}/gu, ""));
   for (const [i, s] of all.entries()) {
@@ -302,7 +320,7 @@ export function extractTraits(doc: Doc): Fact[] {
         if (refuses(one) && refuses(other)) return true;
         // (a line to fill in may stand behind them)
         const short = one.replace(/[^\p{L} ]/gu, "").length < 40;
-        return both && short && (k === 1 || IS_YES.test(one) || IS_YES.test(other));
+        return both && short && (k === 1 || isYes(one) || isYes(other));
       });
     for (const [id, rule] of Object.entries(RULES) as Array<[TraitId, Rule]>) {
       const known = out.get(id);
@@ -325,14 +343,15 @@ export function extractTraits(doc: Doc): Fact[] {
           // a form: "Hunde erlaubt: ☐ ja ☒ nein"
           form;
         m = no ? null : affirmed(rule.yes, s);
-        if (m) value = QUESTION.test(s) ? undefined : true;
+        const apart = notNow(s, year) || FOR_SOME.test(s);
+        if (m) value = QUESTION.test(s) || apart ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"
         else if (QUESTION.test(before) && before.length < 160 && (YES.test(s) || NO.test(s))) {
           m = rule.yes.exec(before);
           if (m && !rule.not?.test(before)) {
             const yes = YES.test(s);
             // ("Kostet das WLAN etwas? Nein": a no to that isn't a no to the thing itself)
-            if (yes ? !NEGATED.test(s) : IS_THERE.test(before)) value = yes;
+            if (yes ? !NEGATED.test(s) && !apart : IS_THERE.test(before)) value = yes;
             words = `${before} ${s}`;
           }
         }

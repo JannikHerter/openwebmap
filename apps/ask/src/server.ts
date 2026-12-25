@@ -4,6 +4,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import type { Clock, Engine } from "./engine.ts";
+import KIND_NAMES from "./kind-names.json" with { type: "json" };
 import type { Reader } from "./model/reader.ts";
 import { readAnswerRequest, readQuery } from "./query.ts";
 import type { Box } from "./store.ts";
@@ -29,7 +30,7 @@ export function createApp({ ask, clock, limits }: AppDeps): Hono {
   // a question is nobody else's business: no cache in between keeps it
   v1.use(async (c, next) => {
     await next();
-    c.header("Cache-Control", c.req.path.endsWith("/status") ? "public, max-age=300" : "no-store");
+    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
   });
   const limited =
     (limiter: RateLimiter): MiddlewareHandler =>
@@ -46,7 +47,16 @@ export function createApp({ ask, clock, limits }: AppDeps): Hono {
 
   v1.get("/status", (c) => {
     if (!ask) return c.json({ error: "no facts here" }, 503);
+    c.header("Cache-Control", "public, max-age=300");
     return c.json({ area: ask.area, model: ask.reader.hasModel } satisfies AskStatus);
+  });
+
+  // what the kinds of places are called: the app itself has names for the common ones only
+  v1.get("/kinds/:language", (c) => {
+    const names = Object.entries(KIND_NAMES).find(([l]) => l === c.req.param("language"))?.[1];
+    if (!names) return c.json({ error: "no such language" }, 404);
+    c.header("Cache-Control", "public, max-age=86400");
+    return c.json(names);
   });
 
   v1.post("/parse", limited(limits.parse), body(16), async (c) => {
@@ -64,7 +74,7 @@ export function createApp({ ask, clock, limits }: AppDeps): Hono {
     );
   });
 
-  v1.post("/answer", limited(limits.answer), body(80), async (c) => {
+  v1.post("/answer", limited(limits.answer), body(200), async (c) => {
     if (!ask) return c.json({ error: "no facts here" }, 503);
     const request = readAnswerRequest(await json(c));
     if (!request) return c.json({ error: "no query" }, 400);

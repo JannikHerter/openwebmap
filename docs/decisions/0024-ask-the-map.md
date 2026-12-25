@@ -29,8 +29,10 @@ Options looked at:
 - **A Claude model only for what is left**, behind an interface (`QuestionModel`) that a small model of our own could
   take over. It returns the same query, checked again by our code. It never sees a place, a position or a
   website, and nothing it writes is shown as a fact.
-  - *Only with a yes*, asked for when it is needed the first time. Addresses with a house number, phone numbers, e-mail
-    addresses and links stay here: the model gets "[address 1]". "My mother" is found on the device.
+  - *Only with a yes*, asked for when it is needed the first time. Addresses with a house number, coordinates, phone numbers,
+    e-mail addresses and links stay here: the model gets "[address 1]". "My mother" is found on the device.
+  - *The reply's form has 24 optional fields at most, and they come last* (`model/prompt.ts`): Claude 5.5 and earlier refuse
+    more, and can skip an optional field that stands before a required one. Not tried with a real request yet.
   - *A hard limit per day* (`model/budget.ts`): the most a request can cost is booked before it is sent, and
     the sum survives a restart. A share per visitor on top. When it is used up, the word lists go on alone.
   - No key, no model: `ANTHROPIC_API_KEY` is only on the server.
@@ -39,10 +41,46 @@ Options looked at:
   and shows what comes closest, with what is missing or unknown.
   - OSM and the website disagree: *unknown*, and both are shown.
   - What no source says, but usually follows, is shown as *probably*, with the reason: a snack bar's kitchen while it is
-    open, a playground without hours, a playground that nobody names a price for. There are only these three.
+    open, a playground without hours, a playground that nobody names a price for, a shop that nobody names a
+    chain for, and a park with no big road or railway on the map near it, nor near any point of its edge (`traffic-noise.ts`). There are only these five.
   - A sentence with a "no" in it is never a *yes*, and a dish missing from the menu we read is *unknown*, not *no*.
   - Gluten-free and halal from a website are never a *yes*: "the website says so, please ask there".
   - Hours and prices older than 90 days don't count.
+  - What something is follows from all its tags, not from one: a river isn't a lake, an outdoor pool in January isn't
+    a pool, a "Bäckerei Staib am Markt" is one of the Staibs (`places.ts`). Beside a lake means beside its shore.
+- **"An hour by train at most" is an area, not a list of trips.** The device asks our own router (an isochrone) or the
+  transit service (`/api/transit/v1/reach`: the stops one gets to, and how far one can walk from each) and sends only that shape
+  along. The day out itself (the way there, the hours that day, the last way back) is put together on the device from
+  two plans, like an Outing (ADR 0019).
+- **"Something closer" and "cheaper"** compare with the first place of the answer before; the app fills in the number,
+  the query only says which, and which places were compared so far, so none of them is the answer again. If the price of that place
+  isn't known, the app says so and nothing fits.
+- **One request has one budget of work** (`Lookups` in `engine.ts`): however many stops, routes and neighbours it asks
+  for, places read and distances measured are counted together, the nearest places first. What is left when it is used up is
+  *unknown*. Everybody waits for one thread: made-up requests took 40 seconds of it before, the worst we found now takes 3.
+- **Something big is more than its middle.** A park, a wood or a car park has points along its edge, so "a park near a café"
+  and "a café near a park" are the same distance. Where the nearest one is just out of reach, the answer is *unknown*, not *no*.
+- **A price keeps its money.** "Under €15" is only held against prices in euros: nobody converts a Czech ticket.
+  "kr" means the kroner of the country asked about. A menu that names another country's money is left out, and what counts
+  as a main dish's or a coffee's price is only tried with euros, francs and pounds: menus in crowns, złoty or forints aren't
+  read yet, so what a dish costs there is *unknown*.
+- **A place counts only if it has the name that was asked for.** The search always finds something: for a word we misread
+  as a name, a shop called like it. What every town has ("the station", "the old town") has to be near the map in view, what is far
+  away has to be a town or well known, and a town may have its name in another language. Of several with the name the
+  search's first hit counts if it is a town, a region or a sight. Of what many towns have (a street, a square, a village)
+  it is the one in view: the Münsterplatz here, not its namesake in Bern. A town in the region whose name only goes on
+  ("Naumburg (Saale)") beats a village far away that is called just that, and so does a quarter of the town in view (the
+  Neustadt in Dresden). A river is no place to be near, the search only
+  knows one point of it. Else the app asks which place is meant (`pick` in `apps/web/src/ask/ownWords.ts`).
+- **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
+  comma, and where a sentence can mean two things ("no music and dogs") the words are handed back. The same goes for two
+  sorts of food in one wish ("an Italian or a burger", "dinner and a bar"), and for two dishes ("schnitzel with fries"): a query
+  asks for any of its dishes, so only an "or" joins them. "And then the cinema" adds a stop, and a bar "after the cinema at
+  eight" has to be open an hour later at least. A word that only looks like ours without its dots is another word: "Küchen"
+  (kitchens) aren't "Kuchen" (cake).
+- **A meal is a time, and a night belongs to the day it begins on.** "Restaurant for lunch" is open at half past twelve,
+  dinner at seven, today if nobody names a day, and the panel shows it. "Fr 18:00-02:00; Sa …" goes on until two on Saturday
+  morning: the library we read hours with ends it at midnight, because Saturday has a rule of its own (`nightsOf` in `time.ts`).
 - **Facts come from the places' own websites**, read slowly and with every "no" respected, by rules that keep the
   sentence they read ([website-facts.md](../data-sources/website-facts.md)).
 - **Off by default.** The service has a compose profile of its own (`ask`). Without it the app shows no sign of it.
@@ -53,8 +91,13 @@ Options looked at:
   eleven misread ones, now fixed.
 - What nobody wrote down stays *unknown*. "Quiet" is on 5 % of the sites, a changing table on almost none. More facts have
   to come from people or from other data, not from better reading.
-- The word lists alone understand 33 of the 55 questions they were built with, but only 17 of 80 written by somebody
+- The word lists alone understand 33 of the 55 questions they were built with, but only 19 of 80 written by somebody
   who didn't know them. With other words they say that they don't understand, wrongly sure once in 80.
+- **A small open model on our own server is not good enough yet** (tried 2026-12-24 on GitHub's runners, 4 cores). Qwen 3.5 4B
+  read 45 of 140 blind questions right, 85 wrong and only 10 not at all, at a median of 14.5 s. Taken only where it agrees with
+  what the word lists understood, it is right 17 times and wrong 14 times. Gemma 4 E4B is worse (33 right, 76 wrong) and
+  slower (median 42 s). A wrong reading that looks sure is the one thing we
+  don't want, so `model/local.ts` is used by the evals only. A better model needs no other code.
 - Questions can hint at health or religion ("halal", "wheelchair"). So: consent, no logs, no copies on disk, and a
   section in the privacy policy before the model is switched on
   ([law](../research/2026-12-website-facts-law.md)).

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
+import { holidaysAt } from "./area.ts";
 import { config } from "./config.ts";
 import { Engine } from "./engine.ts";
 import { Budget } from "./model/budget.ts";
@@ -15,14 +16,12 @@ process.env.TZ = config.timeZone;
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
 
 const { model } = config;
-const [country = "de", state] = config.holidays.split("/");
 let ask: AppDeps["ask"];
-if (existsSync(config.store)) {
+if (existsSync(config.store) && Store.readable(config.store)) {
   const store = new Store(config.store);
-  const dishes = store.dishWords();
   mkdirSync(dirname(model.budgetFile), { recursive: true });
   const reader = new Reader({
-    lexicon: { isDish: (word) => dishes.has(word) },
+    lexicon: store.lexicon(),
     log,
     ...(model.key && model.usdPerDay > 0
       ? {
@@ -39,11 +38,11 @@ if (existsSync(config.store)) {
       ? `model: ${model.name}, at most $${model.usdPerDay} a day`
       : "model: none, rules only",
   );
-} else log(`no facts at ${config.store}: asking is off`);
+} else log(`no facts of this version at ${config.store}: asking is off`);
 
 const app = createApp({
   ...(ask ? { ask } : {}),
-  clock: () => ({ now: new Date(), holidays: () => ({ country, ...(state ? { state } : {}) }) }),
+  clock: () => ({ now: new Date(), holidays: holidaysAt(config.holidays) }),
   limits: { parse: new RateLimiter(20, 0.5), answer: new RateLimiter(30, 1) },
 });
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, ({ port }) =>

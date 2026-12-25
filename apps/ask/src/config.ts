@@ -17,7 +17,10 @@ export const config = {
   store: env("ASK_STORE", resolve(repoRoot, "data/ask/ask.sqlite")),
   /** The region's time zone: opening hours are read in the process's own. */
   timeZone: env("ASK_TIME_ZONE", "Europe/Berlin"),
-  /** Whose holidays count: "de/DE-BW". */
+  /**
+   * A point's country says whose holidays count. This adds the state for an area that is all in
+   * one ("de/DE-BW"), and the country for what lies outside every border we know.
+   */
   holidays: env("ASK_HOLIDAYS", "de"),
   /** The language model for what our rules don't understand. No key, no model. */
   model: {

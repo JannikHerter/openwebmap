@@ -50,6 +50,15 @@ export function aroundView(
   };
 }
 
+/** The biggest outlines of an area, as short as the service reads them. */
+export function outlines(rings: LngLat[][]): string[] {
+  const big = [...rings].sort((a, b) => b.length - a.length).slice(0, 20);
+  for (let off = 30; ; off *= 3) {
+    const encoded = big.map((ring) => encodePolyline(simplifyLine(ring, off), 6));
+    if (off > 1500 || encoded.join("").length <= ASK_ROUTE_MAX) return encoded;
+  }
+}
+
 /** The farthest off a way that still counts as on it. */
 const OFF_WAY_M: Record<TravelMode, number> = {
   auto: 1500,

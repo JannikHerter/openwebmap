@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Doc } from "../src/crawl/site.ts";
-import { extractHours } from "../src/extract/hours.ts";
+import { quoteOf } from "../src/engine.ts";
+import { extractHours, UNCLEAR } from "../src/extract/hours.ts";
 import { extractJsonLd } from "../src/extract/jsonld.ts";
-import { postcodes, signs, speaksOf, trust } from "../src/extract/match.ts";
+import { postcodes, signs, speaksOf, townsIn, trust, wordsIn } from "../src/extract/match.ts";
 import { dishWords, everyday, mentions } from "../src/extract/mentions.ts";
 import { extractMenu, mains, outdated } from "../src/extract/menu.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { readSite, withinMs } from "../src/extract/site.ts";
 import { extractTraits } from "../src/extract/traits.ts";
-import { type Dish, type Place, QUOTE_MAX, quote } from "../src/facts.ts";
+import { type Dish, namesPerson, type Place, QUOTE_MAX, quote } from "../src/facts.ts";
 
 const doc = (text: string, more: Partial<Doc> = {}): Doc => ({
   url: "https://gasthof.example/",
@@ -20,12 +21,134 @@ const doc = (text: string, more: Partial<Doc> = {}): Doc => ({
   jsonLd: [],
   ...more,
 });
-const hours = (text: string) =>
+const hours = (text: string, more: Partial<Doc> = {}) =>
   Object.fromEntries(
-    extractHours(doc(text)).map((f) => [f.type, f.type === "trait" ? "" : f.value]),
+    extractHours(doc(text, more)).flatMap((f) =>
+      f.type === "trait" || f.value === UNCLEAR ? [] : [[f.type, f.value]],
+    ),
   );
 
 describe("opening hours", () => {
+  it("takes one day for no weekly one, and a day without times for none with the next one's", () => {
+    const table = "Öffnungszeiten\nMo-Fr 9-18 Uhr\n";
+    // one Saturday isn't every Saturday
+    for (const said of [
+      ...["Diesen Samstag geschlossen", "Kommenden Samstag 10-14 Uhr", "Deze zaterdag gesloten"],
+      ...["This Saturday 10am-2pm", "Samedi prochain 10h-14h", "An diesem Wochenende 10-16 Uhr"],
+      ...[
+        "Nächsten Sonntag 13-18 Uhr verkaufsoffen",
+        "Ce samedi 10h-14h",
+        "Dieses Wochenende:\n10-16 Uhr",
+      ],
+    ])
+      expect(hours(table + said), said).toEqual({});
+    // and an event is none
+    for (const said of [
+      ...["Kommendes Wochenende: Flohmarkt", "Dieses Wochenende mit Live Musik"],
+      "Next week we have a sale",
+    ])
+      expect(hours(table + said).hours, said).toBe("Mo-Fr 09:00-18:00");
+    // "appointment", "rendez-vous" and "Gruppen" have an "en" in them, which joins nothing
+    for (const said of [
+      "Monday by appointment\nTuesday to Saturday 9am-5pm",
+      "Lundi sur rendez-vous\nMardi au samedi 9h-19h",
+      "Montag nur für Gruppen\nDienstag bis Sonntag 11-22 Uhr",
+      "Weekdays by appointment\nWeekends 10am-4pm",
+    ])
+      expect(hours(`Opening hours\n${said}`).hours ?? "", said).not.toMatch(/Mo/);
+    expect(
+      hours("Öffnungszeiten\nMontag nach Vereinbarung, Dienstag bis Samstag 9-17 Uhr").hours,
+    ).toBe("Tu-Sa 09:00-17:00");
+    expect(hours("Horaires\nLundi fermé\nMardi au samedi 9h-19h").hours).toBe(
+      "Mo off; Tu-Sa 09:00-19:00",
+    );
+    expect(
+      hours("Dienstags bis samstags für Sie geöffnet\nDienstag bis Samstag 9-17 Uhr").hours,
+    ).toBe("Tu-Sa 09:00-17:00");
+  });
+
+  it("gives the times behind a closed day to the others, and reads days without commas", () => {
+    for (const [said, week] of [
+      ["Montag Ruhetag, sonst 11-22 Uhr", "Mo off; Tu-Su 11:00-22:00"],
+      ["Montags geschlossen, übrige Tage 10 bis 18 Uhr", "Mo off; Tu-Su 10:00-18:00"],
+      ["Monday closed, other days 10am-6pm", "Mo off; Tu-Su 10:00-18:00"],
+      ["Lundi fermé, les autres jours 10h-18h", "Mo off; Tu-Su 10:00-18:00"],
+      ["Maandag gesloten, overige dagen 10.00-18.00 uur", "Mo off; Tu-Su 10:00-18:00"],
+      ["Dienstag Ruhetag\n11:30-14:30 und 17:30-23:00 Uhr", undefined],
+      ["Mo-Fr 9-18 Uhr\nSa Ruhetag\n12-13 Uhr", "Mo-Fr 09:00-18:00; Sa off"],
+      ["Mo Di Do Fr 9-18 Uhr\nMi 9-12 Uhr", "Mo-Tu 09:00-18:00; We 09:00-12:00; Th-Fr 09:00-18:00"],
+      ["Täglich: Mo-Fr 11-14 Uhr, Sa und So 12-20 Uhr", "Mo-Fr 11:00-14:00; Sa-Su 12:00-20:00"],
+      ["Mo. Di. Do. 9-18 Uhr", "Mo-Tu 09:00-18:00; Th 09:00-18:00"],
+      ["Mo | Di | Do 9-18 Uhr", "Mo-Tu 09:00-18:00; Th 09:00-18:00"],
+      ["Mo · Di · Do 9-18 Uhr", "Mo-Tu 09:00-18:00; Th 09:00-18:00"],
+      ["lundi mardi jeudi vendredi 9h-18h", "Mo-Tu 09:00-18:00; Th-Fr 09:00-18:00"],
+      ["Freitag und Samstag\n11:30-14 Uhr und 17-23 Uhr", "Fr-Sa 11:30-14:00,17:00-23:00"],
+      ["Friday & Saturday\n11:30-14:00 and 17:00-23:00", "Fr-Sa 11:30-14:00,17:00-23:00"],
+      // (a day by appointment, or without times)
+      ["Mo n. V. Di-Fr 9-17 Uhr", "Tu-Fr 09:00-17:00"],
+      ["Mo n.V., Di-Fr 9-17 Uhr", "Tu-Fr 09:00-17:00"],
+      ["Mo: - Di: 9-17 Uhr Mi: 9-17 Uhr", "Tu-We 09:00-17:00"],
+      ["Montag zu, Di-So 11-22 Uhr", "Tu-Su 11:00-22:00"],
+      // (from Monday to Friday, or not on Mondays?)
+      ["Montag: - Freitag: 9-17 Uhr", undefined],
+      // (columns: which times are whose, a text doesn't say)
+      ["Mo Di Mi\n9-18 Uhr 9-12 Uhr 14-18 Uhr", undefined],
+    ])
+      expect(hours(`Öffnungszeiten\n${said}`).hours, said).toBe(week);
+    expect(hours("Öffnungszeiten Montag - Freitag\n9-18 Uhr").hours).toBe("Mo-Fr 09:00-18:00");
+    expect(hours("Geöffnet: Montag bis Samstag\n10 - 19 Uhr").hours).toBe("Mo-Sa 10:00-19:00");
+  });
+
+  it("says every day only where the page does", () => {
+    for (const said of [
+      ...["Heute geöffnet 10-18 Uhr", "Opening hours today: 9am - 5pm", "Geöffnet: 10-18 Uhr"],
+      ...["Öffnungszeiten: werktags 9-18 Uhr", "Das Sekretariat ist von 8 bis 12 Uhr geöffnet"],
+      "Öffnungszeiten Parkhaus\nKulturtarif: ab 19:00 2.- Euro",
+    ])
+      expect(hours(said), said).toEqual({});
+    expect(hours("Öffnungszeiten\nMo:12:00 bis 18:00 Uhr\nDi:9:00 bis 18:00 Uhr")).toEqual({
+      hours: "Mo 12:00-18:00; Tu 09:00-18:00",
+    });
+    // (news with a date is no part of the table)
+    expect(
+      hours("Öffnungszeiten\nMo-Fr 9-18 Uhr\nWir öffnen am Mittwoch, den 07.01.2027 neu"),
+    ).toEqual({ hours: "Mo-Fr 09:00-18:00" });
+    // this weekend isn't every weekend
+    for (const said of [
+      ...["Dieses Wochenende geschlossen", "Nächstes Wochenende 10-16 Uhr", "closed this weekend"],
+      ...[
+        "verlängertes Wochenende 10-16 Uhr",
+        "dit weekend gesloten",
+        "le week-end prochain fermé",
+      ],
+    ])
+      expect(hours(`Öffnungszeiten\nMo-Fr 9-18 Uhr\n${said}`), said).toEqual({});
+    // and a day whose times we can't read doesn't get the next line's
+    for (const said of ["von 7 Uhr morgens bis 18 Uhr", "24 Stunden", "rund um die Uhr"])
+      expect(hours(`Öffnungszeiten\nMo-Fr ${said}\nSa 8-12 Uhr`), said).toEqual({});
+    expect(hours("Öffnungszeiten\nMontag bis Freitag (werktags) 9-18 Uhr")).toEqual({
+      hours: "Mo-Fr 09:00-18:00",
+    });
+    expect(hours("Täglich geöffnet von 10-22 Uhr")).toEqual({ hours: "Mo-Su 10:00-22:00" });
+    expect(hours("Opening hours\nWeekdays 9am-5pm\nWeekends 10am-4pm")).toEqual({
+      hours: "Mo-Fr 09:00-17:00; Sa-Su 10:00-16:00",
+    });
+    expect(hours("Horaires: en semaine 9h-18h")).toEqual({ hours: "Mo-Fr 09:00-18:00" });
+    expect(hours("Öffnungszeiten\nMo-Fr 9-18 Uhr\nam Wochenende 10-16 Uhr")).toEqual({
+      hours: "Mo-Fr 09:00-18:00; Sa-Su 10:00-16:00",
+    });
+  });
+
+  it("waits for new hours until their day has come", () => {
+    const soon = (since: string, fetchedAt: string) =>
+      hours(`Neue Öffnungszeiten ab ${since}\nMo-Fr 9-18 Uhr`, { fetchedAt });
+    const table = { hours: "Mo-Fr 09:00-18:00" };
+    expect(soon("April 2026", "2026-01-10T10:00:00Z")).toEqual({});
+    expect(soon("April 2026", "2026-04-01T10:00:00Z")).toEqual(table);
+    expect(soon("28. Dezember 2026", "2026-12-24T10:00:00Z")).toEqual({});
+    expect(soon("1. März 2026", "2026-12-24T10:00:00Z")).toEqual(table);
+  });
+
   it("reads a table, one day or several per line", () => {
     expect(
       hours(
@@ -79,6 +202,115 @@ describe("opening hours", () => {
     expect(hours("Wir waren am Montag von 10 bis 12 Uhr beim Markt.")).toEqual({});
   });
 
+  it("takes no table that isn't every week's, or not every day's", () => {
+    const daily = ["Täglich 10-22 Uhr", "Dienstag bis Sonntag 10-22 Uhr", "Daily 10:00-22:00"];
+    for (const table of daily) {
+      expect(hours(`Öffnungszeiten\n${table}`), table).not.toEqual({});
+      for (const but of [
+        ...["außer Montag", "ausser montags", "except Monday", "behalve maandag", "sauf lundi"],
+        ...["(nicht am Dienstag)", "April bis Oktober", "von Mai bis September", "May to October"],
+        ...["jeden 1. Sonntag im Monat", "alle 14 Tage", "nur in geraden Wochen", "Hochsaison"],
+      ])
+        for (const text of [`${table} ${but}`, `${table}\n${but}`, `${but}\n${table}`])
+          expect(hours(`Öffnungszeiten\n${text}`), text).toEqual({});
+    }
+    // what only the holidays are kept from, or what began long ago, is every week's
+    for (const but of ["(außer Feiertage)", "außer an Feiertagen", "except public holidays"])
+      expect(hours(`Öffnungszeiten\nMo-So 10:00-22:00 ${but}`).hours, but).toMatch(
+        /^Mo-Su 10:00-22/,
+      );
+    for (const since of [
+      ...["ab Januar 2026", "ab 1. Januar 2026", "seit dem 1. Mai 2025", "from March 2026"],
+      ...["ab 10. März 2026:", "gültig ab 1. März 2026", "Stand: Januar 2026"],
+    ])
+      for (const text of [`${since}\nMo-So 10:00-22:00`, `\nMo-So 10:00-22:00\n${since}`])
+        expect(hours(`Neue Öffnungszeiten ${text}`), text).toEqual({ hours: "Mo-Su 10:00-22:00" });
+    for (const later of [
+      ...["ab Januar 2027", "ab 1. März 2027", "ab April", "ab April 2026 bis Oktober"],
+      ...["ab Mai", "im Mai", "ab Mai 2027", "bis Ende Mai", "from May"],
+    ])
+      expect(hours(`Neue Öffnungszeiten ${later}\nMo-So 10:00-22:00`), later).toEqual({});
+  });
+
+  it("takes one closed day under a table for the days as the exception", () => {
+    for (const all of ["Täglich", "Montag bis Sonntag", "Mo-So"])
+      expect(hours(`Öffnungszeiten\n${all} 10-22 Uhr\nDienstag Ruhetag`), all).toEqual({
+        hours: "Mo 10:00-22:00; Tu off; We-Su 10:00-22:00",
+      });
+  });
+
+  it("takes no hours if a day has two sorts of them, or half a day is closed", () => {
+    for (const table of ["Täglich 11-23 Uhr", "Mo-So 11:30-14 Uhr & 17-23 Uhr", "Di-So 11-22 Uhr"])
+      for (const but of [
+        ...[
+          "Sonntag Abend geschlossen",
+          "Samstag Mittag geschlossen",
+          "Mittwochnachmittag geschlossen",
+        ],
+        ...["Mittwoch Nachmittag geschlossen", "Sonntag 12-20 Uhr", "Sonntag bis 21 Uhr"],
+        ...["Fr. und Sa. bis 1 Uhr", "(Fr & Sa bis 24 Uhr)"],
+      ])
+        expect(hours(`Öffnungszeiten\n${table}\n${but}`), `${table} ${but}`).toEqual({});
+    // nor out of a second table on that page
+    expect(
+      hours(
+        "Öffnungszeiten\nTäglich 11-23 Uhr\nSonntag 12-20 Uhr\nDie Bar ist im Hof und hat für alle eine lange Theke.\nImpressum\nÖffnungszeiten\nTäglich 11-23 Uhr",
+      ),
+    ).toEqual({});
+    // but what is closed in between is said already, and another house has its own table
+    expect(hours("Öffnungszeiten\nMo-Fr 9-12 Uhr, nachmittags geschlossen")).toEqual({
+      hours: "Mo-Fr 09:00-12:00",
+    });
+    expect(
+      hours("Öffnungszeiten\nMo-Sa 16-24 Uhr\nWeinstube\nMontag\n16-20 Uhr\nDienstag\n17-20 Uhr"),
+    ).toEqual({ hours: "Mo-Sa 16:00-24:00" });
+    // and a kitchen's two tables are nobody's opening hours
+    expect(
+      hours("Küchenzeiten\nMo-Fr 8-11 Uhr\nDi-Fr 12-14 Uhr\nKüche Di-Fr 12-14 Uhr").hours,
+    ).toBe(undefined);
+  });
+
+  it("reads schema.org's hours however they are written", () => {
+    const ld = (o: object) =>
+      extractJsonLd(doc("", { jsonLd: [JSON.stringify(o)] })).map((f) => "value" in f && f.value);
+    expect(ld({ openingHours: ["Mo-Fr 11:30-14:00", "Mo-Fr 17:00-22:00"] })).toEqual([
+      "Mo-Fr 11:30-14:00,17:00-22:00",
+    ]);
+    const spec = (opens: string, closes: string) => ({
+      openingHoursSpecification: [{ dayOfWeek: "Monday", opens, closes }],
+    });
+    expect(ld(spec("11:00 AM", "9:00 PM"))).toEqual(["Mo 11:00-21:00"]);
+    expect(ld(spec("12:00 PM", "12:00 AM"))).toEqual(["Mo 12:00-24:00"]);
+    expect(ld(spec("T09:00:00", "18:00:00+01:00"))).toEqual(["Mo 09:00-18:00"]);
+    // twenty-two hours, times that are none
+    for (const [a, b] of [
+      ["11:00", "09:00"],
+      ["25:00", "27:00"],
+      ["11 Uhr", "20 Uhr"],
+      ["13:00 PM", "15:00 PM"],
+    ] as const)
+      expect(ld(spec(a, b)), a).toEqual([]);
+    // (more than fits into one call)
+    const many = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => [`k${i}`, {}]));
+    expect(ld(many)).toEqual([]);
+  });
+
+  it("knows which half of the day an hour is in, or takes none", () => {
+    for (const [span, value] of [
+      ["5-11pm", "17:00-23:00"],
+      ["11-3pm", "11:00-15:00"],
+      ["11am-3pm", "11:00-15:00"],
+      ["9am-5", "09:00-17:00"],
+      ["9am to 5pm", "09:00-17:00"],
+      ["9-17", "09:00-17:00"],
+      ["17-23", "17:00-23:00"],
+      ["18-2 Uhr", "18:00-02:00"],
+    ])
+      expect(hours(`Opening hours\nMon-Sun ${span}`), span).toEqual({ hours: `Mo-Su ${value}` });
+    for (const span of ["9 to 5", "9-5", "10 - 6", "11:00-10:00"])
+      expect(hours(`Opening hours\nMon-Sun ${span}`), span).toEqual({});
+  });
+
   it("reads 'including Sunday' written in one word", () => {
     expect(hours("Öffnungszeiten\nMo bis einschl.Sonntag 10-18 Uhr")).toEqual({
       hours: "Mo-Su 10:00-18:00",
@@ -93,7 +325,7 @@ describe("opening hours", () => {
     const days = ["Tuesday", "https://schema.org/Wednesday"];
     expect(
       ld({ openingHoursSpecification: { dayOfWeek: days, opens: "17:00", closes: "00:00" } }),
-    ).toEqual(["Tu 17:00-24:00; We 17:00-24:00"]);
+    ).toEqual(["Tu-We 17:00-24:00"]);
     expect(ld({ openingHours: ["Mo-Fr 09:00-18:00", "Sa 09:00-14:00"] })).toEqual([
       "Mo-Fr 09:00-18:00; Sa 09:00-14:00",
     ]);
@@ -137,6 +369,42 @@ Gutschein 50,00 €`,
     expect(mains(dishes)).toHaveLength(4);
   });
 
+  it("takes no surcharge for a dish's price", () => {
+    const lines = ["Pizza Margherita 9,50 €", "Burger 12,00 €", "Salat 8,00 €", "Suppe 5,00 €"];
+    const added = [
+      ...[
+        "glutenfreie Pizza Aufpreis 3€",
+        "Beilage zum Burger zzgl. 2,00 €",
+        "Burger price + €4.90",
+      ],
+      ...["Zu den Steaks gibt es auch Pommes (+ 2,50 €)", "Käse gegen einen Aufpreis von 2,00 €"],
+      ...["Pizza sans gluten supplément 2,00 €"],
+      ...["vegane Pizza zuzügl. 2,00 €", "Pizza glutenfrei plus 3,00 €", "mit Käse 1,50 € mehr"],
+    ];
+    const dishes = extractMenu(doc(["Speisekarte", ...lines, ...added].join("\n")));
+    expect(dishes.map((d) => d.price)).toEqual([9.5, 12, 8, 5]);
+  });
+
+  it("keeps the dish in front of a 'more', and takes no price that isn't its own", () => {
+    const lines = [
+      ...["Schnitzel 12,90 € Mehr erfahren", "Burger 9,90 € mehr Infos"],
+      ...["Pizza Margherita 8,50 € extra Käse 1,50 €", "Döner 6,50 € extra scharf"],
+      ...["Frühstück Plus 12,50 €", "Suppe 5,00 €"],
+      // that much less, and a second price behind the first
+      ...["Ohne Beilagen erhältst Du 2,90", "MATCHA LATTE 5.90 · 1.00"],
+    ];
+    const dishes = extractMenu(doc(["Speisekarte", "Alle Preise in €", ...lines].join("\n")));
+    expect(dishes.map((d) => [d.name, d.price])).toEqual([
+      ["Schnitzel", 12.9],
+      ["Burger", 9.9],
+      ["Pizza Margherita", 8.5],
+      ["Döner", 6.5],
+      ["Frühstück Plus", 12.5],
+      ["Suppe", 5],
+      ["MATCHA LATTE", 5.9],
+    ]);
+  });
+
   it("calls a dish vegan only for its own words, and shows them", () => {
     const menu = extractMenu(
       doc(
@@ -146,6 +414,58 @@ Gutschein 50,00 €`,
     const vegan = menu.filter((d) => d.vegan);
     expect(vegan.map((d) => d.name)).toEqual(["Vegane Currywurst", "Reisbowl"]);
     for (const d of vegan) expect(d.quote).toMatch(/vegan/i);
+  });
+
+  it("takes no opening hours, days or allergens for prices", () => {
+    const dishes = [
+      "Fish and chips",
+      "Schnitzel",
+      "Curry",
+      "Burger",
+      "Risotto",
+      "Lasagne",
+      "Salat",
+    ];
+    const others = [
+      ...["Monday to Friday 12.00 - 2.30pm", "Mittagsmenü 11.30 - 14.00 Uhr", "Sonntag: von 11.30"],
+      ...["bis 21.00 Uhr", "Samstag\n12.00", "Montag-Samstag 7.00 - 10.30", "Check-in ab 15.00"],
+      ...[
+        "Küche 11.30 Uhr",
+        "Das Lokal ist am 24.12. zu",
+        "Fr 25.12",
+        "Termin 05.12",
+        "Täglich ab 18.00",
+      ],
+      ...["Tagliatelle 10,12", "Cola 1,11", "Do-So 10.00"],
+      ...[
+        "Weinabend 15.10.",
+        "Live-Musik 30.10.",
+        "Konzert 19.30",
+        "Mittagstisch 11,30 - 14,00 Uhr",
+      ],
+    ];
+    // with a sign on each price, and on none but one
+    for (const [sign, more] of [
+      ["€ ", ""],
+      ["£", ""],
+      ["CHF ", ""],
+      ["", "\nAlle Preise in €"],
+    ])
+      for (const other of others) {
+        const lines = dishes.flatMap((name, i) => [
+          `${name} ${sign}${15 + i}.50`,
+          `${name} mit Brot ${sign}${16 + i}.50`,
+        ]);
+        const read = extractMenu(
+          doc([other, ...lines, other].join("\n") + more, { url: "https://pub.example/menu" }),
+        );
+        expect(read.map((d) => d.price).sort(), `${sign}: ${other}`).toEqual(
+          dishes.flatMap((_, i) => [15.5 + i, 16.5 + i]).sort(),
+        );
+      }
+    // but "ab" and "von … bis" stand in front of prices as well
+    const from = dishes.map((name, i) => `${name} ab ${8 + i}.90 €`).join("\n");
+    expect(extractMenu(doc(from))).toHaveLength(7);
   });
 
   it("takes no allergens, sizes or children's portions for prices", () => {
@@ -181,6 +501,8 @@ Gutschein 50,00 €`,
 
   it("is no menu with a few prices in a text", () => {
     expect(extractMenu(doc("Unsere Kurse kosten 12,00 €.\nEintritt 5,00 €"))).toEqual([]);
+    const tickets = "Feb\n18 €\nVVK 15,00 €\nErm. 12,00 €\nAbendkasse 20,00 €\nErmäßigt 9,00 €";
+    expect(extractMenu(doc(tickets))).toEqual([]);
   });
 
   it("reads a page made to be slow in no time to speak of", () => {
@@ -197,6 +519,32 @@ Gutschein 50,00 €`,
 });
 
 describe("traits", () => {
+  it("takes nothing that is gone, still to come, or for some only", () => {
+    const things = ["Sonnenterrasse", "Kinderspielplatz", "Biergarten", "kostenloses WLAN"];
+    for (const thing of things) {
+      expect(Object.values(traits(`Unser ${thing}`)), thing).toContain(true);
+      for (const text of [
+        `Unser ehemaliger ${thing} ist jetzt ein Parkplatz`,
+        `${thing} ist zurzeit geschlossen`,
+        `${thing} ist in Planung`,
+        `Bald haben wir auch ${thing}`,
+        `Früher hatten wir ${thing}`,
+        `${thing} nur für Hausgäste`,
+        `${thing} (ausschließlich für unsere Hotelgäste)`,
+        `${thing} only for hotel guests`,
+        `Wir planen für 2027 einen ${thing}`,
+        `Our ${thing} will open in spring 2027`,
+        `${thing} ab Frühjahr 2027`,
+        `Wir hatten bis 2024 einen ${thing}`,
+        `Bis 2020 gab es ${thing}`,
+      ])
+        expect(Object.values(traits(text)), text).not.toContain(true);
+    }
+    expect(traits("Sind Hunde erlaubt?\nJa, gerne")).toEqual({ dogs: true });
+    for (const answer of ["Ja, bald", "Ja, aber nur für Hausgäste", "Yes, for hotel guests only"])
+      expect(traits(`Sind Hunde erlaubt?\n${answer}`), answer).toEqual({});
+  });
+
   const traits = (text: string) =>
     Object.fromEntries(
       extractTraits(doc(text)).map((f) => [f.type === "trait" ? f.trait : "", f.value]),
@@ -348,6 +696,15 @@ describe("traits", () => {
       "Dogs allowed: none",
       "Hunde erlaubt\nKostenloses WLAN\nJa\nN, leider",
       "Dogs allowed\nFree WiFi\nLive music\nYes\nYes\nN/A",
+      "Dogs allowed\nFree WiFi\nNo\n✓ kostenlos",
+      "Chiens acceptés: aucune",
+      "Chiens acceptés | N/A",
+      "Dogs allowed\n—",
+      "Dogs allowed: never",
+      "Hunde erlaubt\nnie",
+      "Hunde erlaubt\nentfällt",
+      "Hunde erlaubt\nn/v",
+      "Hunde erlaubt | n.z.",
       "Vegane Gerichte\nJa ____________________________________(45)\nNein ____________________________________(45)",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
@@ -356,6 +713,8 @@ describe("traits", () => {
     expect(traits("Wir haben keinen Parkplatz, aber Hochstühle.")).toEqual({ highchair: true });
     expect(traits("Nicht nur vegane Gäste sind willkommen.")).toEqual({ vegan: true });
     expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
+    // (ticked claims are no answers to what stands above)
+    expect(traits("Hunde erlaubt\n✓ Terrasse\n✓ Kostenloses WLAN")).toMatchObject({ dogs: true });
     expect(traits("Täglich Mittagstisch –")).toEqual({ lunchMenu: true });
     expect(traits("Chiens acceptés : n'hésitez pas")).toEqual({ dogs: true });
     expect(traits("Hunde erlaubt; n. Vereinbarung")).toEqual({ dogs: true });
@@ -386,11 +745,15 @@ describe("traits", () => {
       "An einigen Standorten gibt es Hochstühle.",
       "Mittwochs freier Eintritt",
       "4 rollstuhlgerechte Apartements im Wohnhaus",
+      "1 rollstuhlgerechte 2er-WG in der Gartenstraße",
       "Jeden 1. Freitag im Monat freier Eintritt",
     ])
       expect(traits(s), s).not.toMatchObject({ wheelchair: true });
     expect(traits("Mittwochs freier Eintritt")).toEqual({});
     expect(traits("Heiligabend - Eintritt frei!")).toEqual({});
+    expect(traits("Die Abholung von Ausweisdokumenten ist nur hier möglich.")).toEqual({});
+    expect(traits("Die Cucina ist unsere Küche im neuen Nebenraum des Cafés.")).toEqual({});
+    expect(traits("Unser Nebenraum ist für 30 Personen.")).toEqual({ groups: true });
     expect(traits("An einigen Standorten gibt es Hochstühle.")).toEqual({});
   });
 
@@ -471,6 +834,67 @@ describe("whose website is it", () => {
     ).toBe(true);
   });
 
+  it("takes no menu and no car park of a branch in another town", () => {
+    const towns = new Set(townsIn("Marktplatz 1, 88400 Biberach, und 73230 Kirchheim"));
+    expect([...towns]).toEqual(["biberach", "kirchheim"]);
+    expect(wordsIn("Bei uns essen, hotel-biberach.example")).toEqual(["essen"]);
+    const home = doc("Hirsch, Lange Straße 7, 89073 Ulm");
+    const menu = [
+      "Speisekarte",
+      ..."Pizza Pasta Lasagne Salat".split(" ").map((d) => `${d} 9,50 €`),
+    ];
+    const read = (url: string, text: string, website = "https://ulm.hirsch.example/") => {
+      const tags = { ...place.tags, website };
+      const { facts, dishes } = readSite({ ...place, tags }, [home, doc(text, { url })], [], {
+        towns,
+      });
+      return [facts.length, dishes.length];
+    };
+    const karte = menu.join("\n");
+    expect(read("https://hirsch.example/karte-kirchheim.pdf", karte)).toEqual([0, 0]);
+    expect(
+      read("https://hirsch.example/karte-kirchheim.pdf", karte, "https://hirsch.example/"),
+    ).toEqual([0, 0]);
+    // (the same for all branches, or another one's: the page doesn't say)
+    expect(read("https://hirsch.example/karte.pdf", karte)[1]).toBe(0);
+    expect(read("https://hirsch.example/karte-ulm.pdf", karte)[1]).toBe(4);
+    expect(read("https://hirsch.example/karte.pdf", karte, "https://hirsch.example/")[1]).toBe(4);
+    const parking = "100 m vom Bahnhof Biberach: 109 Zimmer, hoteleigene Tiefgarage";
+    expect(read("https://hirsch.example/", parking)[0]).toBe(0);
+    expect(read("https://hirsch.example/", parking.replace(" Biberach", ""))[0]).toBe(1);
+  });
+
+  it("takes no menu of another outlet of the same house", () => {
+    const menu = "Pizza Pasta Lasagne Salat".split(" ").map((d) => `${d} 9,50 €`);
+    const dishes = (website: string, url: string) => {
+      const [home, karte] = [
+        doc("Panorama in Ulm"),
+        doc(["Speisekarte", ...menu].join("\n"), { url }),
+      ];
+      const tags = { name: "Panorama", amenity: "restaurant", website };
+      return readSite({ ...place, tags }, [home, karte], [], { city: "Ulm" }).dishes.length;
+    };
+    const house = "https://hirsch.example/hotels/hotel-ulm";
+    expect(dishes(`${house}/restaurants`, `${house}/piano-bar`)).toBe(0);
+    expect(dishes(`${house}/restaurants`, `${house}/restaurants/karte-bar.pdf`)).toBe(0);
+    expect(dishes(`${house}/panorama`, `${house}/piano-bar`)).toBe(0);
+    const all = ["ulm", "ulm/index.html", "ulm/home", "ulm/panorama"];
+    for (const link of all)
+      expect(dishes(`https://hirsch.example/${link}`, "https://hirsch.example/ulm/karte")).toBe(4);
+  });
+
+  it("takes the warm kitchen's end, and a day with a stray blank", () => {
+    const table = "Öffnungszeiten\nDienstag bis Sonntag 11-23 Uhr\n";
+    const said = "Warme Küche täglich 12-20:30 Uhr und die kalte Küche bis 21:30 Uhr";
+    expect(hours(table + said).kitchen).toMatch(/12:00-20:30/);
+    expect(hours(table + said).kitchen).not.toMatch(/21:30/);
+    expect(hours("Öffnungszeiten\nDi . bis Do. 16:00 bis 24:00\nFr. 18-23 Uhr").hours).toBe(
+      "Tu-Th 16:00-24:00; Fr 18:00-23:00",
+    );
+    const fare = "Öffnungszeiten\nRegionale Küche mit internationalen Einflüssen.\nMo-Sa 11-23 Uhr";
+    expect(hours(fare).kitchen).toBeUndefined();
+  });
+
   it("keeps hours of a shared site to the place whose page it is", () => {
     const table = "Öffnungszeiten\nMo-Fr 9-18 Uhr\nSa 9-14 Uhr";
     const second: Place = {
@@ -486,6 +910,33 @@ describe("whose website is it", () => {
     expect(types([home, own])).toEqual(["hours"]);
   });
 
+  it("isn't sure of any page's hours if one has an exception it can't place", () => {
+    const read = (...texts: string[]) =>
+      readSite(
+        place,
+        texts.map((t) => doc(`Lange Straße 7\n${t}`)),
+      ).facts.map((f) => f.type);
+    const table = "Öffnungszeiten\nMo-Fr 9-18 Uhr";
+    expect(read(table)).toEqual(["hours"]);
+    expect(read(table, `${table}\nMittwoch Nachmittag geschlossen`)).toEqual([]);
+    expect(read("Täglich geöffnet von 10-22 Uhr", "Öffnungszeiten\nSonntag 12-20 Uhr")).toEqual([]);
+  });
+
+  it("takes no prices of another country's money for the place's", () => {
+    const dishes = ["Pizza Salami", "Lasagne", "Käsespätzle", "Rostbraten", "Maultaschen"];
+    const menu = (sign: string) =>
+      doc(["Lange Straße 7", "Speisekarte", ...dishes.map((d) => `${d} 12,50 ${sign}`)].join("\n"));
+    const at = (lon: number, lat: number, sign: string) =>
+      readSite({ ...place, lon, lat }, [menu(sign)]).dishes.length;
+    expect(at(9.99, 48.4, "€")).toBe(dishes.length);
+    expect(at(9.17, 47.64, "€")).toBe(0);
+    // Kreuzlingen and London in their own; what a crown buys the rules don't know
+    expect(at(9.17, 47.64, "CHF")).toBe(dishes.length);
+    expect(at(-0.12, 51.5, "")).toBe(0);
+    expect(at(18.07, 59.33, "SEK")).toBe(0);
+    expect(at(32.85, 39.93, "€")).toBe(0);
+  });
+
   it("shows no quote where the page forbids it, or a person is named", () => {
     const home = "Lange Straße 7";
     const read = (text: string, more: Partial<Doc> = {}) =>
@@ -493,6 +944,24 @@ describe("whose website is it", () => {
     expect(read("Hunde sind bei uns willkommen.")).toEqual(["Hunde sind bei uns willkommen."]);
     expect(read("Hunde sind bei uns willkommen.", { noSnippet: true })).toEqual([""]);
     expect(read("Inhaber Max Muster: Hunde sind bei uns willkommen.")).toEqual([""]);
+    for (const who of ["Inhaber:", "Geschäftsführer:", "Küchenchef:", "Unser Koch", "Gastgeberin"])
+      expect(read(`Hunde sind bei uns willkommen, ${who} Maria Muster`), who).toEqual([""]);
+    expect(read("Hunde sind willkommen, sagt Sterneköchin Maria Muster.")).toEqual([""]);
+    expect(read("Maria Muster, Inhaberin: Hunde sind bei uns willkommen.")).toEqual([""]);
+    expect(namesPerson("Küchenmeister Max Muster")).toBe(true);
+    expect(namesPerson("Jägermeister Red Bull")).toBe(false);
+    expect(read("Hunde sind bei unserem Koch willkommen.")).not.toContain("");
+    // nor in the proof of what is in a dish, which is cut when somebody asks for it
+    const proof = (text: string, more: Partial<Doc> = {}) => {
+      const menu = `${home}\nRostbraten\n${text}\n19,50 €\nSuppe 5,50 €\nSalat 6,50 €\nEis 4,50 €`;
+      const { dishes } = readSite(place, [doc(menu, more)]);
+      return quoteOf(dishes[0] as Dish, ["Spätzle"]);
+    };
+    expect(proof("mit Spätzle und Soße")).toContain("Spätzle");
+    expect(proof("mit Spätzle und Soße", { noSnippet: true })).toBe("");
+    expect(proof("mit Spätzle nach dem Rezept von Frau Muster")).not.toContain("Muster");
+    const long = `mit Spätzle und ${"feinem Gemüse und ".repeat(12)}Soße`;
+    expect(proof(long).length).toBeLessThanOrEqual(QUOTE_MAX + 4);
   });
 });
 
@@ -570,6 +1039,39 @@ describe("dishes a page names", () => {
     const found = mentions(pages, new Set(["schnitzel", "maultaschen"]));
     expect([...found.keys()]).toEqual(["maultaschen"]);
     expect(found.get("maultaschen")?.quote).toBe("Hausgemachte Maultaschen und Rostbraten");
+  });
+
+  it("takes a citizen for no burger, and kitchens for no cake", () => {
+    const menu = ["Burger", "Kuchen", "Gemüsesuppe"].map((name) => ({ name }) as Dish);
+    const known = dishWords([menu, menu]);
+    const found = (text: string) => [...mentions([doc(text)], known).keys()];
+    expect(found("Für alle Bürger. Wir planen Küchen")).toEqual([]);
+    expect(found("Burger und Kuchen, Gemüsesuppe")).toEqual(["burger", "kuchen", "gemusesuppe"]);
+  });
+
+  it("takes neither the allergens nor what other places cook for the menu", () => {
+    const known = new Set(["sushi", "fisch", "sellerie", "curry"]);
+    const found = (text: string) => [...mentions([doc(text)], known).keys()];
+    expect(found("Sie wählen Sushi, einen Teller vom Griechen und ein Curry vom Inder.")).toEqual(
+      [],
+    );
+    expect(found("C Eier · D Fisch · E Erdnüsse · F Soja · L Sellerie · M Senf")).toEqual([]);
+    expect(found("Fisch mit Sellerie in Senfsoße")).toEqual(["fisch", "sellerie"]);
+  });
+
+  it("takes no question and no other business's name for the menu", () => {
+    const known = new Set(["pizza", "burger"]);
+    const found = (text: string) => [...mentions([doc(text)], known).keys()];
+    for (const text of [
+      "Was ist Ihre Lieblings-Pizza?",
+      "Ruff's Burger & Ciao Bella Hamburg",
+      "Joe’s Pizza in Bergedorf",
+    ])
+      expect(found(text), text).toEqual([]);
+    expect(found("Ruff's Burger ist nebenan. Bei uns gibt es Burger und Pizza")).toEqual([
+      "burger",
+      "pizza",
+    ]);
   });
 
   it("learns dishes from menus, not what they are like", () => {

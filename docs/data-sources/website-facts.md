@@ -37,11 +37,19 @@ why a contradiction is shown as "unknown" instead of picking one.
 
 ## From text to facts (`apps/ask/src/extract`)
 - `match.ts` first asks whether the site is this place's: address, phone, or name and town. On a chain's site only pages that
-  name this branch count.
+  name this branch count. A page whose address names another town (`speisekarte-kirchheim.pdf`) never does, and if the map
+  links a page for this town (`hotels.example/hotel-ulm`), prices count only from pages that name this branch: they may differ. The towns are those of all addresses in the crawl,
+  without the ones that are a word too ("Essen").
 - `hours.ts`, `menu.ts`, `traits.ts`, `jsonld.ts` read by rules. A rule needs a phrase that can hardly mean
   something else, and keeps the sentence as the proof (120 characters at most, none if it names a person).
 - Two pages with different hours: no hours. A menu whose address says that it is more than 550 days old
   (`/uploads/2023/05/karte.pdf`): no prices.
+- Only a table for every week counts. A season ("April bis Oktober"), a rhythm ("jeden 1. Sonntag im Monat"), an exception
+  ("täglich außer Montag") or an unclear half of the day ("9 to 5") means no hours: we'd rather know less than say "open" at a
+  closed door. "Täglich 10–22 Uhr" and "Dienstag Ruhetag" below it are read together; "Sonntag 12–20 Uhr" below it is unclear,
+  and then the whole page gives no hours. What a page keeps elsewhere (a picture,
+  a notice about next week) we can't see.
+- What is gone, planned or for hotel guests only ("ehemaliger Biergarten", "nur für Hausgäste") is no trait.
 - "Vegan" needs the dish's own words. By the heading above it, half of 477 dishes were wrong.
 - A sentence with a "no" in it ("Kreditkarten werden nicht akzeptiert", "Rollstuhlgerecht: nein") is never a yes.
 - `mentions.ts` finds dishes named without a price. Which words are dishes, the menus we read say. A word that museums
@@ -51,15 +59,19 @@ why a contradiction is shown as "unknown" instead of picking one.
 
 ## Trying it out
 ```bash
-osmium extract -b 9.90,48.34,10.07,48.45 <region>.osm.pbf -o area.osm.pbf
-osmium export -f geojsonseq -a type,id area.osm.pbf -o osm.geojsonl
+apps/ask/scripts/extract-osm.sh <region>.osm.pbf 9.90,48.34,10.07,48.45 osm   # places, and roads for "quiet"
 ASK_USER_AGENT="<name/version (contact)>" node apps/ask/scripts/crawl.ts sites.txt crawl.jsonl
-node apps/ask/scripts/build-store.ts 9.90,48.34,10.07,48.45 osm.geojsonl overture.jsonl crawl.jsonl data/ask/ask.sqlite
+node apps/ask/scripts/build-store.ts --roads=osm/roads.geojsonl 9.90,48.34,10.07,48.45 \
+  osm/pois.geojsonl overture.jsonl crawl.jsonl data/ask/ask.sqlite
 pnpm dev:ask                                        # :8097
 OWM_ASK=http://127.0.0.1:8097 pnpm dev:web          # the web app with it
 ```
 Building the database for Ulm takes about 30 s (16,636 places, 9,300 facts, 6,900 dishes). Its files aren't in the
 repository: they hold other people's words.
+
+Without websites (`/dev/null` for a source there is none of) it answers from the map alone. That works for any region:
+101,733 places of Luxembourg take 7 s and 20 MB. `eval/scale.ts` shows how much work a question is there. A file built by an
+older version of the code isn't read: the service says so and stays off until it is built again.
 
 **After a change** to the rules, run the evals ([apps/ask/eval](../../apps/ask/eval/README.md)): the answers may not get worse, and
 `proofs.ts` lists every website proof that the questions show. Read them; no test can do that.

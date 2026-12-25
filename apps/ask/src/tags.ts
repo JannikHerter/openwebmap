@@ -63,8 +63,9 @@ const CARDS = [
   "payment:contactless",
   "payment:electronic_cash",
 ];
-/** What usually costs nothing. */
-const FREE_KIND = first(
+/** What usually costs nothing. (Up a church tower it does.) */
+const FREE_KIND: Reader = (t) => (t.man_made === "tower" ? undefined : FREE(t));
+const FREE = first(
   is(
     "leisure",
     /^(playground|park|picnic_table|nature_reserve|dog_park|fitness_station|bird_hide)$/,
@@ -74,6 +75,39 @@ const FREE_KIND = first(
   is("natural", /^(beach|spring|peak)$/),
   is("amenity", /^(bench|shelter|fountain|drinking_water|library)$/),
 );
+
+const INDOOR_KIND = first(
+  is(
+    "leisure",
+    /^(indoor_play|sports_hall|bowling_alley|escape_game|ice_rink|trampoline_park|fitness_centre|sauna|amusement_arcade)$/,
+  ),
+  is("tourism", /^(museum|gallery|aquarium)$/),
+  is("amenity", /^(cinema|theatre|library|planetarium)$/),
+  is("shop", /./),
+);
+const OUTDOOR_KIND = is(
+  "leisure",
+  /^(playground|park|garden|pitch|nature_reserve|picnic_table|fitness_station|dog_park|track)$/,
+);
+/** A museum village, an outdoor pool: not what their kind usually is. */
+const OUTSIDE = first(
+  is("theatre:type", /^(open_air|amphi)$/),
+  is("museum", /^(open_air|open-air|outdoor)$/),
+  is("water_park", /^outdoor$/),
+  is("location", /^outdoor$/),
+  is("name", /freilicht|freiluft|open[- ]?air|openlucht|plein[- ]air|skanzen|freibad|naturbad/i),
+);
+const POOL_KIND = is("leisure", /^(swimming_pool|water_park|swimming_area|bathing_place)$/);
+const INDOOR_NAME = /hallen|indoor|therm|binnen|couvert/i;
+/** "Hallenbad Westbad" says it in its name. */
+const INDOOR_POOL = (t: Tags) =>
+  POOL_KIND(t) || t.sport === "swimming" ? is("name", INDOOR_NAME)(t) : undefined;
+/** Has its water under the open sky: closed when it is cold. */
+export const isOutdoorPool = (t: Tags) =>
+  /^(swimming_pool|water_park|swimming_area|bathing_place)$/.test(t.leisure ?? "") &&
+  t.indoor !== "yes" &&
+  !INDOOR_NAME.test(t.name ?? "") &&
+  !!OUTSIDE(t);
 
 const READERS: Record<TraitId, Reader> = {
   // OSM has no tag for these: only the place's own words
@@ -157,6 +191,9 @@ const READERS: Record<TraitId, Reader> = {
   view: is("tourism", /^viewpoint$/),
   parking: is("amenity", /^parking$/),
   free: (t) => {
+    // (free for the first hours, or only in winter: for this visit nobody knows)
+    if (t["fee:conditional"])
+      return { value: undefined, tag: `fee:conditional=${t["fee:conditional"]}` };
     if (t.fee)
       return {
         value: t.fee === "no" ? true : t.fee === "yes" ? false : undefined,
@@ -166,27 +203,32 @@ const READERS: Record<TraitId, Reader> = {
     const kind = FREE_KIND(t);
     return kind && { ...kind, usually: true };
   },
-  indoor: first(
-    keys("indoor"),
-    is(
-      "leisure",
-      /^(indoor_play|sports_hall|bowling_alley|escape_game|ice_rink|trampoline_park|fitness_centre|sauna|amusement_arcade)$/,
-    ),
-    is("tourism", /^(museum|gallery|aquarium)$/),
-    is("amenity", /^(cinema|theatre|library|planetarium)$/),
-    is("shop", /./),
-  ),
+  indoor: (t) => {
+    const said = keys("indoor")(t);
+    if (said) return said;
+    const [outside, pool] = [OUTSIDE(t), INDOOR_POOL(t)];
+    // ("Hallen- und Freibad" is both)
+    if (pool) return pool;
+    return outside ? { ...outside, value: false } : INDOOR_KIND(t);
+  },
   outdoor: (t) => {
     const inside = keys("indoor")(t);
     if (inside?.value) return { ...inside, value: false };
-    return is(
-      "leisure",
-      /^(playground|park|garden|pitch|nature_reserve|picnic_table|fitness_station|dog_park|track)$/,
-    )(t);
+    const [outside, pool] = [first(OUTSIDE, OUTDOOR_KIND)(t), INDOOR_POOL(t)];
+    return outside ?? (pool && { ...pool, value: false });
   },
   fenced: (t) => first(keys("fenced"), is("barrier", /^(fence|wall|hedge)$/))(t),
-  shade: keys("shade", "covered"),
+  // (a bus shelter has a roof, but nobody means that by shade)
+  shade: (t) =>
+    t.shelter_type === "public_transport" || t.public_transport || t.highway === "bus_stop"
+      ? keys("shade")(t)
+      : keys("shade", "covered")(t),
   lit: keys("lit"),
+  // (that nobody names a brand is no proof: the engine calls it likely)
+  independent: (t) => {
+    const key = ["brand", "brand:wikidata", "franchise"].find((k) => t[k] && t[k] !== "no");
+    return key ? { value: false, tag: `${key}=${t[key]}` } : undefined;
+  },
 };
 
 export const traitFromTags = (id: TraitId, tags: Tags): TagFact | undefined => READERS[id](tags);
