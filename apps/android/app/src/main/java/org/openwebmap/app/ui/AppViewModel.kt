@@ -192,6 +192,7 @@ import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.data.RequestServer
 import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.PISTES
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
 import org.openwebmap.app.core.text.Incoming
@@ -592,6 +593,8 @@ data class UiState(
     val canGoOnline: Boolean = false,
     /** The file of the downloaded region the map is drawn from while offline (none on the phone: null). */
     val offlineMap: String? = null,
+    /** The size of its pistes and lifts; 0: none there, null: the region is from before them. */
+    val offlinePistes: Long? = null,
     /** That region contains the middle of the view (else it is the nearest one, beside the view). */
     val offlineCovered: Boolean = false,
     /** The regions the server offers for download (null: not asked yet, or no answer). */
@@ -1303,7 +1306,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             UiState(
                 following = it.following, offline = it.offline, canGoOnline = it.canGoOnline,
-                offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
+                offlineMap = it.offlineMap, offlinePistes = it.offlinePistes, offlineCovered = it.offlineCovered,
                 offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
                 trafficCountries = it.trafficCountries,
             )
@@ -3915,6 +3918,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // region's edge must not take its map away
         val region = if (active && at != null) regionNear(c.offlineAll(), at) else null
         val file = region?.let { c.mapFileOf(it).path }
+        val pistes = region?.themes?.get(PISTES)
         val covered = region != null && at != null && region.contains(at)
         val canGoOnline = c.settings.prefs.value.offline && c.connectivity.online.value
         // Keep the results already shown with the route, but don't mix in late estimates
@@ -3922,8 +3926,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (modeTimesJob?.isActive == true && _ui.value.modeTimesFor?.routerChanged() == true) modeTimesJob?.cancel()
         val switched = _ui.value.offline != active
         _ui.update {
-            if (it.offline == active && it.canGoOnline == canGoOnline && it.offlineMap == file && it.offlineCovered == covered) it
-            else it.copy(offline = active, canGoOnline = canGoOnline, offlineMap = file, offlineCovered = covered)
+            if (it.offline == active && it.canGoOnline == canGoOnline && it.offlineMap == file && it.offlinePistes == pistes && it.offlineCovered == covered) it
+            else it.copy(offline = active, canGoOnline = canGoOnline, offlineMap = file, offlinePistes = pistes, offlineCovered = covered)
         }
         // (the offline map has no photos, and the map may stay where it is)
         if (switched) refreshImagery()

@@ -61,6 +61,22 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
         }
     }
 
+    private val missing = HashSet<String>()
+
+    /**
+     * Whether the server has said that it has no such archive (`path`: "/tiles/pistes.pmtiles"),
+     * as one from before that map layer. For the rest of the process, as with the shields.
+     */
+    internal fun isMissing(serverUrl: String, path: String): Boolean = synchronized(this) {
+        missing.isNotEmpty() && archiveKey(serverUrl + path) in missing
+    }
+
+    internal fun onMissing(url: HttpUrl) {
+        if (synchronized(this) { missing.add(archiveKey(url)) }) {
+            for (listener in listeners) listener()
+        }
+    }
+
     /** Counts the builds that replaced another one: part of a map's style key. */
     @Volatile var generation = 0
         private set
@@ -112,6 +128,7 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
 
     companion object {
         internal const val SHIELDS_PATH = "/tiles/shields.pmtiles"
+        internal const val PISTES_PATH = "/tiles/pistes.pmtiles"
 
         /** The archive's URL without its query: one entry per archive and server. */
         fun archiveKey(url: HttpUrl): String = url.newBuilder().query(null).fragment(null).build().toString()

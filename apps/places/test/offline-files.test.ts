@@ -274,10 +274,10 @@ describe("OfflineFiles", SERVES, () => {
     expect(body.toString()).toBe("0123456789");
   });
 
-  it("serves a region's extra POIs like its map", async () => {
+  it.each(["pois", "pistes"])("serves a region's %s like its map", async (layer) => {
     const src = join(dir, ".sources/pois.1.pmtiles");
     writeFileSync(src, "pois");
-    const name = "hessen.20261210T000000Zabcdef01.pois.pmtiles";
+    const name = `hessen.20261210T000000Zabcdef01.${layer}.pmtiles`;
     writeFileSync(
       join(dir, `${name}.virtual`),
       recipe([{ path: ".sources/pois.1.pmtiles", file: src }], [0, 0, 4], Buffer.alloc(0)),
@@ -286,7 +286,7 @@ describe("OfflineFiles", SERVES, () => {
     expect(res.status).toBe(200);
     expect(body.toString()).toBe("pois");
     // nothing else between the build and the file's kind
-    expect((await get("hessen.20261210T000000Zabcdef01.x.pmtiles")).res.status).toBe(404);
+    expect((await get("hessen.20261210T000000Zabcdef01.x.y.pmtiles")).res.status).toBe(404);
   });
 
   it("ends, with its sources closed, when the client goes away during a read", async () => {

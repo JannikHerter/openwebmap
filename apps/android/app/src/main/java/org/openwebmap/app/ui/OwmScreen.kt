@@ -115,6 +115,7 @@ import org.openwebmap.app.core.model.RouteKind
 import org.openwebmap.app.core.model.RouteNetwork
 import org.openwebmap.app.core.model.WaymarkedRoute
 import org.openwebmap.app.core.model.placesShown
+import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.model.radarState
 import org.openwebmap.app.core.model.shownLevel
 import org.openwebmap.app.core.nav.NavState
@@ -216,7 +217,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var tappedRoutes by remember { mutableStateOf<MapTap.Routes?>(null) }
     tappedRoutes?.let { tap ->
         RoutesDialog(
-            tap.routes,
+            tap,
+            vm.strings,
             onStages = { r -> r.id?.let { id -> vm.showHikes(HikesRoute(id, r.name, tap.at)) } },
         ) { tappedRoutes = null }
     }
@@ -684,9 +686,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
                     radarBar = { RadarBar(radar, radarState(radar.frames, radar.failed, view, zoom, vm.now()), vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
-                    // (offline these layers aren't drawn: no legends for them either)
                     legends = {
-                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, warningsLegend, vm::foldLegend)
+                        MapLegends(controller, prefs, dark, ui.offline, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, warningsLegend, vm::foldLegend)
                     },
                     imagery = imagery,
                     imageryCreditShown = line.shown,
@@ -1006,18 +1007,17 @@ private fun MapEffects(
     val destination by remember(nav) { derivedStateOf { nav.value?.destination } }
     val navigating = route != null
     val region by servedRegion.collectAsStateWithLifecycle()
-    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, prefs.layers, region) {
+    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, ui.offlinePistes, prefs.layers, region) {
         val kind = when {
             // aerial photos come from the server: offline it is the map
             prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> if (dark) MapStyleKind.SATELLITE_DARK else MapStyleKind.SATELLITE
             dark -> MapStyleKind.DARK
             else -> MapStyleKind.LIGHT
         }
-        // (offline: only what the region's file has; relief and routes come from the server)
         c.setStyle(
             kind, prefs.serverUrl, language, ui.offlineMap,
-            if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false) else prefs.layers,
-            offline = ui.offline,
+            if (ui.offline) prefs.layers.offline() else prefs.layers,
+            offline = ui.offline, offlinePistes = ui.offlinePistes,
         )
     }
     // contour lines from the server's terrain tiles (not offline: the regions carry no terrain)
@@ -1267,13 +1267,13 @@ private val RouteKind.label: Int
     }
 
 @Composable
-private fun RoutesDialog(routes: List<WaymarkedRoute>, onStages: (WaymarkedRoute) -> Unit, onDismiss: () -> Unit) {
+private fun RoutesDialog(tap: MapTap.Routes, strings: AppStrings, onStages: (WaymarkedRoute) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.routesHere)) },
         text = {
             Column(Modifier.testTag("routesHere")) {
-                for (r in routes) {
+                for (r in tap.routes) {
                     // (OSM text: plain text)
                     val kind = stringResource(r.kind.label)
                     Text(r.name.ifEmpty { kind }, fontWeight = FontWeight.SemiBold)
@@ -1301,6 +1301,7 @@ private fun RoutesDialog(routes: List<WaymarkedRoute>, onStages: (WaymarkedRoute
                         ) { Text(stringResource(R.string.hikesRouteAction)) }
                     }
                 }
+                PisteItems(tap.pistes, strings)
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },

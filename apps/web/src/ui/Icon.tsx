@@ -64,6 +64,7 @@ import {
   Merge,
   Minus,
   Mountain,
+  MountainSnow,
   Navigation,
   Navigation2,
   Pause,
@@ -146,6 +147,7 @@ const icons: Record<string, LucideIcon> = {
   map: MapIcon,
   satellite: Satellite,
   mountain: Mountain,
+  ski: MountainSnow,
   star: Star,
   // weather forecast (ForecastSky)
   "sky-clear": Sun,
