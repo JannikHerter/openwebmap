@@ -11,6 +11,7 @@
 #   TILES_REGION=<geojson> ...    outline instead of bbox (opt-in, see regions.sh)
 #   OWM_DATA=<dir> TILES_OUT=<dir> ...   another data folder, and where the file goes
 #                                 (remote-build.sh on the serve host: data/tiles/.next)
+#   WEB_URL=<url> ...             the web app asked before tiles are left out (COARSE_AROUND, regions.sh)
 #   EXTRACT_RESERVE_GB=5 ...      check the extract's size first, keep 5 GB free (regions.sh)
 #
 # Size for the region (bbox in regions.sh):
@@ -36,12 +37,14 @@ leftovers() { find "${OUT%/*}" -maxdepth 1 \( -name 'terrain-raw-*' -o -name 'te
 # A recent extract can still have last month's smaller region. Check the
 # PMTiles v3 header and declared tile data before reusing or publishing it.
 check_terrain() {
-  python3 -I - "$1" "$TILES_BBOX" "$MAXZOOM" <<'PY'
-import os, struct, sys
-path, bbox, zoom = sys.argv[1:]
+  python3 -I - "$1" "$TILES_BBOX" "$MAXZOOM" "$COARSE_OUTSIDE" <<'PY'
+import gzip, json, os, struct, sys
+path, bbox, zoom, coarse = sys.argv[1:]
 with open(path, "rb") as f:
     h = f.read(127)
     size = os.fstat(f.fileno()).st_size
+    f.seek(int.from_bytes(h[24:32], "little"))
+    meta = f.read(int.from_bytes(h[32:40], "little"))
 if len(h) != 127 or h[:8] != b"PMTiles\x03" or h[99] != 4:
     sys.exit(f"{path}: expected a WebP PMTiles v3 archive")
 offset, length = struct.unpack_from("<QQ", h, 56)
@@ -53,6 +56,10 @@ w, s, e, n = struct.unpack_from("<4i", h, 102)
 west, south, east, north = [round(float(c) * 1e7) for c in bbox.split(",")]
 if w > west + 1 or s > south + 1 or e < east - 1 or n < north - 1:
     sys.exit(f"{path}: terrain does not cover {bbox}")
+# (a country may have come into the area where tiles were left out)
+left_out = json.loads((gzip.decompress(meta) if meta and h[97] == 2 else meta) or "{}").get("owm:coarser_tiles")
+if left_out and left_out != coarse:
+    sys.exit(f"{path}: tiles are left out by another rule: {left_out}")
 PY
 }
 if [[ ${1:-} == --check ]]; then check_terrain "$2"; exit; fi
@@ -88,6 +95,9 @@ if ((MAXZOOM >= 12)); then
     echo "==> terrain: no converter here, the extract is kept as it is (about a quarter larger)"
   fi
 fi
+# (without the converter nothing is left out)
+((convert)) || COARSE_OUTSIDE=""
+coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}"
 if [[ -z $TILES_REGION && -n "$(find "$RAW" -mtime -7 2>/dev/null)" ]] && check_terrain "$RAW"; then
   echo "==> Terrain extract of a run that was cut short (kept)"
   # the disk may have filled up since (extract_fits checks before a download)
@@ -111,7 +121,8 @@ else
 fi
 if ((convert)); then
   echo "==> Terrain: coarser height steps at z12"
-  "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp"
+  [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
+  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp"
   "$DATA/bin/pmtiles" verify "$OUT.tmp"
   [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
   mv "$OUT.tmp" "$OUT"

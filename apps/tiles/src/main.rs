@@ -16,8 +16,8 @@ use std::path::Path;
 const USAGE: &str = "usage: owm-tiles slim <in.pmtiles> <out.pmtiles> <threads> <keep.json>
        owm-tiles slim <url> <out.pmtiles> <threads> <keep.json> <west,south,east,north>
        owm-tiles terrain <in.pmtiles> <out.pmtiles> [threads]
-With COARSE_OUTSIDE=<zoom>:<west,south,east,north>[;…] both leave the deeper tiles out that touch none
-of these areas.";
+Before the command, --coarse-outside=<zoom>:<west,south,east,north>[;…] leaves the deeper tiles out
+that touch none of these areas.";
 
 fn main() {
     if let Err(e) = run() {
@@ -33,10 +33,10 @@ fn run() -> convert::Result<()> {
         Some(n) => n.parse().map_err(|_| USAGE),
         None => Ok(std::thread::available_parallelism().map_or(1, usize::from)),
     };
-    let coarse = std::env::var("COARSE_OUTSIDE").unwrap_or_default();
-    let rule = if coarse.is_empty() { None } else { Some(leave_out::Rule::parse(&coarse)?) };
+    let coarse = args.first().and_then(|a| a.strip_prefix("--coarse-outside="));
+    let rule = coarse.map(leave_out::Rule::parse).transpose()?;
     let rule = rule.as_ref();
-    match args[..] {
+    match args[usize::from(coarse.is_some())..] {
         ["slim", input, output, ref n, keep, ref area @ ..] => {
             let reader = match area {
                 [] => Reader::open(Path::new(input))?,

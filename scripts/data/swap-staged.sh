@@ -41,6 +41,7 @@
 # http://127.0.0.1:8080/api/transit, the gateway), HEALTH_TIMEOUT (600),
 # SEARCH_URL (http://127.0.0.1:2322 for the geocoder, :2323 for Photon), MOTIS_URL
 # (http://127.0.0.1:8095), VALHALLA_URL (http://127.0.0.1:8002), HEALTH_QUERY (Berlin),
+# WEB_URL (http://127.0.0.1:8080, the gateway: whether the web app can show tiles that were left out),
 # HEALTH_FROM / HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), DRY_RUN=1 (only print),
 # STAGED (the staged data's suffix: .next; import-transit.sh stages its own as .local,
 # refresh-transit.sh an upload as .upload),
@@ -462,6 +463,28 @@ swap_routing() {
   return 1
 }
 
+# An archive with tiles left out (docs/map-style.md#tiles-left-out) must not go into service while
+# the web app that runs is older than what it needs to show one (apps/web/public/coarser-tile.txt).
+marked_archive() {
+  python3 -I - "$1" <<'PY'
+import gzip, sys
+with open(sys.argv[1], "rb") as f:
+    h = f.read(127)
+    if len(h) != 127 or h[:7] != b"PMTiles":
+        sys.exit(1)
+    f.seek(int.from_bytes(h[24:32], "little"))
+    meta = f.read(int.from_bytes(h[32:40], "little"))
+sys.exit(b'"owm:coarser_tiles"' not in (gzip.decompress(meta) if meta and h[97] == 2 else meta))
+PY
+}
+web_app_shows() {
+  local web="${WEB_URL:-http://127.0.0.1:8080}"
+  marked_archive "$1" || return 0
+  [[ $(curl -fsS --max-time 20 "$web/coarser-tile.txt" || true) != owm:coarser ]] || return 0
+  echo "$1 has tiles left out, and the web app at $web can't show that: deploy a newer version first (docs/map-style.md#tiles-left-out)" >&2
+  return 1
+}
+
 # Check an entire stage before the first rename. An interrupted swap can have
 # moved some of these files already. Only accept the very same file there.
 swap_staged_tiles() {
@@ -488,6 +511,7 @@ swap_staged_tiles() {
       echo "missing or changed staged tile: $f. Repeat the tiles and fetch phases." >&2
       return 1
     fi
+    if [[ ${3:-} == check && $f == *.pmtiles ]]; then web_app_shows "$file" || return 1; fi
     [[ ${3:-} != check && -f $next/$f ]] || continue
     # (over a thousand small junction cells: not a line each)
     if [[ $f == junctions/* ]]; then [[ -d $DATA/tiles/junctions ]] || run mkdir "$DATA/tiles/junctions" || return 1

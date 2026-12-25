@@ -98,6 +98,24 @@ describe("regions.sh", () => {
     expect(timetables({ TRANSIT_COUNTRIES: "fr mc" })).toBe("fr mc");
   });
 
+  it("leaves deep tiles out only in what a country at the edge adds to the others' box", () => {
+    const coarse = (countries: string, env: Record<string, string> = {}) =>
+      execFileSync("bash", ["-euc", 'source "$1"; echo "$COARSE_OUTSIDE"', "bash", REGIONS], {
+        encoding: "utf8",
+        env: { ...process.env, OWM_COUNTRIES: countries, ...env },
+      }).trim();
+    // today's countries, alone, with others, and with others around it
+    for (const set of ["", FIRST_SEVEN, "tr", "all"]) expect(coarse(set), set).toBe("");
+    expect(coarse("de gr tr")).toBe("10:5.8,34.7,29.7,55.1;25.1,35.3,45.4,42.7");
+    expect(coarse("tr gr de")).toBe(coarse("de gr tr"));
+    // region-update.sh always names the box of the release: the countries' own
+    expect(coarse("de tr", { REGION_BBOX: region("de tr").box ?? "" })).toMatch(/^10:/);
+    expect(coarse("de tr", { REGION_BBOX: "5,35,45,56" })).toBe("");
+    expect(coarse("de tr", { TILES_REGION: "outline.geojson" })).toBe("");
+    expect(coarse("de tr", { COARSE_AROUND: "" })).toBe("");
+    expect(coarse("de gr", { COARSE_AROUND: "\ngr\n" })).toMatch(/^10:5.8,47.2,15.1,55.1;18.8/);
+  });
+
   it("stops a build on a country that is unknown, listed twice or missing", () => {
     for (const [countries, message] of [
       ["de xx", "not in EUROPE_TABLE: xx"],
