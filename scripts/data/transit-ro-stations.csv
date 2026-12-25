@@ -1009,7 +1009,7 @@ code,name,lat,lon,source
 42539,Gornești Mureș,46.67170,24.65689,rinf-shifted
 42541,Dumbrăvioara,46.64190,24.63961,wikidata
 42577,Târgu Mureș Nord,,,
-42606,Târgu Mureș,,,
+42606,Târgu Mureș,46.53311,24.54854,geonames
 42620,Azomureș,,,
 42644,Târgu Mureș Sud,46.50608,24.49579,aiga
 42670,G-ral N. Dăscălescu,46.49097,24.46240,rinf-shifted
@@ -1647,8 +1647,8 @@ code,name,lat,lon,source
 81107,Tuzla,44.00170,28.64520,rinf
 81119,Costinești,43.95780,28.63630,rinf
 81121,Pescăruș,43.91480,28.62780,rinf
-81133,Neptun (haltă),,,
-81171,Neptun,43.87180,28.59720,rinf
+81133,Neptun (haltă),43.87487,28.59731,geonames
+81171,Neptun,43.86017,28.57862,geonames
 81183,Mangalia,43.82218,28.58195,wikidata
 81640,Luica,44.22520,26.56383,rinf-shifted
 81664,Titan Sud,44.43449,26.18263,wikidata

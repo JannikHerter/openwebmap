@@ -63,6 +63,7 @@ SOURCES = [
     ("European Union Agency for Railways (ERA), RINF", "https://doi.org/10.5281/zenodo.16413403"),
     ("Agenția de Informații Geospațiale a Apărării",
      "https://data.gov.ro/dataset/denumiri-geografice-pentru-teritoriul-romaniei"),
+    ("GeoNames", "https://www.geonames.org/"),
     ("Wikidata", "https://www.wikidata.org/"),
 ]
 COMMAS = str.maketrans("şţŞŢ", "șțȘȚ")  # the files have cedillas, Romanian has commas

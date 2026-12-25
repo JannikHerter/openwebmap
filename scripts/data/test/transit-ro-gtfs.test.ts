@@ -198,7 +198,7 @@ describe("transit-ro-stations.csv", () => {
     expect(new Set(rows.map((r) => r.split(",")[0])).size).toBe(rows.length);
     for (const row of rows) {
       expect(row).toMatch(
-        /^\d+,[^,"]+,(,,|4[3-8]\.\d{5},2\d\.\d{5},(aiga|wikidata|rinf|rinf-shifted))$/,
+        /^\d+,[^,"]+,(,,|4[3-8]\.\d{5},2\d\.\d{5},(aiga|wikidata|geonames|rinf|rinf-shifted))$/,
       );
     }
   });
