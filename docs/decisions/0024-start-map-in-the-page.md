@@ -36,7 +36,8 @@ Looked at:
   instead of about 110 ms.
 - **The app's map takes over** (`src/first/handover.ts`): invisible at first, it follows the start
   map's camera, and appears once it has drawn the same view, also under a finger. The search
-  box hands over its text, cursor and results, not in the middle of a word.
+  box hands over its text, cursor and results, but not while somebody types: only 2 s after the
+  last key, or when they leave the box. On the phone the key that came as the boxes changed was lost.
 - **The app starts after the start map's first frame** (`startApp` in `first-plugin.ts`, a file of
   200 bytes). On a reload its files are on the phone already: it started right behind the drawing, and
   the browser showed the finished map only when the app was done.

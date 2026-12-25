@@ -284,7 +284,6 @@ test.each([
   touch(element, "touchstart", [300, 400]);
   scroll(element, 60, 0);
   const seen = camera();
-  // not in the middle of a word: the app's box waits a moment after the last letter
   const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() - ago);
   type("Kö");
   now.mockRestore();
@@ -293,6 +292,12 @@ test.each([
   const { lng, lat } = app.map.getCenter();
   expect(lng).toBeCloseTo(seen.center[0], 6);
   expect(lat).toBeCloseTo(seen.center[1], 6);
+  if (!ago) {
+    // while somebody types the keyboard stays with its box: a phone's loses a key as it changes
+    expect(document.activeElement).toBe(field());
+    const later = performance.now() + 2000;
+    vi.spyOn(performance, "now").mockImplementation(() => later);
+  }
   await waitFor(() => expect(app.$<HTMLInputElement>(".search-bar input")?.value).toBe("Kö"));
   expect(document.activeElement).toBe(app.$(".search-bar input"));
   await waitFor(() => expect(app.$(".place-results [role=option]")).not.toBeNull());

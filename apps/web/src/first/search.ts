@@ -9,7 +9,7 @@ export interface FirstSearch {
     /** The button that was pressed: 0 settings, 1 directions. */
     pressed?: number;
   };
-  /** Not in the middle of a word: a keyboard that composes one would lose it. */
+  /** Not while somebody types: a phone's keyboard loses the key that comes as the box changes. */
   whenQuiet(run: () => void): void;
   removeBar(): void;
   remove(): void;
@@ -21,7 +21,8 @@ interface Found {
 }
 
 const DEBOUNCE_MS = 120;
-const QUIET_MS = 300;
+/** Since the last key. On a phone 300 ms and more between two letters is normal. */
+const QUIET_MS = 2000;
 
 export function startSearch(
   texts: Texts,
@@ -148,6 +149,7 @@ export function startSearch(
   // a tap on the map: the list goes, and comes back with the cursor
   input.onblur = drop;
   input.onfocus = () => {
+    typed = performance.now();
     if (input.value && !chosen) search();
   };
   form.onsubmit = (e) => {
@@ -168,8 +170,8 @@ export function startSearch(
       ...(pressed === undefined ? {} : { pressed }),
     }),
     whenQuiet(run) {
-      const wait = typed + QUIET_MS - performance.now();
-      if (composing || wait > 0) setTimeout(() => this.whenQuiet(run), Math.max(wait, 50));
+      const typing = composing || performance.now() < typed + QUIET_MS;
+      if (typing && document.activeElement === input) setTimeout(() => this.whenQuiet(run), 100);
       else {
         // the cursor moves on to the app's box, the list stays until that has its own
         input.onblur = null;
