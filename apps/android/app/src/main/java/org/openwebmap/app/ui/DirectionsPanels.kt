@@ -134,6 +134,7 @@ import org.openwebmap.app.core.api.TransitGap
 import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.countryName
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
@@ -1498,13 +1499,26 @@ private fun RouteCard(
     }
 }
 
-/**
- * The heights along a bike or walking route: one line over a light wash, and what there is to
- * climb. A finger on it shows the distance and height there, with a dot at that point on the
- * map, until it lifts (web: ElevationChart.tsx, its `pointerleave`).
- */
+/** The heights along a bike or walking route. */
 @Composable
 private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationProfile, locale: Locale) {
+    val shapeKey = IdentityKey(route.shape)
+    val cum = remember(shapeKey) { cumulative(route.shape) }
+    ProfileChart(vm, profile, locale, shapeKey) { i ->
+        // the profile's distances scaled to the shape's own length
+        val total = profile.distancesM.last().takeIf { it > 0 } ?: 1.0
+        pointAlong(route.shape, cum, profile.distancesM[i] * ((cum.lastOrNull() ?: 0.0) / total)).point
+    }
+}
+
+/**
+ * Heights along a line: one line over a light wash, and what there is to climb. A finger on it
+ * shows the distance and height there, with a dot at that point on the map (`pointOf` a sample),
+ * until it lifts (web: ElevationChart.tsx `ProfileChart`, its `pointerleave`). `starts`: the
+ * samples a new line begins at, after a gap in a track.
+ */
+@Composable
+internal fun ProfileChart(vm: AppViewModel, profile: ElevationProfile, locale: Locale, shapeKey: IdentityKey<*>, starts: List<Int> = emptyList(), pointOf: (Int) -> LngLat) {
     val line = MaterialTheme.colorScheme.primary
     val crosshair = MaterialTheme.colorScheme.onSurfaceVariant
     val ring = MaterialTheme.colorScheme.surface
@@ -1513,22 +1527,19 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
     val total = profile.distancesM.last()
     val summary = stringResource(R.string.climbAndDescent, profile.ascentM.toString(), profile.descentM.toString())
     val range = stringResource(R.string.elevationRange, Math.round(low).toString(), Math.round(high).toString())
-    // the sample under the finger (the samples are evenly spaced: the nearest index directly)
+    // the sample under the finger
     val profileKey = IdentityKey(profile)
-    val shapeKey = IdentityKey(route.shape)
     var hover by remember(profileKey, shapeKey) { mutableStateOf<Int?>(null) }
     fun hoverAt(x: Float, width: Int) {
         if (width <= 0 || total <= 0) return
-        val d = x / width * total
-        val step = (profile.distancesM.getOrNull(1) ?: 30.0) - profile.distancesM[0]
-        hover = (d / (if (step > 0) step else 30.0)).roundToInt().coerceIn(0, profile.heightsM.lastIndex)
+        val d = (x / width * total).coerceIn(0.0, total)
+        val next = profile.distancesM.indexOfFirst { it >= d }.coerceAtLeast(0)
+        val before = (next - 1).coerceAtLeast(0)
+        hover = if (d - profile.distancesM[before] < profile.distancesM[next] - d) before else next
     }
-    val cum = remember(shapeKey) { cumulative(route.shape) }
     DisposableEffect(hover, shapeKey, profileKey) {
         hover?.let { i ->
-            // the profile's distances scaled to the shape's own length
-            val along = profile.distancesM[i] * ((cum.lastOrNull() ?: 0.0) / (total.takeIf { it > 0 } ?: 1.0))
-            vm.setSketch("elevation", listOf(Sketch.Dot(pointAlong(route.shape, cum, along).point, "elevation")))
+            vm.setSketch("elevation", listOf(Sketch.Dot(pointOf(i), "elevation")))
         }
         onDispose { vm.setSketch("elevation", emptyList()) }
     }
@@ -1574,11 +1585,13 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
             fun x(d: Double) = (d / total * size.width).toFloat()
             fun y(h: Double) = (size.height - (h - floor) / (top - floor) * size.height).toFloat()
             val path = Path()
+            val area = Path().apply { moveTo(0f, size.height) }
             profile.distancesM.forEachIndexed { i, d ->
-                if (i == 0) path.moveTo(x(d), y(profile.heightsM[i])) else path.lineTo(x(d), y(profile.heightsM[i]))
+                val at = Offset(x(d), y(profile.heightsM[i]))
+                if (i == 0 || i in starts) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y)
+                area.lineTo(at.x, at.y)
             }
-            val area = Path().apply {
-                addPath(path)
+            area.apply {
                 lineTo(size.width, size.height)
                 lineTo(0f, size.height)
                 close()

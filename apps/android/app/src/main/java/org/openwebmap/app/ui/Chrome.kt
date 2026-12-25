@@ -132,6 +132,8 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onShown = vm::offerShown, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
         LiveBanners(vm)
+        // (over an open place the map needs the room)
+        if (near == null) FileCard(vm)
     }
 }
 

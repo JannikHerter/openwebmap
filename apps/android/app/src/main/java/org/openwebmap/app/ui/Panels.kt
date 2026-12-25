@@ -225,6 +225,7 @@ internal fun PanelContent(
         Panel.SHARED_LIST -> SharedListPanel(vm, saved)
         Panel.HIKES -> ui.hikes?.let { HikesPanel(vm, it) }
         Panel.ADD_PLACE -> ui.addPlace?.let { AddPlacePanel(vm, it) }
+        Panel.FILE -> FilePanel(vm)
     }
 }
 
@@ -344,6 +345,7 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
             }
         }
         item { LiveBanners(vm) }
+        item { FileCard(vm) }
         item { ShortcutChips(vm, saved, scroll = false, onMap = false) }
         if (saved.recent.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.recent)) }

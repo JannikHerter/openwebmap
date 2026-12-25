@@ -5,6 +5,9 @@ package org.openwebmap.app.core.importer
  * importer/xml.ts. Not Android's XmlPullParser: it refuses a whole file for one unescaped "&", and
  * both apps have to read the same files the same way. Nothing in a file is ever fetched or
  * expanded: a DOCTYPE and its entities are skipped.
+ *
+ * No regular expression for a tag or a number: on Android each one is a call into native code, and a
+ * recording of 100,000 points needs seven a point. It took over 10 seconds.
  */
 
 internal interface XmlReader {
@@ -25,9 +28,8 @@ private class Element(val name: String) {
     val text = StringBuilder()
 }
 
-private val TAG_NAME = Regex("^[^\\s/]+")
-
-internal fun readXml(xml: String, reader: XmlReader) {
+/** Returns whether the file is whole: one that ends in the middle leaves tags open. */
+internal fun readXml(xml: String, reader: XmlReader): Boolean {
     val open = ArrayList<Element>()
     fun close() {
         val done = open.removeAt(open.lastIndex)
@@ -65,12 +67,13 @@ internal fun readXml(xml: String, reader: XmlReader) {
             }
             continue
         }
-        val name = TAG_NAME.find(body)?.value ?: continue
+        val name = body.takeWhile { !it.isWhitespace() && it != '/' }.ifEmpty { null } ?: continue
         require(open.size < MAX_DEPTH) { "XML: too deep" }
         reader.open(name, { attributeOf(body, it) }, top?.name.orEmpty())
         open += Element(name)
         if (body.endsWith("/")) close()
     }
+    return open.isEmpty()
 }
 
 /** The ">" that ends a tag: not one in an attribute. */
@@ -87,15 +90,25 @@ private fun tagEnd(xml: String, from: Int): Int {
     return -1
 }
 
-/** (compiled once: a track has two for every point) */
-private val ATTRIBUTES = HashMap<String, Regex>()
-
+/** The text of an attribute: ` name = "…"` or `'…'`, whatever case the name has. */
 private fun attributeOf(tag: String, name: String): String? {
-    val pattern = synchronized(ATTRIBUTES) {
-        ATTRIBUTES.getOrPut(name) { Regex("\\s$name\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", RegexOption.IGNORE_CASE) }
+    fun afterSpace(from: Int): Int {
+        var i = from
+        while (i < tag.length && tag[i].isWhitespace()) i++
+        return i
     }
-    val m = pattern.find(tag) ?: return null
-    return unescapeXml(m.groups[1]?.value ?: m.groups[2]?.value.orEmpty())
+    var at = tag.indexOf(name, 1, ignoreCase = true)
+    while (at > 0) {
+        val equals = afterSpace(at + name.length)
+        if (tag[at - 1].isWhitespace() && tag.getOrNull(equals) == '=') {
+            val start = afterSpace(equals + 1)
+            val quote = tag.getOrNull(start)
+            val end = if (quote == '"' || quote == '\'') tag.indexOf(quote, start + 1) else -1
+            if (end >= 0) return unescapeXml(tag.substring(start + 1, end))
+        }
+        at = tag.indexOf(name, at + 1, ignoreCase = true)
+    }
+    return null
 }
 
 private val ENTITIES = mapOf("lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "amp" to "&", "nbsp" to " ")

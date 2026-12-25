@@ -1390,4 +1390,38 @@
     <string name="offlineBoxUnavailable">Zone indisponible. Vérifiez la connexion ou déplacez le cadre.</string>
     <string name="offlineBoxSaved">Cette zone est déjà sur ce téléphone.</string>
     <string name="offlineBoxStored">%1$s · carte et itinéraires, sans recherche</string>
+    <!-- a GPX, KML or GeoJSON file that is looked at (FileUi.kt) -->
+    <string name="openFile">Ouvrir un fichier GPX, KML ou GeoJSON</string>
+    <string name="fileHint">Le fichier n’est pas envoyé. Il reste sur la carte jusqu’à ce que vous le fermiez ou redémarriez l’application.</string>
+    <string name="fileClose">Fermer le fichier</string>
+    <string name="fileNothing">Ce fichier ne contient rien à afficher sur la carte. Les fichiers GPX, KML, KMZ et GeoJSON fonctionnent.</string>
+    <string name="fileTooBig">Ce fichier est trop volumineux : %1$s Mo et %2$s points au maximum sont affichés.</string>
+    <string name="fileDamaged">Ce fichier est endommagé et n’a pas pu être lu entièrement.</string>
+    <string name="fileTrackN">Trace %1$s</string>
+    <string name="fileAreaN">Surface %1$s</string>
+    <string name="fileContents">Dans ce fichier</string>
+    <string name="fileMore">Et %1$s de plus : touchez-les sur la carte.</string>
+    <string name="fileHeightsTerrain">Altitudes : relief</string>
+    <string name="fileHeightsFile">Altitudes : fichier</string>
+    <string name="fileHeightsFailed">Les altitudes ne peuvent pas être chargées pour le moment.</string>
+    <string name="fileHeightsNone">Aucune altitude n’est connue pour cette trace.</string>
+    <string name="fileFollow">Suivre par les routes et chemins</string>
+    <string name="fileFollowHint">L’itinéraire prend les routes et chemins les plus proches de la trace ; là où il n’y en a pas, il s’en écarte. Pour cela, les points de la trace sont envoyés à notre serveur.</string>
+    <string name="fileSavePlaces">Enregistrer les lieux…</string>
+    <string name="fileShow">Afficher sur la carte</string>
+    <plurals name="fileTracks">
+        <item quantity="one">%1$d trace</item>
+        <item quantity="many">%1$d traces</item>
+        <item quantity="other">%1$d traces</item>
+    </plurals>
+    <plurals name="fileAreas">
+        <item quantity="one">%1$d surface</item>
+        <item quantity="many">%1$d surfaces</item>
+        <item quantity="other">%1$d surfaces</item>
+    </plurals>
+    <plurals name="fileGaps">
+        <item quantity="one">Avec %1$d interruption, non comptée dans la longueur</item>
+        <item quantity="many">Avec %1$d interruptions, non comptées dans la longueur</item>
+        <item quantity="other">Avec %1$d interruptions, non comptées dans la longueur</item>
+    </plurals>
 </resources>

@@ -212,6 +212,19 @@ import org.openwebmap.app.core.trip.meetingRadiusKm
 import org.openwebmap.app.core.trip.parseJunctionNumbers
 import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.openwebmap.app.core.file.OpenFile
+import org.openwebmap.app.core.file.OpenedFile
+import org.openwebmap.app.core.file.TrackProfile
+import org.openwebmap.app.core.file.boundsOf
+import org.openwebmap.app.core.file.followable
+import org.openwebmap.app.core.file.openFile
+import org.openwebmap.app.core.file.profileOf
+import org.openwebmap.app.core.file.sample
+import org.openwebmap.app.core.file.terrainHeights
+import org.openwebmap.app.core.importer.Shape
+import org.openwebmap.app.map.terrainDem
 import org.openwebmap.app.core.importer.parseTrack
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.zoneAt
@@ -320,7 +333,7 @@ import kotlin.math.pow
 import androidx.annotation.StringRes
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, EVENT, SAVED, SAVED_LIST, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, EVENT, SAVED, SAVED_LIST, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE, FILE }
 
 /**
  * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
@@ -2980,15 +2993,188 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _fileImport = MutableStateFlow<FileImport?>(null)
     val fileImport: StateFlow<FileImport?> = _fileImport.asStateFlow()
     private var importJob: Job? = null
+    /** What the files being imported are called: the headline when they are looked at instead. */
+    private var importNames = emptyList<String>()
 
     /** Reads the files the user picked; nothing is saved before `saveImport`. */
     fun importFiles(files: () -> List<PickedFile>) {
         importJob?.cancel()
         _fileImport.value = FileImport.Reading
         importJob = viewModelScope.launch {
-            val read = withContext(Dispatchers.IO) { readFiles(files()) { ensureActive() } }
-            _fileImport.value = if (read.items.isEmpty()) FileImport.Empty(read) else FileImport.Review(ImportReview(read))
+            val (names, read) = readPicked(files)
+            importNames = names
+            when {
+                read.items.isNotEmpty() -> _fileImport.value = FileImport.Review(ImportReview(read))
+                // nothing to save, but something to look at
+                read.drawing.isNotEmpty() -> showImported(read)
+                else -> _fileImport.value = FileImport.Empty(read)
+            }
         }
+    }
+
+    private suspend fun readPicked(files: () -> List<PickedFile>): Pair<List<String>, Imported> = withContext(Dispatchers.IO) {
+        val picked = files()
+        picked.map { it.name } to readFiles(picked) { ensureActive() }
+    }
+
+    /** What the last import was says nothing any more, where its status is shown again. */
+    private fun forgetImport() = _fileImport.update { if (it is FileImport.Empty || it is FileImport.Saved) null else it }
+
+    // ---- a file to look at (web: src/file) -------------------------------------------------------
+
+    private val _file = c.openedFile
+    val file: StateFlow<OpenedFile?> = _file.asStateFlow()
+
+    /** A file on its way: being read, or why it can't be shown. */
+    sealed interface FileOpening {
+        data object Reading : FileOpening
+        data class Failed(val read: Imported) : FileOpening
+    }
+
+    private val _fileOpening = MutableStateFlow<FileOpening?>(null)
+    val fileOpening: StateFlow<FileOpening?> = _fileOpening.asStateFlow()
+    private var openingJob: Job? = null
+
+    /**
+     * Reads files and shows what is in them, or says why not. `incoming`: another app opened them
+     * with this one, or shared them to it.
+     */
+    fun openFiles(incoming: Boolean = false, files: () -> List<PickedFile>) {
+        if (nav.value != null) {
+            _notices.trySend(Notice.TRIP_RUNNING)
+            return
+        }
+        openingJob?.cancel()
+        _fileOpening.value = FileOpening.Reading
+        openingJob = viewModelScope.launch {
+            val (names, read) = readPicked(files)
+            val opened = withContext(c.compute) { openFile(names, read, places.value.saved) }
+            _fileOpening.value = if (opened == null && read.items.isEmpty()) FileOpening.Failed(read) else null
+            if (_fileOpening.value != null) return@launch
+            if (incoming) home()
+            if (opened != null) return@launch show(opened)
+            // a list without positions (Google's): nothing to look at, but the search can find its places
+            push(Panel.SAVED)
+            importNames = names
+            _fileImport.value = FileImport.Review(ImportReview(read))
+        }
+    }
+
+    fun dismissFileOpening() {
+        openingJob?.cancel()
+        _fileOpening.value = null
+    }
+
+    /** Looks at what an import has read, instead of saving its places. */
+    fun showImported(read: Imported) {
+        show(openFile(importNames, read, places.value.saved) ?: return)
+    }
+
+    private fun show(opened: OpenFile) {
+        // (also a review that was left open: it is of other files)
+        closeImport()
+        forgetHeights()
+        _file.value = OpenedFile(opened, opened.firstTrack)
+        showFile()
+    }
+
+    /** The file's panel, with all of it on the map. */
+    fun showFile() {
+        val shown = _file.value?.file ?: return
+        push(Panel.FILE)
+        fitFile(shown.drawing, shown.places.map { it.lngLat })
+    }
+
+    private fun fitFile(shapes: List<Shape>, points: List<LngLat> = emptyList()) {
+        // the file, not where the phone is: no longer following it
+        _ui.update { it.copy(following = false) }
+        boundsOf(shapes, points)?.let { _camera.trySend(CameraCommand.Fit(it)) }
+    }
+
+    /** `fromMap`: its line was tapped, so the map stays where it is. */
+    fun selectInFile(index: Int, fromMap: Boolean = false) {
+        val shape = _file.value?.file?.drawing?.getOrNull(index) ?: return
+        _file.update { it?.copy(shape = index) }
+        if (_ui.value.panel != Panel.FILE) push(Panel.FILE)
+        if (!fromMap) fitFile(listOf(shape))
+    }
+
+    /** A place of the file: the user's own saved one, if it is that. */
+    fun showFilePlace(index: Int, moveMap: Boolean = true) {
+        val place = _file.value?.file?.places?.getOrNull(index) ?: return
+        showPlace(ownOr(place), moveMap = moveMap)
+    }
+
+    fun closeFile() {
+        if (_ui.value.panel == Panel.FILE) back()
+        _ui.update { it.copy(stack = it.stack - Panel.FILE) }
+        forgetHeights()
+        _file.value = null
+    }
+
+    /** The importer's review of the file's places. */
+    fun reviewFilePlaces() {
+        val shown = _file.value?.file ?: return
+        importJob?.cancel()
+        _fileImport.value = FileImport.Review(ImportReview(shown.read))
+    }
+
+    /** A track's height profiles: with our `terrain` once that is there (`load`), and the file's `own`. */
+    data class TrackHeights(val load: Load, val own: TrackProfile? = null, val terrain: TrackProfile? = null)
+
+    private val _fileHeights = MutableStateFlow<Map<Shape, TrackHeights>>(emptyMap())
+    val fileHeights: StateFlow<Map<Shape, TrackHeights>> = _fileHeights.asStateFlow()
+    private var heightsWork = heightsScope()
+
+    private fun heightsScope() = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
+
+    private fun forgetHeights() {
+        heightsWork.cancel()
+        heightsWork = heightsScope()
+        _fileHeights.value = emptyMap()
+    }
+
+    /** Reads the terrain along a track, once: again only when that failed. */
+    fun loadFileHeights(shape: Shape) {
+        val known = _fileHeights.value[shape]
+        if (known != null && known.load != Load.ERROR) return
+        fun set(heights: TrackHeights) = _fileHeights.update { it + (shape to heights) }
+        set(TrackHeights(Load.LOADING, known?.own))
+        heightsWork.launch {
+            val samples = withContext(c.compute) { sample(shape.lines) }
+            val own = withContext(c.compute) { samples.heightsM?.let { profileOf(samples, it) } }
+            set(TrackHeights(Load.LOADING, own))
+            val read = try {
+                withContext(c.compute) { terrainHeights(samples.points, terrainDem(c.http)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            set(
+                if (read == null) TrackHeights(Load.ERROR, own)
+                else TrackHeights(Load.DONE, own, withContext(c.compute) { profileOf(samples, read) }),
+            )
+        }
+    }
+
+    /** A trip along the selected track, by the roads and paths near it. */
+    fun followFile(mode: TravelMode, startName: String, endName: String): TrackResult {
+        val shown = _file.value ?: return TrackResult.INVALID
+        val track = followable(shown.file.drawing.getOrNull(shown.shape ?: -1)?.lines.orEmpty())
+        if (track.size < 2) return TrackResult.INVALID
+        if (lineLength(track) > MAX_TRACK_M) return TrackResult.TOO_LONG
+        c.settings.update { it.copy(mode = mode, transit = false) }
+        _ui.update {
+            it.copy(
+                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
+                tripTime = null, arriveBy = false, linkOptions = null, tripOnly = false, outing = null,
+                following = false, // a moving position must not pull the map away from the route
+            )
+        }
+        push(Panel.DIRECTIONS)
+        setTrack(track, startName, endName)
+        return TrackResult.OK
     }
 
     fun changeImport(change: (ImportReview) -> ImportReview) =
@@ -3103,10 +3289,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun ownOr(place: Place): Place =
         c.places.places.value.saved.firstOrNull { placeKey(it.place) == placeKey(place) }?.place ?: place
 
-    fun openSaved() = push(Panel.SAVED)
+    fun openSaved() {
+        forgetImport()
+        push(Panel.SAVED)
+    }
     fun openSettings() {
-        // what became of the last import is no news any more
-        _fileImport.update { if (it is FileImport.Empty || it is FileImport.Saved) null else it }
+        forgetImport()
         push(Panel.SETTINGS)
     }
 

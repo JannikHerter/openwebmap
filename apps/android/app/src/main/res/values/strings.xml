@@ -1398,4 +1398,35 @@
     <string name="offlineBoxUnavailable">Area unavailable. Check your connection or move the frame.</string>
     <string name="offlineBoxSaved">This area is already on this phone.</string>
     <string name="offlineBoxStored">%1$s · map and routes, no search</string>
+    <!-- a GPX, KML or GeoJSON file that is looked at (FileUi.kt) -->
+    <string name="openFile">Open a GPX, KML or GeoJSON file</string>
+    <string name="fileHint">The file isn’t uploaded. It stays on the map until you close it or restart the app.</string>
+    <string name="fileClose">Close file</string>
+    <string name="fileNothing">There is nothing in this file to show on the map. GPX, KML, KMZ and GeoJSON files work.</string>
+    <string name="fileTooBig">This file is too big: up to %1$s MB and %2$s points are shown.</string>
+    <string name="fileDamaged">This file is damaged and couldn’t be read completely.</string>
+    <string name="fileTrackN">Track %1$s</string>
+    <string name="fileAreaN">Area %1$s</string>
+    <string name="fileContents">In this file</string>
+    <string name="fileMore">And %1$s more: tap them on the map.</string>
+    <string name="fileHeightsTerrain">Heights: terrain model</string>
+    <string name="fileHeightsFile">Heights: file</string>
+    <string name="fileHeightsFailed">The heights can’t be loaded at the moment.</string>
+    <string name="fileHeightsNone">No heights are known for this track.</string>
+    <string name="fileFollow">Follow on roads and paths</string>
+    <string name="fileFollowHint">Directions keep to the roads and paths closest to the track; where there are none, they differ from it. For this, the track’s points are sent to our server.</string>
+    <string name="fileSavePlaces">Save places…</string>
+    <string name="fileShow">Show on the map</string>
+    <plurals name="fileTracks">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+    <plurals name="fileAreas">
+        <item quantity="one">%1$d area</item>
+        <item quantity="other">%1$d areas</item>
+    </plurals>
+    <plurals name="fileGaps">
+        <item quantity="one">With %1$d gap, not counted in the length</item>
+        <item quantity="other">With %1$d gaps, not counted in the length</item>
+    </plurals>
 </resources>

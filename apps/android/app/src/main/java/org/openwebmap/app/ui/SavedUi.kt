@@ -93,6 +93,9 @@ fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
     }
     Column {
         PanelHeader(stringResource(R.string.savedPlaces), onBack = { vm.back() }, actions = { if (lists.isEmpty()) share() })
+        // (a list without positions was opened as a file: the importer reviews it. Not in the list below,
+        // which drops what is scrolled out of view)
+        Box(Modifier.padding(horizontal = 16.dp)) { FileImportStatus(vm) }
         LazyColumn(Modifier.testTag("savedList")) {
             if (groups.isEmpty()) item { StatusRow(stringResource(R.string.noSavedPlaces)) }
             items(lists, key = { "list-${it.list}" }) { group -> ListRow(vm, group, shown = group.list !in saved.hiddenLists) }
@@ -118,6 +121,7 @@ fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            item(key = "openFile") { OpenFileButton(vm) }
             if (saved.recent.isNotEmpty()) {
                 item {
                     // "Clear" on the title's line (the title has room above it, the button doesn't)

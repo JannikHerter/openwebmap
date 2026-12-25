@@ -104,6 +104,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import java.util.Locale
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -2511,6 +2513,245 @@ open class AppFlowTest : AppTest() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.importFiles { listOf(PickedFile("holiday.jpg") { byteArrayOf(1, 2, 3).inputStream() }) } }
         waitForTag("importOutcome")
         scrollToInSheet("importOutcome").assertTextContains(app.getString(R.string.importNone))
+    }
+
+    // ---- a file to look at (the web app's file/openFile.app.test.ts) ------------------------------
+
+    /** Two parts of 700 m each with 1.2 km between them, another track, and a place. */
+    private val recording = """<gpx xmlns="http://www.topografix.com/GPX/1/1">
+        <wpt lat="50.931" lon="6.951"><name>Meeting point</name></wpt>
+        <trk><name>Along the Rhine &lt;b&gt;</name>
+          <trkseg><trkpt lat="50.93" lon="6.95"><ele>50</ele></trkpt><trkpt lat="50.93" lon="6.96"><ele>90</ele></trkpt></trkseg>
+          <trkseg><trkpt lat="50.94" lon="6.97"><ele>60</ele></trkpt><trkpt lat="50.94" lon="6.98"><ele>60</ele></trkpt></trkseg>
+        </trk>
+        <trk><trkseg><trkpt lat="50.95" lon="6.95"/><trkpt lat="50.95" lon="6.99"/></trkseg></trk></gpx>"""
+
+    private fun AppViewModel.open(vararg files: Pair<String, String>) = InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        openFiles { files.map { (name, text) -> PickedFile(name) { text.byteInputStream() } } }
+    }
+
+    /** A row of the file's list, which has only the rows in view. */
+    private fun tapInFile(name: String) {
+        compose.onNodeWithTag("fileContents").performScrollToNode(hasText(name))
+        tap(hasText(name) and hasClickAction())
+    }
+
+    private fun plural(id: Int, n: Int) = app.resources.getQuantityString(id, n, n)
+
+    @Test
+    fun aFileIsLookedAtAndNothingOfItIsSaved() {
+        launch()
+        val vm = vm()
+        vm.open("Sunday.gpx" to recording)
+        waitForTag("filePanel")
+        waitForText("Sunday")
+        waitForText("${plural(R.plurals.fileTracks, 2)} · ${plural(R.plurals.timelinePlaces, 1)}")
+        // its names are text, and the way across the gap counts neither for the length nor for the climb
+        waitForText("Along the Rhine <b>")
+        compose.onNodeWithTag("fileLength").assertTextContains(formatDistance(1402.0, Locale.ENGLISH))
+        waitForText(plural(R.plurals.fileGaps, 1))
+        // the terrain can't be read here: the file's own heights stand in, and it says whose they are
+        waitForTag("heightsAgain")
+        waitForText(app.getString(R.string.fileHeightsFile))
+        waitForText(app.getString(R.string.climbAndDescent, "36", "0"))
+        saveScreen("file")
+        val terrain = java.util.concurrent.atomic.AtomicInteger()
+        fakeHttp().onTerrainRequest = { terrain.incrementAndGet() }
+        tap("heightsAgain")
+        compose.waitUntil(5_000) { terrain.get() > 0 }
+
+        // the other track, in the list and by its line on the map
+        tapInFile(app.getString(R.string.fileTrackN, "2"))
+        compose.waitUntil(5_000) { vm.file.value?.shape == 1 }
+        waitForText(app.getString(R.string.fileHeightsFailed))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.home() }
+        waitForTag("fileCard")
+        saveScreen("file-home")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.selectInFile(0, fromMap = true) }
+        waitForTag("filePanel")
+        assertEquals(0, vm.file.value?.shape)
+
+        // the map has each part as a line of its own, until the file is closed
+        fun drawn() = onMap { map, _ -> Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-file")).shown?.features().orEmpty() }
+        compose.waitUntil(5_000) { drawn().count { it.geometry() is org.maplibre.geojson.LineString } == 3 }
+        compose.onNodeWithTag("fileClose").performClick()
+        compose.waitUntil(5_000) { drawn().isEmpty() }
+        assertEquals(null, vm.file.value)
+        assertEquals(Panel.HOME, vm.ui.value.panel)
+        assertEquals(0, shown("fileCard"))
+        assertEquals(emptyList<SavedPlace>(), app.container.places.places.value.saved)
+    }
+
+    @Test
+    fun aFilesTrackIsFollowedByTheRoadsNearIt() {
+        launch()
+        val vm = vm()
+        vm.open("Sunday.gpx" to recording)
+        waitForTag("filePanel")
+        // nothing is sent before the user asks for it
+        assertEquals(0, fakeHttp().trackRequests.size)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.locate() }
+        compose.waitUntil(5_000) { vm.ui.value.following }
+        tap("fileFollow:BIKE")
+        waitForTag("routeSummary")
+        // the map shows the route, and the next position doesn't pull it away
+        assertFalse(vm.ui.value.following)
+        assertEquals(TravelMode.BIKE, vm.prefs.value.mode)
+        assertTrue(fakeHttp().trackRequests.any { "\"costing\":\"bicycle\"" in it })
+        // the file stays: under the trip, and one step back
+        assertTrue(vm.file.value != null)
+        pressBack()
+        waitForTag("filePanel")
+
+        val far = """<gpx><trk><trkseg><trkpt lat="50" lon="6"/><trkpt lat="53" lon="6"/></trkseg></trk></gpx>"""
+        val asked = fakeHttp().trackRequests.size
+        vm.open("Far.gpx" to far)
+        waitForText("Far")
+        tap("fileFollow:CAR")
+        waitForTag("fileTooLong")
+        assertEquals(asked, fakeHttp().trackRequests.size)
+        assertEquals(TravelMode.BIKE, vm.prefs.value.mode)
+    }
+
+    @Test
+    fun aFilesPlacesAreSavedOnlyThroughTheReview() {
+        launch()
+        val vm = vm()
+        fun saved() = app.container.places.places.value.saved
+        vm.open("Sunday.gpx" to recording)
+        waitForTag("filePanel")
+        tapInFile("Meeting point")
+        waitForTag("placePanel")
+        pressBack()
+        waitForTag("filePanel")
+        assertEquals(emptyList<SavedPlace>(), saved())
+        tap("fileSavePlaces")
+        waitForTag("importDialog")
+        assertEquals(emptyList<SavedPlace>(), saved())
+        compose.onNodeWithTag("importSave").performClick()
+        compose.waitUntil(5_000) { saved().map { it.place.name } == listOf("Meeting point") }
+        waitForText(plural(R.plurals.importedN, 1))
+        assertEquals(Panel.FILE, vm.ui.value.panel)
+    }
+
+    @Test
+    fun aFileThatCantBeShownSaysWhyAndTheOpenOneStays() {
+        launch()
+        val vm = vm()
+        vm.open("Sunday.gpx" to recording)
+        waitForTag("filePanel")
+        fun refuses(text: String, vararg files: Pair<String, String>) {
+            vm.open(*files)
+            waitForTag("fileOpeningText")
+            compose.onNodeWithTag("fileOpeningText").assertTextContains(text)
+            compose.onNodeWithTag("fileOpeningClose").performClick()
+            compose.waitUntil(5_000) { shown("fileOpening") == 0 }
+            assertEquals("Sunday", vm.file.value?.file?.name)
+        }
+        refuses(app.getString(R.string.fileNothing), "holiday.jpg" to "\u0001\u0002\u0003")
+        refuses(app.getString(R.string.fileNothing), "empty.gpx" to "")
+        refuses(app.getString(R.string.fileDamaged), "broken.gpx" to "<gpx><trk><trkseg>")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.openFiles { listOf(PickedFile("gone.gpx") { throw java.io.IOException() }) } }
+        waitForTag("fileOpeningText")
+        compose.onNodeWithTag("fileOpeningClose").performClick()
+    }
+
+    @Test
+    fun theImporterShowsAFileWithNothingButTracks() {
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        val only = """<gpx><trk><name>Ridge</name><trkseg><trkpt lat="50.93" lon="6.95"/><trkpt lat="50.93" lon="6.96"/></trkseg></trk></gpx>"""
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.importFiles { listOf(PickedFile("Hike.gpx") { only.byteInputStream() }) } }
+        waitForTag("filePanel")
+        waitForText("Ridge")
+        // one with both is reviewed, and can be looked at from there
+        pressBack()
+        waitForTag("settingsPanel")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.importFiles { listOf(PickedFile("Sunday.gpx") { recording.byteInputStream() }) } }
+        waitForTag("importDialog")
+        compose.onNodeWithTag("importShow").performClick()
+        waitForText("Along the Rhine <b>")
+        assertEquals("Sunday", vm.file.value?.file?.name)
+        assertEquals(0, shown("importDialog"))
+    }
+
+    /** What another app hands over: a file behind an address of its own. */
+    private fun handedOver(address: String, text: String = recording): Uri = Uri.parse(address).also {
+        shadowOf(app.contentResolver).registerInputStreamSupplier(it) { text.byteInputStream() }
+    }
+
+    @Test
+    fun aFileFromAnotherAppIsOpened() {
+        val opened = handedOver("content://files.example/downloads/Mail.gpx")
+        launch(Intent(Intent.ACTION_VIEW).setDataAndType(opened, "application/octet-stream").setClass(app, MainActivity::class.java))
+        waitForTag("filePanel")
+        waitForText("Mail")
+        pressBack()
+        waitForTag("fileCard")
+        // that was in the other app's task: it is also there when the app is opened from its icon
+        scenario!!.close()
+        launch()
+        waitForTag("fileCard")
+        waitForText("Mail")
+    }
+
+    @Test
+    fun aFileWithoutPositionsIsReviewedAlsoOverALongList() {
+        val many = List(40) { SavedPlace(Place("node/$it", "Place $it", LngLat(6.9 + it / 1000.0, 50.9))) }
+        app.container.places.update { it.copy(saved = many) }
+        launch()
+        vm().open("Köln.csv" to "Title,Note,URL\nNirgendwo,,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x2")
+        waitForTag("importDialog")
+        assertEquals(Panel.SAVED, vm().ui.value.panel)
+        assertEquals(0, shown("filePanel"))
+    }
+
+    @Test
+    fun aFileIsSharedToTheApp() {
+        val shared = handedOver("content://files.example/7")
+        launch(Intent(Intent.ACTION_SEND).setType("application/gpx+xml").putExtra(Intent.EXTRA_STREAM, shared).setClass(app, MainActivity::class.java))
+        waitForTag("filePanel")
+        waitForText("Along the Rhine <b>")
+    }
+
+    @Test
+    fun onlyFilesOtherAppsHandOverAreRead() {
+        val file = Uri.parse("content://files.example/1")
+        fun send(type: String) = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, file)
+        assertEquals(listOf(file), filesFrom(Intent(Intent.ACTION_VIEW, file)))
+        assertEquals(listOf(file), filesFrom(send("application/gpx+xml")))
+        assertEquals(listOf(file, file), filesFrom(Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(file, file))))
+        // a text is a place or an address, also with a picture
+        assertEquals(emptyList<Uri>(), filesFrom(send("text/plain").putExtra(Intent.EXTRA_TEXT, "Kölner Dom")))
+        // an address of the app's own files, or a link
+        assertEquals(emptyList<Uri>(), filesFrom(Intent(Intent.ACTION_VIEW, Uri.parse("file:///data/data/org.openwebmap.app/files/places.json"))))
+        assertEquals(emptyList<Uri>(), filesFrom(Intent(Intent.ACTION_VIEW, Uri.parse("geo:50.9,6.9"))))
+        assertEquals(emptyList<Uri>(), filesFrom(null))
+    }
+
+    @Test
+    fun theSystemOffersTheAppForTheseFilesOnly() {
+        fun offered(address: String, type: String) = app.packageManager
+            .queryIntentActivities(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(address), type).addCategory(Intent.CATEGORY_DEFAULT), 0)
+            .any { it.activityInfo.packageName == app.packageName }
+        val generic = "application/octet-stream"
+        // (names in capitals go by `pathSuffix`, which Robolectric doesn't read from the manifest)
+        assertTrue(offered("content://mail/7", "application/gpx+xml"))
+        // Android's own Files app has no type for GPX, and gives a number instead of the name
+        assertTrue(offered("content://com.android.providers.downloads.documents/document/53", generic))
+        for (name in listOf("hike.gpx", "2026-05-03 hike v1.2.gpx", "tour.kml", "tour.kmz", "area.geojson")) {
+            for (type in listOf(generic, "text/xml", "application/json")) assertTrue("$name $type", offered("content://files/" + Uri.encode(name), type))
+        }
+        for ((address, type) in listOf("content://files/a.pdf" to "application/pdf", "content://files/a.gpx.zip" to "application/zip", "content://files/a.jpg" to "image/jpeg", "content://mail/7" to "text/xml")) {
+            assertFalse(address, offered(address, type))
+        }
+        fun shared(type: String) = app.packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND).setType(type).addCategory(Intent.CATEGORY_DEFAULT), 0)
+            .any { it.activityInfo.packageName == app.packageName }
+        assertTrue(shared("application/gpx+xml"))
+        assertFalse(shared(generic))
+        assertFalse(shared("image/jpeg"))
     }
 
     @Test
