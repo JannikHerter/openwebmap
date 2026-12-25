@@ -55,6 +55,7 @@ import { DirectionsImport } from "./ui/DirectionsImport.tsx";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
+import { InLayerStack, LayerStack } from "./ui/LayerLegend.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { isMobile, SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
@@ -81,6 +82,7 @@ const SavedPanel = lazyNamed(() => import("./place/SavedPanel.tsx"), "SavedPanel
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
+const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
@@ -611,7 +613,9 @@ function Panel({
         </main>
         {small ? (
           <ErrorBoundary>
-            <TripCard />
+            <InLayerStack alert>
+              <TripCard />
+            </InLayerStack>
           </ErrorBoundary>
         ) : null}
       </>
@@ -661,6 +665,12 @@ function Panel({
       </div>
     </main>
   );
+}
+
+/** The legends of the style's own layers: their code comes with the first one that is on. */
+function StyleLegends() {
+  const [{ transit, hiking, cycling, contours, indoor }] = useMapLayers();
+  return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
 }
 
 /** Sun and shade on the streets: its code is loaded when it is first switched on. */
@@ -748,6 +758,10 @@ export function App() {
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>
           <IndoorLevels />
+          <ErrorBoundary>
+            <StyleLegends />
+          </ErrorBoundary>
+          <LayerStack />
           <RoutePopups />
           <LiveViewer />
           <TransferImport />
