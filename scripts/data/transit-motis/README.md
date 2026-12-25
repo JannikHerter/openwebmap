@@ -347,6 +347,82 @@ same trips (later ones for "arrive by"), each asked alone, p50 / p95. For the sl
   afterwards. No connection is lost, the next page has it (10 of 475,000 random questions, all with a stop at one end or a
   longest travel time).
 
+## Equal arrival and departure times once
+
+`nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop
+one with the arrivals of all the line's vehicles and one with their departures, two bytes per vehicle. Most vehicles leave in the minute they
+arrive, so for 91 % of the arrivals the two columns were the same. Now such a stop has one column. Searches read these
+times all the time, so this is memory the server really needs, not just a smaller file.
+
+A bit per stop says whether it has one column (`route_stop_columns` in `include/nigiri/route_stop_times.h`; 64 stops with the line, more
+of them in blocks). The place of a column follows from counting the bits before it. Everything reads the times through
+`event_times_at_stop()` and `event_mam()`, and the search's inner loop does the same count (`route_times` in `raptor.h`). Delays
+aren't affected: a changed trip has its own arrivals and departures in the real-time timetable.
+
+@@NUMBERS@@
+
+**This changes the file format.** The image from before can't read a new `tt.bin`, and the new image can't read an old one. Both say
+`invalid static version` and stop, they never read it wrongly (cista compares a hash of all the timetable's types). So a server changes
+the image and the timetable **together**. The swap of the daily import only restarts MOTIS with the image it runs, and puts yesterday's
+timetable back when that fails. To switch, on the server:
+
+```bash
+old=localhost/openwebmap-motis:2.11.4-mmap
+docker tag "$old" "$old-before-times"                     # 1. keep the old image under a name of its own,
+cp -al data/transit/live data/transit/live-before-times   #    and its timetable (hard links: no extra space at first)
+# 2. load the new image (docker load) and have an import made with it staged
+# 3. swap the folder and recreate the container in one go: a restart keeps the old image
+docker compose -f infra/docker-compose.yml stop motis     #    (with the -f files this server uses)
+mv data/transit/live data/transit/live.old && mv data/transit/live.upload data/transit/live
+docker compose -f infra/docker-compose.yml up -d motis
+```
+
+**The way back** is the old image together with the old folder: `MOTIS_IMAGE=…-before-times` in `infra/.env`, `live-before-times` back to
+`live`, `up -d motis`. Until the import builds with the older patches again, its uploads can't be used: the swap refuses them.
+## Several departures in one request
+
+`nigiri.departures.patch` and `motis.departures.patch` are ours: one request to `POST /api/v6/plan`
+may carry up to a dozen departures to the same destination, each with stops, a time and a longest
+travel time of its own. The transit service asks for the ways on after [missed
+changes](../../../docs/data-sources/transit.md#missed-changes) with it.
+
+- **Request:** `departures: [{time, maxTravelTime, fromOffsets}]` in the body, next to `toOffsets`,
+  with `directModes=` empty, no `arriveBy` and no `numLegAlternatives` (MOTIS would look for a leg's
+  alternatives from the request's stops, not from the departure's).
+- **Answer:** `departure` on every itinerary is the index of its departure.
+  `debugOutput.n_departures` is how many were searched. `departuresTimeout` (milliseconds, in the
+  body) ends the request between two of them. A single search of nigiri's doesn't look at the time, so
+  none starts if the longest one so far wouldn't fit in: an answer that comes too late would lose
+  what the others found.
+- **An older MOTIS** ignores the field and leaves `n_departures` out. The service then asks for one
+  departure at a time, as it used to (`Motis.departures`), until it restarts.
+
+Each departure is a search of its own and finds what it would find alone. Only the preparation is
+shared: the destination's stops, the lower bounds of the travel times to them, and the memory. That
+was more than a quarter of the work. What takes longer than 0.1 s is finished by up to four threads,
+as four requests at a time were before. Departures without a `maxTravelTime` get them from the start:
+these are long searches. All requests together get at most half as many extra threads as there are
+processors, but never fewer than the three of one request. There's no [search with less
+time](#search-by-time-first-then-back) first, because these searches have a short time limit anyway.
+
+Tried and left out (129 plans with 1,025 departures, the timetable with France, 2026-12-24):
+
+- **One search back from the destination**, to leave out the stops that are of no use to the
+  forward searches. It alone looked up about as many departures as all the forward searches
+  together, also when it only went where somebody could be by then.
+- **30 minutes first, then two hours:** 3 to 18 % more work.
+- **8, 12 or 24 hours before no limit**, in the second request: 2 % less with all trains, up to 11 %
+  more with regional ones.
+- **The [search by time](#search-by-time-first-then-back) first**, then the search by rounds until an
+  hour after the earliest arrival: the same ways on, but as much work as a search each. Only in the
+  second request: 2 to 4 % more.
+- **Keeping the lower bounds** for the second request of a plan: 2 to 3 % less.
+
+The ways on after those 1,025 departures were all as good as with a search each, in 70 % (all trains)
+to 75 % (regional) of the processor time with one thread. nigiri's test asks for random departures on
+150 random timetables, half of them with delayed and cancelled trips, and compares each with a search
+of its own.
+
 ## Optional build: compact import
 
 `MOTIS_COMPACT_IMPORT=1` (off by default) allocates GTFS Flex, frequency, stay-seated and

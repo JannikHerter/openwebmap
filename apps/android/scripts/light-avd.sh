@@ -43,7 +43,7 @@ if [[ ${OWM_HEAVY_LOCKED:-} != 1 ]]; then
 fi
 prepare
 devices="$(adb devices)"
-if grep -q "^$serial[[:space:]]" <<<"$devices"; then
+if grep -q "^${serial}[[:space:]]" <<<"$devices"; then
   echo "$serial already in use" >&2
   exit 1
 fi
