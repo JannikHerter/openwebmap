@@ -5,7 +5,7 @@ import type { GbfsStore } from "./store.ts";
 /** Before a poller that broke is started again. */
 const RESTART_MS = 60_000;
 /** Feeds without a plan near them are looked at this often: to know where they are. */
-const IDLE_INTERVAL_S = 6 * 3600;
+export const IDLE_INTERVAL_S = 6 * 3600;
 /** After a plan near a feed it is polled this long. */
 const HOT_S = 20 * 60;
 

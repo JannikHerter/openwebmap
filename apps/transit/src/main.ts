@@ -11,6 +11,7 @@ import { loadFeedList } from "./gbfs/poller.ts";
 import { pollInWorker } from "./gbfs/polling.ts";
 import { GbfsStore } from "./gbfs/store.ts";
 import type { FeedConfig } from "./gbfs/types.ts";
+import { feedDomain } from "./gbfs/urls.ts";
 import { groundHeights } from "./heights.ts";
 import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
@@ -104,7 +105,8 @@ const deps: AppDeps = {
   ...(store
     ? {
         rental: new RentalPlanner(store, motis, valhalla),
-        sharingStatus: () => store?.status(),
+        sharingStatus: () => store?.status() ?? [],
+        sharingHosts: new Map(sharingFeeds.map((f) => [f.id, feedDomain(f.url)])),
         sharingCredits: sharingCredits(sharingFeeds),
         sharingPublishers: () => sharingPublishers(sharingFeeds, store?.status() ?? []),
       }

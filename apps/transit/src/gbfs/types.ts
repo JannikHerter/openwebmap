@@ -81,6 +81,8 @@ export interface FeedStatus {
   systemName?: string;
   /** ISO time: the newest `last_updated` of the feed's files. */
   lastUpdate?: string;
+  /** ISO time of its newest station or vehicle status with something in it. */
+  liveAt?: string;
   /** Vehicles in vehicle_status / free_bike_status (0 when that file is stale). */
   vehicles: number;
   stations: number;

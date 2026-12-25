@@ -1,25 +1,30 @@
+import type { FeedsResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
 import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
+import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { readableNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
-import { type RtAnswer, readCopy } from "./realtime.ts";
+import { type RtRelay, readCopy } from "./realtime.ts";
 import type { SharingCredits, SharingPublisher } from "./sharing-credits.ts";
 import { creditVehicles } from "./sharing-credits.ts";
+import { transitSources } from "./sources.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
 export interface AppDeps extends PlanDeps {
   addOccupancy?: (plan: MotisPlan) => void;
-  /** GBFS status for /health (feeds, vehicles, last update). */
-  sharingStatus?: () => unknown;
-  /** The realtime feeds MOTIS fetches from here (realtime.ts), and their status for /health. */
-  realtime?: { get: (id: string) => RtAnswer; status: () => unknown };
+  /** GBFS status for /health and /v1/sources (feeds, vehicles, last update). */
+  sharingStatus?: () => ReturnType<GbfsStore["status"]>;
+  /** Feed id → the domain its system is asked at (gbfs/urls.ts), which /v1/sources groups by. */
+  sharingHosts?: ReadonlyMap<string, string>;
+  /** The realtime feeds MOTIS fetches from here (realtime.ts), and their status (the same two). */
+  realtime?: Pick<RtRelay, "get" | "status">;
   /** Who publishes the running import's timetables (credits.ts). */
   credits?: CreditedFeed[];
   /** Who publishes each sharing system's data, and all of them for the credits page. */
@@ -174,6 +179,13 @@ export function createApp(deps: AppDeps): Hono {
       200,
       { "cache-control": "public, max-age=3600", vary: "Accept-Language" },
     ),
+  );
+
+  // How the live feeds are doing (sources.ts): the monitor reports the ones that are too old
+  app.get("/api/v1/sources", (c) =>
+    c.json<FeedsResponse>({
+      sources: transitSources(deps.realtime?.status(), deps.sharingStatus?.(), deps.sharingHosts),
+    }),
   );
 
   // Where a Tour to a goal can start and end, with hiking times (tourstarts.ts)

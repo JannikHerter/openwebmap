@@ -418,6 +418,7 @@ describe("GbfsStore.status / fromSnapshot", () => {
       feedId: "nextbikele",
       systemName: "nextbike Leipzig",
       lastUpdate: "2026-11-27T07:51:25.000Z",
+      liveAt: "2026-11-27T07:51:25.000Z",
       vehicles: 12,
       stations: 4,
       zones: 3,
@@ -435,6 +436,20 @@ describe("GbfsStore.status / fromSnapshot", () => {
     const store = new GbfsStore({ now: () => NOW });
     store.update("x", packFeed({ lastUpdated: 1e20 }));
     expect(store.status()[0]?.lastUpdate).toBeUndefined();
+  });
+
+  it("a system without any vehicle and station has no news, however fresh the answer", () => {
+    const store = new GbfsStore({ now: () => NOW });
+    const live = (feed: ParsedFeed) => {
+      store.update("x", packFeed({ lastUpdated: NOW, ...feed }));
+      return store.status()[0]?.liveAt;
+    };
+    const full = parsedFixture("nextbikele", NOW);
+    expect(live({ vehicleStatus: [], vehicleStatusAt: NOW })).toBeUndefined();
+    const { stationStatus, stationStatusAt = 0 } = full;
+    // (statuses alone don't say where the stations are)
+    expect(live({ stationStatus: stationStatus ?? [], stationStatusAt })).toBeUndefined();
+    expect(live(full)).toBeDefined();
   });
 
   it("loads a saved snapshot (never stale)", async () => {

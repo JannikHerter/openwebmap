@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChargeConnectors, PlugType } from "@openwebmap/shared";
+import { feedOf } from "../feeds.ts";
 import { evseKey, type FeedLocation, forEachJsonArrayItem } from "./parse.ts";
 import type { ChargingStore } from "./store.ts";
 
@@ -413,6 +414,7 @@ export const BFE_STATES_MAX_AGE_MS = 15 * 60_000;
 
 /** Polls both files and keeps the last good copy of each on disk for a restart. */
 export class BfeFeed {
+  private readonly status = { sites: feedOf("bfe"), live: feedOf("bfe-live") };
   private sites: BfeSite[] = [];
   private states = new Map<string, string>();
   /** When the charge points and the states were fetched (ms). */
@@ -478,6 +480,7 @@ export class BfeFeed {
       if (!data) return false;
       this.sites = parseBfeData(data.body);
       this.dataAt = data.mtime.getTime();
+      if (this.sites.length) this.status.sites.ok(this.sites.length, { at: this.dataAt });
       const status = read("status", BFE_STATES_MAX_AGE_MS);
       if (status) {
         this.states = parseBfeStatus(status.body);
@@ -522,6 +525,7 @@ export class BfeFeed {
     if (!sites.length) throw new Error("BFE charge points: none parsed");
     this.sites = sites;
     this.dataAt = at;
+    this.status.sites.ok(sites.length);
     this.save("data", body, at);
     this.publish();
   }
@@ -536,8 +540,13 @@ export class BfeFeed {
     if (!states.size) throw new Error("BFE states: none parsed");
     this.states = states;
     this.statesAt = at;
+    this.status.live.ok(states.size, { dataAt: at });
     this.save("status", body, at);
     this.publish();
+  }
+
+  feeds() {
+    return Object.values(this.status);
   }
 
   start(): void {
@@ -547,7 +556,8 @@ export class BfeFeed {
     const cached = this.loadCached();
     if (cached) log(`${this.sites.length} sites from cache`);
     const data = () =>
-      this.refreshData()
+      this.status.sites
+        .watch(() => this.refreshData())
         .then(() => log(`${this.sites.length} sites`))
         .catch(warn);
     // a failed poll keeps the last counts until they are too old, then the sites go without
@@ -561,10 +571,12 @@ export class BfeFeed {
         void data();
         return;
       }
-      void this.refreshStatus().catch((err: unknown) => {
-        warn(err);
-        this.publish();
-      });
+      void this.status.live
+        .watch(() => this.refreshStatus())
+        .catch((err: unknown) => {
+          warn(err);
+          this.publish();
+        });
     };
     // a cached file younger than the interval: parsed now (loadCached), downloaded again when
     // it is due, not at each restart (nor with the other feeds' work at the start: a parse of

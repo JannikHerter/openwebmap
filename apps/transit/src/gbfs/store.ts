@@ -920,10 +920,17 @@ export class GbfsStore {
       const feed = this.feeds.get(feedId);
       const error = this.errors.get(feedId);
       const lastUpdate = isoTime(feed?.times.lastUpdated);
+      const { vehicleStatus, stationInformation, stationStatus } = feed?.parts ?? {};
+      const live = [
+        ...(vehicleStatus?.count ? [feed?.times.vehicleStatusAt] : []),
+        ...(stationInformation?.count && stationStatus?.count ? [feed?.times.stationStatusAt] : []),
+      ].filter((t) => t !== undefined);
+      const liveAt = live.length ? isoTime(Math.max(...live)) : undefined;
       return {
         feedId,
         ...(feed && { systemName: feed.parts.systemInformation?.name || feedId }),
         ...(lastUpdate && { lastUpdate }),
+        ...(liveAt && { liveAt }),
         vehicles:
           feed && this.age.vehiclesFresh(feed.times) ? (feed.parts.vehicleStatus?.count ?? 0) : 0,
         stations: feed?.parts.stationInformation?.count ?? 0,

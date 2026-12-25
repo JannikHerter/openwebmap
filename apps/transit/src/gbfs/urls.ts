@@ -64,6 +64,12 @@ export function registrableDomain(host: string): string | undefined {
   return labels.slice(-n).join(".");
 }
 
+/** The domain of a feed's address, for people: "nextbike.net". */
+export function feedDomain(feedUrl: string): string {
+  const host = hostOf(new URL(feedUrl));
+  return registrableDomain(host) ?? host;
+}
+
 function isSpecialName(host: string): boolean {
   if (host === "localhost" || !host.includes(".")) return true;
   return SPECIAL_SUFFIXES.some((s) => host.endsWith(s));
