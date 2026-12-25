@@ -88,6 +88,7 @@
   "transitNoCities": "{country} : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes manquent encore. Il peut exister de meilleurs trajets que ceux affichés.",
   "routeError": "Le calcul d'itinéraire n'est pas disponible pour le moment.",
   "transitError": "La planification en transports en commun n'est pas disponible pour le moment.",
+  "transitBusy": "De nombreux trajets sont recherchés en ce moment. Réessayez dans un instant.",
   "fastest": "Le plus rapide",
   "shortest": "Le plus court",
   "viaRoads": "par {roads}",
