@@ -102,6 +102,10 @@ build() {
     echo "region.inputs is missing or disagrees with regions.sh — run scripts/data/download.sh osm" >&2
     exit 1
   fi
+  if [[ $(cat "$CUR/region.closed-ferries" 2>/dev/null) != "${CLOSED_FERRY_PAIRS[*]}" ]]; then
+    echo "region.osm.pbf was made with other CLOSED_FERRIES than regions.sh has — run scripts/data/download.sh osm" >&2
+    exit 1
+  fi
   local variant="${VALHALLA_BUILD_IMAGE:-patched}" build_image="$IMAGE"
   case "$variant" in
     patched | upstream) ;;
@@ -148,6 +152,7 @@ build() {
   fi
   ln "$CUR/region.osm.pbf" "$NEXT/region.osm.pbf" 2>/dev/null || cp "$CUR/region.osm.pbf" "$NEXT/"
   cp -p "$CUR/region.inputs" "$NEXT/"
+  [[ ! -s $CUR/region.closed-ferries ]] || cp -p "$CUR/region.closed-ferries" "$NEXT/"
 
   [[ -s "$CUR/timezones.sqlite" ]] && cp "$CUR/timezones.sqlite" "$NEXT/" && log "reusing timezones.sqlite"
   local admins_stamp="$REGION_STAMP"

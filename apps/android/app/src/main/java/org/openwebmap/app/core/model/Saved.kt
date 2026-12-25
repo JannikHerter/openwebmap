@@ -5,7 +5,8 @@ import org.openwebmap.app.core.geo.distanceM
 
 /* Saved places and recent searches: pure list operations (the web app's place/saved.ts). */
 
-const val MAX_SAVED = 100
+/** As the web app's, where a browser's storage sets it: a list that is full here fits there too. */
+const val MAX_SAVED = 3000
 const val MAX_RECENT = 20
 const val MAX_NOTE = 1000
 const val MAX_LIST_NAME = 60
@@ -37,17 +38,12 @@ fun groupByList(saved: List<SavedPlace>): List<SavedGroup> {
 }
 
 /**
- * Saves a place (first in the list) unless it is saved already. A full list drops its oldest
- * place, never home or work, and never more than that one: a list over the limit (imported
- * before imports kept to it) stays as long as it is.
+ * Saves a place (first in the list) unless it is saved already. Null when the list is full: no
+ * place is ever dropped to make room for another.
  */
-fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace> {
+fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace>? {
     if (saved.any { it.place.id == place.id }) return saved
-    val next = (listOf(SavedPlace(place)) + saved).toMutableList()
-    if (next.size <= MAX_SAVED) return next
-    val oldest = (next.size - 1 downTo 1).firstOrNull { next[it].label == null }
-    if (oldest != null) next.removeAt(oldest)
-    return next
+    return if (saved.size < MAX_SAVED) listOf(SavedPlace(place)) + saved else null
 }
 
 /**
@@ -208,13 +204,13 @@ fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.
 
 /**
  * Makes the place home or work (saving it if needed), or takes the label away again when it
- * already has it. Only one place has each label.
+ * already has it. Only one place has each label. Null when there is no room to save it.
  */
-fun withLabel(saved: List<SavedPlace>, place: Place, label: PlaceLabel): List<SavedPlace> {
+fun withLabel(saved: List<SavedPlace>, place: Place, label: PlaceLabel): List<SavedPlace>? {
     if (saved.firstOrNull { it.place.id == place.id }?.label == label) {
         return saved.map { if (it.place.id == place.id) it.copy(label = null) else it }
     }
-    return withSaved(saved, place).map {
+    return withSaved(saved, place)?.map {
         when {
             it.place.id == place.id -> it.copy(label = label)
             it.label == label -> it.copy(label = null)

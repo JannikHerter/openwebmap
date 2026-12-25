@@ -11,6 +11,9 @@
 # Settings: ~/.config/openwebmap/monitor.env (MONITOR_PING_URL=…); the site from OWM_SITE in
 # infra/.env. A check that fails is tried once more after 30 s before it counts: the daily
 # timetable swap restarts MOTIS for ~20 s.
+#
+# Data feeds that are too old (scripts/monitor/feeds.py) are in the report too, but aren't a
+# failed check: the site works. They go to a ping URL of their own, FEEDS_PING_URL.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -22,6 +25,7 @@ SITE="${OWM_SITE:-$(sed -n 's/^OWM_SITE=//p' "$ROOT/infra/.env" 2>/dev/null | ta
 BASE="https://$SITE"
 DISK_MAX="${MONITOR_DISK_MAX:-85}"     # % of / in use
 CERT_MIN_DAYS="${MONITOR_CERT_DAYS:-14}" # Caddy renews 30 days before expiry
+FEEDS_STATE="${MONITOR_STATE_DIR:-$HOME/.local/state/openwebmap}/feeds.json"
 # Berlin Hbf → Potsdam Hbf, as swap-staged.sh checks
 FROM="${HEALTH_FROM:-52.5251,13.3694}" TO="${HEALTH_TO:-52.3916,13.0670}"
 TMP="$(mktemp -d)"
@@ -114,6 +118,21 @@ data_age() {
   DATA_OLDEST=$oldest
 }
 
+# Which data feeds of the services are too old. Not a check either: feeds.py's report goes to
+# FEEDS_PING_URL (below), so that a dead feed is a mail of its own and doesn't hide an outage.
+feeds_age() {
+  local s asks=()
+  for s in traffic places transit; do
+    get "$BASE/api/$s/v1/sources" >"$TMP/$s.json" 2>/dev/null &
+    asks+=($!)
+  done
+  wait "${asks[@]}"
+  python3 -I "$ROOT/scripts/monitor/feeds.py" "$FEEDS_STATE" "$TMP/feeds-state" \
+    traffic="$TMP/traffic.json" places="$TMP/places.json" transit="$TMP/transit.json" \
+    >"$TMP/feeds" 2>&1
+  FEEDS_RESULT=$?
+}
+
 CHECKS=(page search route transit places tiles traffic cert disk containers)
 declare -A detail
 failed=()
@@ -132,6 +151,7 @@ if [[ ${#failed[@]} -gt 0 ]]; then
   failed=("${again[@]}")
 fi
 
+feeds_age
 {
   if [[ ${#failed[@]} -eq 0 ]]; then echo "OK $SITE"; else echo "FAILED $SITE: ${failed[*]}"; fi
   for c in "${CHECKS[@]}"; do
@@ -142,6 +162,7 @@ fi
   data_age
   echo "data: $DATA_DETAIL old (update due from ${MONITOR_DATA_MAX_DAYS:-35} d)"
   echo "$DATA_OLDEST" >"$TMP/data-oldest"
+  cat "$TMP/feeds"
   [[ -f /var/run/reboot-required ]] && echo "note: a reboot is pending (/var/run/reboot-required)"
 } | tee "$TMP/report"
 
@@ -157,6 +178,23 @@ if [[ ${1:-} != dry ]]; then
   if [[ -n ${DATA_PING_URL:-} ]] && (( $(cat "$TMP/data-oldest") < ${MONITOR_DATA_MAX_DAYS:-35} )); then
     curl -fsS --max-time 10 --retry 3 -o /dev/null --data-binary @"$TMP/report" \
       "${DATA_PING_URL%/}" || echo "could not report to the data ping URL" >&2
+  fi
+  ping_feeds() { # suffix
+    curl -fsS --max-time 10 --retry 3 -o /dev/null --data-binary @"$TMP/feeds" "${FEEDS_PING_URL%/}$1"
+  }
+  # the new state only once the report has arrived: else the next run reports the same again
+  reported=1
+  if [[ -n ${FEEDS_PING_URL:-} ]]; then
+    case $FEEDS_RESULT in
+      0) ping_feeds "" ;;
+      3) ping_feeds /fail ;;
+      # the ping service mails when a check changes, and this one is down already: up first
+      4) ping_feeds "" && ping_feeds /fail ;;
+      *) false ;;
+    esac || { reported=0; echo "could not report to the feeds ping URL" >&2; }
+  fi
+  if (( reported )) && [[ -f $TMP/feeds-state ]]; then
+    mkdir -p "${FEEDS_STATE%/*}" && mv "$TMP/feeds-state" "$FEEDS_STATE"
   fi
 fi
 [[ ${#failed[@]} -eq 0 ]]

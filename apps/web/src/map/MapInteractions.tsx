@@ -3,16 +3,10 @@ import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { type Dispatch, useEffect, useLayoutEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { language, t } from "../lib/i18n.ts";
-import { readStored } from "../lib/storage.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import { OVERTURE_SOURCE } from "../place/overture.ts";
-import {
-  resolveTapped,
-  type SavedPlace,
-  savedTapped,
-  useSaved,
-  withResolved,
-} from "../place/saved.ts";
+import { resolveTapped, savedTapped, withResolved } from "../place/saved.ts";
+import { changeSaved, readSaved } from "../place/savedStore.ts";
 import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
@@ -198,7 +192,6 @@ export function MapInteractions() {
   const { picking, waypoints, view, place, measure, pendingLabel } = useAppState();
   const panelView = usePanelView();
   const dispatch = useDispatch();
-  const [, setSaved] = useSaved();
   const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel });
   stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel };
 
@@ -234,7 +227,7 @@ export function MapInteractions() {
       const house = building && houseIn(nearby, building);
       if (house) {
         // saved while the lookup ran: the bookmark is that house too
-        setSaved((prev) => withResolved(prev, pin.id, house));
+        changeSaved((prev) => withResolved(prev, pin.id, house));
         dispatch({ type: "showPlace", place: house });
         return;
       }
@@ -429,7 +422,7 @@ export function MapInteractions() {
         // saved already: that one at once (its star filled), also offline. A nameless one
         // ("Bicycle parking") only by its own spot, not by a name others of its kind share.
         // Saved as a bare label of the map (offline): still asked of the index below
-        const savedPlaces = readStored<SavedPlace[]>("saved", []);
+        const savedPlaces = readSaved();
         const known = poi.named
           ? savedTapped(name, tapped, savedPlaces)
           : savedPlaces.find((p) => p.id === provisionalId);
@@ -468,7 +461,7 @@ export function MapInteractions() {
             return;
           }
           // saved while the lookup ran (or before, offline): the bookmark goes where the card goes
-          setSaved((prev) => withResolved(prev, card.id, enriched));
+          changeSaved((prev) => withResolved(prev, card.id, enriched));
           dispatch({ type: "showPlace", place: enriched });
         }
       }
@@ -520,7 +513,7 @@ export function MapInteractions() {
       onLeave();
       menu.remove();
     };
-  }, [map, dispatch, setSaved]);
+  }, [map, dispatch]);
 
   useEffect(() => {
     if (!map) return;

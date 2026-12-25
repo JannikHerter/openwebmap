@@ -1,4 +1,5 @@
 import type { WarningSeverity, WeatherWarning } from "@openwebmap/shared";
+import { type Feed, meteoalarmFeed } from "../feeds.ts";
 import { readCapped } from "../proxy.ts";
 import { type CodeAreas, loadCodeAreas } from "./meteoalarm-areas.ts";
 import { type Shape, shapeOf } from "./shapes.ts";
@@ -322,6 +323,7 @@ export function parseCap(
 }
 
 interface Country extends Member {
+  feed: Feed;
   /** By file URL: every file is read once while the feed names it. */
   alerts: Map<string, Alert>;
   /** Warnings the feed names that couldn't be placed (only a code). */
@@ -345,6 +347,10 @@ const MAX_CAP_BYTES = 4_000_000;
 /** Bounds what a feed gone wrong can put in memory; all of Europe on a stormy day is far below. */
 const MAX_FILES_PER_COUNTRY = 5_000;
 const MAX_POINTS = 3_000_000;
+
+/** The country a feed is of (the first: Liechtenstein's warnings are in Switzerland's). */
+const codeOf = (slug: string) =>
+  Object.keys(METEOALARM_MEMBERS).find((c) => METEOALARM_MEMBERS[c]?.slug === slug) ?? "eu";
 
 export class MeteoAlarm {
   private codesOfCountries: readonly string[] = [];
@@ -372,6 +378,7 @@ export class MeteoAlarm {
       (m) =>
         had.get(m.slug) ?? {
           ...m,
+          feed: meteoalarmFeed(codeOf(m.slug), m.slug, m.service),
           alerts: new Map(),
           unplaced: 0,
           nextAt: 0,
@@ -380,6 +387,10 @@ export class MeteoAlarm {
         },
     );
     this.reloadAreas?.();
+  }
+
+  feeds(): Feed[] {
+    return this.countries.map((c) => c.feed);
   }
 
   /** The warnings that haven't ended. */
@@ -459,6 +470,8 @@ export class MeteoAlarm {
     country.unplaced = unplaced;
     this.points = 0;
     for (const c of this.countries) for (const a of c.alerts.values()) this.points += pointsOf(a);
+    // (a file or two that can't be read: the country's warnings still come)
+    if (errors.length * 2 <= listed.length) country.feed.ok(country.alerts.size);
     if (errors.length)
       throw new Error(`${errors.length} of ${listed.length} files not read, e.g. ${errors[0]}`);
   }
@@ -470,7 +483,7 @@ export class MeteoAlarm {
         if (country.busy || country.nextAt > now) return;
         country.busy = true;
         try {
-          await this.refresh(country, now);
+          await country.feed.watch(() => this.refresh(country, now));
           country.failures = 0;
           country.nextAt = now + POLL_MS;
         } catch (err) {

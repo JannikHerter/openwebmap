@@ -33,7 +33,7 @@ beforeEach(() => {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
-    "GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nOVERTURE_COUNTRIES=(DE NL)\n",
+    `GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nCLOSED_FERRY_PAIRS=(\${PAIRS:-})\nOVERTURE_COUNTRIES=(DE NL)\n`,
   );
   writeFileSync(
     join(root, "scripts/data/download.sh"),
@@ -148,6 +148,20 @@ describe("build-routing.sh", () => {
     expect(calls()).not.toContain("docker compose");
     expect(config("build.json")).toEqual({ max_cache_size: 200_000_000 });
     expect(config("valhalla.json")).toEqual({ max_cache_size: 1_000_000_000 });
+  });
+
+  it("takes the list of closed ferries along, and builds no extract made with another", async () => {
+    const list = "region.closed-ferries";
+    const other = await buildRouting({ PAIRS: "cy-tr" });
+    expect(other.code).toBe(1);
+    expect(other.out).toContain("run scripts/data/download.sh osm");
+    expect(calls()).not.toContain("docker run");
+    writeFileSync(join(root, "data/valhalla", list), "cy-tr\n");
+    const same = await buildRouting({ PAIRS: "cy-tr" });
+    expect(same.code, same.out).toBe(0);
+    expect(readFileSync(join(root, "data/valhalla-next", list), "utf8")).toBe("cy-tr\n");
+    // opened again
+    expect((await buildRouting()).code).toBe(1);
   });
 
   it("builds with the patched image, the bounds with the service's, the rest with upstream's", async () => {

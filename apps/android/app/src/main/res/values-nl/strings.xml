@@ -296,6 +296,8 @@
     <string name="photoCredit">Foto: %1$s</string>
     <string name="photoOf">Foto van %1$s</string>
     <string name="placeRemoved">%1$s verwijderd</string>
+    <string name="savedFull">Niet bewaard: je hebt al %1$s bewaarde plaatsen, meer passen er niet. Verwijder eerst een plaats die je niet meer nodig hebt.</string>
+    <string name="savedNotStored">Je bewaarde plaatsen konden niet worden opgeslagen: de opslag van deze telefoon is vol. De laatste wijzigingen gaan verloren als de app sluit. Maak ruimte vrij en bewaar daarna opnieuw.</string>
     <string name="platform">Spoor %1$s</string>
     <string name="platformChanged">Spoor %1$s (gewijzigd)</string>
     <string name="pointMoved">%1$s verplaatst naar positie %2$s van %3$s</string>
@@ -758,6 +760,7 @@
     <string name="exportGeoJSON">Bewaarde plaatsen exporteren (GeoJSON)</string>
     <string name="exportGPX">Bewaarde plaatsen exporteren (GPX)</string>
     <string name="transferSend">Naar ander apparaat sturen</string>
+    <string name="transferTooLong">Te veel plaatsen voor een link. Gebruik in plaats daarvan de export als bestand.</string>
     <string name="importPlaces">Plaatsen importeren (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s plaatsen geïmporteerd.</string>
     <string name="importNone">Geen nieuwe plaatsen gevonden in dit bestand.</string>
@@ -773,6 +776,7 @@
     <string name="shareListNoHome">Thuis en werk worden weggelaten.</string>
     <string name="shareListNotes">Mijn notities meesturen</string>
     <string name="shareListLong">Deze link is lang: sommige apps knippen lange berichten af (Telegram, sms). Laat de notities weg of stuur de lijst als bestand.</string>
+    <string name="shareListTooMany">Deze lijst heeft %1$s plaatsen, in een link passen er hoogstens %2$s. Splits de lijst of exporteer je plaatsen als bestand in de instellingen.</string>
     <string name="sharedList">Gedeelde lijst</string>
     <string name="sharedListPlaces">%1$s plaatsen</string>
     <string name="sharedListOnePlace">1 plaats</string>
