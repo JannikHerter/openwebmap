@@ -235,7 +235,15 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
     assert_eq!(is_in(8, &river(12_000.0, ", addr:city=Trier")), (true, false));
     assert_eq!(is_in(4, &river(12_000.0, "")), (true, false));
 
-    let postal = area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), "boundary=postal_code, ref=54290");
+    // a part of the city that is longer than its border here says; the line between two cities; an island
+    let long = |what| area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), what);
+    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=11, name=Au")), (true, true));
+    let mut line = river(12_000.0, "");
+    line.tags = tags("boundary=administrative, admin_level=8, name=Trier - Konz");
+    assert_eq!(is_in(8, &line), (false, false));
+    assert_eq!(is_in(8, &long("place=island, name=Werth")), (false, false));
+
+    let postal = long("boundary=postal_code, ref=54290");
     let answer = ask("de", std::slice::from_ref(&postal), &[], &postal);
     assert_eq!(postcode(&answer), Some("54290"));
 }

@@ -131,7 +131,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | house | what has a number, a building, and everything people visit: shops, offices, sights, sports grounds, also a tree or a spring |
 | locality | farms, neighbourhoods, squares, named housing or industrial estates (`landuse=residential`, `industrial`, …) |
 | district, city | settlements: a village is a city if it gives its municipality the name. Borders: as their settlement ([one place](#one-place-twice-on-the-map)), else by the role of their level |
-| other | water, forest, fields, peaks, parks, nature reserves |
+| other | water, forest, fields, peaks, parks, nature reserves, islands |
 
 Only a house has a street from the houses and roads around it; a village or a forest isn't on a street. A city, county or state has a
 postcode only if it says so itself, because the one at its centre isn't the only one.

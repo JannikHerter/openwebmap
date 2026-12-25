@@ -744,7 +744,7 @@ impl<'a> Case<'a> {
             Some("county" | "district") => return Kind::County,
             Some("state" | "province" | "region") => return Kind::State,
             Some("country") => return Kind::Country,
-            Some("postcode") => return Kind::Other,
+            Some("postcode" | "island" | "islet" | "archipelago") => return Kind::Other,
             _ => {}
         }
         let green = |v| ["park", "garden", "nature_reserve", "common"].contains(&v);
@@ -808,10 +808,12 @@ impl<'a> Case<'a> {
             && self.e.is_in(s.at, area)
     }
 
-    /// Whether the object is a border in a municipality, one that nobody writes in an address included.
+    /// Whether the object is the border of something in a municipality, one that nobody writes in an address included. (Not
+    /// one line of a border: that runs between two.)
     fn is_local_border(&self) -> bool {
         let level = self.own(&["admin_level"]).and_then(|l| l.parse().ok());
         self.thing.tags.get("boundary") == Some("administrative")
+            && matches!(self.thing.shape, Shape::Area(_))
             && level.is_some_and(|l| country::is_local(&self.country, l))
     }
 
