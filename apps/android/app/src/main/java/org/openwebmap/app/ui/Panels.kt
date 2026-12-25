@@ -873,9 +873,9 @@ private fun PlacePanel(
             AtThisPlaceSection(vm, place, inside)
         }
         // open reviews, then what to do when the map is wrong (web: PlaceReviews, the card's footer)
-        extras?.reviews?.let { reviews ->
+        if (extras?.reviews != null || extras?.reviewDone != null) {
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceReviewsSection(vm, place, reviews, extras.server)
+            PlaceReviewsSection(vm, place, extras.reviews, extras.reviewDone, extras.server)
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
         PlaceFooter(vm, place)

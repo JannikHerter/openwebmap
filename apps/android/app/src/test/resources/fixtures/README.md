@@ -69,3 +69,7 @@ built with `geocoder build --out <dir> < hn-city.jsonl`, cut with `geocoder offl
 
 `offline/country.search.sqlite` is made the same way from `offline/country.jsonl` (the places of the
 geocoder's test `the_nearest_in_the_country`), with `--bbox 8,35,25,55 --region country`.
+
+`offline/other-town.search.sqlite` is made the same way from `offline/other-town.jsonl` (the dump of
+the geocoder's test `a_street_without_the_number_in_the_town_typed`: Tübingen and a village of its
+district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7).

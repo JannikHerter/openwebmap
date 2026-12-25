@@ -818,7 +818,7 @@ index's own documents whose point lies in the outline, most important first
 ([data-sources/venues.md](data-sources/venues.md)).
 
 **Offline regions** (ADR 0014): `geocoder offline` cuts the index to a box into one SQLite file
-(`offline.rs`) for the Android app, which searches it with a port of `search.rs`
+(`offline.rs`) for the Android app, which searches it with a port of `search.rs` and `town.rs`
 (`apps/android/…/core/offline/search`). A change to the ranking here is ported there, and the
 two are compared on a region with `OfflineEvalServer` and `eval/run.ts`.
 

@@ -945,6 +945,139 @@ fn house_number_ranges() {
     assert_eq!(hn("Letzebuergerstrooss 13 Frisange").1, None);
 }
 
+/// The street in the town typed lacks the house number, a village's street of that name in the
+/// district called like the town has it: the street comes first, unless the query means the village.
+#[test]
+fn a_street_without_the_number_in_the_town_typed() {
+    let place = |id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"de"}}]}}"#)
+    };
+    // town, postcode, position
+    let town = ("Tübingen", "72074", (9.05, 48.52));
+    let village = ("Ammerbuch", "72119", (8.95, 48.55));
+    let address = |t: (&str, &str, (f64, f64))| {
+        format!(r#""city":"{}","county":"Landkreis Tübingen","state":"Baden-Württemberg""#, t.0)
+    };
+    let city = |id: u64, t: (&str, &str, (f64, f64)), importance: f64| {
+        let json = format!(
+            r#""osm_key":"place","osm_value":"town","categories":["osm.place.town"],"address_type":"city","importance":{importance},"name":{{"name":"{}"}},"address":{{"county":"Landkreis Tübingen","state":"Baden-Württemberg"}},"centroid":[{},{}]"#,
+            t.0, t.2.0, t.2.1
+        );
+        place(id, json)
+    };
+    let street = |id: u64, name: &str, t: (&str, &str, (f64, f64))| {
+        let (lon, lat) = t.2;
+        let json = format!(
+            r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"postcode":"{}","address":{{{}}},"centroid":[{lon},{lat}],"bbox":[{},{},{},{}]"#,
+            t.1,
+            address(t),
+            lon - 0.001,
+            lat + 0.001,
+            lon + 0.001,
+            lat - 0.001
+        );
+        place(id, json)
+    };
+    let house = |id: u64, name: &str, hn: &str, t: (&str, &str, (f64, f64))| {
+        let json = format!(
+            r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","postcode":"{}","address":{{"street":"{name}",{}}},"centroid":[{},{}]"#,
+            t.1,
+            address(t),
+            t.2.0,
+            t.2.1
+        );
+        place(id, json)
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"de","name":{"name":"Deutschland"}}]}"#.to_string(),
+        city(1, town, 0.5),
+        city(2, village, 0.3),
+        street(10, "Gartenstraße", town),
+        house(11, "Gartenstraße", "16", town),
+        house(12, "Gartenstraße", "18", town),
+        house(13, "Gartenstraße", "30/31", town),
+        street(20, "Gartenstraße", village),
+        house(21, "Gartenstraße", "17", village),
+        house(22, "Gartenstraße", "31", village),
+        house(23, "Gartenstraße", "300", village),
+        // a street without any numbers in the town
+        street(30, "Lindenweg", town),
+        street(40, "Lindenweg", village),
+        house(41, "Lindenweg", "5", village),
+        // a street only the village has
+        street(50, "Mühlgasse", village),
+        house(51, "Mühlgasse", "4", village),
+        // two streets of the town, one of them written with the abbreviation
+        street(60, "Sankt Georgen", town),
+        house(61, "Sankt Georgen", "7", town),
+        street(62, "St. Georgen", town),
+        street(70, "Tübingenstraße", village),
+        house(71, "Tübingenstraße", "9", village),
+        street(72, "Tor nach Tübingen", town),
+        house(73, "Tor nach Tübingen", "8", town),
+        // two streets of one name in the town, the second goes on into the village, where its number 6 is
+        street(80, "Talweg", (town.0, town.1, (9.01, 48.50))),
+        street(81, "Talweg", (town.0, town.1, (8.97, 48.55))),
+        street(82, "Talweg", (village.0, village.1, (8.9695, 48.55))),
+        house(83, "Talweg", "6", (village.0, village.1, (8.9705, 48.55))),
+        // a number in the street's name
+        street(90, "Straße 17 Juni", town),
+        house(91, "Straße 17 Juni", "16", town),
+        street(92, "Straße 17 Juni", village),
+        house(93, "Straße 17 Juni", "17", village),
+        house(94, "Straße 17 Juni", "18", village),
+        // another street in the town than the village's
+        street(100, "Alte Kirchstraße", town),
+        street(101, "Zur Kirchstraße", village),
+        house(102, "Zur Kirchstraße", "5", village),
+        // a house on another street of the town, which has the typed words too
+        street(110, "Schulstraße", town),
+        street(111, "Schulstraße", village),
+        house(112, "Schulstraße", "9", village),
+        // too far away for the town's district, but a longer name than the one typed
+        street(113, "Alte Schulstraße", ("Fern", "94000", (12.5, 48.55))),
+        house(114, "Alte Schulstraße", "9", ("Fern", "94000", (12.5, 48.55))),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("other-town");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("Gartenstraße 17 Tübingen", 10),
+        ("Gartenstraße 17, 72074 Tübingen", 10),
+        ("Gartenstraße 16 Tübingen", 11),
+        // half of a double number
+        ("Gartenstraße 31 Tübingen", 13),
+        ("Lindenweg 5 Tübingen", 30),
+        ("Gartenstr. 17 Tübingen", 10),
+        // (not the village's number 17, once its 18 comes after the street)
+        ("Straße 17 Juni 18 Tübingen", 90),
+        ("Straße 17 Juni 16 Tübingen", 91),
+        // the village's postcode, its name, the district's whole name
+        ("Gartenstraße 17, 72119 Tübingen", 21),
+        ("Gartenstraße 17 Ammerbuch", 21),
+        ("Gartenstraße 17 Landkreis Tübingen", 21),
+        // a house in the town itself, whatever a street's name has of the words
+        ("St. Georgen 7 Tübingen", 61),
+        // no street typed: the one that begins like the town, not any street there
+        ("9 Tübingen", 71),
+        // the house is on a street of the town that goes on into the village
+        ("Talweg 6 Tübingen", 83),
+        // the town has no such street, or it ends long before that number
+        ("Mühlgasse 4 Tübingen", 51),
+        ("Gartenstraße 300 Tübingen", 23),
+        ("Kirchstr. 5 Tübingen", 102),
+        ("Schulstr. 9 Tübingen", 110),
+    ] {
+        assert_eq!(ids(&e, &format!("q={}", q.replace(' ', "+")))[0], id, "{q}");
+    }
+    // the village's house is still there, as the next result
+    assert_eq!(ids(&e, "q=Gartenstraße+17+Tübingen")[..2], [10, 21]);
+}
+
 /// Czech addresses: two house numbers ("681/18", people type either), postcodes in two halves.
 /// Elsewhere "14/1" is another house than 14.
 #[test]

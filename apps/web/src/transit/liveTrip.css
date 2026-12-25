@@ -1,0 +1,31 @@
+/* What changed in the open connection since it was found, and how old its times are (LiveTrip.tsx). */
+.live-trip {
+  margin-block: 8px;
+}
+.live-trip p,
+.live-trip ul {
+  margin: 4px 0;
+}
+.live-trip ul {
+  padding-inline-start: 20px;
+}
+.live-trip .trip-fails {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.live-trip .trip-fails > svg {
+  flex: none;
+  color: var(--danger);
+}
+.leg-stop mark {
+  margin-inline: -2px;
+  padding: 0 2px;
+  white-space: nowrap;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 25%, transparent);
+  /* (the red of a delay is hard to read on it, the minutes beside it stay red) */
+  color: var(--fg);
+}

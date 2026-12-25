@@ -155,6 +155,50 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `the street in the town typed comes before another town's house with the number`() {
+        // search.rs `a_street_without_the_number_in_the_town_typed`: a village's district is called
+        // like the town, whose street of the same name lacks the number
+        val file = File("src/test/resources/fixtures/offline/other-town.search.sqlite")
+        val local = OfflineGeocoder { listOf(open(file)) }
+        fun ids(q: String): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        for ((q, id) in listOf(
+            "Gartenstraße 17 Tübingen" to "10",
+            "Gartenstraße 17, 72074 Tübingen" to "10",
+            "Gartenstraße 16 Tübingen" to "11",
+            // half of a double number
+            "Gartenstraße 31 Tübingen" to "13",
+            "Lindenweg 5 Tübingen" to "30",
+            "Gartenstr. 17 Tübingen" to "10",
+            // (not the village's number 17, once its 18 comes after the street)
+            "Straße 17 Juni 18 Tübingen" to "90",
+            "Straße 17 Juni 16 Tübingen" to "91",
+            // the village's postcode, its name, the district's whole name
+            "Gartenstraße 17, 72119 Tübingen" to "21",
+            "Gartenstraße 17 Ammerbuch" to "21",
+            "Gartenstraße 17 Landkreis Tübingen" to "21",
+            // a house in the town itself, whatever a street's name has of the words
+            "St. Georgen 7 Tübingen" to "61",
+            // no street typed: the one that begins like the town, not any street there
+            "9 Tübingen" to "71",
+            // the house is on a street of the town that goes on into the village
+            "Talweg 6 Tübingen" to "83",
+            // the town has no such street, or it ends long before that number
+            "Mühlgasse 4 Tübingen" to "51",
+            "Gartenstraße 300 Tübingen" to "23",
+            "Kirchstr. 5 Tübingen" to "102",
+            "Schulstr. 9 Tübingen" to "110",
+        )) {
+            assertEquals(q, id, ids(q).first())
+        }
+        assertEquals(listOf("10", "21"), ids("Gartenstraße 17 Tübingen").take(2))
+    }
+
+    @Test
     fun `finds a street typed as one word written apart, after the same name as typed`() {
         val hit = ask("/api", "q" to "Hechingerstraße", marktplatz, marktplatzLat).first()
         assertEquals("Hechinger Straße", hit.s("name"))
