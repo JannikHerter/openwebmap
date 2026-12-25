@@ -141,8 +141,10 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.PlaceKind
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RouteArea
@@ -225,6 +227,8 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("licencesList").performScrollToNode(hasText("MapLibre Android 13", substring = true))
         // code of another project ported into ours (aboutlibraries/libraries), not a Maven library
         compose.onNodeWithTag("licencesList").performScrollToNode(hasText("Open Location Code", substring = true))
+        // the names of the kinds of place: ISC wants its notice in every copy too
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasText("iD Tagging Schema", substring = true))
         compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceToggle:BSD-2-Clause"))
         compose.onNodeWithTag("licenceToggle:BSD-2-Clause").performClick()
         waitForTag("licenceText:BSD-2-Clause")
@@ -2082,6 +2086,35 @@ open class AppFlowTest : AppTest() {
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
         compose.onNodeWithTag("categoryNear").assertTextEquals(app.getString(R.string.nearby))
+    }
+
+    @Test
+    fun aKindOfPlaceWithoutAChipListsItsPlacesTooAndATownBesideAWordIsWhereToLook() {
+        launch()
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        val playground = kindWords(app.getString(R.string.languageCode)).phrases["spielplatz"] as PlaceKind
+        val name = playground.name(app.getString(R.string.languageCode))
+        compose.onNodeWithTag("searchBar").performClick()
+        // Polish, no language of the app
+        enterText("searchField", "plac zabaw")
+        waitForTag("searchCategory")
+        compose.onNodeWithTag("searchCategory").assertTextContains(name)
+        saveScreen("search-kind")
+        compose.onNodeWithTag("searchCategory").performClick()
+        waitForText("Räuberwald")
+        // its chip is there while it is chosen
+        compose.onNodeWithTag("categoryChip_leisure=playground").assertIsSelected()
+        saveScreen("nearby-kind")
+        pressBack()
+
+        // back in the search: the next question
+        waitForTag("searchField")
+        enterText("searchField", "Köln Tankstelle", replace = true)
+        waitForText(app.getString(R.string.nearbyPlace, "Köln"))
+        saveScreen("search-town-kind")
+        compose.onNodeWithTag("searchCategory").performClick()
+        waitForTag("categoryResults")
+        compose.onNodeWithTag("categoryNear").assertTextEquals(app.getString(R.string.nearbyPlace, "Köln"))
     }
 
     @Test
