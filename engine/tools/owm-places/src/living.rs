@@ -42,7 +42,7 @@ use crate::postcodes::{Key, Sum, stated};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -50,7 +50,6 @@ const MOST: usize = 400;
 pub struct Settings<'a> {
     /// The country of what lies in no country's border. Empty if the region has the border of its country.
     pub home: &'a str,
-    pub views: &'a Views,
 }
 
 fn broken(what: &str) -> io::Error {
@@ -344,11 +343,13 @@ struct Near<'a> {
     store: &'a Store,
     reader: Reader<'a>,
     items: HashMap<(Section, Cell), Rc<Vec<Item>>>,
+    views: Views<'a>,
 }
 
 impl<'a> Near<'a> {
     fn new(store: &'a Store) -> Near<'a> {
-        Near { store, reader: Reader::new(store, tiles::context()), items: HashMap::new() }
+        let reader = Reader::new(store, tiles::context());
+        Near { store, reader, items: HashMap::new(), views: Views::kept(store) }
     }
 
     fn items(&mut self, section: Section, cell: Cell) -> io::Result<Rc<Vec<Item>>> {
@@ -442,7 +443,7 @@ impl<'a> Near<'a> {
             evidence: Evidence::new(things(), &self.groups(near)?),
             rules: Rules::default(),
             home: settings.home,
-            views: settings.views,
+            views: &self.views,
         };
         then(&know)
     }
@@ -471,7 +472,7 @@ impl<'a> Near<'a> {
                 for (_, object) in objects {
                     let mut written = Written::default();
                     if let Some(answer) = know.answer(&object) {
-                        for line in know.lines(&object, &answer) {
+                        for line in know.lines(&object, &answer)? {
                             dump::write(&line, &mut written.lines)?;
                         }
                         written.stated = stated(&object.thing, &answer.country);
@@ -1026,6 +1027,7 @@ pub fn export(store: &Store, time: &str, mut out: impl io::Write) -> io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::importance;
     use owm_living::apply::apply;
     use owm_living::build::build_from;
     use owm_living::model::{Member, Node, Object as Osm, Way};
@@ -1040,7 +1042,7 @@ mod tests {
         &[("addr:housenumber", "9")],
         &[("addr:postcode", "4790")],
         &[("place", "village"), ("name", "Dorf")],
-        &[("place", "village"), ("name", "Dorf"), ("population", "90")],
+        &[("place", "village"), ("name", "Dorf"), ("population", "90"), ("wikidata", "Q5")],
         &[("place", "village"), ("name", "Ort"), ("name:fr", "Lieu")],
         &[("place", "hamlet"), ("name", "Weiler")],
         &[("amenity", "restaurant"), ("name", "Zur Post")],
@@ -1058,7 +1060,13 @@ mod tests {
     ];
     const RELATIONS: [&[(&str, &str)]; 7] = [
         &[("type", "boundary"), ("boundary", "administrative"), ("admin_level", "8"), ("name", "Gemeinde")],
-        &[("type", "boundary"), ("boundary", "administrative"), ("admin_level", "8"), ("name", "Dorf")],
+        &[
+            ("type", "boundary"),
+            ("boundary", "administrative"),
+            ("admin_level", "8"),
+            ("name", "Dorf"),
+            ("wikidata", "Q7"),
+        ],
         &[("type", "boundary"), ("boundary", "administrative"), ("admin_level", "6"), ("name", "Kreis")],
         &[("type", "boundary"), ("boundary", "postal_code"), ("postal_code", "4799")],
         &[("type", "multipolygon"), ("building", "yes"), ("addr:housenumber", "5"), ("addr:street", "Weg")],
@@ -1168,6 +1176,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
         let mut store = Store { kv: build_from(read, dir, 1 << 20).unwrap() };
         places::build(&mut store).unwrap();
+        importance::keep(&mut store, "Entity,QRank\nQ5,900000\nQ7,20000\n".as_bytes()).unwrap();
         build(&mut store, settings).unwrap();
         store.kv.commit().unwrap();
         store
@@ -1187,7 +1196,7 @@ mod tests {
     /// The rule everything rests on: a store that took edits is the same, byte by byte, as one built from nothing.
     #[test]
     fn after_any_edits_the_records_are_those_of_a_new_store() {
-        let settings = Settings { home: "lu", views: &Views::NONE };
+        let settings = Settings { home: "lu" };
         let (mut differ, mut postcodes) = (0, 0);
         for seed in 0..12 {
             let mut random = Random(seed);
@@ -1383,7 +1392,7 @@ mod tests {
             (vec![around(&[]), border.clone(), node(9, 500, 500, &village)], known.clone()),
             (vec![around(&[]), island, node(9, 500, 500, &village)], known),
         ];
-        let settings = Settings { home: "lu", views: &Views::NONE };
+        let settings = Settings { home: "lu" };
         for (n, (objects, new)) in cases.into_iter().enumerate() {
             let (at, clean) = (folder(format!("felt-{n}")), folder(format!("felt-clean-{n}")));
             let mut state: BTreeMap<_, _> =

@@ -136,7 +136,7 @@ pub struct Knowledge<'a> {
     /// the country of what lies in no country's border
     pub home: &'a str,
     pub by_id: HashMap<Id, &'a Thing>,
-    pub views: &'a Views,
+    pub views: &'a Views<'a>,
 }
 
 impl Knowledge<'_> {
@@ -145,10 +145,9 @@ impl Knowledge<'_> {
     }
 
     /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line.
-    pub fn lines(&self, o: &Object, answer: &Answer) -> Vec<Value> {
+    pub fn lines(&self, o: &Object, answer: &Answer) -> io::Result<Vec<Value>> {
         let parts = parts(answer, o.thing.id, &self.by_id);
-        let importance = |of: &Thing| self.views.importance(word(answer.kind), of.tags.get("wikidata"));
-        let own = importance(&o.thing);
+        let own = self.views.importance(&o.thing.tags)?;
         let mut rows: Vec<_> = o.rows.iter().map(|r| (Cow::Borrowed(r), o.center, own)).collect();
         if answer.same_as.is_some() {
             rows.retain(|r| !is_place(&r.0));
@@ -160,7 +159,7 @@ impl Knowledge<'_> {
             for (row, at, known) in rows.iter_mut().filter(|r| is_place(&r.0)) {
                 *row = Cow::Owned(town(row, o.admin_level, seat));
                 *at = center(seat).unwrap_or(*at);
-                *known = known.max(importance(seat));
+                *known = known.max(self.views.importance(&seat.tags)?);
             }
         }
         rows.sort_by(|(a, ..), (b, ..)| (&a.key, &a.value).cmp(&(&b.key, &b.value)));
@@ -179,7 +178,7 @@ impl Knowledge<'_> {
             };
             head.line(&answer.numbers)
         };
-        rows.into_iter().filter_map(line).collect()
+        Ok(rows.into_iter().filter_map(line).collect())
     }
 
     /// The line of a postcode.
@@ -190,8 +189,8 @@ impl Knowledge<'_> {
             None => Parts::default(),
         };
         let (center, b) = (position(houses.middle()?), houses.bounds()?);
-        let importance = self.views.importance("other", None);
-        Some(records::postcode(code, country, center, (position(b.min), position(b.max)), &parts, importance))
+        let bounds = (position(b.min), position(b.max));
+        Some(records::postcode(code, country, center, bounds, &parts, importance::POSTCODE))
     }
 }
 
@@ -256,7 +255,7 @@ pub fn run(
             parts.into_iter().flat_map(|p| p.join().expect("a thread stopped")).collect::<Vec<_>>()
         });
         for (lines, stated) in records {
-            lines.into_iter().try_for_each(&mut each)?;
+            lines?.into_iter().try_for_each(&mut each)?;
             if let Some((key, at)) = stated {
                 sums.entry(key).or_default().add(at);
             }
