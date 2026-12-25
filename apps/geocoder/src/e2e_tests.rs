@@ -1385,6 +1385,9 @@ fn the_nearest_in_the_country() {
     places.push(with(dumped("de", 301, "office=insurance", 0.0, "AOK", (9.98, 48.4)), near));
     // the city is also in its own name
     places.push(with(dumped("de", 302, "office=insurance", 0.0, "AOK Kiel", (10.13, 54.33)), r#"{"city":"Kiel"}"#));
+    // a village of two words, also called by one of them, and a stop in it
+    places.push(dumped("mt", 303, "place=village", 0.3, "Il-Marsa", (14.49, 35.88)));
+    places.push(with(dumped("mt", 304, "highway=bus_stop", 0.0, "Il-Marsa - Baċir", (14.5, 35.88)), r#"{"city":"Il-Marsa","city:en":"Marsa"}"#));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -1395,6 +1398,7 @@ fn the_nearest_in_the_country() {
         // the village itself is found from there
         assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
         assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[..2], [302, 300]);
+        assert_eq!(ids(&e, &format!("q=il-marsa{at}"))[0], 303);
     }
 }
 

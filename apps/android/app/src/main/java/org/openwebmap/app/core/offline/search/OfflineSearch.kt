@@ -1396,16 +1396,16 @@ class OfflineSearch(val index: RegionIndex) {
         }
     }
 
-    /** Some of these names appear in the query as whole words, and not only because the result's own name has them. */
+    /**
+     * Some of these names appear in the query as whole words, and not only because the result's own
+     * name has them. One of them alone ("Bad Homburg") asks for the city, not for what is in it.
+     */
     private fun namesInQuery(names: Collection<String>, q: RerankQuery, own: String): Boolean {
         if (!q.norm.contains(' ')) return false
         val qq = " ${q.norm} "
         val ownP = " $own "
-        return names.any {
-            val n = normPhrase(it)
-            val pat = " $n "
-            n.isNotEmpty() && qq.contains(pat) && !ownP.contains(pat)
-        }
+        val all = names.map { " ${normPhrase(it)} " }
+        return qq !in all && all.any { it.isNotBlank() && qq.contains(it) && !ownP.contains(it) }
     }
 
     /** The query names the result's locality, district or city. */

@@ -2043,16 +2043,15 @@ fn in_quarter(e: &dyn Index, h: &Hit, quarter: &[String]) -> Answer<bool> {
 
 /// Some of these names (normalized) appear in the query as whole words, and not just because
 /// the result's own name has them ("Berliner Dom Berlin" names the city; "Berlin Hbf" doesn't).
+/// One of them alone ("Bad Homburg") asks for the city, not for what is in it.
 fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query, own: &str) -> bool {
     if !q.norm.contains(' ') {
         return false;
     }
     let qq = format!(" {} ", q.norm);
     let own = format!(" {own} ");
-    names.into_iter().map(|n| text::norm_phrase(n)).any(|n| {
-        let pat = format!(" {n} ");
-        !n.is_empty() && qq.contains(&pat) && !own.contains(&pat)
-    })
+    let names: Vec<String> = names.map(|n| format!(" {} ", text::norm_phrase(n))).collect();
+    !names.contains(&qq) && names.iter().any(|n| n != "  " && qq.contains(n) && !own.contains(n))
 }
 
 /// The query names the result's locality, district or city (county and state don't count).
