@@ -43,6 +43,13 @@ pub(crate) fn broken() -> io::Error {
 }
 
 pub fn pack(data: &[u8]) -> io::Result<Vec<u8>> {
+    if data.len() > MOST_BLOCK {
+        // nobody could read it again
+        return Err(io::Error::other(format!(
+            "a block of {} MB is too large for the store",
+            data.len() >> 20
+        )));
+    }
     // (it comes with room for as much as was given, often twenty times what it needs, and many blocks wait to be written)
     let mut packed = zstd::bulk::compress(data, ZSTD_LEVEL)?;
     packed.shrink_to_fit();
@@ -355,6 +362,12 @@ mod tests {
 
     fn tags(list: &[(&str, &str)]) -> Tags {
         Tags::new(list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    #[test]
+    fn what_could_not_be_read_again_is_not_written() {
+        assert_eq!(unpack(&pack(&[7; 3000]).unwrap()).unwrap(), [7; 3000]);
+        assert!(pack(&vec![0; MOST_BLOCK + 1]).is_err());
     }
 
     #[test]
