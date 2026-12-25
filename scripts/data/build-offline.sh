@@ -384,6 +384,11 @@ named = {line.split("\t")[0] for line in lines}
 said = {(r["id"], r["built"]): r for r in before}
 lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) for r in before if r["id"] not in named]
 regions, keep, gone = [], {"regions.json"}, []
+def refuse(problem):
+    # (of another region than the one just built, when the list got lost: a build of its own comes)
+    if not only or rid == only:
+        sys.exit(f"{problem} — keeping the previous catalogue")
+    print(f"{problem} — not listed", file=sys.stderr)
 for line in lines:
     rid, name, bbox = line.split("\t")[:3]
     if alone and rid != only:
@@ -438,12 +443,14 @@ for line in lines:
     # its search index (a build from before them has none): the app downloads it when it reads its format
     earlier = said.get((rid, build), {})
     if (meta.get("pois") and not poi_bytes) or ("poisBytes" in earlier and earlier["poisBytes"] != poi_bytes):
-        sys.exit(f"{rid}: missing or changed POI tiles in {build} — keeping the previous catalogue")
+        refuse(f"{rid}: missing or changed POI tiles in {build}")
+        continue
     f = None
     if os.path.isfile(se):
         f = fmt(se) if "searchBytes" in earlier else fmt(se, rid, meta["bbox"])
     if not earlier and (f != 2 or not all(entry.get(k) for k in ("mapBytes", "routingBytes", "routingGzBytes"))):
-        sys.exit(f"{rid}: incomplete offline build {build} — keeping the previous catalogue")
+        refuse(f"{rid}: incomplete offline build {build}")
+        continue
     if "searchBytes" in earlier and (f is None or os.path.getsize(se) != earlier["searchBytes"] or f != earlier.get("searchFormat")):
         # listed once, gone or another file now: still listed as it was (a listed file never
         # changes under its name, see SEARCH_ONLY), and this run fails until the region is

@@ -586,6 +586,13 @@ PY
     after[0] = listed()[0] as (typeof after)[0];
     expect(listed()[1]).toEqual(two);
 
+    // the same with a damaged build of the other one: the run goes on to build it anew
+    rmSync(join(out, "regions.json"));
+    writeFileSync(join(out, `two.${two?.built}.search.sqlite`), "damaged");
+    expect(build().status).toBe(0);
+    after.splice(0, 2, ...listed());
+    expect(after.map((r) => r.id)).toEqual(["luxembourg", "two"]);
+
     // no room: nothing is cut, the list stays
     const full = build({ DISK_MARGIN_GB: "9999999" });
     expect(full.status).not.toBe(0);
