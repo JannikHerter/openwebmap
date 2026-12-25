@@ -442,7 +442,7 @@ After going back to a release, `rm data/jobs/region-update/current` before the n
   Taşucu – Kyrenia is 2,416 km and 54 h.
 - **Search:** [numbered streets](research/2026-12-european-addresses.md#türkiyes-numbered-streets) ("1974. Sokak No:22") are found.
 - **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
-  weather warnings (not in MeteoAlarm), and Turkish in the Android app.
+  weather warnings (not in MeteoAlarm), rain radar (no data in OPERA's image, most of the country is outside it), and Turkish in the Android app.
 
 ### Timetables
 
