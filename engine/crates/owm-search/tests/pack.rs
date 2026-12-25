@@ -163,13 +163,13 @@ fn further_tags_are_found_by_a_places_number() {
         if own.is_empty() { Vec::new() } else { details::write::block(&own, &shared) }
     };
     let blocks = [0, 1, 2].map(block);
-    let sizes = [0, 1, 2].map(|i| (blocks[i].len() as u32, i as u32));
+    let sizes = [0, 1, 2].map(|i| blocks[i].len() as u32);
     let list = details::write::list(&sizes);
-    let link = |number| details::link(&list, Link { at: 1000, len: 50, crc: 0 }, number);
+    let link = |number| details::link(&list, Link { at: 1000, len: 50 }, number);
     let (first, last) = (blocks[0].len() as u32, blocks[2].len() as u32);
-    assert_eq!(link(31), Some(Link { at: 1050, len: first, crc: 0 }));
+    assert_eq!(link(31), Some(Link { at: 1050, len: first }));
     assert_eq!((link(32), link(96)), (None, None));
-    assert_eq!(link(64), Some(Link { at: 1050 + first as u64, len: last, crc: 2 }));
+    assert_eq!(link(64), Some(Link { at: 1050 + first as u64, len: last }));
     for (number, tags) in &places {
         let block = &blocks[(number / IN_BLOCK) as usize];
         let mut found = details::tags(block, *number, &shared).unwrap();
@@ -265,7 +265,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     let (sources, own) = (sources(), [house(8), house(9)]);
     let street = |id, place| SourceStreet { id, place, houses: &own, before: 0, all: 2 };
     let starts = [(vec!["rue".to_string(), "gare".to_string()], 40)];
-    let entry = |key: &str, kind| Entry { key: key.into(), kind, link: Link { at: 0, len: 0, crc: 7 } };
+    let entry = |key: &str, kind| Entry { key: key.into(), kind, link: Link { at: 0, len: 0 } };
     let entries = [
         entry("ha", tree::Kind::Node { pairs: 9, exact: 1, bytes: 9, small: true }),
         entry("hab\0", tree::Kind::Leaf { to: "habe".into(), pairs: 9 }),
@@ -437,7 +437,7 @@ fn areas_are_what_the_lines_cut() {
     let mut out = Vec::new();
     let all = [-20_000, 0, 60_000, 100_000];
     area::write::put_all(&mut out, all, true);
-    let link = |len| Link { at: 0, len, crc: 7 };
+    let link = |len| Link { at: 0, len };
     let one = Area {
         bounds: [-20_000, 0, 11_000, 100_000],
         places: 5,
@@ -575,7 +575,7 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
         for i in (0..b.entries.len()).rev() {
             below_of.insert(at, below(&b.entries, &ends, i, at));
             let len = 1000 + i as u32 * 37 % 3000;
-            link(&mut b.entries, &ends, i, Link { at, len, crc: 0 });
+            link(&mut b.entries, &ends, i, Link { at, len });
             block_at.insert(at, i);
             at += len as u64;
         }
@@ -670,7 +670,7 @@ fn a_node_isnt_below_itself() {
     let node = |key: &str, at, len| Entry {
         key: key.into(),
         kind: tree::Kind::Node { pairs: 1, exact: 1, bytes: 0, small: false },
-        link: Link { at, len, crc: 0 },
+        link: Link { at, len },
     };
     let list = |key: &str, len: u32| {
         let mut out = Vec::new();

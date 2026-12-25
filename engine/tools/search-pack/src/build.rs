@@ -1173,7 +1173,7 @@ fn write_area(
         let borders = put_places(&mut out, shared, &places, |a| table.id(a));
         raw += out.len() as u64;
         let packed = packer.pack_places(&out, &borders);
-        let link = Link { at: 0, len: packed.len() as u32, crc: owm_store::crc32(&packed) };
+        let link = Link { at: 0, len: packed.len() as u32 };
         (packed, link)
     };
     let mut best = members.clone();
@@ -1232,16 +1232,16 @@ fn write_area(
     let bytes = area_write::points(&at);
     raw += bytes.len() as u64;
     let where_ = packer.pack(&bytes);
-    let points_link = Link { at: 0, len: where_.len() as u32, crc: owm_store::crc32(&where_) };
+    let points_link = Link { at: 0, len: where_.len() as u32 };
     let list: Vec<&str> = p.vocabulary.iter().map(|w| all_words[*w as usize].as_str()).collect();
     let bytes = area_write::vocabulary(&list);
     raw += bytes.len() as u64;
     let own_words = packer.pack(&bytes);
-    let words_link = Link { at: 0, len: own_words.len() as u32, crc: owm_store::crc32(&own_words) };
+    let words_link = Link { at: 0, len: own_words.len() as u32 };
     let bytes = area_write::starts(&sheets.starts);
     raw += bytes.len() as u64;
     let starts = packer.pack(&bytes);
-    let starts_link = Link { at: 0, len: starts.len() as u32, crc: owm_store::crc32(&starts) };
+    let starts_link = Link { at: 0, len: starts.len() as u32 };
     // the tags that stand apart
     let mut apart: Vec<Vec<(u32, &Names)>> = vec![Vec::new(); members.len().div_ceil(IN_BLOCK as usize)];
     for i in members.iter().filter(|i| has_tags(&sources[i], shared, false)) {
@@ -1255,11 +1255,11 @@ fn write_area(
         raw += bytes.len() as u64;
         details.push(if places.is_empty() { Vec::new() } else { packer.pack(&bytes) });
     }
-    let list: Vec<(u32, u32)> = details.iter().map(|b| (b.len() as u32, owm_store::crc32(b))).collect();
+    let list: Vec<u32> = details.iter().map(|b| b.len() as u32).collect();
     let bytes = details_write::list(&list);
     raw += bytes.len() as u64;
     let list = packer.pack(&bytes);
-    let details_link = Link { at: 0, len: list.len() as u32, crc: owm_store::crc32(&list) };
+    let details_link = Link { at: 0, len: list.len() as u32 };
     details.insert(0, list);
     let header = area_write::header(
         &area,

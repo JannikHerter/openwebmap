@@ -97,9 +97,9 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
         for v in &mut reach {
             *v = r.varint()?.try_into().ok()?;
         }
-        let header = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+        let header = Link { at, len: r.varint()?.try_into().ok()? };
         let top_at = at.checked_add(header.len as u64)?;
-        let top = Link { at: top_at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+        let top = Link { at: top_at, len: r.varint()?.try_into().ok()? };
         let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
         out.push(Area { bounds, first_id: id, places, country, border, reach, header, top });
         id = id.checked_add(places)?;
@@ -145,7 +145,7 @@ impl Header {
         // the blocks follow the best known places
         let mut at = area.top.at.checked_add(area.top.len as u64)?;
         let mut link = |r: &mut Reader| -> Option<Link> {
-            let l = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+            let l = Link { at, len: r.varint()?.try_into().ok()? };
             at = at.checked_add(l.len as u64)?;
             Some(l)
         };
@@ -356,9 +356,7 @@ pub mod write {
         for v in [a.places, (a.country as u32) << 1 | a.border as u32, w, s, e, n, a.header.len] {
             put_varint(out, v as u64);
         }
-        out.extend_from_slice(&a.header.crc.to_le_bytes());
         put_varint(out, a.top.len as u64);
-        out.extend_from_slice(&a.top.crc.to_le_bytes());
         put_varint(out, bytes);
     }
 
@@ -382,10 +380,7 @@ pub mod write {
 
     pub fn header(area: &Area, p: &Parts, shared: &Shared) -> Vec<u8> {
         let mut out = Vec::new();
-        let link = |out: &mut Vec<u8>, l: &Link| {
-            put_varint(out, l.len as u64);
-            out.extend_from_slice(&l.crc.to_le_bytes());
-        };
+        let link = |out: &mut Vec<u8>, l: &Link| put_varint(out, l.len as u64);
         link(&mut out, &p.points);
         link(&mut out, &p.words);
         link(&mut out, &p.starts);

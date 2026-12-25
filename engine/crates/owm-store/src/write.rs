@@ -53,6 +53,11 @@ impl Open {
     }
 }
 
+/// Four bytes for the CRC, then the block.
+fn with_room(packed: &[u8]) -> Vec<u8> {
+    [&[0; 4], packed].concat()
+}
+
 /// Deflate with new tables of codes at each border: letters and numbers need different ones. What was
 /// before a border can still be repeated after it.
 fn deflate_columns(data: &[u8], borders: &[usize], level: u8) -> Vec<u8> {
@@ -140,25 +145,31 @@ impl<W: Write> PackWriter<W> {
         self.stored(key, &packed)
     }
 
-    /// A block as the current section stores it.
+    /// A block as the current section stores it. (A linked one with room for its CRC, which also needs
+    /// its place.)
     pub fn packed<'a>(&self, data: &'a [u8]) -> io::Result<Cow<'a, [u8]>> {
         let s = self.sections.last().expect("a section");
         if data.len() > s.kind.most() {
             return Err(io::Error::other(format!("section {}: a block of {} bytes", s.name, data.len())));
         }
-        Ok(match s.codec {
+        let packed: Cow<[u8]> = match s.codec {
             Codec::Raw => data.into(),
             Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
-        })
+        };
+        Ok(if s.kind == Kind::Linked { with_room(&packed).into() } else { packed })
     }
 
     /// The same, smaller for a block of several columns: `borders` are where they begin, ascending.
     pub fn packed_columns<'a>(&self, data: &'a [u8], borders: &[usize]) -> io::Result<Cow<'a, [u8]>> {
         let whole = self.packed(data)?;
-        if self.sections.last().expect("a section").codec == Codec::Raw {
+        let s = self.sections.last().expect("a section");
+        if s.codec == Codec::Raw {
             return Ok(whole);
         }
-        let columns = deflate_columns(data, borders, self.level);
+        let mut columns = deflate_columns(data, borders, self.level);
+        if s.kind == Kind::Linked {
+            columns = with_room(&columns);
+        }
         Ok(if columns.len() < whole.len() { columns.into() } else { whole })
     }
 
@@ -175,9 +186,10 @@ impl<W: Write> PackWriter<W> {
         if bytes.len() > MAX_STORED {
             return Err(io::Error::other(format!("a stored block of {} bytes", bytes.len())));
         }
-        let len = bytes.len() as u32;
-        let link = Link { at: self.at - s.start, len, crc: crc32(bytes) };
-        self.out.write_all(bytes)?;
+        let link = Link { at: self.at - s.start, len: bytes.len() as u32 };
+        let rest = bytes.get(4..).ok_or_else(|| io::Error::other("a block without room for its CRC"))?;
+        self.out.write_all(&(crc32(rest) ^ link.at as u32).to_le_bytes())?;
+        self.out.write_all(rest)?;
         self.at += bytes.len() as u64;
         Ok(link)
     }

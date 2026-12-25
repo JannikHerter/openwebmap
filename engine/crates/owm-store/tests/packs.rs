@@ -245,7 +245,7 @@ fn links_and_sheets_need_no_directory() {
     // the root, then both
     assert_eq!(t.round_trips, 2);
 
-    // a link that points elsewhere, a sheet with a wrong byte
+    // a link that points elsewhere, a block and a sheet with a wrong byte
     let wrong = Link { at: links[7].at + 1, ..links[7] };
     assert!(
         drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", wrong)), 0, |r| read(&file, r)).is_none()
@@ -262,6 +262,7 @@ fn links_and_sheets_need_no_directory() {
         Some(b)
     };
     assert!(drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 3)), 0, &mut hurt).is_none());
+    assert!(drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", links[7])), 0, &mut hurt).is_none());
 }
 
 #[test]

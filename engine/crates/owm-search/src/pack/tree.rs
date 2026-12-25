@@ -10,7 +10,7 @@
 //! in parts ([`Kind::Part`]): one with the best known ones, the others cut by where they are,
 //! because of the five hundred streets called "Feuerbachstraße" the ones near the map are meant.
 //!
-//! A node's block begins with the entries (key, place, length, CRC) of the blocks right below it,
+//! A node's block begins with the entries (key, place, length) of the blocks right below it,
 //! and of all blocks below a child that has few ([`LISTED`]). So whoever has loaded "hau" knows
 //! everything about "haup": one more letter is one round trip. The best known one-letter nodes
 //! come with the root. For a word that is pasted there are pages: they list all blocks in the
@@ -87,7 +87,7 @@ impl Entry {
         let gap = r.varint()?;
         let len: u32 = r.varint()?.try_into().ok()?;
         let at = before.checked_sub(gap)?.checked_sub(len as u64)?;
-        let link = Link { at, len, crc: r.u32()? };
+        let link = Link { at, len };
         let kind = match kind {
             0 | 1 => Kind::Node {
                 pairs: r.varint()?.try_into().ok()?,
@@ -124,7 +124,6 @@ impl Entry {
         });
         put_varint(out, before - self.link.at - self.link.len as u64);
         put_varint(out, self.link.len as u64);
-        out.extend_from_slice(&self.link.crc.to_le_bytes());
         match &self.kind {
             Kind::Node { pairs, exact, bytes, .. } => {
                 put_varint(out, *pairs as u64);
@@ -270,7 +269,7 @@ impl Pages {
         for _ in 0..r.count()? {
             let key = string_after(r, out.last().map_or("", |p| &p.0), &mut room)?;
             let len = r.varint()?.try_into().ok()?;
-            out.push((key, Link { at, len, crc: r.u32()? }));
+            out.push((key, Link { at, len }));
             at = at.checked_add(len as u64)?;
         }
         Some(Pages(out))
@@ -283,7 +282,6 @@ impl Pages {
         for (key, link) in &self.0 {
             super::place::write::put_after(out, last, key);
             owm_store::put_varint(out, link.len as u64);
-            out.extend_from_slice(&link.crc.to_le_bytes());
             last = key;
         }
     }

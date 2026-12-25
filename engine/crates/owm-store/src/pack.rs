@@ -10,7 +10,8 @@
 //! Everything from the root on is one read; the manifest says where it starts, a program with
 //! the whole file finds it through the trailer. The root holds the CRC of every directory page
 //! and those hold the CRC of every block: a pack is checked as it is read, and two packs with
-//! the same root are the same.
+//! the same root are the same. (Blocks without a directory hold their own, see below: a file must
+//! never change under its name.)
 //!
 //! A section's blocks are numbered 0..n (`Kind::Dense`) or have u64 keys in ascending order
 //! (`Kind::Keyed`, map cells for example). A directory is a row of pages of [`PAGE`] entries, the
@@ -24,9 +25,11 @@
 //! ```
 //!
 //! Two kinds have no directory, which saves the round trip that loads its page:
-//! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length, CRC)
-//! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number. They start with
-//!   the CRC of the rest, exclusive-or their number.
+//! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length)
+//! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number
+//!
+//! Their blocks start with the CRC of the rest, exclusive-or their place or number. It isn't in the
+//! links: a reader loads many of them for each one it follows, and a CRC doesn't get smaller.
 //!
 //! In memory a page is a row of entries of one size, so that a key is found by halving.
 //!
@@ -196,8 +199,8 @@ impl Section {
 pub struct Link {
     /// from the section's first block
     pub at: u64,
+    /// stored bytes, with the CRC they start with
     pub len: u32,
-    pub crc: u32,
 }
 
 /// Ascending keys, without the first: u8 number of zero bits all steps end with, then per key the
