@@ -58,10 +58,18 @@ test("the paths are under the labels, the huts among the places of the map", asy
   const { map } = await open();
   await waitFor(() => expect(map.getLayer("owm-trails-huts")).toBeDefined());
   const at = (id: string) => map.layers.findIndex((l) => l.id === id);
-  expect(at("owm-trails-labels")).toBeLessThan(at("owm-routes-hiking"));
-  expect(at("owm-trails-labels")).toBeLessThan(at(LABELS_START_LAYER));
-  expect(at("owm-trails-places")).toBe(at("pois") + 1);
-  expect(at("owm-trails-huts")).toBe(at("pois") + 2);
+  const inPlace = () => {
+    expect(at("owm-trails-labels")).toBeLessThan(at("owm-routes-hiking"));
+    expect(at("owm-trails-labels")).toBeLessThan(at(LABELS_START_LAYER));
+    expect(at("owm-trails-places")).toBe(at("pois") + 1);
+    expect(at("owm-trails-huts")).toBe(at("pois") + 2);
+  };
+  inPlace();
+  // whatever else is switched on
+  await click(button("Map layers"));
+  await click(button("Public transport"));
+  await waitFor(() => expect(at("owm-pt-rail")).toBeGreaterThan(0));
+  inPlace();
 });
 
 test("nobody loads them who hasn't switched the hiking map on", async () => {
@@ -121,6 +129,8 @@ test("a hut opens the card of a place", async () => {
   app.map.features = [
     feature("owm-trails-huts", { kind: "alpine_hut", name: "Pfeishütte" }),
     feature("owm-trails-hit", { grade: 2 }),
+    // (most huts are on a signed route)
+    feature("owm-routes-hiking", { route: "hiking", name: "Adlerweg", id: 5 }, "owm-overlays"),
   ];
   await act(async () => void app.map.pointer("click", AT));
   await waitFor(() => expect(app.$(".place-card")?.textContent).toContain("Pfeishütte"));

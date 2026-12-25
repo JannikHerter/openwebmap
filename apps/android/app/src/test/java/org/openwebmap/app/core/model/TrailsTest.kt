@@ -36,8 +36,9 @@ class TrailsTest {
     }
 
     @Test
-    fun `warns of exposed places from T3 on, and on every via ferrata`() {
+    fun `warns of exposed places from T3 on, on every via ferrata, and where there are ropes`() {
         assertEquals(listOf(false, false, true, true, true, true), (1..6).map { Trail(it).exposed })
         assertEquals(true, Trail(ferrata = true).exposed)
+        assertEquals(true, Trail(grade = 2, ropes = true).exposed)
     }
 }

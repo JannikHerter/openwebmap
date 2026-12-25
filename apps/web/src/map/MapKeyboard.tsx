@@ -10,7 +10,7 @@ import { isMobile, mapPadding } from "../ui/layout.ts";
 import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
 import { gl } from "./gl.ts";
 import { occluded } from "./labelOcclusion.ts";
-import { OVERLAY_LAYERS, PLACES, poiAt } from "./MapInteractions.tsx";
+import { overlaysAt, PLACES, poiAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import {
   badgePlace,
@@ -122,7 +122,7 @@ function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number })
     const top = map.queryRenderedFeatures(at, { layers: present([EVENT_LAYER]) })[0];
     return top !== undefined && toItem(map, top)?.id === item.id;
   }
-  if (map.queryRenderedFeatures(at, { layers: present(OVERLAY_LAYERS) }).length) return false;
+  if (overlaysAt(map, point)) return false;
   const mine = savedAt(map, point);
   if (item.kind === "saved" || mine) return item.kind === "saved" && mine?.id === item.id;
   const poi = poiAt(map, point);

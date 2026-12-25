@@ -22,7 +22,7 @@ data class Trail(
     val closed: Boolean = false,
 ) : TrailSpot {
     /** There can be places to fall from. */
-    val exposed: Boolean get() = ferrata || (grade ?: 0) > 2
+    val exposed: Boolean get() = ferrata || ropes || (grade ?: 0) > 2
 }
 
 /** `kind`: an OSM value ("shelter", "drinking_water"; a hut has its place card, if it has a name). */

@@ -67,6 +67,7 @@ describe("how hard a path is", () => {
       { grade: 1 },
     ],
     ["one that is gone", { "abandoned:highway": "path", sac_scale: "hiking" }, undefined],
+    ["one being built", { highway: "construction", sac_scale: "hiking" }, undefined],
     ["a closed one", { highway: "path", sac_scale: "hiking", disused: "yes" }, undefined],
   ])("%s", (_, tags, props) => expect(trailOf(tags)).toEqual(props));
 

@@ -68,6 +68,9 @@ const gone = (tags: Tags) =>
 /** Not for everybody. A word about people on foot counts more than one about all. */
 const forbidden = (tags: Tags) => /^(no|private|customers)$/.test(tags.foot ?? tags.access ?? "");
 
+/** `highway` of a way that is not there yet, or no longer. */
+const NOT_THERE = /^(construction|proposed|planned|disused|abandoned|razed)$/;
+
 /** The hardest grade a way says ("hiking;mountain_hiking", "T3"). */
 export function gradeOf(value: string | undefined): number | undefined {
   const grades = (value ?? "").split(";").map((v) => {
@@ -79,7 +82,8 @@ export function gradeOf(value: string | undefined): number | undefined {
 
 /** What the map says of a path; undefined: nobody noted how hard it is, or it is closed. */
 export function trailOf(tags: Tags): TrailProps | undefined {
-  if (!tags.highway || gone(tags) || forbidden(tags)) return undefined;
+  if (!tags.highway || NOT_THERE.test(tags.highway) || gone(tags) || forbidden(tags))
+    return undefined;
   const ferrata = tags.highway === "via_ferrata";
   const grade = gradeOf(tags.sac_scale);
   if (!grade && !ferrata) return undefined;
@@ -93,7 +97,7 @@ export function trailOf(tags: Tags): TrailProps | undefined {
     const name = tags.name?.trim().slice(0, 100);
     if (name) props.name = name;
   }
-  if (/^(bad|horrible|no)$/.test(tags.trail_visibility ?? "")) props.faint = 1;
+  if (/^(bad|very_bad|poor|low|horrible|no)$/.test(tags.trail_visibility ?? "")) props.faint = 1;
   const aids = ["assisted_trail", "safety_rope", "rungs", "ladder", "via_ferrata_scale"];
   if (!ferrata && aids.some((key) => yes(tags[key]))) props.ropes = 1;
   const times = `${tags["access:conditional"] ?? ""};${tags["foot:conditional"] ?? ""}`;

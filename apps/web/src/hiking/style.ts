@@ -55,7 +55,7 @@ const line = (id: string, rest: object) =>
     source: TRAILS.source,
     "source-layer": "trails",
     minzoom: TRAILS_FROM,
-    metadata: { "owm:below-labels": true },
+    metadata: { "owm:theme": true },
     ...rest,
   }) as LayerSpecification;
 
@@ -181,7 +181,9 @@ export function trailLayers(dark: boolean, name: ExpressionSpecification): Layer
 /** The difficulty of the paths in the legend of the hiking routes. */
 export const TRAIL_LEGEND: LegendLayer = {
   source: TRAILS.source,
-  layers: ["easy", "mountain", "alpine", "ferrata"].map((id) => `owm-trails-${id}`),
+  layers: ["easy", "mountain", "alpine", "ferrata", "huts", "places"].map(
+    (id) => `owm-trails-${id}`,
+  ),
   from: TRAILS_FROM,
   key: (look) => {
     const c = COLORS[look === "light" ? "light" : "dark"];

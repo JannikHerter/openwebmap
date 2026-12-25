@@ -4,7 +4,7 @@ import { type MessageKey, t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { usePanelView } from "../ui/tripCard.ts";
 import { gl } from "./gl.ts";
-import { lineYields, trafficReportAt } from "./MapInteractions.tsx";
+import { hutAt, lineYields, trafficReportAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "./popupFit.ts";
 import { THEME_CLICK_LAYERS, themeAt } from "./themeTap.ts";
@@ -55,7 +55,7 @@ export function RoutePopups() {
     const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(300) });
     keepPopupInView(popup, map);
     const onClick = (e: MapLayerMouseEvent) => {
-      if (trafficReportAt(map, e.point)) return;
+      if (trafficReportAt(map, e.point) || hutAt(map, e.point)) return;
       // a click there measures, or nothing happens while navigating (MapInteractions)
       const { view: currentView, measure: measuring } = stateRef.current;
       if (measuring || currentView === "navigating") return;

@@ -27,7 +27,7 @@ has to tell colours apart. Under a signed route, whose orange line lies on top, 
 (`route`), so that it shows at both edges.
 
 A tap says the grade in words, and what the line can't show: ropes or ladders, a trail that is hard to
-find, one that is closed at times. From T3 on, and for a via ferrata, it adds that there can be places
+find, one that is closed at times. From T3 on, with ropes and on a via ferrata it adds that there can be places
 to fall from. A hut opens the card of a place, with its phone number and website, like every place of
 the map: where the basemap has its icon too (from zoom 16), ours is drawn instead.
 
@@ -45,7 +45,7 @@ and tippecanoe, zoom 10 to 14, overzoomed beyond:
 
 - **Grade**: the hardest that `sac_scale` names. `strolling` (easier than T1) and unknown values are
   no grade: calling them T1 would be wrong. It counts on every kind of way that has one.
-- **Hard to find** (`faint`): `trail_visibility` is `bad`, `horrible` or `no`. **Ropes** (`ropes`):
+- **Hard to find** (`faint`): `trail_visibility` is `bad`, `horrible` or `no` (or a word for it: `poor`, `low`, `very_bad`). **Ropes** (`ropes`):
   `assisted_trail`, `safety_rope`, `rungs`, `ladder` or `via_ferrata_scale` on a path.
 - **Closed at times** (`closed`): `access:conditional` or `foot:conditional` with `no @ …`. An advice
   (`discouraged`) isn't a ban.
@@ -57,7 +57,7 @@ and tippecanoe, zoom 10 to 14, overzoomed beyond:
   (a sign says it isn't checked). `drinking_water=yes` on a campsite or restaurant is a detail of that
   place and no point of its own. `seasonal` or `intermittent`: "not all year round".
 - **Left out** everywhere: what is closed to the public (`access` or `foot` is `no`, `private` or
-  `customers`, unless `foot` says otherwise), and what is disused, abandoned or broken.
+  `customers`, unless `foot` says otherwise), and what is disused, abandoned, broken or not built yet.
 - **Winter rooms** are not shown: `winter_room` is on 44 of Austria's 1,482 huts and on 30 of
   Switzerland's 671. Where a winter room is mapped as a hut of its own, it is on the map.
 

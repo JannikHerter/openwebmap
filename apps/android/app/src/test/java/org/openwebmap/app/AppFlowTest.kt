@@ -3829,20 +3829,16 @@ open class AppFlowTest : AppTest() {
         launch()
         val vm = vm()
         fun layerIds() = onMap { map, _ -> map.style?.layers?.map { it.id }.orEmpty() }
-        scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(cycling = true)) }
-        compose.waitUntil(15_000) { "owm-cycleways-track" in layerIds() && "owm-routes-cycling" in layerIds() }
+        scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(cycling = true, hiking = true)) }
+        compose.waitUntil(15_000) { layerIds().containsAll(listOf("owm-cycleways-track", "owm-routes-cycling", "owm-trails-huts", "owm-routes-hiking")) }
         // (no tile ever comes in these tests, but the key and the note are there while they load)
         waitForTag("legend-cycling")
         waitForText(app.getString(R.string.cycleTrack))
         waitForText(app.getString(R.string.cycleNote))
-        saveScreen("cycleways")
-        scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(cycling = false, hiking = true)) }
-        compose.waitUntil(15_000) { layerIds().let { "owm-trails-huts" in it && "owm-routes-hiking" in it && "owm-cycleways-track" !in it } }
         waitForTag("legend-hiking")
         waitForText(app.getString(R.string.trailMountain))
         waitForText(app.getString(R.string.trailNote))
-        saveScreen("trails")
-        scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(cycling = true)) }
+        saveScreen("cycleways-trails")
         app.container.settings.update { it.copy(offline = true) }
         compose.waitUntil(15_000) {
             layerIds().let { ids -> "owm-cycleways-track" in ids && "owm-trails-easy" in ids && ids.none { it.startsWith("owm-routes-") } }

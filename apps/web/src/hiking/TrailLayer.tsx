@@ -29,7 +29,7 @@ export const describe: Describe = (p) => {
       p.faint && t("trailFaint"),
       p.closed && t("trailClosed"),
     ),
-    note: ferrata || n > 2 ? t("trailExposed") : undefined,
+    note: ferrata || p.ropes || n > 2 ? t("trailExposed") : undefined,
   };
 };
 
