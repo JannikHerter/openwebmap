@@ -22,11 +22,12 @@
     <string name="attrImagerySources">Bildquellen und Lizenzen</string>
     <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
     <string-array name="aboutTrafficSources">
-        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
         <item>Niederlande – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
-        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole und Eurométropole de Strasbourg</item>
+        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg und Département de la Charente-Maritime</item>
+        <item>Kroatien – Grad Zagreb</item>
         <item>Finnland – Fintraffic</item>
         <item>Litauen – Via Lietuva</item>
         <item>Island – Vegagerðin</item>
@@ -223,6 +224,9 @@
     <string name="stopPronunciation">Stoppen</string>
     <string name="placeVoiceError">Wiedergabe fehlgeschlagen. Prüfen Sie in den Einstellungen für die Sprachausgabe, ob eine Offline-Stimme für diese Sprache installiert ist.</string>
     <string name="noResults">Keine Ergebnisse</string>
+    <string name="generalNotices">Allgemeine Hinweise (%1$s)</string>
+    <string name="noticeSince">Seit %1$s</string>
+    <string name="noticeUntil">Bis %1$s</string>
     <string name="noRoute">Keine Route gefunden.</string>
     <string name="noSavedPlaces">Noch keine gespeicherten Orte.</string>
     <string name="noServerText">OpenWebMap wird selbst gehostet: Geben Sie in den Einstellungen die Adresse Ihres OpenWebMap-Servers ein.</string>

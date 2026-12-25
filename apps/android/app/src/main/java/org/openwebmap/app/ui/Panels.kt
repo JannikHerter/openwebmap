@@ -847,7 +847,7 @@ private fun PlacePanel(
         // Keep the selected run open even when its row ages off the board.
         var selectedDeparture by remember(place.id, serverUrl) { mutableStateOf<Departure?>(null) }
         selectedDeparture?.let { departure ->
-            TripStopsDialog(vm, departure, serverUrl) { selectedDeparture = null }
+            TripStopsDialog(vm, departure, zoneAt(place.lngLat), serverUrl) { selectedDeparture = null }
         }
         // only what is still to come: a board that could not be asked for again loses its rows
         // as they leave, and says that it is of a while ago
@@ -1615,6 +1615,7 @@ private fun sourceName(id: String): String = when (id) {
     "verkeerscentrum" -> "Vlaams Verkeerscentrum"
     "gipod" -> "GIPOD"
     "bw-roadworks", "bw-incidents" -> "MobiData BW"
+    "berlin" -> "Verkehrsinformationszentrale Berlin"
     "hamburg" -> "Polizei Hamburg"
     "hamburg-flow" -> "Stadt Hamburg"
     "miv" -> "Meten-in-Vlaanderen"
@@ -1623,6 +1624,8 @@ private fun sourceName(id: String): String = when (id) {
     "bordeaux-flow" -> "Bordeaux Métropole"
     "rennes-flow" -> "Rennes Métropole"
     "strasbourg-flow" -> "Eurométropole de Strasbourg"
+    "charente-maritime" -> "Département de la Charente-Maritime"
+    "zagreb" -> "Grad Zagreb"
     "digitraffic", "digitraffic-tms" -> "Fintraffic"
     "eismoinfo", "eismoinfo-flow" -> "Via Lietuva"
     "vegagerdin" -> "Vegagerðin"

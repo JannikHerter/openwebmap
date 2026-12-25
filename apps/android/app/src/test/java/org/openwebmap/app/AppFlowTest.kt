@@ -3412,8 +3412,14 @@ open class AppFlowTest : AppTest() {
         // the fixture's change to the ICE is short: what missing it costs, in the list and the trip
         compose.onNodeWithTag("itinerary-0").assertTextContains("Short change in", substring = true)
         assertEquals("true", fakeHttp().planQueries.last { "missedChanges" in it }["missedChanges"])
+        // what may keep one from boarding is in the list, what concerns many lines isn't
+        compose.onNodeWithTag("itinerary-0").assertTextContains("RB 48 hält hier nicht.", substring = true)
+        assertEquals(0, compose.onAllNodesWithText("Ferienfahrplan", substring = true).fetchSemanticsNodes().size)
         tap("itinerary-0")
         waitForTag("transitTripPanel")
+        scrollToInSheet(hasText("RB 48 hält hier nicht. Ursache: Stromausfall"))
+        saveScreen("transit-notice")
+        assertEquals(1, compose.onAllNodesWithText("Ferienfahrplan").fetchSemanticsNodes().size)
         tap("ifMissed-3")
         scrollToInSheet("ifMissed-3")
         saveScreen("transit-missed")
@@ -3527,9 +3533,19 @@ open class AppFlowTest : AppTest() {
             listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
             licenceLinks(app.getString(R.string.reviewModified)),
         )
+        // the operator's notices: at the departure they are about, general ones once above all
+        compose.onNodeWithTag("departure-0").assertTextContains("S 12 hält hier nicht. Ursache: Stromausfall")
+        assertEquals(1, compose.onAllNodesWithTag("noticeLine", useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNodeWithText("Ferienfahrplan").assertDoesNotExist()
+        scrollToInSheet("generalNotices")
+        tap("generalNotices")
+        waitForText("Ferienfahrplan")
+        saveScreen("departures-notices")
         tap("departure-0")
         waitForTag("tripStops")
         val inTrip = hasAnyAncestor(hasTestTag("tripStops"))
+        compose.onNode(inTrip and hasText("S 12 hält hier nicht. Ursache: Stromausfall")).performClick()
+        compose.onNode(inTrip and hasText("Ursache: Stromausfall")).assertIsDisplayed()
         compose.onNode(inTrip and hasText(app.getString(R.string.boardingStop))).assertIsDisplayed()
         val time = android.text.format.DateFormat.getTimeFormat(app).format(java.util.Date.from(java.time.Instant.parse("2026-11-20T17:50:00Z")))
         compose.onNode(inTrip and hasText(app.getString(R.string.scheduled), substring = true) and hasText(time, substring = true)).assertIsDisplayed()

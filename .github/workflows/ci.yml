@@ -147,7 +147,8 @@ jobs:
             apps/web/src/search/fixtures/plus-codes engine/crates/owm-search/testdata/text-vectors.json \
             engine/crates/owm-search/testdata/address-vectors.json engine/crates/owm-search/src/countries.json \
             scripts/data/pack-routing.py scripts/data/regions.sh \
-            packages/shared/src/fixtures/towns.tsv packages/shared/testdata/zones.json
+            packages/shared/src/fixtures/towns.tsv packages/shared/src/fixtures/closed-areas.tsv \
+            packages/shared/testdata/zones.json
         env:
           PASSED: android${{ env.QUICK && '-quick' }}
           GH_TOKEN: ${{ github.token }}
