@@ -1,5 +1,6 @@
 import type { AirComponent, AirQuality, AirStation } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { feedOf } from "../feeds.ts";
 
 /**
  * Air quality in Belgium from IRCEL-CELINE (Belgian Interregional Environment Agency), SOS
@@ -97,6 +98,7 @@ export function addSeries(
 }
 
 export class IrcelStore {
+  private readonly feed = feedOf("ircel");
   private stations: IrcelStation[] = [];
   private timer: ReturnType<typeof setInterval> | undefined;
   private readonly fetchJson: (url: string) => Promise<unknown>;
@@ -129,12 +131,20 @@ export class IrcelStore {
       )) as Series[];
       if (Array.isArray(series)) addSeries(stations, phenomenon, series, now);
     }
-    if (stations.size) this.stations = [...stations.values()];
+    if (!stations.size) return this.feed.fail("no current values");
+    this.stations = [...stations.values()];
+    const measured = this.stations.map((s) => Date.parse(s.measuredAt));
+    this.feed.ok(stations.size, { dataAt: Math.max(...measured) });
+  }
+
+  feeds() {
+    return [this.feed];
   }
 
   start(log: (msg: string) => void): void {
     const run = () =>
-      this.refresh()
+      this.feed
+        .watch(() => this.refresh())
         .then(() => log(`air quality (BE): ${this.stations.length} stations`))
         .catch((err: unknown) => log(`air quality (BE) failed: ${String(err)}`));
     void run();

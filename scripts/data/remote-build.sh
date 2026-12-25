@@ -110,8 +110,8 @@
 #                only (the phase refuses to start when the served geocoder can't add the
 #                registers, `geocoder conflate`, unless this is set)
 #   ADDRESSES_ALLOW_MISSING=1  build the index although a register failed and has no
-#                previous conversion there, without its house numbers (the job fails
-#                before the import otherwise: scripts/data/download-addresses.sh)
+#                previous conversion there (nor a copy in Overture), without its house numbers
+#                (the job fails before the import otherwise: scripts/data/download-addresses.sh)
 #   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home;
 #                with "local": this checkout)
 #   SERVE_DIR    checkout on the serve host (default: openwebmap, relative to its home)
@@ -481,16 +481,18 @@ tiles_request() {
   # (the credits have no part in the tiles: bringing them up to date must not cost the stage)
   for f in "${TILE_SCRIPTS[@]}"; do [[ $f == */terrain-sources.json ]] || scripts+=("$f"); done
   { (cd "$ROOT" && cat "${scripts[@]}")
-    echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|${SLIM_BASEMAP:-1}|$*"; } | sha256sum | cut -c1-16
+    echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|${SLIM_BASEMAP:-1}|${COARSE_AROUND-default}|$*"; } | sha256sum | cut -c1-16
 }
 upload_request() { tiles_request "${TILE_FILES[*]}|$places_sums|${BUILD_ENV:-}|${TILES_REGION:-}"; }
 tiles_script() {
   local basemap=0 terrain=0 v env=""
   [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
   [[ " ${SERVE_TILES[*]} " == *" terrain.pmtiles "* ]] && terrain=1
-  for v in TERRAIN_MAXZOOM TERRAIN_URL TILES_IMAGE SLIM_BASEMAP; do
+  for v in TERRAIN_MAXZOOM TERRAIN_URL TILES_IMAGE SLIM_BASEMAP WEB_URL; do
     [[ -n ${!v:-} ]] && env+=" $v=$(q1 "${!v}")"
   done
+  # (empty says something too: the whole map)
+  [[ -z ${COARSE_AROUND+set} ]] || env+=" COARSE_AROUND=$(q1 "$COARSE_AROUND")"
   cat <<EOF
 set -euo pipefail
 $(check_bundle tile-scripts "${TILE_SCRIPTS[@]}")
@@ -715,7 +717,8 @@ if [ "\$osm_only" = 1 ]; then
   addresses=(GEOCODER_ADDRESSES=)
 else
   # Node and unzip in a container (the box has neither); a register that fails keeps its
-  # previous conversion. Without one the job fails before the import (as update-region.sh):
+  # previous conversion. Without one (and without Overture's copy, which German states have) the
+  # job fails before the import (as update-region.sh):
   # the index would be staged without that register's house numbers and the swap would
   # quietly replace a live index that has them (ADDRESSES_ALLOW_MISSING=1 goes on without it)
   docker run --rm --cpu-shares 128 --memory 3g -e NODE_OPTIONS=--max-old-space-size=2560 \\
@@ -850,7 +853,9 @@ start_search() {
 build() {
   [[ -n ${BUILD_STEPS// /} ]] || { log "build: nothing to build for these STEPS"; return 0; }
   log "build on $BUILD (STEPS:${BUILD_STEPS% }; logs in $BUILD_DIR/data/logs/)"
-  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 UPDATE_SERIAL=$serial STEPS=$(q "${BUILD_STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
+  # (COARSE_AROUND: the whole map. What this host makes goes live without swap-staged.sh's look at
+  # whether the web app there can show one with tiles left out)
+  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 COARSE_AROUND= UPDATE_SERIAL=$serial STEPS=$(q "${BUILD_STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
 }
 
 # What fetch copies, as "kind source target" (below data/ on each host):

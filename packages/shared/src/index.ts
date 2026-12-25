@@ -44,7 +44,8 @@ export type SourceId =
   | "eismoinfo-flow"
   | "vegagerdin"
   | "a22"
-  | "barcelona-flow";
+  | "barcelona-flow"
+  | "sct";
 
 export type TrafficEventKind =
   | "closure"
@@ -129,21 +130,48 @@ export interface FlowSegment {
   geometry: LineStringGeometry;
 }
 
-export interface SourceStatus {
-  id: SourceId;
+/**
+ * A data feed one of our services reads, and how it is doing: a line of `/v1/sources`, in the
+ * same shape from the traffic, places and transit services. scripts/monitor/check.sh tells the
+ * operator about a feed that is older than its limit (docs/hosting.md#monitoring).
+ */
+export interface FeedStatus {
+  id: string;
   name: string;
+  /** ISO code in upper case; "EU" for a feed of several countries. */
   country: string;
   publisher: string;
   license: string;
   attribution: string;
   homepage: string;
-  provides: Array<"events" | "flow" | "closures">;
+  /** What we take from it: "events", "warnings", "fuel" … */
+  provides: string[];
   /** How often the source is polled, in seconds. */
   pollIntervalS: number;
+  /** Without news for longer than this, the feed counts as dead; a day when not given. */
+  maxAgeS?: number;
+  /** Not kept over a restart of the service (the feeds with a copy on disk have its time). */
   lastSuccessAt?: string;
   lastAttemptAt?: string;
   lastError?: string;
+  /**
+   * The newest time in the data itself, where the publisher gives one: a feed that answers
+   * with the same old file is dead too.
+   */
+  dataAt?: string;
   itemCount: number;
+  /** How many feeds this line stands for, when it is a group; `itemCount` of them work. */
+  feedCount?: number;
+}
+
+/** `/v1/sources` of the places and transit services. */
+export interface FeedsResponse {
+  sources: FeedStatus[];
+}
+
+export interface SourceStatus extends FeedStatus {
+  id: SourceId;
+  provides: Array<"events" | "flow" | "closures">;
   /** Items that could be matched to the road network (and are used for routing). */
   matchedCount: number;
   /**
@@ -604,7 +632,7 @@ export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
 /**
- * One station's own prices (FR, IT, PT: the state's open data; DE: MTS-K, once we are an
+ * One station's own prices (ES, FR, IT, PT: the state's open data; DE: MTS-K, once we are an
  * approved consumer information service).
  */
 export interface FuelStation {
@@ -621,7 +649,7 @@ export interface FuelStation {
   country?: string;
   /**
    * When the station last changed a price (ISO). The open feeds' times are the station's own
-   * clock with its offset: "2026-12-18T10:08+01:00".
+   * clock with its offset: "2026-12-18T10:08+01:00". Spain's is the file's, in Madrid's time.
    */
   updated?: string;
   /** The prices reported earlier than `updated`, each with its time. */

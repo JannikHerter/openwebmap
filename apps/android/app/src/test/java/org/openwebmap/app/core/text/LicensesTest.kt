@@ -97,11 +97,25 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows the Catalan government's licence`() {
+        val url = "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies"
+        for (name in listOf("Llicència oberta d'ús d'informació - Catalunya", "Llicència oberta d’ús d’informació – Catalunya"))
+            assertEquals(listOf(name to url), urls("Servei Català de Trànsit ($name)"))
+    }
+
+    @Test
     fun `knows the address registers' licences`() {
         val ouverte = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
         assertEquals(listOf("Licence Ouverte 2.0" to ouverte), urls("adresse.data.gouv.fr (Licence Ouverte 2.0)"))
         assertEquals(listOf("Licence Ouverte / Open Licence version 2.0" to ouverte), urls("Licence Ouverte / Open Licence version 2.0"))
         assertEquals(listOf("Otvorena dozvola" to "https://data.gov.hr/otvorena-dozvola"), urls("Adrese INSPIRE (Otvorena dozvola)"))
+    }
+
+    @Test
+    fun `knows the licences of Serbia's, Iceland's and Madrid's timetables`() {
+        assertEquals(listOf("CRTM open data" to "https://www.crtm.es/licencia-de-uso"), urls("CRTM (CRTM open data)"))
+        assertEquals(listOf("SODL" to "https://data.gov.rs/sr/pages/legal/terms/"), urls("Grad Beograd (SODL)"))
+        assertEquals(listOf("Strætó open data" to "https://www.straeto.is/en/open-data"), urls("ASHB (Strætó open data)"))
     }
 
     @Test

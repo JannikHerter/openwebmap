@@ -11,6 +11,7 @@ import {
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { type CountryAt, loadCountryAt } from "../lib/region.ts";
+import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
@@ -171,9 +172,18 @@ export interface Maneuver {
   beginShapeIndex: number;
   endShapeIndex: number;
   roundaboutExit?: number;
+  /** Where people drive on the left: roundabouts go clockwise. */
+  driveOnLeft?: boolean;
   sign?: ManeuverSign;
   /** On a motorway (Valhalla's `highway`). */
   highway?: boolean;
+}
+
+type MphStretches = Array<[from: number, to: number]>;
+
+/** Whether the signs say miles per hour on the shape's segment that starts at `index`. */
+export function mphAt(stretches: MphStretches | undefined, index: number): boolean {
+  return !!stretches?.some(([from, to]) => index >= from && index < to);
 }
 
 export interface Route {
@@ -202,6 +212,8 @@ export interface Route {
   crossesBorder: boolean;
   /** The countries it goes through ("de"), if the router says. */
   countries?: string[];
+  /** Where the signs say miles per hour: stretches of the shape, by index. */
+  mph?: MphStretches;
   /**
    * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
    * hours): this is the route outside those hours.
@@ -425,7 +437,7 @@ function routeSummary(trip: ValhallaTrip) {
 }
 
 /** The countries' borders, for trips on which the graph leaves a country blank. Without them the
- * route lacks its border note. */
+ * route lacks its border note, and turns there count as driven on the right. */
 async function bordersFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryAt | undefined> {
   const blank = trips.some((trip) =>
     // `toRoute` reports an answer without legs
@@ -438,25 +450,27 @@ async function bordersFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryA
 const STRETCH_SAMPLES = 40;
 
 /**
- * Some graphs leave a country blank (Austria on Zürich–Bregenz): the countries of the stretches
- * without one, from the borders. A stretch is in one country, so the one most of it is in:
- * right at a border a few points can come out on the wrong side.
+ * The countries along a leg, each from a point of its shape on (undefined: not known). Some
+ * graphs leave a country blank (Austria on Zürich–Bregenz): that stretch is looked up in the
+ * borders. A stretch is in one country, so the one most of it is in: right at a border a few
+ * points can come out on the wrong side.
  */
-function unnamedCountries(
+function countriesAlong(
   summary: LegSummary | undefined,
   points: LngLat[],
-  countryAt: CountryAt,
-): string[] {
-  const admins = summary?.admins;
-  if (!admins?.some((a) => !a.country_code)) return [];
-  const found: string[] = [];
+  countryAt?: CountryAt,
+): Array<{ start: number; country: string | undefined }> {
+  const admins = summary?.admins ?? [];
+  const found: Array<{ start: number; country: string | undefined }> = [];
   const crossings = summary?.admin_crossings ?? [];
   for (let i = 0; i <= crossings.length; i++) {
     const entry = crossings[i - 1];
     const exit = crossings[i];
     const admin = admins[entry?.to_admin_index ?? exit?.from_admin_index ?? 0];
-    if (!admin || admin.country_code) continue;
     const start = entry?.end_shape_index ?? 0;
+    const stretch = { start, country: admin?.country_code.toLowerCase() || undefined };
+    found.push(stretch);
+    if (!countryAt || !admin || admin.country_code) continue;
     const end = exit?.begin_shape_index ?? points.length - 1;
     if (start < 0 || end >= points.length) continue;
     const step = Math.max(1, Math.floor((end - start) / STRETCH_SAMPLES));
@@ -466,7 +480,7 @@ function unnamedCountries(
       if (code) count.set(code, (count.get(code) ?? 0) + 1);
     }
     const [most] = [...count].sort((a, b) => b[1] - a[1]);
-    if (most) found.push(most[0]);
+    if (most) stretch.country = most[0];
   }
   return found;
 }
@@ -474,6 +488,7 @@ function unnamedCountries(
 function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: CountryAt): Route {
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
+  const mph: MphStretches = [];
   // All areas visited, including trips that leave a country and come back.
   const countries = new Set(
     trip.legs
@@ -485,8 +500,12 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
     const points = appendLeg(shape, leg.shape);
-    if (countryAt)
-      for (const code of unnamedCountries(leg.summary, points, countryAt)) countries.add(code);
+    const along = countriesAlong(leg.summary, points, countryAt);
+    for (const [i, { start, country }] of along.entries()) {
+      if (country) countries.add(country);
+      if (signsInMph(country))
+        mph.push([start + offset, (along[i + 1]?.start ?? points.length - 1) + offset]);
+    }
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
@@ -506,6 +525,9 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       if (m.verbal_post_transition_instruction)
         maneuver.verbalPost = m.verbal_post_transition_instruction;
       if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
+      // a stretch nobody knows the country of (the British bases on Cyprus) keeps to the last one's side
+      if (drivesOnLeft(along.findLast((s) => s.country && s.start <= m.begin_shape_index)?.country))
+        maneuver.driveOnLeft = true;
       const sign = toSign(m.sign);
       if (sign) maneuver.sign = sign;
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
@@ -548,6 +570,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     hasToll: !!trip.summary.has_toll,
     crossesBorder: countries.size > 1,
     ...(countries.size && { countries: [...countries] }),
+    ...(mph.length && { mph }),
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
     via,

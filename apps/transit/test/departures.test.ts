@@ -162,6 +162,18 @@ describe("station departures", () => {
     expect(await board(delfi, swiss)).toEqual([once]);
   });
 
+  it("knows a train whose number is only its line's name", async () => {
+    // Malmö: Sweden's file has the train to Hamburg as line "391" of "SJ", without a number
+    const { tripShortName: _, ...train } = { ...delfi, place: { ...delfi.place, stopId: "se_1" } };
+    const swedish = { ...train, agencyName: "SJ", routeShortName: "76", displayName: "76" };
+    const line = { ...swedish, routeShortName: "391", displayName: "391" };
+    const german = { ...delfi, tripShortName: "000391" };
+    const rows = await board(line, german);
+    expect(rows).toHaveLength(1);
+    // however short the number is
+    expect(await board(swedish, delfi)).toHaveLength(1);
+  });
+
   it("takes the board's main file when both go to the same place", async () => {
     // Saarbrücken: SNCF calls the ICE "651B", DELFI "82"
     const paris = { lat: 48.8767, lon: 2.3584 };
@@ -230,13 +242,20 @@ describe("station departures", () => {
     for (const rows of pairs) expect(await board(...rows)).toEqual(rows);
   });
 
-  it("merges nothing when one file has the number twice", async () => {
+  it("keeps both when one file has the number twice, but not the other file's third", async () => {
     const berlin = { ...delfi, tripId: "y", headsign: "Berlin Hbf" };
-    for (const rows of [
-      [delfi, berlin, swiss],
-      [swiss, berlin, delfi],
-    ])
-      expect(await board(...rows)).toEqual(rows);
+    const on7 = (row: typeof delfi) => ({
+      ...row,
+      place: { ...row.place, track: "7", scheduledTrack: "7" },
+    });
+    expect(await board(delfi, berlin, swiss)).toEqual([on7(delfi), on7(berlin)]);
+    expect(await board(swiss, berlin, delfi)).toEqual([on7(berlin), on7(delfi)]);
+    // it says something of its own, or goes further
+    const late = { ...swiss, realTime: true };
+    expect(await board(delfi, berlin, late)).toEqual([delfi, berlin, late]);
+    const milan = { ...swiss, tripTo: { stopId: "x", lat: 45.486, lon: 9.204 } };
+    const short = [delfi, berlin].map((row) => ({ ...row, tripTo: swiss.tripTo }));
+    expect(await board(...short, milan)).toEqual([...short, milan]);
   });
 
   // Annemasse on 29 Dec 2026: the town's own file and the Swiss one

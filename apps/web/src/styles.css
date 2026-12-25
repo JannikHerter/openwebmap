@@ -3999,6 +3999,37 @@ details[open] > summary:not(.plain)::after {
   font-size: 0.9em;
 }
 
+/* a place that couldn't be saved, or that the browser may delete */
+.saved-notice {
+  position: absolute;
+  z-index: 31;
+  inset-block-start: 72px;
+  inset-inline: 16px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: fit-content;
+  max-width: 520px;
+  margin-inline: auto;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font-size: 0.9em;
+}
+
+.saved-notice p {
+  margin: 0;
+}
+
+/* on the map, beside the panel */
+@media (min-width: 768px) {
+  .saved-notice {
+    inset-inline-start: calc(var(--panel-width) + 28px);
+  }
+}
+
 .radar-bar {
   position: absolute;
   z-index: 2;

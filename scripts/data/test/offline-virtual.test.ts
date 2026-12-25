@@ -430,13 +430,13 @@ PY
 `,
       { mode: 0o755 },
     );
-    const build = (mode: string, searchOnly = false) =>
+    const build = (mode: string, searchOnly = false, texts = "0") =>
       spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), "luxembourg"], {
         env: {
           PATH: `${root}:${process.env.PATH}`,
           GEOCODER_IMAGE: "test",
           PACK_JOBS: "1",
-          OFFLINE_WIKI: "0",
+          OFFLINE_WIKI: texts,
           OFFLINE_ROOT: root,
           BASEMAP: join(dir, "basemap.pmtiles"),
           POIS: join(dir, "basemap.pmtiles"),
@@ -483,6 +483,31 @@ PY
     expect(retry.status, retry.stderr).toBe(0);
     expect(JSON.parse(readFileSync(catalog, "utf8")).regions[0].searchFormat).toBe(2);
     expect(sha(search)).toBe(hash);
+    // OFFLINE_WIKI: a cache that isn't there or a slip stops the run before it cuts anything
+    expect(build("good", false, "cached").stderr).toContain("no data/offline-wiki/cache.sqlite");
+    expect(build("good", false, "cache").stderr).toContain("OFFLINE_WIKI is 1, cached or 0");
+    expect(sha(search)).toBe(hash);
+    mkdirSync(join(root, "data/offline-wiki"));
+    execFileSync("python3", [
+      "-I",
+      "-c",
+      'import runpy, sys; runpy.run_path(sys.argv[1])["open_cache"](sys.argv[2]).close()',
+      join(import.meta.dirname, "../offline-wiki-texts.py"),
+      join(root, "data/offline-wiki/cache.sqlite"),
+    ]);
+    const cached = build("good", false, "cached");
+    expect(cached.status, cached.stderr).toBe(0);
+    expect(cached.stderr).toContain("places with a text");
+    // the region people have now would lose its texts: not published
+    const now = readFileSync(catalog, "utf8");
+    py(
+      "import sqlite3, sys; d = sqlite3.connect(sys.argv[1]); d.execute(\"UPDATE meta SET v = 10 WHERE k = 'wiki_texts'\"); d.commit()",
+      join(out, `luxembourg.${JSON.parse(now).regions[0].built}.search.sqlite`),
+    );
+    const fewer = build("good", false, "cached");
+    expect(fewer.status).not.toBe(0);
+    expect(fewer.stderr).toContain("0 texts, the region the app offers now has 10");
+    expect(readFileSync(catalog, "utf8")).toBe(now);
   }, 90_000);
 
   // (shown as skipped where the pmtiles tool isn't installed; CI's check job installs it)
