@@ -22,6 +22,17 @@
     "method": "GET",
     "params": { "title": "share_title", "text": "share_text", "url": "share_url" }
   },
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "application/gpx+xml": [".gpx"],
+        "application/vnd.google-earth.kml+xml": [".kml"],
+        "application/vnd.google-earth.kmz": [".kmz"],
+        "application/geo+json": [".geojson"]
+      }
+    }
+  ],
   "protocol_handlers": [{ "protocol": "geo", "url": "/?geo=%s" }],
   "shortcuts": [
     {

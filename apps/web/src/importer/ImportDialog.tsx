@@ -1,17 +1,21 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { openFile } from "../file/openFile.ts";
 import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import { changeSaved, useSaved } from "../place/savedStore.ts";
+import { useDispatch } from "../state.tsx";
 import { type ImportItem, listOf, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
-import { type Imported, readFiles } from "./readFiles.ts";
+import { readApart } from "./readApart.ts";
+import type { Imported } from "./readFiles.ts";
 import "./importDialog.css";
 
 /**
  * Reads the files the user picked and shows what is in them before anything is saved: the places
  * that are ready (list by list), those only roughly known, and those without a position. `onDone`
- * gets what became of it, to be said where the files were picked.
+ * gets what became of it, to be said where the files were picked. A file with nothing but tracks and
+ * areas is shown on the map instead.
  */
 export function ImportDialog({
   files,
@@ -21,14 +25,15 @@ export function ImportDialog({
   onDone: (message?: string) => void;
 }) {
   const [read, setRead] = useState<Imported>();
+  const dispatch = useDispatch();
   const done = useRef(onDone);
   done.current = onDone;
 
   useEffect(() => {
-    let cancelled = false;
-    void readFiles(files.map((blob) => ({ name: blob.name, blob }))).then((found) => {
-      if (cancelled) return;
+    const controller = new AbortController();
+    const show = (found: Imported) => {
       if (found.items.length) setRead(found);
+      else if (found.drawing?.length) dispatch(openFile(files, found));
       else
         done.current(
           t(
@@ -41,14 +46,20 @@ export function ImportDialog({
                   : "importNone",
           ),
         );
-    });
-    return () => {
-      cancelled = true;
     };
-  }, [files]);
+    readApart(files, controller.signal).then(show, () => {
+      // (else the settings were left)
+      if (!controller.signal.aborted) done.current(t("viewFailed"));
+    });
+    return () => controller.abort();
+  }, [files, dispatch]);
 
   return read ? (
-    <Review read={read} onDone={onDone} />
+    <Review
+      read={read}
+      onDone={onDone}
+      onShow={read.drawing?.length ? () => dispatch(openFile(files, read)) : undefined}
+    />
   ) : (
     <p className="status" role="status">
       {t("importReading")}
@@ -56,7 +67,16 @@ export function ImportDialog({
   );
 }
 
-function Review({ read, onDone }: { read: Imported; onDone: (message?: string) => void }) {
+/** The review of what was read. `onShow`: for a file with lines, to look at it instead. */
+export function Review({
+  read,
+  onDone,
+  onShow,
+}: {
+  read: Imported;
+  onDone: (message?: string) => void;
+  onShow?: (() => void) | undefined;
+}) {
   const [saved] = useSaved();
   const [items, setItems] = useState(read.items);
   /** The lists not to import, and the rough places to import all the same. */
@@ -190,7 +210,16 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
           </details>
         </section>
       ) : null}
-      {read.shapes ? <p className="hint">{t("importShapes")}</p> : null}
+      {read.shapes ? (
+        <p className="hint">
+          {t("importShapes")}{" "}
+          {onShow ? (
+            <button type="button" className="link-button" onClick={onShow}>
+              {t("fileShow")}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
       <div className="import-actions">
         <button

@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!DOCTYPE gpx [
+  <!ENTITY secret SYSTEM "file:///etc/passwd">
+  <!ENTITY a "aaaaaaaaaa">
+  <!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">
+]>
+<gpx version="1.1" creator="Somebody">
+  <trk><name>&secret; &b;</name><trkseg>
+    <trkpt lat="50.5" lon="6.5"/>
+    <trkpt lat="50.6" lon="6.6"/>
+  </trkseg></trk>
+</gpx>

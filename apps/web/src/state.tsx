@@ -9,6 +9,7 @@ import {
 } from "./directions/valhalla.ts";
 import { withOwnVehicle } from "./directions/vehicles.ts";
 import type { TripTime, Visit } from "./directions/visits.ts";
+import type { OpenFile } from "./file/openFile.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
 import type { TripImport } from "./lib/sharedDirections.ts";
@@ -76,6 +77,7 @@ export type View =
   | "reach"
   | "hikes"
   | "addPlace"
+  | "file"
   | "navigating";
 
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "too-far" | "error";
@@ -208,6 +210,12 @@ export interface AppState {
   reachMinutes: number;
   /** Points of the distance measurement while measuring (map clicks add points). */
   measure?: Array<[number, number]>;
+  /**
+   * A file somebody opened to look at (file/FileView.tsx): on the map in every view until it is
+   * closed, and never in the history or the storage. `fileShape`: its track that is selected.
+   */
+  file?: OpenFile;
+  fileShape?: number | undefined;
   /** "Report a problem" dialog open for this spot. */
   report?: Report;
   /** "Add a missing place" (view "addPlace"). */
@@ -320,6 +328,10 @@ export type Action =
   | { type: "measureAdd"; at: [number, number] }
   | { type: "measureUndo" }
   | { type: "stopMeasure" }
+  | { type: "openFile"; file: OpenFile; shape?: number | undefined }
+  /** Its panel again, with this track selected. */
+  | { type: "showFile"; shape?: number | undefined }
+  | { type: "closeFile" }
   | ({ type: "openReport" } & Report)
   | { type: "closeReport" }
   | { type: "openAddPlace"; lngLat: LngLat; name?: string; placed?: boolean }
@@ -862,6 +874,15 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "traffic" };
     case "showSettings":
       return { ...state, view: "settings" };
+    case "openFile":
+      return { ...state, view: "file", file: action.file, fileShape: action.shape };
+    case "showFile":
+      return { ...state, view: "file", fileShape: action.shape ?? state.fileShape };
+    case "closeFile": {
+      // (its panel goes back in the history, to what was under it)
+      const { file: _file, fileShape: _shape, ...rest } = state;
+      return rest;
+    }
     case "showSaved":
       return { ...state, view: "saved", savedList: action.list };
     case "setWaypoint": {

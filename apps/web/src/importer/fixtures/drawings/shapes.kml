@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
+  <Document>
+    <name>Park</name>
+    <Style id="red"><IconStyle><Icon><href>https://example.org/icon.png</href></Icon></IconStyle></Style>
+    <NetworkLink><Link><href>https://example.org/more.kml</href></Link></NetworkLink>
+    <Placemark>
+      <name>Path</name>
+      <styleUrl>#red</styleUrl>
+      <LineString><coordinates>
+        6.50,50.50,100 6.51,50.51,110
+        6.52,50.52,120
+      </coordinates></LineString>
+    </Placemark>
+    <Placemark>
+      <name>Lake with an island</name>
+      <Polygon>
+        <innerBoundaryIs><LinearRing><coordinates>6.62,50.62 6.63,50.62 6.63,50.63 6.62,50.62</coordinates></LinearRing></innerBoundaryIs>
+        <outerBoundaryIs><LinearRing><coordinates>6.60,50.60 6.65,50.60 6.65,50.65 6.60,50.60</coordinates></LinearRing></outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>Way and gate</name>
+      <MultiGeometry>
+        <Point><coordinates>6.70,50.70</coordinates></Point>
+        <LineString><coordinates>6.70,50.70 6.71,50.71</coordinates></LineString>
+        <LineString><coordinates>6.73,50.73 6.74,50.74</coordinates></LineString>
+      </MultiGeometry>
+    </Placemark>
+    <Placemark>
+      <name>Recorded</name>
+      <gx:Track>
+        <when>2026-05-03T08:00:00Z</when>
+        <when>2026-05-03T08:01:00Z</when>
+        <gx:coord>6.80 50.80 200</gx:coord>
+        <gx:coord>6.81 50.81 210</gx:coord>
+      </gx:Track>
+    </Placemark>
+    <Placemark>
+      <name>Bench</name>
+      <Point><coordinates>6.55,50.55,105</coordinates></Point>
+    </Placemark>
+  </Document>
+</kml>

@@ -1,0 +1,8 @@
+<gpx version="1.1" creator="A planner">
+  <rte>
+    <name>Taveuni</name>
+    <rtept lat="-16.8" lon="179.98"><name>Start</name></rtept>
+    <rtept lat="-16.81" lon="-179.99"><name>Turn</name></rtept>
+    <rtept lat="-16.82" lon="179.99"/>
+  </rte>
+</gpx>

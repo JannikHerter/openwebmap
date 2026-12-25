@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="A watch" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Sunday</name><link href="https://example.org/tracker.png"><text>more</text></link></metadata>
+  <wpt lat="50.501" lon="6.501"><ele>410</ele><name>Hut</name></wpt>
+  <trk>
+    <name>Ridge &amp; valley &lt;img src=x onerror=alert(1)&gt;</name>
+    <desc>Two parts, with a lunch between them</desc>
+    <trkseg>
+      <trkpt lat="50.500" lon="6.500"><ele>400.5</ele><time>2026-05-03T08:00:00Z</time></trkpt>
+      <trkpt lat="50.501" lon="6.501"><time>2026-05-03T08:02:00Z</time></trkpt>
+      <trkpt lat="50.502" lon="6.502"><ele>420</ele></trkpt>
+      <trkpt lat="150.502" lon="6.502"><ele>420</ele></trkpt>
+    </trkseg>
+    <trkseg></trkseg>
+    <trkseg>
+      <trkpt lat="50.510" lon="6.510"><ele>-9999</ele></trkpt>
+      <trkpt lat="50.511" lon="6.511"><ele>430</ele></trkpt>
+    </trkseg>
+  </trk>
+  <trk>
+    <trkseg><trkpt lat="50.6" lon="6.6"><ele>0</ele></trkpt></trkseg>
+  </trk>
+  <trk><name>Nothing recorded</name><trkseg/></trk>
+</gpx>

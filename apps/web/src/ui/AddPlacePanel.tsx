@@ -58,7 +58,11 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
   const kind = MISSING_KINDS.find((k) => k.id === kindId);
   const place = { name, hours, website, phone, note, ...(kind ? { kind } : {}) };
   const problem = missingPlaceProblem(place);
-  const close = () => dispatch({ type: "closeAddPlace" });
+  const close = () => {
+    // those pages' own Back goes back in history: another entry of theirs would lead here again
+    if (addPlace.from === "saved" || addPlace.from === "file") window.history.back();
+    else dispatch({ type: "closeAddPlace" });
+  };
   const [lon, lat] = addPlace.lngLat;
 
   const send = async () => {

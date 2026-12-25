@@ -3,6 +3,7 @@ import { readGeoJson } from "./geojson.ts";
 import { readGpx } from "./gpx.ts";
 import type { Contents, ImportItem } from "./item.ts";
 import { readKml } from "./kml.ts";
+import { fitting, MAX_POINTS, MAX_SHAPES, type Shape } from "./shapes.ts";
 import { chunksOf, zipEntries } from "./zip.ts";
 
 /** Bigger ones are no list of places: 3,000 (MAX_SAVED) with long notes take a few megabytes. */
@@ -17,16 +18,19 @@ const HEAD_BYTES = 4096;
 export interface Imported extends Contents {
   /** Something was left out because it was too big. */
   tooBig?: boolean;
-  /** A file, or one in a ZIP, couldn't be read. */
+  /** A file, or one in a ZIP, couldn't be read, or not to its end. */
   damaged?: boolean;
 }
 
 type Format = "geojson" | "gpx" | "kml" | "csv";
 
+const GEOJSON =
+  /"(?:Feature(?:Collection)?|GeometryCollection|(?:Multi)?(?:Point|LineString|Polygon))"/;
+
 /** What a text is, by how it begins: names and types of files say little, or nothing on a phone. */
 export function formatOf(head: string): Format | undefined {
   const start = head.replace(/^\uFEFF/, "").trimStart();
-  if (start.startsWith("{")) return /"Feature(?:Collection)?"/.test(start) ? "geojson" : undefined;
+  if (start.startsWith("{")) return GEOJSON.test(start) ? "geojson" : undefined;
   if (start.startsWith("<")) {
     const root = /<(?:\w+:)?(gpx|kml)\b/i.exec(start)?.[1]?.toLowerCase();
     return root as Format | undefined;
@@ -81,6 +85,8 @@ export async function readFiles(
   limits = { file: MAX_FILE_BYTES, total: MAX_TOTAL_BYTES },
 ): Promise<Imported> {
   const items: ImportItem[] = [];
+  const drawing: Shape[] = [];
+  const space = { points: MAX_POINTS, shapes: MAX_SHAPES, cut: false };
   let shapes = false;
   let tooBig = false;
   let damaged = false;
@@ -121,6 +127,8 @@ export async function readFiles(
     const room = MAX_ITEMS - items.length;
     if (read.items.length > room) tooBig = true;
     items.push(...read.items.slice(0, room));
+    drawing.push(...fitting(read.drawing ?? [], space));
+    tooBig ||= space.cut;
     shapes ||= read.shapes ?? false;
     damaged ||= read.damaged ?? false;
   };
@@ -151,7 +159,7 @@ export async function readFiles(
       damaged = true;
     }
   }
-  return { items: joinGoogle(items), shapes, tooBig, damaged };
+  return { items: joinGoogle(items), shapes, drawing, tooBig, damaged };
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
