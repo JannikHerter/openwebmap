@@ -92,9 +92,9 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
   echo "  update_interval: 60"
   echo "  http_timeout: 30"
   echo "  feeds:"
-  local line id url licence publisher
+  local line id url
   for line in "${TRANSIT_GBFS_FEEDS[@]}"; do
-    IFS='|' read -r id url licence publisher <<<"$line"
+    IFS='|' read -r id url _ <<<"$line"
     echo "    $id:"
     echo "      url: $url"
   done
@@ -375,10 +375,10 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url licence publisher rt rt_id rt_url rt_gap n
+    local line id url rt rt_id rt_url n
     CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
-      IFS='|' read -r id url licence publisher <<<"$line"
+      IFS='|' read -r id url _ <<<"$line"
       [[ -s "$T/feeds/$id.gtfs.zip" ]] || continue
       CONFIG_DATASETS+=("$id")
       echo "    $id:"
@@ -392,7 +392,7 @@ YAML
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
         for rt_line in "${TRANSIT_RT_FEEDS[@]}"; do
-          IFS='|' read -r rt_id rt_url rt_gap <<<"$rt_line"
+          IFS='|' read -r rt_id rt_url _ <<<"$rt_line"
           [[ $rt_id == "$id" ]] || continue
           n=$((n + 1))
           # the same ids as write_rt_feeds

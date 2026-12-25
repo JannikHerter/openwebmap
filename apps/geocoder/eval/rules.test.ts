@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PhotonFeature, PhotonProperties, Query } from "./common.ts";
 import { normalizeName } from "./common.ts";
-import { nameHash, prefixOf, streetVariant, typeableName, typo } from "./gen.ts";
+import type { DumpPlace } from "./dump.ts";
+import { nameHash, prefixOf, streetVariant, tagName, typeableName, typo } from "./gen.ts";
 import {
   isExpectedPlace,
   normalizeHousenumber,
@@ -317,6 +318,19 @@ describe("generator helpers", () => {
       expect(t).not.toBe("Amsterdam");
       expect(Math.abs((t?.length ?? 0) - 9)).toBeLessThanOrEqual(1);
     }
+  });
+  it("takes a short name only where the names don't have it", () => {
+    const place = (name: string, short_name: string): DumpPlace => ({
+      osm_key: "shop",
+      osm_value: "yes",
+      centroid: [0, 0],
+      name: { name },
+      extra: { short_name },
+    });
+    expect(tagName(place("Kaufhaus des Westens", "KaDeWe"), "short_name")).toBe("KaDeWe");
+    expect(tagName(place("Takko Fashion", "Takko"), "short_name")).toBeUndefined();
+    expect(tagName(place("A.T.U", "ATU"), "short_name")).toBe("ATU");
+    expect(tagName(place("Kaufhaus des Westens", "KaDeWe"), "official_name")).toBeUndefined();
   });
   it("skips untypeable names", () => {
     expect(typeableName("A;B")).toBe(false);

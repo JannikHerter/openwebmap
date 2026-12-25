@@ -341,6 +341,11 @@ the CPU draws the map.
 
 ## Changing the style
 
+The start map (`src/first`, [ADR 0024](decisions/0024-start-map-in-the-page.md)) draws this style too,
+with an interpreter for the expressions the area, line and place name layers use. A new kind of
+expression there fails `src/first/style.test.ts`: add it to `src/first/expression.ts`. After a change
+of the default view, or of what shows at zoom 5 to 7, run `node apps/web/scripts/first-map.ts`.
+
 1. Edit `palette.ts`, `layers.ts`, `pois.ts`, `shield-table.ts` or `shields.ts`.
 2. After a change to POI kinds, icons, shields or colours: `pnpm --filter @openwebmap/web
    build-sprites` (writes `public/map-sprites/<version>/`, the version being the files' hash,

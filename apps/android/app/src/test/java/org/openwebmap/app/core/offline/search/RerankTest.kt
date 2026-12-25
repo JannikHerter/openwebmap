@@ -27,6 +27,42 @@ class RerankTest {
     }
 
     @Test
+    fun `short names`() {
+        fun view(name: String, short: String, terms: List<String> = emptyList()) = View(
+            name = normPhrase(name),
+            secondary = listOf(normPhrase(name), normPhrase(short)),
+            short = listOf(normPhrase(short)),
+            terms = terms,
+        )
+        val store = view("Kaufhaus des Westens", "KaDeWe", listOf("berlin"))
+        // as exact as a name in another language, however it is typed
+        assertEquals(0.95, rerank(RerankQuery("KaDeWe"), store), 0.0)
+        assertEquals(0.95, rerank(RerankQuery("kadewe"), store), 0.0)
+        assertEquals(0.75, rerank(RerankQuery("KaDe"), store), 0.0)
+        assertTrue(rerank(RerankQuery("KaDeWe Berlin"), store) > 0.6)
+        // a few letters are one in capitals, else the start of a name ("Tumblingerstraße")
+        val uni = view("Technische Universität München", "TUM")
+        assertEquals(0.95, rerank(RerankQuery("TUM"), uni), 0.0)
+        assertEquals(rerank(RerankQuery("tum"), View(name = normPhrase("Tumblingerstraße"))), rerank(RerankQuery("tum"), uni), 0.0)
+        assertEquals(0.8, rerank(RerankQuery("Tum"), uni), 0.0)
+        // … which never counts less than without it
+        assertEquals(0.9, rerank(RerankQuery("burg"), view("Burg (Spreewald)", "Burg")), 0.0)
+        val eth = View(name = "swiss federal institute of technology", secondary = listOf("eth zurich", "eth"), short = listOf("eth"))
+        assertEquals(0.85, rerank(RerankQuery("eth"), eth), 0.0)
+    }
+
+    @Test
+    fun `a typo search doesn't correct words to abbreviations and official names`() {
+        fun names(vararg names: Pair<String, String>, typed: String) =
+            DocInfo("R1", mapOf(*names), null, null, IntArray(5), null, "DE", emptyMap(), null, 0, DoubleArray(0))
+                .onlyTypedRight(normPhrase(typed).split(' ')).names
+        val verden = arrayOf("default" to "Verden (Aller)", "short" to "Verden")
+        assertEquals(mapOf("default" to "Verden (Aller)"), names(*verden, typed = "Verdun"))
+        val uni = arrayOf("default" to "Heinrich-Heine-Universität", "short" to "Uni Düsseldorf;HHU")
+        assertEquals(mapOf(uni[0], "short" to "HHU"), names(*uni, typed = "hhu düseldorf"))
+    }
+
+    @Test
     fun `old names`() {
         val v = View(name = normPhrase("Institut für theatrale Zukunftsforschung"), old = listOf(normPhrase("Löwen")))
         // below an exact match (0.95 and up), as a current name that starts with the query

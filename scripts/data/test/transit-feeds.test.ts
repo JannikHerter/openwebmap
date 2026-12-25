@@ -108,7 +108,8 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb cz-brno cz-pid cz-pmdp".split(" "),
+      ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
+      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk".split(" "),
       ..."es-fgc es-madrid-bus es-madrid-interurban es-madrid-rail es-malaga es-mallorca".split(
         " ",
       ),
@@ -117,15 +118,15 @@ describe("transit-feeds.jsonl", () => {
       ..."fi hr-zagreb ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
         " ",
       ),
-      ..."it-toscana-tft it-trento lv-vivi no pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(
-        " ",
-      ),
+      ..."it-toscana-tft it-trento lt lv-vivi no".split(" "),
+      ..."pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(" "),
       ..."pl-szczecin pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(" "),
       ..."rs-nis se si-nap sk-bratislava".split(" "),
       // realtime
-      ..."de nl nl nl es-fgc pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 281",
-      "prepare 335",
+      ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
+      ..."pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      "merged 290",
+      "prepare 348",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
