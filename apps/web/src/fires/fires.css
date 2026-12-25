@@ -1,0 +1,70 @@
+/* the wildfire layer: its legend and a tap's popup (FiresLayer.tsx) */
+.fires-legend .legend-body {
+  display: grid;
+  gap: 6px;
+}
+
+.fires-legend p,
+.fires-popup p {
+  margin: 0;
+}
+
+.fires-key {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fires-key li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* as the map draws them (addLayers) */
+.fires-key li::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid #6b1200;
+  border-radius: 50%;
+  background: #f03a0c;
+}
+
+.fires-key .fires-older::before {
+  border-width: 1px;
+  background: #ffb46b;
+}
+
+.fires-key .fires-usual::before {
+  border-color: var(--fg-muted);
+  background: none;
+}
+
+.fires-key .fires-burnt {
+  --burnt: #5c3012;
+}
+
+.fires-key .fires-burnt.dark {
+  --burnt: #e2b488;
+}
+
+.fires-key .fires-burnt::before {
+  border-color: var(--burnt);
+  border-radius: 3px;
+  background: repeating-linear-gradient(135deg, var(--burnt) 0 1.5px, transparent 1.5px 4px);
+}
+
+.fires-popup {
+  display: grid;
+  gap: 4px;
+  max-height: min(50vh, var(--popup-room, 100vh) - 24px);
+  overflow-y: auto;
+  /* clear of the popup's close button */
+  padding-block-start: 16px;
+}

@@ -13,6 +13,8 @@ export interface MapLayers {
   air: boolean;
   /** Weather warnings as areas (the national services). */
   warnings: boolean;
+  /** Wildfires: heat seen by satellites, burnt areas (EFFIS). */
+  fires: boolean;
   /** Sun and shade on the streets (sky/SkyLayer.tsx), where the server has the tiles. */
   sky: boolean;
   /** Waymarked hiking and cycling routes (OSM route relations). */
@@ -41,6 +43,7 @@ export const DEFAULT_LAYERS: MapLayers = {
   radar: false,
   air: false,
   warnings: false,
+  fires: false,
   sky: false,
   hiking: false,
   cycling: false,
@@ -59,6 +62,7 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
     radar: stored.radar === true,
     air: stored.air === true,
     warnings: stored.warnings === true,
+    fires: stored.fires === true,
     sky: stored.sky === true,
     hiking: stored.hiking === true,
     cycling: stored.cycling === true,

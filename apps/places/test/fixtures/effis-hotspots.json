@@ -1,0 +1,36 @@
+{
+  "type": "FeatureCollection",
+  "name": "all.hs.today.points",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "id": "72684992694", "acq_at": "2026-12-25 02:45:00", "CLASS": "1DAY_1" },
+      "geometry": { "type": "Point", "coordinates": [-6.9757, 41.41392] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "72684991832", "acq_at": "2026-12-25 02:45:00", "CLASS": "1DAY_1" },
+      "geometry": { "type": "Point", "coordinates": [-7.5544, 39.97397] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "72680665073", "acq_at": "2026-12-24 21:46:00", "CLASS": "1DAY_S" },
+      "geometry": { "type": "Point", "coordinates": [-4.044948, 38.663372] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "72682607807", "acq_at": "2026-12-24 21:13:00", "CLASS": "1DAY_B" },
+      "geometry": { "type": "Point", "coordinates": [1.838456, 57.958637] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "72686496721", "acq_at": "2026-12-25 04:38:00", "CLASS": "12HOURS_A" },
+      "geometry": { "type": "Point", "coordinates": [-5.72128, 43.52862] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "72683956711", "acq_at": "2026-12-25 01:47:00", "CLASS": "1DAY_2" },
+      "geometry": { "type": "Point", "coordinates": [-7.56294, 39.99701] }
+    }
+  ]
+}

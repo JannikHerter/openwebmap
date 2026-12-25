@@ -32,6 +32,7 @@ test("a layer whose code can't be loaded says so until it is switched off, then 
     return {
       AirQualityLayer: real.AirQualityLayer,
       WarningsLayer: real.WarningsLayer,
+      FiresLayer: real.FiresLayer,
       get RadarLayer() {
         if (offline) throw new Error("Failed to fetch dynamically imported module");
         return real.RadarLayer;

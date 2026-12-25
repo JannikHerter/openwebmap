@@ -1,0 +1,163 @@
+{
+  "about": "Hand-written: an answer of /v1/fires and what the map shows of it. Read by the web's fires.test.ts and Android's FiresTest. Heat: at 10/40 and 10.05/40 seen 1 h before now, at 12/42 10 h before, at 14/44 23.5 h before (gone half an hour later); hot all year at 10.002/40.002 (seen 1 h ago) and 20/45. Burnt: 11-11.1 E, 41-41.1 N.",
+  "now": "2026-08-27T14:00:00Z",
+  "answer": {
+    "bounds": [-24.6, 34.5, 34.7, 71.2],
+    "passes": [
+      {
+        "at": "2026-08-27T13:00:00Z",
+        "satellite": "NOAA-21",
+        "spots": "_cmA_pR?cB",
+        "usual": "ccmAcpRkwH{oR"
+      },
+      {
+        "at": "2026-08-27T04:00:00Z",
+        "satellite": "Sentinel-3",
+        "spots": "_`qA_mV",
+        "usual": ""
+      },
+      {
+        "at": "2026-08-26T14:30:00Z",
+        "satellite": "NOAA-20",
+        "spots": "_}tA_jZ",
+        "usual": ""
+      }
+    ],
+    "burnt": [
+      {
+        "id": "1",
+        "from": "2026-08-19",
+        "to": "2026-08-21",
+        "mapped": "2026-08-24",
+        "hectares": 1250,
+        "shape": [["oaoAonT?gEgE??fEfE?"]]
+      }
+    ],
+    "checked": "2026-08-27T13:50:00Z",
+    "burntChecked": "2026-08-27T12:00:00Z"
+  },
+  "views": [
+    {
+      "name": "a fire in it",
+      "bounds": [9, 39, 11, 41],
+      "hours": 0,
+      "look": null
+    },
+    {
+      "name": "only a factory in it",
+      "bounds": [19, 44, 21, 46],
+      "hours": 0,
+      "look": "none"
+    },
+    {
+      "name": "nothing in it",
+      "bounds": [0, 50, 2, 52],
+      "hours": 0,
+      "look": "none"
+    },
+    {
+      "name": "outside of what we ask for",
+      "bounds": [40, 39, 42, 41],
+      "hours": 0,
+      "look": "notHere"
+    },
+    {
+      "name": "a fire that was seen a day ago",
+      "bounds": [13, 43, 15, 45],
+      "hours": 1,
+      "look": "none"
+    },
+    {
+      "name": "the publisher hasn't answered for hours",
+      "bounds": [9, 39, 11, 41],
+      "hours": 4,
+      "look": "old"
+    },
+    {
+      "name": "still the same images 15 hours after the last",
+      "bounds": [9, 39, 11, 41],
+      "hours": 14,
+      "look": "old"
+    },
+    {
+      "name": "no image is new enough",
+      "bounds": [9, 39, 11, 41],
+      "hours": 16,
+      "look": "unknown"
+    }
+  ],
+  "taps": [
+    {
+      "name": "the newest fire, before the factory beside it",
+      "at": [10.001, 40.001],
+      "zoom": 12,
+      "hours": 0,
+      "spot": "2026-08-27T13:00:00Z",
+      "usual": false,
+      "burnt": null
+    },
+    {
+      "name": "a factory",
+      "at": [20.003, 45],
+      "zoom": 12,
+      "hours": 0,
+      "spot": "2026-08-27T13:00:00Z",
+      "usual": true,
+      "burnt": null
+    },
+    {
+      "name": "600 m beside a dot",
+      "at": [20.0077, 45],
+      "zoom": 12,
+      "hours": 0,
+      "spot": null,
+      "usual": null,
+      "burnt": null
+    },
+    {
+      "name": "the same further out, where a finger covers more",
+      "at": [20.0077, 45],
+      "zoom": 8,
+      "hours": 0,
+      "spot": "2026-08-27T13:00:00Z",
+      "usual": true,
+      "burnt": null
+    },
+    {
+      "name": "a burnt area",
+      "at": [11.05, 41.05],
+      "zoom": 12,
+      "hours": 0,
+      "spot": null,
+      "usual": null,
+      "burnt": "1"
+    },
+    {
+      "name": "a burnt area that wasn't asked for again for two days",
+      "at": [11.05, 41.05],
+      "zoom": 12,
+      "hours": 47,
+      "spot": null,
+      "usual": null,
+      "burnt": null
+    },
+    {
+      "name": "a street in it",
+      "at": [11.05, 41.05],
+      "zoom": 14,
+      "hours": 0,
+      "spot": null,
+      "usual": null,
+      "burnt": null
+    },
+    {
+      "name": "a fire when no image is new enough",
+      "at": [10, 40],
+      "zoom": 12,
+      "hours": 16,
+      "spot": null,
+      "usual": null,
+      "burnt": null
+    }
+  ]
+}

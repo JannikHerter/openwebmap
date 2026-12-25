@@ -18,7 +18,7 @@ export const WARNING_COLORS = ["#f2b705", "#f0700a", "#c8102e"];
 
 type Box = [west: number, south: number, east: number, north: number];
 
-interface Area {
+export interface Area {
   /** Polygons, rings, points. */
   polygons: LngLat[][][];
   box: Box;
@@ -38,7 +38,7 @@ export interface WarningsData {
   checked: WarningsMapResponse["checked"];
 }
 
-function areaOf(shape: WarningShape): Area {
+export function areaOf(shape: WarningShape): Area {
   const polygons = shape.map((rings) =>
     rings.map((ring) => decodePolyline(ring, WARNINGS_MAP_PRECISION)),
   );
@@ -102,7 +102,7 @@ export const holdsIn = (w: Pick<DrawnWarning, "from" | "to">, span: Span) =>
   w.from < span.to && w.to > span.from;
 
 /** Inside the outer ring and in no hole. */
-function contains({ polygons, box }: Area, [x, y]: LngLat): boolean {
+export function contains({ polygons, box }: Area, [x, y]: LngLat): boolean {
   if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) return false;
   return polygons.some((rings) => {
     let inside = false;
@@ -217,11 +217,14 @@ export const gapsGeoJson = (data: WarningsData | undefined) =>
     })),
   );
 
-/** The hatching of the countries that aren't available: grey diagonals, RGBA. */
-export function hatch(size = 16): { width: number; height: number; data: Uint8Array } {
+/** The hatching of the countries that aren't available: grey diagonals (or of a `color`), RGBA. */
+export function hatch(
+  size = 16,
+  color = [107, 114, 128],
+): { width: number; height: number; data: Uint8Array } {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++)
-      data.set([107, 114, 128, (x + y) % size < size / 5 ? 190 : 30], 4 * (y * size + x));
+      data.set([...color, (x + y) % size < size / 5 ? 190 : 30], 4 * (y * size + x));
   return { width: size, height: size, data };
 }

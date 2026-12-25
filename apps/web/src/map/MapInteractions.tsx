@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { type Dispatch, useEffect, useLayoutEffect, useRef } from "react";
+import { tapFires } from "../fires/firesTap.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
@@ -61,6 +62,9 @@ const POINTER_LAYERS = [
   "owm-nearby-dots",
   SAVED_LAYER,
   SAVED_NAMES_LAYER,
+  "owm-fires-spots",
+  "owm-fires-usual",
+  "owm-fires-burnt",
 ];
 
 /**
@@ -430,6 +434,8 @@ export function MapInteractions() {
         });
         return;
       }
+      // a fire or a burnt area there, when their layer is on
+      if (!poi && tapFires(lngLat, map.getZoom())) return;
       // zoomed out to a country, a pin "here" is a random field: nothing to show
       // (but the weather warnings there, when their layer is on)
       if (!poi && map.getZoom() < 9) return tapWarnings(lngLat);
