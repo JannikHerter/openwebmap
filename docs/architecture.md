@@ -562,7 +562,10 @@ a number missing there is no reason to answer with a similar street's. One of th
 the street's name ("B 96 Berln" is not every number 96 of Berlin), no longer word of the street typed
 may be missing everywhere ("Rue des Capucins 54" is not Rue des Charretiers 54), and each letter to
 correct costs 0.1.
-Two things keep the typo search affordable on an index of Europe. A last
+Three things keep the typo search affordable on an index of Europe. The words within an edit or two
+are found by walking the word list only where one can still follow; tantivy's own query also reads
+all the places next to it, four times the work. The last words found are kept, as an address asks for
+the same ones twice, for the house and for any place (`words.rs`). A last
 word of three or four letters still being typed fits hundreds of thousands of words one edit
 away ("tor": 283,000), so it is compared with the names of the places the other words found
 (up to 4,000, then the word list after all). And of "at least two of three words" only the two
