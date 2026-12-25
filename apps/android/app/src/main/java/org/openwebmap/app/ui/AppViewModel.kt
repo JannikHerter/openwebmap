@@ -42,6 +42,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
+import org.openwebmap.app.core.api.MAX_TRANSIT_STOPS
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
@@ -85,6 +86,8 @@ import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.refreshMs
+import org.openwebmap.app.core.api.runsToAsk
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
@@ -642,6 +645,10 @@ data class UiState(
     /** What the panel shows: beside a small card still the trip. */
     val besideCard: UiState get() = if (tripCard) copy(stack = stack.dropLast(1)) else this
     val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
+    /** The connection on the screen as it goes now: the open one, or the first of the list. */
+    val shownTrip: TransitItinerary? get() = (itinerary ?: defaultTrip)?.let { transitSearch?.live(it)?.trip ?: it }
+    /** Room for another stop of the trip. */
+    fun takesStop(transit: Boolean) = via.size < if (transit) MAX_TRANSIT_STOPS else MAX_STOPS
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = transitSearch?.suggested?.takeIf { Panel.RENTALS !in stack } ?: visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
@@ -2236,6 +2243,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.computeForServer(server) { c.transit.trip(departure) }
     } catch (_: TransitException) {
         null
+    }
+
+    /**
+     * Keeps the open connection up to date while its panel is on the screen: about one small
+     * request a minute for each ride still to come (web: LiveTrip.tsx `useLiveTrips`).
+     */
+    suspend fun followTrip(found: TransitItinerary) {
+        while (true) {
+            val server = _ui.value.routeServer ?: return
+            val known = _ui.value.transitSearch?.live(found) ?: return
+            if (runsToAsk(known.trip, now(), known.at).isEmpty()) return
+            delay((known.askedAt + refreshMs(known.trip, now()) - now()).coerceAtLeast(0))
+            val live = c.computeForServer(server) { c.transit.refresh(known, now()) }
+            _ui.update {
+                // (a new search meanwhile has its own)
+                val search = it.transitSearch?.takeIf { s -> s.live(found).trip === known.trip } ?: return@update it
+                it.copy(transitSearch = search.copy(live = search.live + (found.id to live)))
+            }
+        }
+    }
+
+    /** Lets [followTrip] ask at once when it starts again. */
+    fun retryTrip(found: TransitItinerary) = _ui.update {
+        val search = it.transitSearch ?: return@update it
+        it.copy(transitSearch = search.copy(live = search.live + (found.id to search.live(found).copy(askedAt = 0))))
     }
 
     /** The time of day (see `AppContainer.clock`). */
@@ -4339,11 +4371,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         if (index !in s.via.indices || s.via[index].visit == visit) return
         // (an order being looked up is of the trip before)
-        _ui.update { it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }, optimizeLoad = Load.IDLE) }
+        _ui.update {
+            // (nor does the Transit tab's time stay: it is asked for again when that tab is opened)
+            val times = if (prefs.value.transit) it.modeTimes else it.modeTimes - TRANSIT_TAB
+            it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }, optimizeLoad = Load.IDLE, modeTimes = times)
+        }
         // the walk and the ride take as long whenever they go, and a time to be there by moves a
         // departure only on the way to an arrival: nothing to ask the router
         fun asked(v: Visit?) = if (s.arriveBy) v ?: Visit() else (v ?: Visit()).copy(arriveBy = null)
-        if (!prefs.value.transit && prefs.value.mode == TravelMode.CAR && asked(visit) != asked(s.via[index].visit)) loadRoutes(keepShown = true)
+        val changed = prefs.value.mode == TravelMode.CAR && asked(visit) != asked(s.via[index].visit)
+        // (by public transport every one of them decides which connection one can take)
+        if (prefs.value.transit || changed) loadRoutes(keepShown = true)
     }
 
     /**
@@ -4439,7 +4477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
+                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, stops = s.via.map { it.lngLat }, visits = s.visits(prefs.value), wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
                 val page = c.computeForServer(server) { c.transit.plan(query) }
                 _ui.update {
                     val search = it.transitSearch ?: return@update it.copy(transitPaging = false)
@@ -4463,8 +4501,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The requested start (position or chosen place), even when there was no connection. */
     private var transitFrom: LngLat? = null
 
-    /** MOTIS ignores any intermediate stops left over from driving. */
-    fun transitEndpoints(): List<LngLat> = listOfNotNull(transitFrom, _ui.value.to?.lngLat)
+    fun transitPoints(): List<LngLat> = listOfNotNull(transitFrom) + _ui.value.via.map { it.lngLat } + listOfNotNull(_ui.value.to?.lngLat)
 
     /** The router was asked first: this only says why it has no way. */
     private fun noRoute(outside: OutsideRegion?) = if (outside != null) RouteLoad.OUTSIDE_REGION else RouteLoad.NO_ROUTE
@@ -4472,22 +4509,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         transitFrom = start
         try {
-            val time = s.tripTime ?: now()
-            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
+            val asked = now()
+            val time = s.tripTime ?: asked
+            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, stops = s.via.map { it.lngLat }, visits = s.visits(prefs.value), wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
-            val outside = if (found) null else outsideRegion(transitEndpoints())
+            val outside = if (found) null else outsideRegion(transitPoints())
             _ui.update {
                 it.copy(
-                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes),
+                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes, foundAt = asked),
                     routeServer = server, routeLoad = if (found) RouteLoad.READY else noRoute(outside), outsideCountry = outside?.country,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
             if (found) fitTransit()
         } catch (e: TransitException) {
-            val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
+            val outside = if (e.noRoute) outsideRegion(transitPoints()) else null
             val load = if (e.noRoute) noRoute(outside) else if (e.busy) RouteLoad.BUSY else RouteLoad.ERROR
             _ui.update { it.copy(transitSearch = null, routeLoad = load, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
@@ -4551,7 +4589,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     c.router.modeDurations(points, options, skip, planned, bikeTab = keep) { mode, seconds -> show(mode.name, seconds) }
                 }
             }
-            if (current != TRANSIT_TAB) launch {
+            // (each stop on the way is a plan more for the server: only when the tab is opened)
+            if (current != TRANSIT_TAB && points.size == 2) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
                     val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
@@ -4694,22 +4733,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         designJob?.cancel()
         stopPlaceLoading()
         _ui.update {
-            // (the steps under the card are the old route's)
-            val stack = it.stack.filterNot { p -> p == Panel.PLACE || p == Panel.STEPS }
+            // (the steps or the connection under the card are the old route's)
+            val stack = it.stack.filterNot { p -> p == Panel.PLACE || p == Panel.STEPS || p == Panel.TRANSIT_TRIP }
             it.copy(stack = stack, place = null, placeExtras = PlaceExtras(), tourDesign = null, directory = null, collapsed = false)
         }
-        addStop(place, _ui.value.route?.let { snapToLine(it.shape, place.lngLat) }?.alongM)
+        val shape = shownShape(_ui.value)
+        addStop(place, shape?.let { snapToLine(it, place.lngLat) }?.alongM)
     }
+
+    private fun shownShape(s: UiState): List<LngLat>? =
+        if (prefs.value.transit) s.shownTrip?.legs?.flatMap { it.shape }?.takeIf { it.size >= 2 } else s.route?.shape
 
     /** `alongM`: where along the route the stop comes; null (no route yet): the last stop. */
     private fun addStop(place: Place, alongM: Double?) {
         val s = _ui.value
         val to = s.to ?: return
-        if (s.via.size >= MAX_STOPS) return
-        val route = s.route
-        val at = if (route == null || alongM == null) s.via.size + 1 else {
-            val start = s.routesFrom ?: s.from?.lngLat ?: route.shape.first()
-            insertIndex(route.shape, listOf(start) + s.via.map { it.lngLat } + to.lngLat, alongM)
+        if (!s.takesStop(prefs.value.transit)) return
+        val shape = shownShape(s)
+        val at = if (shape == null || alongM == null) s.via.size + 1 else {
+            val start = s.routesFrom ?: s.from?.lngLat ?: shape.first()
+            insertIndex(shape, listOf(start) + s.via.map { it.lngLat } + to.lngLat, alongM)
         }
         alongJob?.cancel()
         _ui.update { it.copy(via = it.via.toMutableList().apply { add((at - 1).coerceIn(0, size), place) }, along = null) }
@@ -4775,6 +4818,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 optimizeLoad = Load.IDLE, ev = null,
                 transitSearch = null, itinerary = null, transitPaging = false,
             )
+        }
+        // (the panel says how many it can be)
+        if (transit && s.via.size > MAX_TRANSIT_STOPS) {
+            clearModeTimes()
+            _ui.update { it.copy(routeLoad = RouteLoad.IDLE) }
+            return
         }
         val mode = prefs.value.mode
         val options = routing

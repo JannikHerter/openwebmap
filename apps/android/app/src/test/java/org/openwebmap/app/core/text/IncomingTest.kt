@@ -230,7 +230,7 @@ class IncomingTest {
     fun `unusable directions do not search the URL or silently lose stops`() {
         for (fields in listOf(
             "origin=Berlin", "destination=Berlin&waypoints=A%7C%7CB", "destination=52.52,13.41&waypoints=91,10",
-            "destination=Berlin&waypoints=A&travelmode=transit", "destination=Berlin&travelmode=unknown",
+            "destination=Berlin&waypoints=" + (1..5).joinToString("|") + "&travelmode=transit", "destination=Berlin&travelmode=unknown",
             "destination=Berlin&waypoints=" + (1..9).joinToString("|"), "destination=https%3A%2F%2Fexample.org",
         )) {
             assertEquals(fields, Incoming.UnsupportedLink, parseShared("", "$directions&$fields"))

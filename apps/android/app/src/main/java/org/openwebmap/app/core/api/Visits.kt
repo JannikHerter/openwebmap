@@ -66,11 +66,20 @@ fun tripTimes(legsS: List<Double>, visits: List<Visit?>, planned: PlannedTime?, 
         at = if (last) arrive
         else max(max(arrive + stayMs(visit), visit?.leaveAfter ?: arrive), latest[i + 1] ?: arrive)
         val by = if (last) planned?.takeIf { it.arriveBy }?.atMs else visit?.arriveBy
-        val lateS = if (by == null) 0 else ((arrive - by) / 1000.0).roundToInt()
-        times += StopTime(arrive, at, lateS.takeIf { it >= 60 })
+        times += StopTime(arrive, at, lateness(arrive, by))
     }
     return times
 }
+
+private fun lateness(arrive: Long, by: Long?): Int? = by?.let { ((arrive - it) / 1000.0).roundToInt() }?.takeIf { it >= 60 }
+
+/** The same for a trip by public transport, from the times of the ways between its stops. */
+fun sectionTimes(sections: List<TransitSection>, visits: List<Visit?>, planned: PlannedTime?): List<StopTime> =
+    listOf(sections.first().start.let { StopTime(it, it) }) + sections.mapIndexed { k, section ->
+        val next = sections.getOrNull(k + 1)
+        val by = if (next != null) visits.getOrNull(k + 1)?.arriveBy else planned?.takeIf { it.arriveBy }?.atMs
+        StopTime(section.end, next?.start ?: section.end, lateness(section.end, by))
+    }
 
 /**
  * When a trip under way is at the stops still ahead: from here (the first one), with

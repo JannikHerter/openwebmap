@@ -120,6 +120,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EnergySaving
+import org.openwebmap.app.core.api.MAX_TRANSIT_STOPS
 import org.openwebmap.app.core.api.StopTime
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.battery
@@ -189,18 +190,17 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             }
             // with stops the list has handles where the swap button was: reversing the whole trip
             // (endpoints and the order of the stops) stays one tap, up here
-            // (public transport hides the stops: the list's own swap button is back there)
-            if (ui.via.isNotEmpty() && ui.to != null && !prefs.transit) {
+            if (ui.via.isNotEmpty() && ui.to != null) {
                 IconButton(onClick = vm::swap, enabled = canSwap, modifier = Modifier.testTag("reverseTrip")) {
                     OwmIcon(R.drawable.ic_swap, stringResource(R.string.reverseTrip))
                 }
             }
         }
         val legs = if (prefs.transit) emptyList() else legLabels(ui, strings)
-        WaypointList(vm, ui.from, ui.via, ui.to, prefs.transit, canSwap, legs)
+        WaypointList(vm, ui.from, ui.via, ui.to, canSwap, legs)
         // (wraps when the two don't fit side by side: large text)
         FlowRow {
-            if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {
+            if (ui.to != null && ui.takesStop(prefs.transit)) {
                 TextButton(onClick = { vm.pickStop() }, Modifier.padding(start = 8.dp).testTag("addStop")) {
                     OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
                     Text(stringResource(R.string.addStop), Modifier.padding(start = 6.dp))
@@ -227,7 +227,10 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        if (!prefs.transit && ui.outing == null && ui.activeTrack == null) StopTimes(vm, ui, prefs)
+        // a transit service from before stops on the way answers without them
+        val skipped = prefs.transit && ui.via.isNotEmpty() && ui.transit?.withStops == false
+        if (prefs.transit && ui.via.isNotEmpty()) TransitStopsNote(ui, prefs, skipped)
+        if (!skipped && ui.outing == null && (prefs.transit || ui.activeTrack == null)) StopTimes(vm, ui, prefs)
         val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
         ModeTabs(prefs, ui.modeTimes, comparing, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
@@ -266,7 +269,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // GBFS is a snapshot for a trip now, between two points. A transit search can
             // still have a direct ride when it found no connections.
             val rentalTrip = if (prefs.transit) {
-                ui.transit != null && ui.tripTime == null && !prefs.routeOptions.bikeOnBoard
+                ui.transit != null && ui.tripTime == null && ui.via.isEmpty() && !prefs.routeOptions.bikeOnBoard
             } else {
                 prefs.mode == TravelMode.BIKE && ui.routeLoad == RouteLoad.READY && ui.via.isEmpty() && ui.activeTrack == null && ui.outing == null
             }
@@ -299,7 +302,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         when {
             ui.routeLoad == RouteLoad.READY && prefs.transit -> {
                 // some trains of the neighbours' feeds may show: the country's own lines are missing
-                val uncovered = outsideTransitCoverage(vm.transitEndpoints())
+                val uncovered = outsideTransitCoverage(vm.transitPoints())
                 if (uncovered != null) {
                     Text(
                         stringResource(R.string.transitPartlyIn, countryName(uncovered, locale)),
@@ -327,7 +330,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             ui.routeLoad == RouteLoad.LOADING ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
             ui.routeLoad == RouteLoad.NO_ROUTE -> {
-                val uncovered = if (prefs.transit) outsideTransitCoverage(vm.transitEndpoints()) else null
+                val uncovered = if (prefs.transit) outsideTransitCoverage(vm.transitPoints()) else null
                 StatusRow(
                     if (uncovered != null) stringResource(R.string.transitNotIn, countryName(uncovered, locale))
                     else stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute),
@@ -352,6 +355,24 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         }
         Gap(12.dp)
     }
+}
+
+/** What public transport can't do with stops on the way. */
+@Composable
+private fun TransitStopsNote(ui: UiState, prefs: Prefs, skipped: Boolean) {
+    val o = prefs.routeOptions
+    val text = when {
+        ui.via.size > MAX_TRANSIT_STOPS -> stringResource(R.string.transitMaxStops, "$MAX_TRANSIT_STOPS")
+        skipped -> stringResource(R.string.transitNoStops)
+        !prefs.wheelchair && (o.parkRide || (o.sharing && !o.bikeOnBoard)) -> stringResource(R.string.transitStopsOnFoot)
+        else -> return
+    }
+    Text(
+        text,
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitStopsNote"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** The cards the chips under the mode tabs open (one at a time). */
@@ -1866,7 +1887,7 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
 /** Says what is missing where only some timetables are there. */
 @Composable
 private fun TransitIncomplete(vm: AppViewModel, locale: Locale) {
-    val (country, gap) = partialTransitCoverage(vm.transitEndpoints()) ?: return
+    val (country, gap) = partialTransitCoverage(vm.transitPoints()) ?: return
     val text = when (gap) {
         TransitGap.NO_TRAINS -> R.string.transitNoTrains
         TransitGap.NO_CITIES -> R.string.transitNoCities

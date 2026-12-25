@@ -210,7 +210,7 @@ class FakeHttp(private val context: Context) : Http {
                     trip.put("legs", org.json.JSONArray().put(trip.getJSONArray("legs").getJSONObject(0))).put("duration", 3993)
                     it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
                 }
-            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
+            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else if (plansStops && query.any { it.first == "stops" }) planWithStop() else fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
@@ -229,6 +229,11 @@ class FakeHttp(private val context: Context) : Http {
                   "from":{"name":"Köln Hansaring","scheduledDeparture":"2026-11-20T17:47:00Z"},
                   "intermediateStops":[{"name":"Köln Hbf","stopId":"de_de:05315:11201","scheduledArrival":"2026-11-20T17:49:00Z","scheduledDeparture":"2026-11-20T17:50:00Z"}],
                   "to":{"name":"Hennef Bf","scheduledArrival":"2026-11-20T18:20:00Z"}}]}"""
+            path == "/api/transit/v6/trip" -> {
+                val id = query.toMap()["tripId"].orEmpty()
+                runsAsked += id
+                run(id) ?: return HttpResponse(503, "")
+            }
             // hikes by public transport: a Stage of 3.5 km between two stops, and one the service
             // had no heights for (no ascentM/descentM: the climb is unknown, not 0 m)
             path == "/api/transit/v1/hikes" ->
@@ -311,6 +316,50 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    /** How late the rides of [transitPlan] run now, in minutes by trip id. The others' runs don't answer. */
+    @Volatile
+    var runsLate = emptyMap<String, Int>()
+
+    /** Whether the server plans the stops on the way; one from before them leaves them out. */
+    @Volatile
+    var plansStops = false
+
+    /** The second way of [planWithStop] has no connection. */
+    @Volatile
+    var missingAfterStop = false
+
+    /** The first connection of [transitPlan] as a trip with a stop between its rides, there from 17:56 to 17:58. */
+    private fun planWithStop(): String {
+        val plan = org.json.JSONObject(fixture(transitPlan))
+        val trip = plan.getJSONArray("itineraries").getJSONObject(0)
+        val legs = trip.getJSONArray("legs")
+        legs.getJSONObject(3).getJSONObject("ifMissed").put("risky", true).put("endTime", "2026-11-20T19:26:00Z")
+        if (missingAfterStop) repeat(2) { legs.remove(3) }
+        fun section(legs: Int, start: String, end: String) = org.json.JSONObject().put("legs", legs).put("startTime", start).put("endTime", end)
+        val there = section(3, trip.getString("startTime"), "2026-11-20T17:56:00Z").put("stayMin", 2)
+        val on = if (missingAfterStop) section(0, "2026-11-20T17:58:00Z", "2026-11-20T18:38:00Z").put("missing", true)
+        else section(2, "2026-11-20T17:58:00Z", trip.getString("endTime"))
+        trip.put("sections", org.json.JSONArray().put(there).put(on))
+        return plan.put("stops", 1).put("itineraries", org.json.JSONArray().put(trip)).toString()
+    }
+
+    /** The runs asked about, in order. */
+    val runsAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** The run of a ride of [transitPlan] as `/v6/trip` answers it: with live times, from platform 12. */
+    private fun run(id: String): String? {
+        val late = runsLate[id] ?: return null
+        fun later(time: String) = java.time.Instant.parse(time).plusSeconds(late * 60L).toString()
+        fun legs(trip: org.json.JSONObject): List<org.json.JSONObject> = trip.getJSONArray("legs").let { legs -> (0 until legs.length()).map(legs::getJSONObject) }
+            .flatMap { leg -> listOf(leg) + leg.optJSONObject("ifMissed")?.optJSONObject("itinerary")?.let(::legs).orEmpty() }
+        val trips = org.json.JSONObject(fixture(transitPlan)).getJSONArray("itineraries")
+        val leg = (0 until trips.length()).flatMap { legs(trips.getJSONObject(it)) }.first { it.optString("tripId") == id }
+        leg.getJSONObject("from").put("departure", later(leg.getString("startTime"))).put("track", "12")
+        leg.getJSONObject("to").put("arrival", later(leg.getString("endTime")))
+        leg.put("realTime", true).put("startTime", later(leg.getString("startTime"))).put("endTime", later(leg.getString("endTime")))
+        return org.json.JSONObject().put("legs", org.json.JSONArray().put(leg)).toString()
+    }
 
     /** No connection at the time asked for, only a way on foot; earlier and later pages have some. */
     @Volatile

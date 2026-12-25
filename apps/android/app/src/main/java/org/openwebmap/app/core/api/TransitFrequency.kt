@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 fun frequencies(itineraries: List<TransitItinerary>): Map<String, Int> {
     val groups = LinkedHashMap<String, MutableList<Pair<String, Long>>>()
     for (it in itineraries) {
-        if (it.legs.any { l -> l.kind == LegKind.RENTAL }) continue
+        if (it.sections != null || it.legs.any { l -> l.kind == LegKind.RENTAL }) continue
         val rides = it.legs.filter { l -> l.kind == LegKind.TRANSIT }
         val first = rides.firstOrNull() ?: continue
         val key = rides.joinToString(">") { l -> "${l.line.orEmpty()}|${l.from.name}|${l.to.name}" }

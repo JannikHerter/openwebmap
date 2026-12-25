@@ -65,6 +65,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
@@ -105,6 +106,7 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -3515,6 +3517,127 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun anOpenConnectionFollowsItsTrains() {
+        val rb = "20261120_18:52_de_3485890759"
+        val ice = "20261120_12:00_de_3486155551"
+        val next = "20261120_15:47_de_3485575715"
+        fakeHttp().runsLate = mapOf(rb to 0, ice to 6)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        // the list alone asks for nothing
+        clock("17:47")
+        assertEquals(emptyList<String>(), fakeHttp().runsAsked.toList())
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.tripLive, at("17:47")))
+        assertEquals(setOf(rb, ice), fakeHttp().runsAsked.toSet())
+        assertEquals(0, shown("tripFails"))
+        waitForText(app.getString(R.string.tripDepartureChanged, "ICE 118", "Köln Messe/Deutz Bf", at("18:04"), at("17:58")))
+        waitForText(app.getString(R.string.tripArrivalChanged, at("18:32"), at("18:26")))
+        saveScreen("transit-live")
+        // a minute later the first train is late: the ICE leaves too soon, the next one doesn't
+        pressBack()
+        waitForTag("itinerary-0")
+        clock("17:49")
+        fakeHttp().runsLate = mapOf(rb to 12, ice to 6, next to 3)
+        fakeHttp().runsAsked.clear()
+        tap("itinerary-0")
+        waitForTag("tripFails")
+        assertEquals(setOf(rb, ice, next), fakeHttp().runsAsked.toSet())
+        waitForText(app.getString(R.string.tripChangeFails, "Köln Messe/Deutz Bf", "ICE 118", at("18:04"), at("18:08")))
+        saveScreen("transit-live-fails")
+        scrollToInSheet("noTimeToChange")
+        saveScreen("transit-live-fails-change")
+        // nothing answers: the times stay, and say how old they are
+        pressBack()
+        waitForTag("itinerary-0")
+        clock("17:51")
+        fakeHttp().runsLate = emptyMap()
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.tripStale, at("17:49")))
+        assertEquals(1, shown("tripFails"))
+        val searches = fakeHttp().planQueries.size
+        tap("tripSearchAgain")
+        waitForTag("itinerary-0")
+        compose.waitUntil("a new search", 5_000) { fakeHttp().planQueries.size > searches }
+    }
+
+    private fun ofThatDay(utc: String) = java.time.Instant.parse("2026-11-20T$utc:00Z").toEpochMilli()
+
+    private fun clock(utc: String) {
+        app.container.clock = { ofThatDay(utc) }
+    }
+
+    private fun at(utc: String) = clockTime(app, ofThatDay(utc))
+
+    @Test
+    fun publicTransportGoesOverAStopAndStaysThere() {
+        fakeHttp().plansStops = true
+        app.container.settings.update { it.copy(transit = true) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("itinerary-0")
+        tap("addStop")
+        searchAndChoose("Rudolfplatz", fromHome = false)
+        waitForTag("stopField-0")
+        fun asked() = fakeHttp().planQueries.last()
+        compose.waitUntil(10_000) { asked()["stops"] != null }
+        assertNull(asked()["stay"])
+        waitForTag("itinerary-0")
+        // the stay is entered at the stop, and asked for
+        tap("editStop-0")
+        waitForTag("visitDialog")
+        tap("stayChip")
+        tap("stay-60")
+        tap("visitDone")
+        compose.waitUntil(10_000) { asked()["stay"] == "1-60" }
+        waitForTag("itinerary-0")
+        val times = "${at("17:56")} – ${at("17:58")}"
+        scrollToInSheet("stopTime-0").assert(hasAnyDescendant(hasText(times, substring = true)))
+        // one trip, whose risk is how late one is at the destination then
+        val name = vm().ui.value.via.single().name
+        val later = org.openwebmap.app.core.text.formatDuration(3600.0, vm().strings)
+        scrollToInSheet("itinerary-0")
+        waitForText(app.getString(R.string.riskyAfterStop, name, "ICE 118", later))
+        saveScreen("transit-stop")
+        tap("itinerary-0")
+        scrollToInSheet("visit-1").assert(hasAnyDescendant(hasText(times, substring = true)))
+        saveScreen("transit-stop-trip")
+        assertEquals(1, compose.onAllNodesWithText(app.getString(R.string.ifMissedLater, "ICE 118", at("19:26"), later)).fetchSemanticsNodes().size)
+        pressBack()
+        waitForTag("itinerary-0")
+        // the way on from the stop has no connection: which one is said, the other stays
+        fakeHttp().missingAfterStop = true
+        tap(hasContentDescription(app.getString(R.string.refreshRoute)))
+        waitForTag("noSection-1")
+        scrollToInSheet("itinerary-0").assertTextContains("RB 48")
+        saveScreen("transit-stop-missing")
+        // a server from before stops on the way leaves them out: said, and no times at the stop
+        fakeHttp().plansStops = false
+        tap(hasContentDescription(app.getString(R.string.refreshRoute)))
+        waitForText(app.getString(R.string.transitNoStops))
+        assertEquals(0, shown("stopTimes"))
+        tap("removeStop-0")
+        compose.waitUntil(10_000) { asked()["stops"] == null }
+        // a place tapped over an open connection becomes a stop: back to the list with the new ones
+        tap("itinerary-0")
+        waitForText("RB 48")
+        val spot = vm().ui.value.itinerary!!.legs.first().shape.first()
+        compose.runOnIdle {
+            vm().onViewChanged(spot, 15.0, org.openwebmap.app.core.geo.BBox(spot.lon - 0.01, spot.lat - 0.01, spot.lon + 0.01, spot.lat + 0.01))
+            vm().onMapTapped(spot)
+        }
+        tap("addCardStop")
+        compose.waitUntil(10_000) { asked()["stops"] != null }
+        waitForTag("itinerary-0")
+        app.container.settings.update { it.copy(transit = false) }
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -3523,7 +3646,6 @@ open class AppFlowTest : AppTest() {
         tap("mode-TRANSIT")
         waitForTag("itinerary-0")
         assertEquals(0, shown("route-0"))
-        assertEquals(0, shown("addStop"))
         // the recorded connections: RB 48, then ICE 118, with whose timetables they are
         waitForText("RB 48")
         waitForTag("transitAttribution")

@@ -86,4 +86,13 @@ class VisitsTest {
     fun `shared links leave out what can't be`() {
         for (stay in listOf("", "1", "1-", "1--5", "1-1.5", "1-99999", "11-30", "x")) assertNull(visitFrom(mapOf("stay" to stay, "after" to "1-soon"), 1))
     }
+
+    @Test
+    fun `by public transport one is at the stops when the connections are, late where one has to be somewhere`() {
+        val sections = listOf(TransitSection(0, at("08:04"), at("08:29")), TransitSection(1, at("09:33"), at("09:52")))
+        val trip = sectionTimes(sections, listOf(null, Visit(arriveBy = at("08:20")), null), PlannedTime(at("09:50"), arriveBy = true))
+        assertEquals(listOf("08:04-08:04", "08:29-09:33", "09:52-09:52"), shown(trip))
+        assertEquals(listOf(null, 540, 120), trip.map { it.lateS })
+        assertEquals(listOf(null, null, null), sectionTimes(sections, emptyList(), PlannedTime(at("08:00"), arriveBy = false)).map { it.lateS })
+    }
 }

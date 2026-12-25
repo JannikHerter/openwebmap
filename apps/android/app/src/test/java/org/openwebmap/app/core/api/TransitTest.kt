@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
@@ -389,6 +390,41 @@ class TransitTest {
         assertEquals("1", quick["numItineraries"])
         assertEquals("1800", quick["searchWindow"])
         assertEquals("5", planQuery(TransitQuery(LngLat(6.9, 50.9), LngLat(6.8, 51.2)), "en").toMap()["numItineraries"])
+    }
+
+    @Test
+    fun `stops on the way and what is at them are asked for once, and read in sections`() = runTest {
+        val res = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
+        val first = res.itineraries.first()
+        val sections = listOf(
+            MotisSection(3, first.startTime, "2026-11-20T17:56:00Z", stayMin = 2),
+            MotisSection(2, "2026-11-20T17:58:00Z", first.endTime),
+        )
+        val http = FakeHttp()
+        var answer = res.copy(stops = 1, itineraries = listOf(first.copy(sections = sections)))
+        http.on("/api/transit/v6/plan") { ok(lenientJson.encodeToString(MotisPlanResponse.serializer(), answer)) }
+        val query = TransitQuery(
+            LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199),
+            stops = listOf(LngLat(6.9751, 50.9408), LngLat(6.9, 51.0)), visits = listOf(null, Visit(stayMin = 45), null, null),
+        )
+        val asked = planQuery(query, "en").toMap()
+        assertEquals("50.940800,6.975100;51.000000,6.900000", asked["stops"])
+        assertEquals("1-45", asked["stay"])
+        val plan = TransitApi(http) { "en" }.plan(query)
+        assertTrue(plan.withStops)
+        val trip = plan.itineraries.single()
+        assertEquals(listOf(0, 3), trip.sections!!.map { it.from })
+        assertEquals(listOf(3, 2), trip.parts.map { it.size })
+        // without the 2 minutes at the stop: the tab compares ways
+        assertEquals(34 * 60.0, quickestS(plan)!!, 0.0)
+        // one on foot all the way is one of the trips too
+        val onFoot = first.copy(legs = first.legs.take(1), sections = listOf(MotisSection(1), MotisSection(0, missing = true)))
+        assertEquals(1, parsePlan(res.copy(stops = 1, itineraries = listOf(onFoot))).itineraries.size)
+        // the service has looked for the long walks itself: nothing is asked again
+        answer = res.copy(stops = 1, itineraries = emptyList())
+        val before = http.requests.size
+        assertTrue(TransitApi(http) { "en" }.plan(query).itineraries.isEmpty())
+        assertEquals(1, http.requests.size - before)
     }
 
     @Test

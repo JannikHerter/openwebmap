@@ -12,6 +12,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Visit
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Locale
@@ -117,7 +118,23 @@ internal data class MotisLeg(
 
 /** Set by our transit service (`missedChanges`, apps/transit/src/changes.ts). */
 @Serializable
-internal data class MotisIfMissed(val risky: Boolean = false, val stranded: String? = null, val itinerary: MotisItinerary? = null)
+internal data class MotisIfMissed(
+    val risky: Boolean = false,
+    val stranded: String? = null,
+    val itinerary: MotisItinerary? = null,
+    /** With stops on the way: when the whole trip arrives then. */
+    val endTime: String? = null,
+)
+
+/** Set by our transit service (apps/transit/src/chain.ts), with stops on the way: how many legs lead to each. */
+@Serializable
+internal data class MotisSection(
+    val legs: Int = 0,
+    val startTime: String = "",
+    val endTime: String = "",
+    val stayMin: Int = 0,
+    val missing: Boolean = false,
+)
 
 @Serializable
 internal data class MotisItinerary(
@@ -128,10 +145,13 @@ internal data class MotisItinerary(
     val legs: List<MotisLeg> = emptyList(),
     /** Set by our transit service: the one to suggest, all things weighed. */
     val recommended: Boolean = false,
+    val sections: List<MotisSection>? = null,
 )
 
 @Serializable
 internal data class MotisPlanResponse(
+    /** Set by our transit service: how many stops on the way it was planned with. */
+    val stops: Int? = null,
     val itineraries: List<MotisItinerary> = emptyList(),
     val direct: List<MotisItinerary> = emptyList(),
     val previousPageCursor: String? = null,
@@ -206,14 +226,19 @@ enum class SeatForecast { MANY_SEATS, FEW_SEATS, STANDING_ONLY }
 data class IfMissed(
     /** Alone or with the trip's others it is likely to cost much time: said in the list too. */
     val risky: Boolean,
-    /** The way on to the destination, by any line. None: there is no other within a day. */
+    /** The way on to the destination (with stops on the way: to the next one), by any line. None: there is no other within a day. */
     val trip: TransitItinerary?,
     /** Nobody gets there in time any more (apps/transit/src/changes.ts has the rule). */
     val stranded: Stranded? = null,
+    /** With stops on the way: when the whole trip arrives then, epoch ms. None: not known. */
+    val end: Long? = null,
 )
 
 /** Not before midnight any more; planned for the night (0:00 to 5:00) and an hour later or more. */
 enum class Stranded { MIDNIGHT, NIGHT }
+
+/** The run of a ride and the planned times on it (epoch ms), to ask how it goes now (LiveTrip.kt). */
+data class Run(val id: String, val start: Long, val end: Long)
 
 data class TransitLeg(
     val kind: LegKind,
@@ -237,6 +262,7 @@ data class TransitLeg(
     val vehicle: VehicleKind? = null,
     /** MOTIS' class of the line (rides): which tickets cover it (TransitFares.kt). */
     val mode: String? = null,
+    val run: Run? = null,
     val departureDelayMin: Int? = null,
     val arrivalDelayMin: Int? = null,
     /** "RE 1", "S 6", "ICE 104", "132". */
@@ -261,6 +287,18 @@ data class TransitLeg(
     val ifMissed: IfMissed? = null,
 )
 
+/** The way to the next stop of a trip, or to its destination. */
+data class TransitSection(
+    /** Its first leg, in the trip's `legs`; it goes on until the next section's. */
+    val from: Int,
+    val start: Long,
+    val end: Long,
+    /** Minutes to stay at the stop it leads to. */
+    val stayMin: Int = 0,
+    /** There is no connection: it has no legs, and takes as long as a car (nothing: not known). */
+    val missing: Boolean = false,
+)
+
 data class TransitItinerary(
     val id: String,
     val start: Long,
@@ -273,7 +311,16 @@ data class TransitItinerary(
     val cancelled: Boolean,
     /** The service suggests this one: soon there, few changes, little lost if one fails. */
     val recommended: Boolean = false,
-)
+    /** With stops on the way (at least one): the parts between them. */
+    val sections: List<TransitSection>? = null,
+) {
+    /** The legs of each section; without stops on the way that is all of it. */
+    val parts: List<List<TransitLeg>>
+        get() = sections?.let { all -> all.mapIndexed { k, s -> legs.subList(s.from, all.getOrNull(k + 1)?.from ?: legs.size) } } ?: listOf(legs)
+
+    /** Seconds on the way, without those at the stops. */
+    val travelS: Double get() = durationS - sections.orEmpty().zipWithNext { a, b -> (b.start - a.end) / 1000.0 }.sum()
+}
 
 data class TransitPlan(
     val itineraries: List<TransitItinerary>,
@@ -281,6 +328,8 @@ data class TransitPlan(
     val walk: TransitItinerary? = null,
     val earlierCursor: String? = null,
     val laterCursor: String? = null,
+    /** The stops on the way were planned: a service from before them leaves them out. */
+    val withStops: Boolean = false,
 ) {
     val groups by lazy { departureGroups(itineraries) }
 }
@@ -512,6 +561,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         out = out.copy(
             vehicle = vehicle,
             mode = leg.mode,
+            run = leg.tripId?.takeIf { it.isNotEmpty() }?.let { Run(it, parseTime(leg.scheduledStartTime) ?: 0, parseTime(leg.scheduledEndTime) ?: 0) },
             line = lineLabel(leg.displayName, leg.routeShortName, leg.tripShortName, leg.mode).takeIf { it.isNotEmpty() },
             headsign = headsignOf(leg.headsign, leg.tripTo?.name).takeIf { it.isNotEmpty() },
             agency = leg.agencyName?.takeIf { it.isNotEmpty() },
@@ -531,7 +581,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
                     "night" -> Stranded.NIGHT
                     else -> null
                 }
-                IfMissed(it.risky, it.itinerary?.let(::parseItinerary), stranded)
+                IfMissed(it.risky, it.itinerary?.let(::parseItinerary), stranded, parseTime(it.endTime))
             },
         )
     }
@@ -550,16 +600,28 @@ private fun sameStop(a: TransitStop, b: TransitStop, walk: MotisLeg): Boolean =
 
 private fun noWay(walk: MotisLeg): Boolean = walk.distance?.let { it < 1 } ?: walk.legGeometry.points.isEmpty()
 
-internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
+private fun parseLegs(raw: List<MotisLeg>): List<TransitLeg> {
     // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise. Not
     // one that has steps or couldn't be checked (a step-free plan): short as it is, it is the
     // stairs out of the station
-    val all = it.legs.map(::parseLeg)
+    val all = raw.map(::parseLeg)
     // (a placeholder walks from a stop to that same stop; a real 45 s walk across the road
     // to another stop, or from the last stop to the door, stays)
-    val legs = all.filterIndexed { i, l ->
-        !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0 && sameStop(l.from, l.to, it.legs[i])) || l.steps || l.stepsUnchecked
+    return all.filterIndexed { i, l ->
+        !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0 && sameStop(l.from, l.to, raw[i])) || l.steps || l.stepsUnchecked
     }
+}
+
+internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
+    val legs = mutableListOf<TransitLeg>()
+    var read = 0
+    val sections = it.sections?.map { s ->
+        val from = legs.size
+        legs += parseLegs(it.legs.drop(read).take(s.legs))
+        read += s.legs
+        TransitSection(from, parseTime(s.startTime) ?: 0, parseTime(s.endTime) ?: 0, s.stayMin, s.missing)
+    }
+    if (sections == null) legs += parseLegs(it.legs)
     return TransitItinerary(
         // Direct rentals from different providers can have the same departure and modes.
         id = (listOf(it.startTime) + it.legs.map { l -> l.tripId ?: l.rental?.providerId ?: l.mode }).joinToString("|"),
@@ -571,19 +633,21 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
         realTime = legs.any { l -> l.realTime },
         cancelled = legs.any { l -> l.cancelled },
         recommended = it.recommended,
+        sections = sections,
     )
 }
 
 internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
-    // only itineraries that use transit; walking the whole way is `walk`
-    var itineraries = res.itineraries.map(::parseItinerary).filter { it.legs.any { l -> l.kind == LegKind.TRANSIT } }
+    // only itineraries that use transit; walking the whole way is `walk` (but not with stops on the
+    // way: there it is one of the trips)
+    var itineraries = res.itineraries.map(::parseItinerary).filter { it.sections != null || it.legs.any { l -> l.kind == LegKind.TRANSIT } }
     val walk = res.direct.firstOrNull { d -> d.legs.all { it.mode == "WALK" } }?.let(::parseItinerary)
     // a shared bike or scooter the whole way is a real option next to the connections
     val ride = res.direct.filter { d -> d.legs.any { it.mode == "RENTAL" } }.minByOrNull { it.duration }
     if (ride != null) {
         itineraries = (itineraries + parseItinerary(ride)).sortedWith(compareBy({ it.end }, { it.start }))
     }
-    return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() })
+    return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() }, withStops = (res.stops ?: 0) > 0)
 }
 
 // Match across real-time platform changes, but never by a potentially shared name.
@@ -738,6 +802,9 @@ fun rentalKind(formFactor: String?): RentalKind = when {
 class TransitException(message: String, val noRoute: Boolean = false, cause: Throwable? = null, val busy: Boolean = false) :
     Exception(message, cause)
 
+/** The transit service plans at most this many on the way (MAX_STOPS in apps/transit). */
+const val MAX_TRANSIT_STOPS = 4
+
 data class TransitQuery(
     val from: LngLat,
     val to: LngLat,
@@ -762,6 +829,9 @@ data class TransitQuery(
     val parkRide: Boolean = false,
     /** What each missed change costs, and which connection to suggest (more work for the server). */
     val missedChanges: Boolean = false,
+    /** Stops on the way, and what is at them: one per point of the trip, the start's first. */
+    val stops: List<LngLat> = emptyList(),
+    val visits: List<Visit?> = emptyList(),
 )
 
 /**
@@ -778,8 +848,8 @@ internal val REGIONAL_MODES = listOf(
     "FUNICULAR", "AERIAL_LIFT", "CABLE_CAR", "OTHER",
 )
 
-/** The quickest of the plan's connections, in seconds (web: DirectionsPanel.tsx `shortest`). */
-fun quickestS(plan: TransitPlan): Double? = plan.itineraries.minOfOrNull { it.durationS }
+/** The quickest of the plan's connections, in seconds without the stays, as the other modes' (web: DirectionsPanel.tsx `shortest`). */
+fun quickestS(plan: TransitPlan): Double? = plan.itineraries.minOfOrNull { it.travelS }
 
 /** Keep the planner's order for paging and for switching the preference off again. */
 data class TransitSearch(
@@ -788,7 +858,13 @@ data class TransitSearch(
     val arriveBy: Boolean,
     val fewerTransfers: Boolean,
     val preferredModes: Set<VehicleKind> = emptySet(),
+    /** When it was searched for, epoch ms. */
+    val foundAt: Long = time,
+    /** How the connections that were opened go now, by id. [plan] stays as it was found. */
+    val live: Map<String, LiveTrip> = emptyMap(),
 ) {
+    fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
+
     // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
     private fun minute(ms: Long) = ms / 60_000
 
@@ -857,6 +933,10 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         add("searchWindow" to if (q.quick) "1800" else "3600")
         add("detailedTransfers" to "false")
         add("joinInterlinedLegs" to "false")
+        if (q.stops.isNotEmpty()) {
+            add("stops" to q.stops.joinToString(";", transform = ::latLon))
+            addAll(visitParams(q.visits))
+        }
         q.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
         q.cursor?.let { add("pageCursor" to it.removePrefix(LONG_WALK)) }
         // park and ride: the car stays at the car park, so only at the start (not in a wheelchair:
@@ -908,7 +988,8 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         val plan = ask(q)
         // a page of a plan with long walks: the pages after it need the same limits
         if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
-        if (plan.itineraries.isNotEmpty() || q.cursor != null || q.longWalk) return plan
+        // (with stops on the way the service has looked for the long walks itself)
+        if (plan.itineraries.isNotEmpty() || plan.withStops || q.cursor != null || q.longWalk) return plan
         // An Outing can hold the expensive retry until it knows the day and destination.
         beforeLongWalk()
         // the second question failing: the walk the first one found is still a way there
@@ -1014,6 +1095,16 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         )
         keep(res.credits)
         return parseDepartures(res, query.arrivals)
+    }
+
+    /** The trip as it goes now, one small request for each ride still to come. */
+    suspend fun refresh(live: LiveTrip, now: Long): LiveTrip = refreshTrip(live, now) { id ->
+        try {
+            // (without its line on the map: 1 kB instead of 3)
+            get<MotisItinerary>("/api/transit/v6/trip", listOf("tripId" to id, "detailedLegs" to "false", "language" to language()))
+        } catch (_: TransitException) {
+            null
+        }
     }
 
     suspend fun trip(departure: Departure): TripStops? {

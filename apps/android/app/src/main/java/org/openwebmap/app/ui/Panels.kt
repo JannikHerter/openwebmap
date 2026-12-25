@@ -200,8 +200,7 @@ internal fun PanelContent(
                 vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
                 tour = ui.tourDesign?.takeIf { it.goal.id == place.id },
-                // (public transport goes from start to destination only)
-                stops = ui.via.size.takeIf { ui.takesCardStop && !prefs.transit },
+                takesStop = ui.takesStop(prefs.transit).takeIf { ui.takesCardStop },
             )
         }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
@@ -664,8 +663,8 @@ private fun PlacePanel(
     nearbyChips: Boolean,
     extras: PlaceExtras?,
     tour: TourDesign?,
-    /** The stops of the trip under the card, if it can take this place as one. */
-    stops: Int?,
+    /** Whether the trip under the card has room for this place as a stop; null: it takes none. */
+    takesStop: Boolean?,
 ) {
     val context = LocalContext.current
     val serverUrl = prefs.serverUrl
@@ -723,7 +722,7 @@ private fun PlacePanel(
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
         val reservation = remember(place) { reservationUrl(place) }
         PlaceKind(place, language, hasReservationLink = reservation != null)
-        PlaceActions(vm, place, entry, tour != null, serverUrl, stops)
+        PlaceActions(vm, place, entry, tour != null, serverUrl, takesStop)
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
         // the lists and a private note, once it is saved (web: SavedDetails)
@@ -886,7 +885,7 @@ private fun PlacePanel(
 /** Photos, weather, departures and GPS fixes can arrive independently. None changes these buttons. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, designingTour: Boolean, serverUrl: String, stops: Int?) {
+private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, designingTour: Boolean, serverUrl: String, takesStop: Boolean?) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -897,8 +896,8 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
             Text(stringResource(R.string.directions), Modifier.padding(start = 8.dp))
         }
         // opened while a trip is planned: a stop of it (web: PlaceCard's "Add stop")
-        if (stops != null) {
-            Button(onClick = { vm.addCardStop(place) }, Modifier.testTag("addCardStop"), enabled = stops < MAX_STOPS) {
+        if (takesStop != null) {
+            Button(onClick = { vm.addCardStop(place) }, Modifier.testTag("addCardStop"), enabled = takesStop) {
                 OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
                 Text(stringResource(R.string.addStop), Modifier.padding(start = 8.dp))
             }

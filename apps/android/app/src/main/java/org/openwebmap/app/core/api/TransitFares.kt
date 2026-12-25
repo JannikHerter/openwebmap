@@ -193,9 +193,29 @@ private fun ownFare(leg: TransitLeg, country: String) = OWN_FARES.any { o ->
 
 /** All of it on local transport in Germany, as far as known. */
 fun deutschlandticketCovers(it: TransitItinerary): Boolean =
-    itineraryFare(it).let { fare -> fare is Fare.Deutschlandticket || fare is Fare.Single }
+    isCovered(itineraryFare(it))
+
+private fun isCovered(fare: Fare?) = fare is Fare.Deutschlandticket || fare is Fare.Single
+
+/**
+ * With stops on the way: a ticket per section. Whether a single one is still valid after a stay no
+ * open data says, so where the Deutschlandticket covers all, that is what is said.
+ */
+private fun fareOfSections(trip: TransitItinerary, sections: List<TransitSection>): Fare? {
+    if (sections.any { it.missing }) return null
+    val fares = trip.parts.filter { legs -> legs.any { it.kind == LegKind.TRANSIT } }
+        .map { itineraryFare(trip.copy(legs = it, sections = null)) ?: return null }
+    return when {
+        fares.isEmpty() -> null
+        fares.all { it is Fare.Free } -> Fare.Free
+        fares.all(::isCovered) -> Fare.Deutschlandticket
+        fares.all { it is Fare.Estimate } -> Fare.Estimate(fares.sumOf { (it as Fare.Estimate).cents })
+        else -> null
+    }
+}
 
 fun itineraryFare(it: TransitItinerary): Fare? {
+    it.sections?.let { sections -> return fareOfSections(it, sections) }
     // a shared bike or scooter costs money of its own: no "free"
     if (it.legs.any { l -> l.kind == LegKind.RENTAL }) return null
     val rides = it.legs.filter { l -> l.kind == LegKind.TRANSIT }

@@ -71,9 +71,8 @@ internal fun TripCard(vm: AppViewModel, ui: UiState, place: Place, prefs: Prefs,
                 )
             }
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // (public transport goes from start to destination only)
-                if (!prefs.transit && ui.takesCardStop) {
-                    Button(onClick = { vm.addCardStop(place) }, Modifier.testTag("addCardStop"), enabled = ui.via.size < MAX_STOPS) {
+                if (ui.takesCardStop) {
+                    Button(onClick = { vm.addCardStop(place) }, Modifier.testTag("addCardStop"), enabled = ui.takesStop(prefs.transit)) {
                         OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
                         Text(stringResource(R.string.addStop), Modifier.padding(start = 8.dp))
                     }

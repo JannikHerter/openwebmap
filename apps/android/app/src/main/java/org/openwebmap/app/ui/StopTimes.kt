@@ -38,6 +38,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.StopTime
 import org.openwebmap.app.core.api.routeTimes
+import org.openwebmap.app.core.api.sectionTimes
 import org.openwebmap.app.core.api.visitsOf
 import org.openwebmap.app.core.api.waits
 import org.openwebmap.app.core.geo.isElsewhere
@@ -69,6 +70,7 @@ internal fun UiState.visits(prefs: Prefs): List<Visit?> {
  * when its Approach arrives.
  */
 internal fun UiState.stopTimes(prefs: Prefs, now: Long = System.currentTimeMillis()): List<StopTime>? {
+    if (prefs.transit) return shownTrip?.sections?.let { sectionTimes(it, visits(prefs), tripTime?.let { at -> PlannedTime(at, arriveBy) }) }
     val route = route?.takeIf { outing == null && activeTrack == null && it.legTimesS.size == via.size + 1 } ?: return null
     // (a walk or ride leaves now, whatever time was chosen for the car)
     val planned = tripTime?.takeIf { route.mode == TravelMode.CAR }?.let { PlannedTime(it, arriveBy) }
@@ -97,7 +99,7 @@ internal fun StopTimes(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val context = LocalContext.current
     val visits = ui.visits(prefs)
     val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes(prefs) else null
-    val day = ui.tripTime?.takeIf { prefs.mode == TravelMode.CAR } ?: System.currentTimeMillis()
+    val day = ui.tripTime?.takeIf { prefs.transit || prefs.mode == TravelMode.CAR } ?: System.currentTimeMillis()
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag("stopTimes")) {
         (ui.via + to).forEachIndexed { i, place ->
