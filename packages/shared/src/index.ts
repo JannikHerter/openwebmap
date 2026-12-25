@@ -45,7 +45,10 @@ export type SourceId =
   | "vegagerdin"
   | "a22"
   | "barcelona-flow"
-  | "sct";
+  | "sct"
+  | "saxony"
+  | "brandenburg"
+  | "schleswig-holstein";
 
 export type TrafficEventKind =
   | "closure"
@@ -150,6 +153,8 @@ export interface FeedStatus {
   pollIntervalS: number;
   /** Without news for longer than this, the feed counts as dead; a day when not given. */
   maxAgeS?: number;
+  /** The same for `dataAt`, where the publisher changes its data less often; else `maxAgeS`. */
+  maxDataAgeS?: number;
   /** Not kept over a restart of the service (the feeds with a copy on disk have its time). */
   lastSuccessAt?: string;
   lastAttemptAt?: string;
@@ -410,6 +415,12 @@ export interface PlaceMediaResponse {
 
 export interface PlaceReview {
   license: string;
+  /** The review's signature, that of its first version: what an edit or a deletion names. */
+  id?: string;
+  /** The key that signed it (PEM on one line): the device that has this key wrote it. */
+  kid?: string;
+  /** Photos the reviewer added, through the image proxy, under the review's licence. */
+  photos?: Array<{ url: string; label?: string }>;
   /** The review on Mangrove. */
   url?: string;
   /** The service shortened or reformatted the review. */
@@ -419,6 +430,20 @@ export interface PlaceReview {
   opinion?: string;
   nickname?: string;
   date?: string;
+}
+
+/**
+ * GET /v1/reviews/original/:id: the latest version of a review as its author signed it. An edit
+ * replaces all of it, so the author's device starts from this and leaves the rest as it is.
+ */
+export interface ReviewOriginal {
+  /** When this version was signed (Unix seconds). */
+  iat: number;
+  /** 0–100 */
+  rating?: number;
+  opinion?: string;
+  images?: Array<{ src: string; label?: string }>;
+  metadata: Record<string, string | number | boolean>;
 }
 
 export interface ReviewsResponse {

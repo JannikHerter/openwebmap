@@ -363,7 +363,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 1. Deploy first: the update asks the web app whether it [knows left-out tiles](map-style.md#tiles-left-out), and it needs this version's `tiles` image.
    Until the data is in, the apps offer today's 48 countries. Only the page's text for search engines names Türkiye already.
 2. Stop the job that loads Wikipedia's texts (`data/jobs/offline-texts*.sh`), and see that no timetable import runs. The monthly timer isn't installed there
-   (2026-12-25). If it is by now: `systemctl disable --now owm-region-update.timer`, and on again at the end. The monitor can report `disk` meanwhile: above 85 % in
+   (2026-12-25). If it is by now: `systemctl --user disable --now owm-region-update.timer` as `owm`, and on again at the end. The monitor can report `disk` meanwhile: above 85 % in
    use, ~50 GB free.
 3. Delete the old `data/keep`, then keep the map's files. Links take no room, and the offline regions hold the basemap anyway until step 8. **Not the graph:**
    the update keeps that itself, and a copy here would hold its 60 GB when the basemap needs them.
@@ -373,23 +373,37 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
    cp -al data/tiles/{basemap,shields,world-low}.pmtiles data/tiles/region.json data/keep/tiles/
    ```
 
-4. Name the steps, and never `start`: that is another build on GitHub.
+4. Name the steps, and never `start`: that is another build on GitHub. After 07:00, with somebody watching the site check, and as a service of `owm` with a memory limit.
+   What the script reads and writes then stays within 2 GB, page cache included. Without it 27 GB of raw terrain and 55 GB of graph push out what search and routes need.
 
    ```bash
-   GENERATION=data-europe49-… scripts/data/region-update.sh wait
-   scripts/data/region-update.sh disk
-   scripts/data/region-update.sh search layers terrain
-   scripts/data/region-update.sh graph      # needs ~75 GB free e: the server keeps the graph unpacked (PACK_GRAPH=0)
+   quiet() {   # a service doesn't get the shell's variables: name the release here
+     systemctl --user reset-failed owm-update 2>/dev/null
+     systemd-run --user --unit=owm-update --same-dir --remain-after-exit -p MemoryMax=2G -p MemorySwapMax=0 \
+       --setenv=GENERATION=data-europe49-… scripts/data/region-update.sh "$@"
+   }
+   quiet wait search layers terrain
+   journalctl --user -u owm-update -f     # Ctrl-C only stops watching
+   systemctl --user show owm-update -p SubState -p ExecMainStatus   # exited, 0: done. running. failed
+   systemctl --user stop owm-update       # stops it, and frees the name for the next step
+   GENERATION=data-europe49-… scripts/data/region-update.sh disk
+   quiet graph      # needs ~75 GB free e: the server keeps the graph unpacked (PACK_GRAPH=0)
    ```
 
    Now look at routes and load for some hours: the new graph is live, with the old map. Then:
 
    ```bash
-   scripts/data/region-update.sh basemap    # deletes the previous graph first, once the new one answers
+   systemctl --user stop owm-update
+   quiet basemap    # deletes the previous graph first, once the new one answers
    ```
 
-   Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on
-   (`terrain` from the start: 26 GB). `basemap` asks for more than it leaves: the whole 50 GB before slimming, 5 % and the reserve, ~63 GB e, with the previous graph counted as free.
+   - `terrain` takes over 2 hours, 2 h 10 min on a GitHub runner m. Most of it is rewriting the tiles, in a container with 1 GB of memory at ~6 MB/s.
+   - The disk's speed can't be limited this way: users' services have the controllers `cpu`, `memory` and `pids` there, not `io`. If searches get slow, stop the service.
+     Nothing is swapped before its files are complete, so that is safe during a download, but the step under way then starts it again. Only not in the minute after
+     `swapping the new graph in`: Valhalla could stay stopped until the step runs again.
+
+   Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on.
+   `basemap` asks for more than it leaves: the whole 50 GB before slimming, 5 % and the reserve, ~63 GB e, with the previous graph counted as free.
 5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job stays off: `offline-search.yml` collects the texts on GitHub.
 6. Once all is well, delete `data/keep`.
 7. A newer search index, if there is a release of it alone (built with `parts: search`, for the same countries). It touches neither the graph nor the map:
@@ -398,20 +412,28 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
    GENERATION=<the search release> scripts/data/region-update.sh wait search
    ```
 
-   The way back is the same command with the big release's name. From here on name every step: a run without one would go on with the search release, and fetch the
-   basemap again.
+   The way back is the same command with the big release's name. From here on name every step: a run without one would go on with the search release, and
+   stop at `basemap`.
 8. Later: the offline regions. Their search files, texts included, are cut on GitHub from the index that is live, so start this for the release step 7 took (or
    for the big one, if there was no step 7):
 
    ```bash
    gh workflow run offline-search.yml -f generation=<that release>   # publishes offline-<that release>, hours later
-   scripts/data/region-update.sh offline                             # on the server, once that is published
+   systemctl --user stop owm-update
+   quiet offline      # on the server, once that is published (a new shell doesn't know `quiet`: step 4 has it)
    ```
 
    This needs the server's scripts to know the setting `OFFLINE_SEARCH`: deploy them first. The step finds the release by the live index, whichever release is
-   under way, and stops before any change if it is missing or was cut from another index. [More on it](hosting.md#offline-search-files).
-   `OFFLINE_SEARCH= OFFLINE_WIKI=cached scripts/data/region-update.sh offline` cuts the files on the server instead: 3 h 40 min for 48 countries, and searches are slow
-   meanwhile. Either way it needs ~27 GB free right before it e, the 10 GB reserve included.
+   under way, and stops before any change if it is missing or was cut from another index. [More on it](hosting.md#offline-search-files). It needs ~27 GB free
+   right before it e, the 10 GB reserve included. The service's 2 GB of memory should do: the first tenth of packing an 8 GB graph with 4 processes took up to
+   0.5 GB besides the page cache m, the map and routing of a region of Germany's size 0.13 GB m. A whole run in the service isn't measured yet.
+
+   To cut the files on the server instead, without `quiet` (its containers aren't in the service anyway): 3 h 40 min for 48 countries, and searches are slow
+   meanwhile.
+
+   ```bash
+   OFFLINE_SEARCH= OFFLINE_WIKI=cached scripts/data/region-update.sh offline
+   ```
 
    The app offers each new region as soon as it is built, and the region's old files go then. The regions still to come stay complete: their recipes read the
    previous basemap through hard links in `data/tiles/offline/.sources`. That one (38 GB) and the old packed routing tiles go at the very end. Cut, or stopped
@@ -430,6 +452,8 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
   GENERATION=data-europe48-20261224 scripts/data/region-update.sh wait graph
   ```
 
+  Right after `basemap` that is the tightest moment: ~76 GB e are free then, because the offline regions hold the old basemap until step 8. Look with `df` first, and don't
+  start it near a timetable import (05:05 UTC).
   The graph that was live stays next to it (~60 GB): `scripts/data/packed-files.sh drop data/valhalla-previous` once the old one is good.
 - **Search and layers** (9 + 4 min m), from the release of the 48:
 
@@ -439,20 +463,22 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
 - **Terrain:** not needed, the new one has the old area as it was. But a web app from before 2026-12-25 shows its left-out tiles as errors, so while it is
   there, don't deploy an older one.
-- **The map while `data/keep` is there** (seconds): `cp -alf data/keep/tiles/. data/tiles/`.
+- **The map while `data/keep` is there** (seconds): `cp -alf data/keep/tiles/. data/tiles/`. Later there is no copy, so the map of the 48 is cut again, after its graph:
+  `GENERATION=data-europe48-20261224 ALLOW_SHRINK=1 scripts/data/region-update.sh wait layers graph basemap`.
 - **The offline regions** need nothing: each reads the archives it was cut from. To take Türkiye's off the app's list, delete its files and build a small region
-  anew, which writes the whole list:
+  anew, which writes the whole list. If step 8 is done and the graph changed after it, this packs the whole graph's tiles first (~14 GB, so drop
+  `data/valhalla-previous` before it):
 
   ```bash
   rm data/tiles/offline/turkey.*
-  OFFLINE_SEARCH= OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
+  OFFLINE_SEARCH= DISK_MARGIN_GB=10 OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
   ```
 
 - **Forward again:** `GENERATION=data-europe49-…` with `wait` and the steps, as in step 4. What isn't in service any more is downloaded again.
 - **To stay with the 48:** `rm data/jobs/region-update/current`, or a run without a step goes on with that release. And `REGION_UPDATE_COUNTRIES` with the 48 in
   `~/.config/openwebmap/region-update.env`, or the next monthly update has Türkiye again.
 
-GitHub keeps the newest three releases. If a build of the 49 is rejected, delete its release before the next one: with three newer ones the 48's is gone.
+GitHub keeps the newest three releases, one with only the search included. If a build of the 49 is rejected, delete its release before the next one: with three newer ones the 48's is gone.
 
 **What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_, before the tiles left out below:
 

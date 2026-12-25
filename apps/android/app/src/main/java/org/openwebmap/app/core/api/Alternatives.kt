@@ -152,13 +152,29 @@ class RouteIndex(shape: List<LngLat>, private val metres: DoubleArray) {
 
     private fun key(cx: Long, cy: Long) = cx * 1_000_000 + cy
 
+    /** Where the line from point `w` east to point `e` is at `x`, or its nearer end. */
+    private fun yAt(x: Double, w: Int, e: Int): Double = when {
+        x <= xs[w] -> ys[w]
+        x >= xs[e] -> ys[e]
+        else -> ys[w] + (ys[e] - ys[w]) * (x - xs[w]) / (xs[e] - xs[w])
+    }
+
     init {
         for (i in 0 until shape.size - 1) {
             val x0 = floor(min(xs[i], xs[i + 1]) / CELL_M).toLong()
             val x1 = floor(max(xs[i], xs[i + 1]) / CELL_M).toLong()
-            val y0 = floor(min(ys[i], ys[i + 1]) / CELL_M).toLong()
-            val y1 = floor(max(ys[i], ys[i + 1]) / CELL_M).toLong()
-            for (cx in x0..x1) for (cy in y0..y1) cells.getOrPut(key(cx, cy)) { ArrayList() }.add(i)
+            val slanted = floor(ys[i] / CELL_M) != floor(ys[i + 1] / CELL_M) && x1 > x0
+            // Of the box around it only the cells the line runs through: around a ferry of 180 km
+            // it has half a million. West to east, so a road driven back gets the same ones.
+            val w = if (xs[i] <= xs[i + 1]) i else i + 1
+            val e = if (w == i) i + 1 else i
+            for (cx in x0..x1) {
+                val from = if (slanted) yAt(cx * CELL_M, w, e) else ys[i]
+                val to = if (slanted) yAt((cx + 1) * CELL_M, w, e) else ys[i + 1]
+                val bottom = floor(min(from, to) / CELL_M).toLong()
+                val top = floor(max(from, to) / CELL_M).toLong()
+                for (cy in bottom..top) cells.getOrPut(key(cx, cy)) { ArrayList() }.add(i)
+            }
         }
     }
 
