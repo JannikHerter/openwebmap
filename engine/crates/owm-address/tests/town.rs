@@ -255,6 +255,44 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
     assert_eq!(postcode(&answer), Some("54290"));
 }
 
+/// Denmark's and Slovenia's addresses have the town of the post office, which is no municipality and not the village.
+#[test]
+fn where_the_post_names_the_town_the_village_is_a_part() {
+    let map = |more: &str| {
+        let house = |code: &str, town: &str| {
+            format!("addr:housenumber=1, addr:street=Vej, addr:postcode={code}, addr:city={town}{more}")
+        };
+        vec![
+            area(
+                Id::Relation(1),
+                (-5_000.0, -5_000.0),
+                (5_000.0, 5_000.0),
+                "boundary=administrative, admin_level=7, name=Kommune",
+            ),
+            point(1, (0.0, 200.0), "place=village, name=Landsby"),
+            point(2, (4_000.0, 0.0), "place=village, name=Postby"),
+            point(3, (0.0, 0.0), &house("8000", "Aarhus C")),
+            point(4, (30.0, 0.0), &house("9000", "Postby")),
+            point(5, (60.0, 0.0), &house("9000", "Postby")),
+        ]
+    };
+    let village = |answer: &Answer| answer.parts.iter().any(|p| p.1 == Named::Object(Id::Node(1)));
+    let town = |more: &str, asked: &Thing| {
+        let answer = ask("dk", &map(more), &[], asked);
+        assert!(village(&answer));
+        answer.town.unwrap().0
+    };
+    // a town that is on no map, one that is, and that of the houses with the shop's own postcode
+    let coded = |code: &str| point(9, (5.0, 5.0), &format!("shop=bakery, name=Brot, addr:postcode={code}"));
+    assert_eq!(town("", &coded("8000")), Named::Text("Aarhus C".into()));
+    assert_eq!(town("", &coded("9000")), Named::Object(Id::Node(2)));
+    assert_eq!(town("", &map("")[4]), Named::Object(Id::Node(2)));
+    // `addr:village` beside `addr:city` is the part
+    let far = |more: &str| point(9, (3_900.0, 0.0), &format!("addr:housenumber=3, addr:city=Postby{more}"));
+    assert!(!village(&ask("dk", &map(""), &[], &far(""))));
+    assert!(village(&ask("dk", &map(""), &[], &far(", addr:village=Landsby"))));
+}
+
 #[test]
 fn a_shop_far_from_the_middle_of_a_large_building_is_in_it() {
     let mall = "building=retail, addr:housenumber=7, addr:street=Ring";

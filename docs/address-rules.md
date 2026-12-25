@@ -92,9 +92,18 @@ the municipality (`address-lab towns`):
 |---|---|---|---|---|---|---|---|---|
 | 99.7 % | 91.4 % | 99.8 % | 98.1 % | 95 % of 20 | 88 % of 17 | 80.7 % | 21.3 % | 11.3 % |
 
-So the municipality is the town, except in Belgium and Luxembourg (`VILLAGE_IS_TOWN`), and in the Netherlands, whose borders of level 10 are the
+So the municipality is the town, except in Belgium and Luxembourg (`country::town`), and in the Netherlands, whose borders of level 10 are the
 "woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet). There: what most of the 5 nearest witnesses on the
 same street say, what most of the 5 nearest say, the section, the nearest village in the same municipality, the municipality.
+
+In Denmark, Slovenia, Switzerland and Liechtenstein the town is that of the post office, which belongs to the postcode. It is no
+municipality, often in another one, and the village isn't it. Sources: [Da:Adresser](https://wiki.openstreetmap.org/wiki/Da:Adresser)
+("By (Postdistrikt): Postnummerets navn"), [Slovenia's import](https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import)
+("postal area name", the village beside it as `addr:village` or `addr:place`), and swisstopo's
+[recommendation](https://www.cadastre-manual.admin.ch/dam/de/sd-web/0GCx0raEJjas/Empfehlung-Gebaeudeadressierung-de.pdf) ("ist die Ortschaft
+nicht mit der politischen Gemeinde gleichzusetzen"; also Liechtenstein's, in the same register). There: what most of the 5 nearest
+witnesses with the same postcode on the same street say, then those with the same postcode, on the map or not ("Aarhus C"). The nearest
+village is always a part.
 
 | Rule | Source | Evidence |
 |---|---|---|
@@ -113,7 +122,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 |---|---|---|
 | the village that a section has its name from ("Sart-lez-Spa" of "Sart") | register | Liège, streets: place right 94.0 → 96.0 % |
 | all settlements whose outline the object is in | wiki, [Key:place](https://wiki.openstreetmap.org/wiki/Key:place) | |
-| what its own tags or most neighbours name (`addr:suburb`, `addr:quarter`, `addr:neighbourhood`, `addr:hamlet`, `addr:place`), if that is in the same municipality and isn't only the section's name ("Praha 12") | wiki, [Key:addr](https://wiki.openstreetmap.org/wiki/Key:addr:*) | Prague, POIs: place right 90.9 → 95.2 % |
+| what its own tags or most neighbours name (`addr:suburb`, `addr:quarter`, `addr:neighbourhood`, `addr:hamlet`, `addr:place`, and `addr:village` beside an `addr:city`), if that is in the same municipality and isn't only the section's name ("Praha 12") | wiki, [Key:addr](https://wiki.openstreetmap.org/wiki/Key:addr:*) | Prague, POIs: place right 90.9 → 95.2 % |
 | … asked are houses within 200 m, and one that has `addr:place` instead of a street only by objects on that same place | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | Waldviertel, houses, no false place: 91.9 → 98.2 %. Few houses in a town name a part of it, all in the hamlet beside it do |
 | … a small border counts as named by it only if it shows this name: "Kamegg" is news next to "Katastralgemeinde Kamegg" | register | Waldviertel, houses: place right 96.3 → 97.5 % |
 | else the nearest village and the nearest settlement of any size, both inside the smallest border. Not where the town is already a village | register | Tirol, houses: place right 96.4 → 97.2 % |

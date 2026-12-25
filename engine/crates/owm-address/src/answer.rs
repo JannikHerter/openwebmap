@@ -2,9 +2,9 @@
 
 use std::cell::OnceCell;
 
-use crate::country::{self, Role};
+use crate::country::{self, Role, Town};
 use crate::evidence::{
-    Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, centre, spellings,
+    self, Area, Evidence, Fact, Road, RoadUse, Settlement, Size, Witness, Word, centre, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::{abbreviates, alike, extends, key, numbered};
@@ -164,6 +164,7 @@ struct Case<'a> {
     at: Spot,
     metres: f64,
     country: String,
+    custom: Town,
     is_road: bool,
     municipality: Option<&'a Area>,
     /// The smallest part of it with a border.
@@ -200,6 +201,7 @@ impl Evidence {
             thing,
             at,
             metres,
+            custom: country::town(&country),
             country,
             is_road,
             municipality: last(Role::Municipality),
@@ -221,7 +223,7 @@ impl Evidence {
         };
         let street_keys: Vec<Word> = street_keys.iter().filter_map(|k| self.words.find(k)).collect();
         answer.postcode = case.postcode(&street_keys, &around);
-        let town = case.town(&street_keys, &parts);
+        let town = case.town(&street_keys, &parts, answer.postcode.as_ref().map(|p| &*p.0));
         let part = case.part(&street_keys);
         case.places(&mut answer, town, part, &parts);
         answer.numbers = numbers(&thing.tags);
@@ -506,7 +508,7 @@ impl<'a> Case<'a> {
 
     /// The part of the town, as addresses here name it. The section around it ("Praha 12") is no news.
     fn part(&self, street: &[Word]) -> Option<String> {
-        if let Some(own) = self.own(&PART) {
+        if let Some(own) = evidence::part(&self.thing.tags) {
             return Some(own.to_string());
         }
         let is_news = |part: Word| {
@@ -522,8 +524,13 @@ impl<'a> Case<'a> {
     }
 
     /// The town as it is written in addresses here.
-    fn town(&self, street: &[Word], borders: &[(Role, &Area)]) -> Option<(String, Why)> {
-        let municipality = self.municipality.filter(|_| !country::village_is_town(&self.country));
+    fn town(
+        &self,
+        street: &[Word],
+        borders: &[(Role, &Area)],
+        postcode: Option<&str>,
+    ) -> Option<(String, Why)> {
+        let municipality = self.municipality.filter(|_| self.custom == Town::Municipality);
         if let Some(own) = self.own(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
             // ("Praha 5" is a part of the town, and is named as one: there is no village or hamlet with this name)
             let k = self.e.words.find(&key(own));
@@ -537,6 +544,16 @@ impl<'a> Case<'a> {
         let text = |w: Word| self.e.words.text(w).to_string();
         if let Some(name) = municipality.and_then(|m| m.name) {
             return Some((text(name), "municipality"));
+        }
+        if self.custom == Town::Post {
+            // ("Aarhus C" is on no map)
+            let code = postcode.and_then(|p| self.e.words.find(p));
+            let same = |w: &Witness| code.is_none() || w.postcode == code;
+            let on = on(street);
+            if let Some(town) = self.poll(Fact::Town, |w| same(w) && on(w), |_| true) {
+                return Some((text(town), "same street"));
+            }
+            return self.poll(Fact::Town, same, |_| true).map(|t| (text(t), "neighbours"));
         }
         // (somebody else's town only if there is a place with this name: "Praha 5 - Radotín" isn't one)
         let is_place = |town: Word| self.is_place(town, borders);
@@ -596,11 +613,12 @@ impl<'a> Case<'a> {
                         Some(t) => here(t) && self.seat(a).is_none_or(|s| s.id == t.id),
                         None => border.is_none(),
                     };
-                    !country::village_is_town(&self.country)
+                    self.custom == Town::Municipality
                         && (numbered(&name, its_name)
                             || no_other && (extends(&name, its_name) || abbreviates(&name, its_name)))
                 });
-                vague |= whole.is_some();
+                // (the post's town says nothing about the village)
+                vague |= whole.is_some() || self.custom == Town::Post;
                 written = settlement.filter(|_| whole.is_some());
                 let named = match (whole, settlement, border) {
                     (Some(a), ..) => Named::Object(a.id),
@@ -641,7 +659,7 @@ impl<'a> Case<'a> {
         };
         if let Some(name) = part {
             let k = self.e.words.find(&key(&name));
-            let own = self.own(&PART).is_some();
+            let own = evidence::part(&self.thing.tags).is_some();
             if let Some(s) = k.and_then(|k| self.settlement(k, ring)) {
                 hamlet &= s.size == Size::Hamlet;
                 found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id)));

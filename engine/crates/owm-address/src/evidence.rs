@@ -156,8 +156,15 @@ pub struct Evidence {
 
 /// The tags for a part of a town (https://wiki.openstreetmap.org/wiki/Key:addr:*). In Czechia `addr:place` is one next to
 /// `addr:street`, elsewhere it is the village or hamlet of a house without a street: a part of its municipality too.
-pub const PART: [&str; 5] =
-    ["addr:suburb", "addr:quarter", "addr:neighbourhood", "addr:hamlet", "addr:place"];
+const PART: [&str; 5] = ["addr:suburb", "addr:quarter", "addr:neighbourhood", "addr:hamlet", "addr:place"];
+
+/// The part of a town that an object names itself. (`addr:village` is the town if there is no other, else a part: in Slovenia
+/// it stands beside the post's town, https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import)
+pub fn part(tags: &Tags) -> Option<&str> {
+    let village =
+        || tags.first(&["addr:village"]).filter(|_| tags.first(&["addr:city", "addr:town"]).is_some());
+    tags.first(&PART).or_else(village)
+}
 
 /// The size of [`Evidence::squares`]: 2^17 units, about 800 m in Europe.
 const SQUARE: u32 = 17;
@@ -511,8 +518,8 @@ impl Evidence {
         let street = word(&["addr:street"]);
         let place = word(&["addr:place"]);
         let town = word(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]);
-        let part = word(&PART);
         let postcode = word(&["addr:postcode"]);
+        let part = part(&t.tags).map(|p| self.words.number(p));
         // a house in a street's relation needs no `addr:street`
         let street = street.or(self.grouped.get(&t.id).copied());
         let street_key = street.map(|s| key(self.words.text(s))).map(|k| self.words.number(&k));
