@@ -387,13 +387,20 @@ second a block (100 hours of computing for the 7 countries), but its gain is mos
 3. **Europe** (`t3/trial-pack-europe`, run 51708025098, artifact `europe`, begun 25 December 03:16): one pack of the 48 countries on a runner, its size, memory and time, typing, and per country whether a real place is among the first five, server against pack.
 4. **New tables of codes where a column of another kind begins** (43bfc0d46, `PackWriter::packed_columns`, writer only; each block as it is smaller, with or without). In both runs.
 
-   **Run 51708020833** (all tests, fmt, clippy pass; box 2.5,49.4,9.5,53.6): the pack 2,011 -> **1,674 MB (-16.8 %)**; areas 799 -> 636, tree 845 -> 672, the tags that stand apart 75. Answers: 31 of 7,196 differ from format 4.
+   **Run 51708020833** (fmt, clippy pass, **one test failed**: `columns_get_their_own_tables_of_codes`, its limit was too strict, fixed in 66e7c036c and tested in 51715215552; box 2.5,49.4,9.5,53.6): the pack 2,011 -> **1,674 MB (-16.8 %)**; areas 799 -> 636, tree 845 -> 672, the tags that stand apart 75. Answers: 31 of 7,196 differ from format 4.
    5 of them are `/reverse` at long streets, now as the server; the 26 searches come from the budgets in bytes (`Limits`: `alone`, `together`, `anywhere`, `meant_bytes`): smaller blocks, more places looked at. A name with its street: 255
    instead of 251 of 265 have the server's first one in the first five, no kind of question got worse. `/reverse` against the server: 7 of 2,800 answers with another place, all because of rounding (under a metre).
-   The typing was not measured there (a mistake in the script): run 51711739051.
+   **Typing** (run 51711739051, the same model as before, format 4 -> 5, middle / 95 %, ms):
+
+   | | 1st search: last letter | each letter | 2nd: last letter | each letter |
+   |---|---|---|---|---|
+   | fast network | 105 / 280 -> 97 / 269 | 116 / 423 -> 111 / 399 | 77 / 261 -> 76 / 242 | 98 / 379 -> 97 / 372 |
+   | slow network | 814 / 2904 -> 683 / 2935 | 1346 / 5531 -> 1168 / 4093 | 412 / 3544 -> 341 / 2532 | 834 / 4744 -> 597 / 4032 |
+
+   A whole first search loads 774 -> 638 kB, a second one 796 -> 659. The tags that stand apart, asked for after the last letter: fast 127 / 246 ms, slow 317 / 701 ms, 2 / 34 kB: good enough as it is.
    **Review** (25 December, 03:50, one reviewer who didn't write it): no wrong answers, no panics, the writer is deterministic. Fixed in the next commit: a crafted file could keep a filter on such a tag busy for minutes;
-   tests with only one block of such tags per area; untrue comments. Open: loading them afterwards takes header -> list -> block, up to three round trips one after the other (measured in 51711739051);
-   if that is too slow, the list's length and CRC could stand in the root (6 bytes an area) or in the header (0.9 to 2 kB each).
+   tests with only one block of such tags per area; untrue comments. Open: loading them afterwards takes header -> list -> block, up to three round trips one after the other (measured, see above: good enough);
+   if it is ever too slow, the list's length and CRC could stand in the root (6 bytes an area) or in the header (0.9 to 2 kB each).
 5. To do: the list of areas in two steps and the countries' nodes outside of the root (if Europe's root needs it).
 6. The app (`t3/engine-search-browser`, on Moonshot 10's #793, off for everyone): ask with `details=0` in `recentPlaces` while typing, and once more without it for the list that stays or the place somebody opens.
    Careful: `placeFromPhoton` makes the id of an Overture place from `overture:id`, which stands apart too: a row without it must not be saved or shared before the second answer is there.
