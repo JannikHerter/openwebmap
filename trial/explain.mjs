@@ -12,8 +12,23 @@ export default {
         let address: Vec<String> = list.iter().map(|w| format!("{} in {}{}", w.places, w.areas.len(), if w.cut { " CUT" } else { "" })).collect();
         let b = self.branch(word, false)?;
         let mut there = String::new();
+        let mut found = Vec::new();
+        for link in self.blocks_of(&b, 256 << 10).0 {
+            found.extend(self.block(link)?.iter().filter(|p| p.named(word, false)).map(|p| p.id));
+        }
+        found.sort_unstable();
+        found.dedup();
+        for id in found.iter().take(if found.len() < 6 { 6 } else { 0 }) {
+            let p = self.place(*id)?.ok_or(Stop::Damaged)?;
+            there += &format!(" [{id} in area {:?} flags {} at {} {}]", self.pack.area_of(*id), p.doc.flags, model::dec_coord(p.doc.lon), model::dec_coord(p.doc.lat));
+        }
         for i in self.near(20_000) {
             let h = self.header(i)?;
+            let mut lists = Vec::new();
+            for b in h.with_word(text::prefix_term(word), false) {
+                lists.push(self.bucket(&h, b.link)?);
+            }
+            there += &format!(" | {} there", lists.iter().flat_map(|l| l.iter()).filter(|p| p.named(word, false)).count());
             let known = list.iter().any(|w| w.areas.iter().any(|a| a.0 as usize == i));
             let t = text::prefix_term(word);
             there += &format!(" | area {i}: {} {} {} blocks{}", if known { "listed" } else { "not listed" }, if h.addresses.has_word(word, false) { "address" } else { "no address" }, h.with_word(t, false).len(), if h.is_common(t, false, 3) { " common" } else { "" });

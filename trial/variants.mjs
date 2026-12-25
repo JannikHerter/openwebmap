@@ -38,7 +38,7 @@ const right = (f, w) => (w.id ? `${f.properties.osm_type}${f.properties.osm_id}`
 const rows = Object.fromEntries(packs.map(([n]) => [n, { country: {}, kind: {} }])), lost = [];
 await pool(4, questions, async (q) => {
   const a = await get(server, q.path), s = (a ?? []).slice(0, 5).some((f) => right(f, q.want));
-  q.server = s;
+  q.server = s; q.right = (a ?? []).find((f) => right(f, q.want))?.properties;
   for (const [name, pack] of packs) {
     const b = await get(pack, q.path), p = (b ?? []).slice(0, 5).some((f) => right(f, q.want));
     if (!a || !b) lost.push({ name, ...q, failed: !b ? "pack" : "server" });
