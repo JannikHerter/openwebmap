@@ -110,8 +110,8 @@ test("the Belgian warning follows a refreshed start and ignores a skipped stop",
   expect(await screen.findByText("No route found.")).toBeTruthy();
 });
 
-test.each([503, 429])("a server with too many plans to make says so (%i)", async (status) => {
-  let plan: Response | object = new Response("", { status });
+test("a server with too many plans to make says so", async () => {
+  let plan: Response | object = new Response("", { status: 503 });
   const { $ } = await openApp("/?dir=6.9583,50.9413;6.7942,51.2199&names=A|B&mode=transit", {
     routes: { ...driveRoutes, [PLAN]: () => plan },
   });

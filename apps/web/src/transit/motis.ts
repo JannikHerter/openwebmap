@@ -1,7 +1,7 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import type { RouteOptions } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { keepTransitCredits } from "./sources.ts";
@@ -834,15 +834,15 @@ export function planUrl(query: TransitQuery): string {
 
 async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
   const res = await fetch(url, { signal: withTimeout(signal, timeoutMs) });
+  // (the service's "too many plans, try later")
+  checkShare(res);
   if (!res.ok) {
     // MOTIS answers 4xx when a place can't be matched to the network / is outside the data;
-    // 429 (this client) and 503 (everyone) are the service's "too many plans, try later": an
-    // error to retry, no "none found"
-    const busy = res.status === 429 || res.status === 503;
+    // 503 is the service's "busy": too many plans, of everyone's
     throw new TransitError(
       `transit ${res.status}`,
-      res.status >= 400 && res.status < 500 && !busy,
-      busy,
+      res.status >= 400 && res.status < 500,
+      res.status === 503,
     );
   }
   const answer = await res.json();
