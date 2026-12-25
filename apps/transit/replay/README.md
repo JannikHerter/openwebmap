@@ -214,7 +214,7 @@ answer at the start from MOTIS' answers. If not, that needs the search of its ow
 **Result (seed 8, thrown out):** `paper10` and `paper30` kept 32 and 14 % in Switzerland, 30 and 43 % in Germany. A review found out why: they waited in Berlin from 22:17 to 5:46 for an
 S-Bahn that was still on their short list, instead of asking again. With all trips the list is full and that never happens, so only the narrowed ones paid for it.
 
-**Rules for the repetition (25 December 2026, 8:15, before the run).** `asks` is `paper` that also asks again when the next vehicle on its list leaves in more than 20 minutes and the answer isn't from
+**Rules for the repetition (25 December 2026, 7:46, before the run).** `asks` is `paper` that also asks again when the next vehicle on its list leaves in more than 20 minutes and the answer isn't from
 this moment. `asks30`, `asks100` and `asks300` do the same among the trips of so many searches. Each search here finds one connection; MOTIS finds about five per request, so
 these are about 6, 20 and 60 requests, and it takes several changes in one. New questions on the try-out days (seed 9). One of them keeps nine tenths or more of what `asks` wins against `today`, in each
 country: the service can build the answer at the start from MOTIS' answers. If not, it needs a search of its own.
