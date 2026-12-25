@@ -1,6 +1,6 @@
 // @vitest-environment page
 import type { ForecastResponse } from "@openwebmap/shared";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { act, box, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
 import { bodyOf, driveRoutes, START } from "../test/drive.ts";
 
@@ -45,7 +45,10 @@ test("a place card shows the weather forecast of the station near it", async () 
         hours: Array.from({ length: 24 }, (_, i) => ({
           time: new Date(Date.UTC(2026, 2, 10, 12 + i)).toISOString(),
           tempC: 8 + i,
-          sky: "rain" as const,
+          // one wet hour, from 15:00 to 16:00 in Cologne
+          sky: i === 3 ? ("rain" as const) : ("cloudy" as const),
+          precipMm: i === 3 ? 0.4 : 0,
+          windKph: 10 + i,
         })),
         days: [
           { date: "2026-03-10", minC: 3, maxC: 11, precipMm: 4.2, sky: "rain" },
@@ -58,14 +61,46 @@ test("a place card shows the weather forecast of the station near it", async () 
   expect(asked("/api/places/v1/forecast")[0]?.search).toBe(
     "?lat=50.9410&lon=6.9580&sources=dwd,metno",
   );
-  expect($(".forecast summary")?.textContent).toMatch(/8°.*rain/);
-  // every third hour of the next day
-  expect($$(".forecast-hours li")).toHaveLength(8);
+  expect($(".forecast summary")?.textContent).toMatch(/8°.*overcast/);
+  // every hour, by when it begins: the rain of 15 to 16 h stands at three, for screen readers in words
+  const hours = $$(".forecast-hours li").map((li) => li.textContent?.replace(/\s/g, " "));
+  expect(hours).toHaveLength(24);
+  expect(hours.slice(0, 5)).toEqual([
+    "12:00 PMovercast8°Wind 10 km/h",
+    "1:00 PMovercast8°Wind 10 km/h",
+    "2:00 PMovercast9°Wind 11 km/h",
+    "3:00 PMrain10°Precipitation 0.4 mmWind 12 km/h",
+    "4:00 PMovercast11°Wind 13 km/h",
+  ]);
   expect($$(".forecast-days li").map((li) => li.textContent)).toEqual([
     "Tuerain11° 3°4 mm",
     "Wedclear14° 2°",
   ]);
   expect($(".forecast")?.textContent).toMatch(/Deutscher Wetterdienst/);
+});
+
+test("the hours are on the clock of the place, and say so; the wind follows the distance unit", async () => {
+  vi.stubEnv("TZ", "Europe/Berlin");
+  const { $, $$ } = await openApp("/?place=-9.139,38.722&name=Lisbon", {
+    stored: { distanceUnits: "miles" },
+    routes: {
+      "/api/places/v1/forecast": {
+        source: "metno",
+        issued: "2026-03-10T09:00:00Z",
+        hours: [
+          { time: "2026-03-10T13:00:00Z", tempC: 15, sky: "clear", precipMm: 0, windKph: 16 },
+          { time: "2026-03-10T14:00:00Z", tempC: 16, sky: "clear", precipMm: 0.04, windKph: 16 },
+        ],
+        days: [],
+      } satisfies ForecastResponse,
+    },
+  });
+  // the borders of the time zones may load first
+  await waitFor(() => expect($(".forecast-hours li")?.textContent).toContain("12:00"));
+  expect($(".forecast")?.textContent).toContain("Next hours · local time");
+  expect($(".forecast-hours li")?.textContent).toMatch(/10 mph$/);
+  // a dry day has no line for the rain
+  expect($$(".forecast-hours")[0]?.textContent).not.toMatch(/mm|Precipitation/);
 });
 
 test("far from every DWD station the forecast is credited to MET Norway", async () => {
@@ -80,7 +115,7 @@ test("far from every DWD station the forecast is credited to MET Norway", async 
     },
   });
   await waitFor(() => expect($(".forecast summary")?.textContent).toContain("7°"));
-  expect($(".forecast > p")?.textContent).toMatch(/MET Norway \(CC BY 4\.0\)/);
+  expect($(".forecast > p:last-child")?.textContent).toMatch(/MET Norway \(CC BY 4\.0\)/);
   expect($(".forecast")?.textContent).not.toMatch(/Wetterdienst/);
-  expect($(".forecast > p a")?.getAttribute("href")).toMatch(/licenses\/by\/4\.0/);
+  expect($(".forecast > p:last-child a")?.getAttribute("href")).toMatch(/licenses\/by\/4\.0/);
 });
