@@ -1218,6 +1218,7 @@ Every action in `.github/workflows` is named by commit, with its version behind 
 `uses: actions/checkout@3d3c42e… # v7.0.1`. A tag like `v7` can be moved: whoever takes over an action's
 repository could run their code in ours, and some of our workflows may push to main or publish images. For a
 new action: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. Dependabot moves commit and comment together.
+`scripts/ci/pinned-actions.test.ts` fails (CI's `check` job) when one isn't.
 
 ### Dependency updates
 
