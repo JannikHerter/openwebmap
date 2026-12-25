@@ -515,6 +515,7 @@ export async function plan(
   params: URLSearchParams,
   signal?: AbortSignal,
 ): Promise<MotisPlan> {
+  const began = Date.now();
   const from = parsePlace(params.get("fromPlace"));
   const to = parsePlace(params.get("toPlace"));
   if (!from || !to) throw new PlanError(400, "fromPlace and toPlace must be coordinates");
@@ -668,13 +669,18 @@ export async function plan(
   /** The plan with what each missed change costs, if asked for: last, over all its trips. */
   const weighed = async (res: MotisPlan): Promise<MotisPlan> => {
     if (params.get("missedChanges") !== "true" || !res.itineraries.length) return res;
-    const until = AbortSignal.timeout(MISSED_CHANGES_MS);
-    const stop = signal ? AbortSignal.any([signal, until]) : until;
-    const search: SearchOn = async (q, from) => {
-      const found = await deps.motis.plan(q, from, toOffsets, stop);
-      for (const { legs } of found.itineraries) nameTrains(legs);
-      const filled = await Promise.all(found.itineraries.map((it) => fillLegs(it, [], destSides)));
-      return wheelchair ? withoutSteps(deps.valhalla, filled, signal, undefined) : filled;
+    const until = Math.min(Date.now() + MISSED_CHANGES_MS, began + MISSED_CHANGES_UNTIL_MS);
+    const left = () => Math.max(0, until - Date.now());
+    const ended = left() > 0 ? AbortSignal.timeout(left()) : AbortSignal.abort();
+    const stop = signal ? AbortSignal.any([signal, ended]) : ended;
+    const search: SearchOn = async (q, departures) => {
+      const found = await deps.motis.departures(q, departures, toOffsets, left(), stop);
+      const complete = async (itineraries: MotisItinerary[]) => {
+        for (const { legs } of itineraries) nameTrains(legs);
+        const filled = await Promise.all(itineraries.map((it) => fillLegs(it, [], destSides)));
+        return wheelchair ? withoutSteps(deps.valhalla, filled, signal, undefined) : filled;
+      };
+      return Promise.all(found.map((its) => its && complete(its).catch(() => undefined)));
     };
     // no trip is recommended where walking is quicker than all of them
     const suggesting = firstPage && !quickestOnFoot(res);
@@ -795,6 +801,11 @@ export async function plan(
 
 /** Longer than this nobody waits for what a missed change costs: the plan goes without. */
 const MISSED_CHANGES_MS = 2500;
+/**
+ * Nor later than this after the plan began: the apps give up after 15 s, and the walks at the
+ * changes (transfers.ts) come after it. A slow first search leaves less time, or none.
+ */
+const MISSED_CHANGES_UNTIL_MS = 12_000;
 
 /** Whether walking the whole way takes no longer than any trip: the apps then list the walk too. */
 function quickestOnFoot({ direct = [], itineraries }: MotisPlan): boolean {

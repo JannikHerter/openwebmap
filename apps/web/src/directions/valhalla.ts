@@ -8,7 +8,13 @@ import {
   lineLength,
   pointAlong,
 } from "../lib/geo.ts";
-import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
+import {
+  checkShare,
+  REQUEST_TIMEOUT_MS,
+  savesData,
+  slowConnection,
+  withTimeout,
+} from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
@@ -29,9 +35,9 @@ import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
-import { CUT_OFF_M, MISSED_STOP_M, post } from "./routeDetails.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
+import { CUT_OFF_M, MISSED_STOP_M, post } from "./trace.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -837,6 +843,7 @@ async function request(
       background ? SLOW_SEARCH_TIMEOUT_MS : routeTimeoutMs(mode, waypoints),
     ),
   });
+  checkShare(res);
   let data: ValhallaResponse;
   try {
     data = (await res.json()) as ValhallaResponse;
@@ -1140,6 +1147,7 @@ export async function fetchTrackRoute(
     }),
     signal: withTimeout(signal),
   });
+  checkShare(res);
   const data = (await res.json().catch(() => ({}))) as ValhallaResponse;
   if (!res.ok || !data.trip) {
     throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);

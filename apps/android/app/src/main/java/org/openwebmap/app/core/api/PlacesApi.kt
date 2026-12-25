@@ -167,6 +167,9 @@ data class Forecast(
     val days: List<ForecastDay> = emptyList(),
 )
 
+/** An ES256 signature, base64url. */
+private val REVIEW_ID = Regex("[A-Za-z0-9_-]{86}")
+
 /** Photo paths are only ever ones of the places service's image proxy. */
 fun isProxiedImage(path: String): Boolean {
     if (!path.startsWith("/api/places/v1/image/")) return false
@@ -551,8 +554,14 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             place.tags["wikipedia"]?.let { add("wikipedia" to it) }
             place.city?.let { add("city" to it) }
         }
+        // only images of our own proxy
         return get<ReviewsResponse>("/api/places/v1/reviews", query)
+            ?.let { r -> r.copy(reviews = r.reviews.map { it.copy(photos = it.photos.filter { p -> isProxiedImage(p.url) }) }) }
     }
+
+    /** The review as it was signed, to edit it: the card's text has lost its line breaks. */
+    suspend fun reviewOriginal(id: String): ReviewOriginal? =
+        if (REVIEW_ID.matches(id)) get<ReviewOriginal>("/api/places/v1/reviews/original/$id", emptyList()) else null
 
     /** Summaries already had, by place id: a list shown again doesn't ask again. */
     private val reviewsByPlace = ServerCache(http) { java.util.concurrent.ConcurrentHashMap<String, Optional<ReviewSummary>>() }
@@ -582,7 +591,12 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         return places.mapNotNull { p -> summaries[p.id]?.orElse(null)?.let { p.id to it } }.toMap()
     }
 
-    /** Publishes a signed review; false when the service says no (or isn't reached). */
+    /** After a review of the place was written, edited or deleted here: the next list asks again. */
+    fun forgetSummary(place: Place) {
+        reviewsByPlace.current().values.remove(place.id)
+    }
+
+    /** Publishes a signed review, edit or deletion; false when the service says no (or isn't reached). */
     suspend fun publishReview(jwt: String): Boolean = try {
         http.postJson("/api/places/v1/reviews", reviewBody(jwt)).ok
     } catch (_: ApiException) {
