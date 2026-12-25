@@ -17,7 +17,7 @@ jobs:
       - name: The programs, the index
         run: |
           (cd engine && cargo --version) && (cd engine/tools/search-pack && cargo --version)
-          git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "origin/$(cat trial/new)" -- engine/crates/owm-search engine/tools/search-pack
+          git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$(cat trial/new)" -- engine/crates/owm-search engine/tools/search-pack
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin data
           (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -3)
           cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/new.wasm
