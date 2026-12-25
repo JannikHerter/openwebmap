@@ -1,0 +1,74 @@
+{
+  "tariffs": [
+    {
+      "countryCode": "FI",
+      "partyId": "PLG",
+      "id": "644abbefe29f2e4935511f637376ce90",
+      "currency": "EUR",
+      "type": "AD_HOC_PAYMENT",
+      "taxIncluded": "YES",
+      "elements": [
+        {
+          "priceComponents": [
+            {
+              "type": "TIME",
+              "price": 12,
+              "vat": 25.5,
+              "stepSize": 60
+            }
+          ],
+          "restrictions": {
+            "startTime": "07:00",
+            "endTime": "21:00",
+            "minDuration": 10800
+          }
+        },
+        {
+          "priceComponents": [
+            {
+              "type": "ENERGY",
+              "price": 0.38,
+              "vat": 25.5,
+              "stepSize": 1
+            }
+          ],
+          "restrictions": {
+            "startTime": "07:00",
+            "endTime": "21:00"
+          }
+        },
+        {
+          "priceComponents": [
+            {
+              "type": "TIME",
+              "price": 12,
+              "vat": 25.5,
+              "stepSize": 60
+            }
+          ],
+          "restrictions": {
+            "startTime": "21:00",
+            "endTime": "07:00",
+            "minDuration": 10800
+          }
+        },
+        {
+          "priceComponents": [
+            {
+              "type": "ENERGY",
+              "price": 0.32,
+              "vat": 25.5,
+              "stepSize": 1
+            }
+          ],
+          "restrictions": {
+            "startTime": "21:00",
+            "endTime": "07:00"
+          }
+        }
+      ],
+      "startDateTime": "2026-04-16T11:59:04.777Z",
+      "lastUpdated": "2026-12-11T12:23:10.014Z"
+    }
+  ]
+}

@@ -8,11 +8,13 @@ import {
   useState,
 } from "react";
 import type { LngLat } from "../lib/geo.ts";
+import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
+import { listsOf, splitEmoji } from "../place/lists.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { useDispatch } from "../state.tsx";
@@ -81,9 +83,19 @@ const BRAND_PREFIX = "brand:";
 const INTENT_ID = "intent:nearby";
 /** The "Add street number" row under a street: this and the street's id. */
 const NUMBER_PREFIX = "number:";
+/** The "Show more" row under a long list (hundreds of saved places). */
+const MORE_ID = "more";
+/** So many options at first, and more with each "Show more". */
+const PAGE = 100;
 
-/** The user's list a saved place is on (saved places come in as suggestions). */
-const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
+/** What the user calls a saved place: their label for it, and its lists (saved places come in as suggestions). */
+const ownWords = (p: Place): string[] => {
+  const { ownLabel } = p as SavedPlace;
+  return [...(ownLabel ? [ownLabel] : []), ...listsOf(p as SavedPlace)];
+};
+/** A list's name as typed: with or without its emoji. */
+const isNamed = (name: string, query: string) =>
+  [name, splitEmoji(name).text].some((n) => n.toLocaleLowerCase() === query);
 
 /** A nearby search can use an approximate position. A route needs a fresh, usable one. */
 export async function myLocationPlace(use: "route" | "nearby" = "route"): Promise<Place> {
@@ -185,12 +197,14 @@ export function PlaceInput({
   const [stores, setStores] = useState<Place[]>([]);
   /** `brand` as of the last answer, for a choice made before the next render (Enter early). */
   const brandRef = useRef<BrandMatch | undefined>(undefined);
-  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | Failure>("idle");
   const [focused, setFocused] = useState(false);
   /** Still as `quietFocus` left it: the suggestions stay closed. */
   const [quiet, setQuiet] = useState(quietFocus);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [active, setActive] = useState(-1);
+  /** How many options "Show more" opened, for the text they are of. */
+  const [more, setMore] = useState({ text: "", limit: PAGE });
   const [location, setLocation] = useState<"waiting" | "error">();
   /** The place an intent's "in Köln" names, and the query it was looked up for. */
   const [located, setLocated] = useState<{ query: string; place: Place } | undefined>();
@@ -358,7 +372,8 @@ export function PlaceInput({
             else if (first) void chooseRef.current(first);
           }
         } catch (err) {
-          if ((err as Error).name !== "AbortError" && id === sent.current) setStatus("error");
+          if ((err as Error).name !== "AbortError" && id === sent.current)
+            setStatus(failureOf(err));
         } finally {
           if (searches.get(key) === request) searches.delete(key);
         }
@@ -431,7 +446,7 @@ export function PlaceInput({
   // the name of one of the user's lists: all of its places (phones show lists only here)
   const listMatches = empty
     ? []
-    : suggestions.filter((p) => listOf(p)?.toLocaleLowerCase() === query);
+    : suggestions.filter((p) => listsOf(p as SavedPlace).some((l) => isNamed(l, query)));
   const ownMatches = empty
     ? []
     : listMatches.length
@@ -440,7 +455,7 @@ export function PlaceInput({
           .filter(
             (p) =>
               p.name.toLocaleLowerCase().includes(query) ||
-              listOf(p)?.toLocaleLowerCase().includes(query),
+              ownWords(p).some((w) => w.toLocaleLowerCase().includes(query)),
           )
           .slice(0, 3);
   // An old municipality can still point far outside town. Refresh it in place so
@@ -449,7 +464,11 @@ export function PlaceInput({
     for (const [i, p] of ownMatches.entries()) {
       if (p.isPin || p.kind !== "city" || p.category !== "boundary=administrative") continue;
       if (fresh) ownMatches[i] = results.find((r) => r.id === p.id) ?? p;
-      else if (!matchesValue && status !== "error" && p.name.toLocaleLowerCase() === query) {
+      else if (
+        !matchesValue &&
+        (status === "idle" || status === "loading") &&
+        p.name.toLocaleLowerCase() === query
+      ) {
         ownMatches.length = i;
         break;
       }
@@ -458,7 +477,7 @@ export function PlaceInput({
   // what is typed now, or of an earlier query what still fits it (asYouType.ts)
   const shownResults = fresh ? results : stillMatching(results, resultsFor.current, text.trim());
   const shownStores = fresh ? stores : stillMatching(stores, resultsFor.current, text.trim());
-  const options: Place[] = dedupe(
+  const allOptions: Place[] = dedupe(
     empty
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
       : [
@@ -474,6 +493,18 @@ export function PlaceInput({
       ? [p, { id: `${NUMBER_PREFIX}${p.id}`, name: t("addStreetNumber"), lngLat: p.lngLat }]
       : [p],
   );
+  const limit = more.text === text ? more.limit : PAGE;
+  const options =
+    allOptions.length > limit
+      ? [
+          ...allOptions.slice(0, limit),
+          {
+            id: MORE_ID,
+            name: t("showMorePlaces", { n: allOptions.length - limit }),
+            lngLat: [0, 0] satisfies LngLat,
+          },
+        ]
+      : allOptions;
   // "Can't find it?": the last option, after the results of a finished search
   const addMissing =
     onAddMissing && status === "idle" && text.trim().length >= 3 && text !== value?.name
@@ -544,6 +575,10 @@ export function PlaceInput({
 
   /** `anchor`: the place a nearby list is around, when it was found after this render. */
   async function choose(place: Place, anchor = anchorPlace) {
+    if (place.id === MORE_ID) {
+      setMore({ text, limit: limit + 2 * PAGE });
+      return;
+    }
     const id = ++choice.current;
     if (place.id.startsWith(NUMBER_PREFIX)) {
       const street = options.find((p) => place.id === `${NUMBER_PREFIX}${p.id}`);
@@ -776,17 +811,17 @@ export function PlaceInput({
                     ? "locate"
                     : place.id === INTENT_ID
                       ? intentIcon
-                      : place.id.startsWith(NUMBER_PREFIX)
+                      : place.id.startsWith(NUMBER_PREFIX) || place.id === MORE_ID
                         ? "plus"
                         : categoryIcon(place.category)
                 }
               />
               <div>
                 <div className="result-name">{place.name}</div>
-                {listOf(place) || place.address || kindLabel(place.category) ? (
+                {ownWords(place).length || place.address || kindLabel(place.category) ? (
                   <div className="result-address">
                     {[
-                      listOf(place),
+                      ...ownWords(place),
                       place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
                       place.address ? (
                         <AddressText key="address" text={place.address} />
@@ -809,9 +844,13 @@ export function PlaceInput({
               {t("noResults")}
             </div>
           ) : null}
-          {status === "error" ? (
+          {status === "error" || status === "too-many" ? (
             <div className="result-status error" role="alert">
-              {navigator.onLine ? t("searchError") : t("searchOffline")}
+              {status === "too-many"
+                ? t("tooManyRequests")
+                : navigator.onLine
+                  ? t("searchError")
+                  : t("searchOffline")}
             </div>
           ) : null}
           {/* also below results: the one searched for may not be among them */}

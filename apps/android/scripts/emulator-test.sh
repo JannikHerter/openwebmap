@@ -75,7 +75,7 @@ emulator() {
   # The first even port no other emulator has, looked up when ours is about to take it.
   local port=5554 running
   running="$(adb devices)"
-  while grep -q "^emulator-$port[[:space:]]" <<<"$running"; do port=$((port + 2)); done
+  while grep -q "^emulator-${port}[[:space:]]" <<<"$running"; do port=$((port + 2)); done
   echo "emulator-$port" >"$work/serial.new"
   mv "$work/serial.new" "$work/serial"
   exec "$sdk/emulator/emulator" -avd "$name" -port "$port" -no-window -no-audio \
