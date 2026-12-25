@@ -374,3 +374,13 @@ filters and the typing app read (cuisine, diet, wheelchair, brand, wikidata, ...
 a whole first search 774 -> 635 kB. Slow network, each letter 1350 -> 1148 ms in the first search, 837 -> 578 in the second; last letter 825 -> 682 and 436 -> 361. Fast network: no difference beyond the noise.
 Without any extra tag hardly better (617 kB). The upper limit of what the move can give: the link to the details and loading them for the places shown come on top. (The run's "84 other" answers only compare the order of the
 JSON's keys, a fault of the script; the ranking reads the tags only for `osm_extra`. To be compared when it is built.)
+
+**Other packers** (25 December, run 51693016684, `size/packers.txt`): the same blocks with zopfli are 8.3 to 9.2 % smaller, with libdeflate 12 only 1.6 to 2.8 %, with a dictionary of 32 kB 2.8 to 5.8 %. Zopfli needs about a
+second a block (100 hours of computing for the 7 countries), but its gain is mostly that it begins new tables of codes where the text begins and ends: zlib can do that at our columns' borders (run 51704349646 measures it).
+Needs nothing new in the reader.
+
+## Format 5 (begun 25 December, branch `t3/search-details` on #915)
+
+1. **Tags that stand apart** (`pack/details.rs`): websites, phone numbers, descriptions, images, Overture's id once, in the area's own blocks (32 ids each, found through the area's header). The answer has them as before;
+   `details=0` leaves them out and saves the round trip: for typing. The app has to ask again without it for the list that stays. Tests and measurement: run 51704910335 (`t3/trial-pack-details`).
+2. To do: new tables of codes at the columns' borders (writer only), streets with more than 64 points for `/reverse`, the list of areas in two steps, the countries' nodes outside of the root.

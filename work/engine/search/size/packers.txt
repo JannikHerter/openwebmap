@@ -1,0 +1,75 @@
+
+areas, all details: 1277 blocks, 17205319 bytes
+
+| packer | bytes | of now |
+|---|---:|---:|
+| miniz 9 (now) | 9465103 | 100.0 % |
+| miniz 10 | 9465103 | 100.0 % |
+| libdeflate 9 | 9340929 | 98.7 % |
+| libdeflate 12 | 9234970 | 97.6 % |
+| zopfli | 8589674 | 90.8 % |
+| zlib 9 | 9458289 | 99.9 % |
+| zlib 9, a dictionary of 32 kB | 9196851 | 97.2 % |
+
+areas, without the large details: 1277 blocks, 10488616 bytes
+
+| packer | bytes | of now |
+|---|---:|---:|
+| miniz 9 (now) | 6212395 | 100.0 % |
+| miniz 10 | 6212395 | 100.0 % |
+| libdeflate 9 | 6169788 | 99.3 % |
+| libdeflate 12 | 6114539 | 98.4 % |
+| zopfli | 5695773 | 91.7 % |
+| zlib 9 | 6209614 | 100.0 % |
+| zlib 9, a dictionary of 32 kB | 5974545 | 96.2 % |
+
+tree, all details: 1715 blocks, 19648452 bytes
+
+| packer | bytes | of now |
+|---|---:|---:|
+| miniz 9 (now) | 10516159 | 100.0 % |
+| miniz 10 | 10516159 | 100.0 % |
+| libdeflate 9 | 10382135 | 98.7 % |
+| libdeflate 12 | 10226414 | 97.2 % |
+| zopfli | 9640561 | 91.7 % |
+| zlib 9 | 10509959 | 99.9 % |
+| zlib 9, a dictionary of 32 kB | 10128731 | 96.3 % |
+
+tree, without the large details: 1715 blocks, 14495452 bytes
+
+| packer | bytes | of now |
+|---|---:|---:|
+| miniz 9 (now) | 8053783 | 100.0 % |
+| miniz 10 | 8053782 | 100.0 % |
+| libdeflate 9 | 7968824 | 98.9 % |
+| libdeflate 12 | 7864733 | 97.7 % |
+| zopfli | 7409369 | 92.0 % |
+| zlib 9 | 8047551 | 99.9 % |
+| zlib 9, a dictionary of 32 kB | 7585067 | 94.2 % |
+section                      unpacked       stored
+houses                      121692098     98086912
+areas                       370113638    204074373
+  headers                           0      1780455
+  top                               0       783975
+  points                            0      7668291
+  word lists                        0      3655055
+  street starts                     0       627574
+tree                        399216573    213656900
+  of countries, kinds               0     11633253
+pages of the tree              703602       546473
+words of addresses            1609674       555024
+slips                        66637248     14180352
+with the root                   25599        17348
+all                                 0    531117518
+streets reach out of a side of their area: middle 0.018°, 90 % 0.04, most 0.183
+1274175 places, each 2.62 times in the areas
+tree, words: 4638 nodes, 18905461 bytes, 0.19 times each place, 78.3 bytes a place, 52.1 places of 21.5 areas a block
+tree, words: 16591 leaves, 111477981 bytes, 1.09 times each place, 80.2 bytes a place, 83.8 places of 33.7 areas a block
+tree, words: 10502 parts, 71640205 bytes, 0.90 times each place, 62.5 bytes a place, 109.2 places of 18.4 areas a block
+tree, words of countries, kinds: 465 nodes, 1908137 bytes, 0.02 times each place, 80.9 bytes a place, 50.7 places of 17.1 areas a block
+tree, words of countries, kinds: 1909 leaves, 8267687 bytes, 0.13 times each place, 49.0 bytes a place, 88.4 places of 18.3 areas a block
+tree, words of countries, kinds: 421 parts, 1457429 bytes, 0.03 times each place, 34.1 bytes a place, 101.5 places of 8.4 areas a block
+684819 words with 4164828 forms in 3462 sheets
+root, countries, kinds: 8523 bytes, 3346 on their own
+root, areas: 3287 bytes, 3154 on their own
+root, one-letter nodes: 7445 bytes, 5090 on their own
