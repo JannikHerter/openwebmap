@@ -17,7 +17,8 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-update.sh` builds all twelve: then take the command of
 [section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
 From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
-The first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
+The step `offline` takes the regions' search files, texts included, from GitHub ([hosting.md](hosting.md#offline-search-files)); the rest of this
+paragraph is about cutting them on the server (`OFFLINE_SEARCH=`). There the first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
 (~2 h for Baden-Württemberg; Wikimedia allows a client without a contact in `WIKI_USER_AGENT` only
 [10 requests a minute](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits), one with it 200), and lists each new region when it is built. The previous basemap stays on the disk until the last one. `OFFLINE_WIKI=cached` in front of `region-update.sh` (or of `build-offline.sh`) fetches nothing: regions
 whose texts are in `data/offline-wiki/cache.sqlite` have them, that is every region built before, and the new ones come without

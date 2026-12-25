@@ -23,6 +23,7 @@ import runpy
 import sqlite3
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -61,8 +62,12 @@ def offered(url, meta, lines):
     try:
         with urllib.request.urlopen(f"{url}/offline-search.json", timeout=60) as answer:
             listed = json.load(answer)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            sys.exit(f"{url} can't be read now ({error}): try again")
+        sys.exit(f"no search files at {url}: .github/workflows/offline-search.yml makes them, OFFLINE_SEARCH= cuts them here")
     except OSError as error:
-        sys.exit(f"no search files at {url} ({error}): .github/workflows/offline-search.yml makes them, OFFLINE_SEARCH= cuts them here")
+        sys.exit(f"{url} can't be read ({error})")
     if listed["format"] != 1:
         sys.exit(f"the search files at {url} need a newer checkout here")
     with open(meta, encoding="utf-8") as f:
@@ -75,7 +80,7 @@ def offered(url, meta, lines):
         rid, box = line.split("\t")
         r = regions.get(rid)
         if not r or r["bbox"] != [float(v) for v in box.split(",")]:
-            sys.exit(f"{rid}: {'cut with another box' if r else 'missing'} at {url}")
+            sys.exit(f"{rid}: {'cut with another box' if r else 'missing'} at {url} (OFFLINE_SEARCH= cuts it here)")
         if type(r["size"]) is not int or not re.fullmatch(r"[0-9a-f]{64}", r["sha256"]):
             sys.exit(f"{rid}: unexpected entry at {url}")
         print(rid, r["size"], r["sha256"], sep="\t")

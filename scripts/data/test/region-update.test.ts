@@ -367,6 +367,10 @@ it("stops with the new graph live and the previous one kept, until the basemap's
   expect(log()).toMatch(/check 20261223.pmtiles with [1-9]\d* freed, previous: old graph/);
   expectInService();
   expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  // (empty: cut here, only when asked for)
+  const cut = await run(["wait", "offline"], { ...wait, OFFLINE_SEARCH: "" });
+  expect(cut.code, cut.out).toBe(0);
+  expect(readFileSync(join(root, "search-files"), "utf8")).toBe("\n");
 });
 
 it("counts no room for a previous graph that has a copy of links", async () => {

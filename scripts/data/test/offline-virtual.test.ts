@@ -615,7 +615,21 @@ PY
       writeFileSync(join(root, "data/geocoder/index/meta.json"), JSON.stringify({ built }));
     live("7");
     // nothing may be cut
-    writeFileSync(join(root, "docker"), "#!/bin/bash\ntouch cut-here\nexit 1\n", { mode: 0o755 });
+    writeFileSync(join(root, "docker"), '#!/bin/bash\necho "$*" >cut-here\nexit 1\n', {
+      mode: 0o755,
+    });
+    // each file's first connection drops half way
+    const curl = execFileSync("bash", ["-c", "command -v curl"], { encoding: "utf8" }).trim();
+    writeFileSync(
+      join(root, "curl"),
+      `#!/bin/bash
+while [[ $1 != -o ]]; do args+=("$1"); shift; done
+echo "$(stat -c %s "$2" 2>/dev/null || echo 0)" >>downloads
+if [[ ! -e $2 ]]; then head -c 1000 "\${3#file://}" >"$2"; exit 18; fi
+exec ${curl} "\${args[@]}" "$@"
+`,
+      { mode: 0o755 },
+    );
     const file = join(release, "two.search.sqlite");
     py(
       `import json, sqlite3, sys, zlib
@@ -653,10 +667,11 @@ db.commit()
           BASEMAP: join(dir, "basemap.pmtiles"),
           VALHALLA_TILES_TAR: join(dir, "valhalla_tiles.tar"),
           PACK_JOBS: "1",
+          RETRY_S: "0",
           ...env,
         },
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: 60_000,
       });
     const refused = (error: string, env: Record<string, string> = {}) => {
       const r = build(env);
@@ -664,7 +679,11 @@ db.commit()
       expect(r.stderr).toContain(error);
     };
 
-    refused("no search files at file://");
+    // before any work: the graph isn't packed for nothing
+    refused(`file://${release} can't be read`);
+    offer({}, { index: "8" });
+    refused("are of the search index 8, live is 7");
+    expect(existsSync(join(out, ".sources"))).toBe(false);
     offer();
     const first = build();
     expect(first.status, first.stdout + first.stderr).toBe(0);
@@ -673,6 +692,14 @@ db.commit()
     expect(listed.searchBytes).toBe(entry.size);
     const taken = join(out, `two.${listed.built}.search.sqlite`);
     expect(sha(taken)).toBe(entry.sha256);
+    expect(readFileSync(join(root, "downloads"), "utf8")).toBe("0\n1000\n");
+
+    // whole, but no search file
+    const other = readFileSync(file);
+    writeFileSync(file, "x".repeat(2000));
+    offer({ size: 2000, sha256: sha(file) });
+    refused("format-2 search index");
+    writeFileSync(file, other);
 
     // back at the index of the month before
     live("6");
@@ -690,7 +717,23 @@ db.commit()
     expect(readFileSync(join(out, "regions.json"), "utf8")).toBe(catalog);
     expect(sha(taken)).toBe(entry.sha256);
     expect(existsSync(join(root, "cut-here"))).toBe(false);
-  }, 90_000);
+
+    // on a serving box nothing is cut by accident, and with a limit when it is asked for
+    mkdirSync(join(root, "infra"));
+    writeFileSync(join(root, "infra/.env"), "OWM_IMAGES=ghcr.io/x\nOWM_VERSION=1\n");
+    const unset = spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), "two"], {
+      env: { PATH: `${root}:${process.env.PATH}`, OFFLINE_ROOT: root },
+      encoding: "utf8",
+    });
+    expect(unset.status).not.toBe(0);
+    expect(unset.stderr).toContain("OFFLINE_SEARCH says where the search files come from");
+    expect(existsSync(join(root, "cut-here"))).toBe(false);
+    expect(build({ OFFLINE_SEARCH: "", OFFLINE_WIKI: "0" }).status).not.toBe(0);
+    expect(readFileSync(join(root, "cut-here"), "utf8")).toMatch(
+      /--memory 2g .*ghcr\.io\/x\/geocoder:1 offline /,
+    );
+    expect(readFileSync(join(out, "regions.json"), "utf8")).toBe(catalog);
+  }, 180_000);
 
   // (shown as skipped where the pmtiles tool isn't installed; CI's check job installs it)
   it.skipIf(!existsSync(PMTILES))("cuts the map as pmtiles extract does, same bytes", () => {
