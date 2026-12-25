@@ -1,6 +1,7 @@
 import type { WarningSeverity, WeatherWarning } from "@openwebmap/shared";
 import { type Feed, meteoalarmFeed } from "../feeds.ts";
 import { readCapped } from "../proxy.ts";
+import type { MapFeed } from "./map.ts";
 import { type CodeAreas, loadCodeAreas } from "./meteoalarm-areas.ts";
 import { type Shape, shapeOf } from "./shapes.ts";
 import { childrenOf, parseXml, textOf, type XmlNode } from "./xml.ts";
@@ -176,6 +177,8 @@ export interface Warned {
   /** undefined: until the feed drops it. */
   expires?: number;
   shapes: Shape[];
+  /** An area is EUMETNET's outline of a code: never passed on (meteoalarm-areas.ts). */
+  coded?: boolean;
 }
 
 export interface Alert {
@@ -197,6 +200,7 @@ function placed(info: XmlNode, codes: CodeAreas | undefined, usePolygon: boolean
   const shapes: Shape[] = [];
   const key: string[] = [];
   let unplaced = 0;
+  let coded = false;
   for (const area of childrenOf(info, "area")) {
     const texts = childrenOf(area, "polygon").map((p) => p.text.trim());
     const ids = codesOf(area);
@@ -210,10 +214,12 @@ function placed(info: XmlNode, codes: CodeAreas | undefined, usePolygon: boolean
     key.push(ids.join());
     // the same area under several codes: the first one known
     const shape = ids.map((id) => codes?.get(id)).find((s) => s !== undefined);
-    if (shape) shapes.push(shape);
-    else unplaced++;
+    if (shape) {
+      shapes.push(shape);
+      coded = true;
+    } else unplaced++;
   }
-  return { shapes, key: key.join(" "), unplaced };
+  return { shapes, key: key.join(" "), unplaced, coded };
 }
 
 /**
@@ -317,6 +323,7 @@ export function parseCap(
       warning: kept(warning),
       ...(expires ? { expires: Date.parse(expires) } : {}),
       shapes: area.shapes,
+      ...(area.coded ? { coded: true } : {}),
     });
   }
   return out;
@@ -328,6 +335,8 @@ interface Country extends Member {
   alerts: Map<string, Alert>;
   /** Warnings the feed names that couldn't be placed (only a code). */
   unplaced: number;
+  /** When its feed and all of its files were last read (ms). */
+  checked?: number;
   nextAt: number;
   failures: number;
   busy: boolean;
@@ -398,6 +407,26 @@ export class MeteoAlarm {
     for (const country of this.countries)
       for (const alert of country.alerts.values())
         for (const w of alert.warnings) if (w.expires === undefined || w.expires >= now) yield w;
+  }
+
+  /** For the map: how each country's feed is, and whether it has warnings we can't draw. */
+  mapFeeds(now: number): MapFeed[] {
+    const bySlug = new Map(this.countries.map((c) => [c.slug, c]));
+    return this.codesOfCountries.flatMap((code): MapFeed[] => {
+      const country = bySlug.get(METEOALARM_MEMBERS[code]?.slug ?? "");
+      if (!country) return [];
+      const coded = [...country.alerts.values()].some((a) =>
+        a.warnings.some((w) => w.coded && (w.expires === undefined || w.expires >= now)),
+      );
+      return [
+        {
+          source: "meteoalarm",
+          country: code,
+          checked: country.checked,
+          missing: coded || country.unplaced > 0,
+        },
+      ];
+    });
   }
 
   private async get(url: string, max: number): Promise<string> {
@@ -484,6 +513,7 @@ export class MeteoAlarm {
         country.busy = true;
         try {
           await country.feed.watch(() => this.refresh(country, now));
+          country.checked = now;
           country.failures = 0;
           country.nextAt = now + POLL_MS;
         } catch (err) {

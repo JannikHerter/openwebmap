@@ -439,7 +439,7 @@ machine's memory, the pages that every search needs are dropped like all others,
 the disk again.
 
 So the geocoder locks a page in memory once a search has used it, up to `GEOCODER_KEEP_MB` (300; 0 turns it
-off). Nothing is read for it in advance. Above the limit the index is let go part by part until there is room
+off). Above the limit the index is let go part by part until there is room
 again, and pages used again are locked again (`apps/geocoder/src/keep.rs`).
 
 Measured in a virtual machine with openwebmap.org's kernel (6.12) and too little memory (1.3 GB): 83 addresses
@@ -461,6 +461,9 @@ ones waited 142–191 times. _Not measured_: public transport plans next to it.
 - It needs `ulimits: memlock: -1` of `infra/docker-compose.yml`. `docker logs openwebmap-geocoder-1 2>&1 | grep memory`
   says whether it works: "keeping up to 300 MB of the index in memory". Rootless Docker may not raise that limit
   and then doesn't start the container _(not tested)_: take the `ulimits` out there.
+
+A new address reads what it needs side by side ([architecture](architecture.md#geocoding-appsgeocoder)). That
+locks somewhat more than its own pages: 110 instead of 78 MB for those 83 addresses. The limit is the same.
 
 ### Router queue
 
@@ -855,7 +858,7 @@ one line per feed with its publisher, licence, last success, last error and its 
 
 - **Age** counts from the last success or, if that is older, from the newest time in the data
   itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
-  Traffic's speeds go by their measurements, the closures of three German states by the newest
+  Traffic's speeds go by their measurements, the closures of three German states, Berlin, Zagreb and Charente-Maritime by the newest
   change in the file. Traffic's other events (roadworks, closures) and a few
   others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
 - **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
@@ -863,7 +866,7 @@ one line per feed with its publisher, licence, last success, last error and its 
   day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
   Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
   `apps/transit/src/sources.ts`. A traffic feed has a day. Data that changes seldom has a limit of
-  its own (`maxDataAgeS`, 20 days for the German states): a server that is down is still reported
+  its own (`maxDataAgeS`, 20 days for the German states and Charente-Maritime, 6 for Berlin): a server that is down is still reported
   after a day.
 - **When it mails**: once when a feed dies, once more for each further one, and once when all are
   back. (healthchecks.io mails when a check changes between up and down. For a further feed the
@@ -1094,7 +1097,7 @@ box: fetch, check, swap  ◄──https──┘
   does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
   job `registers` are fetched by another runner in the same run (`registers-again`,
   [addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)). The release stays a draft until every
-  part is in it. The next one deletes all but the newest two.
+  part is in it. The newest three stay: the one just built, the one in service and one more to go back to.
 - **On the box** `region-update.sh` takes one part after the other: check the disk, download
   (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
   its health checks, delete the previous version. A failed check puts the previous version back
@@ -1133,7 +1136,7 @@ look at the disk:
 
 ```bash
 rm -rf data/keep
-df -h data    # with the 48 countries in service: 70 GB free (estimate; the table below)
+df -h data    # 48 countries need 70 GB free with a plain graph (estimate; the table below)
 ```
 
 With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
@@ -1166,7 +1169,7 @@ graph's swap can leave Valhalla stopped until then. When the run on GitHub faile
 
 **Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
 itself. The graph: `region-update.sh graph-back`, until the step `basemap`. Later, fetch the release before (they are at
-`/releases` on GitHub, the newest two), all of it or named steps:
+`/releases` on GitHub, the newest three), all of it or named steps:
 
 ```bash
 GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh
@@ -1179,7 +1182,7 @@ forget it: `rm data/jobs/region-update/current`, then a run without a step. (Aft
 data/valhalla-previous`), or the new update stops at its step `graph`.
 
 The graph alone needs the free disk of its row in the table below, because the graph you leave stays until the end. The previous basemap isn't in a release. Until the step `offline` has
-listed new regions, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
+listed the last new region, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
 
 **What the token can do**: start, cancel and delete this repository's workflow runs and
 caches and turn workflows off. No code, no secrets. The run it starts is main's workflow.
@@ -1840,6 +1843,34 @@ ms right after it (11–74 ms before), routes in 0.24 s (0.25 s). Another thread
 benchmark (2.5 GB) ran on the box at the same time, so part of the drop is its share. The
 cache refills from the live requests; to see how fast, run
 `page-cache.py data/geocoder/index data/valhalla/valhalla_tiles.tar` a day later.
+
+### Closed areas and borders
+
+OSM often doesn't say that a border is closed: the roads over it have no access tag, or one that lets cars through.
+So `scripts/data/regions.sh` lists the lines that no route may cross, and `download.sh osm` leaves the roads, paths and
+ferries over them out of the routing graph (`closed-lines.ts`). Map and search keep everything. An entry does nothing until its country is served.
+
+| Setting | What it closes |
+|---|---|
+| `CLOSED_FERRIES="cy-tr"` | the ferries between two countries |
+| `CLOSED_AREAS="ge:2"` | the outlines of the areas in a country that OSM tags `status=partially_recognized_state` |
+| `CLOSED_BORDERS="am-az:3"` | the border from one country to another, and the lines around the neighbour's enclaves in it |
+| `CLOSED_BORDERS="am-az:3:trunk"` | the same, but roads of this class and above run on through the enclaves |
+
+- **The number** is how many areas or enclaves OSM had at the last look. With any other, or an outline with a gap, the build stops.
+  Then look at what changed in OSM, decide, and correct the number.
+- **Only the ways over the line go.** The roads inside a closed area stay in the graph, so a stop there is put on one of them and the router finds no way,
+  which every app version says. Without them the router would put it on the nearest road outside and lead people there.
+- **The apps** know the outlines too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
+  `CLOSED_AREAS`, or when an outline changed: `node scripts/data/closed-areas.ts`.
+- **To open one:** take it out of the list, then a new graph.
+
+**Before every data update, look at each entry again** and write the date here. The build can't notice that a border opened or closed:
+
+| Entry | Last look | Source |
+|---|---|---|
+| `cy-tr` ferries | 2026-12-25 | the owner's decision ([Türkiye](rollout-europe.md)) |
+| `ge:2` Abkhazia, South Ossetia | 2026-12-25 | the owner's decision; the British government [advises against all travel](https://www.gov.uk/foreign-travel-advice/georgia/regional-risks) there |
 
 ### Building on your own machine
 

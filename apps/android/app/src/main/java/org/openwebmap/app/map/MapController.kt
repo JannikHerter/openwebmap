@@ -16,6 +16,7 @@ import androidx.core.graphics.toColorInt
 import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import com.google.gson.JsonObject
@@ -24,6 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
@@ -41,6 +45,7 @@ import org.maplibre.android.location.LocationPropertyFactory.location
 import org.maplibre.android.location.LocationPropertyFactory.perspectiveCompensation
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
+import org.maplibre.android.tile.TileOperation
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.expressions.Expression.eq
 import org.maplibre.android.style.expressions.Expression.exponential
@@ -72,7 +77,11 @@ import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.model.AIR_COLORS
 import org.openwebmap.app.core.model.isOldReading
 import org.openwebmap.app.core.model.mapAirStations
+import org.openwebmap.app.core.model.SAVED_MIN_ZOOM
+import org.openwebmap.app.core.model.ShownPlace
 import org.openwebmap.app.core.model.IndoorFeature
+import org.openwebmap.app.core.model.Polygons
+import org.openwebmap.app.core.model.WARNING_COLORS
 import org.openwebmap.app.core.model.farFrom
 import org.openwebmap.app.core.model.levelsOf
 import org.openwebmap.app.core.model.otherFloorPois
@@ -133,7 +142,14 @@ import org.openwebmap.app.core.geo.styleForRegion
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
+import org.openwebmap.app.core.model.DrawnLayer
+import org.openwebmap.app.core.model.DrawnState
 import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.LayerState
+import org.openwebmap.app.core.model.LegendLayer
+import org.openwebmap.app.core.model.NO_ANSWER_MS
+import org.openwebmap.app.core.model.STREET_COLOR
+import org.openwebmap.app.core.model.parseLegends
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.shields.shieldCountriesAround
@@ -185,6 +201,9 @@ private const val LABELS_START_LAYER = "water_waterway_label"
 internal const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 private const val SRC_OVERLAYS = "owm-overlays"
 
+/** The name of the street photos' legend: folded once a photo was opened from the map. */
+internal const val STREET_LEGEND = "street-photos"
+
 /** The street photos' coverage (Panoramax through the places service). */
 private const val SRC_STREET = "owm-street-photos"
 private const val SRC_VIEWPOINTS = "owm-street-viewpoints"
@@ -192,7 +211,6 @@ private const val LAYER_STREET_SEQUENCES = "owm-street-sequences"
 private const val LAYER_STREET_HIT = "owm-street-hit"
 private const val LAYER_STREET_PICTURES = "owm-street-pictures"
 private val STREET_LAYERS = listOf(LAYER_STREET_PICTURES, LAYER_STREET_HIT, LAYER_STREET_SEQUENCES)
-private const val STREET_COLOR = "#0284c7"
 
 /** Contour lines computed from the terrain tiles (web: map/contours.ts, style.ts `contourLayers`). */
 private const val SRC_CONTOURS = "owm-contours"
@@ -230,6 +248,7 @@ private const val SRC_ROUTE_TRAVELED = "owm-route-traveled"
 private const val SRC_ROUTE_PREFIX = "owm-route-prefix"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
+private const val SRC_SAVED = "owm-saved"
 private const val SRC_SKETCH = "owm-sketch"
 private const val SRC_ME = "owm-me"
 private const val LAYER_ME_DOT = "owm-me-dot"
@@ -238,6 +257,11 @@ private const val SRC_RADAR = "owm-radar"
 private const val SRC_RADAR_AROUND = "owm-radar-around"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
+private const val SRC_WARNINGS = "owm-warnings"
+private const val SRC_WARNING_GAPS = "owm-warnings-gaps"
+/** The area as published, of the warnings that were tapped. */
+private const val SRC_WARNINGS_EXACT = "owm-warnings-exact"
+private const val LAYER_WARNING_EDGES = "owm-warnings-edges"
 private const val LAYER_RADAR = "owm-radar"
 private const val LAYER_RADAR_AROUND = "owm-radar-around"
 
@@ -279,6 +303,8 @@ const val LAYER_EVENT_POINTS_MINOR = "owm-event-points-minor"
 const val LAYER_EVENT_LINES = "owm-event-lines"
 const val LAYER_ROUTE_ALT = "owm-route-alt"
 const val LAYER_MARKERS = "owm-markers"
+const val LAYER_SAVED = "owm-saved"
+const val LAYER_SAVED_NAMES = "owm-saved-names"
 
 /** The labels of towns, parts of them, regions and countries (as the web app's PLACE_LABELS). */
 private val PLACE_LABELS = arrayOf("places_locality", "places_subplace", "places_region", "places_country")
@@ -310,6 +336,8 @@ sealed interface MapTap {
     /** `overture`: a place from Overture Maps, its source (core/place/Overture.kt). */
     data class Poi(val name: String, val at: LngLat, val kind: String? = null, val overture: String? = null) : MapTap
     data class Marker(val placeId: String) : MapTap
+    /** One of the user's saved places. */
+    data class Saved(val placeId: String) : MapTap
     /** The name of a town (or region, country) on the map. */
     data class Label(val name: String, val at: LngLat) : MapTap
     /** A sequence line searches nearby. A dot already has the exact picture and its gateway. */
@@ -408,6 +436,10 @@ class MapController(
     private var me: MePuck? = null
     private var beam: LocationIndicatorLayer? = null
     private val navigationIcons = HashSet<NavigationIcon>()
+    private var saved: List<ShownPlace> = emptyList()
+    private var savedAnyZoom = false
+    /** The emojis this style has an image of. */
+    private val savedIcons = HashSet<String>()
     private var trafficVisible = true
     private var backdropShown = false
     private var buildingsShown = false
@@ -430,6 +462,8 @@ class MapController(
                 syncBackdrop()
                 syncBuildings()
                 syncShields()
+                lookDue = true
+                lookAtLayers(rested = false)
             }
         }
         archives.onChange(onArchiveChange)
@@ -444,8 +478,118 @@ class MapController(
      * again while they stand up (web: `trackBuildingParts`, on "idle" after new tiles).
      */
     fun onMapIdle() {
+        // (idle comes after every frame that leaves nothing to do: a compass turn draws one, too)
+        if (lookDue) lookAtLayers(rested = true)
         // a newer style is loading: this one's layers can't be asked any more
         if (buildingsShown && !styleLoading) buildingParts.onIdle(style ?: return)
+    }
+
+    // ---- why a layer of tiles shows nothing (core/model/LayerState.kt) ---------------------------
+
+    /** What the style's layers mean, by their names in [MapLayers]; empty until the first style. */
+    var legends: Map<String, LegendLayer> = emptyMap()
+        private set
+    private val drawnStates = LinkedHashMap<String, DrawnState>()
+    @Volatile private var watchedSources: Set<String> = emptySet()
+    private var lookPending = false
+    private var retries = 0
+    /** Something has changed since the last look at a map at rest: the view, the layers, their tiles. */
+    private var lookDue = false
+    /** Those whose first tile is waited for. */
+    private val timed = HashSet<DrawnState>()
+    private val _layerStates = MutableStateFlow<Map<String, LayerState?>>(emptyMap())
+    /** The layers of tiles that are on, each with its state (null: drawn in view). */
+    val layerStates: StateFlow<Map<String, LayerState?>> = _layerStates.asStateFlow()
+
+    /** Another set of layers than before; `fresh`: a new style, which loads all of them anew. */
+    private fun syncLayerStates(fresh: Boolean = false) {
+        val wanted = buildMap {
+            for (id in styleLayers.styleGroups) legends[id]?.let { put(id, it.drawn) }
+            if (contourTiles != null) legends["contours"]?.let { put("contours", it.drawn) }
+            if (streetServer != null) put(STREET_LEGEND, DrawnLayer(SRC_STREET, listOf(LAYER_STREET_SEQUENCES), STREET_TILES_MIN_ZOOM.toDouble()))
+        }
+        if (fresh) drawnStates.clear()
+        drawnStates.keys.retainAll(wanted.keys)
+        for ((id, layer) in wanted) drawnStates.getOrPut(id) { DrawnState(layer) }
+        watchedSources = wanted.values.mapTo(HashSet()) { it.source }
+        lookDue = true
+        lookAtLayers(rested = false)
+    }
+
+    private fun lookAtLayers(rested: Boolean) {
+        val loaded = style.takeUnless { styleLoading } ?: return
+        // (on the way the map moves with every frame, and no legend is shown)
+        if (path?.moving == true) return
+        if (rested) lookDue = false
+        val zoom = map.cameraPosition.zoom
+        for (layer in drawnStates.values) {
+            layer.look(zoom, rested, { anythingDrawn(loaded, layer.layer.layers) }) {
+                countryAt(center)?.let { it in servedRegion.value.countries } ?: true
+            }
+        }
+        publishLayerStates()
+    }
+
+    private fun publishLayerStates() {
+        _layerStates.value = drawnStates.mapValues { it.value.state }
+        for (layer in drawnStates.values) if (layer.waiting && timed.add(layer)) {
+            mainHandler.postDelayed({
+                timed -= layer
+                layer.onNoAnswer()
+                if (layer in drawnStates.values) publishLayerStates()
+            }, NO_ANSWER_MS)
+        }
+    }
+
+    /** The middle first: a town at zoom 12 has thousands of transit lines, each made an object. */
+    private fun anythingDrawn(style: Style, layers: List<String>): Boolean {
+        val ids = layers.filter { style.getLayer(it) != null }.toTypedArray()
+        if (ids.isEmpty()) return false
+        val near = 50 * context.resources.displayMetrics.density
+        val middle = RectF(map.width / 2 - near, map.height / 2 - near, map.width / 2 + near, map.height / 2 + near)
+        return map.queryRenderedFeatures(middle, *ids).isNotEmpty() ||
+            map.queryRenderedFeatures(RectF(0f, 0f, map.width, map.height), *ids).isNotEmpty()
+    }
+
+    /**
+     * "Try again" adds to the layers' addresses ("&again=1"). A new style alone doesn't do it:
+     * MapLibre keeps the tiles of a source that is the same in both, those that failed as well.
+     */
+    private var again = ""
+
+    /** "Try again", for all layers of tiles. The base map stays as it is. */
+    fun retryLayers() {
+        again = "&again=${++retries}"
+        styleKey = null
+        restyle?.invoke()
+    }
+
+    /** The camera sets off. */
+    fun onMoveStarted() {
+        for (layer in drawnStates.values) layer.onMove()
+    }
+
+    /** The MapView's tile actions, on MapLibre's own threads. */
+    fun onTileAction(op: TileOperation, x: Int, y: Int, z: Int, source: String) {
+        if (source !in watchedSources) return
+        val tile = "$z/$x/$y"
+        val tell: DrawnState.() -> Unit = when (op) {
+            // (the cache is asked once, for a new tile)
+            TileOperation.RequestedFromCache, TileOperation.RequestedFromNetwork -> ({ onTileAsked(tile, op == TileOperation.RequestedFromCache) })
+            TileOperation.LoadFromCache, TileOperation.LoadFromNetwork, TileOperation.EndParse -> ({ onTileLoaded(tile) })
+            TileOperation.Error -> ({ onTileFailed(tile) })
+            else -> return
+        }
+        mainHandler.post {
+            for (layer in drawnStates.values) if (layer.layer.source == source) layer.tell()
+            lookDue = true
+            publishLayerStates()
+            // while the map never rests (tiles far off still load), what is drawn already counts
+            if (!lookPending && op == TileOperation.EndParse && _layerStates.value.containsValue(LayerState.Loading)) {
+                lookPending = true
+                mainHandler.postDelayed({ lookPending = false; lookAtLayers(rested = false) }, 300)
+            }
+        }
     }
 
     /** The MapView's "did finish rendering a frame". */
@@ -466,6 +610,7 @@ class MapController(
         styleKey = null
         styleRequest++
         overlays.clear()
+        drawnStates.clear()
         style = null
         buildingParts.stop()
     }
@@ -478,7 +623,7 @@ class MapController(
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
         layers: MapLayers = MapLayers(), offline: Boolean = false,
     ) {
-        // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
+        // (the street photos, contours, air quality and weather warnings are our own layers, not the style's: no reload for them)
         restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
@@ -506,10 +651,13 @@ class MapController(
         MapLibre.setConnected(if (host == "localhost" || host == "127.0.0.1") true else null)
         // Reading the assets and building JSON can take several frames, particularly with a
         // region's local shield expressions. Only MapLibre calls belong on the main thread.
+        val again = again
         preparing = scope.launch {
-            val json = withContext(Dispatchers.IO) {
-                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields)
+            val (json, keys) = withContext(Dispatchers.IO) {
+                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields, again) to
+                    legends.ifEmpty { parseLegends(context.assets.open("style/legend.json").bufferedReader().use { it.readText() }) }
             }
+            legends = keys
             map.setStyle(Style.Builder().fromJson(json)) ready@{ loaded ->
                 // A later setStyle won, or the map went away.
                 if (request != styleRequest) return@ready
@@ -533,8 +681,10 @@ class MapController(
                 if (layers.indoor) syncIndoor(loaded)
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
+                if (warnings != null) syncWarnings(loaded)
                 if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
+                syncLayerStates(fresh = true)
                 syncBackdrop()
                 syncBuildings()
                 syncShields()
@@ -543,7 +693,7 @@ class MapController(
     }
 
     private fun prepareStyle(
-        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?,
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?, again: String,
     ): String {
         var json = context.assets.baseStyle(kind, layers, localShields)
             // The sprite always from the app: the one its styles were exported with. The server
@@ -561,7 +711,7 @@ class MapController(
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
-        return if (serverUrl.isNotEmpty()) withArchiveTokens(json, archives::token) else json
+        return if (serverUrl.isNotEmpty()) withArchiveTokens(json) { archives.token(it) + if (it.endsWith("/basemap.pmtiles")) "" else again } else json
     }
 
     // ---- landmarks at turns (web: Navigation.tsx `useLandmark`) -------------------------------
@@ -789,6 +939,54 @@ class MapController(
         }
     }
 
+    private var warnings: WarningShapes? = null
+    private var warningAreas = FeatureCollection.fromFeatures(emptyList<Feature>())
+
+    /** The weather warnings layer (web: weather/WarningsLayer.tsx): areas in their severity's colour. Null: off. */
+    fun setWarnings(shapes: WarningShapes?) {
+        if (shapes === warnings) return
+        warnings = shapes
+        style?.let(::syncWarnings)
+    }
+
+    /** The tapped warnings' areas as published, as a dashed line. */
+    fun setWarningAreas(areas: List<Polygons>) {
+        warningAreas = FeatureCollection.fromFeatures(areas.map { Feature.fromGeometry(multiPolygon(it)) })
+        style?.getSourceAs<GeoJsonSource>(SRC_WARNINGS_EXACT)?.setGeoJson(warningAreas)
+    }
+
+    private fun syncWarnings(style: Style) {
+        val shapes = warnings
+        if (shapes == null) {
+            for (layer in listOf(SRC_WARNINGS_EXACT, LAYER_WARNING_EDGES, SRC_WARNINGS, SRC_WARNING_GAPS)) style.removeLayer(layer)
+            for (source in listOf(SRC_WARNINGS_EXACT, SRC_WARNINGS, SRC_WARNING_GAPS)) style.removeSource(source)
+            return
+        }
+        val existing = style.getSourceAs<GeoJsonSource>(SRC_WARNINGS)
+        if (existing != null) {
+            existing.setGeoJson(shapes.warnings)
+            style.getSourceAs<GeoJsonSource>(SRC_WARNING_GAPS)?.setGeoJson(shapes.gaps)
+            return
+        }
+        style.addSource(GeoJsonSource(SRC_WARNING_GAPS, shapes.gaps))
+        style.addSource(GeoJsonSource(SRC_WARNINGS, shapes.warnings))
+        style.addSource(GeoJsonSource(SRC_WARNINGS_EXACT, warningAreas))
+        style.addImage(SRC_WARNING_GAPS, hatchBitmap())
+        val color = match(get("level"), literal(WARNING_COLORS[0]), *WARNING_COLORS.mapIndexed { i, c -> stop(i, c) }.toTypedArray())
+        val outline = if (styleKind == MapStyleKind.LIGHT) "#1f2937" else "#f9fafb"
+        val layers = listOf(
+            FillLayer(SRC_WARNING_GAPS, SRC_WARNING_GAPS).withProperties(PropertyFactory.fillPattern(SRC_WARNING_GAPS)),
+            FillLayer(SRC_WARNINGS, SRC_WARNINGS).withProperties(PropertyFactory.fillColor(color), PropertyFactory.fillOpacity(0.35f)),
+            // (the more severe, the wider: not by colour alone)
+            LineLayer(LAYER_WARNING_EDGES, SRC_WARNINGS)
+                .withProperties(lineColor(color), lineWidth(interpolate(linear(), get("level"), stop(0, 1f), stop(2, 3f)))),
+            LineLayer(SRC_WARNINGS_EXACT, SRC_WARNINGS_EXACT).withProperties(lineColor(outline), lineWidth(2f), lineDasharray(arrayOf(2f, 1f))),
+        )
+        // under the rain radar, the air quality dots and the labels, whichever came first
+        val below = listOf(LAYER_RADAR_AROUND, LAYER_RADAR, LAYER_AIR, LABELS_START_LAYER).firstOrNull { style.getLayer(it) != null }
+        for (layer in layers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+    }
+
     private var styleKind = MapStyleKind.LIGHT
     private var contourTiles: String? = null
 
@@ -796,7 +994,10 @@ class MapController(
     fun setContours(tilesUrl: String?) {
         if (tilesUrl == contourTiles) return
         contourTiles = tilesUrl
-        style?.let(::syncContours)
+        style?.let {
+            syncContours(it)
+            syncLayerStates()
+        }
     }
 
     private fun syncContours(style: Style) {
@@ -807,7 +1008,7 @@ class MapController(
         val satellite = styleKind == MapStyleKind.SATELLITE || styleKind == MapStyleKind.SATELLITE_DARK
         val dark = styleKind == MapStyleKind.DARK
         val color = if (satellite) "rgba(255,255,255,0.55)" else if (dark) "#8a7a62" else "#a0835a"
-        val set = TileSet("2.2.0", tiles).apply {
+        val set = TileSet("2.2.0", tiles + again).apply {
             minZoom = CONTOUR_MIN_ZOOM.toFloat()
             maxZoom = CONTOUR_MAX_ZOOM.toFloat()
         }
@@ -848,7 +1049,10 @@ class MapController(
         if (server == streetServer) return
         streetServer = server
         viewpoints = emptyMap()
-        style?.let(::syncStreetPhotos)
+        style?.let {
+            syncStreetPhotos(it)
+            syncLayerStates()
+        }
     }
 
     fun setViewpoints(pictures: List<StreetPicture>) {
@@ -871,7 +1075,7 @@ class MapController(
         style.removeSource(SRC_VIEWPOINTS)
         style.removeSource(SRC_STREET)
         val server = streetServer ?: return
-        val set = TileSet("2.2.0", "$server/api/places/v1/street/tiles/{z}/{x}/{y}").apply {
+        val set = TileSet("2.2.0", "$server/api/places/v1/street/tiles/{z}/{x}/{y}${if (again.isEmpty()) "" else "?$again"}").apply {
             minZoom = STREET_TILES_MIN_ZOOM.toFloat()
             maxZoom = 15f
         }
@@ -1094,6 +1298,8 @@ class MapController(
         // only for points: a circle layer draws one at every vertex of a line, and a line has its
         // own dot where it starts (eventFeatures)
         val isPoint = eq(Expression.geometryType(), literal("Point"))
+        savedIcons.clear()
+        addSaved(style, overlay(SRC_SAVED, savedFeatures(style)))
         val eventDotOpacity = Expression.switchCase(eq(get("active"), literal(true)), literal(1f), literal(0.55f))
         reports.above(
             CircleLayer(LAYER_EVENT_POINTS, SRC_EVENTS).withProperties(
@@ -1301,6 +1507,33 @@ class MapController(
         return bitmap
     }
 
+    /**
+     * An emoji on a disc, 28 dp with its shadow (web: SavedLayer.tsx `addIcon`): a colour inside a
+     * white edge, as plates, cups and beds are white themselves.
+     */
+    private fun emojiBitmap(emoji: String): Bitmap {
+        val metrics = context.resources.displayMetrics
+        val d = metrics.density
+        val bitmap = createBitmap((28 * d).roundToInt(), (28 * d).roundToInt())
+        val canvas = Canvas(bitmap)
+        val c = bitmap.width / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = "#ffffff".toColorInt()
+        paint.setShadowLayer(2 * d, 0f, 0.5f * d, "#73000000".toColorInt())
+        canvas.drawCircle(c, c, 11 * d, paint)
+        paint.clearShadowLayer()
+        paint.color = "#bfdbfe".toColorInt()
+        canvas.drawCircle(c, c, 9.5f * d, paint)
+        paint.color = "#111827".toColorInt()
+        paint.textSize = 13 * d
+        val box = Rect()
+        paint.getTextBounds(emoji, 0, emoji.length, box)
+        canvas.drawText(emoji, c - box.exactCenterX(), c - box.exactCenterY(), paint)
+        // MapLibre takes the image's pixel ratio from its density
+        bitmap.density = metrics.densityDpi
+        return bitmap
+    }
+
     /** A beam fading outwards from the middle, pointing up: the middle is the position. */
     private fun coneBitmap(): Bitmap {
         val size = (96 * context.resources.displayMetrics.density).toInt()
@@ -1470,6 +1703,72 @@ class MapController(
         }
         return FeatureCollection.fromFeatures(listOf(Feature.fromGeometry(Point.fromLngLat(puck.at.lon, puck.at.lat), props)))
     }
+
+    /** Their names, then the icons over them: no name takes the room of another place's icon. */
+    private fun addSaved(style: Style, mine: MapOverlay) {
+        val dark = styleKind == MapStyleKind.DARK || styleKind == MapStyleKind.SATELLITE_DARK
+        val names = SymbolLayer(LAYER_SAVED_NAMES, SRC_SAVED).withProperties(
+            PropertyFactory.symbolSortKey(get("order")),
+            PropertyFactory.textField(get("name")),
+            PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+            PropertyFactory.textSize(12f),
+            // (just below the icon's box: a name that touches it would not be drawn)
+            PropertyFactory.textOffset(arrayOf(0f, 1.3f)),
+            PropertyFactory.textPadding(1f),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+            PropertyFactory.textMaxWidth(9f),
+            PropertyFactory.textColor(if (dark) "#fde68a" else "#854d0e"),
+            PropertyFactory.textHaloColor(if (dark) "#111827" else "#ffffff"),
+            PropertyFactory.textHaloWidth(1.5f),
+        ).apply { minZoom = 13f }
+        val icons = SymbolLayer(LAYER_SAVED, SRC_SAVED).withProperties(
+            iconImage(get("icon")),
+            // Labels of the map make room for them, and of two on one spot the first is drawn: a
+            // place with the user's own label, then the newest
+            PropertyFactory.symbolSortKey(get("order")),
+            PropertyFactory.iconPadding(0f),
+        )
+        for (layer in listOf(names, icons)) {
+            mine.attach(layer)
+            style.addLayer(layer)
+        }
+        savedZooms(style)
+    }
+
+    /** An open list is seen whole: from any zoom, also where its places are close together. */
+    private fun savedZooms(style: Style) {
+        val icons = style.getLayer(LAYER_SAVED) ?: return
+        icons.minZoom = if (savedAnyZoom) 0f else SAVED_MIN_ZOOM
+        icons.setProperties(iconAllowOverlap(savedAnyZoom))
+    }
+
+    /** The user's saved places (web: place/SavedLayer.tsx), each with its emoji; `anyZoom`: their list is open. */
+    fun setSaved(places: List<ShownPlace>, anyZoom: Boolean) {
+        if (anyZoom != savedAnyZoom) {
+            savedAnyZoom = anyZoom
+            style?.let(::savedZooms)
+        }
+        if (places == saved) return
+        saved = places
+        style?.let { overlays[SRC_SAVED]?.setGeoJson(savedFeatures(it)) }
+    }
+
+    private fun savedFeatures(style: Style) = FeatureCollection.fromFeatures(
+        saved.mapIndexed { order, p ->
+            val image = "owm-saved-${p.icon}"
+            // the image must be in this style before a feature asks for it
+            if (savedIcons.add(p.icon)) style.addImage(image, emojiBitmap(p.icon))
+            Feature.fromGeometry(
+                Point.fromLngLat(p.place.lngLat.lon, p.place.lngLat.lat),
+                JsonObject().apply {
+                    addProperty("id", p.place.id)
+                    addProperty("icon", image)
+                    addProperty("name", p.name)
+                    addProperty("order", order)
+                },
+            )
+        },
+    )
 
     fun setFlow(segments: List<FlowSegment>) {
         if (segments === flow) return
@@ -2005,6 +2304,17 @@ class MapController(
         if (trafficVisible && events.isNotEmpty()) {
             map.queryRenderedFeatures(box, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR, LAYER_EVENT_LINES).firstOrNull()
                 ?.getStringProperty("id")?.let { return MapTap.Event(it) }
+        }
+        // (a tap right on another place's icon means that one, also with a saved place beside it)
+        val onSaved = saved.isNotEmpty() &&
+            (map.queryRenderedFeatures(point, LAYER_SAVED, LAYER_SAVED_NAMES).isNotEmpty() || map.queryRenderedFeatures(point, *POI_LAYERS).isEmpty())
+        if (onSaved) {
+            // (their icons are close together in a town: the one nearest to the finger)
+            map.queryRenderedFeatures(box, LAYER_SAVED, LAYER_SAVED_NAMES).minByOrNull { f ->
+                val at = f.geometry() as? Point ?: return@minByOrNull Double.MAX_VALUE
+                val p = map.projection.toScreenLocation(LatLng(at.latitude(), at.longitude()))
+                hypot(p.x - point.x, p.y - point.y).toDouble()
+            }?.getStringProperty("id")?.let { return MapTap.Saved(it) }
         }
         if (routes.size > 1) {
             map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()

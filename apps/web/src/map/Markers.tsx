@@ -232,7 +232,12 @@ function WaypointMarker({
       .addTo(map);
     marker.on("dragend", () => {
       const { lng, lat } = marker.getLngLat();
-      routePin([lng, lat], dispatch, (place) => ({ type: "setWaypoint", index, place }));
+      routePin([lng, lat], dispatch, (place) => ({
+        type: "setWaypoint",
+        index,
+        place,
+        moved: true,
+      }));
     });
     return () => {
       marker.remove();

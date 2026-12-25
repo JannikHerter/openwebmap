@@ -131,6 +131,24 @@ export function fitPadding(map: MapLibreMap, extra?: number) {
   };
 }
 
+/** All of these places in view, clear of the panel. */
+export function fitPlaces(
+  map: MapLibreMap,
+  places: ReadonlyArray<{ lngLat: [number, number] }>,
+  duration = 800,
+) {
+  const lons = places.map((p) => p.lngLat[0]);
+  const lats = places.map((p) => p.lngLat[1]);
+  map.fitBounds(
+    [
+      [Math.min(...lons), Math.min(...lats)],
+      [Math.max(...lons), Math.max(...lats)],
+    ],
+    // (also a single place: clear of the panel, like a wider list)
+    { ...fitPadding(map, 60), maxZoom: Math.max(map.getZoom(), 15), duration },
+  );
+}
+
 /**
  * Fits the map to something, and once more when the map gets taller, unless it was moved
  * elsewhere since. On phones the keyboard makes the page shorter (`interactive-widget` in
