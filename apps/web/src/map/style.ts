@@ -324,14 +324,31 @@ export const IMAGERY_SOURCES =
 const imageryAttribution = (): string =>
   `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
+/** Buildings this tall (about ten storeys) are seen from further away. */
+export const SKYLINE_FROM_M = 30;
+
 function buildings3d(dark: boolean, satellite: boolean, driving: boolean): LayerSpecification {
+  // Low while driving, or the houses at the next corner hide the way behind them. All by the same
+  // share: a tower still stands out.
+  const metres = (value: ExpressionSpecification): ExpressionSpecification =>
+    driving ? ["*", 0.4, value] : value;
   return {
     id: BUILDINGS_3D_LAYER,
     type: "fill-extrusion",
     source: BASEMAP_SOURCE,
     "source-layer": "buildings",
-    minzoom: 14,
-    filter: ["in", ["get", "kind"], ["literal", ["building", "building_part"]]],
+    minzoom: 13,
+    // The zoom here is the tile's: from the tiles of 13 only the towers, the skyline. Tilted, the
+    // distance is drawn from those tiles too when the map is closer.
+    filter: [
+      "all",
+      ["in", ["get", "kind"], ["literal", ["building", "building_part"]]],
+      [
+        ">=",
+        ["zoom"],
+        ["case", [">=", ["coalesce", ["get", "height"], 0], SKYLINE_FROM_M], 13, 14],
+      ],
+    ],
     layout: { visibility: "none" },
     paint: {
       // over aerial photos light and translucent, so the roofs' surroundings stay visible
@@ -354,10 +371,11 @@ function buildings3d(dark: boolean, satellite: boolean, driving: boolean): Layer
         "case",
         ["boolean", ["feature-state", "hasParts"], false],
         0,
-        ["coalesce", ["get", "height"], 8],
+        metres(["coalesce", ["get", "height"], 8]),
       ],
-      "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
-      "fill-extrusion-opacity": driving ? 0.7 : satellite ? 0.75 : 0.9,
+      "fill-extrusion-base": metres(["coalesce", ["get", "min_height"], 0]),
+      // below 1 MapLibre draws every building twice (first only its depth)
+      "fill-extrusion-opacity": driving ? 0.7 : satellite ? 0.75 : 1,
     },
   };
 }

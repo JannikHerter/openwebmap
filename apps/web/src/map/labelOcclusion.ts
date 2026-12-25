@@ -2,7 +2,7 @@ import type { GeoJSONFeature, MapGeoJSONFeature, Map as MapLibreMap } from "mapl
 import { inPolygon } from "../lib/geo.ts";
 import { OCCLUDED_STATE, POI_LAYERS } from "./basemap/pois.ts";
 import { bboxOf, polygonsOf, representativePoint } from "./buildings3d.ts";
-import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, OVERLAY_SOURCE } from "./style.ts";
+import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, OVERLAY_SOURCE, SKYLINE_FROM_M } from "./style.ts";
 
 /**
  * MapLibre draws every label above the 3D buildings: a café behind a church tower shows its
@@ -268,8 +268,10 @@ function* collectCandidates(
   for (const f of features) {
     if (++count % 32 === 0) yield;
     if (f.properties.kind !== "building" && f.properties.kind !== "building_part") continue;
-    // At high pitch distant tiles can be below the extrusion layer's minimum zoom.
-    if (f._z < minZoom) continue;
+    // At high pitch distant tiles can be below the extrusion layer's minimum zoom, or only have
+    // their skyline drawn (style.ts `buildings3d`).
+    if (f._z < minZoom || (f._z < 14 && Number(f.properties.height ?? 0) < SKYLINE_FROM_M))
+      continue;
     const hit = building(f, false);
     const [w, s, e, n] = bboxOf(hit.polygons);
     if (!tile || tile.x !== f._x || tile.y !== f._y || tile.z !== f._z) tile = tileBounds(f);

@@ -1,4 +1,5 @@
-import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import { createExpression, featureFilter } from "@maplibre/maplibre-gl-style-spec";
+import type { FilterSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EXTRA_POI_LAYER, POI_LAYER } from "./basemap/pois.ts";
 import {
@@ -194,6 +195,38 @@ describe("transit badge", () => {
     // the box's straight edge lies one buffer (16 px) in
     expect(alpha(width / 2, 16)).toBeGreaterThan(180);
     expect(alpha(width / 2, 16)).toBeLessThan(205);
+  });
+});
+
+describe("3D buildings", () => {
+  type Buildings = Extract<LayerSpecification, { type: "fill-extrusion" }>;
+  const buildings = (options: Partial<StyleOptions> = {}) =>
+    buildStyle({ ...base, ...options }).layers.find(
+      (l) => l.id === BUILDINGS_3D_LAYER,
+    ) as Buildings;
+
+  it("draws only towers from the coarser tiles, and every building from 14", () => {
+    const { filter } = featureFilter(buildings().filter as FilterSpecification, "test");
+    const drawn = (zoom: number, properties: object) =>
+      filter({ zoom }, { type: 3, properties: { kind: "building", ...properties } } as never);
+    expect(drawn(13, { height: 120 })).toBe(true);
+    expect(drawn(13, { height: 12 })).toBe(false);
+    expect(drawn(13, {})).toBe(false);
+    expect(drawn(14, { height: 12 })).toBe(true);
+    expect(drawn(14, {})).toBe(true);
+    expect(drawn(14, { height: 120, kind: "address" })).toBe(false);
+  });
+
+  it("are low while driving, parts on a roof too", () => {
+    const metres = (driving3d: boolean, key: "height" | "base") => {
+      const value = buildings({ driving3d }).paint?.[`fill-extrusion-${key}`];
+      const parsed = createExpression(value, `fill-extrusion-${key}`);
+      if (parsed.result === "error") throw new Error(JSON.stringify(parsed.value));
+      const feature = { type: 3, properties: { height: 100, min_height: 20 } } as never;
+      return parsed.value.evaluate({ zoom: 17 }, feature, {});
+    };
+    expect([metres(false, "height"), metres(false, "base")]).toEqual([100, 20]);
+    expect([metres(true, "height"), metres(true, "base")]).toEqual([40, 8]);
   });
 });
 
