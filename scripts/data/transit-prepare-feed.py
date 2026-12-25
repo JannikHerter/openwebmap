@@ -92,6 +92,8 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
    (SAME_TRIP, and every column of the stop times), and that no other row names. Trips that one
    vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
    names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one.
+10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
+   those that are the same only the first. In some of Great Britain's files three of four are copies.
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
@@ -823,6 +825,66 @@ def chains(trips, ends, on):
     return list(out.values())
 
 
+def id_and_rest(line, col):
+    """A line's id (its field `col`), and all of the rest, to compare with another line's."""
+    if col == 0 and not line.startswith(b'"'):
+        i, _, rest = line.partition(b",")
+        return i.decode("utf-8"), rest.rstrip(b"\r\n")
+    r = line.rstrip(b"\r\n").split(b",") if b'"' not in line else [x.encode() for x in fields(line)]
+    if len(r) <= col:
+        return None, None
+    i = r.pop(col).decode("utf-8")
+    return i, tuple(r)
+
+
+def slim_shapes(folder):
+    """Leaves out of an unpacked feed the shapes no trip has, and those that are another one's copy
+    (10. above). Returns (shapes, kept), None when there is nothing to leave out."""
+    z = Folder(folder)
+    if not {"trips.txt", "shapes.txt"} <= set(os.listdir(folder)):
+        return None
+    used = {r["shape_id"] for r in read_rows(z, "trips.txt") if r.get("shape_id")}
+    # (all points of a shape as a number, as in merge_days)
+    points = {}
+    with z.open("shapes.txt") as src:
+        col = header(src.readline()).index("shape_id")
+        for line in src:
+            i, rest = id_and_rest(line, col)
+            if i in used:
+                points[i] = hash((points.get(i, 0), rest))
+            elif i:
+                points[i] = None
+    first, other = {}, {}
+    for i, h in points.items():
+        if h is not None and first.setdefault(h, i) != i:
+            other[i] = first[h]
+    kept = set(first.values())
+    if len(kept) == len(points):
+        return None
+    for name, column in (("shapes.txt", "shape_id"), ("trips.txt", "shape_id")):
+        with z.open(name) as src, open(os.path.join(folder, name + ".new"), "wb") as dst:
+            line = src.readline()
+            dst.write(line)
+            head = header(line)
+            if column not in head:
+                raise ValueError(f"no {column} in {name}")
+            col = head.index(column)
+            for line in src:
+                i = cell(line, col)
+                if name == "shapes.txt":
+                    if i in kept:
+                        dst.write(line)
+                    continue
+                if i in other:
+                    r = fields(line)
+                    r[col] = other[i]
+                    line = csv_line(r, line)
+                dst.write(line)
+    for name in ("shapes.txt", "trips.txt"):
+        os.replace(os.path.join(folder, name + ".new"), os.path.join(folder, name))
+    return len(points), len(kept)
+
+
 def merge_days(folder, lo, hi):
     """Makes one trip of those that are the same on different days (9. above), in an unpacked feed.
     Its days are those in [lo, hi]. Returns how many trips it left out."""
@@ -859,16 +921,7 @@ def merge_days(folder, lo, hi):
         col, (dep, stop, seq) = head.index("trip_id"), map(head.index, ("departure_time", "stop_id", "stop_sequence"))
         last = max(dep, stop, seq)
         for line in raw:
-            if col == 0 and not line.startswith(b'"'):
-                tid, _, rest = line.partition(b",")
-                tid = tid.decode("utf-8")
-                rest = rest.rstrip(b"\r\n")
-            else:
-                r = line.rstrip(b"\r\n").split(b",") if b'"' not in line else [x.encode() for x in fields(line)]
-                if len(r) <= col:
-                    continue
-                tid = r.pop(col).decode("utf-8")
-                rest = tuple(r)
+            tid, rest = id_and_rest(line, col)
             before = calls.get(tid)
             if before is None:
                 continue
@@ -1096,17 +1149,18 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         if shorten:
             n = shorten_fillers(os.path.join(part, "transfers.txt"), z, filler, not_bus)
             print(f"    {n} changes between buses take {BUS_CHANGE_S} s instead of the filler {filler}")
-    if same_trips and keep:
-        n = None
+    if keep:
+        # (only to make it smaller: whatever can't be read stays as it is)
         try:
-            n = merge_days(part, lo, hi)
+            if shapes := slim_shapes(part):
+                print(f"    shapes.txt: {shapes[1]} of {shapes[0]} shapes are used and no copies")
+            if same_trips and (n := merge_days(part, lo, hi)):
+                print(f"    {n} trips left out: another one is the same and runs on their days too now")
         except (KeyError, ValueError, IndexError, csv.Error) as e:
-            print(f"    trips that are the same on other days stay as they are: {e!r}")
+            print(f"    the shapes or trips that are the same stay as they are: {e!r}")
         for name in os.listdir(part):
             if name.endswith(".new"):
                 os.remove(os.path.join(part, name))
-        if n:
-            print(f"    {n} trips left out: another one is the same and runs on their days too now")
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
                           f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips}".encode()) % 100_000

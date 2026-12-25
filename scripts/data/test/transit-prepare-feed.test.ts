@@ -858,6 +858,26 @@ describe("transit-prepare-feed.py", () => {
     expect(out("stop_times.txt").match(/^t1,/gm)).toHaveLength(2);
   });
 
+  it("keeps each shape once, and only those of the imported trips", () => {
+    const head = "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n";
+    const shape = (id: string, lat = "50.1") => `${id},50.0,8.0,1\n${id},${lat},8.1,2\n`;
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id,shape_id\nr1,now,t1,a\nr1,now,t2,copy\n" +
+        "r1,now,t3,other\nr1,past,t9,old\nr1,now,t5,missing\nr1,now,t6,\n",
+      "shapes.txt":
+        head + shape("a") + shape("old", "50.2") + shape("copy") + shape("other", "50.3"),
+    });
+    const log = run(zip, "--first-day", "2026-12-10", "--days", "10");
+    expect(log).toContain("shapes.txt: 2 of 4 shapes are used and no copies");
+    expect(out("shapes.txt")).toBe(head + shape("a") + shape("other", "50.3"));
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,shape_id\nr1,now,t1,a\nr1,now,t2,a\n" +
+        "r1,now,t3,other\nr1,now,t5,missing\nr1,now,t6,\n",
+    );
+  });
+
   describe("trips that are the same on other days", () => {
     const days = ["--first-day", "2026-12-10", "--days", "10", "--same-trips", "merge"];
     const calendar =
