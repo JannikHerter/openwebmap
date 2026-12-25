@@ -1,0 +1,27 @@
+name: Trial - how much of Great Britain's timetable is there twice
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/gbdup.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  count:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: { contents: write } # (the draft release)
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir -p out f; gh release download trial-transit-countries -p 'g23-feeds.tar.*' -D k; cat k/* | tar -C f -x; rm -r k
+          d="$(dirname "$(find f -name 'gb-*.zip' | head -1)")"; ls -l "$d"/gb-*.zip | awk '{print $5, $9}'
+          python3 -I trial/gbdup.py "$d" | tee out/gbdup.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: gbdup, path: out, retention-days: 1 }
