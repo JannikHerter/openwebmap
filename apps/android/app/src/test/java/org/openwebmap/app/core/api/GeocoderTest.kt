@@ -234,6 +234,12 @@ class GeocoderTest {
         val farm = at("farm", "Sap", 12.6, 49.6, "place=farm")
         val dealer = at("dealer", "SAP Partner", 9.9, 48.4, "office=it")
         assertEquals("company", first("sap", listOf(farm, dealer), listOf(company)))
+        // … nor a street, or what isn't called so at all
+        val street = at("street", "SAP-Allee", 9.48, 48.15, "highway=residential")
+        assertEquals("company", first("sap", listOf(street, dealer), listOf(company)))
+        val mill = at("mill", "Sappi", 9.75, 48.28, "man_made=works")
+        val parking = at("parking", "SAP Parkplatz", 9.9, 48.4, "amenity=parking")
+        assertEquals("company", first("sap", listOf(mill, parking), listOf(company)))
         val centre = at("centre", "Congress Center", 10.0, 48.4, "amenity=conference_centre", "Q1")
         val arts = at("arts", "Congress", 16.3, 48.2, "amenity=arts_centre", "Q2")
         assertEquals("centre", first("congress", listOf(centre), listOf(centre, arts)))

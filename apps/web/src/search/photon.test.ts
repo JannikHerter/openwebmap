@@ -352,6 +352,12 @@ describe("mergeResults (search bias)", () => {
     const farm = at("farm", "Sap", [12.6, 49.6], { category: "place=farm" });
     const dealer = at("dealer", "SAP Partner", [9.9, 48.4], { category: "office=it" });
     expect(first("sap", [farm, dealer], [company])).toBe("company");
+    // … nor a street, or what isn't called so at all
+    const street = at("street", "SAP-Allee", [9.48, 48.15], { category: "highway=residential" });
+    expect(first("sap", [street, dealer], [company])).toBe("company");
+    const mill = at("mill", "Sappi", [9.75, 48.28], { category: "man_made=works" });
+    const parking = at("parking", "SAP Parkplatz", [9.9, 48.4], { category: "amenity=parking" });
+    expect(first("sap", [mill, parking], [company])).toBe("company");
     const centre = at("centre", "Congress Center", [10.0, 48.4], {
       category: "amenity=conference_centre",
       tags: { wikidata: "Q1" },

@@ -600,7 +600,7 @@ export function mergeResults(
   // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
   // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
   // "kino" is the next one too, not "Kino International" in Berlin: if one around would lead instead.
-  const next = brand[0] ?? ranked[0];
+  const next = brand[0] ?? ranked.slice(0, 1).find(hasWord);
   const nextAround = !!next && !isStreet(next) && around(next);
   const givesWay = (p: Place) =>
     nextAround && p.id !== next.id && p.id !== nativeHit?.id && !GEOGRAPHIC.test(p.category ?? "");

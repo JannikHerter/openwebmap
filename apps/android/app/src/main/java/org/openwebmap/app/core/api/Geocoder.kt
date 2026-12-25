@@ -455,7 +455,7 @@ fun mergeResults(
     // "kino" is the next one too, not "Kino International" in Berlin: if one around would lead instead.
     // (nativeHit: the well-known place named exactly so in its own language, as the UI names it if we can)
     val nativeHit = native.firstOrNull { name(it) == q && wellKnown(it) }
-    val next = brand.firstOrNull() ?: ranked.firstOrNull()
+    val next = brand.firstOrNull() ?: ranked.firstOrNull()?.takeIf(::hasWord)
     val nextAround = next != null && !isStreet(next) && around(next)
     fun givesWay(p: Place) = nextAround && p.id != next?.id && p.id != nativeHit?.id &&
         p.category?.substringBefore('=') !in GEOGRAPHIC
