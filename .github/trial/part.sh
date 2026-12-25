@@ -2,7 +2,7 @@
 # Trial. part.sh <release> <run> <part> <target>: that part of the published release, or of its run before it is published
 set -euo pipefail
 rel=$1 run=$2 part=$3 to=$4 g=$4.json
-if gh release download "$rel" -p generation.json -O "$g" 2>/dev/null && [[ $(gh release view "$rel" --json isDraft --jq .isDraft) == false ]]; then
+if gh release download "$rel" -p generation.json -O "$g" --clobber 2>/dev/null && [[ $(gh release view "$rel" --json isDraft --jq .isDraft) == false ]]; then
   python3 -I - "$g" "https://github.com/$GH_REPO/releases/download/$rel" <<'P'
 import json, sys
 g = json.load(open(sys.argv[1])); g["url"] = sys.argv[2]; json.dump(g, open(sys.argv[1], "w"))

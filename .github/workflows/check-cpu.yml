@@ -44,7 +44,8 @@ jobs:
             scripts/dev/wait-http.sh "http://127.0.0.1:80$n/status" --timeout 300 || { docker logs "v$n" | tail -40; exit 1; }
             for _ in {1..200}; do docker logs "v$n" >"v$n.log" 2>&1; grep -q 'Warm-up:' "v$n.log" && break; sleep 2; done; grep 'Warm-up:' "v$n.log" || true
           done
-          cg() { echo "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"; }
+          cg() { echo "/sys/fs/cgroup$(cut -d: -f3 "/proc/$(docker inspect -f '{{.State.Pid}}' "$1")/cgroup")"; }
+          for n in 48 49; do cg "v$n"; grep -E '^(user|system)_usec' "$(cg "v$n")/cpu.stat"; grep pgmajfault "$(cg "v$n")/memory.stat"; done
           time node .github/trial/cpu.mjs ask cpu.json "48=http://127.0.0.1:8048=$(cg v48)" "49=http://127.0.0.1:8049=$(cg v49)"
           docker stats --no-stream; for n in 48 49; do docker logs "v$n" 2>&1 | grep 'Lower bounds /' | sort -u -k4; done
           node .github/trial/cpu.mjs report cpu.json; cat cpu.md >>"$GITHUB_STEP_SUMMARY"
