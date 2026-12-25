@@ -1382,8 +1382,11 @@ export const SURE = 0.95;
 export const knownChances = ({ chances }: TransitItinerary): Chances | undefined =>
   chances && !("asked" in chances) ? chances : undefined;
 
-/** Walking the whole way: only listed when no connection is quicker (`withWalk`). */
-export const isWalk = ({ legs }: TransitItinerary) => legs.every((l) => l.kind === "walk");
+/** Walking the whole way is in the list (`withWalk`) and takes no longer than any connection. */
+export function isWalkAsQuick(all: TransitItinerary[]): boolean {
+  const walk = all.find(({ legs }) => legs.every((l) => l.kind === "walk"));
+  return walk !== undefined && all.every((it) => it.durationS >= walk.durationS);
+}
 
 /**
  * To be there by a time: the last one to leave that is there in time in 95 of 100 cases, or the
@@ -1392,7 +1395,7 @@ export const isWalk = ({ legs }: TransitItinerary) => legs.every((l) => l.kind =
 function suggestInTime(all: TransitItinerary[]): TransitItinerary[] {
   const chance = (it: TransitItinerary) => (it.cancelled ? 0 : (knownChances(it)?.inTime ?? 0));
   // (nor does it suggest one where walking is as quick)
-  if (all.some(isWalk) || !all.some((it) => chance(it) > 0)) return all;
+  if (isWalkAsQuick(all) || !all.some((it) => chance(it) > 0)) return all;
   const sure = all.filter((it) => chance(it) >= SURE);
   const [top] = sure.length
     ? sure.sort((a, b) => b.start - a.start)

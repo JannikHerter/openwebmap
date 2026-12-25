@@ -4492,8 +4492,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val open = it.itinerary?.let { trip -> now.itineraries.find { i -> i.id == trip.id } ?: trip }
                 it.copy(transitSearch = search.copy(plan = now), itinerary = open)
             }
-            // the map shows the connection suggested now
-            if (_ui.value.itinerary == null && _ui.value.defaultTrip?.id != before) fitTransit()
+            // the map shows the connection suggested now, if it still shows the connections
+            val s = _ui.value
+            if (s.besideCard.panel == Panel.DIRECTIONS && s.itinerary == null && s.defaultTrip?.id != before) fitTransit()
         }
     }
 

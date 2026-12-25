@@ -946,7 +946,12 @@ describe("how sure the arrivals are", () => {
   it("none is suggested where walking is as quick, and never a cancelled one", () => {
     const [first, ...others] = itineraries;
     if (!first) throw new Error("not in the Köln fixture");
-    const walk = { ...first, id: "walk", legs: first.legs.filter((l) => l.kind === "walk") };
+    const walk = {
+      ...first,
+      id: "walk",
+      durationS: 60,
+      legs: first.legs.filter((l) => l.kind === "walk"),
+    };
     const { chances: _none, ...onFoot } = walk;
     const listed = (all: typeof itineraries) =>
       reducer(search, { type: "itinerariesLoaded", itineraries: all });

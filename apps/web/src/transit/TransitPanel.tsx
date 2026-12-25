@@ -18,7 +18,7 @@ import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
-  isWalk,
+  isWalkAsQuick,
   knownChances,
   routeRequestKey,
   SURE,
@@ -1266,7 +1266,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
     !asked &&
     inTime.length > 0 &&
     Math.max(...inTime) < SURE &&
-    !itineraries.some(isWalk);
+    !isWalkAsQuick(itineraries);
   const every = frequencies(itineraries);
   const fare = selected ? itineraryFare(selected, countryAt) : undefined;
   return (
