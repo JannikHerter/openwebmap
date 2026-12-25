@@ -781,6 +781,8 @@
   "yourData": "Je gegevens",
   "rememberRecent": "Recente plaatsen onthouden",
   "rememberRecentHint": "Bewaar de plaatsen die je kiest in de zoekresultaten in deze browser. Als je dit uitzet, blijven eerdere plaatsen staan.",
+  "rememberView": "De kaart openen waar je gebleven was",
+  "rememberViewHint": "De laatste kaartweergave staat alleen in deze browser. Als je dit uitzet, wordt ze verwijderd.",
   "dataHint": "Bewaarde plaatsen staan alleen in deze browser. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten.",
   "yourReviews": "Je beoordelingen",
   "reviewKeyHint": "Je beoordelingen zijn ondertekend met een sleutel die alleen deze browser heeft, en alleen daarmee kun je ze bewerken of verwijderen. Maak er een back-up van, anders gaat hij verloren als de browsergegevens worden gewist.",

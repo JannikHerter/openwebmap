@@ -3,7 +3,8 @@
 Status: accepted (2026-11-19)
 
 ## Decision
-The web app has no user accounts. Saved places and search history live in `localStorage`.
+The web app has no user accounts. Saved places, search history
+and the last map view live in `localStorage`.
 No analytics, no third-party requests at runtime (fonts, tiles and APIs come from our origin).
 
 ## Why

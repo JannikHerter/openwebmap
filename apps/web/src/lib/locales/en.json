@@ -781,6 +781,8 @@
   "yourData": "Your data",
   "rememberRecent": "Remember recent places",
   "rememberRecentHint": "Keep a list in this browser of places you choose in search. Turning this off keeps earlier entries.",
+  "rememberView": "Open the map where you left off",
+  "rememberViewHint": "The last view is kept in this browser only. Turning this off deletes it.",
   "dataHint": "Saved places only live in this browser. Export them as a backup or to move them to another device or app.",
   "yourReviews": "Your reviews",
   "reviewKeyHint": "Your reviews are signed with a key that only this browser has, and only with it can you edit or delete them. Back it up, or it is lost when the browser's data is cleared.",

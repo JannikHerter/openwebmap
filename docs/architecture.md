@@ -44,8 +44,15 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **The start map** (`src/first`, [ADR 0024](decisions/0024-start-map-in-the-page.md)): on a phone the
   page itself brings the default view's map and a search box that finds places, drawn before
   any file of the app has arrived. The app's map and search box take over in the same place
-  (`src/first/handover.ts`). `first-plugin.ts` puts it into `index.html` and writes its scripts'
+  (`src/first/handover.ts`). For any other view only the search box comes early, over an empty
+  map. `first-plugin.ts` puts it into `index.html` and writes its scripts'
   hashes for the gateway's Content-Security-Policy (`first-csp.txt`).
+- **The last view** (`src/map/lastView.ts`): leaving a tab keeps the map's centre and zoom in
+  `localStorage` (`owm:last-view`), and an address that doesn't say what to show gets it back as
+  its `#map=` (`openLastView.ts`), before anything reads the address. Links to a view, a place or
+  a trip win. The setting is on by default, as on Android, and switching it off deletes the view.
+  Not kept: the rotation and tilt, a view outside the region, and any view while somebody's live
+  location is watched.
 - **Tile loading** (`src/map/pmtiles.ts`): every range request gets its byte range in the
   URL (`?r=<from>-<to>`). Chrome lets one request per URL at a time through its HTTP cache,
   so with one URL for all of the archive the tiles of a view loaded one after another. Above

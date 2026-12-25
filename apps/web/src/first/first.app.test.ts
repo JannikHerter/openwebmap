@@ -99,15 +99,45 @@ test("draws the default view with its names in the device's language", async () 
 
 test.each([
   ["a shared place", { url: "/?place=6.95,50.94" }],
-  ["a view elsewhere", { url: "/#map=15/50.94/6.95" }],
   ["a turned map", { url: "/#map=5.6/51.3/8.6/40" }],
-  ["a view of the world", { url: "/#map=2/50.94/6.95" }],
   ["a wide screen", { width: 1280 }],
-  ["aerial images", { stored: { "map-layers": { base: "satellite" } } }],
 ] as Array<[string, Start]>)("leaves %s to the app", async (_, start) => {
   await openPage(start);
   expect(window.__owmFirst).toBeUndefined();
   expect(drawn).toEqual([]);
+});
+
+test.each([
+  ["a view elsewhere", { url: "/#map=15/50.94/6.95" }],
+  ["a view of the world", { url: "/#map=2/50.94/6.95" }],
+  ["the last visit's view", { stored: { "last-view": "15.00/50.94000/6.95000" } }],
+  ["aerial images", { stored: { "map-layers": { base: "satellite" } } }],
+] as Array<[string, Start]>)("has only the search box for %s, and no picture", async (_, start) => {
+  await openPage(start);
+  await waitFor(() => expect(window.__owmFirst?.painted).toBe(true));
+  expect(field()?.placeholder).toBe("Search places and addresses");
+  expect(drawn).toEqual([]);
+  const { center } = camera();
+  // the app's map is there from its first tile on, in the same view
+  vi.spyOn(FakeMap.prototype, "settle").mockImplementation(() => {});
+  type("Kö");
+  const app = await openApp(location.href, { mobile: true, keepStorage: true });
+  expect(app.map.getCenter().lng).toBeCloseTo(center[0], 6);
+  expect(window.__owmFirst).toBeUndefined();
+  expect(app.$("#first-map")).toBeNull();
+  expect(document.documentElement.dataset.first).toBeUndefined();
+  // what is being typed still finds its way
+  const later = performance.now() + 10_000;
+  vi.spyOn(performance, "now").mockImplementation(() => later);
+  await waitFor(() => expect(app.$<HTMLInputElement>(".search-bar input")?.value).toBe("Kö"));
+  expect(app.$("#first-search")).toBeNull();
+});
+
+test("the last visit's view near the default one is drawn at once", async () => {
+  await openPage({ stored: { "last-view": "6.10/51.60000/9.10000" } });
+  await waitFor(() => expect(window.__owmFirst?.painted).toBe(true));
+  expect(camera().center[0]).toBeCloseTo(9.1);
+  expect(drawn).toContain("text Cologne");
 });
 
 test("reopens near the default view where it was left", async () => {
