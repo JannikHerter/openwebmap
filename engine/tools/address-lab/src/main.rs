@@ -275,9 +275,6 @@ fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Res
     for (t, answer) in asked.into_iter().zip(answers) {
         answer.iter().for_each(|a| all.add(t, a));
     }
-    let places: Vec<_> = things.iter().filter(|t| uses(&t.tags).settlement || uses(&t.tags).area).collect();
-    let same = in_parallel(&places, |t| Some((t.id, evidence.ask(&rules, t, country)?.same_as?)));
-    let same: HashMap<Id, Id> = same.into_iter().flatten().collect();
     let names = |n: &Named| match n {
         Named::Object(id) => row::shown(by_id[id]),
         Named::Text(text) => vec![text.clone()],
@@ -286,7 +283,7 @@ fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Res
     let register = register.map(|r| Register::read(open(r)?)).transpose()?;
     let truth = register.as_ref().map(Register::postcode_towns);
     let mut counts = [(0, 0); 2];
-    for (at, answer) in all.iter(|id| same.get(&id).copied()) {
+    for (at, answer) in all.iter(|id| by_id[&id].get("name")) {
         let code = answer.postcode.map_or(String::new(), |p| p.0);
         let town = answer.town.map_or(Vec::new(), |t| names(&t.0));
         let Some(truth) = &truth else {

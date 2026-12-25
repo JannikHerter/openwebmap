@@ -239,8 +239,7 @@ more house, at its middle. Mappers leave the postcode out at the houses where su
 
 A postcode's town is the one most of its objects are in, by their own answers, not the one at its middle: the middle of 6830 Bouillon is in the
 village Ucimont. The municipality, county and state are those most objects in that town have, and no smaller place is named: a postcode is seldom that of
-one village. A town's point and its border (`same_as`) count as one: near the point houses have the one as their town, more than 15 km away the
-other. Counting only what houses say themselves in `addr:city` is worse: in Vysočina often just those in the villages say it.
+one village. Towns of one name count as one: near a town's point houses have that as their town, more than 15 km away its border. Counting only what houses say themselves in `addr:city` is worse: in Vysočina often just those in the villages say it.
 
 `address-lab postcodes <store> <country> <register>` compares the town with the municipality and the village that most of the register's houses with the
 postcode are in, for postcodes with 20 houses or more. In ten samples (Namur, Liège, Brussels, Tirol, Vienna, the Waldviertel, Vysočina, Prague, the Mark, Cottbus):

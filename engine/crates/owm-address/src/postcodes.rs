@@ -74,12 +74,13 @@ impl Postcodes {
     /// It has the town most of them are in, and of the places around only the municipality and larger ones: a postcode is
     /// seldom that of one village. (Not what `Evidence::ask` says at the middle, which can be in the next municipality.)
     ///
-    /// `same`: [`Answer::same_as`] of a town. Houses near its point have that as their town, those far away its border. It isn't
-    /// counted that way in [`Postcodes::add`], because it can change without the houses' answers.
-    pub fn iter(&self, same: impl Fn(Id) -> Option<Id>) -> impl Iterator<Item = (Spot, Answer)> {
+    /// `name`: that of a town. Houses near its point have that as their town, those far away its border, and some only a text:
+    /// towns of one name are one. It isn't counted that way in [`Postcodes::add`], because a name can change without the
+    /// houses' answers. So read a postcode again after a change of its counts, and of the name of a town that is in them.
+    pub fn iter<'a>(&self, name: impl Fn(Id) -> Option<&'a str>) -> impl Iterator<Item = (Spot, Answer)> {
         self.0.iter().map(move |((country, code), sum)| {
             let at = Spot { x: (sum.x / sum.count) as u32, y: (sum.y / sum.count) as u32 };
-            let home = sum.most(&same);
+            let home = sum.most(&name);
             let answer = Answer {
                 country: country.clone(),
                 postcode: Some((code.clone(), "own")),
@@ -94,11 +95,11 @@ impl Postcodes {
 
 impl Sum {
     /// Where most objects are: first the town, however it is written, then what is around most of those in it.
-    fn most(&self, same: impl Fn(Id) -> Option<Id>) -> Home {
+    fn most<'a>(&self, name: impl Fn(Id) -> Option<&'a str>) -> Home {
         let place = |home: &Home| {
             home.town.as_ref().map(|town| match town {
-                Named::Object(id) => Named::Object(same(*id).unwrap_or(*id)),
-                Named::Text(text) => Named::Text(key(text)),
+                Named::Object(id) => name(*id).map(key).ok_or(*id),
+                Named::Text(text) => Ok(key(text)),
             })
         };
         // (one whose town nobody knows has no say, if any other has one)
@@ -208,15 +209,15 @@ mod tests {
         let town = |homes: &[(Named, i64)]| {
             let mut all = Postcodes::default();
             homes.iter().for_each(|(town, m)| all.add(&house(10, "8000"), &within("dk", town.clone(), *m)));
-            let (_, answer) = all.iter(|_| None).next().unwrap();
+            let name = |id| (id == Id::Node(7)).then_some("Aarhus");
+            let (_, answer) = all.iter(name).next().unwrap();
             (answer.town.unwrap().0, answer.parts)
         };
         let object = |id| Named::Object(Id::Node(id));
         // with the municipality of that town, and no village
         let (its, parts) = town(&[(object(7), 1), (object(5), 2), (object(5), 2)]);
         assert_eq!((its, parts), (object(5), vec![(Role::Municipality, Named::Object(Id::Relation(2)))]));
-        // two towns of the same name are two; two spellings are one, and the more frequent is shown
-        assert_eq!(town(&[(object(5), 1), (object(7), 1), (object(7), 1)]).0, object(7));
+        // two spellings are one, and the more frequent is shown
         let spelled = ["Brabrand", "Brabrand", "Århus C", "Århus C", "Aarhus C"].map(|t| (text(t), 1));
         assert_eq!(town(&spelled).0, text("Århus C"));
         // the municipality is that of most in the town, whatever they call it
@@ -226,7 +227,12 @@ mod tests {
         assert_eq!((its, &parts[0].1), (text("Aarhus C"), &Named::Object(Id::Relation(1))));
         // as many of both: always the same one
         assert_eq!(town(&[(object(7), 1), (object(5), 2)]).0, town(&[(object(5), 2), (object(7), 1)]).0);
-        assert_eq!(town(&[(object(7), 1), (text("Aarhus"), 1)]).0, object(7));
+        // the town as an object and as a text is one, against another with more than either
+        let homes = [(object(7), 1), (object(7), 1), (text("Aarhus"), 1), (text("Aarhus"), 1)];
+        assert_eq!(
+            town(&[&homes[..], &[(object(5), 2), (object(5), 2), (object(5), 2)]].concat()).0,
+            object(7)
+        );
         // houses whose town nobody knows
         let mut all = Postcodes::default();
         let nowhere = Answer { country: "dk".into(), ..Answer::default() };

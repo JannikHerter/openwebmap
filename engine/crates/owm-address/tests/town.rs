@@ -251,6 +251,9 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
     assert_eq!(is_in(8, &line), (false, false));
     assert_eq!(is_in(8, &long("place=island, name=Werth")), (false, false));
 
+    // (one line of a postcode's border isn't in one either)
+    line.tags = tags("boundary=postal_code, name=54290 - 54292");
+    assert_eq!(is_in(8, &line), (false, false));
     let postal = long("boundary=postal_code, ref=54290");
     let answer = ask("de", std::slice::from_ref(&postal), &[], &postal);
     assert_eq!(postcode(&answer), Some("54290"));
@@ -657,8 +660,8 @@ fn postcodes(things: &[Thing]) -> Vec<(String, Option<Named>)> {
     let ask = |t: &Thing| evidence.ask(&Rules::default(), t, "de");
     let mut all = Postcodes::default();
     things.iter().for_each(|t| all.add(t, &ask(t).unwrap()));
-    let same = |id| ask(things.iter().find(|t| t.id == id)?)?.same_as;
-    all.iter(same).map(|(_, a)| (a.postcode.unwrap().0, a.town.map(|t| t.0))).collect()
+    let name = |id| things.iter().find(|t| t.id == id)?.tags.get("name");
+    all.iter(name).map(|(_, a)| (a.postcode.unwrap().0, a.town.map(|t| t.0))).collect()
 }
 
 #[test]
@@ -672,7 +675,8 @@ fn a_postcodes_town_is_one_town_near_its_point_and_far_from_it() {
         point(id, (east, 0.0), &what)
     };
     let mut things = vec![
-        municipality(1, -20_000.0, 20_000.0, "Weitstadt"),
+        // (the town is 10 km from the middle)
+        municipality(1, -40_000.0, 20_000.0, "Weitstadt"),
         municipality(2, 20_000.0, 30_000.0, "Nabo"),
         point(100, (0.0, 0.0), "place=town, name=Weitstadt"),
         point(101, (25_000.0, 0.0), "place=town, name=Nabo"),
