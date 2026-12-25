@@ -1,6 +1,7 @@
 import type { FeatureCollection } from "geojson";
-import type { GeoJSONSource } from "maplibre-gl";
+import type { ExpressionSpecification, GeoJSONSource } from "maplibre-gl";
 import { useEffect, useState } from "react";
+import type { LngLat } from "../lib/geo.ts";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useDark } from "../lib/theme.ts";
@@ -25,7 +26,7 @@ const MODES = [
 ] as const;
 
 /** Draws the reachable area; removed again when the view is left. */
-function useReachLayer(data: FeatureCollection | undefined) {
+function useReachLayer(data: FeatureCollection | undefined, at: LngLat | undefined) {
   const map = useMap();
   const dark = useDark();
   useEffect(() => {
@@ -56,7 +57,12 @@ function useReachLayer(data: FeatureCollection | undefined) {
           paint: {
             "line-color": "#15803d",
             // by public transport one area lies in the other: the closer, the darker
-            "line-width": ["match", ["get", "step"], "inner", 1, 2],
+            // (far away the edges would hide the area)
+            "line-width": [
+              ...["interpolate", ["linear"], ["zoom"]],
+              ...[7, ["match", ["get", "step"], "inner", 0.25, 0.75]],
+              ...[11, ["match", ["get", "step"], "inner", 1, 2]],
+            ] as unknown as ExpressionSpecification,
             "line-opacity": ["match", ["get", "step"], "inner", 0.6, 0.8],
           },
         },
@@ -92,10 +98,12 @@ function useReachLayer(data: FeatureCollection | undefined) {
     map.setPaintProperty("owm-reach-label", "text-halo-color", dark ? "#111418" : "#ffffff");
   }, [map, dark]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the place comes with its area
   useEffect(() => {
     if (!map) return;
     (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data ?? EMPTY);
-    const bbox = data && bboxOfCollection(data);
+    // (without an area: the place)
+    const bbox = data && (bboxOfCollection(data) ?? (at && [...at, ...at]));
     if (bbox)
       map.fitBounds(bbox, {
         ...fitPadding(map),
@@ -134,7 +142,7 @@ export function ReachPanel() {
   const [status, setStatus] = useState<"loading" | "ready" | "busy" | "missing" | Failure>(
     "loading",
   );
-  useReachLayer(data);
+  useReachLayer(data, place?.lngLat);
   const [opened] = useState(Date.now);
   const time = leavingFrom(transitTime, opened);
 
