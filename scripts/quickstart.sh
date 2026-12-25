@@ -21,7 +21,8 @@
 # Left out, because each takes accounts, much more time or much more memory: timetables, hiking
 # and cycling routes, Overture's places, address registers, the Android app's offline regions.
 #
-# Env: OWM_IMAGES (where CI's images are, default ghcr.io/jannikherter/openwebmap)
+# Env: OWM_IMAGES (where CI's images are, default ghcr.io/jannikherter/openwebmap), QUICKSTART_RETRY_S
+# (how long to wait before a failed step's second try, default 30)
 set -euo pipefail
 export LC_ALL=C
 
@@ -129,7 +130,7 @@ terrain="$(si_bytes "$(extract_size https://download.mapterhorn.com/planet.pmtil
 elevation="$(awk -F, -v size=25934402 '
   function floor(x) { return x < int(x) ? int(x) - 1 : int(x) }
   { print (floor($3) - floor($1) + 1) * (floor($4) - floor($2) + 1) * size }' <<<"$TILES_BBOX")"
-images=1500000000
+images=$GB # (about, compressed)
 row "roads and places (OpenStreetMap)" "$osm"
 row "addresses for the search" "$photon"
 row "map" "$basemap"
@@ -140,9 +141,9 @@ row "programs (Docker images, packages)" "$images"
 row "to download" $((osm + photon + basemap + world + terrain + elevation * 4 / 10 + images))
 
 # Measured in .github/workflows/quickstart.yml (docs/development.md#one-country)
-disk_data=$((osm * 8 + photon * 4 + basemap * 2 + world + terrain * 2 + elevation + GB))
-disk_images=$((5 * GB))
-((build == 0)) || disk_images=$((15 * GB))
+disk_data=$((osm * 5 + photon * 2 + basemap * 2 + world + terrain * 2 + elevation + GB / 2))
+disk_images=$((3 * GB))
+((build == 0)) || disk_images=$((8 * GB))
 memory=$((4 * GB + osm * 2))
 threads=$(($(nproc) > 4 ? 4 : $(nproc)))
 
@@ -197,6 +198,13 @@ run() { # name, command …
   log "$(date +%H:%M:%S) $name (log: data/logs/quickstart-$name.log)"
   "$@" >"$LOGS/quickstart-$name.log" 2>&1 || code=$?
   if ((code)); then
+    # many servers of others are asked, and one of them is often busy just then
+    echo "    failed, trying once more in ${QUICKSTART_RETRY_S:-30} s"
+    sleep "${QUICKSTART_RETRY_S:-30}"
+    code=0
+    "$@" >>"$LOGS/quickstart-$name.log" 2>&1 || code=$?
+  fi
+  if ((code)); then
     tail -n 25 "$LOGS/quickstart-$name.log" >&2
     die "$name failed ($code). The whole log: data/logs/quickstart-$name.log" \
       "Run the same command again to go on from here."
@@ -219,7 +227,7 @@ key() { # paths … -- inputs …
   local paths=()
   while [[ $1 != -- ]]; do paths+=("$1"); shift; done
   shift
-  { git ls-tree HEAD -- "${paths[@]}" && stat -c '%Y %s' "$@"; } | cksum
+  { git ls-tree HEAD -- "${paths[@]}"; (($# == 0)) || stat -c '%Y %s' "$@"; } | cksum
 }
 
 # The newest commit whose images are what this checkout would build: its services' files are the
@@ -289,9 +297,15 @@ step terrain "$country" "$DATA/tiles/terrain.pmtiles" scripts/data/download-terr
 
 # Towns of the country to try search and routes with
 photon_file="$DATA/photon/${dump##*/}.jsonl.zst"
-mapfile -t towns < <(docker run --rm -v "$DATA/photon:/dumps:ro" --entrypoint zstd openwebmap/geocoder:local \
-  -dc "/dumps/${photon_file##*/}" | grep '"osm_key":"place"' | python3 -I scripts/data/health-places.py "$country")
-((${#towns[@]})) || die "no town of ${country^^} in $photon_file"
+find_towns() {
+  # Only the lines with towns leave the container, and Docker keeps no log of them: the whole dump
+  # as a container's output fills the disk (Belgium's took 15 GB)
+  docker run --rm --log-driver none -v "$DATA/photon:/dumps:ro" --entrypoint bash openwebmap/geocoder:local \
+    -c 'set -o pipefail; zstd -dc "$1" | grep "\"osm_key\":\"place\""' bash "/dumps/${photon_file##*/}" |
+    python3 -I scripts/data/health-places.py "$country" >"$DATA/quickstart/towns.tsv" && [[ -s $DATA/quickstart/towns.tsv ]]
+}
+step towns "$country $(key scripts/data/health-places.py -- "$photon_file")" "$DATA/quickstart/towns.tsv" find_towns
+mapfile -t towns <"$DATA/quickstart/towns.tsv"
 export HEALTH_QUERY="${towns[0]%%$'\t'*}" HEALTH_FROM="${towns[0]#*$'\t'}"
 export HEALTH_REVERSE="lat=${HEALTH_FROM%,*}&lon=${HEALTH_FROM#*,}"
 

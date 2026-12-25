@@ -8,7 +8,7 @@
 - Docker with the Compose plugin (`docker compose version`)
 - On Linux, `pasta` (package `passt`, often installed with Podman): the web e2e tests run in
   a network namespace of their own ([E2e and Docker](#e2e-and-docker))
-- Disk and memory depend on the countries: [one small one](#one-country) needs @DISK@ GB and @MEM@ GB,
+- Disk and memory depend on the countries: [one small one](#one-country) needs 5 GB and 4 GB,
   the first seven (`de nl be lu at ch li`) ~75 GB of free disk (~100 GB with public transport) and 16 GB
   RAM (32 GB recommended while building the routing graph)
 
@@ -42,7 +42,15 @@ builds the country's data, starts the stack and checks it with real requests (a 
 takes the service images CI built when the services' code is unchanged, so nothing has to be compiled. Measured on a
 GitHub runner (4 cores, 16 GB, 2026-12-25):
 
-@TABLE@
+| | Luxembourg | Belgium |
+| --- | --- | --- |
+| to download | ~2 GB | ~4.5 GB |
+| disk while it builds / afterwards | 3.5 / 3.5 GB | 8 / 7 GB |
+| memory on top of the system's, at most | 1.3 GB | 2.2 GB |
+| time | 3 min | 11 min |
+
+The script asks for more than that: 5 GB of disk and 4 GB of free memory for Luxembourg, 12 and 5.5 GB
+for Belgium. With images built here (`--build`, or after a change to a service) Luxembourg took 9 min and 7 GB.
 
 - **After an error or a reboot** run the same command again. Finished steps are skipped, the
   stack is started and checked. One step's output is in `data/logs/quickstart-<step>.log`.

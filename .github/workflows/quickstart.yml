@@ -40,6 +40,10 @@ concurrency:
     && github.ref || github.run_id }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash # with pipefail
+
 jobs:
   quickstart:
     if: >-
@@ -61,12 +65,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # shellcheck disable=SC2086
       - run: scripts/ci/measure.sh "Quickstart $COUNTRY" scripts/quickstart.sh "$COUNTRY" --yes $BUILD
       - name: A second run only starts and checks
         run: |
           scripts/quickstart.sh "$COUNTRY" --yes | tee second.log
-          test "$(grep -c 'done already' second.log)" = 7
+          test "$(grep -c 'done already' second.log)" = 8
       - name: The map in a browser
         run: |
           pnpm --filter @openwebmap/web exec playwright install --only-shell chromium

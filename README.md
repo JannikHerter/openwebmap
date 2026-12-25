@@ -145,8 +145,8 @@ It is one small server for everybody: fine for looking at your change, not for l
 downloads in bulk.
 
 **To run all of it yourself, start with one small country.** This needs Linux on x86-64, Docker with
-Compose, @DISK@ GB of free disk and @MEM@ GB of free memory for Luxembourg. It downloads @DL@ GB and takes about
-@MIN@ minutes on four cores with a fast connection:
+Compose, 5 GB of free disk and 4 GB of free memory for Luxembourg. It downloads 2 GB and takes about
+5 minutes on four cores with a fast connection:
 
 ```bash
 scripts/quickstart.sh lu        # http://localhost:8080

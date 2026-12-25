@@ -98,7 +98,7 @@ esac`,
   "ps -a"*) cat "${tmp}/stacks" 2>/dev/null ;;
   "image inspect"*) exit 1 ;;
   "manifest inspect"*) [[ -e "${tmp}/registry" ]] ;;
-  "run --rm"*zstd*) cat "${tmp}/dump" ;;
+  "run --rm"*zstd*) [[ "$*" == *"--log-driver none"* ]] && cat "${tmp}/dump" ;;
   *"config --services") printf '%s\\n' motis transit valhalla geocoder limits traffic places gateway ;;
 esac`,
   );
@@ -129,7 +129,7 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 function quickstart(args = ["lu"], env: Record<string, string> = {}) {
   const run = spawnSync("bash", [join(root, "scripts/quickstart.sh"), ...args], {
     encoding: "utf8",
-    env: { HOME: tmp, PATH: `${tmp}/bin:${process.env.PATH}`, ...env },
+    env: { HOME: tmp, PATH: `${tmp}/bin:${process.env.PATH}`, QUICKSTART_RETRY_S: "0", ...env },
   });
   return { code: run.status, text: run.stdout + run.stderr };
 }
@@ -173,6 +173,8 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     expect(failed.code).toBe(1);
     expect(failed.text).toContain("no graph today");
     expect(failed.text).toContain("Run the same command again");
+    // (tried twice)
+    expect(calls().match(/data\/build-routing\.sh/g)).toHaveLength(2);
     rmSync(join(tmp, "no-graph"));
     // a setting of the user's stays
     const env = join(root, "infra/.env");
@@ -185,7 +187,7 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
       "TRAFFIC_UPSTREAM=mine:1",
     ]);
     write(join(tmp, "calls"), "");
-    expect(quickstart(FORCE).text.match(/done already/g)).toHaveLength(7);
+    expect(quickstart(FORCE).text.match(/done already/g)).toHaveLength(8);
     expect(calls()).not.toContain("data/build-routing.sh");
   });
 
