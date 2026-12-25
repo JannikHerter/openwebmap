@@ -4,7 +4,8 @@ use std::cell::OnceCell;
 
 use crate::country::{self, Role, Town};
 use crate::evidence::{
-    self, Area, Evidence, Fact, Road, RoadUse, Settlement, Size, Witness, Word, centre, same_name, spellings,
+    self, Area, Evidence, Fact, Road, RoadUse, Settlement, Size, TOWN, Witness, Word, centre, same_name,
+    spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::{abbreviates, alike, extends, key, numbered, titled};
@@ -506,9 +507,15 @@ impl<'a> Case<'a> {
         self.poll(Fact::Postcode, |_| true, can_be).and_then(word).map(|p| (p, "neighbours"))
     }
 
+    /// The part of the town that the object names itself.
+    fn own_part(&self) -> Option<&'a str> {
+        let village = || self.own(&["addr:village"]).filter(|_| self.custom == Town::Post);
+        evidence::part(&self.thing.tags).or_else(village)
+    }
+
     /// The part of the town, as addresses here name it. The section around it ("Praha 12") is no news.
     fn part(&self, street: &[Word]) -> Option<String> {
-        if let Some(own) = evidence::part(&self.thing.tags) {
+        if let Some(own) = self.own_part() {
             return Some(own.to_string());
         }
         let is_news = |part: Word| {
@@ -531,7 +538,9 @@ impl<'a> Case<'a> {
         postcode: Option<&str>,
     ) -> Option<(String, Why)> {
         let municipality = self.municipality.filter(|_| self.custom == Town::Municipality);
-        if let Some(own) = self.own(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
+        // (the post's town is never the village)
+        let keys = if self.custom == Town::Post { 2 } else { 4 };
+        if let Some(own) = self.own(&TOWN[..keys]) {
             // ("Praha 5" is a part of the town, and is named as one: there is no village or hamlet with this name)
             let k = self.e.words.find(&key(own));
             let is = |a: Option<&Area>| a.zip(k).is_some_and(|(a, k)| a.keys.contains(&k));
@@ -547,8 +556,9 @@ impl<'a> Case<'a> {
         }
         if self.custom == Town::Post {
             // ("Aarhus C" is on no map)
-            let code = postcode.and_then(|p| self.e.words.find(p));
-            let same = |w: &Witness| code.is_none() || w.postcode == code;
+            let says = |w: &Witness| country::postcode(&self.country, self.e.words.text(w.postcode?));
+            let same =
+                |w: &Witness| !w.village_only && postcode.is_none_or(|p| says(w).is_some_and(|s| s == p));
             let on = on(street);
             if let Some(town) = self.poll(Fact::Town, |w| same(w) && on(w), |_| true) {
                 return Some((text(town), "same street"));
@@ -661,7 +671,7 @@ impl<'a> Case<'a> {
         };
         if let Some(name) = part {
             let k = self.e.words.find(&key(&name));
-            let own = evidence::part(&self.thing.tags).is_some();
+            let own = self.own_part().is_some();
             if let Some(s) = k.and_then(|k| self.settlement(k, ring)) {
                 hamlet &= s.size == Size::Hamlet;
                 found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id)));
@@ -671,8 +681,10 @@ impl<'a> Case<'a> {
             }
         }
         // "Hohenlepte" is a section with four villages: that somebody names it too says nothing about which of them this is.
-        // (a hamlet nearby is no news then: it belongs to one of them)
-        let unknown = !found.iter().any(|(_, name)| seat.is_none_or(|s| *name != Named::Object(s.id)));
+        // (a hamlet nearby is no news then: it belongs to one of them.) A section called after a suburb is that suburb
+        let old =
+            |name: &Named| seat.is_some_and(|s| s.size <= Size::Village && *name == Named::Object(s.id));
+        let unknown = found.iter().all(|f| old(&f.1)) && seat.is_none_or(|s| s.size <= Size::Village);
         // and the nearest, where the town is only as exact as the municipality
         if vague {
             let part = borders.iter().rfind(|(r, _)| *r > Role::Municipality).map(|(_, a)| *a);

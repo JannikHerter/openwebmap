@@ -258,9 +258,9 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
 /// Denmark's and Slovenia's addresses have the town of the post office, which is no municipality and not the village.
 #[test]
 fn where_the_post_names_the_town_the_village_is_a_part() {
-    let map = |more: &str| {
+    let map = || {
         let house = |code: &str, town: &str| {
-            format!("addr:housenumber=1, addr:street=Vej, addr:postcode={code}, addr:city={town}{more}")
+            format!("addr:housenumber=1, addr:street=Vej, addr:postcode={code}, addr:city={town}")
         };
         vec![
             area(
@@ -277,20 +277,60 @@ fn where_the_post_names_the_town_the_village_is_a_part() {
         ]
     };
     let village = |answer: &Answer| answer.parts.iter().any(|p| p.1 == Named::Object(Id::Node(1)));
-    let town = |more: &str, asked: &Thing| {
-        let answer = ask("dk", &map(more), &[], asked);
+    let town = |asked: &Thing| {
+        let answer = ask("dk", &map(), &[], asked);
         assert!(village(&answer));
         answer.town.unwrap().0
     };
     // a town that is on no map, one that is, and that of the houses with the shop's own postcode
     let coded = |code: &str| point(9, (5.0, 5.0), &format!("shop=bakery, name=Brot, addr:postcode={code}"));
-    assert_eq!(town("", &coded("8000")), Named::Text("Aarhus C".into()));
-    assert_eq!(town("", &coded("9000")), Named::Object(Id::Node(2)));
-    assert_eq!(town("", &map("")[4]), Named::Object(Id::Node(2)));
+    assert_eq!(town(&coded("8000")), Named::Text("Aarhus C".into()));
+    assert_eq!(town(&coded("9000")), Named::Object(Id::Node(2)));
+    assert_eq!(town(&map()[4]), Named::Object(Id::Node(2)));
     // `addr:village` beside `addr:city` is the part
     let far = |more: &str| point(9, (3_900.0, 0.0), &format!("addr:housenumber=3, addr:city=Postby{more}"));
-    assert!(!village(&ask("dk", &map(""), &[], &far(""))));
-    assert!(village(&ask("dk", &map(""), &[], &far(", addr:village=Landsby"))));
+    assert!(!village(&ask("dk", &map(), &[], &far(""))));
+    assert!(village(&ask("dk", &map(), &[], &far(", addr:village=Landsby"))));
+}
+
+#[test]
+fn the_posts_town_is_that_of_the_same_postcode_however_it_is_written() {
+    let village = point(1, (300.0, 0.0), "place=village, name=Landsby");
+    let town = |country: &str, code: &str, written: &str, far: &[Thing]| {
+        let house = format!("addr:housenumber=1, addr:street=Vej, addr:postcode={written}, addr:city=Post C");
+        let mut things = vec![village.clone(), point(2, (20.0, 0.0), &house)];
+        things.extend_from_slice(far);
+        let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:postcode={code}"));
+        ask(country, &things, &[], &shop).town.unwrap().0
+    };
+    let post = Named::Text("Post C".into());
+    for (country, code, written) in [
+        ("dk", "8000", "DK-8000"),
+        ("ch", "8400", "CH-8400"),
+        ("li", "9493", "FL-9493"),
+        ("si", "3305", "SI-3305"),
+    ] {
+        assert_eq!(town(country, code, written, &[]), post, "{country}");
+    }
+    // a house with another postcode says nothing, whether somebody far away has this one or not
+    let far = point(3, (400_000.0, 0.0), "addr:housenumber=1, addr:postcode=8000, addr:city=Aarhus");
+    assert_eq!(town("dk", "8000", "9000", &[]), Named::Object(village.id));
+    assert_eq!(town("dk", "8000", "9000", &[far]), Named::Object(village.id));
+}
+
+#[test]
+fn a_village_alone_is_not_the_posts_town() {
+    let house = "addr:housenumber=7, addr:postcode=3305";
+    let things = [
+        point(1, (300.0, 0.0), "place=village, name=Vas"),
+        point(2, (20.0, 0.0), &format!("{house}, addr:village=Vas")),
+        point(3, (90.0, 0.0), &format!("{house}, addr:city=Vransko, addr:village=Vas")),
+    ];
+    for asked in [things[1].clone(), point(9, (0.0, 0.0), "shop=bakery, addr:postcode=3305")] {
+        let answer = ask("si", &things, &[], &asked);
+        assert_eq!(answer.town.unwrap().0, Named::Text("Vransko".into()));
+        assert!(answer.parts.iter().any(|p| p.1 == Named::Object(Id::Node(1))));
+    }
 }
 
 #[test]
@@ -484,6 +524,14 @@ fn a_section_with_several_villages_does_not_say_which_one_it_is() {
     }
     let shop = point(9, (1900.0, 0.0), "shop=bakery, addr:city=Stadt");
     assert!(ask("de", &town, &[], &shop).parts.iter().all(|p| p.1 != Named::Object(Id::Node(2))));
+    // but one that is called after a suburb is that suburb
+    let mut city = town.clone();
+    city[2] = point(1, (2000.0, 0.0), "place=suburb, name=Dorf");
+    for own in ["", ", addr:suburb=Dorf"] {
+        let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city=Stadt{own}"));
+        let parts = ask("de", &city, &[], &shop).parts;
+        assert!(parts.iter().all(|p| p.1 != Named::Object(Id::Node(2))), "{own}: {parts:?}");
+    }
 }
 
 #[test]
@@ -492,6 +540,7 @@ fn a_part_of_the_name_can_be_mapped_apart() {
     let border = area(Id::Relation(1), (-5000.0, -5000.0), (5000.0, 5000.0), border);
     assert_eq!(border.tags.full_name().as_deref(), Some("Blankenburg (Harz)"));
     assert_eq!(tags("name=Berlin").full_name(), None);
+    assert_eq!(tags("name=Blankenburg (Harz), name:suffix=(Harz)").full_name(), None);
     // (a village elsewhere has the whole name)
     let far = point(1, (9000.0, 0.0), "place=village, name=Blankenburg (Harz)");
     let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Blankenburg (Harz)");

@@ -49,9 +49,11 @@ impl Tags {
     }
 
     /// The name with the part of it that is mapped apart: "Blankenburg (Harz)" of "Blankenburg" and "(Harz)"
-    /// (https://wiki.openstreetmap.org/wiki/Key:name:prefix). `None`: there is no such part.
+    /// (https://wiki.openstreetmap.org/wiki/Key:name:prefix). `None`: there is no such part. A second name, not one to show
+    /// instead: the suffix can also say what kind of place it is.
     pub fn full_name(&self) -> Option<String> {
-        Some(format!("{} {}", self.first(&["name"])?, self.first(&["name:suffix"])?))
+        let (name, suffix) = (self.first(&["name"])?, self.first(&["name:suffix"])?);
+        (!name.ends_with(suffix)).then(|| format!("{name} {suffix}"))
     }
 }
 

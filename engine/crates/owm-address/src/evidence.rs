@@ -108,6 +108,8 @@ pub struct Witness {
     pub place: Option<Word>,
     pub place_key: Option<Word>,
     pub town: Option<Word>,
+    /// Whether that is only `addr:village` or `addr:hamlet`: no town of the post.
+    pub village_only: bool,
     /// The part of the town or municipality.
     pub part: Option<Word>,
     pub postcode: Option<Word>,
@@ -157,6 +159,9 @@ pub struct Evidence {
 /// The tags for a part of a town (https://wiki.openstreetmap.org/wiki/Key:addr:*). In Czechia `addr:place` is one next to
 /// `addr:street`, elsewhere it is the village or hamlet of a house without a street: a part of its municipality too.
 const PART: [&str; 5] = ["addr:suburb", "addr:quarter", "addr:neighbourhood", "addr:hamlet", "addr:place"];
+
+/// The tags for the town: of the post, then what people write where there is none.
+pub(crate) const TOWN: [&str; 4] = ["addr:city", "addr:town", "addr:village", "addr:hamlet"];
 
 /// The part of a town that an object names itself. (`addr:village` is the town if there is no other, else a part: in Slovenia
 /// it stands beside the post's town, https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import)
@@ -445,11 +450,13 @@ impl Evidence {
             .map(|k| k.filter(|k| !k.is_empty()).map(|k| self.words.number(&k)))
     }
 
-    /// Keys of all names, and of those a map shows: `name` and its languages, whole ("Zlín - centrum" isn't "Zlín").
+    /// Keys of all names of a place or road, and of those a map shows: `name` and its languages, whole ("Zlín - centrum" isn't
+    /// "Zlín").
     fn keys(&mut self, tags: &Tags) -> [Vec<Word>; 2] {
         let names =
             |shown: bool| tags.iter().filter(move |(k, _)| is_name(k) && (!shown || k.starts_with("name")));
-        let full = || tags.full_name().map(|n| key(&n));
+        // (a road's suffix isn't a part of its name: "NW" in the US)
+        let full = || tags.full_name().filter(|_| tags.get("highway").is_none()).map(|n| key(&n));
         let all: Vec<String> = names(false).flat_map(|(_, v)| spellings(v)).map(key).chain(full()).collect();
         let shown: Vec<String> = names(true).map(|(_, v)| key(v)).chain(full()).collect();
         [all, shown].map(|names| {
@@ -526,7 +533,8 @@ impl Evidence {
         let number = word(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"]);
         let street = word(&["addr:street"]);
         let place = word(&["addr:place"]);
-        let town = word(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]);
+        let town = word(&TOWN);
+        let village_only = t.tags.first(&TOWN[..2]).is_none();
         let postcode = word(&["addr:postcode"]);
         let part = part(&t.tags).map(|p| self.words.number(p));
         // a house in a street's relation needs no `addr:street`
@@ -550,6 +558,7 @@ impl Evidence {
             place,
             place_key,
             town,
+            village_only,
             part,
             postcode,
         });
