@@ -144,6 +144,10 @@ class OfflineSearchTest {
             // half of a double number
             "Gartenstraße 31 Tübingen" to "13",
             "Lindenweg 5 Tübingen" to "30",
+            "Gartenstr. 17 Tübingen" to "10",
+            // (not the village's number 17, once its 18 comes after the street)
+            "Straße 17 Juni 18 Tübingen" to "90",
+            "Straße 17 Juni 16 Tübingen" to "91",
             // the village's postcode, its name, the district's whole name
             "Gartenstraße 17, 72119 Tübingen" to "21",
             "Gartenstraße 17 Ammerbuch" to "21",

@@ -1605,7 +1605,8 @@ class OfflineSearch(val index: RegionIndex) {
         val inTown = if (fuzzy || readings.isEmpty()) {
             null
         } else {
-            TypedTown(index, readings.map { r -> r.third.filter { it !in postcodeWords } }, postcodes) { info ->
+            val typed = readings.map { r -> r.third.filter { it !in postcodeWords } }
+            TypedTown(index, typed, readings.map { it.second }, postcodes, ctx.same) { info ->
                 addresses.getOrPut(Address(info.parts.asList(), info.postcode, info.countryCode)) { terms(info) }
             }
         }
@@ -1693,7 +1694,8 @@ class OfflineSearch(val index: RegionIndex) {
                     done += n
                 }
                 // (a conscription number, "1234/12", says nothing about the street)
-                if (his.isEmpty()) inTown?.lacks(id, if (twoNumbers) 0 else highestHn(id))
+                val has = hnWanted.indices.filterTo(HashSet()) { hnWanted[it].first in done }
+                if (has.size < hnWanted.size) inTown?.lacks(id, info.names, qq, has, if (twoNumbers) 0 else highestHn(id))
                 for ((i, reading) in his) {
                     val h = index.housenumbers(id)[i]
                     val pc = index.postcodeText(h.postcode)
@@ -1712,7 +1714,7 @@ class OfflineSearch(val index: RegionIndex) {
                     val hkey = "$streetName ${vw.housenumber.orEmpty()}"
                     val own = listOfNotNull(index.part(h.locality), index.part(h.district))
                     val hcity = cityNamed(info, q, streetName) || own.any { namesInQuery(it.values, q, streetName) }
-                    inTown?.house(Target(id, i), h, reading to hnWanted[reading].second, info, wholeStreet, own)
+                    inTown?.house(Target(id, i), h, reading, info, wholeStreet, own)
                     val himp = W.HN_IMP * imp
                     val tx = idf.nameWord.take(max(ctx.words.size - ctx.typing, 0)).sum()
                     val away = km(h.lon, h.lat)
@@ -1724,7 +1726,7 @@ class OfflineSearch(val index: RegionIndex) {
                     )
                 }
             }
-            if (fl.hn && flags and F_HAS_HN == 0) inTown?.lacks(id, 0)
+            if (fl.hn && flags and F_HAS_HN == 0) inTown?.lacks(id, info.names, qq, emptySet(), 0)
             if (hidden || cov <= 0.0) continue
             // a street merged from several ways: the part nearest to the map view (the first of
             // equally near ones, the merged ways' before the street's own point)
@@ -1773,7 +1775,7 @@ class OfflineSearch(val index: RegionIndex) {
         for (c in cands) if (c.city) c.sel += W.SEL_CITY
         // houses of other towns, whose district has the name of the town typed, after the street there
         val bestFirst = compareByDescending<Cand> { it.sel }.thenBy { it.target }
-        val (before, look) = inTown?.before(query, cands.filter { it.target.isHn }.minWithOrNull(bestFirst)?.target) ?: (Before() to null)
+        val (before, look) = inTown?.before(cands.filter { it.target.isHn }.minWithOrNull(bestFirst)?.target) ?: (Before() to null)
         val strong = cands.any { c -> c.target.isHn || (c.all && c.rr >= W.STRONG) }
         // near the map (anywhere without location bias): an address, or a fair name match
         val near = cands.any { c ->

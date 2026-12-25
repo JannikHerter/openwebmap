@@ -9,8 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::index::{Answer, Index};
 use crate::model::{self, Info, Names};
-use crate::rerank;
-use crate::search::{Missing, Target, dist_km, near_extent, whole_name};
+use crate::search::{Missing, Target, dist_km, near_extent, others, whole_name};
 use crate::text;
 
 /// How well a word of the query is explained by an address.
@@ -61,15 +60,22 @@ fn word_set<'a>(names: impl Iterator<Item = &'a String>) -> HashSet<String> {
 
 fn level<'a>(word: &str, own: impl Iterator<Item = &'a HashSet<String>>) -> Level {
     let mut best = Level::None;
+    // (the 8 of "3 Maja 8" isn't the start of the postcode 804)
+    let number = word.bytes().all(|b| b.is_ascii_digit());
     for words in own {
         if words.contains(word) {
             return Level::Word;
         }
-        if words.iter().any(|x| x.starts_with(word)) {
+        if !number && words.iter().any(|x| x.starts_with(word)) {
             best = Level::Start;
         }
     }
     best
+}
+
+/// A street's names without its former ones, which nobody sees.
+fn today(names: &Names) -> Names {
+    names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())).collect()
 }
 
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"
@@ -88,8 +94,6 @@ struct House {
     lon: f64,
     lat: f64,
     postcode: Option<String>,
-    /// its number as typed (normalized)
-    number: String,
     /// how the query was read: `Found.words`
     reading: usize,
     /// the whole name of its street was typed
@@ -98,10 +102,13 @@ struct House {
     levels: Vec<Level>,
 }
 
-/// A street without the typed number.
-#[derive(Clone, Copy)]
+/// A street without a typed number.
 struct Lacks {
     id: u32,
+    /// the readings whose number it has
+    has: Vec<usize>,
+    /// one of its names was typed as a whole
+    whole: bool,
     /// the highest house number it has (0: not known)
     highest: u32,
 }
@@ -111,7 +118,11 @@ struct Lacks {
 pub struct Found {
     /// per reading of the query: its words without the house number and the postcode
     words: Vec<Vec<String>>,
+    /// … and the house number
+    numbers: Vec<String>,
     postcodes: Vec<String>,
+    /// other ways to write some of the words ("avda": "avenida")
+    same: Vec<(String, Vec<String>)>,
     houses: Vec<House>,
     lacks: Vec<Lacks>,
     /// a house has every word in its street's name, typed as a whole, or its town: nothing to do
@@ -150,17 +161,27 @@ fn may_have(highest: u32, typed: &str) -> bool {
 impl Found {
     /// `readings`: the query's words without its house number, per way to read it. `postcodes`: the
     /// query's words that are one, and the whole postcodes.
-    pub fn new<'a>(
-        readings: impl Iterator<Item = &'a Vec<String>>,
+    pub fn new(
+        readings: &[(usize, String, Vec<String>)],
         (words, postcodes): (&HashSet<&String>, &[String]),
+        same: &[(String, Vec<String>)],
     ) -> Found {
         let without = |r: &Vec<String>| r.iter().filter(|w| !words.contains(w)).cloned().collect();
-        Found { words: readings.map(without).collect(), postcodes: postcodes.to_vec(), ..Default::default() }
+        let words = readings.iter().map(|r| without(&r.2)).collect();
+        let numbers = readings.iter().map(|r| r.1.clone()).collect();
+        Found { words, numbers, postcodes: postcodes.to_vec(), same: same.to_vec(), ..Default::default() }
     }
 
-    /// A street that has the query's words, but not its house number.
-    pub fn lacks(&mut self, id: u32, highest: u32) {
-        self.lacks.push(Lacks { id, highest });
+    /// A street that has the query's words, but not a house number typed, or only as others read it.
+    pub fn lacks(&mut self, id: u32, names: &Names, query: &str, has: Vec<usize>, highest: u32) {
+        let whole = whole_name(&today(names), query);
+        self.lacks.push(Lacks { id, has, whole, highest });
+    }
+
+    /// `level` of a word of the query, in any way to write it.
+    fn level<'a, I: Iterator<Item = &'a HashSet<String>>>(&self, word: &str, own: impl Fn() -> I) -> Level {
+        let same = others(&self.same, word).iter().map(|w| level(w, own())).max();
+        level(word, own()).max(same.unwrap_or(Level::None))
     }
 
     /// A house on a street: its document and details, the words of its name and whether the whole name
@@ -170,7 +191,7 @@ impl Found {
         e: &dyn Index,
         missing: &Missing,
         (target, lon, lat, postcode): (Target, f64, f64, Option<String>),
-        (reading, number): (usize, &str),
+        reading: usize,
         (street, info, name, whole): (u32, &Info, &HashSet<String>, bool),
         parts: &[Option<Names>],
     ) -> Answer<()> {
@@ -180,11 +201,10 @@ impl Found {
         self.parts.read(e, missing, &info.a, &self.words)?;
         let parts: HashSet<String> = parts.iter().flatten().flat_map(|n| town_words(n, &self.words)).collect();
         let own = || self.parts.own(&info.a).chain([name, &parts]);
-        let levels: Vec<Level> = self.words[reading].iter().map(|w| level(w, own())).collect();
+        let levels: Vec<Level> = self.words[reading].iter().map(|w| self.level(w, own)).collect();
         self.there = whole && levels.iter().all(|l| *l == Level::Word);
         let postcode = postcode.or_else(|| info.pc.clone());
-        let number = number.to_string();
-        self.houses.push(House { target, street, lon, lat, postcode, number, reading, whole, levels });
+        self.houses.push(House { target, street, lon, lat, postcode, reading, whole, levels });
         Ok(())
     }
 
@@ -193,7 +213,6 @@ impl Found {
     pub fn before(
         &mut self,
         e: &dyn Index,
-        q: &rerank::Query,
         best: Option<Target>,
     ) -> Answer<(Before, Option<Look>)> {
         let mut out = Before::default();
@@ -212,49 +231,65 @@ impl Found {
             }
             let Some(info) = missing.now(e.info(street.id))?.flatten() else { continue };
             self.parts.read(e, &missing, &info.a, &self.words)?;
-            streets.push((*street, doc, info));
+            streets.push((street, doc, info));
         }
         missing.check()?;
         let mut in_town = false;
         // the streets that come before houses, and the houses that are on a street of the town after all
         let (mut pairs, mut on_street) = (Vec::new(), HashSet::new());
+        // "3 Maja 3" for "3 Maja 8", in any town: after the street if that comes before others
+        let mut misread = Vec::new();
         for (street, doc, info) in streets {
-            let name = word_set(info.n.values());
-            let whole = whole_name(&info.n, &format!(" {} ", q.norm));
+            let name = word_set(today(&info.n).values());
             let wide: HashSet<String> = info.r.iter().flat_map(|t| t.split(' ')).map(str::to_string).collect();
             // by the town's name, not by that of a quarter: a hamlet called like a district isn't what
             // the district is named after
-            let by_town = |w: &str| level(w, self.parts.town(&info.a).chain([&name]));
+            let by_town = |w: &str| self.level(w, || self.parts.town(&info.a).chain([&name]));
             let own = || self.parts.own(&info.a).chain([&name]);
             let explained = |words: &[String]| -> Vec<Level> {
-                let one = |w: &String| match level(w, own()) {
-                    Level::None if level(w, [&wide].into_iter()) != Level::None => Level::Wide,
+                let one = |w: &String| match self.level(w, own) {
+                    Level::None if self.level(w, || [&wide].into_iter()) != Level::None => Level::Wide,
                     l => l,
                 };
                 words.iter().map(one).collect()
             };
             let levels: Vec<Vec<Level>> = self.words.iter().map(|words| explained(words)).collect();
+            // (of "3 Maja 8" the 8 is left when 3 is read as the number)
+            let lacking = (0..levels.len()).filter(|r| !street.has.contains(r) && !levels[*r].contains(&Level::None));
+            let lacking: Vec<&String> = lacking.map(|r| &self.numbers[r]).collect();
+            if lacking.is_empty() {
+                continue;
+            }
+            let may_have = lacking.iter().any(|n| may_have(street.highest, n));
             let (lon, lat) = (model::dec_coord(doc.lon), model::dec_coord(doc.lat));
             for h in &self.houses {
                 let (words, levels) = (&self.words[h.reading], &levels[h.reading]);
+                let left = levels.contains(&Level::None);
+                if street.has.contains(&h.reading) && !left {
+                    continue;
+                }
+                // ("Rue de l'Église" in the next town, not "Rue du Champ de l'Église" in this one)
+                if h.whole && !street.whole || levels.iter().zip(&h.levels).any(|(s, h)| s < h) {
+                    continue;
+                }
+                if left {
+                    misread.push((street.id, h.target));
+                    continue;
+                }
                 let contested: Vec<&String> = (words.iter().zip(levels).zip(&h.levels))
                     .filter(|((_, s), h)| *s > h && **s >= Level::Start)
                     .map(|((w, _), _)| w)
                     .collect();
-                // ("Rue de l'Église" in the next town, not "Rue du Champ de l'Église" in this one)
                 if contested.is_empty()
                     // (no street typed: "60-264 Poznań" isn't Poznańska 60)
                     || contested.len() == words.len()
-                    || h.whole && !whole
-                    || levels.iter().zip(&h.levels).any(|(s, h)| s < h || *s == Level::None)
                     || contested.iter().any(|w| by_town(w) == Level::None)
                     // ("Põhja pst 27a" on Põhja puiestee, not Kolde pst in the same town)
-                    || contested.iter().all(|w| level(w, self.parts.town(&info.a)) == Level::None)
+                    || contested.iter().all(|w| self.level(w, || self.parts.town(&info.a)) == Level::None)
                 {
                     continue;
                 }
                 let (Some(hdoc), Some(hinfo)) = (e.doc(h.street)?, e.info(h.street)?) else { continue };
-                // in the same town
                 if info.a[CITY] != 0 && info.a[CITY] == hinfo.a[CITY] {
                     continue;
                 }
@@ -266,7 +301,7 @@ impl Found {
                 if hdoc.country != doc.country || dist_km(lon, lat, h.lon, h.lat) > DISTRICT_KM {
                     continue;
                 }
-                in_town |= whole && levels.iter().all(|l| *l >= Level::Start);
+                in_town |= street.whole && levels.iter().all(|l| *l >= Level::Start);
                 // the postcode typed is the house's; the street goes on into the house's town
                 let mut points = info.pts.iter().map(|p| (p[0] as f64, p[1] as f64)).chain([(lon, lat)]);
                 let near = near_extent(info.e, h.lon, h.lat)
@@ -275,7 +310,7 @@ impl Found {
                     on_street.insert(h.target);
                 }
                 if (has_postcode(&h.postcode) && !has_postcode(&info.pc))
-                    || !may_have(street.highest, &h.number)
+                    || !may_have
                     || self.district_typed(e, h, &contested, own)?
                 {
                     continue;
@@ -287,6 +322,8 @@ impl Found {
             out.streets.insert(street);
             out.houses.insert(house);
         }
+        misread.retain(|(street, _)| out.streets.contains(street));
+        out.houses.extend(misread.into_iter().map(|(_, house)| house));
         if in_town {
             return Ok((out, None));
         }
@@ -297,14 +334,18 @@ impl Found {
     }
 
     /// The street to look for: the words that the best house has only by its county or state are the
-    /// town, those of its street and town are the street.
+    /// town, those of its street and town are the street (also as the start of a word, "Lindenstr.",
+    /// unless its district has the whole word).
     fn look(&self, e: &dyn Index, h: &House) -> Answer<Option<Look>> {
         let (Some(doc), Some(info)) = (e.doc(h.street)?, e.info(h.street)?) else { return Ok(None) };
         let wide: HashSet<&str> = info.r.iter().flat_map(|t| t.split(' ')).collect();
+        let country = word_set(e.country_names(e.country(&doc)).into_iter().flat_map(|n| n.values()));
         let mut look = Look { street: vec![], town: vec![], country: e.country(&doc).to_string() };
         for (word, level) in self.words[h.reading].iter().zip(&h.levels) {
             match level {
                 Level::Word => look.street.push(word.clone()),
+                Level::Start if !wide.contains(word.as_str()) => look.street.push(word.clone()),
+                _ if country.contains(word) => {}
                 _ if wide.iter().any(|x| x.starts_with(word.as_str())) => look.town.push(word.clone()),
                 _ => {}
             }
@@ -327,7 +368,7 @@ impl Found {
                 let words: Vec<String> = text::norm_phrase(name).split(' ').map(str::to_string).collect();
                 if words.iter().all(|w| self.words[h.reading].contains(w))
                     && contested.iter().any(|w| words.contains(w))
-                    && words.iter().any(|w| level(w, town()) != Level::Word)
+                    && words.iter().any(|w| self.level(w, &town) != Level::Word)
                 {
                     return Ok(true);
                 }

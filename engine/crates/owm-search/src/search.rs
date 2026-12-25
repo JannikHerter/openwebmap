@@ -564,7 +564,7 @@ impl Ctx<'_> {
 }
 
 /// The other ways to write a word.
-fn others<'a>(same: &'a [(String, Vec<String>)], w: &str) -> &'a [String] {
+pub(crate) fn others<'a>(same: &'a [(String, Vec<String>)], w: &str) -> &'a [String] {
     same.iter().find(|(x, _)| x == w).map(|(_, o)| o.as_slice()).unwrap_or(&[])
 }
 
@@ -1557,7 +1557,7 @@ fn score(
     let mut part_cache: HashMap<u32, Vec<String>> = HashMap::new();
     // an address: which of its streets and houses are in the town typed
     let mut in_town = (!fuzzy && !readings.is_empty())
-        .then(|| town::Found::new(readings.iter().map(|r| &r.2), (&postcode_words, &postcodes)));
+        .then(|| town::Found::new(readings, (&postcode_words, &postcodes), &ctx.same));
     for (_, id, fl, d) in pre {
         let fl = &fl;
         let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
@@ -1686,9 +1686,11 @@ fn score(
                 }
                 his.sort_unstable();
                 his.dedup_by_key(|h| h.0);
-                if let (true, Some(town)) = (his.is_empty(), &mut in_town) {
+                let has: Vec<usize> = (0..hn_wanted.len()).filter(|&r| done.contains(&hn_wanted[r].0)).collect();
+                if let (true, Some(town)) = (has.len() < hn_wanted.len(), &mut in_town) {
                     // (a conscription number, "1234/12", says nothing about the street)
-                    town.lacks(id, if countries::two_numbers(e.country(&d)) { 0 } else { highest });
+                    let highest = if countries::two_numbers(e.country(&d)) { 0 } else { highest };
+                    town.lacks(id, &info.n, &qq, has, highest);
                 }
                 for (i, reading) in his {
                     if let Some(h) = missing.now(e.house(i))?.flatten() {
@@ -1722,9 +1724,8 @@ fn score(
                                 .any(|n| names_in_query(n.values(), q, &street_name));
                         if let Some(town) = &mut in_town {
                             let house = (Target::Hn(i), hlon, hlat, h.postcode.clone());
-                            let number = (reading, hn_wanted[reading].1.as_str());
                             let street = (id, &info, &name_words, whole_street);
-                            town.house(e, &missing, house, number, street, &hparts)?;
+                            town.house(e, &missing, house, reading, street, &hparts)?;
                         }
                         // houses have (almost) no importance of their own, as in Photon: of
                         // many "Schulstraße 29" the nearest wins
@@ -1755,7 +1756,7 @@ fn score(
             }
         }
         if let (true, true, Some(town)) = (fl.hn, d.flags & model::F_HAS_HN == 0, &mut in_town) {
-            town.lacks(id, 0);
+            town.lacks(id, &info.n, &qq, Vec::new(), 0);
         }
         if hidden || cov <= 0.0 {
             continue;
@@ -1841,7 +1842,7 @@ fn score(
         .max_by(|a, b| a.sel.total_cmp(&b.sel).then(b.target.cmp(&a.target)))
         .map(|c| c.target);
     let (before, look) = match &mut in_town {
-        Some(town) => town.before(e, q, best_house)?,
+        Some(town) => town.before(e, best_house)?,
         None => Default::default(),
     };
     // an address or a good name match: no typo search

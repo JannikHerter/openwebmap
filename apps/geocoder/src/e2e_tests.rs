@@ -969,6 +969,12 @@ fn a_street_without_the_number_in_the_town_typed() {
         street(81, "Talweg", (town.0, town.1, (8.97, 48.55))),
         street(82, "Talweg", (village.0, village.1, (8.9695, 48.55))),
         house(83, "Talweg", "6", (village.0, village.1, (8.9705, 48.55))),
+        // a number in the street's name
+        street(90, "Straße 17 Juni", town),
+        house(91, "Straße 17 Juni", "16", town),
+        street(92, "Straße 17 Juni", village),
+        house(93, "Straße 17 Juni", "17", village),
+        house(94, "Straße 17 Juni", "18", village),
     ]
     .join("\n")
         + "\n";
@@ -983,6 +989,10 @@ fn a_street_without_the_number_in_the_town_typed() {
         // half of a double number
         ("Gartenstraße 31 Tübingen", 13),
         ("Lindenweg 5 Tübingen", 30),
+        ("Gartenstr. 17 Tübingen", 10),
+        // (not the village's number 17, once its 18 comes after the street)
+        ("Straße 17 Juni 18 Tübingen", 90),
+        ("Straße 17 Juni 16 Tübingen", 91),
         // the village's postcode, its name, the district's whole name
         ("Gartenstraße 17, 72119 Tübingen", 21),
         ("Gartenstraße 17 Ammerbuch", 21),
