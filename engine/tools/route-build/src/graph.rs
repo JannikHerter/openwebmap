@@ -1,6 +1,6 @@
-//! Writes the pack `graph` from blocks, wherever they come from.
+//! Writes the pack `graph` from blocks, or from a pack of `graph-pack`.
 
-use crate::packs::{entry, keyed, open};
+use crate::packs::{Files, Pack, entry, keyed, open};
 use graph_pack::pack::{self, Cell, Trained};
 use owm_graph::block::{self, BORDER, Block, CONTEXTS, Dictionary};
 use owm_graph::rans::Counter;
@@ -8,6 +8,7 @@ use owm_graph::shapes::{self, Point, Shapes};
 use owm_route::files::Places;
 use owm_route::snap::{cell_of, small_cell};
 use owm_store::cell::Key;
+use owm_store::retry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 
@@ -38,8 +39,12 @@ impl Crossings {
     }
 }
 
-/// The small map cells a block's roads pass through.
-pub fn add_cells(number: u32, b: &Block, s: &Shapes, crossings: &Crossings, to: &mut Cells) {
+/// The small map cells a block's roads pass through: the map cell, which one in it, and the roads.
+fn small_cells(
+    b: &Block,
+    s: &Shapes,
+    crossings: &Crossings,
+) -> impl Iterator<Item = (u64, usize, Vec<u32>)> + use<> {
     let far = |e: usize| {
         let to = b.edges[e].to;
         if to & BORDER == 0 {
@@ -48,8 +53,15 @@ pub fn add_cells(number: u32, b: &Block, s: &Shapes, crossings: &Crossings, to: 
         let x = b.border[(to & !BORDER) as usize];
         crossings.0.get(&(x.cell, b.key, x.rank)).copied()
     };
-    for (cell, roads) in cells_of(b, s, far) {
+    cells_of(b, s, far).into_iter().map(|(cell, roads)| {
         let (key, which) = cell_of(cell);
+        (key, which, roads)
+    })
+}
+
+/// Adds the roads of a block to the small map cells they pass through.
+pub fn add_cells(number: u32, b: &Block, s: &Shapes, crossings: &Crossings, to: &mut Cells) {
+    for (key, which, roads) in small_cells(b, s, crossings) {
         let cell = to.entry(key).or_default().entry(which).or_default();
         cell.extend(roads.into_iter().map(|e| (number, e)));
     }
@@ -103,11 +115,11 @@ pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
         keys.push(x.key);
     }
     let t = Trained::from(counters);
-    let mut small = Cells::new();
+    let mut places = Nearby::default();
     let cells = keys.iter().enumerate().map(|(b, &key)| {
         let mut x = (g.block)(b);
         let mut s = (g.shapes)(b, &x);
-        add_cells(b as u32, &x, &s, &crossings, &mut small);
+        places.add(b as u32, &x, &s, &crossings);
         let guide = (g.guide)(b, &x);
         let shapes = shapes::encode(&x, &t.shapes, &mut s).map_err(std::io::Error::other)?;
         let roads = block::encode(g.d, &t.roads, &mut x).map_err(std::io::Error::other)?;
@@ -115,17 +127,74 @@ pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
     });
     let mut p = open(&format!("{folder}/graph.pack"));
     pack::write(&mut p, g.d, &t, release, cells, [Cursor::default(), Cursor::<Vec<u8>>::default()]).unwrap();
-    let places = small.iter().map(|(&key, cells)| {
-        let only = |roads: &Vec<(u32, u32)>| roads.iter().map(|r| r.0).collect::<BTreeSet<u32>>();
-        let blocks: Vec<u32> = cells.values().flat_map(only).collect::<BTreeSet<_>>().into_iter().collect();
-        let place = |b: u32| blocks.binary_search(&b).unwrap() as u32;
-        let of = |k| cells.get(&k).map(|r| only(r).into_iter().map(place).collect()).unwrap_or_default();
-        let cells = (0..256).map(of).collect();
-        let blocks = blocks.iter().map(|&b| keys[b as usize]).collect();
-        (key, Places { blocks, cells }.to_bytes())
-    });
-    keyed(&mut p, "places", places);
-    let built = p.finish().unwrap();
-    let manifest = format!("{{\"release\":\"{release}\",\"box\":[{bbox}],{}}}\n", entry("graph", &built));
-    std::fs::write(format!("{folder}/manifest.json"), manifest).unwrap();
+    places.finish(p, &keys, folder, release, bbox);
+}
+
+/// The same from a finished pack of `graph-pack`: only what it doesn't have is worked out.
+pub fn copy(pack: &str, folder: &str, bbox: &str) {
+    let to = format!("{folder}/graph.pack");
+    let same = std::fs::canonicalize(&to).is_ok_and(|to| to == std::fs::canonicalize(pack).unwrap());
+    assert!(!same, "{pack} can't be copied onto itself");
+    let mut files = Files::graph(pack);
+    let mut p = open(&to);
+    let data = files.data.clone();
+    let root = files.ask(&mut retry(move |s| s.root(data.graph.0[0]))).unwrap().0;
+    for part in root.sections.iter().filter(|s| s.name != "places") {
+        let (data, name) = (files.data.clone(), part.name.clone());
+        let keys = files.ask(&mut retry(move |s| s.keys(&data.graph, &name))).unwrap().0;
+        p.section(&part.name, part.version, part.kind, part.codec);
+        p.meta(part.meta.clone());
+        for key in keys {
+            let (data, name) = (files.data.clone(), part.name.clone());
+            let block = files.ask(&mut retry(move |s| s.block(&data.graph, &name, key))).unwrap().0;
+            p.block(key, &block.unwrap()).unwrap();
+        }
+    }
+    let keys = files.keys();
+    let mut block = |key| {
+        let data = files.data.clone();
+        files.ask(&mut retry(move |s| Ok((data.block(s, key)?, data.shapes(s, key)?)))).unwrap().0
+    };
+    let mut crossings = Crossings::default();
+    for &key in &keys {
+        let (b, s) = block(key);
+        crossings.add(&b, &s.positions);
+    }
+    let mut places = Nearby::default();
+    for (n, &key) in (0..).zip(&keys) {
+        let (b, s) = block(key);
+        places.add(n, &b, &s, &crossings);
+    }
+    let data = files.data.clone();
+    let release = files.ask(&mut retry(move |s| data.release(s))).unwrap().0;
+    places.finish(p, &keys, folder, &release, bbox);
+}
+
+/// By map cell and small cell the blocks whose roads pass through (their places among all).
+#[derive(Default)]
+struct Nearby(BTreeMap<u64, BTreeMap<usize, Vec<u32>>>);
+
+impl Nearby {
+    fn add(&mut self, number: u32, b: &Block, s: &Shapes, crossings: &Crossings) {
+        for (key, which, _) in small_cells(b, s, crossings) {
+            self.0.entry(key).or_default().entry(which).or_default().push(number);
+        }
+    }
+
+    /// Writes the section `places`, the last one of the pack, and the manifest.
+    fn finish(self, mut p: Pack, keys: &[Key], folder: &str, release: &str, bbox: &str) {
+        let places = self.0.into_iter().map(|(key, cells)| {
+            let blocks: BTreeSet<u32> = cells.values().flatten().copied().collect();
+            let blocks: Vec<u32> = blocks.into_iter().collect();
+            let place = |b: &u32| blocks.binary_search(b).unwrap() as u32;
+            let of = |k| cells.get(&k).map(|r| r.iter().map(place).collect()).unwrap_or_default();
+            let cells = (0..256).map(of).collect();
+            let blocks = blocks.iter().map(|&b| keys[b as usize]).collect();
+            (key, Places { blocks, cells }.to_bytes())
+        });
+        keyed(&mut p, "places", places);
+        let built = p.finish().unwrap();
+        let manifest = format!("{{\"release\":\"{release}\",\"box\":[{bbox}],{}}}\n", entry("graph", &built));
+        std::fs::write(format!("{folder}/manifest.json"), manifest).unwrap();
+    }
 }

@@ -2,7 +2,9 @@
 
 use owm_route::data::Data;
 use owm_route::files::VERSION;
-use owm_store::{Built, Codec, Dataset, Job, Kind, PackWriter, Store, Traffic, drive, retry};
+use owm_store::{
+    Built, Codec, Dataset, Job, Kind, PackWriter, Store, TRAILER, Traffic, Trailer, drive, retry,
+};
 use std::fs::File;
 use std::io::BufWriter;
 use std::os::unix::fs::FileExt;
@@ -74,6 +76,22 @@ impl Files {
         });
         let [graph, tree] = sets;
         Files { store, data: Rc::new(Data::new(graph, tree)), files, loaded: vec![0; 2] }
+    }
+
+    /// Only a graph.
+    pub fn graph(pack: &str) -> Self {
+        let file = File::open(pack).unwrap();
+        let len = file.metadata().unwrap().len();
+        let mut end = [0; TRAILER];
+        file.read_exact_at(&mut end, len - TRAILER as u64).unwrap();
+        let store = Store::new(256 << 20);
+        let graph = Dataset(vec![store.open(len, Trailer::parse(&end).unwrap().root)]);
+        Files {
+            store,
+            data: Rc::new(Data::new(graph, Dataset(Vec::new()))),
+            files: vec![file],
+            loaded: vec![0; 2],
+        }
     }
 
     /// The keys of the graph's blocks.

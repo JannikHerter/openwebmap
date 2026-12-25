@@ -202,6 +202,8 @@ pub fn split(files: &mut Files, keys: &[BlockKey], most: usize, threads: usize) 
     small.sort_by_key(|p| p.iter().min().copied());
     let mut part = vec![0u16; count];
     let (mut parts, mut sum) = (0, 0);
+    // without a cut there are no roads between parts, which the top of the hierarchy is made of
+    let most = if sides.is_empty() { usize::MAX } else { most };
     for p in &small {
         if sum > 0 && sum + p.len() > most {
             parts += 1;
