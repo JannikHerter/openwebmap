@@ -4572,7 +4572,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
-  bottom: 172px;
+  bottom: 188px;
 }
 
 .sky-time {
@@ -4623,7 +4623,7 @@ details[open] > summary:not(.plain)::after {
   }
 
   .app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
-    bottom: calc(var(--sheet-h, 0px) + 34px + 160px);
+    bottom: calc(var(--sheet-h, 0px) + 34px + 176px);
   }
 
   .radar-bar.air-legend.above-radar {

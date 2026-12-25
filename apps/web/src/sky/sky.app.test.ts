@@ -1,7 +1,19 @@
 // @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test, vi } from "vitest";
-import { act, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
+import {
+  act,
+  box,
+  button,
+  click,
+  fill,
+  later,
+  openApp,
+  option,
+  screen,
+  waitFor,
+} from "../test/app.tsx";
+import { straightRoutes } from "../test/router.ts";
 
 const PATH = "/tiles/sky.json";
 const LEVELS = [0, 2, 4, 6.5, 9, 12, 15, 18.5, 22, 26, 30, 35, 41, 48, 57, 72];
@@ -212,13 +224,38 @@ test("by bike there is no traffic to show: its button leaves sun and shade alone
   expect(screen.getByRole("region", { name: "Sun and shade" })).toBe(bar);
 });
 
-test("a server without sun and shade: the traffic stays, also with the layer left on", async () => {
+test.each([
+  [204, "No sun and shade data here yet."],
+  [503, "Sun and shade can't be loaded right now."],
+])("the layer left on, and the server answers %i: the traffic stays", async (status, text) => {
+  const answer = later();
   await openApp(AT, {
     stored: { "map-layers": { sky: true } },
-    routes: { [PATH]: () => new Response(null, { status: 204 }) },
+    routes: { [PATH]: () => answer.promise },
   });
-  await screen.findByText("No sun and shade data here yet.");
-  expect(button("Show live traffic").getAttribute("aria-pressed")).toBe("true");
+  const traffic = () => button("Show live traffic").getAttribute("aria-pressed");
+  expect(traffic()).toBe("true");
+  await answer.resolve(new Response(null, { status }));
+  await screen.findByText(text);
+  expect(traffic()).toBe("true");
+});
+
+test("while navigating the traffic is there, as sun and shade isn't", async () => {
+  const app = await openApp("/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto", {
+    position: [6.9603, 50.9375],
+    stored: { "map-layers": { sky: true } },
+    routes: { ...straightRoutes(), [PATH]: SKY },
+  });
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  const bar = await screen.findByRole("region", { name: "Sun and shade" });
+  expect(bar.textContent).toContain("Live traffic is hidden meanwhile.");
+  await click(button("Start"));
+  await waitFor(() =>
+    expect(button("Show live traffic").getAttribute("aria-pressed")).toBe("true"),
+  );
+  expect(screen.queryByRole("region", { name: "Sun and shade" })).toBeNull();
 });
 
 test("a failed request can be tried again", async () => {

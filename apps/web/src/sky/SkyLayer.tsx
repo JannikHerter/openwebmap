@@ -273,8 +273,8 @@ export function SkyLayer() {
         </ul>
       )}
       <p className="air-note">
+        {hiddenBySky ? `${t("skyTraffic")} ` : null}
         {t("skyNote")} <LicensedText text={table.credit} />
-        {hiddenBySky ? ` ${t("skyTraffic")}` : null}
       </p>
     </section>
   );

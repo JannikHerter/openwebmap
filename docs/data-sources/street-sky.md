@@ -76,7 +76,7 @@ The kinds were learned again with Bremen's streets, so the numbers differ a litt
 | Bremerhaven | 2023 | 2015 | 10 % | 43 % | 82 % | 88.3 % |
 
 Bremen and Bremerhaven (`hb_photo.py`, 13,453 points in sun or shade) are measured against the aerial photos of the Landesamt
-GeoInformation Bremen (CC BY 4.0). Those don't say the day, so the sun's direction and height are fitted on the west half too.
+GeoInformation Bremen (CC BY). Those don't say the day, so the sun's direction and height are fitted on the west half too.
 Villages and open country aren't measured.
 
 ### Behind trees, with and without leaves

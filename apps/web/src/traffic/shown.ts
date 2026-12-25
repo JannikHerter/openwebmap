@@ -19,8 +19,8 @@ export function useTraffic() {
   const unmotorised =
     mode !== "auto" && (view === "directions" || view === "navigating" || view === "reach");
   const possible = !unmotorised && !watchingLive;
-  // (sun and shade draws nothing while navigating, and nothing without its table)
-  const sky = layers.sky && view !== "navigating" && table !== "none" && table !== "failed";
+  // (sun and shade draws nothing while navigating, and nothing until its table is here)
+  const sky = layers.sky && view !== "navigating" && typeof table === "object";
   const hidden = possible && sky;
   return {
     /** What its buttons say. */
