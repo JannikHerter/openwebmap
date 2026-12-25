@@ -1,0 +1,72 @@
+/* Picking opening hours (ui/HoursPicker.tsx): loaded with its forms, after styles.css. */
+
+.hours-open,
+.hours-other {
+  margin-top: 8px;
+  min-height: 44px;
+}
+
+.hours-detailed {
+  margin: 10px 0 0;
+}
+
+.hours-block {
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.hours-row,
+.hours-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+/* targets for a thumb: a week fits one line of a phone where the names are short */
+.hours-block .chip-button {
+  justify-content: center;
+  min-width: 36px;
+  min-height: 44px;
+}
+
+.hours-days .chip-button {
+  flex: 1 0 auto;
+  padding-inline: 4px;
+}
+
+.hours-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.hours-times label {
+  display: flex;
+  flex: 1 1 100px;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hours-times input {
+  min-height: 44px;
+}
+
+.hours-times .small {
+  align-self: center;
+}
+
+.hours-break,
+.hours-remove {
+  min-height: 44px;
+  margin-inline-end: 12px;
+}
+
+.hours-result p {
+  margin: 8px 0 0;
+}

@@ -98,6 +98,33 @@ test("a place search can't find becomes a note with suggested tags", async () =>
   expect($(".add-place")).toBeNull();
 });
 
+test("picked opening hours become a tag of the note", async () => {
+  const app = await openApp("/?place=6.958300,50.941300", { routes: { [NOTES]: NOTE } });
+  await click(button("Add a place here"));
+  await fill(field("Name"), "Bäcker Peter");
+  await change(field("Kind of place"), "Bakery");
+  await click(button("Pick the opening hours"));
+  await click(button("Mon–Fri"));
+  // half an answer isn't sent
+  expect(send().disabled).toBe(true);
+  await fill(field("From"), "07:00");
+  await fill(field("Until"), "18:00");
+  await click(send());
+  await screen.findByText(/Thank you/);
+  expect((await notesOf(app))[0].text).toBe(
+    [
+      "Missing place: Bäcker Peter",
+      "Kind of place: Bakery",
+      "Opening hours not known for: Sat, Sun",
+      "",
+      "Suggested tags:",
+      "name=Bäcker Peter",
+      "shop=bakery",
+      "opening_hours=Mo-Fr 07:00-18:00",
+    ].join("\n"),
+  );
+});
+
 test("nothing is sent until the user has put the pin on the place", async () => {
   const app = await openApp("/", { routes: { [NOTES]: NOTE } });
   await fill(box("Search places and addresses"), "Physio Müller");

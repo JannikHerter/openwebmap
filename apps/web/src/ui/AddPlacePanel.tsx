@@ -5,6 +5,7 @@ import { withNote, withSaved } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
 import type { Place } from "../search/photon.ts";
 import { type AddPlace, useAppState, useDispatch } from "../state.tsx";
+import { HoursPicker, noteHours } from "./HoursPicker.tsx";
 import { Icon } from "./Icon.tsx";
 import {
   type KindGroup,
@@ -14,6 +15,8 @@ import {
   missingPlaceNoteText,
   missingPlaceProblem,
 } from "./missingPlace.ts";
+import type { Block } from "./pickedHours.ts";
+import { NOTE_LIMIT } from "./reportNote.ts";
 
 const GROUPS: Array<{ id: KindGroup; label: () => string }> = [
   { id: "shop", label: () => t("addPlaceShops") },
@@ -49,6 +52,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
   const [name, setName] = useState(addPlace?.name ?? "");
   const [kindId, setKindId] = useState("");
   const [hours, setHours] = useState("");
+  const [blocks, setBlocks] = useState<Block[]>();
   const [website, setWebsite] = useState("");
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState("");
@@ -56,13 +60,32 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
   const sending = !!addPlace.sending;
 
   const kind = MISSING_KINDS.find((k) => k.id === kindId);
-  const place = { name, hours, website, phone, note, ...(kind ? { kind } : {}) };
+  const picked = noteHours(blocks);
+  const place = {
+    ...{ name, hours, website, phone, note },
+    ...(kind ? { kind } : {}),
+    ...(picked.hours ? { picked: picked.hours } : {}),
+  };
   const problem = missingPlaceProblem(place);
+  const text =
+    kind &&
+    missingPlaceNoteText(
+      { ...place, kind },
+      {
+        title: t("addPlaceNoteTitle"),
+        kind: t("addPlaceKind"),
+        hours: t("openingHours"),
+        unknown: t("hoursUnknown"),
+        tags: t("addPlaceNoteTags"),
+      },
+    );
+  const tooLong = !!text && text.length > NOTE_LIMIT;
+  const ready = !problem && !picked.problem && !tooLong && addPlace.placed && !sending;
   const close = () => dispatch({ type: "closeAddPlace" });
   const [lon, lat] = addPlace.lngLat;
 
   const send = async () => {
-    if (!kind || problem || !addPlace.placed || sending) return;
+    if (!kind || !ready) return;
     const { form } = addPlace;
     setError(undefined);
     dispatch({ type: "addPlaceSending", form, sending: true });
@@ -71,19 +94,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
         method: "POST",
         signal: withTimeout(),
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          lat,
-          lon,
-          text: missingPlaceNoteText(
-            { ...place, kind },
-            {
-              title: t("addPlaceNoteTitle"),
-              kind: t("addPlaceKind"),
-              hours: t("openingHours"),
-              tags: t("addPlaceNoteTags"),
-            },
-          ),
-        }),
+        body: JSON.stringify({ lat, lon, text }),
       });
       const data = (await res.json().catch(() => ({}))) as { url?: string };
       if (res.ok && data.url) {
@@ -217,6 +228,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             onChange={(e) => setHours(e.target.value)}
           />
         </label>
+        <HoursPicker blocks={blocks} onChange={setBlocks} />
         <label className="report-text">
           <Optional label={t("website")} />
           <input
@@ -262,6 +274,11 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             {problem === "website" ? t("addPlaceBadWebsite") : t("addPlaceBadPhone")}
           </p>
         ) : null}
+        {tooLong ? (
+          <p className="muted small" aria-live="polite">
+            {t("noteTooLong")}
+          </p>
+        ) : null}
         {error ? <p className="status error">{error}</p> : null}
         <div className="report-actions">
           {/* (while sending: the answer says whether the note went out; leaving by back is
@@ -269,11 +286,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
           <button type="button" className="link-button" disabled={sending} onClick={close}>
             {t("cancel")}
           </button>
-          <button
-            type="submit"
-            className="action primary"
-            disabled={sending || !!problem || !addPlace.placed}
-          >
+          <button type="submit" className="action primary" disabled={!ready}>
             {sending ? t("reportSending") : t("reportSend")}
           </button>
         </div>

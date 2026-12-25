@@ -21,6 +21,11 @@ export const reviewable = (place: Place): boolean =>
   !!place.name &&
   !/^(place|boundary)[:=]/.test(place.category ?? "");
 
+/** Whether its opening hours can be reported: not a street's or a forest's. */
+export const hasHours = (place: Place): boolean =>
+  !!place.tags?.opening_hours ||
+  (reviewable(place) && !/^(highway|natural|waterway|landuse)[:=]/.test(place.category ?? ""));
+
 /** "node/123" for the review's metadata and lookups. */
 export const osmRef = (place: Place): string | undefined =>
   place.osm ? `${place.osm.type}/${place.osm.id}` : undefined;

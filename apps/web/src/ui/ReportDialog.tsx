@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
-import { parseMenuLink, reportNoteText } from "./reportNote.ts";
+import { HoursPicker, noteHours } from "./HoursPicker.tsx";
+import type { Block } from "./pickedHours.ts";
+import { NOTE_LIMIT, parseMenuLink, reportNoteText } from "./reportNote.ts";
 
 type Status =
   | { kind: "idle" }
@@ -13,13 +15,15 @@ type Status =
 /**
  * "Report a problem": the text becomes a public, anonymous OpenStreetMap note at this spot,
  * which local mappers read and fix. Sent through our places service (ADR 0006). Kind "menu"
- * asks only for the link to a place's menu, which a mapper then adds as `website:menu`.
+ * asks only for the link to a place's menu, which a mapper then adds as `website:menu`. For a
+ * place with hours they can be picked instead of described (HoursPicker.tsx).
  */
 export function ReportDialog() {
   const { report } = useAppState();
   const dispatch = useDispatch();
   const ref = useRef<HTMLDialogElement>(null);
   const [text, setText] = useState("");
+  const [blocks, setBlocks] = useState<Block[]>();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
   useEffect(() => {
@@ -30,7 +34,20 @@ export function ReportDialog() {
   if (!report) return null;
   const close = () => ref.current?.close();
   const menu = report.kind === "menu";
-  const valid = menu ? parseMenuLink(text) !== undefined : text.trim().length >= 10;
+  const { hours, problem } = noteHours(blocks, report.hours);
+  const labels = {
+    hours: t("openingHours"),
+    before: t("hoursBefore"),
+    unknown: t("hoursUnknown"),
+    tags: t("addPlaceNoteTags"),
+  };
+  const note = reportNoteText(report, text, t("menuNote"), hours && { ...hours, labels });
+  // picked hours say it all, without a word
+  const enough = menu
+    ? parseMenuLink(text) !== undefined
+    : !!hours?.value || text.trim().length >= 10;
+  const tooLong = !menu && note.length > NOTE_LIMIT;
+  const valid = enough && !problem && !tooLong;
 
   const send = async () => {
     setStatus({ kind: "sending" });
@@ -42,7 +59,7 @@ export function ReportDialog() {
         body: JSON.stringify({
           lat: report.lngLat[1],
           lon: report.lngLat[0],
-          text: reportNoteText(report, text, t("menuNote")),
+          text: note,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { url?: string };
@@ -109,19 +126,22 @@ export function ReportDialog() {
               {t("reportWhat")}
               <textarea
                 value={text}
-                minLength={10}
+                minLength={hours?.value ? undefined : 10}
                 maxLength={900}
                 rows={4}
-                required
+                required={!hours?.value}
                 placeholder={t("reportPlaceholder")}
                 onChange={(e) => setText(e.target.value)}
               />
             </label>
           )}
+          {report.hours !== undefined ? (
+            <HoursPicker blocks={blocks} before={report.hours} onChange={setBlocks} />
+          ) : null}
           <p className="dialog-note">{menu ? t("menuAddHint") : t("reportHint")}</p>
-          {text.trim().length > 0 && !valid ? (
+          {(text.trim().length > 0 && !enough) || tooLong ? (
             <p className="muted small" aria-live="polite">
-              {menu ? t("menuAddInvalid") : t("reportTooShort")}
+              {tooLong ? t("noteTooLong") : menu ? t("menuAddInvalid") : t("reportTooShort")}
             </p>
           ) : null}
           {status.kind === "error" ? <p className="status error">{status.message}</p> : null}

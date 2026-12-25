@@ -1,5 +1,5 @@
 import { label, type RequiredLanguageId } from "../lib/i18n.ts";
-import { parseMenuLink } from "./reportNote.ts";
+import { type NoteHours, parseMenuLink } from "./reportNote.ts";
 
 /**
  * "Add a missing place": what the user tells about a shop, practice or café the map lacks,
@@ -360,13 +360,18 @@ export function kindName(kind: MissingKind): string {
   return label(kind.label, `missingKind.${kind.id}`);
 }
 
-/** The longest each field takes: together they stay under the service's 1000 characters. */
+/**
+ * The longest each field takes: together they stay under the service's 1000 characters, but for
+ * picked hours that are different on every day (the form looks at the whole note then).
+ */
 export const MISSING_MAX = { name: 80, hours: 100, website: 150, phone: 30, note: 300 } as const;
 
 export interface MissingPlace {
   name: string;
   kind: MissingKind;
   hours?: string;
+  /** Hours from the picker, beside the words or instead of them. */
+  picked?: NoteHours;
   website?: string;
   phone?: string;
   note?: string;
@@ -380,6 +385,8 @@ export interface MissingNoteLabels {
   kind: string;
   /** "Opening hours" */
   hours: string;
+  /** "Opening hours not known for" */
+  unknown: string;
   /** "Suggested tags" */
   tags: string;
 }
@@ -420,8 +427,8 @@ export function missingPlaceProblem(
 
 /**
  * The note: what the user said, in their words and language (a local mapper reads it), then
- * the tags it suggests, one per line as an editor's text view takes them. Opening hours stay
- * words: "Mo–Fr 8–18 Uhr" isn't the tag's syntax, a mapper writes that.
+ * the tags it suggests, one per line as an editor's text view takes them. Typed opening hours stay
+ * words ("Mo–Fr 8–18 Uhr" isn't the tag's syntax, a mapper writes that), picked ones are a tag.
  */
 export function missingPlaceNoteText(place: MissingPlace, labels: MissingNoteLabels): string {
   const name = line(place.name).slice(0, MISSING_MAX.name);
@@ -433,6 +440,7 @@ export function missingPlaceNoteText(place: MissingPlace, labels: MissingNoteLab
     `${labels.title}: ${name}`,
     place.kind.tags.length ? `${labels.kind}: ${kindName(place.kind)}` : undefined,
     hours ? `${labels.hours}: ${hours}` : undefined,
+    place.picked?.unknown ? `${labels.unknown}: ${place.picked.unknown}` : undefined,
     note || undefined,
   ];
   const tags = [
@@ -440,6 +448,7 @@ export function missingPlaceNoteText(place: MissingPlace, labels: MissingNoteLab
     ...place.kind.tags.map(([k, v]) => `${k}=${v}`),
     website ? `website=${website}` : undefined,
     phone ? `phone=${phone}` : undefined,
+    place.picked?.value ? `opening_hours=${place.picked.value}` : undefined,
   ];
   return [...told.filter(Boolean), "", `${labels.tags}:`, ...tags.filter(Boolean)].join("\n");
 }

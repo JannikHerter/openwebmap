@@ -40,7 +40,7 @@ import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { PlaceTime } from "./PlaceTime.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
-import { hotelStarsLabel } from "./ratings.ts";
+import { hasHours, hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { type SavedPlace, withSaved } from "./saved.ts";
 import { changeWithUndo, useSaved } from "./savedStore.ts";
@@ -632,7 +632,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
               type: "openReport",
               lngLat: place.lngLat,
               ...(place.isPin ? {} : { name: place.name }),
+              ...(place.osm ? { osm: place.osm } : {}),
               ...(overture ? { overture: tags[OVERTURE_ID] ?? "" } : {}),
+              ...(hasHours(place) ? { hours: tags.opening_hours ?? "" } : {}),
             })
           }
         >

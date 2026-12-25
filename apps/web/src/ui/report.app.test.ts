@@ -126,6 +126,75 @@ test("a place from Overture Maps names its source and licence, and its note says
   );
 });
 
+test("changed opening hours are picked, starting from the ones the map has", async () => {
+  const app = await openApp(RESTAURANT, {
+    routes: restaurant({ opening_hours: "Mo-Fr 11:00-22:00; Sa 12:00-22:00" }),
+  });
+  await screen.findAllByText(/Opening hours|Open now|Closed/);
+  await click(button("Report a problem"));
+  const dialog = within(screen.getByRole("dialog", { name: "Report a problem" }));
+  const press = (name: string, block = 0) =>
+    click(
+      within(
+        dialog.getAllByRole("group", { name: /^Opening hours/ })[block] as HTMLElement,
+      ).getByRole("button", { name }),
+    );
+  const send = dialog.getByRole<HTMLButtonElement>("button", { name: "Send to OpenStreetMap" });
+  await click(dialog.getByRole("button", { name: "Pick the opening hours" }));
+  expect(document.activeElement?.textContent).toBe("Sun");
+  const times = () =>
+    dialog.getAllByLabelText<HTMLInputElement>(/^(From|Until)$/).map((input) => input.value);
+  expect(times()).toEqual(["11:00", "22:00", "12:00", "22:00"]);
+  // as the map has it: nothing to report yet
+  expect(send.disabled).toBe(true);
+
+  // a break on weekdays, longer on Saturday with the Friday, closed on Sunday
+  await press("Add a break");
+  expect(times()).toEqual(["11:00", "", "", "22:00", "12:00", "22:00"]);
+  const [, breakFrom, breakTo] = dialog.getAllByLabelText(/^(From|Until)$/);
+  await fill(breakFrom as Element, "14:00");
+  await fill(breakTo as Element, "17:30");
+  await press("Friday", 1);
+  await fill(dialog.getAllByLabelText("Until")[2] as Element, "01:00");
+  dialog.getByText("the next day");
+  await click(dialog.getByRole("button", { name: "Other hours on other days" }));
+  await press("Closed", 2);
+  await press("Sunday", 2);
+  await click(send);
+  await dialog.findByRole("status");
+  expect((await notes(app))[0]?.text).toBe(
+    [
+      "Testlokal: Opening hours",
+      "Opening hours on the map so far: Mo-Fr 11:00-22:00; Sa 12:00-22:00",
+      "https://www.openstreetmap.org/node/900001",
+      "",
+      "Suggested tags:",
+      "opening_hours=Su off; Mo-Th 11:00-14:00,17:30-22:00; Fr-Sa 12:00-01:00",
+    ].join("\n"),
+  );
+});
+
+test("hours that are too detailed to pick are described in words", async () => {
+  const app = await openApp(RESTAURANT, {
+    routes: restaurant({ opening_hours: "Apr-Oct Mo-Su 11:00-22:00" }),
+  });
+  await screen.findAllByText(/Opening hours|Open now|Closed/);
+  await click(button("Report a problem"));
+  const dialog = within(screen.getByRole("dialog", { name: "Report a problem" }));
+  await click(dialog.getByRole("button", { name: "Pick the opening hours" }));
+  dialog.getByText("Apr-Oct Mo-Su 11:00-22:00");
+  const send = dialog.getByRole<HTMLButtonElement>("button", { name: "Send to OpenStreetMap" });
+  expect(send.disabled).toBe(true);
+  await fill(dialog.getByLabelText("What is wrong or missing here?"), "Open in March, too");
+  await click(send);
+  await dialog.findByRole("status");
+  expect((await notes(app))[0]?.text).toBe(
+    "Testlokal: Open in March, too\n" +
+      "Opening hours on the map so far: Apr-Oct Mo-Su 11:00-22:00\n" +
+      "https://www.openstreetmap.org/node/900001",
+  );
+});
+
 test("a restaurant's card links its menu and says how to reserve", async () => {
   await openApp(RESTAURANT, {
     routes: restaurant({
