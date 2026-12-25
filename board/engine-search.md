@@ -366,3 +366,11 @@ The new writer's pack of Benelux and western Germany: 2,011,373,250 bytes agains
 Pack of Benelux and western Germany; `work/engine/search/time/pack-compare.md`, `reverse-differ.mjs` sorts the differences. **0 of 4,396 searches changed** by the reader's or the writer's fixes. **#915: 0 of 7,196 questions differ.**
 `/reverse` against the server, 2,800 questions at 350 places: only rounding (coordinates to a metre: swaps of places at most 0.6 m apart) and streets with more than 64 points (3 of 350 places: Oldenzaalsestraat, Maasvlakteweg).
 To tell Moonshot 11 when the PC is on, with the four `radius=5` answers.
+
+**Which extra tags** (run 51686603712, `size/columns-each-tag.txt`), packed blocks of the areas smaller without them: `overture:id` 13.3 %, `website` 8.8, `phone` 4.1, `opening_hours` 2.3, `description` 1.1; everything the
+filters and the typing app read (cuisine, diet, wheelchair, brand, wikidata, ...) about 1.5 % together. So those stay with the place, the others move.
+
+**What typing gains** (run 51689522785, `size/typing-slow.txt`; the pack of Benelux and western Germany without the large tags, #915's reader, same model as before): 2.01 -> 1.58 GB (their one copy has to be added again),
+a whole first search 774 -> 635 kB. Slow network, each letter 1350 -> 1148 ms in the first search, 837 -> 578 in the second; last letter 825 -> 682 and 436 -> 361. Fast network: no difference beyond the noise.
+Without any extra tag hardly better (617 kB). The upper limit of what the move can give: the link to the details and loading them for the places shown come on top. (The run's "84 other" answers only compare the order of the
+JSON's keys, a fault of the script; the ranking reads the tags only for `osm_extra`. To be compared when it is built.)

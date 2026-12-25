@@ -1,0 +1,221 @@
+
+areas: 1288 of 25750 blocks looked at, 167644 places, 17077685 bytes, 9365614 packed (55.9 a place)
+
+| column | share of the bytes | packed smaller without it by | packed bytes a place |
+|---|---:|---:|---:|
+| name | 19.4 % | 15.1 % | 8.4 |
+| x overture:id | 9.7 % | 13.3 % | 7.4 |
+| point | 5.4 % | 10.8 % | 6.0 |
+| street's names | 10.8 % | 8.8 % | 4.9 |
+| x website | 12.2 % | 8.8 % | 4.9 |
+| OSM id | 2.8 % | 4.8 % | 2.7 |
+| extent | 4.4 % | 4.7 % | 2.7 |
+| x phone | 4.8 % | 4.1 % | 2.3 |
+| ids | 2.0 % | 3.8 % | 2.1 |
+| name in a language, other names | 5.4 % | 3.2 % | 1.8 |
+| points | 1.5 % | 2.8 % | 1.6 |
+| x opening_hours | 3.3 % | 2.3 % | 1.3 |
+| address no. | 1.3 % | 2.0 % | 1.1 |
+| tag | 1.8 % | 2.0 % | 1.1 |
+| flags, kinds | 2.0 % | 1.6 % | 0.9 |
+| x description | 1.1 % | 1.1 % | 0.6 |
+| houses | 0.5 % | 1.0 % | 0.6 |
+| x operator | 1.2 % | 0.9 % | 0.5 |
+| importance | 1.4 % | 0.8 % | 0.5 |
+| x overture:source | 2.7 % | 0.8 % | 0.4 |
+| house number | 0.6 % | 0.8 % | 0.4 |
+| x email | 0.8 % | 0.6 % | 0.3 |
+| x image | 0.7 % | 0.5 % | 0.3 |
+| extras | 0.5 % | 0.4 % | 0.2 |
+| x wikidata | 0.3 % | 0.3 % | 0.2 |
+| x contact:website | 0.5 % | 0.3 % | 0.2 |
+| x wikipedia | 0.4 % | 0.2 % | 0.1 |
+| x cuisine | 0.2 % | 0.2 % | 0.1 |
+| x wheelchair | 0.3 % | 0.2 % | 0.1 |
+| x brand | 0.4 % | 0.2 % | 0.1 |
+| x wikimedia_commons | 0.3 % | 0.2 % | 0.1 |
+| x contact:phone | 0.2 % | 0.2 % | 0.1 |
+| x contact:email | 0.2 % | 0.1 % | 0.1 |
+| x wheelchair:description | 0.1 % | 0.1 % | 0.1 |
+| x access | 0.1 % | 0.1 % | 0.0 |
+| x bicycle | 0.1 % | 0.1 % | 0.0 |
+| x level | 0.0 % | 0.0 % | 0.0 |
+| x outdoor_seating | 0.0 % | 0.0 % | 0.0 |
+| x website:menu | 0.0 % | 0.0 % | 0.0 |
+| x foot | 0.1 % | 0.0 % | 0.0 |
+| x fee | 0.0 % | 0.0 % | 0.0 |
+| x internet_access | 0.0 % | 0.0 % | 0.0 |
+| x capacity | 0.0 % | 0.0 % | 0.0 |
+| x toilets:wheelchair | 0.0 % | 0.0 % | 0.0 |
+| x payment:cash | 0.0 % | 0.0 % | 0.0 |
+| x panoramax | 0.0 % | 0.0 % | 0.0 |
+| x smoking | 0.0 % | 0.0 % | 0.0 |
+| x takeaway | 0.0 % | 0.0 % | 0.0 |
+| x mapillary | 0.0 % | 0.0 % | 0.0 |
+| x indoor_seating | 0.0 % | 0.0 % | 0.0 |
+| x delivery | 0.0 % | 0.0 % | 0.0 |
+| x internet_access:fee | 0.0 % | 0.0 % | 0.0 |
+| x diet:vegetarian | 0.0 % | 0.0 % | 0.0 |
+| x toilets | 0.0 % | 0.0 % | 0.0 |
+| x payment:credit_cards | 0.0 % | 0.0 % | 0.0 |
+| x payment:debit_cards | 0.0 % | 0.0 % | 0.0 |
+| x charge | 0.0 % | 0.0 % | 0.0 |
+| x reservation | 0.0 % | 0.0 % | 0.0 |
+| x diet:vegan | 0.0 % | 0.0 % | 0.0 |
+| x brewery | 0.0 % | 0.0 % | 0.0 |
+| x payment:contactless | 0.0 % | 0.0 % | 0.0 |
+| x opening_hours:kitchen | 0.0 % | 0.0 % | 0.0 |
+| x motorcar | 0.0 % | 0.0 % | 0.0 |
+| x access:conditional | 0.0 % | 0.0 % | 0.0 |
+| x website:booking | 0.0 % | 0.0 % | 0.0 |
+| x rooms | 0.0 % | 0.0 % | 0.0 |
+| x fee:conditional | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2_combo:output | 0.0 % | 0.0 % | 0.0 |
+| x stars | 0.0 % | 0.0 % | 0.0 |
+| x charge:conditional | 0.0 % | 0.0 % | 0.0 |
+| x panoramax:0 | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2:output | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2 | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2_combo | 0.0 % | 0.0 % | 0.0 |
+| x diet:gluten_free | 0.0 % | 0.0 % | 0.0 |
+| x socket:chademo:output | 0.0 % | 0.0 % | 0.0 |
+| x foot:conditional | 0.0 % | 0.0 % | 0.0 |
+| x reservation:website | 0.0 % | 0.0 % | 0.0 |
+| x panoramax:1 | 0.0 % | 0.0 % | 0.0 |
+| x socket:chademo | 0.0 % | 0.0 % | 0.0 |
+| x icao | 0.0 % | 0.0 % | 0.0 |
+| x panoramax:3 | 0.0 % | 0.0 % | 0.0 |
+| x panoramax:2 | 0.0 % | 0.0 % | 0.0 |
+| x charging_station:output | 0.0 % | 0.0 % | 0.0 |
+| x website:reservation | 0.0 % | 0.0 % | 0.0 |
+| x iata | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2_cable | 0.0 % | 0.0 % | 0.0 |
+| SET all extras, houses, OSM id, extent | 48.5 % | 46.3 % | 25.9 |
+| SET all extras | 40.8 % | 36.3 % | 20.3 |
+| SET all but what filters ask (cuisine, diet, wheelchair, seats, payment, smoking, internet, takeaway, delivery, sockets) | 39.3 % | 34.9 % | 19.5 |
+| SET contacts, texts, links, hours | 24.8 % | 19.3 % | 10.8 |
+| SET overture | 12.5 % | 14.1 % | 7.9 |
+
+tree: 1727 of 34526 blocks looked at, 150735 places, 19921581 bytes, 10657725 packed (70.7 a place)
+
+| column | share of the bytes | packed smaller without it by | packed bytes a place |
+|---|---:|---:|---:|
+| name | 14.8 % | 9.7 % | 6.9 |
+| point | 4.5 % | 9.5 % | 6.7 |
+| x overture:id | 6.3 % | 8.6 % | 6.1 |
+| street's names | 7.1 % | 6.5 % | 4.6 |
+| x website | 8.1 % | 5.5 % | 3.9 |
+| ids | 2.3 % | 4.6 % | 3.2 |
+| extent | 3.9 % | 4.5 % | 3.2 |
+| OSM id | 2.2 % | 3.8 % | 2.7 |
+| x phone | 3.1 % | 3.0 % | 2.1 |
+| name in a language, other names | 4.9 % | 2.9 % | 2.0 |
+| points | 1.2 % | 2.4 % | 1.7 |
+| x opening_hours | 2.0 % | 1.5 % | 1.0 |
+| tag | 1.3 % | 1.4 % | 1.0 |
+| address no. | 0.8 % | 1.1 % | 0.8 |
+| flags, kinds | 1.5 % | 1.0 % | 0.7 |
+| houses | 0.4 % | 0.8 % | 0.6 |
+| x description | 0.9 % | 0.8 % | 0.6 |
+| importance | 1.1 % | 0.6 % | 0.5 |
+| x operator | 0.9 % | 0.6 % | 0.5 |
+| house number | 0.4 % | 0.6 % | 0.4 |
+| x overture:source | 1.8 % | 0.5 % | 0.4 |
+| x image | 0.5 % | 0.5 % | 0.3 |
+| x email | 0.5 % | 0.4 % | 0.3 |
+| x wikidata | 0.3 % | 0.4 % | 0.3 |
+| extras | 0.4 % | 0.3 % | 0.2 |
+| x wikipedia | 0.5 % | 0.3 % | 0.2 |
+| x contact:website | 0.4 % | 0.2 % | 0.2 |
+| x wikimedia_commons | 0.3 % | 0.2 % | 0.1 |
+| x wheelchair | 0.2 % | 0.2 % | 0.1 |
+| x cuisine | 0.1 % | 0.1 % | 0.1 |
+| x contact:phone | 0.1 % | 0.1 % | 0.1 |
+| x wheelchair:description | 0.1 % | 0.1 % | 0.1 |
+| x contact:email | 0.1 % | 0.1 % | 0.1 |
+| x brand | 0.3 % | 0.1 % | 0.1 |
+| x access | 0.1 % | 0.1 % | 0.0 |
+| x bicycle | 0.1 % | 0.0 % | 0.0 |
+| x level | 0.0 % | 0.0 % | 0.0 |
+| x mapillary | 0.0 % | 0.0 % | 0.0 |
+| x foot | 0.0 % | 0.0 % | 0.0 |
+| x outdoor_seating | 0.0 % | 0.0 % | 0.0 |
+| x panoramax | 0.0 % | 0.0 % | 0.0 |
+| x fee | 0.0 % | 0.0 % | 0.0 |
+| x capacity | 0.0 % | 0.0 % | 0.0 |
+| x toilets:wheelchair | 0.0 % | 0.0 % | 0.0 |
+| x internet_access | 0.0 % | 0.0 % | 0.0 |
+| x smoking | 0.0 % | 0.0 % | 0.0 |
+| x payment:cash | 0.0 % | 0.0 % | 0.0 |
+| x website:menu | 0.0 % | 0.0 % | 0.0 |
+| x indoor_seating | 0.0 % | 0.0 % | 0.0 |
+| x takeaway | 0.0 % | 0.0 % | 0.0 |
+| x delivery | 0.0 % | 0.0 % | 0.0 |
+| x internet_access:fee | 0.0 % | 0.0 % | 0.0 |
+| x payment:credit_cards | 0.0 % | 0.0 % | 0.0 |
+| x toilets | 0.0 % | 0.0 % | 0.0 |
+| x charge | 0.0 % | 0.0 % | 0.0 |
+| x diet:vegetarian | 0.0 % | 0.0 % | 0.0 |
+| x payment:debit_cards | 0.0 % | 0.0 % | 0.0 |
+| x access:conditional | 0.0 % | 0.0 % | 0.0 |
+| x diet:vegan | 0.0 % | 0.0 % | 0.0 |
+| x reservation | 0.0 % | 0.0 % | 0.0 |
+| x payment:contactless | 0.0 % | 0.0 % | 0.0 |
+| x motorcar | 0.0 % | 0.0 % | 0.0 |
+| x rooms | 0.0 % | 0.0 % | 0.0 |
+| x brewery | 0.0 % | 0.0 % | 0.0 |
+| x fee:conditional | 0.0 % | 0.0 % | 0.0 |
+| x panoramax:0 | 0.0 % | 0.0 % | 0.0 |
+| x opening_hours:kitchen | 0.0 % | 0.0 % | 0.0 |
+| x foot:conditional | 0.0 % | 0.0 % | 0.0 |
+| x website:booking | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2:output | 0.0 % | 0.0 % | 0.0 |
+| x stars | 0.0 % | 0.0 % | 0.0 |
+| x diet:gluten_free | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2_combo:output | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2 | 0.0 % | 0.0 % | 0.0 |
+| x panoramax:1 | 0.0 % | 0.0 % | 0.0 |
+| x charge:conditional | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2_combo | 0.0 % | 0.0 % | 0.0 |
+| x reservation:website | 0.0 % | 0.0 % | 0.0 |
+| x panoramax:3 | 0.0 % | 0.0 % | 0.0 |
+| x panoramax:2 | 0.0 % | 0.0 % | 0.0 |
+| x icao | 0.0 % | 0.0 % | 0.0 |
+| x iata | 0.0 % | 0.0 % | 0.0 |
+| x socket:chademo:output | 0.0 % | 0.0 % | 0.0 |
+| x website:reservation | 0.0 % | 0.0 % | 0.0 |
+| x socket:chademo | 0.0 % | 0.0 % | 0.0 |
+| x socket:type2_cable | 0.0 % | 0.0 % | 0.0 |
+| x charging_station:output | 0.0 % | 0.0 % | 0.0 |
+| SET all extras, houses, OSM id, extent | 34.0 % | 33.3 % | 23.6 |
+| SET all extras | 27.5 % | 24.4 % | 17.2 |
+| SET all but what filters ask (cuisine, diet, wheelchair, seats, payment, smoking, internet, takeaway, delivery, sockets) | 26.4 % | 23.4 % | 16.6 |
+| SET contacts, texts, links, hours | 17.0 % | 13.3 % | 9.4 |
+| SET overture | 8.0 % | 9.2 % | 6.5 |
+section                      unpacked       stored
+houses                      121692098     98086912
+areas                       370113638    204074373
+  headers                           0      1780455
+  top                               0       783975
+  points                            0      7668291
+  word lists                        0      3655055
+  street starts                     0       627574
+tree                        399216573    213656900
+  of countries, kinds               0     11633253
+pages of the tree              703602       546473
+words of addresses            1609674       555024
+slips                        66637248     14180352
+with the root                   25599        17348
+all                                 0    531117518
+streets reach out of a side of their area: middle 0.018°, 90 % 0.04, most 0.183
+1274175 places, each 2.62 times in the areas
+tree, words: 4638 nodes, 18905461 bytes, 0.19 times each place, 78.3 bytes a place, 52.1 places of 21.5 areas a block
+tree, words: 16591 leaves, 111477981 bytes, 1.09 times each place, 80.2 bytes a place, 83.8 places of 33.7 areas a block
+tree, words: 10502 parts, 71640205 bytes, 0.90 times each place, 62.5 bytes a place, 109.2 places of 18.4 areas a block
+tree, words of countries, kinds: 465 nodes, 1908137 bytes, 0.02 times each place, 80.9 bytes a place, 50.7 places of 17.1 areas a block
+tree, words of countries, kinds: 1909 leaves, 8267687 bytes, 0.13 times each place, 49.0 bytes a place, 88.4 places of 18.3 areas a block
+tree, words of countries, kinds: 421 parts, 1457429 bytes, 0.03 times each place, 34.1 bytes a place, 101.5 places of 8.4 areas a block
+684819 words with 4164828 forms in 3462 sheets
+root, countries, kinds: 8523 bytes, 3346 on their own
+root, areas: 3287 bytes, 3154 on their own
+root, one-letter nodes: 7445 bytes, 5090 on their own

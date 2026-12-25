@@ -1,0 +1,141 @@
+
+### slow: 150 ms there and back, 1.6 Mbit/s, CPU 4x slower
+
+| | 1st search: last letter | each letter | 2nd search: last letter | each letter |
+|---|---|---|---|---|
+| as it is | 825 / 2899 | 1350 / 5558 | 436 / 3541 | 837 / 4741 |
+| as it is: the answer near the map | 773 / 2899 | 1227 / 5558 | 417 / 3541 | 812 / 4741 |
+| no CPU | 785 / 2845 | 1322 / 5250 | 420 / 3406 | 807 / 4861 |
+| no CPU: the answer near the map | 747 / 2845 | 1180 / 5250 | 420 / 3406 | 795 / 4861 |
+| only round trips | 150 / 300 | 150 / 300 | 0 / 300 | 150 / 300 |
+| only round trips: the answer near the map | 150 / 300 | 150 / 300 | 0 / 300 | 150 / 300 |
+
+### Per letter (of the case: only round trips)
+
+| | trips | kB | requests | steps |
+|---|---|---|---|---|
+| search 1, letter 2 | 2 / 3 | 196 / 345 | 17 / 20 | 3 / 4 |
+| search 1, letter 3 | 1 / 2 | 49 / 125 | 4 / 8 | 6 / 9 |
+| search 1, letter 4 and 5 | 2 / 2 | 27 / 193 | 3 / 15 | 6 / 9 |
+| search 1, later letters | 1 / 2 | 11 / 284 | 1 / 21 | 7 / 12 |
+| search 1, the whole search | 14 / 29 | 774 / 2502 | 60 / 201 | 85 / 178 |
+| search 2, letter 2 | 2 / 2 | 123 / 188 | 12 / 13 | 3 / 3 |
+| search 2, letter 3 | 1 / 2 | 40 / 91 | 3 / 7 | 6 / 9 |
+| search 2, letter 4 and 5 | 1 / 2 | 19 / 176 | 1 / 11 | 6 / 9 |
+| search 2, later letters | 1 / 2 | 5 / 211 | 1 / 18 | 7 / 11 |
+| search 2, the whole search | 16 / 34 | 801 / 2660 | 77 / 205 | 109 / 227 |
+CPU a letter, search 1, 4x: 38 / 64 ms
+CPU a letter, search 2, 4x: 42 / 68 ms
+
+### What is loaded, kB in the mean
+
+| | 1st search: letter 2 | later letters | 2nd search: letter 2 | later letters |
+|---|---|---|---|---|
+| near, areas | 112 | 337 | 33 | 369 |
+| near, tree | 74 | 250 | 59 | 298 |
+| near, pages | 27 | 29 | 25 | 34 |
+| far, areas | 0 | 32 | 0 | 39 |
+| airports, tree | 0 | 34 | 0 | 36 |
+| near, houses | 0 | 4 | 0 | 24 |
+| far, tree | 0 | 1 | 0 | 15 |
+| far, houses | 0 | 3 | 0 | 5 |
+| airports, pages | 0 | 3 | 0 | 0 |
+| far, slips | 0 | 0 | 0 | 3 |
+| far, pages | 0 | 0 | 0 | 2 |
+| near, slips | 0 | 0 | 0 | 2 |
+memory of the module after search 1: 11 / 28 MB (middle / most)
+memory of the module after search 2: 21 / 54 MB (middle / most)
+
+### slow: 150 ms there and back, 1.6 Mbit/s, CPU 4x slower
+
+| | 1st search: last letter | each letter | 2nd search: last letter | each letter |
+|---|---|---|---|---|
+| as it is | 682 / 2958 | 1148 / 4102 | 361 / 2538 | 578 / 3738 |
+| as it is: the answer near the map | 513 / 2958 | 1015 / 4102 | 336 / 2538 | 545 / 3738 |
+| no CPU | 623 / 2735 | 1093 / 4138 | 285 / 2151 | 562 / 3590 |
+| no CPU: the answer near the map | 515 / 2735 | 968 / 4138 | 285 / 2151 | 539 / 3590 |
+| only round trips | 150 / 300 | 150 / 300 | 0 / 300 | 150 / 300 |
+| only round trips: the answer near the map | 150 / 300 | 150 / 300 | 0 / 300 | 150 / 300 |
+
+### Per letter (of the case: only round trips)
+
+| | trips | kB | requests | steps |
+|---|---|---|---|---|
+| search 1, letter 2 | 2 / 3 | 176 / 283 | 17 / 20 | 3 / 4 |
+| search 1, letter 3 | 1 / 2 | 40 / 92 | 4 / 8 | 6 / 9 |
+| search 1, letter 4 and 5 | 2 / 2 | 22 / 152 | 3 / 15 | 6 / 9 |
+| search 1, later letters | 1 / 2 | 10 / 230 | 1 / 21 | 7 / 12 |
+| search 1, the whole search | 14 / 29 | 635 / 2058 | 60 / 201 | 85 / 178 |
+| search 2, letter 2 | 2 / 2 | 107 / 157 | 12 / 13 | 3 / 3 |
+| search 2, letter 3 | 1 / 2 | 34 / 80 | 3 / 7 | 6 / 9 |
+| search 2, letter 4 and 5 | 1 / 2 | 18 / 110 | 1 / 10 | 6 / 9 |
+| search 2, later letters | 1 / 3 | 3 / 165 | 1 / 18 | 7 / 11 |
+| search 2, the whole search | 16 / 34 | 661 / 2032 | 77 / 203 | 109 / 227 |
+CPU a letter, search 1, 4x: 33 / 59 ms
+CPU a letter, search 2, 4x: 35 / 72 ms
+
+### What is loaded, kB in the mean
+
+| | 1st search: letter 2 | later letters | 2nd search: letter 2 | later letters |
+|---|---|---|---|---|
+| near, areas | 93 | 270 | 22 | 277 |
+| near, tree | 64 | 212 | 53 | 247 |
+| near, pages | 27 | 29 | 25 | 34 |
+| airports, tree | 0 | 29 | 0 | 30 |
+| far, areas | 0 | 28 | 0 | 29 |
+| near, houses | 0 | 4 | 0 | 25 |
+| far, tree | 0 | 1 | 0 | 13 |
+| far, houses | 0 | 3 | 0 | 5 |
+| airports, pages | 0 | 3 | 0 | 0 |
+| far, slips | 0 | 0 | 0 | 3 |
+| far, pages | 0 | 0 | 0 | 2 |
+| near, slips | 0 | 0 | 0 | 2 |
+memory of the module after search 1: 10 / 27 MB (middle / most)
+memory of the module after search 2: 22 / 52 MB (middle / most)
+
+### slow: 150 ms there and back, 1.6 Mbit/s, CPU 4x slower
+
+| | 1st search: last letter | each letter | 2nd search: last letter | each letter |
+|---|---|---|---|---|
+| as it is | 647 / 2901 | 1108 / 3960 | 351 / 2244 | 566 / 3237 |
+| as it is: the answer near the map | 534 / 2901 | 963 / 3960 | 340 / 2244 | 538 / 3237 |
+| no CPU | 531 / 2772 | 1001 / 3972 | 284 / 2286 | 529 / 2969 |
+| no CPU: the answer near the map | 514 / 2772 | 900 / 3972 | 284 / 2286 | 512 / 2969 |
+| only round trips | 150 / 300 | 150 / 300 | 0 / 300 | 150 / 300 |
+| only round trips: the answer near the map | 150 / 300 | 150 / 300 | 0 / 300 | 150 / 300 |
+
+### Per letter (of the case: only round trips)
+
+| | trips | kB | requests | steps |
+|---|---|---|---|---|
+| search 1, letter 2 | 2 / 3 | 173 / 273 | 17 / 20 | 3 / 4 |
+| search 1, letter 3 | 1 / 2 | 39 / 89 | 4 / 8 | 6 / 9 |
+| search 1, letter 4 and 5 | 2 / 2 | 21 / 148 | 3 / 15 | 6 / 9 |
+| search 1, later letters | 1 / 2 | 10 / 223 | 1 / 21 | 7 / 12 |
+| search 1, the whole search | 14 / 29 | 617 / 1997 | 60 / 201 | 85 / 178 |
+| search 2, letter 2 | 2 / 2 | 104 / 153 | 12 / 13 | 3 / 3 |
+| search 2, letter 3 | 1 / 2 | 34 / 78 | 3 / 7 | 6 / 9 |
+| search 2, letter 4 and 5 | 1 / 2 | 17 / 108 | 1 / 10 | 6 / 9 |
+| search 2, later letters | 1 / 3 | 3 / 161 | 1 / 18 | 7 / 12 |
+| search 2, the whole search | 16 / 34 | 646 / 1976 | 77 / 203 | 109 / 227 |
+CPU a letter, search 1, 4x: 37 / 59 ms
+CPU a letter, search 2, 4x: 41 / 68 ms
+
+### What is loaded, kB in the mean
+
+| | 1st search: letter 2 | later letters | 2nd search: letter 2 | later letters |
+|---|---|---|---|---|
+| near, areas | 90 | 264 | 21 | 272 |
+| near, tree | 62 | 207 | 51 | 240 |
+| near, pages | 27 | 29 | 25 | 34 |
+| far, areas | 0 | 28 | 0 | 29 |
+| airports, tree | 0 | 27 | 0 | 28 |
+| near, houses | 0 | 4 | 0 | 25 |
+| far, tree | 0 | 1 | 0 | 13 |
+| far, houses | 0 | 3 | 0 | 5 |
+| airports, pages | 0 | 3 | 0 | 0 |
+| far, slips | 0 | 0 | 0 | 3 |
+| far, pages | 0 | 0 | 0 | 2 |
+| near, slips | 0 | 0 | 0 | 2 |
+memory of the module after search 1: 10 / 26 MB (middle / most)
+memory of the module after search 2: 21 / 38 MB (middle / most)
