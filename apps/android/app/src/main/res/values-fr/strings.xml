@@ -399,6 +399,20 @@
     <string name="ifMissedNone">Si vous manquez %1$s : aucun autre trajet dans la journée qui suit</string>
     <string name="ifMissedMidnight">Aucun trajet ultérieur n’arrive avant minuit.</string>
     <string name="ifMissedLongDistance">Si un retard ou une suppression en est la cause, vous pouvez alors continuer en IC ou ICE même avec un billet valable seulement en transport régional, comme le Deutschlandticket : achetez un billet et demandez le remboursement, jusqu’à 120 €.</string>
+    <string name="tripLive">Horaires en temps réel, à %1$s</string>
+    <string name="tripPartlyLive">Horaires en temps réel pour une partie du trajet, à %1$s</string>
+    <string name="tripNotLive">Pas de temps réel, horaires théoriques seulement (à %1$s)</string>
+    <string name="tripStale">Impossible d’actualiser les horaires. Ils datent de %1$s.</string>
+    <string name="tripDepartureChanged">%1$s part maintenant de %2$s à %3$s au lieu de %4$s.</string>
+    <string name="tripPlatform">Départ de %1$s : %2$s.</string>
+    <string name="tripPlatformChanged">Départ de %1$s : maintenant %2$s au lieu de %3$s.</string>
+    <string name="tripArrivalChanged">Vous arrivez maintenant à %1$s au lieu de %2$s.</string>
+    <string name="tripChangeFails">La correspondance à %1$s n’est plus possible : %2$s part à %3$s, mais vous ne pouvez y être qu’à %4$s.</string>
+    <string name="tripRideCancelled">%1$s au départ de %2$s est supprimé.</string>
+    <string name="tripStopSkipped">%1$s ne s’arrête pas à %2$s.</string>
+    <string name="tripGoOnWith">Prenez plutôt %1$s à %2$s : arrivée à %3$s.</string>
+    <string name="tripSearchAgain">Chercher d’autres trajets</string>
+    <string name="tripNoTimeToChange">Pas assez de temps pour changer</string>
     <string name="stepFree">Sans marches</string>
     <string name="regionalOnly">Régional uniquement</string>
     <string name="fewerTransfers">Moins de correspondances</string>
@@ -843,8 +857,50 @@
     <string name="exportGPX">Exporter les lieux enregistrés (GPX)</string>
     <string name="transferSend">Envoyer vers un autre appareil</string>
     <string name="transferTooLong">Trop de lieux pour un lien. Utilisez plutôt l\'exportation dans un fichier.</string>
-    <string name="importPlaces">Importer des lieux (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s lieux importés.</string>
+    <string name="importPlaces">Importer des lieux</string>
+    <string name="importHint">Depuis Google Maps : sur takeout.google.com, choisissez « Enregistré » et « Maps (vos adresses) », puis ouvrez le fichier ZIP ici. Les fichiers d’autres applications fonctionnent aussi : KML, KMZ, GPX, GeoJSON ou CSV avec coordonnées.</string>
+    <string name="importReading">Lecture du fichier…</string>
+    <plurals name="importReady">
+        <item quantity="one">%d lieu prêt</item>
+        <item quantity="many">%d lieux prêts</item>
+        <item quantity="other">%d lieux prêts</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d lieu connu seulement à peu près</item>
+        <item quantity="many">%d lieux connus seulement à peu près</item>
+        <item quantity="other">%d lieux connus seulement à peu près</item>
+    </plurals>
+    <string name="importRoughHint">Le fichier n’indique que la zone. Ces lieux peuvent être décalés de quelques kilomètres et ne sont importés que si vous les cochez.</string>
+    <string name="importRoughAddress">Position approximative</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d lieu sans position</item>
+        <item quantity="many">%d lieux sans position</item>
+        <item quantity="other">%d lieux sans position</item>
+    </plurals>
+    <string name="importMissingHint">Ils ne sont pas importés. Vous pouvez les rechercher et les enregistrer vous-même.</string>
+    <string name="importAll">Tout sélectionner</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">Le fichier ne donne pas la position exacte de %d lieu. La recherche d’OpenWebMap peut le trouver. Pour cela, son nom, son adresse et sa zone approximative sont envoyés à notre serveur, mais pas vos notes ni vos listes. Google n’est pas interrogé.</item>
+        <item quantity="many">Le fichier ne donne pas la position exacte de %d lieux. La recherche d’OpenWebMap peut les trouver. Pour cela, leurs noms, adresses et zones approximatives sont envoyés à notre serveur, mais pas vos notes ni vos listes. Google n’est pas interrogé.</item>
+        <item quantity="other">Le fichier ne donne pas la position exacte de %d lieux. La recherche d’OpenWebMap peut les trouver. Pour cela, leurs noms, adresses et zones approximatives sont envoyés à notre serveur, mais pas vos notes ni vos listes. Google n’est pas interrogé.</item>
+    </plurals>
+    <string name="importLookup">Rechercher les positions</string>
+    <string name="importLookingUp">%1$s sur %2$s recherchés…</string>
+    <string name="importLookupStop">Arrêter</string>
+    <string name="importLookupFailed">La recherche est injoignable pour le moment.</string>
+    <plurals name="importSave">
+        <item quantity="one">Importer %d lieu</item>
+        <item quantity="many">Importer %d lieux</item>
+        <item quantity="other">Importer %d lieux</item>
+    </plurals>
+    <string name="importShapes">Les lignes, traces et surfaces du fichier ne peuvent pas être enregistrées comme lieux.</string>
+    <string name="importTooBig">Un fichier est trop volumineux. Dans Google Takeout, choisissez seulement « Enregistré » et « Maps (vos adresses) ».</string>
+    <string name="importDamaged">Une partie d’un fichier n’a pas pu être lue : il peut manquer des lieux. Si c’est un fichier ZIP, décompressez-le et choisissez les fichiers qu’il contient.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d lieu importé.</item>
+        <item quantity="many">%d lieux importés.</item>
+        <item quantity="other">%d lieux importés.</item>
+    </plurals>
     <string name="importNone">Aucun nouveau lieu trouvé dans ce fichier.</string>
     <string name="importFull">Vos lieux enregistrés sont pleins (%1$s au maximum) : %2$s importés, %3$s n\'ont plus de place.</string>
     <string name="transferTitle">Lieux d\'un autre appareil</string>
