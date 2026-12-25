@@ -2265,6 +2265,7 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("nameSave").performClick()
         compose.waitUntil(5_000) { saved().ownLabel == "Meeting point" }
         waitForText("Meeting point")
+        saveScreen("place-lists")
         // the star would lose all that: "Undo" brings it back
         val before = app.container.places.places.value.saved
         tap("saveButton")
@@ -2292,6 +2293,7 @@ open class AppFlowTest : AppTest() {
         waitForTag("listPlaces")
         rename("🍽️ Eat out")
         waitForText("🍽️ Eat out")
+        saveScreen("saved-list")
         assertEquals(listOf(listOf("Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")), lists())
         // the name of the other list: one list of two, until "Undo"
         rename("sights")
@@ -2302,6 +2304,7 @@ open class AppFlowTest : AppTest() {
 
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("savedList")
+        saveScreen("saved-lists")
         compose.onNodeWithText("Eat out").performClick()
         waitForTag("listPlaces")
         compose.onNodeWithContentDescription(app.getString(R.string.deleteList)).performClick()
