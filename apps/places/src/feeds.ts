@@ -295,6 +295,19 @@ const INFO = {
     pollIntervalS: 3 * HOUR,
     maxAgeS: 3 * DAY,
   },
+  "fuel-es": {
+    name: "Precios de carburantes",
+    country: "ES",
+    publisher: "Ministerio para la Transición Ecológica y el Reto Demográfico",
+    license: "CC BY 4.0",
+    attribution: "Ministerio para la Transición Ecológica y el Reto Demográfico",
+    homepage:
+      "https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4",
+    provides: ["fuel"],
+    pollIntervalS: 3 * HOUR,
+    // (it answered 503 for a while in December 2026)
+    maxAgeS: 2 * DAY,
+  },
   uba: {
     name: "Luftdaten",
     country: "DE",

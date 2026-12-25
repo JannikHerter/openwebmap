@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AirQualityStore } from "../src/air/uba.ts";
 import { ChargingStore, FEEDS } from "../src/charging/store.ts";
 import { askIdle, feedOf, statusOf } from "../src/feeds.ts";
-import type { FeedStation, FuelFeed } from "../src/fuel/feeds.ts";
+import { type FeedStation, FUEL_FEEDS, type FuelFeed } from "../src/fuel/feeds.ts";
 import { PackedStations } from "../src/fuel/packed.ts";
 import { FuelStore } from "../src/fuel/store.ts";
 import { ParkingStore } from "../src/parking.ts";
@@ -133,6 +133,11 @@ describe("the feeds' status", () => {
     await store.refreshFeeds(() => {});
     const it = statusOf([store]).find((s) => s.id === "fuel-it");
     expect(it?.lastError).toContain("HTTP 503");
+  });
+
+  it("knows the publisher of every country's fuel prices", () => {
+    const store = new FuelStore("test", down, () => FUEL_FEEDS.map((f) => f.country));
+    for (const status of statusOf([store])) expect(status.publisher, status.id).toBeTruthy();
   });
 });
 
