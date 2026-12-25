@@ -3584,12 +3584,14 @@ open class AppFlowTest : AppTest() {
         val sure = app.getString(R.string.chancesSure, "").trim()
         waitForText(sure)
         compose.onNodeWithTag("itinerary-0").assertTextContains(sure, substring = true)
+        scrollToInSheet("itinerary-0")
         saveScreen("transit-chances")
         tap("itinerary-0")
         waitForTag("arrivalNote")
         saveScreen("transit-chances-trip")
         pressBack()
         waitForTag("itinerary-0")
+        tap("optionsChip")
         tap("chances")
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.chances }
         // a bike along: only trips that carry bikes, and how that is known said below
