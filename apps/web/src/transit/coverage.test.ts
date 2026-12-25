@@ -62,7 +62,6 @@ describe("outsideTransitCoverage", () => {
       [-6.2471, 53.3532], // Dublin
       [12.5683, 55.6761], // Copenhagen
       [25.2797, 54.6872], // Vilnius
-      [24.7454, 59.4372], // Tallinn
       [33.3823, 35.1656], // Nicosia (Cyprus has no trains)
     ];
     expect(outsideTransitCoverage(wholeCountry)).toBeUndefined();

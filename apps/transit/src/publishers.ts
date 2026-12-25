@@ -63,11 +63,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs",
   },
   {
-    name: "Regionaal- ja Põllumajandusministeerium",
-    licence: "open data",
-    url: "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed",
-  },
-  {
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/",

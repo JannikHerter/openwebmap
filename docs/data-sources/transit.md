@@ -176,9 +176,8 @@ import would never run.
 | `pt-carris-metropolitana`, `pt-cascais` | [Carris Metropolitana](https://github.com/carrismetropolitana/gtfs), [Cascais Próxima](https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/) | [Lisbon's region](#spain-portugal-italy-and-poland): buses | CC BY 4.0 | some days | not used |
 | `it-roma`, `it-milano`, `it-genova`, `it-calabria`, `it-lecce`, `it-trento`, `it-toscana-tft` | [Rome](https://www.dati.gov.it/view-dataset/dataset?id=5bb208ed-e7ce-48c7-afc4-bf8dd15ea6fc), [Milan](https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79), [Genoa](https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee), [Calabria](https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536), [Lecce](https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b), [Trento](https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572), [Tuscany](https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb) | [Italy](#spain-portugal-italy-and-poland): city transport, Calabria's buses, two bus lines at Arezzo; no trains | CC BY 4.0 | daily to twice a year | not used |
 | `pl-krakow-a`, `pl-krakow-m`, `pl-krakow-t`, `pl-gdansk`, `pl-szczecin` | [Kraków](https://gtfs.ztp.krakow.pl/), [Gdańsk](https://ckan.multimediagdansk.pl/dataset/tristar), [Szczecin](https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs) | [Poland](#spain-portugal-italy-and-poland): city buses and trams; no trains | CC BY 4.0, Szczecin CC0 1.0 | daily to weekly | Szczecin's |
-| `pl-warszawa`, `pl-lodz`, `pl-gdynia` | [ZTM](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/), [Łódź](https://otwarte.miasto.lodz.pl/transport_komunikacja/), [Gdynia](https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow) | [City transport](#warsaw-łódź-gdynia-budapest-and-estonia), Warsaw's without its metro | [Warsaw's](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/) and [Łódź's own terms](https://otwarte.miasto.lodz.pl/), Gdynia CC BY 4.0 | daily to weekly | Łódź: delays, alerts; Gdynia: delays |
-| `hu-bkk` | [BKK](https://opendata.bkk.hu/data-sources) | [Budapest](#warsaw-łódź-gdynia-budapest-and-estonia): all city transport with the metro and HÉV | CC BY 4.0 | daily | needs a key |
-| `ee` | [Ministry of Regional Affairs and Agriculture](https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed) | [Estonia](#warsaw-łódź-gdynia-budapest-and-estonia): everything | [open data](https://www.agri.ee/avaandmed) | daily | none |
+| `pl-warszawa`, `pl-lodz`, `pl-gdynia` | [ZTM](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/), [Łódź](https://otwarte.miasto.lodz.pl/transport_komunikacja/), [Gdynia](https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow) | [City transport](#warsaw-łódź-gdynia-and-budapest), Warsaw's without its metro | [Warsaw's](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/) and [Łódź's own terms](https://otwarte.miasto.lodz.pl/), Gdynia CC BY 4.0 | daily to weekly | Łódź: delays, alerts; Gdynia: delays |
+| `hu-bkk` | [BKK](https://opendata.bkk.hu/data-sources) | [Budapest](#warsaw-łódź-gdynia-and-budapest): all city transport with the metro and HÉV | CC BY 4.0 | daily | needs a key |
 | `dk` | [Rejseplanen](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs) | [Denmark](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | about every two weeks | not open |
 | `lt` | [Lithuanian Transport Safety Administration](https://data.gov.lt/datasets/1929/) | [Lithuania](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | daily | none |
 | `bg-sofia` | [Sofia Municipality](https://www.sofia.bg/bg/transport-data) | [Sofia](#denmark-lithuania-sofia-and-cyprus): city transport with the metro | CC BY 4.0 | daily | delays, alerts |
@@ -606,7 +605,7 @@ Only what is open, read on 2026-12-24:
 | ES | Renfe's trains, long-distance to suburban; Barcelona's FGC; buses of Madrid and its region, Valencia, Málaga, Mallorca (with metro and trains); Madrid's light rail; Bilbao's metro | Madrid's metro, Barcelona's metro and buses, most cities; Iryo and Ouigo |
 | PT | Lisbon's region (Carris Metropolitana), Cascais | **all trains**, Lisbon's metro and city buses, Porto |
 | IT | Rome, Milan, Genoa, Calabria, Lecce, Trento's city, Arezzo | **all trains** but those in the neighbours' files; every other city |
-| PL | Kraków, Gdańsk, Szczecin; [Warsaw, Łódź and Gdynia](#warsaw-łódź-gdynia-budapest-and-estonia) | **all trains** but those in the neighbours' files; Warsaw's metro, the other cities |
+| PL | Kraków, Gdańsk, Szczecin; [Warsaw, Łódź and Gdynia](#warsaw-łódź-gdynia-and-budapest) | **all trains** but those in the neighbours' files; Warsaw's metro, the other cities |
 
 - **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Portugal, Italy or Poland, and in Slovakia, Croatia, Serbia and Bulgaria, says that most
   trains are missing and there may be one (`noTrains` in both coverage lists). In Spain and Austria it's the other way round: trains, but few cities (`noCities`).
@@ -654,7 +653,7 @@ Read, counted and tried on 2026-12-24 and 25 (Tuesday, 12 January 2027):
   Android 0.8.0 and older don't open that page: their list of publishers is part of the app, so it lacks the logo and the publishers of every country added since.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
-### Warsaw, Łódź, Gdynia, Budapest and Estonia
+### Warsaw, Łódź, Gdynia and Budapest
 
 Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Warsaw: 29 December):
 
@@ -664,19 +663,15 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Warsaw: 29 Dece
 | Łódź | 9,900 | buses and trams | end of 2027 |
 | Gdynia | 4,900 | buses and trolleybuses | 22 February 2027 |
 | Budapest | 39,500 | metro, HÉV, trams, trolleybuses, buses, boats | 1 February 2027 |
-| EE | 16,100 | everything: buses, Tallinn's trams, Elron's 219 trains, ferries, the flights to the islands | 2032, new daily |
 
-- **The note** for Poland, Hungary, Portugal, Italy and the others without trains says now that some cities' metros are missing too (`noTrains`). Estonia has none.
+- **The note** for Poland, Hungary, Portugal, Italy and the others without trains says now that some cities' metros are missing too (`noTrains`).
 - **Warsaw's headsigns** have the line in front ("197 -> Cm. Wolski"). The import takes it off when it is the trip's own line: the apps show the line already.
 - **Warsaw's metro** isn't in ZTM's file, its file server has only the same files by date, and Poland's portal dane.gov.pl doesn't answer from here (2026-12-25). Another project's conversion has it, but
   we use publishers' files. So a trip along the metro shows the bus or tram beside it, and the note under the trips says that there may be a metro.
 - **Live data** fits the timetables: on 2026-12-25 all 198 trips of Łódź's delays and all 107 of Gdynia's were in the files of the same hour.
-- **Estonia's counties:** the ministry has one file for each county and city as well. They are `off`: the whole country's file has all of it.
+- **Estonia waits.** The ministry's file has the whole country (16,100 trips a day, trains, trams and ferries included) and is prepared, but `off` until its licence is clear: the ministry's
+  [page on open data](https://www.agri.ee/avaandmed) says free for everyone, without restrictions, another place is said to name CC BY-SA 3.0.
 - **Licences**, read at the publishers on 2026-12-25:
-  - **Estonia:** the [ministry's page on open data](https://www.agri.ee/avaandmed): "Avaandmed on kõigile vabalt ja avalikult kasutamiseks antud digitaalsed masinloetavas vormingus andmed, millel puuduvad
-    kasutamist ja levitamist takistavad piirangud" (for everyone's free use, without restrictions that hinder use and distribution). It links the
-    [transport register's open data](https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed), "vabalt kättesaadavad kõigile huvilistele", and that
-    page the ministry's [table of the files](https://peatus.ee/content/Veebilehest%20ja%20%C3%BChistranspordi%20avaandmetest), with ours in its last row.
   - **Warsaw:** ZTM's [terms](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/) agree to "wykorzystanie danych", "przetwarzanie danych, w tym ich modyfikacji", "publiczne udostępnianie wyników przetwarzania
     danych … w zewnętrznych serwisach i/lub aplikacjach" and "udostępnianie przetworzonych danych innym podmiotom". They ask for no wording of the credit; the apps name "ZTM Warszawa" and link the terms.
     They ask to keep it current ("powinien zapewnić aktualność prezentowanych informacji"). The import loads it anew every day. When that fails, the last good file stays, **for at most ten days**:
