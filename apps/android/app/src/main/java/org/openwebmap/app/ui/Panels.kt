@@ -783,7 +783,7 @@ private fun PlacePanel(
             val state = openState(value, remember(place.lngLat) { zoneAt(place.lngLat) })?.second
             val text = displayHours(value, locale, stringResource(R.string.publicHolidays), stringResource(R.string.closedNow))
             val kitchen = stringResource(R.string.kitchen)
-            DetailRow(R.drawable.ic_food, kitchen, if (state == null) "$kitchen: $text" else "$kitchen: $state\n$text", Modifier.testTag("kitchenHours"), onClick = null)
+            DetailRow(R.drawable.ic_food, kitchen, if (state == null) "$kitchen: $text" else "$kitchen: $state\n$text", onClick = null)
         }
         reservation?.let { url ->
             val label = stringResource(R.string.reserveTable, url.host)

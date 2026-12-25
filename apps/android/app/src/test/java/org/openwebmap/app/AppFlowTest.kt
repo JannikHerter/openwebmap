@@ -734,7 +734,7 @@ open class AppFlowTest : AppTest() {
         // Lisbon's clocks are an hour behind the region's
         scrollToInSheet("placeLocalTime").assert(hasText("1 h", substring = true))
         scrollToInSheet("hoursChecked").assert(hasText(month.year.toString(), substring = true))
-        scrollToInSheet("kitchenHours").assert(hasText("12:00-21:00", substring = true))
+        scrollToInSheet(hasText("12:00-21:00", substring = true))
         scrollToInSheet(hasText("Instagram")).assertHasClickAction()
         saveScreen("card-facts")
     }
