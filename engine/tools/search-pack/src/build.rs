@@ -1204,7 +1204,15 @@ fn columns(set: &'static str, block: &[u8], places: usize) {
     }
     let mut less = Vec::with_capacity(block.len());
     let mut at = 0;
+    // where packing may begin with new tables of codes: a column of another kind
+    let mut splits: [Vec<usize>; 2] = Default::default();
+    let mut begun: Vec<&str> = Vec::new();
     for (what, from, to) in &marks {
+        if ["ids", "point", "name", "street's names", "OSM id", "extras", "extent"].contains(what) && !begun.contains(what) {
+            begun.push(what);
+            splits[0].push(*from);
+            splits[1].push(less.len() + from - at);
+        }
         let stays = ["x name", "x brand", "x wikidata", "x iata", "x icao"].contains(what)
             || ["cuisine", "diet", "wheelchair", "toilets", "outdoor", "indoor", "internet", "takeaway", "delivery", "smoking", "payment", "socket"]
                 .iter()
@@ -1215,22 +1223,29 @@ fn columns(set: &'static str, block: &[u8], places: usize) {
         }
     }
     less.extend(&block[at..]);
-    SAMPLES.lock().unwrap().push((set, block.to_vec(), less, places));
+    SAMPLES.lock().unwrap().push((set, block.to_vec(), less, splits));
 }
 
-type Sample = (&'static str, Vec<u8>, Vec<u8>, usize);
+type Sample = (&'static str, Vec<u8>, Vec<u8>, [Vec<usize>; 2]);
 static SAMPLES: std::sync::Mutex<Vec<Sample>> = std::sync::Mutex::new(Vec::new());
 
-fn with_dictionary(data: &[u8], dictionary: &[u8]) -> usize {
+/// Packed with new tables of codes at these places.
+fn split(data: &[u8], at: &[usize], dictionary: &[u8]) -> usize {
     let mut c = flate2::Compress::new(flate2::Compression::new(9), false);
     c.set_dictionary(dictionary).unwrap();
     let mut out = Vec::with_capacity(data.len() + 1000);
-    assert_eq!(c.compress_vec(data, &mut out, flate2::FlushCompress::Finish).unwrap(), flate2::Status::StreamEnd);
-    let mut d = flate2::Decompress::new(false);
-    d.set_dictionary(dictionary).unwrap();
-    let mut back = Vec::with_capacity(data.len() + 1000);
-    d.decompress_vec(&out, &mut back, flate2::FlushDecompress::Finish).unwrap();
-    assert!(back == data);
+    let mut from = 0;
+    for to in at {
+        if *to > from {
+            c.compress_vec(&data[from..*to], &mut out, flate2::FlushCompress::Partial).unwrap();
+            assert_eq!(c.total_in() as usize, *to);
+            from = *to;
+        }
+    }
+    assert_eq!(c.compress_vec(&data[from..], &mut out, flate2::FlushCompress::Finish).unwrap(), flate2::Status::StreamEnd);
+    if dictionary.is_empty() {
+        assert!(mini::inflate::decompress_to_vec(&out).unwrap() == data);
+    }
     out.len()
 }
 
@@ -1244,10 +1259,10 @@ pub fn packers() {
     let samples = std::mem::take(&mut *SAMPLES.lock().unwrap());
     for set in ["areas", "tree"] {
         for (what, all) in [("all details", true), ("without the large details", false)] {
-            let blocks: Vec<(&[u8], usize)> = samples
+            let blocks: Vec<(&[u8], &[usize])> = samples
                 .iter()
                 .filter(|s| s.0 == set)
-                .map(|s| (if all { &s.1[..] } else { &s.2[..] }, s.3))
+                .map(|s| if all { (&s.1[..], &s.3[0][..]) } else { (&s.2[..], &s.3[1][..]) })
                 .collect();
             // what blocks all over the map have, none of them measured (every 100th gives a piece)
             let piece = |i: usize, most: usize| {
@@ -1257,14 +1272,14 @@ pub fn packers() {
             };
             let ten = blocks.len() / 10;
             let dictionary: Vec<u8> = (0..10).flat_map(|i| piece(i * ten, 3200)).copied().collect();
-            let of: Vec<&[u8]> = (0..blocks.len()).filter(|i| i % ten != 0).map(|i| blocks[i].0).collect();
-            let names = ["miniz 9 (now)", "miniz 10", "libdeflate 9", "libdeflate 12", "zopfli", "zlib 9", "zlib 9, a dictionary of 32 kB"];
+            let of: Vec<(&[u8], &[usize])> = (0..blocks.len()).filter(|i| i % ten != 0).map(|i| blocks[i]).collect();
+            let names = ["miniz 9 (now)", "miniz 10", "libdeflate 9", "libdeflate 12", "zlib 9, new tables at the best columns", "zlib 9, at every column", "zlib 9, before names and after streets", "(microseconds for the best)", "names, streets and a dictionary of 32 kB"];
             let next = AtomicUsize::new(0);
-            let sums: Vec<[usize; 7]> = std::thread::scope(|s| {
+            let sums: Vec<[usize; 9]> = std::thread::scope(|s| {
                 let work = || {
-                    let mut sum = [0; 7];
+                    let mut sum = [0; 9];
                     let mut lib = [9, 12].map(|l| libdeflater::Compressor::new(libdeflater::CompressionLvl::new(l).unwrap()));
-                    while let Some(b) = of.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    while let Some((b, splits)) = of.get(next.fetch_add(1, Ordering::Relaxed)) {
                         sum[0] += Packer.pack(b).len();
                         sum[1] += checked(b, mini::deflate::compress_to_vec(b, 10));
                         for (i, c) in lib.iter_mut().enumerate() {
@@ -1273,11 +1288,25 @@ pub fn packers() {
                             out.truncate(n);
                             sum[2 + i] += checked(b, out);
                         }
-                        let mut out = Vec::new();
-                        zopfli::compress(zopfli::Options::default(), zopfli::Format::Deflate, *b, &mut out).unwrap();
-                        sum[4] += checked(b, out);
-                        sum[5] += with_dictionary(b, &[]);
-                        sum[6] += with_dictionary(b, &dictionary);
+                        let from = Instant::now();
+                        let all = split(b, splits, &[]);
+                        let best = |fits: &dyn Fn(usize) -> bool| {
+                            (0..1usize << splits.len())
+                                .filter(|s| fits(*s))
+                                .map(|s| {
+                                    let at: Vec<usize> = splits.iter().enumerate().filter(|(i, _)| s >> i & 1 == 1).map(|x| *x.1).collect();
+                                    split(b, &at, &[])
+                                })
+                                .min()
+                                .unwrap()
+                        };
+                        sum[4] += best(&|_| true);
+                        sum[7] += from.elapsed().as_micros() as usize;
+                        sum[5] += all;
+                        // names and streets on their own, the numbers before and after them
+                        let text: Vec<usize> = [2, 4].iter().filter_map(|i| splits.get(*i).copied()).collect();
+                        sum[6] += split(b, &text, &[]);
+                        sum[8] += split(b, &text, &dictionary);
                     }
                     sum
                 };
@@ -1285,7 +1314,7 @@ pub fn packers() {
                 all.into_iter().map(|h| h.join().unwrap()).collect()
             });
             let sum = |i: usize| sums.iter().map(|s| s[i]).sum::<usize>();
-            let raw: usize = of.iter().map(|b| b.len()).sum();
+            let raw: usize = of.iter().map(|b| b.0.len()).sum();
             println!("\n{set}, {what}: {} blocks, {raw} bytes\n\n| packer | bytes | of now |\n|---|---:|---:|", of.len());
             for (i, name) in names.iter().enumerate() {
                 println!("| {name} | {} | {:.1} % |", sum(i), sum(i) as f64 * 100.0 / sum(0) as f64);
