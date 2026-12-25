@@ -21,16 +21,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.isZoneKnown
 import org.openwebmap.app.core.geo.minutesAhead
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.SocialLink
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.hoursChecked
 import java.time.Instant
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -40,13 +45,21 @@ private const val MINUTE_MS = 60_000L
 
 /** "14:05 local time · 1 h behind you", only where the clocks show another time than the phone's (web: PlaceLocalTime.tsx). */
 @Composable
-internal fun PlaceLocalTime(zone: ZoneId, strings: AppStrings, clock: () -> Long) {
+internal fun PlaceLocalTime(at: LngLat, strings: AppStrings, clock: () -> Long) {
+    if (!isZoneKnown(at)) return
+    val zone = remember(at) { zoneAt(at) }
     var now by remember(zone) { mutableLongStateOf(clock()) }
     val ahead = minutesAhead(now, zone)
     if (ahead == 0) return
-    LaunchedEffect(now) {
-        delay(MINUTE_MS - now % MINUTE_MS)
-        now = clock()
+    // from the start again when the app comes back to the screen
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(zone, owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = clock()
+                delay(MINUTE_MS - now % MINUTE_MS)
+            }
+        }
     }
     val span = formatDuration(abs(ahead) * 60.0, strings)
     Text(

@@ -58,11 +58,16 @@ private fun decodeBorder(row: String): Pair<DoubleArray, DoubleArray> {
  */
 fun zoneAt(p: LngLat): ZoneId {
     if (!p.isValid) return REGION_ZONE
-    val letter = GRID_ROWS.getOrNull(floor(p.lat).toInt() - GRID_SOUTH)?.getOrNull(floor(p.lon).toInt() - GRID_WEST)
-        ?: return REGION_ZONE
+    val letter = squareOf(p) ?: return REGION_ZONE
     // capital: all of the square
     return if (letter in 'A'..'Z') gridZones[letter - 'A'] else zoneByBorders(p)
 }
+
+private fun squareOf(p: LngLat): Char? =
+    GRID_ROWS.getOrNull(floor(p.lat).toInt() - GRID_SOUTH)?.getOrNull(floor(p.lon).toInt() - GRID_WEST)
+
+/** Whether [zoneAt] knows this point's zone. Outside Europe it guesses: good enough to reckon with, not to show. */
+fun isZoneKnown(p: LngLat): Boolean = p.isValid && squareOf(p) != null
 
 private val gridZones by lazy { GRID_ZONES.map(::zoneNamed) }
 

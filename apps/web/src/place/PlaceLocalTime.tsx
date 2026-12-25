@@ -1,3 +1,4 @@
+import { zoneOfSquare } from "@openwebmap/shared/zone";
 import { useEffect, useState } from "react";
 import { formatDuration, formatTime, minutesAhead } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
@@ -8,7 +9,8 @@ import { useZoneAt } from "../lib/zone.ts";
 export function PlaceLocalTime({ at }: { at: LngLat }) {
   const zone = useZoneAt()(at);
   const now = Math.floor(Date.now() / 60_000) * 60_000;
-  const ahead = minutesAhead(now, zone);
+  // outside Europe the zone is only a guess: good enough to reckon with, not to show
+  const ahead = zoneOfSquare(at) ? minutesAhead(now, zone) : 0;
   const [, tick] = useState(0);
   useEffect(() => {
     if (!ahead) return;

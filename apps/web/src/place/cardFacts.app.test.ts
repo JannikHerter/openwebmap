@@ -75,3 +75,10 @@ test("a place in another time zone shows its clock, which goes on", async () => 
   await vi.advanceTimersByTimeAsync(31_000);
   await waitFor(() => expect(header()).toMatch(/1:06.* local time/));
 });
+
+test("outside Europe, where the zone is only a guess, the card shows no clock", async () => {
+  vi.stubEnv("TZ", "Europe/Lisbon");
+  const { $ } = await openApp("/?place=-74.0060,40.7128&name=New+York");
+  await waitFor(() => expect($(".place-header")?.textContent).toContain("New York"));
+  expect($(".place-header")?.textContent).not.toContain("local time");
+});

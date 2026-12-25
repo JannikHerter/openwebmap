@@ -59,6 +59,8 @@ class ZonesTest {
         assertEquals(REGION_ZONE, zoneAt(LngLat(19.6, 57.2)))
         assertEquals(ZoneId.of("Europe/Athens"), zoneAt(LngLat(23.5, 59.6)))
         assertEquals(REGION_ZONE, zoneAt(LngLat(139.7, 35.7)))
+        assertFalse(isZoneKnown(LngLat(139.7, 35.7)))
+        assertTrue(isZoneKnown(LngLat(-9.1, 38.7)))
         assertEquals(REGION_ZONE, zoneAt(LngLat(Double.NaN, 50.0)))
     }
 

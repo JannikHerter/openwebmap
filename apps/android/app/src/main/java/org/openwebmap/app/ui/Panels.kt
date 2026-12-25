@@ -174,6 +174,7 @@ import org.openwebmap.app.core.text.placeShareText
 import org.openwebmap.app.core.text.simpleSchedule
 import org.openwebmap.app.core.text.socialLinks
 import org.openwebmap.app.core.text.tidyInstruction
+import org.openwebmap.app.core.text.webUrl
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.data.Prefs
@@ -706,7 +707,7 @@ private fun PlacePanel(
                 )
                 if (here != null && !place.isMyLocation) PlaceTime(vm, place, prefs, here)
             }
-            if (!place.isMyLocation) PlaceLocalTime(remember(place.lngLat) { zoneAt(place.lngLat) }, vm.strings, vm::now)
+            if (!place.isMyLocation) PlaceLocalTime(place.lngLat, vm.strings, vm::now)
         }
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
         val reservation = remember(place) { reservationUrl(place) }
@@ -724,7 +725,7 @@ private fun PlacePanel(
         val hours = place.tags["opening_hours"]
         // OSM's numbers, else the Wikidata item's (web: cardPhones)
         val phones = remember(place, contact) { cardPhones(place, contact) }
-        val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        val website = webUrl(place.tags["website"] ?: place.tags["contact:website"])
         val menu = menuUrl(place.tags)
         // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (web: the
         // card's "Add the menu"). Only for a mapped place whose details are known: a place from
