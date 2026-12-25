@@ -104,12 +104,11 @@ jobs:
       - run: |
           mkdir -p out w k; scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           gh release download trial-transit-countries -p 'g23-feeds.tar.*' -D k; cat k/g23-feeds.tar.* | tar -x; rm -r k
-          for i in gb-wales gb-north-east gb-east-anglia gb-east-midlands gb-north-west it-milano pl-gdansk; do
-            f=data/transit/feeds/$i.gtfs.zip; [[ -s $f ]] || { echo "no $i"; continue; }
+          one() { i=$1; f=data/transit/feeds/$i.gtfs.zip; [[ -s $f ]] || { echo "no $i"; return; }
             for m in a b; do s=$SECONDS; x=(); [[ $m == a ]] || x=(--same-trips merge)
-              /usr/bin/time -f "%M KB" python3 -I scripts/data/transit-prepare-feed.py $f w/$m/$i --first-day 2026-12-25 --days 60 "${x[@]}" 2>&1 | grep -E "KB|stop_times|another"; echo "$i $m $((SECONDS - s)) s"; done
-            python3 -I trial/rides.py w/a/$i w/b/$i; rm -rf w/a w/b
-          done 2>&1 | tee out/rides.txt
+              /usr/bin/time -f "%M KB" python3 -I scripts/data/transit-prepare-feed.py $f w/$i/$m/$i --first-day 2026-12-25 --days 60 "${x[@]}" 2>&1 | grep -E "KB|stop_times|shapes.txt|another|stay as"; echo "$i $m $((SECONDS - s)) s, shapes $(du -m w/$i/$m/$i/shapes.txt 2>/dev/null | cut -f1) MB"; done
+            python3 -I trial/rides.py w/$i/a/$i w/$i/b/$i; rm -rf w/$i; }
+          export -f one; mkdir -p w; for i in gb-wales gb-north-east gb-east-anglia gb-east-midlands gb-yorkshire gb-west-midlands gb-north-west fi no se ie it-roma pt-carris-metropolitana; do mkdir -p w/$i/a w/$i/b; echo $i; done | xargs -P2 -I{} bash -c 'one {} >out/{}.txt 2>&1'; cat out/*.txt
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: rides, path: out, retention-days: 1 }

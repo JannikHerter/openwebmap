@@ -9,6 +9,7 @@ def rows(d, n):
         for x in r:
             if x: yield dict(zip(h, x))
 def load(d):
+    """(day, everything of the ride): a ride is a trip, or the trips of a block that are joined on that day, as MOTIS does it."""
     on = collections.defaultdict(set); D = lambda s: dt.date(int(s[:4]), int(s[4:6]), int(s[6:8]))
     for r in rows(d, "calendar.txt"):
         for i in range((HI - LO).days + 1):
@@ -19,12 +20,30 @@ def load(d):
         if 0 <= i <= (HI - LO).days: (on[r["service_id"]].add if r["exception_type"].strip() == "1" else on[r["service_id"]].discard)(i)
     calls = collections.defaultdict(list)
     for r in rows(d, "stop_times.txt"):
-        t = r.pop("trip_id"); s = r.pop("stop_sequence"); calls[t].append((int(s), hashlib.blake2b(repr(sorted(r.items())).encode(), digest_size=8).digest()))
-    out = collections.Counter(); days = collections.Counter()
+        t = r.pop("trip_id"); s = int(r.pop("stop_sequence")); calls[t].append((s, r["stop_id"], r["departure_time"].strip().zfill(8), hashlib.blake2b(repr(sorted(r.items())).encode(), digest_size=8).digest()))
+    out = collections.Counter(); block = collections.defaultdict(list)
+    pts = {}
+    for r in rows(d, "shapes.txt"): i = r.pop("shape_id"); pts[i] = hashlib.blake2b(pts.get(i, b"") + repr(sorted(r.items())).encode(), digest_size=8).digest()
     for r in rows(d, "trips.txt"):
-        t = r.pop("trip_id"); s = r.pop("service_id"); r.pop("vehicle_journey_code", 0); b = r.pop("block_id", "")
-        c = b"".join(x for _, x in sorted(calls.get(t, [])))
-        k = hashlib.blake2b(repr(sorted(r.items())).encode() + c, digest_size=12).digest()
-        for i in on.get(s, ()): out[k, i] += 1
+        t = r.pop("trip_id"); s = r.pop("service_id"); [r.pop(c, 0) for c in ("vehicle_journey_code", "x_trip_desc", "x_shape_id_order")]; b = r.pop("block_id", "")
+        if "shape_id" in r: r["shape_id"] = pts.get(r["shape_id"], r["shape_id"] and "none")
+        c = sorted(calls.pop(t, []))
+        if not c: continue
+        k = hashlib.blake2b(repr(sorted(r.items())).encode() + b"".join(x[3] for x in c), digest_size=12).digest()
+        if b: block[b].append((c[0][2], k, c[0][1], c[-1][1], on.get(s, set())))
+        else:
+            for i in on.get(s, ()): out[hashlib.blake2b(k, digest_size=12).digest(), i] += 1
+    for v in block.values():
+        v.sort(key=lambda x: x[:2])
+        for i in set().union(*(x[4] for x in v)):
+            left = [x for x in v if i in x[4]]; used = [False] * len(left)
+            for n, x in enumerate(left):
+                if used[n]: continue
+                ride, end, at = x[1], x[3], n
+                while True:
+                    m = next((m for m in range(at + 1, len(left)) if left[m][2] == end), None)
+                    if m is None: break
+                    used[m] = True; ride += left[m][1]; end = left[m][3]; at = m
+                out[hashlib.blake2b(ride, digest_size=12).digest(), i] += 1
     return out
 a, b = load(sys.argv[1]), load(sys.argv[2]); print(os.path.basename(sys.argv[1]), len(a), "rides,", len(a.keys() - b.keys()), "missing,", len(b.keys() - a.keys()), "new; several at once:", sum(v > 1 for v in a.values()), "->", sum(v > 1 for v in b.values()))
