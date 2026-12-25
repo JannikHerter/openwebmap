@@ -2773,6 +2773,9 @@ open class AppFlowTest : AppTest() {
         assertEquals(asked, tripsAsked())
     }
 
+    /** Whether the panel is beside the map: a place opened over a trip is a small card there. */
+    private fun panelBesideMap() = app.resources.configuration.screenWidthDp >= org.openwebmap.app.ui.SIDE_PANEL_MIN_WIDTH_DP
+
     @Test
     fun aSpotTappedOverATripOpensItsCardAndCanBecomeAStop() {
         launch()
@@ -2794,7 +2797,7 @@ open class AppFlowTest : AppTest() {
         assertTrue(vm.ui.value.routes.isNotEmpty())
         saveScreen("card-over-trip")
         // beside a side panel it is a small card: the trip stays in the panel, until its details are asked for
-        val beside = app.resources.configuration.screenWidthDp >= org.openwebmap.app.ui.SIDE_PANEL_MIN_WIDTH_DP
+        val beside = panelBesideMap()
         assertEquals(beside, compose.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty())
         if (beside) {
             tap("placeDetails")
@@ -2975,6 +2978,11 @@ open class AppFlowTest : AppTest() {
         tap("directRentals")
         waitForText("DemoRad")
         compose.runOnIdle { model.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
+        if (panelBesideMap()) {
+            waitForTag("tripCard")
+            waitForText("DemoRad")
+            tap("placeDetails")
+        }
         waitForTag("placePanel")
         assertEquals("DemoRad", model.ui.value.visiblePlan?.itineraries?.singleOrNull()?.legs?.getOrNull(1)?.rentalSystem)
         tap("directionsButton")
