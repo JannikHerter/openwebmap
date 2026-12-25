@@ -984,7 +984,9 @@ GENERATION=data-20261203-2004 scripts/data/region-update.sh wait graph   # only 
 ```
 
 Afterwards the next run without a step would go on with that older release. Begin a new update instead:
-`region-update.sh start`. (After `graph-back` a run without a step refuses by itself.)
+`region-update.sh start`. (After `graph-back` a run without a step refuses by itself.) The graph you left is still in
+`data/valhalla-previous` then: delete it first when you don't want it any more (`scripts/data/packed-files.sh drop
+data/valhalla-previous`), or the new update stops at its step `graph`.
 
 The graph alone needs the free disk of its row in the table below, because the graph you leave stays until the end. The previous basemap isn't in a release. Until the step `offline` has
 listed new regions, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.

@@ -191,9 +191,10 @@ start() {
   [[ -z ${REGION_BBOX:-} ]] || inputs+=("bbox=$REGION_BBOX")
   mkdir -p "$STATE/$new"
   release start "$repo" "$new" "$STATE/$new/state.json" "${inputs[@]}"
-  rm -f "$STATE/went-back"
   generation=$new RUN="$STATE/$new"
   echo "$generation" >"$STATE/current"
+  # (after it: a cut between the two must not leave the graph they left current and unmarked)
+  rm -f "$STATE/went-back"
 }
 
 wait_for_it() {
@@ -359,7 +360,8 @@ graph() {
     bash "$SCRIPTS/build-routing.sh" rollback
   fi
   has_part routing || { log "routing: not part of $generation"; return 0; }
-  ! live_already valhalla-next valhalla || return 0
+  # (the marker too: a run can be cut between the swap and deleting it)
+  if live_already valhalla-next valhalla; then rm -f "$WENT_BACK"; return 0; fi
   [[ ! -e $PREVIOUS ]] ||
     fail "data/valhalla-previous is still there from an update before. Back to it: the step graph-back. Not needed any more: $SCRIPTS/packed-files.sh drop $PREVIOUS"
   # (packed while it downloads, where the host can: then it never lies there plain)
