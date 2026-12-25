@@ -579,6 +579,12 @@ Gutschein 50,00 €`,
       ...["Kürbissuppe, nichts für Vegetarier", "Reispfanne vegan? Leider nein"],
       ...["Gemüsepfanne vegan (nicht möglich)", "Ofenkartoffel vegan gibt es leider nicht"],
       ...["Bratlinge ohne vegane Option", "Wok fast vegan", "Quiche sans option végétarienne"],
+      ...[
+        "Risotto vegan niet beschikbaar",
+        "Lasagne vegane Variante ausverkauft",
+        "Chili teilweise vegan",
+      ],
+      ...["Paella vegan/vegetarisch: nein", "Tarte vegan ✗", "Couscous vegan wird nicht angeboten"],
       ...["Ravioli weder glutenfrei noch vegan", "Tofu für Vegetarier nicht geeignet"],
     ];
     expect(menu(...no)).toEqual(no.map(() => [false, false]));
@@ -588,9 +594,9 @@ Gutschein 50,00 €`,
         ...["Veganes Curry", "Bowl vegan, nicht scharf", "Reis vegan", "Suppe auch noch vegan"],
         ...["Dal nicht nur vegan, auch gut", "Wok vegan nicht scharf", "Pilze nicht scharf vegan"],
         ...["Brownie no added sugar vegan", "Kuchen nicht glutenfrei, vegan"],
-        ...["Bowl weder scharf noch fettig, aber vegan"],
+        ...["Bowl weder scharf noch fettig, aber vegan", "Eintopf vegan ✓"],
       ),
-    ).toEqual([[false, true], [false, true], ...Array(10).fill([true, true])]);
+    ).toEqual([[false, true], [false, true], ...Array(11).fill([true, true])]);
   });
 
   it("doesn't take a closed noon for a lunch menu", () => {
@@ -1198,6 +1204,9 @@ describe("traits", () => {
     expect(traits("Genießen Sie unsere große Sonnenterrasse.")).toEqual({ outdoorSeating: true });
     expect(traits("Hunde sind bei uns herzlich willkommen!")).toEqual({ dogs: true });
     expect(traits("Unser Restaurant ist komplett barrierefrei.")).toEqual({ wheelchair: true });
+    // (some dishes are, "almost vegan" is none)
+    expect(traits("Bei uns findest du teilweise vegane Speisen.")).toEqual({ vegan: true });
+    expect(traits("Unsere Küche ist fast vegan.")).toEqual({});
     expect(
       traits("Erklärung zur Barrierefreiheit: Diese Website ist komplett barrierefrei."),
     ).toEqual({});

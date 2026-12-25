@@ -32,11 +32,11 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     yes: /\bvegan(e[rnms]?|istisch|ist[ie]sche)?\b|\bv[ée]g[ée]talien/i,
     // ("Der Krautsalat ist nicht vegan" is about the salad)
     no: /keine? vegane[rnms]? (\S+ )?(gericht|speise|alternativ|option|k[üu]che|angebot)|vegane (\S+ )?(gerichte|alternativen?|optionen) (\S+ ){0,3}nicht|no vegan (dish|food|option)/i,
-    not: /shirt|riesling|kosmetik|tierversuch|leder|schuh|wimpern|nagellack|tattoo/i,
+    not: /shirt|riesling|kosmetik|tierversuch|leder|schuh|wimpern|nagellack|tattoo|(fast|beinahe|nahezu|almost|nearly|bijna|presque) v[ée]g/i,
   },
   vegetarian: {
     yes: /\bvegetari(sch|er|an|ën|en)|\bv[ée]g[ée]tarien|\bveggie/i,
-    not: /hund|katze/i,
+    not: /hund|katze|(fast|beinahe|nahezu|almost|nearly|bijna|presque) v[ée]g/i,
   },
   glutenFree: {
     yes: /glutenfreie[rnms]? (\S+ )?(gericht|speise|brot|kuchen|pizz|pasta|nudel|variant|option|angebot|br[öo]tchen|teig|bun|boden|burger|pommes|men[üu]|k[üu]che)|(auch|alles|alle \S+) glutenfrei|gluten[- ]free (\S+ )?(option|dish|pizza|pasta|bread|menu)|glutenvrije? (\S+ )?(gerecht|optie|brood|pizza)/i,

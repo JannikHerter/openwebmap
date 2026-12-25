@@ -1,20 +1,20 @@
 /** Words between a "no" and what it denies that are denied themselves: "nicht nur vegan". */
 const ITS_OWN =
-  "nur|only|just|alleen|seulement|scharf|spicy|pikant|pittig|epic|piquant|fleisch|meat|viande|vlees|chicken|zucker|sugar|added|gluten\\p{L}*|vegan\\p{L}*|vegetar\\p{L}*|zu(?!\\p{L})|too";
+  "nur|only|just|tierisch\\p{L}*|animal|alleen|seulement|scharf|spicy|pikant|pittig|epic|piquant|fleisch|meat|viande|vlees|chicken|zucker|sugar|added|gluten\\p{L}*|vegan\\p{L}*|vegetar\\p{L}*|zu(?!\\p{L})|too";
 const NO =
   "nicht|nichts|not|niet|niets|cannot|\\p{L}+n['’]t|non|no|kein\\p{L}*|geen|pas|nie|never|leider|nor|un(?:geeignet|suitable)|ongeschikt";
 /** "nicht X", "not suitable for X", "weder … noch X", "ohne X", "fast X" */
 const before = (what: string) =>
   new RegExp(
-    `(?<!\\p{L})(?:(?:weder|neither|ni)(?!\\p{L})(?:(?!(?<!\\p{L})(?:aber|but|maar|mais)(?!\\p{L}))[^.;()\\n]){0,60}|(?:${NO})(?:\\s+|-)(?:(?!${ITS_OWN})(?:\\p{L}[\\p{L}'’-]*|\\d+\\s?%)\\s+){0,4}|(?:ohne|without|sans|zonder)\\s+(?:(?:eine?|any|an?|une|een|options?)\\s+)?|(?:fast|beinahe|almost|nearly|bijna|presque)\\s+)(?:${what})\\p{L}*`,
+    `(?<!\\p{L})(?:(?:weder|neither|ni)(?!\\p{L})(?:(?!(?<!\\p{L})(?:aber|but|maar|mais)(?!\\p{L}))[^.;()\\n]){0,60}|(?:${NO})(?:\\s+|-)(?:(?!${ITS_OWN})(?:\\p{L}[\\p{L}'’-]*|\\d+\\s?%)\\s+){0,4}|(?:ohne|without|sans|zonder)\\s+(?:(?:eine?|any|an?|une|een|options?)\\s+)?|(?:fast|beinahe|nahezu|teilweise|almost|nearly|partly|partially|bijna|deels|presque)\\s+)(?:${what})\\p{L}*`,
     "giu",
   );
 const ABLE =
-  "m[öo]glich|verf[üu]gbar|erh[äa]ltlich|lieferbar|bestellbar|machbar|vorhanden|geeignet|possible|available|suitable|mogelijk|verkrijgbaar|leverbaar|geschikt|disponible|adapt[ée]";
+  "m[öo]glich|verf[üu]gbar|erh[äa]ltlich|lieferbar|bestellbar|machbar|vorhanden|geeignet|possible|available|suitable|mogelijk|verkrijgbaar|leverbaar|geschikt|beschikbaar|angeboten|im angebot|offered|disponible|adapt[ée]";
 /** "X: nein", "X? Leider nein", "X (nicht möglich)", "X gibt es leider nicht". But "X nicht scharf" */
 const behind = (what: string) =>
   new RegExp(
-    `(?<!\\p{L})(?:${what})\\p{L}*[\\s:=?(–-]*(?:(?:(?:leider|unfortunately|helaas|malheureusement|h[ée]las)[\\s,]+)?(?:nein|no|nee|non)(?![\\s-]*\\p{L})|(?:\\p{L}+\\s+){0,4}(?:nicht|not|niet|pas|non|nie|never)(?:(?![\\s-]*\\p{L}|\\s+\\d)|\\s+(?:mehr\\s+)?(?:${ABLE}))|(?:leider\\s+)?(?:un(?:geeignet|suitable|available)|ausverkauft|sold out|uitverkocht|[ée]puis[ée]))`,
+    `(?<!\\p{L})(?:${what})\\p{L}*(?:\\s*[/,&+]\\s*(?:vegan|vegetar|v[ée]g[ée]t|gluten)\\p{L}*)*[\\s:=?(–-]*(?:[✗✘❌✖]|(?:(?:leider|unfortunately|helaas|malheureusement|h[ée]las)[\\s,]+)?(?:nein|no|nee|non)(?![\\s-]*\\p{L})|(?:\\p{L}+\\s+){0,4}(?:nicht|not|niet|pas|non|nie|never)(?:(?![\\s-]*\\p{L}|\\s+\\d)|\\s+(?:mehr\\s+)?(?:${ABLE}))|(?:\\p{L}+\\s+){0,3}(?:un(?:geeignet|suitable|available)|ausverkauft|sold out|uitverkocht|[ée]puis[ée]))`,
     "giu",
   );
 

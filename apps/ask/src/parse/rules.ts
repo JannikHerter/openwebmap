@@ -446,6 +446,9 @@ function pieces(asked: Token[]): Piece[] {
         !meaningsOf([before?.text ?? ""]);
       [found, n] = [names(front) || town ? undefined : LEXICON.get("lake"), 1];
     }
+    // ("gerne mit | Parkplatz": the "mit" is the car park's)
+    if (n > 1 && found?.some((m) => m.is === "ideally") && WITH.test(tokens[i + n - 1]?.text ?? ""))
+      n--;
     const size = Math.max(1, n);
     // ("Küchen": then it isn't on a menu, either)
     const other = !n && marked(spelled(first.raw)) && !!meaningsOf([first.text]);
@@ -1597,7 +1600,10 @@ function readStop(
     // "mit Klo in der Nähe": not in it but close by
     // ("Spielplatz in Ulm", "mit WC in der Nähe": near the playground, and not near me)
     const withIt =
-      !stop.find.length && before.length > 0 && WITH.test(parts[0]?.words[0]?.text ?? "");
+      !stop.find.length &&
+      before.length > 0 &&
+      parts.slice(0, i + 1).some((q) => WITH.test(q.words[0]?.text ?? "")) &&
+      !(next && aboutMe(next));
     if (trait?.id === "parking" && withIt && has(next, "nearMe")) {
       stop.traits.push({ id: "parking", ...(optional ? { optional } : {}) });
       i++;
@@ -2608,35 +2614,45 @@ function readSpoken(
   const fare = all.some((p) => has(p, "cuisine") || isDish(p, words));
   // ("Italienisch essen wäre schön", after a restaurant)
   const same = all.every((p) => {
-    const find = (has(p, "kind")?.find ?? before).join();
-    return find === before.join() || (find === W.EATING.join() && before.some(isRestaurant));
+    const find = has(p, "kind")?.find ?? before;
+    return (
+      find.every((f) => before.includes(f)) ||
+      (find.join() === W.EATING.join() && before.some(isRestaurant))
+    );
   });
   // (but "Pizza, am liebsten mit Terrasse", "ideally near the station" may be about anything: only
-  // if nothing else is said)
+  // if nothing else is said. "Italian with a terrace would be nice" is all one wish)
+  const comma = all.some((p, i) => i > 0 && p.words[0]?.comma);
+  const oneWish = !comma && (WHOLE_WISH.test(talk) || ANY_ONE.test(talk));
   const plain =
     price.max === undefined &&
     !clock.said.length &&
     all.every(
       (p) =>
         [has(p, "cuisine"), isDish(p, words), has(p, "ideally"), has(p, "kind")].some(Boolean) ||
+        (oneWish && has(p, "trait")) ||
         p.words.every((w) => SAYS_LITTLE.test(w.text)),
     );
   const preferred = PREFER_FIRST.test(talk) || (plain && PREFER_LAST.test(talk));
-  const thisOne = ONES.test(talk) || (plain && ANY_ONE.test(talk) && before.some(isRestaurant));
+  const anyOne = plain && ANY_ONE.test(talk) && before.some(isRestaurant);
+  const thisOne = ONES.test(talk) || anyOne;
   const next = !!previous && isNext(all, previous.stops.at(-1), words);
   const thenWish = THEN_SOMETHING.test(talk) && !next && cooks(before);
   const ofThese = !!previous && ((fare && same && (thisOne || preferred)) || thenWish);
+  const clash = previous && clashOf(all, previous, words);
+  if (clash && previous && (anyOne || !ONES.test(talk)) && groups.length === 1) {
+    // ("Pizza", "gibt es einen Inder?": instead of it, and not an Indian pizza)
+    const swaps = anyOne || thenWish || AND_A.test(talk);
+    if (swaps) return readSpoken(question, spoken, clash, lexicon);
+    // ("Schnitzel", "am liebsten schwäbisch" may be both. "Pizza", "Indian would be nice", "und indisch?" may be instead)
+    const unclear =
+      (preferred && !PREFER_FIRST.test(talk)) ||
+      (/^(und|and|en|et) /.test(talk) && !WITH_IT.test(talk));
+    if (unclear && all.some((p) => has(p, "cuisine"))) return handedBack(question, previous);
+  }
   // (no museum is Italian. "Hotel", "mit italienischem Restaurant": no query can say that)
-  const cuisineAt = all.findIndex((p) => has(p, "cuisine"));
-  const besideFare =
-    /^(mit|with|met|avec|near|neben|nahe|next|close)$/.test(all[0]?.words[0]?.text ?? "") &&
-    !has(all[0], "nearMe") &&
-    cuisineAt > 0 &&
-    // (but "mit Kindern italienisch essen")
-    all.slice(0, cuisineAt).every((p) => p.words.length === 1 && !speaks(p)) &&
-    all.slice(1, cuisineAt).every((p) => ARTICLE.test(p.words[0]?.text ?? "")) &&
-    !all[cuisineAt]?.words[0]?.comma;
-  if (previous && !cooks(before) && (ofThese || (besideFare && groups.length === 1)))
+  const besideFare = isBeside(all, talk, cooks(before));
+  if (previous && ((ofThese && !cooks(before)) || (besideFare && groups.length === 1)))
     return handedBack(question, previous);
   const there = !!previous && (eatsThere || ABOUT_IT.test(talk) || ofThese);
   const more = !!previous && (comparing || there || !startsAnew(all) || addsOn(all));
@@ -3097,6 +3113,53 @@ const PREFER =
   "(am liebsten|moglichst|vorzugsweise|bevorzugt|idealerweise|ideally|preferably|if possible|(het )?liefst|bij voorkeur|de preference|idealement|si possible|wenn moglich|falls moglich|(ware?|waere?) (schon|schoen|nett|gut|toll|super|perfekt)|would be (nice|great|good|perfect|lovely)|zou (leuk|fijn|mooi) zijn|serait (bien|parfait|super))";
 const PREFER_FIRST = new RegExp(`^((und|and|en|et|aber|but|maar|mais) )?${PREFER} `, "u");
 const PREFER_LAST = new RegExp(` ${PREFER}$`, "u");
+const WHOLE_WISH =
+  / ((ware?|waere?) (schon|schoen|nett|gut|toll|super|perfekt)|would be (nice|great|good|perfect|lovely)|zou (leuk|fijn|mooi) zijn|serait (bien|parfait|super))$/u;
+/** "und einen Inder?", "and an Indian?" */
+const AND_A = /^(und|and|en|et) (ein(en|e)?|an?|een|une?) /u;
+/** The question before without its dish, if the cuisine asked for now has nothing to do with it. */
+function clashOf(all: Piece[], previous: AskQuery, lexicon: Lexicon): AskQuery | undefined {
+  const last = previous.stops.at(-1);
+  if (!last) return undefined;
+  const cuisines = all.flatMap((p) => has(p, "cuisine")?.values ?? []);
+  const dishes = all.filter((p) => isDish(p, lexicon)).map((p) => rawOf([p]));
+  // ("Pizza", "is there an Indian restaurant?")
+  const narrow = all.some((p) => has(p, "kind")?.find.join() === "amenity=restaurant");
+  const suits = (dish: string[], cuisine: string[]) =>
+    cuisine.some((c) => dish.some((d) => fold(d).includes(fold(c))));
+  const { dish, cuisine, ...others } = last;
+  if (narrow && cuisines.length && !dish && last.find.join() === W.EATING.join())
+    return {
+      ...previous,
+      stops: [...previous.stops.slice(0, -1), { ...last, find: ["amenity=restaurant"] }],
+    };
+  const rest = narrow ? { ...others, find: ["amenity=restaurant"] } : others;
+  if (cuisines.length && !dishes.length && dish?.length && !suits(dish, cuisines))
+    return { ...previous, stops: [...previous.stops.slice(0, -1), rest] };
+  if (dishes.length && !cuisines.length && cuisine?.length && !suits(dishes, cuisine))
+    return { ...previous, stops: [...previous.stops.slice(0, -1), rest] };
+  return undefined;
+}
+const NEXT_TO = folded(
+  /^((und|and|en|et|aber|but|maar|mais) )?(mit|with|met|avec|near|neben|nahe?|next to|close to|beside|bei|beim|in der n[äa]he (von|vom)|in der n[äa]he(?= eine[sr] )|vlakbij|dicht ?bij|naast|bij|in de buurt van|pr[èe]s d|pr[èe]s de|proche d|proche de|[àa] c[ôo]t[ée] (d|de)) ((ein(e[mnrs]?)?|dem|der|an?|the|een|une?|du|de|l) )?/u,
+);
+/** "mit italienischem Restaurant", "in der Nähe eines Italieners": what is in or near a hotel. */
+function isBeside(all: Piece[], talk: string, eats: boolean): boolean {
+  const front = NEXT_TO.exec(talk)?.[0];
+  // ("Restaurant", "mit italienischer Küche", "bei einem Italiener": what it is)
+  if (!front || (eats && /(^| )(mit|with|met|avec|bei|beim|bij) /.test(front))) return false;
+  // (but "mit Kindern italienisch essen")
+  let at = front.trim().split(" ").length;
+  for (const [i, p] of all.entries()) {
+    // ("d'un restaurant italien")
+    const french = isMeal(has(p, "kind")?.find ?? []) && !!has(all[i + 1], "cuisine");
+    if (at < 0) return false;
+    if (at === 0) return (!!has(p, "cuisine") || french) && !p.words[0]?.comma;
+    if (has(p, "cuisine") || has(p, "trait") || (p !== all[0] && p.words[0]?.comma)) return false;
+    at -= p.words.length;
+  }
+  return false;
+}
 /** "gibt es einen Italiener?", "is there an Italian restaurant?" */
 const ANY_ONE =
   /^((und|and|en|et) )?(gibt es|gibts|ist|(is|are) there|any|zijn er|is er|(il )?y a( t il)?) /u;
