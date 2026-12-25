@@ -894,6 +894,7 @@ describe("transit-prepare-feed.py", () => {
         ...FILES,
         "calendar.txt": calendar,
         "calendar_dates.txt": "service_id,date,exception_type\nmo,20261214,2",
+        "stops.txt": `${FILES["stops.txt"]}s3,Three,50.2,7.2\n`,
         "trips.txt": `route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,block_id,vehicle\n${Object.entries(
           trips,
         )
@@ -1048,6 +1049,31 @@ describe("transit-prepare-feed.py", () => {
       expect(left).toHaveLength(7);
     });
 
+    // (people stay seated from a1 to a2, so on Wednesdays b1 isn't the same)
+    it.each([
+      [
+        "the next trip has no departure at its first stop",
+        "a2,08:15:00,,s2,1,\na2,08:25:00,08:25:00,s3,2,\n",
+        "7",
+        "",
+      ],
+      [
+        "a trip calls at a stop that isn't in the file",
+        back("a2"),
+        "7",
+        "08:12:00,08:12:00,gone,3,",
+      ],
+      ["their block has blanks behind its name", back("a2"), "7 ", ""],
+    ])("stay when people can stay seated, also where %s", (_, a2, block, more) => {
+      const end = (t: string) => (more ? `${t},${more}\n` : "");
+      const { left } = merged({
+        a1: ["mo", "Eu,1,7,", there("a1") + end("a1")],
+        a2: ["mo", `Lyon,1,${block},`, a2],
+        b1: ["we", "Eu,1,,", there("b1") + end("b1")],
+      });
+      expect(left).toHaveLength(3);
+    });
+
     it("are merged when the trips of their block aren't joined", () => {
       merged({
         a: ["mo", "Eu,1,7,", there("a")],
@@ -1058,6 +1084,24 @@ describe("transit-prepare-feed.py", () => {
         ["same-trips-0", "a", ""],
         ["mo", "far", "7"],
       ]);
+    });
+
+    it.each(["", "\n"])("get their days in a calendar_dates.txt that is empty (%j)", (empty) => {
+      const { left } = merged(
+        { a: ["mo", "Eu,1,,", calls("a")], b: ["we", "Eu,1,,", calls("b")] },
+        { "calendar_dates.txt": empty },
+      );
+      expect(left).toEqual([["same-trips-0", "a"]]);
+      expect(out("calendar_dates.txt")).toMatch(
+        /^service_id,date,exception_type\nsame-trips-0,20261207,1\nsame-trips-0,20261209,1\n/,
+      );
+    });
+
+    it("stay without a first day", () => {
+      const trips = "route_id,service_id,trip_id\nr1,now,a\nr2,now,b\nr2,past,c\n";
+      const zip = feed({ ...FILES, "trips.txt": trips });
+      run(zip, "--drop-line", "ICE@A", "--same-trips", "merge");
+      expect(out("trips.txt")).toBe(trips.replace("r1,now,a\n", ""));
     });
 
     it("stay when the feed can't be merged, and the feed is whole", () => {
