@@ -1178,7 +1178,6 @@ export function reducer(state: AppState, action: Action): AppState {
       });
     }
     case "chancesLoaded": {
-      // (the chosen trip stays: somebody may be reading it)
       const suggests = [...action.trips.values()].some((c) => c.recommended);
       const itineraries = state.itineraries.map((it) => {
         if (!action.asked.includes(it.id)) return it;
@@ -1190,7 +1189,12 @@ export function reducer(state: AppState, action: Action): AppState {
           ...((suggests ? recommended : before) ? { recommended: true } : {}),
         };
       });
-      return { ...state, itineraries: suggestInTime(itineraries) };
+      const next = { ...state, itineraries: suggestInTime(itineraries) };
+      // the selection follows to the trip suggested now, but not from one somebody has chosen, or
+      // may be reading by the time of a second page
+      const isFirst = !state.itineraries.some((it) => typeof it.chances === "object");
+      const isChosen = selectTransitDefault(state).selectedRoute !== state.selectedRoute;
+      return isFirst && !isChosen ? selectTransitDefault(next) : next;
     }
     case "setFewerTransfers": {
       // Restoring timetable order keeps the chosen trip. After paging, the first or

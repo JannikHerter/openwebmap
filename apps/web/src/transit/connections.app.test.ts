@@ -524,6 +524,7 @@ test("how sure the arrival is comes after the connections and leaves the chosen 
   expect(app.asked(PLAN).some((url) => url.searchParams.get("chances") === "true")).toBe(true);
   expect(row(0).textContent).toContain("Working out how sure");
   expect(row(2).textContent).toContain("Recommended");
+  await click(row(0));
   app.answer();
   await waitFor(() => expect(row(0).textContent).toMatch(/95% sure by \d/));
   expect(app.asked(CHANCES).map((url) => url.searchParams.get("id"))).toEqual(["a-plan"]);
@@ -533,8 +534,8 @@ test("how sure the arrival is comes after the connections and leaves the chosen 
   expect(row(1).textContent).toContain("Recommended");
   expect(row(2).textContent).not.toContain("Recommended");
   // (somebody may be reading it)
-  expect(row(2).getAttribute("aria-pressed")).toBe("true");
-  expect(text(app, ".route-details")).toContain("Usually by");
+  expect(row(0).getAttribute("aria-pressed")).toBe("true");
+  expect(text(app, ".route-details")).toContain("in 95 of 100 cases by");
 });
 
 test("to be there by a time: how sure each connection is, and to look at earlier ones", async () => {
@@ -546,9 +547,12 @@ test("to be there by a time: how sure each connection is, and to look at earlier
     `${KOELN_DUESSELDORF}&at=2026-11-20T19:00:00Z&arrive=1`,
     { previousPageCursor: "before" },
   );
+  expect(app.row(2).getAttribute("aria-pressed")).toBe("true");
   app.answer();
   await waitFor(() => expect(app.row(0).textContent).toContain("94% sure to be in time"));
   expect(app.row(0).textContent).toContain("Recommended");
+  // (nobody had chosen the last one)
+  expect(app.row(0).getAttribute("aria-pressed")).toBe("true");
   expect(app.row(2).querySelector(".leg-alert")?.textContent).toContain("40% sure");
   expect(text(app, ".transit-results")).toContain("Look at earlier ones");
 });
