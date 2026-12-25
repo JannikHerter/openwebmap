@@ -260,6 +260,16 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Saved places move between devices in a link fragment, without a server. Saved places can
   be home or work (one tap to directions from the home screen), carry a note and belong to a
   named list (`src/place/saved.ts`); export, import and transfer keep these.
+- **Saved places are never dropped** (`src/place/savedStore.ts`, `core/model/Saved.kt`): at most
+  3,000, and a full list or a full storage refuses the new one and says so. On the web they are
+  one JSON array in `localStorage`, not in IndexedDB: writing 5,000 places took as long in both
+  (50 to 90 ms), a write to `localStorage` says at once whether it worked, and older versions
+  of the app read it too. 3,000 with all their tags (about 600 characters each) fit into the
+  5 MiB of every browser; WebKit counts two bytes a character once one isn't Latin. The first saved
+  place asks for persistent storage. WebKit deletes a site's storage after
+  [7 days without a tap on it](https://webkit.org/tracking-prevention/), but not that of an app
+  on the home screen (which starts empty, apart from Safari's): there the app offers a backup
+  file. A transfer link carries about 1,000 places, a shared list 200: more go by file.
 - **Link previews**: a shared place link (`/?place=…&name=…`) shows the place's name, address
   and a map in messengers like other map apps' links do. The app is a single page that sets
   its title only when it runs, and link-preview fetchers don't run it, so the gateway sends
@@ -354,7 +364,9 @@ A small Node process, designed to run as a **single instance per routing graph**
    flow answers are kept per view, compressed, until a poll changes the data
    (`src/response-cache.ts`, about 24 MB of finished answers): a view over the Randstad
    costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304
-   included.
+   included. Places and transit answer `/v1/sources` in the same shape for their feeds; the
+   monitor reads all three and reports a feed that is too old
+   ([hosting.md](hosting.md#feeds-that-are-too-old)).
 
 ### Routing: Valhalla
 
@@ -566,7 +578,9 @@ How addresses are written differs by country and is one table,
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
 languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
-("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201") and the order of the parts. Only the rows of
+("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201"), streets that have a number for a name
+(`numbered`: in "1974. Sokak No:22" 1974 is no house number), the word after a quarter's name (`quarters`: "Kızıltoprak Mah." only says
+which "1974. Sokak" of a town is meant, so it is searched without it too) and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
 no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the

@@ -1,5 +1,4 @@
 import { distanceM } from "../lib/geo.ts";
-import { useStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
 import { isTransitStop } from "../transit/stops.ts";
 
@@ -14,29 +13,21 @@ export interface SavedPlace extends Place {
   label?: PlaceLabel;
 }
 
-export const MAX_SAVED = 100;
+/**
+ * So many fit into every browser's localStorage (5 MiB, in Safari two bytes a character as soon
+ * as one isn't Latin): about 600 characters each with all their tags.
+ */
+export const MAX_SAVED = 3000;
 export const MAX_NOTE = 1000;
 export const MAX_LIST_NAME = 60;
 
-export function useSaved() {
-  return useStored<SavedPlace[]>("saved", []);
-}
-
 /**
- * Saves a place (first in the list) unless it is saved already. A full list drops its oldest
- * place, never home or work, and never more than that one: a list over the limit (imported
- * before imports kept to it) stays as long as it is.
+ * Saves a place (first in the list) unless it is saved already. Undefined when the list is
+ * full: no place is ever dropped to make room for another.
  */
-export function withSaved(saved: SavedPlace[], place: Place): SavedPlace[] {
+export function withSaved(saved: SavedPlace[], place: Place): SavedPlace[] | undefined {
   if (saved.some((p) => p.id === place.id)) return saved;
-  const next: SavedPlace[] = [place, ...saved];
-  if (next.length <= MAX_SAVED) return next;
-  for (let i = next.length - 1; i > 0; i--)
-    if (!next[i]?.label) {
-      next.splice(i, 1);
-      break;
-    }
-  return next;
+  return saved.length < MAX_SAVED ? [place, ...saved] : undefined;
 }
 
 /** Changes the note or list of a saved place; empty text removes it. */
@@ -64,9 +55,13 @@ export function withDetails(
 
 /**
  * Makes the place home or work (saving it if needed), or takes the label away again when it
- * already has it. Only one place has each label.
+ * already has it. Only one place has each label. Undefined when there is no room to save it.
  */
-export function withLabel(saved: SavedPlace[], place: Place, label: PlaceLabel): SavedPlace[] {
+export function withLabel(
+  saved: SavedPlace[],
+  place: Place,
+  label: PlaceLabel,
+): SavedPlace[] | undefined {
   const current = saved.find((p) => p.id === place.id);
   if (current?.label === label) {
     return saved.map((p) => {
@@ -75,7 +70,7 @@ export function withLabel(saved: SavedPlace[], place: Place, label: PlaceLabel):
       return rest;
     });
   }
-  return withSaved(saved, place).map((p) => {
+  return withSaved(saved, place)?.map((p) => {
     if (p.id === place.id) return { ...p, label };
     if (p.label !== label) return p;
     const { label: _label, ...rest } = p;
