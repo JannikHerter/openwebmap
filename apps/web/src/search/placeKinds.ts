@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { REQUEST_TIMEOUT_MS } from "../lib/http.ts";
 import { language } from "../lib/i18n.ts";
 import type { KindId, ListedId } from "../state.tsx";
 import { isKind } from "../ui/categories.ts";
@@ -29,7 +30,11 @@ let loading: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 
 export function loadPlaceKinds(): Promise<void> {
-  loading ??= import("./kindTable.ts")
+  loading ??= Promise.race([
+    import("./kindTable.ts"),
+    // the results wait for it: no longer than for a request
+    new Promise<never>((_, reject) => setTimeout(reject, REQUEST_TIMEOUT_MS)),
+  ])
     .then(({ PLACE_KINDS, placeKinds }) => {
       loaded = placeKinds(PLACE_KINDS, language);
     })
@@ -42,6 +47,12 @@ export function loadPlaceKinds(): Promise<void> {
       for (const changed of listeners) changed();
     });
   return loading;
+}
+
+/** For a search made without the table: waits for it. False if it could not be loaded. */
+export async function awaitPlaceKinds(): Promise<boolean> {
+  if (loaded === undefined) await loadPlaceKinds();
+  return !!loaded;
 }
 
 const subscribe = (changed: () => void) => {
