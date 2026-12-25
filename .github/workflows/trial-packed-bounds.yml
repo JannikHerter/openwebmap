@@ -1,0 +1,76 @@
+name: Trial, packed lower bounds with 48 countries
+# Throwaway (branch t3/trial-packed-bounds): plain and packed bounds of the real release on one machine.
+on: { push: { branches: [t3/trial-packed-bounds] } }
+permissions: { contents: read, actions: read }
+concurrency: { group: trial-packed-bounds, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: ./.github/workflows/experiment-slots.yml
+    with: { minutes: 120 }
+  trial:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+      MOTIS_IMAGE: localhost/none
+      COUNTRIES: all
+      MAP_GB: "4"
+      B: data/valhalla/lower-bounds
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, fetch-depth: 100 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/share/miniconda /opt/microsoft /opt/google
+          docker image prune -af >/dev/null; sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile; df -h /; sudo apt-get install -y -qq fio >/dev/null
+      - name: Images, the router of this branch
+        run: |
+          for c in $(git rev-list --first-parent HEAD); do
+            if docker manifest inspect "$OWM_IMAGES/places:$c" >/dev/null 2>&1; then V=$c; break; fi
+          done
+          echo "OWM_VERSION=$V" >>"$GITHUB_ENV"
+          for s in transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$V"; done
+          docker build -q -t "$OWM_IMAGES/valhalla:$V" infra/valhalla; docker builder prune -af | tail -1
+      - name: The release's graph
+        run: |
+          gh release download data-europe48-20261224 -p generation.json -D "$RUNNER_TEMP"
+          python3 -I scripts/data/region-release.py fetch "$RUNNER_TEMP/generation.json" routing "$RUNNER_TEMP/part"
+          scripts/bench/stack/run.sh data "$RUNNER_TEMP/part"; df -h /; ls -l $B
+      - name: Pack
+        run: |
+          mkdir data/packed
+          for f in $B/*.bounds; do s=$SECONDS
+            /usr/bin/time -f "%M KB at most, %e s" docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data:/data" --entrypoint valhalla_pack_lower_bounds \
+              "$OWM_IMAGES/valhalla:$OWM_VERSION" "/data/valhalla/lower-bounds/${f##*/}" "/data/packed/${f##*/}"; echo "${f##*/} $((SECONDS-s)) s"; done
+          mv $B data/plain; mkdir $B; du -sb data/plain data/packed; ls -l data/packed; df -h /
+          cat >use.sh <<'S'
+          # the folder's files, moved in (hard links: no copy)
+          use() { rm -f data/valhalla/lower-bounds/*; ln data/$1/*.bounds data/valhalla/lower-bounds/; }
+          S
+      - name: Long trips one after another, plain and packed twice each
+        run: |
+          source use.sh; cc() { docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml "$@"; }
+          for round in 1 2; do for v in plain packed; do
+            use $v; cc down >/dev/null 2>&1 || true; sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+            cc up -d --no-build --no-deps valhalla 2>/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300
+            id=$(docker inspect -f '{{.Id}}' openwebmap-valhalla-1); io() { awk '{for(i=2;i<=NF;i++) if ($i ~ /^rbytes=/) {sub("rbytes=","",$i); n+=$i}} END {printf "%.0f MB read from the disk\n", n/1e6}' /sys/fs/cgroup/system.slice/docker-$id.scope/io.stat; }
+            echo "== $v, round $round: right after the start"; node scripts/trial/routes.mjs ask http://127.0.0.1:8002 eu $v-$round-cold.json; io
+            echo "== $v, round $round: again"; node scripts/trial/routes.mjs ask http://127.0.0.1:8002 eu $v-$round-warm.json; io
+            docker logs openwebmap-valhalla-1 2>&1 | grep -i "lower bounds\|warm-up"
+          done; done; cc down >/dev/null 2>&1
+          node scripts/trial/routes.mjs same plain-1-warm.json packed-1-warm.json
+          node scripts/trial/routes.mjs same plain-2-cold.json packed-2-cold.json
+      - name: Load, plain
+        run: source use.sh; use plain; TITLE=Plain scripts/bench/stack/run.sh test out/before
+      - name: Load, packed
+        run: source use.sh; use packed; SETS_DIR=$PWD/out/before TITLE=Packed scripts/bench/stack/run.sh test out; cat out/before/report.md out/report.md; cat out/events.txt out/oom.txt
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: packed-bounds, path: "out\n*.json", retention-days: 14 }
