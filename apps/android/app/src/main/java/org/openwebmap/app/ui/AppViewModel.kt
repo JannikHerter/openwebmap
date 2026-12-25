@@ -378,7 +378,7 @@ data class HikesUi(
     val stages: List<Stage> = emptyList(),
 )
 
-enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
+enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, BUSY, NO_LOCATION }
 
 /**
  * Whether the routes of before stay on the panel, dimmed, while new ones are on their way (an
@@ -4234,7 +4234,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (found) fitTransit()
         } catch (e: TransitException) {
             val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
-            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) noRoute(outside) else RouteLoad.ERROR, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+            val load = if (e.noRoute) noRoute(outside) else if (e.busy) RouteLoad.BUSY else RouteLoad.ERROR
+            _ui.update { it.copy(transitSearch = null, routeLoad = load, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
     }
 

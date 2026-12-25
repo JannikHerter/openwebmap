@@ -88,6 +88,7 @@
   "transitNoCities": "{country}: most trains are included, but many cities' buses, trams and metros are still missing. There may be a better connection than the ones shown.",
   "routeError": "Routing is not available right now.",
   "transitError": "Public transport planning is not available right now.",
+  "transitBusy": "Many trips are being planned right now. Try again in a moment.",
   "fastest": "Fastest",
   "shortest": "Shortest",
   "viaRoads": "via {roads}",

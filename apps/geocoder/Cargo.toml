@@ -23,6 +23,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # our own stores (docs, house numbers, reverse grid) are mmap'd like the index
 memmap2 = "0.9"
+# keeping the pages that searches use in memory (keep.rs); a dependency of memmap2 anyway
+libc = "0.2"
 # the offline regions' search index for the Android app is one SQLite file (offline.rs, ADR 0014):
 # Android reads it without a library of its own; bundled, so the build needs no system SQLite
 rusqlite = { version = "0.32", features = ["bundled"] }
