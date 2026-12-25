@@ -114,6 +114,21 @@ export async function namedStopsAhead(
   );
 }
 
+export const MAX_WAYPOINTS = 6;
+
+/** The trip's stops with one more, where it comes along the route (without one: the last stop). */
+export function withStop(
+  waypoints: Array<Place | null>,
+  place: Place,
+  shape: LngLat[] | undefined,
+  alongM = shape && snapToLine(shape, place.lngLat)?.alongM,
+): Array<Place | null> {
+  const points = waypoints.map((w) => w?.lngLat ?? place.lngLat);
+  const at =
+    shape && alongM !== undefined ? insertIndex(shape, points, alongM) : waypoints.length - 1;
+  return waypoints.toSpliced(at, 0, place);
+}
+
 /**
  * Where a new stop goes so the trip still runs in route order: before the first existing
  * waypoint that comes later along the route.

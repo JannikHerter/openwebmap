@@ -154,6 +154,7 @@
     <string name="destinationRight">on the right</string>
     <string name="directions">Directions</string>
     <string name="droppedPin">Dropped pin</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Elevation</string>
     <string name="elevationRange">Lowest %1$s m, highest %2$s m</string>
     <string name="exitNumber">Exit %1$s</string>
@@ -309,6 +310,8 @@
     <string name="photoCredit">Photo: %1$s</string>
     <string name="photoOf">Photo of %1$s</string>
     <string name="placeRemoved">%1$s removed</string>
+    <string name="savedFull">Not saved: you already have %1$s saved places, the most there is room for. Remove one you no longer need first.</string>
+    <string name="savedNotStored">Your saved places couldn\'t be stored: this phone\'s storage is full. The last changes are lost when the app closes. Free some space, then save again.</string>
     <string name="platform">Platform %1$s</string>
     <string name="platformChanged">Platform %1$s (changed)</string>
     <string name="pointMoved">%1$s moved to position %2$s of %3$s</string>
@@ -772,6 +775,7 @@
     <string name="exportGeoJSON">Export saved places (GeoJSON)</string>
     <string name="exportGPX">Export saved places (GPX)</string>
     <string name="transferSend">Send to another device</string>
+    <string name="transferTooLong">Too many places for a link. Use the file export instead.</string>
     <string name="importPlaces">Import places (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s places imported.</string>
     <string name="importNone">No new places found in this file.</string>
@@ -787,6 +791,7 @@
     <string name="shareListNoHome">Home and work are left out.</string>
     <string name="shareListNotes">Include my notes</string>
     <string name="shareListLong">This link is long: some apps cut long messages (Telegram, SMS). Leave out the notes, or send the list as a file instead.</string>
+    <string name="shareListTooMany">This list has %1$s places, a link holds %2$s at most. Split the list, or export your places as a file in the settings.</string>
     <string name="sharedList">Shared list</string>
     <string name="sharedListPlaces">%1$s places</string>
     <string name="sharedListOnePlace">1 place</string>
@@ -1050,6 +1055,7 @@
     <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border and some long-distance coaches are shown here.</string>
     <string name="transitIncomplete">%1$s: only some timetables are included so far, often of single regions and cities or only the trains\', and some only for the next two weeks. Connections may be missing.</string>
     <string name="transitNoTrains">%1$s: most trains and some cities\' metros are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: most trains and Warsaw\'s metro are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
     <string name="transitNoCities">%1$s: most trains are included, but many cities\' buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>

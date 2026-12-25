@@ -132,6 +132,12 @@ export function installClock({ epoch, watch }: { epoch: number; watch: Record<st
   };
   const RealWorker = window.Worker;
   window.Worker = class extends RealWorker {
+    /**
+     * The worker that loads the first tiles says every 500 ms that it is alive, and the page gives
+     * it up after 3 s without (src/map/startup.ts). It says so in real time, in which a simulated
+     * download takes a moment, so here the page's clock says it for the worker until it is done.
+     */
+    private pulse = 0;
     constructor(url: string | URL, options?: WorkerOptions) {
       post();
       super(url, options);
@@ -139,6 +145,16 @@ export function installClock({ epoch, watch }: { epoch: number; watch: Record<st
       this.addEventListener("message", (event) => {
         if (letIn.has(event)) return;
         event.stopImmediatePropagation();
+        if (event.data === "alive") {
+          const again = () => {
+            const alive = new MessageEvent("message", { data: "alive" });
+            letIn.add(alive);
+            this.dispatchEvent(alive);
+          };
+          this.pulse ||= add(again, 500, 500);
+          return;
+        }
+        if (event.data === "done") timers.delete(this.pulse);
         const id = ids++;
         sent.push([id, worker]);
         held.set(id, () => {
@@ -152,6 +168,10 @@ export function installClock({ epoch, watch }: { epoch: number; watch: Record<st
     override postMessage(...args: unknown[]) {
       post();
       super.postMessage(...(args as [unknown]));
+    }
+    override terminate() {
+      timers.delete(this.pulse);
+      super.terminate();
     }
   };
 

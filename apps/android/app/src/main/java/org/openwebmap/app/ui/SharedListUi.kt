@@ -34,6 +34,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.text.LONG_LINK
+import org.openwebmap.app.core.text.MAX_SHARED_PLACES
 import org.openwebmap.app.core.text.SharedList
 import org.openwebmap.app.core.text.placeKey
 import org.openwebmap.app.core.text.shareablePlaces
@@ -115,7 +116,8 @@ fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPl
     val context = LocalContext.current
     var withNotes by rememberSaveable { mutableStateOf(false) }
     val shared = shareablePlaces(places, withNotes, saved)
-    val link = remember(name, shared, serverUrl) { sharedListLink(SharedList(name.orEmpty(), shared), serverUrl) }
+    val tooMany = shared.size > MAX_SHARED_PLACES
+    val link = remember(name, shared, serverUrl) { if (tooMany) "" else sharedListLink(SharedList(name.orEmpty(), shared), serverUrl) }
     val title = stringResource(R.string.shareListNamed, name ?: stringResource(R.string.savedPlaces))
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -132,6 +134,14 @@ fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPl
                         Text(stringResource(R.string.shareListNotes))
                     }
                 }
+                if (tooMany) {
+                    Text(
+                        stringResource(R.string.shareListTooMany, shared.size.toString(), MAX_SHARED_PLACES.toString()),
+                        Modifier.padding(top = 8.dp).testTag("shareListTooMany"),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 if (link.length > LONG_LINK) {
                     Text(stringResource(R.string.shareListLong), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -144,7 +154,7 @@ fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPl
                     context.startActivity(Intent.createChooser(send, title))
                     onDismiss()
                 },
-                enabled = shared.isNotEmpty() && serverUrl.isNotEmpty(),
+                enabled = shared.isNotEmpty() && !tooMany && serverUrl.isNotEmpty(),
                 modifier = Modifier.testTag("shareListSend"),
             ) { Text(stringResource(R.string.share)) }
         },

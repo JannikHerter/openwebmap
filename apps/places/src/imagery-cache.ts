@@ -241,10 +241,18 @@ export class TileCache {
     return undefined;
   }
 
-  private queue(id: string): PublisherQueue<WantedTile> {
+  private queue({ id, limits }: ImagerySource): PublisherQueue<WantedTile> {
     let queue = this.queues.get(id);
     if (!queue) {
-      queue = new PublisherQueue(this.opts);
+      const { concurrency, ratePerSecond, burst } = this.opts;
+      queue = new PublisherQueue({
+        ...this.opts,
+        ...(limits && {
+          concurrency: Math.min(concurrency, limits.concurrency),
+          ratePerSecond: Math.min(ratePerSecond, limits.ratePerSecond),
+          burst: Math.min(burst, limits.ratePerSecond * 4),
+        }),
+      });
       this.queues.set(id, queue);
     }
     return queue;
@@ -261,7 +269,7 @@ export class TileCache {
   }
 
   private async waitAndFetch(tile: WantedTile): Promise<void> {
-    const queue = this.queue(tile.source.id);
+    const queue = this.queue(tile.source);
     const turn = queue.wait(tile);
     tile.leave = turn.leave;
     // paused after failures: the publisher is down, not busy (a border tile shows the
