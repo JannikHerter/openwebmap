@@ -140,6 +140,7 @@
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
     <string name="droppedPin">Gemarkeerde locatie</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Hoogteprofiel</string>
     <string name="elevationRange">Laagste punt %1$s m, hoogste %2$s m</string>
     <string name="exitNumber">Afrit %1$s</string>
@@ -150,6 +151,9 @@
     <string name="shortest">Kortste</string>
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
+    <string name="forecastHours">Komende uren</string>
+    <string name="forecastRain">Neerslag</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Verwachting: gebaseerd op gegevens van MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Vertrekpunt</string>
@@ -295,6 +299,8 @@
     <string name="photoCredit">Foto: %1$s</string>
     <string name="photoOf">Foto van %1$s</string>
     <string name="placeRemoved">%1$s verwijderd</string>
+    <string name="savedFull">Niet bewaard: je hebt al %1$s bewaarde plaatsen, meer passen er niet. Verwijder eerst een plaats die je niet meer nodig hebt.</string>
+    <string name="savedNotStored">Je bewaarde plaatsen konden niet worden opgeslagen: de opslag van deze telefoon is vol. De laatste wijzigingen gaan verloren als de app sluit. Maak ruimte vrij en bewaar daarna opnieuw.</string>
     <string name="platform">Spoor %1$s</string>
     <string name="platformChanged">Spoor %1$s (gewijzigd)</string>
     <string name="pointMoved">%1$s verplaatst naar positie %2$s van %3$s</string>
@@ -332,6 +338,7 @@
     <string name="saved">Opgeslagen</string>
     <string name="savedPlaces">Opgeslagen plaatsen</string>
     <string name="searchError">Zoeken is nu niet beschikbaar.</string>
+    <string name="tooManyRequests">Er kwamen te veel verzoeken van je verbinding. Wacht een minuut en probeer het dan opnieuw.</string>
     <string name="searchOfflineHint">Offline resultaten uit opgeslagen kaarten</string>
     <string name="searchRegionsPending">Resultaten uit gedownloade regio\'s · Online zoeken gaat door…</string>
     <string name="searchPlaceholder">Zoek plaatsen en adressen</string>
@@ -754,6 +761,7 @@
     <string name="exportGeoJSON">Bewaarde plaatsen exporteren (GeoJSON)</string>
     <string name="exportGPX">Bewaarde plaatsen exporteren (GPX)</string>
     <string name="transferSend">Naar ander apparaat sturen</string>
+    <string name="transferTooLong">Te veel plaatsen voor een link. Gebruik in plaats daarvan de export als bestand.</string>
     <string name="importPlaces">Plaatsen importeren (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s plaatsen geïmporteerd.</string>
     <string name="importNone">Geen nieuwe plaatsen gevonden in dit bestand.</string>
@@ -769,6 +777,7 @@
     <string name="shareListNoHome">Thuis en werk worden weggelaten.</string>
     <string name="shareListNotes">Mijn notities meesturen</string>
     <string name="shareListLong">Deze link is lang: sommige apps knippen lange berichten af (Telegram, sms). Laat de notities weg of stuur de lijst als bestand.</string>
+    <string name="shareListTooMany">Deze lijst heeft %1$s plaatsen, in een link passen er hoogstens %2$s. Splits de lijst of exporteer je plaatsen als bestand in de instellingen.</string>
     <string name="sharedList">Gedeelde lijst</string>
     <string name="sharedListPlaces">%1$s plaatsen</string>
     <string name="sharedListOnePlace">1 plaats</string>
@@ -1046,7 +1055,9 @@
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
     <string name="transitNotIn">%1$s: openbaar vervoer is nog niet beschikbaar, de dienstregelingen ontbreken in OpenWebMap.</string>
     <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen en enkele langeafstandsbussen.</string>
-    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen de dienstregelingen van enkele regio\'s en steden opgenomen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen sommige dienstregelingen opgenomen, vaak die van enkele regio\'s en steden of alleen die van de treinen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitNoTrains">%1$s: de meeste treinen ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
+    <string name="transitNoCities">%1$s: de meeste treinen zijn opgenomen, maar in veel steden ontbreken bussen, trams en metro\'s nog. Er kan een betere verbinding zijn dan de getoonde.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>
@@ -1072,6 +1083,7 @@
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
     <string name="localTime">%1$s plaatselijke tijd</string>
+    <string name="localTimeLabel">plaatselijke tijd</string>
     <string name="localTimes">Tijden in de plaatselijke tijd van elke halte.</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

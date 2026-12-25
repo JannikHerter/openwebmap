@@ -140,6 +140,7 @@
     <string name="destinationRight">sur la droite</string>
     <string name="directions">Itinéraire</string>
     <string name="droppedPin">Repère placé</string>
+    <string name="placeDetails">Détails</string>
     <string name="elevationProfile">Dénivelé</string>
     <string name="elevationRange">Point bas %1$s m, point haut %2$s m</string>
     <string name="exitNumber">Sortie %1$s</string>
@@ -150,6 +151,9 @@
     <string name="shortest">Le plus court</string>
     <string name="followingLocation">Suit votre position</string>
     <string name="forecast">Météo</string>
+    <string name="forecastHours">Prochaines heures</string>
+    <string name="forecastRain">Précipitations</string>
+    <string name="forecastWind">Vent</string>
     <string name="forecastSource">Prévisions : Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Prévisions : d\'après les données de MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Point de départ</string>
@@ -295,6 +299,8 @@
     <string name="photoCredit">Photo : %1$s</string>
     <string name="photoOf">Photo de %1$s</string>
     <string name="placeRemoved">%1$s supprimé</string>
+    <string name="savedFull">Non enregistré : vous avez déjà %1$s lieux enregistrés, le maximum possible. Supprimez d\'abord un lieu dont vous n\'avez plus besoin.</string>
+    <string name="savedNotStored">Vos lieux enregistrés n\'ont pas pu être stockés : la mémoire de ce téléphone est pleine. Les dernières modifications seront perdues à la fermeture de l\'application. Libérez de l\'espace, puis enregistrez à nouveau.</string>
     <string name="platform">Voie %1$s</string>
     <string name="platformChanged">Voie %1$s (modifiée)</string>
     <string name="pointMoved">%1$s : maintenant en position %2$s sur %3$s</string>
@@ -332,6 +338,7 @@
     <string name="saved">Enregistré</string>
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
+    <string name="tooManyRequests">Trop de requêtes sont venues de votre connexion. Attendez une minute, puis réessayez.</string>
     <string name="searchOfflineHint">Résultats hors ligne des cartes enregistrées</string>
     <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
@@ -754,6 +761,7 @@
     <string name="exportGeoJSON">Exporter les lieux enregistrés (GeoJSON)</string>
     <string name="exportGPX">Exporter les lieux enregistrés (GPX)</string>
     <string name="transferSend">Envoyer vers un autre appareil</string>
+    <string name="transferTooLong">Trop de lieux pour un lien. Utilisez plutôt l\'exportation dans un fichier.</string>
     <string name="importPlaces">Importer des lieux (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s lieux importés.</string>
     <string name="importNone">Aucun nouveau lieu trouvé dans ce fichier.</string>
@@ -769,6 +777,7 @@
     <string name="shareListNoHome">Domicile et travail ne sont pas inclus.</string>
     <string name="shareListNotes">Inclure mes notes</string>
     <string name="shareListLong">Ce lien est long : certaines applications coupent les longs messages (Telegram, SMS). Retirez les notes ou envoyez plutôt la liste sous forme de fichier.</string>
+    <string name="shareListTooMany">Cette liste contient %1$s lieux, un lien en contient %2$s au maximum. Divisez la liste ou exportez vos lieux dans un fichier depuis les paramètres.</string>
     <string name="sharedList">Liste partagée</string>
     <string name="sharedListPlaces">%1$s lieux</string>
     <string name="sharedListOnePlace">1 lieu</string>
@@ -1047,7 +1056,9 @@
     <string name="trafficPartlyUnknown">Pas de données de trafic en direct pour une partie de cet itinéraire.</string>
     <string name="transitNotIn">%1$s : les transports en commun ne sont pas encore disponibles, leurs horaires ne sont pas dans OpenWebMap.</string>
     <string name="transitPartlyIn">%1$s : les bus, trams et trains du pays ne sont pas encore inclus. Ici ne sont affichés que les lignes transfrontalières et quelques cars longue distance.</string>
-    <string name="transitIncomplete">%1$s : seuls les horaires de certaines régions et villes sont inclus pour l\'instant, parfois seulement pour les deux prochaines semaines. Des trajets peuvent manquer.</string>
+    <string name="transitIncomplete">%1$s : seuls certains horaires sont inclus pour l\'instant, souvent ceux de quelques régions et villes ou des trains seulement, parfois seulement pour les deux prochaines semaines. Des trajets peuvent manquer.</string>
+    <string name="transitNoTrains">%1$s : la plupart des trains manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
+    <string name="transitNoCities">%1$s : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes manquent encore. Il peut exister de meilleurs trajets que ceux affichés.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>
@@ -1073,6 +1084,7 @@
     <string name="causeWeather">Météo</string>
     <string name="arriveAround">arrivée %1$s</string>
     <string name="localTime">%1$s, heure locale</string>
+    <string name="localTimeLabel">heure locale</string>
     <string name="localTimes">Horaires à l’heure locale de chaque arrêt.</string>
     <string name="chooseCategory">Choisissez une ou plusieurs catégories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

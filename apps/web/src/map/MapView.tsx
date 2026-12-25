@@ -13,6 +13,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { desktopCameraBounds, phoneCameraBounds } from "../config.ts";
+import { takeOver } from "../first/handover.ts";
+import { firstMap } from "../first/started.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
 import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion.ts";
@@ -22,6 +24,7 @@ import { trackSavedMap } from "../offline/savedMap.ts";
 import { desktopQuery, isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
+import { DEFAULT_VIEW } from "./defaultView.ts";
 import { guardHashWrites } from "./hashGuard.ts";
 import { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
@@ -68,8 +71,6 @@ export function useMap(): MapLibreMap | null {
 }
 
 let protocolRegistered = false;
-
-const DEFAULT_VIEW = { center: [8.6, 51.3] as [number, number], zoom: 5.6, bearing: 0, pitch: 0 };
 
 /**
  * Reads `#map=zoom/lat/lon[/bearing/pitch]`. We parse it ourselves because MapLibre's hash
@@ -453,6 +454,11 @@ export function MapView({
     );
   }, [glReady]);
 
+  // without a map the start map would stay where it is, whatever somebody looks for
+  useEffect(() => {
+    if (failed) firstMap()?.remove();
+  }, [failed]);
+
   useEffect(() => {
     if (!glReady || !container.current) return;
     if (!protocolRegistered) {
@@ -475,6 +481,8 @@ export function MapView({
       started = new gl.Map({
         container: container.current,
         ...INITIAL_VIEW,
+        // where a finger has moved the start map meanwhile
+        ...firstMap()?.camera(),
         ...(startRatio !== undefined ? { pixelRatio: startRatio } : {}),
         // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
         hash: "map",
@@ -516,6 +524,7 @@ export function MapView({
     instance.once("idle", stopInitialTiles);
     currentInstance = instance;
     addWithoutValidation(instance);
+    takeOver(instance);
     // the basemap not loading (server down, offline without a saved area) shouldn't look like
     // a blank map
     const onError = (e: maplibregl.ErrorEvent & { sourceId?: string }) => {

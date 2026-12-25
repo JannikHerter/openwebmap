@@ -1,0 +1,239 @@
+/**
+ * Writes the table of docs/data-sources/coverage.md: which served country has which data beyond
+ * the map itself. From the lists the code runs with, and from the notes below, which say what a
+ * list doesn't: whether a source is for a whole country. After a new source or country:
+ *
+ *   node scripts/data/coverage.ts
+ */
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { SourceId } from "@openwebmap/shared";
+import { FUEL_FEEDS } from "../../apps/places/src/fuel/feeds.ts";
+import { type Coverage, IMAGERY_SOURCES, resolveSources } from "../../apps/places/src/imagery.ts";
+import { METEOALARM_MEMBERS, OWN_FEEDS } from "../../apps/places/src/weather/meteoalarm.ts";
+import { createSources } from "../../apps/traffic/src/sources/all.ts";
+import { GAPS } from "../../apps/web/src/transit/coverage.ts";
+
+const ROOT = join(import.meta.dirname, "../..");
+export const DOC = join(ROOT, "docs/data-sources/coverage.md");
+
+/** `part`: some regions, cities, roads or operators only, or not everything the column says. */
+type Cell = "whole" | "part" | undefined;
+
+/** The traffic sources that aren't for (nearly) all main roads of their country, and where they are. */
+const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
+  autobahn: "motorways",
+  "bw-roadworks": "Baden-Württemberg",
+  "bw-incidents": "Baden-Württemberg",
+  hamburg: "Hamburg",
+  "hamburg-flow": "Hamburg",
+  verkeerscentrum: "Flanders",
+  gipod: "Flanders",
+  miv: "Flanders",
+  cita: "motorways",
+  "cita-flow": "motorways",
+  "bison-fute": "toll-free national roads",
+  "bison-fute-flow": "toll-free national roads",
+  "bordeaux-flow": "Bordeaux",
+  "rennes-flow": "Rennes",
+  "strasbourg-flow": "Strasbourg",
+  a22: "Brenner motorway",
+  "barcelona-flow": "Barcelona",
+  sct: "Catalonia",
+};
+
+/**
+ * What only the services' own code knows. A country that isn't named has nothing.
+ * charging: `part` = only some of the chargers say whether they are free, or none does.
+ * fuel: `part` = the state's maximum prices.
+ * parking: `part` = some cities, or only some of the car parks of a national source.
+ */
+const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
+  sharing: { de: "part", be: "part", lu: "part" },
+  charging: {
+    nl: "whole",
+    lu: "whole",
+    ch: "whole",
+    li: "whole",
+    fi: "whole",
+    lt: "whole",
+    ie: "whole",
+    gr: "whole",
+    de: "part",
+    fr: "part",
+    be: "part",
+  },
+  fuel: { be: "part", lu: "part" },
+  parking: { de: "part", nl: "part", be: "part" },
+  air: { de: "whole", be: "whole" },
+};
+
+/**
+ * MeteoAlarm's countries whose warnings carry an outline, all or some of them. The others' name
+ * their area by a code, and we may not use its outlines yet (weather.md#meteoalarm).
+ */
+const WARNING_OUTLINES: Record<string, Cell> = {
+  no: "whole",
+  se: "whole",
+  ch: "whole",
+  li: "whole",
+  gb: "whole",
+  ee: "whole",
+  si: "whole",
+  ad: "whole",
+  fr: "part",
+  lv: "part",
+};
+
+/**
+ * Served countries whose land the radars see only partly or not (OPERA, measured 2026-12-25).
+ * Less than a tenth missing doesn't count (Serbia, Moldova).
+ */
+const RADAR_GAPS: Record<string, Cell> = {
+  it: "part",
+  bg: "part",
+  al: "part",
+  xk: "part",
+  gr: undefined,
+  mk: undefined,
+  cy: undefined, // outside the composite
+  fo: undefined,
+  va: undefined,
+};
+
+function regionLists(): { served: string[]; timetables: string[] } {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: bash's
+  const print = 'source "$1"; echo "${COUNTRY_CODES[@]}"; echo "$TRANSIT_COUNTRIES"';
+  const [served = "", timetables = ""] = execFileSync(
+    "bash",
+    ["-ec", print, "bash", join(import.meta.dirname, "regions.sh")],
+    { encoding: "utf8", env: { PATH: process.env.PATH } },
+  ).split("\n");
+  return { served: served.split(" "), timetables: timetables.split(" ") };
+}
+
+/** Realtime feeds with the operators' notices only, no delays. */
+const ALERTS_ONLY = new Set(["de"]);
+
+interface Feed {
+  country: string;
+  off?: string;
+  waits_for?: string;
+  rt?: string[];
+  /** Without one the importer leaves `rt` out (transit-feeds.py). */
+  rt_licence?: string;
+}
+
+/** The open questions that have a yes: feeds waiting for another one aren't imported. */
+function answered(): Set<string | undefined> {
+  const script = readFileSync(join(import.meta.dirname, "transit-feeds.py"), "utf8");
+  return new Set([...script.matchAll(/^ {4}"([\w-]+)": True\b/gm)].map((m) => m[1]));
+}
+
+const COLUMNS = [
+  "Timetables",
+  "Delays",
+  "Shared bikes",
+  "Closures",
+  "Speeds",
+  "Aerial photos",
+  "Charging",
+  "Fuel prices",
+  "Parking",
+  "Air",
+  "Warnings",
+  "Rain radar",
+] as const;
+
+export function coverage(): { country: string; cells: Cell[] }[] {
+  const { served, timetables } = regionLists();
+  const yes = answered();
+  const feeds = readFileSync(join(import.meta.dirname, "transit-feeds.jsonl"), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Feed)
+    .filter((f) => !f.off && (!f.waits_for || yes.has(f.waits_for)));
+  const live = (f: Feed) => Boolean(f.rt?.length && f.rt_licence);
+  const timetable = (c: string): Cell => {
+    // the Swiss file has Liechtenstein's buses
+    const from = c === "li" ? "ch" : c;
+    if (!timetables.includes(from) || !feeds.some((f) => f.country === from)) return undefined;
+    return GAPS.has(c) ? "part" : "whole";
+  };
+  const delays = (c: string): Cell => {
+    const own = feeds.filter((f) => f.country === c);
+    if (!timetables.includes(c) || !own.some(live)) return undefined;
+    // where timetables are missing, the delays are too: all of Bulgaria's feeds have them, only Sofia's is there
+    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+  };
+  const sources = createSources().filter((s) => !s.optIn);
+  const traffic = (c: string, ...kinds: string[]): Cell => {
+    const own = sources.filter(
+      (s) => s.info.country.toLowerCase() === c && s.info.provides.some((p) => kinds.includes(p)),
+    );
+    if (!own.length) return undefined;
+    return own.some((s) => !TRAFFIC_PARTS[s.info.id]) ? "whole" : "part";
+  };
+  const outlines = JSON.parse(
+    readFileSync(join(ROOT, "apps/places/src/imagery-coverage.json"), "utf8"),
+  ) as Coverage;
+  const withPhotos = new Set(
+    resolveSources(IMAGERY_SOURCES, outlines).flatMap((s) => s.source.regions),
+  );
+  const photos = (c: string): Cell => {
+    const areas = Object.keys(outlines).filter((a) => a.slice(0, 2).toLowerCase() === c);
+    const have = areas.filter((a) => withPhotos.has(a));
+    return have.length ? (have.length === areas.length ? "whole" : "part") : undefined;
+  };
+  return served.map((c) => ({
+    country: c,
+    cells: [
+      timetable(c),
+      delays(c),
+      NOTED.sharing[c],
+      traffic(c, "events", "closures"),
+      traffic(c, "flow"),
+      photos(c),
+      NOTED.charging[c],
+      FUEL_FEEDS.some((f) => f.country === c) ? "whole" : NOTED.fuel[c],
+      NOTED.parking[c],
+      NOTED.air[c],
+      OWN_FEEDS.includes(c) ? "whole" : METEOALARM_MEMBERS[c] && WARNING_OUTLINES[c],
+      c in RADAR_GAPS ? RADAR_GAPS[c] : "whole",
+    ],
+  }));
+}
+
+const SIGN = { whole: "✅", part: "◐" } as const;
+const START = "<!-- table: node scripts/data/coverage.ts -->";
+const END = "<!-- /table -->";
+
+export function table(): string {
+  const names = new Intl.DisplayNames(["en"], { type: "region" });
+  const rows = coverage();
+  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const count = (i: number, kind: Cell) => rows.filter((r) => r.cells[i] === kind).length;
+  return [
+    line(["Country", ...COLUMNS]),
+    line(["---", ...COLUMNS.map(() => ":-:")]),
+    ...rows
+      .map((r) => ({ name: names.of(r.country.toUpperCase()) ?? r.country, cells: r.cells }))
+      .sort((a, b) => a.name.localeCompare(b.name, "en"))
+      .map((r) => line([r.name, ...r.cells.map((c) => (c ? SIGN[c] : "–"))])),
+    line([
+      `**All ${rows.length}**`,
+      ...COLUMNS.map((_, i) => `${count(i, "whole")} ✅ ${count(i, "part")} ◐`),
+    ]),
+  ].join("\n");
+}
+
+export function withTable(doc: string): string {
+  const [before, rest] = doc.split(START);
+  const after = rest?.split(END)[1];
+  if (before === undefined || after === undefined)
+    throw new Error(`${DOC}: no place for the table`);
+  return `${before}${START}\n\n${table()}\n\n${END}${after}`;
+}
+
+if (import.meta.main) writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));

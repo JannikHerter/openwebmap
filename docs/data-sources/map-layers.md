@@ -219,7 +219,8 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
 - **`LayerLegend`**, the card: the layer's icon and name, its state in words, "Try again", and
   the legend (its children) while there is something to explain. With an `id` it folds to a
   round button, and stays folded on this device (`owm:legends-folded`). A folded button turns
-  red when the layer failed.
+  red when the layer failed. A `note` stands in the card in every state. A credit the
+  licence asks for goes there, and the card gets no `id`: sun and shade doesn't fold.
 - **`LayerState`**, one of `loading`, `failed`, `zoom` (drawn further in only), `empty` (we have
   data for this area, and there is nothing), `notHere` (we have no data for this area) or
   `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.
@@ -229,12 +230,14 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
 
 A card may be rendered anywhere in the tree. It appears in the one stack at the bottom of the
 map (`LayerStack`, once in `App.tsx`), so cards never cover each other. Something of another
-shape goes in with `InLayerStack` (the radar's time bar).
+shape goes in with `InLayerStack` (the radar's time bar, the card of a place opened beside the
+directions).
 
 **A layer of tiles** gets its state from `useDrawnState(map, { source, layers, from })`
 (`map/layerState.ts`): it asks the map what it has drawn, once after each move. Is nothing of it
 in view, the country decides between `empty` and `notHere`. **A layer of our own requests** knows
-better itself: `airState` (`weather/air.ts`) and `stateOf` (`weather/RadarLayer.tsx`).
+better itself: `airState` (`weather/air.ts`) and `stateOf` (`weather/RadarLayer.tsx`). Sun and
+shade (`sky/SkyLayer.tsx`) needs both: its table first, then what the map has drawn.
 
 **A layer of the map's style** needs only an entry in `LEGEND_LAYERS` (`map/legend.ts`: source,
 style layers, first zoom, key) and its icon and title in `map/MapLegends.tsx`. The key takes its
