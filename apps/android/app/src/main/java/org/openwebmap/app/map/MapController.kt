@@ -131,6 +131,7 @@ import org.maplibre.geojson.Point
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.nav.LANDMARK_KINDS
 import org.openwebmap.app.core.offline.PISTES
+import org.openwebmap.app.core.offline.TREES
 import org.openwebmap.app.core.offline.poisOf
 import org.openwebmap.app.core.offline.themeOf
 import org.openwebmap.app.core.nav.MapPoi
@@ -481,6 +482,7 @@ class MapController(
             if (rested) {
                 syncBackdrop()
                 syncBuildings()
+                syncTrees()
                 syncShields()
                 lookDue = true
                 lookAtLayers(rested = false)
@@ -491,6 +493,8 @@ class MapController(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val buildingParts = BuildingParts3d(map)
+    private val trees = TreeLayer()
+    private var treeTiles: () -> String? = { null }
 
     /**
      * The map has drawn everything it has asked for, the tiles that came after the camera
@@ -645,24 +649,27 @@ class MapController(
     fun setStyle(
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
         layers: MapLayers = MapLayers(), offline: Boolean = false,
-        /** The size of the region's pistes and lifts; 0: there are none in it, null: it is from before them. */
-        offlinePistes: Long? = null,
+        /** The region's map layers with files of their own and their sizes (`OfflineRegion.themes`). */
+        offlineThemes: Map<String, Long> = emptyMap(),
     ) {
         // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
-        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline, offlinePistes) }
+        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline, offlineThemes) }
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
         val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
         val pistesGap = when {
             offlineMap == null -> LayerState.NotHere.takeIf { archives.isMissing(serverUrl, ArchiveVersions.PISTES_PATH) }
-            offlinePistes == null -> LayerState.NotHere
-            offlinePistes == 0L -> LayerState.Empty
+            offlineThemes[PISTES] == null -> LayerState.NotHere
+            offlineThemes[PISTES] == 0L -> LayerState.Empty
             else -> null
         }
         val region = servedRegion.value.bounds
         syncMinZoom()
         val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|$pistesGap|${layers.styleSelection}|${archives.generation}"
-        if (key == styleKey) return
+        treeTiles = {
+            treeTiles(serverUrl, offlineMap, offlineThemes[TREES], archives.isMissing(serverUrl, ArchiveVersions.TREES_PATH), archives::token)
+        }
+        if (key == styleKey) return syncTrees()
         // When opening offline, draw the signs from the roads in the cache or download.
         val localShields = if (offline || offlineMap != null || missingShields) shieldCountriesAround(center, style?.let { visibleBounds }) else null
         shieldsFor = localShields
@@ -708,6 +715,7 @@ class MapController(
                 buildingsShown = false
                 buildingsLow = false
                 buildingParts.onNewStyle()
+                trees.onNewStyle()
                 addOverlays(loaded)
                 poisFilters = emptyMap()
                 poisFiltered = false
@@ -720,6 +728,7 @@ class MapController(
                 syncLayerStates(fresh = true)
                 syncBackdrop()
                 syncBuildings()
+                syncTrees()
                 syncShields()
             }
         }
@@ -1856,7 +1865,10 @@ class MapController(
         driven = shape to snap
         // (while riding, the line ends under the vehicle: [lead])
         if (path == null || changed) drawTraveled(snap)
-        if (changed) syncBuildings()
+        if (changed) {
+            syncBuildings()
+            syncTrees()
+        }
     }
 
     private fun drawTraveled(snap: Snap?) {
@@ -2069,6 +2081,18 @@ class MapController(
         buildingsShown = tilted
         if (!tilted) buildingParts.stop()
         style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(visibility(if (tilted) Property.VISIBLE else Property.NONE))
+    }
+
+    /**
+     * The mapped trees, only on a tilted map near the ground (web: App.tsx `Trees`): not over
+     * aerial photos, which show the real ones, nor on a trip, nor on the car's screen.
+     */
+    private fun syncTrees() {
+        val style = style ?: return
+        val near = map.cameraPosition.let { it.tilt > TILT_3D && it.zoom >= TREES_FROM }
+        val dark = styleKind == MapStyleKind.DARK
+        val here = near && (dark || styleKind == MapStyleKind.LIGHT) && driven.first == null && vehicle != null
+        trees.show(style, if (here) treeTiles() else null, dark)
     }
 
     val center: LngLat get() = map.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) } ?: LngLat(10.0, 51.0)

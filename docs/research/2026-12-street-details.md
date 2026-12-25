@@ -48,8 +48,11 @@ The finished layers, before → after:
 | Ring, zoom 18, flat | 26,213 → 26,213 | 224 → 224 | 0 |
 | Ring, zoom 16.5, tilted | 344,150 → 344,150 | 519 → 519 | 0 |
 
-The draw calls are two layers times the tiles in view, and MapLibre's mask for each tile. Frame times
-on a real phone were not measured.
+The draw calls are two layers times the tiles in view, and MapLibre's mask for each tile.
+
+Android, the Prater at zoom 17.5 on an emulator, by MapLibre's own statistics: 106 → 109 draw calls, and
+6.7 → 6.5 ms for a frame (median of 60, the difference is noise). The flat map has 47 draw calls and asks for
+nothing of the trees. **Frame times on a real phone were not measured.**
 
 ## Zebra crossings
 

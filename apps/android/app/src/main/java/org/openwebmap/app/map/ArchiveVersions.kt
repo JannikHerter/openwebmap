@@ -129,6 +129,7 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
     companion object {
         internal const val SHIELDS_PATH = "/tiles/shields.pmtiles"
         internal const val PISTES_PATH = "/tiles/pistes.pmtiles"
+        internal const val TREES_PATH = "/tiles/trees.pmtiles"
 
         /** The archive's URL without its query: one entry per archive and server. */
         fun archiveKey(url: HttpUrl): String = url.newBuilder().query(null).fragment(null).build().toString()

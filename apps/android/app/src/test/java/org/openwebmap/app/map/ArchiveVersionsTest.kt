@@ -180,16 +180,20 @@ class ArchiveVersionsTest {
             val request = Request.Builder().url("$url?v=${v.token(url)}").header("Range", "bytes=0-9").build()
             client.newCall(request).execute().use { assertEquals(code, it.code) }
         }
-        val path = ArchiveVersions.PISTES_PATH
-        get(path)
-        assertFalse(v.isMissing(origin, path))
+        val later = listOf(ArchiveVersions.PISTES_PATH, ArchiveVersions.TREES_PATH)
+        for (path in later) {
+            get(path)
+            assertFalse(v.isMissing(origin, path))
+        }
         code = 404
         get("/tiles/overlays.pmtiles")
         assertEquals(0, changes)
-        repeat(2) { get(path) }
-        assertTrue(v.isMissing(origin, path))
-        assertFalse(v.isMissing("$origin/other", path))
-        assertEquals(1, changes)
+        for ((i, path) in later.withIndex()) {
+            repeat(2) { get(path) }
+            assertTrue(v.isMissing(origin, path))
+            assertFalse(v.isMissing("$origin/other", path))
+            assertEquals(i + 1, changes)
+        }
     }
 
     @Test

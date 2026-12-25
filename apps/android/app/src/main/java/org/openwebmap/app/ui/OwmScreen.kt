@@ -1007,7 +1007,7 @@ private fun MapEffects(
     val destination by remember(nav) { derivedStateOf { nav.value?.destination } }
     val navigating = route != null
     val region by servedRegion.collectAsStateWithLifecycle()
-    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, ui.offlinePistes, prefs.layers, region) {
+    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, ui.offlineThemes, prefs.layers, region) {
         val kind = when {
             // aerial photos come from the server: offline it is the map
             prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> if (dark) MapStyleKind.SATELLITE_DARK else MapStyleKind.SATELLITE
@@ -1017,7 +1017,7 @@ private fun MapEffects(
         c.setStyle(
             kind, prefs.serverUrl, language, ui.offlineMap,
             if (ui.offline) prefs.layers.offline() else prefs.layers,
-            offline = ui.offline, offlinePistes = ui.offlinePistes,
+            offline = ui.offline, offlineThemes = ui.offlineThemes,
         )
     }
     // contour lines from the server's terrain tiles (not offline: the regions carry no terrain)
