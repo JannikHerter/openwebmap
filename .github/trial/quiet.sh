@@ -19,6 +19,12 @@ answers() {
 }
 want() { [[ $2 == "$3" ]] && echo "  ok: $1 $2" || { echo "::error::$1 is $2, not $3"; exit 1; }; }
 
+say "a service of the user with a memory limit works here"
+export XDG_RUNTIME_DIR=/run/user/$(id -u); sudo loginctl enable-linger "$USER"; sudo systemctl start "user@$(id -u)"
+ok=; for _ in {1..30}; do timeout 20 systemd-run --user --wait --collect -q -p MemoryMax=100M true 2>last.txt && { ok=1; break; }; sleep 1; done
+echo "user's systemd: $(systemctl --user is-system-running 2>&1 || true), controllers: $(cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" 2>&1 || true)"
+[[ -n $ok ]] || { cat last.txt; systemctl --user list-jobs 2>&1 || true; systemctl status "user@$(id -u)" --no-pager 2>&1 | head -30 || true; echo "::error::no service of the user"; exit 1; }
+
 say "two releases"
 box="$(REGION_COUNTRIES=lu; export REGION_COUNTRIES; . scripts/data/regions.sh; echo "$TILES_BBOX")"
 inputs="luxembourg-latest.osm.pbf"; mkdir -p web
@@ -52,8 +58,6 @@ scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 200; scripts/dev
 GA=$(graph) IA=$(index) LA=$(layers) TA=$(id data/tiles/basemap.pmtiles) FA=$(stat -c %i data/tiles/basemap.pmtiles); echo "a: graph $GA index $IA layers $LA basemap $TA"; answers
 
 GEN=${GEN:-data-europe48-20261224} LIMIT=${LIMIT:-2G} STEPS=${STEPS:-search layers graph}
-export XDG_RUNTIME_DIR=/run/user/$(id -u); sudo loginctl enable-linger "$USER"
-until [[ $(systemctl --user is-system-running 2>/dev/null) =~ ^(running|degraded)$ ]]; do sleep 1; done
 # as in the runbook
 quiet() { # <unit> <env …> -- <steps …>
   local unit=$1 e=(); shift
