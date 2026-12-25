@@ -26,12 +26,13 @@ once, loses 7.8 and 34.5 minutes.
 - **Most of it is a good answer at the start, with its backups.** Without any news on the way it keeps 80 % (71 to 88) of what the followed strategy wins against today's way of travelling in
   Switzerland and 73 % (65 to 80) in Germany. A better plan without its backups keeps 46 and 58 %. Following the trip comes second.
 - **It depends on how one asks MOTIS.** A strategy among what ordinary searches find misses the trains that have left by the timetable but are late: 100 searches keep about two thirds of the gain of the answer at
-  the start. One more search per change, from there and as of a quarter of an hour before one arrives, names them: then it is 85 to 88 %, and to follow a trip 30 searches keep 95 % (first
-  numbers of a review; a run with new questions follows).
+  the start. One more search per change, from there and as of a quarter of an hour before one arrives, names many of them: with new questions that kept 77 % (64 to 91) in Germany, and to follow a trip 30 searches
+  kept 89 % (81 to 96). We had asked for 80 and 90 %. So the planner needs a search of its own that looks at all trips.
 - "95 % sure" can't be named for 1 % (Switzerland) and 6 % (Germany) of the trips. Then it must not be shown.
 
 ## What nearly fooled us
 
+- A better idea tried on the questions that had led to it: 85 and 95 % there, 77 and 89 % with new ones.
 - Rivals that were made badly: the first result was "31 minutes better", against a traveller who ran after every small gain.
 - Trains cancelled on a part of their way that counted as cancelled altogether, and works on the line that nobody was told about: together they made 3.7 minutes look like 8.
 - The textbook rule "leaves later, arrives earlier, so the other one can go" is wrong when the later train may not run.

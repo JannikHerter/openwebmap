@@ -254,13 +254,27 @@ do it as it is. On the same questions the answer at the start kept 88 % (80 to 9
 **Known weakness:** where a line is closed for an evening and its trains are cancelled one by one, `asks` counts on each next one again and rides back and forth (16 November, question 4: 522 minutes late, against
 90 for `paper` and `strategy`). The apps must not send anybody back the way they came for a small gain.
 
-**What is built, and the rules for the last run (25 December 2026, 18:57, before the run).** The first version is built in the transit service, from MOTIS' answers as they are: that needs no new MOTIS and does no harm,
+**What was to be built, and the rules for the last run (25 December 2026, 18:57, before the run).** The first version is built in the transit service, from MOTIS' answers as they are: that needs no new MOTIS and does no harm,
 and the weighing, the delay curves and the apps are the same whoever finds the trips. This is a choice by cost, not a result. The run (`EARLY=1`, seed 11, all days of the sealed test, 40 and 50 questions a day)
 says what it loses: `early100` of what `asks` wins, `net_early` (30 searches) of what `strategy` wins, against `today`, the lower of the two countries.
 
 - Following keeps less than nine tenths: following waits for a search of its own inside MOTIS.
 - The start keeps nine tenths or more: no search of its own is needed. Eight to nine tenths: the first version is built this way, and the search of its own stays on the list. Less: that comes first.
   (Eight tenths was chosen after seeing the review's 88 and 85 %; nine was the rule before.)
+
+**Result (seed 11, Germany, 1,396 trips with a change on 28 days):**
+
+| | Minutes later than the timetable | kept |
+|---|---|---|
+| `today` | 40.4 | 0 % |
+| `early100` | 32.8 | **77 %** (64 to 91) of what `asks` wins |
+| `asks` | 30.5 | |
+| `net_early` | 28.8 | **89 %** (81 to 96) of what `strategy` wins |
+| `strategy` | 27.4 | |
+
+Neither gets what the rules ask for, so **the search of its own inside MOTIS comes first**, for the start and for following a trip. The rules go by the lower of the two countries, so Switzerland couldn't change
+that and wasn't run. What the review had found on the questions already used (85 and 95 %) was partly luck. The ranges are wide, and `early100` is still far better than `today`: it isn't a bad way, only not
+as good as we had asked for.
 
 One thing was corrected during the run. On 11 December a search went round in circles, and the program stopped by itself: a tram that had come 18 minutes early to
 a stop where it waits counted as early from there on, and so arrived before it had left. Now nothing arrives before it leaves. Three days of this run done again (129 questions)
