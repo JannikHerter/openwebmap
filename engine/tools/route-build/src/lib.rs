@@ -9,5 +9,6 @@ pub mod graph;
 pub mod hierarchy;
 pub mod layout;
 pub mod packs;
+pub mod split;
 pub mod tree;
 pub mod util;

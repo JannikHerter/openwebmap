@@ -12,11 +12,26 @@ on:
         description: "west,south,east,north"
         type: string
         default: "2.0,48.3,14.0,52.8"
+      part:
+        description: "Junctions of a part (route-build --part)"
+        type: string
+        default: "3000000"
+      before:
+        description: "Run whose files for the same box to compare with"
+        type: string
+        default: ""
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 75 }
+
   long-routes:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
@@ -62,11 +77,13 @@ jobs:
         env:
           RUST_BACKTRACE: 1
           BOX: ${{ inputs.box }}
+          PART: ${{ inputs.part }}
         run: |
           set -o pipefail
+          [[ $PART =~ ^[0-9]+$ ]] || { echo "not a number: $PART" >&2; exit 1; }
           mkdir out
           (while sleep 15; do echo "$(date +%T) $(free -m | awk '/Mem/ {m=$3} /Swap/ {print "used " m " MB, swap " $3 " MB"}')"; done >>memory.txt) &
-          scripts/ci/measure.sh "route-build" engine/target/release/route-build graph/valhalla_tiles.tar "$BOX" out --name long --fast ${{ matrix.fast }} 2>&1 | tee build.txt
+          scripts/ci/measure.sh "route-build" engine/target/release/route-build graph/valhalla_tiles.tar "$BOX" out --name long --fast ${{ matrix.fast }} --part "$PART" 2>&1 | tee build.txt
           ls -l out | tee -a build.txt
           kill %1; cp build.txt memory.txt out/
           cp graph/LICENCE.txt out/ || echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
@@ -84,6 +101,17 @@ jobs:
             echo "=== about $km km" | tee -a routes.txt
             timeout 600 engine/target/release/route-ask out --routes 60 --km $km 2>&1 | tee -a routes.txt || true
           done
+      # built in one piece from the same graph
+      - if: inputs.before
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ inputs.before }}
+        run: |
+          set -o pipefail
+          [[ $BEFORE =~ ^[0-9]+$ ]]
+          gh run download "$BEFORE" --name routing-files-65536 --dir before
+          (cmp before/graph.pack out/graph.pack && echo "the same graph.pack") | tee compare.txt || true
+          timeout 1200 node research/two.mjs 3000 engine/target/release/route-ask before engine/target/release/route-ask out | tee -a compare.txt
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
@@ -92,5 +120,6 @@ jobs:
             routes.txt
             build.txt
             memory.txt
+            compare.txt
           if-no-files-found: error
           retention-days: 14

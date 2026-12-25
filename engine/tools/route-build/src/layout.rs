@@ -1,7 +1,7 @@
 //! Blocks along the elimination tree.
 use crate::cch::*;
 use crate::util::*;
-use std::collections::BinaryHeap;
+use std::collections::{BTreeMap, BinaryHeap};
 
 /// Children lists of the elimination tree, and the sizes that go with it.
 pub struct Tree {
@@ -42,12 +42,23 @@ pub struct Blocks {
     pub of: Vec<u32>,
     pub parent: Vec<u32>,     // the block above
     pub nodes: Vec<Vec<u32>>, // from high to low
+    /// The number of the first of these blocks.
+    pub base: u32,
 }
 
 /// Packs nodes of `cost` bytes into blocks of about `max`: a block is a connected top part of a
-/// subtree, or several small whole subtrees next to each other.
-pub fn pack(c: &Cch, t: &Tree, cost: &[f32], max: f32, skip: Option<&[u32]>) -> Blocks {
-    let inside = |v: u32| skip.is_none_or(|s| s[v as usize] == NONE);
+/// subtree, or several small whole subtrees next to each other. `placed`: of each node the block it is in already, and
+/// how many of those blocks there are.
+pub fn pack(
+    c: &Cch,
+    t: &Tree,
+    cost: &[f32],
+    max: f32,
+    skip: &[u32],
+    placed: Option<(&[u32], u32)>,
+) -> Blocks {
+    let block = |v: u32| placed.map_or(NONE, |p| p.0[v as usize]);
+    let inside = |v: u32| skip[v as usize] == NONE && block(v) == NONE;
     let n = c.n;
     let mut total: Vec<f32> = (0..n).map(|v| if inside(v as u32) { cost[v] } else { 0. }).collect();
     for v in 0..n {
@@ -55,28 +66,11 @@ pub fn pack(c: &Cch, t: &Tree, cost: &[f32], max: f32, skip: Option<&[u32]>) -> 
             total[c.parent[v] as usize] += total[v];
         }
     }
-    let mut b = Blocks { of: vec![NONE; n], parent: vec![], nodes: vec![] };
-    let roots: Vec<u32> = (0..n as u32).filter(|&v| c.parent[v as usize] == NONE).collect();
-    let mut todo: Vec<(Vec<u32>, u32)> = vec![(roots, NONE)];
-    while let Some((group, above)) = todo.pop() {
-        let id = b.parent.len() as u32;
-        let mut nodes = vec![];
-        let mut heap: BinaryHeap<(u32, u32)> = group.iter().map(|&v| (total[v as usize] as u32, v)).collect();
-        let mut used = 0.;
-        while used < max {
-            let Some((_, v)) = heap.pop() else { break };
-            used += cost[v as usize];
-            nodes.push(v);
-            b.of[v as usize] = id;
-            for k in t.kf[v as usize]..t.kf[v as usize + 1] {
-                let u = t.kids[k as usize];
-                if inside(u) {
-                    heap.push((total[u as usize] as u32, u));
-                }
-            }
-        }
-        let mut rest: Vec<u32> = heap.into_iter().map(|x| x.1).collect();
-        rest.sort_unstable();
+    let base = placed.map_or(0, |p| p.1);
+    let of = placed.map_or_else(|| vec![NONE; n], |p| p.0.to_vec());
+    let mut b = Blocks { of, parent: vec![], nodes: vec![], base };
+    // small whole subtrees next to each other
+    let pile_up = |rest: Vec<u32>, id: u32, todo: &mut Vec<(Vec<u32>, u32)>| {
         let mut pile = vec![];
         let mut sum = 0.;
         for v in rest {
@@ -95,6 +89,43 @@ pub fn pack(c: &Cch, t: &Tree, cost: &[f32], max: f32, skip: Option<&[u32]>) -> 
         if !pile.is_empty() {
             todo.push((pile, id));
         }
+    };
+    // what hangs on nothing here, by the block above
+    let mut roots: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for v in (0..n as u32).filter(|&v| block(v) == NONE && (placed.is_none() || inside(v))) {
+        let p = c.parent[v as usize];
+        if p == NONE || block(p) != NONE {
+            roots.entry(if p == NONE { NONE } else { block(p) }).or_default().push(v);
+        }
+    }
+    let mut todo: Vec<(Vec<u32>, u32)> = vec![];
+    for (above, roots) in roots {
+        if above == NONE {
+            todo.push((roots, NONE));
+        } else {
+            pile_up(roots, above, &mut todo);
+        }
+    }
+    while let Some((group, above)) = todo.pop() {
+        let id = base + b.parent.len() as u32;
+        let mut nodes = vec![];
+        let mut heap: BinaryHeap<(u32, u32)> = group.iter().map(|&v| (total[v as usize] as u32, v)).collect();
+        let mut used = 0.;
+        while used < max {
+            let Some((_, v)) = heap.pop() else { break };
+            used += cost[v as usize];
+            nodes.push(v);
+            b.of[v as usize] = id;
+            for k in t.kf[v as usize]..t.kf[v as usize + 1] {
+                let u = t.kids[k as usize];
+                if inside(u) {
+                    heap.push((total[u as usize] as u32, u));
+                }
+            }
+        }
+        let mut rest: Vec<u32> = heap.into_iter().map(|x| x.1).collect();
+        rest.sort_unstable();
+        pile_up(rest, id, &mut todo);
         nodes.sort_unstable_by(|a, b| b.cmp(a));
         b.nodes.push(nodes);
         b.parent.push(above);

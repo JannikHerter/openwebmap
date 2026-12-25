@@ -287,13 +287,18 @@ impl<'a> Graph<'a> {
 
     /// The states of all roads, and the turns between them.
     pub fn complete(&mut self) -> Turns {
-        for road in 0..self.r.count() as u32 {
-            self.base(road);
-        }
+        (0..self.r.count() as u32).for_each(|road| _ = self.base(road));
+        self.turns_at(&|_| true)
+    }
+
+    /// The turns at some junctions from the states that there are, and the states these lead to.
+    pub fn turns_at(&mut self, here: &dyn Fn((u32, u32)) -> bool) -> Turns {
         let mut t = Turns { first: vec![0], head: Vec::new() };
         let mut i = 0;
         while i < self.states.len() {
-            self.turns(i as u32, &mut t.head);
+            if self.r.end(self.states[i].road).is_some_and(|e| here(e.0)) {
+                self.turns(i as u32, &mut t.head);
+            }
             t.first.push(t.head.len() as u32);
             i += 1;
         }

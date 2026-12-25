@@ -131,7 +131,7 @@ fn main() {
     let arcs: Vec<(u32, u32)> =
         (0..count as u32).flat_map(|s| turns.out(s).iter().map(move |&t| (s, t))).collect();
     let group: Vec<u32> = (0..count as u32).map(pair).collect();
-    let task = Task { count, arcs: &arcs, group: &group, position: &position };
+    let task = Task { count, arcs: &arcs, group: &group, position: &position, outer: &[] };
     let h = Hierarchy::new(&task, &format!("{folder}/turns.rank"));
     let tenths = |ms: Vec<u32>| -> Vec<u32> {
         ms.into_iter().map(|w| if w >= INF { INF } else { (w + 50) / 100 }).collect()
@@ -139,7 +139,7 @@ fn main() {
     let none = |_: u32| Live::Unknown;
     let ms = states.all_costs(&turns, &Car::default(), &none);
     let usual = h.metric(arcs.iter().copied(), tenths(ms.clone()));
-    let l = Layout::new(&h, &usual, &group, number("--cell", 2048) as u32, number("--kb", 32) as f32);
+    let l = Layout::new(&h, &usual, &group, number("--cell", 512) as u32, number("--kb", 32) as f32, None);
 
     // from junction to junction, as the yardstick
     let mut rng = Rng(7);
@@ -357,19 +357,23 @@ fn main() {
     });
 
     if wanted("ways") {
-        let ways = lab::Ways::new(&h, &usual, &l, roads.count(), &|s| {
+        let used: Vec<_> = (0..roads.count()).map(|_| std::cell::Cell::new(false)).collect();
+        let ways = lab::Ways::new(&h, &usual, &l, &|_, s, to| {
             let r = states.states[s as usize].road;
-            (roads.place(r).0, r)
+            used[r as usize].set(true);
+            to(roads.place(r).0);
+            0
         });
         ways.report(&h, &l);
-        let used = ways.used.iter().filter(|x| **x).count();
+        let roads_used: Vec<bool> = used.into_iter().map(|x| x.get()).collect();
+        let used = roads_used.iter().filter(|x| **x).count();
         println!(
             "roads that shortcuts above the cells use: {used} of {} ({:.1} %)",
-            ways.used.len(),
-            used as f64 / ways.used.len() as f64 * 100.0
+            roads_used.len(),
+            used as f64 / roads_used.len() as f64 * 100.0
         );
         let mut busy = vec![0u32; roads.blocks.len()];
-        for (r, _) in ways.used.iter().enumerate().filter(|x| *x.1) {
+        for (r, _) in roads_used.iter().enumerate().filter(|x| *x.1) {
             busy[roads.place(r as u32).0 as usize] += 1;
         }
         // what a route's middle reads: whole blocks, or only the roads that shortcuts use

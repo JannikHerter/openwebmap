@@ -3,11 +3,11 @@
 use std::sync::{Condvar, Mutex};
 
 /// A part of the core with its own node numbers.
-struct Part {
-    ids: Vec<u32>,
-    first: Vec<u32>,
-    head: Vec<u32>,
-    lo: u32, // its ranks are lo..lo+n
+pub struct Part {
+    pub ids: Vec<u32>,
+    pub first: Vec<u32>,
+    pub head: Vec<u32>,
+    pub lo: u32, // its ranks are lo..lo+n
 }
 
 struct Cutter<'a> {
@@ -349,7 +349,7 @@ fn sub_part(g: &Part, nodes: &[u32], local: &mut [u32], comp: &[u32], c: u32, lo
 }
 
 /// Splits a part by its components, `removed` nodes out; returns the pieces.
-fn components(g: &Part, removed: &[u32], lo: u32) -> Vec<Part> {
+pub fn components(g: &Part, removed: &[u32], lo: u32) -> Vec<Part> {
     let n = g.ids.len();
     let mut comp = vec![u32::MAX; n];
     for &v in removed {
@@ -414,7 +414,26 @@ fn split(
         rank.lock().unwrap().extend(o.iter().enumerate().map(|(i, x)| (x.1, g.lo + i as u32)));
         return (vec![], 0);
     }
-    let rev = reverse_arcs(&g);
+    let sep = match halve(&g, pos, dirs, par) {
+        Some(side) => separator(&g, &side),
+        None => {
+            // a clump without a cut: take out the node with the most neighbours
+            vec![(0..n as u32).max_by_key(|&v| g.first[v as usize + 1] - g.first[v as usize]).unwrap()]
+        }
+    };
+    assert!(!sep.is_empty(), "no separator in a part of {n} nodes");
+    if std::env::var("OWM_DBG").is_ok() && n < 30000 {
+        println!("n {n} sep {}", sep.len());
+    }
+    let hi = g.lo + (n - sep.len()) as u32;
+    rank.lock().unwrap().extend(sep.iter().enumerate().map(|(i, &v)| (g.ids[v as usize], hi + i as u32)));
+    let k = sep.len();
+    (components(&g, &sep, g.lo), k)
+}
+
+/// The side of each node for the best cut found from several directions.
+pub fn halve(g: &Part, pos: &[(i32, i32)], dirs: usize, par: usize) -> Option<Vec<bool>> {
+    let rev = reverse_arcs(g);
     let best = Mutex::new(f64::INFINITY);
     let coslat = (pos[g.ids[0] as usize].0 as f64 * 1e-7).to_radians().cos();
     let run = |k: usize| {
@@ -427,7 +446,7 @@ fn split(
                 (p.1 as f64 * coslat * a.cos() + p.0 as f64 * a.sin()) as f32
             })
             .collect();
-        flow_cutter(&g, &rev, &key, &best)
+        flow_cutter(g, &rev, &key, &best)
     };
     let results: Vec<Option<(f64, Vec<bool>)>> = if par > 1 {
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -452,22 +471,7 @@ fn split(
     } else {
         (0..dirs).map(run).collect()
     };
-    let win = results.into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0));
-    let sep = match win {
-        Some((_, side)) => separator(&g, &side),
-        None => {
-            // a clump without a cut: take out the node with the most neighbours
-            vec![(0..n as u32).max_by_key(|&v| g.first[v as usize + 1] - g.first[v as usize]).unwrap()]
-        }
-    };
-    assert!(!sep.is_empty(), "no separator in a part of {n} nodes");
-    if std::env::var("OWM_DBG").is_ok() && n < 30000 {
-        println!("n {n} sep {}", sep.len());
-    }
-    let hi = g.lo + (n - sep.len()) as u32;
-    rank.lock().unwrap().extend(sep.iter().enumerate().map(|(i, &v)| (g.ids[v as usize], hi + i as u32)));
-    let k = sep.len();
-    (components(&g, &sep, g.lo), k)
+    results.into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
 }
 
 /// The order of a graph given as undirected edges: node → rank.

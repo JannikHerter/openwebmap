@@ -9,6 +9,8 @@
 //! So the hierarchy only says where to look. Every turn of the answer comes from the graph itself, and small
 //! changes (a lower top speed, a slow road) are taken into account, in the middle among the fast roads.
 
+pub mod many;
+
 use crate::cost::{Car, Live};
 use crate::data::{Data, gather};
 use crate::fast::{Fast, FastState};
@@ -68,10 +70,15 @@ type Label = ((u32, u32), u32);
 type Side = ((BlockKey, u32), u32);
 
 /// An end of the route, and the search around it.
-struct End {
+pub(crate) struct End {
     snap: Snap,
     /// Where the route can begin or end: block and road, and what that costs as [`RouteJob::begin`] says.
     sides: Vec<Side>,
+    /// By state the milliseconds from the start to the end of its road, or from there to the destination (less than
+    /// nothing on the destination's own road, which isn't driven to its end).
+    times: Vec<i64>,
+    /// The search blocks a list of times was made with, and the climb over them.
+    climbed: RefCell<Option<(u32, Rc<Climb>)>>,
     /// Where the search met the hierarchy, with the state there.
     labels: Vec<(Label, u32)>,
     /// All states it came to: cost, the one before, block and road.
@@ -195,7 +202,8 @@ impl RouteJob {
     fn run(&mut self, s: &Store) -> Result<Answer, Stop> {
         self.data.prefetch(s);
         if self.ends.is_none() {
-            self.data.prefetch_pages(s, self.ask.from, self.ask.to);
+            self.data.prefetch_ends(s, &[self.ask.from, self.ask.to]);
+            self.data.prefetch_line(s, self.ask.from, self.ask.to);
         }
         self.find_ends(s)?;
         let Some([Some(from), Some(to)]) = &self.ends else { return Ok(None) };
@@ -326,6 +334,7 @@ impl RouteJob {
             }
         }
         let sides = snap.sides(&roads, &links, leaving)?;
+        let starts = sides.clone();
         let place = |road: u32| {
             let (b, k) = roads.place(road);
             (roads.keys[b as usize], k)
@@ -411,7 +420,44 @@ impl RouteJob {
         sides.dedup();
         reached.fill(g.states.len());
         let all = (0..g.states.len() as u32).map(place).collect();
-        Ok(End { snap, sides, labels, reached, roads: all, own })
+        let times = self.times(&roads, &g, &reached, &starts, leaving);
+        Ok(End { snap, sides, times, climbed: RefCell::default(), labels, reached, roads: all, own })
+    }
+
+    /// How long the ways of the search around an end take: [`End::times`].
+    fn times(
+        &self,
+        roads: &Roads,
+        g: &Graph,
+        reached: &Reached,
+        sides: &[(u32, u32)],
+        leaving: bool,
+    ) -> Vec<i64> {
+        let road = |s: u32| g.states[s as usize].road;
+        let time = |way: &[u32]| roads.time(&self.ask.car, &no_news, way);
+        let mut out: Vec<Option<i64>> = vec![None; reached.cost.len()];
+        let mut way = Vec::new();
+        for s in (0..reached.cost.len() as u32).filter(|&s| reached.cost[s as usize] < u32::MAX) {
+            let mut v = s;
+            while v != NONE && out[v as usize].is_none() {
+                way.push(v);
+                v = reached.by[v as usize];
+            }
+            while let Some(v) = way.pop() {
+                let by = reached.by[v as usize];
+                out[v as usize] = Some(if by == NONE {
+                    let along = time(&[road(v)])[0].1;
+                    let share = sides.iter().find(|x| x.0 == road(v)).map_or(0, |x| x.1);
+                    let rest = (u64::from(along) * u64::from(65536 - share)) >> 16;
+                    if leaving { rest as i64 } else { -(rest as i64) }
+                } else {
+                    let pair = if leaving { [road(by), road(v)] } else { [road(v), road(by)] };
+                    let (wait, along) = time(&pair)[1];
+                    out[by as usize].unwrap_or(0) + i64::from(wait) + i64::from(along)
+                });
+            }
+        }
+        out.into_iter().map(|t| t.unwrap_or(0)).collect()
     }
 
     /// The best way between two ends over the hierarchy.
@@ -423,15 +469,8 @@ impl RouteJob {
         let (up, down, best) = loop {
             let sides = [self.climb(s, &labels[0], true, least), self.climb(s, &labels[1], false, least)];
             let Ok([up, down]) = <[Climb; 2]>::try_from(gather(sides)?) else { return Err(Stop::Damaged) };
-            let mut best = (u32::MAX, (0, 0));
-            for (at, &i) in &up.place {
-                if let Some(&j) = down.place.get(at) {
-                    let cost = up.nodes[i].cost.saturating_add(down.nodes[j].cost);
-                    best = best.min((cost, *at));
-                }
-            }
-            // no way over the blocks above can be as good: it has to go up to them and come down again
-            if least == 0 || up.out.saturating_add(down.out) > best.0.min(INF) {
+            let best = best(&up, &down);
+            if least == 0 || proven(&up, &down, best.0) {
                 break (up, down, best);
             }
             least = tries.next().unwrap_or(0);
@@ -442,23 +481,9 @@ impl RouteJob {
             work.nodes += side.nodes.iter().filter(|n| n.cost < INF).count();
             work.arcs += side.arcs;
         }
-        if best.0 >= INF {
-            return Ok(None);
-        }
-        // rounding can take a few metres below zero
-        work.expected = best.0.saturating_sub(ZERO / 100).saturating_mul(100);
-        let mut arcs = Vec::new();
-        let mut states = [NONE; 2];
-        for (k, (side, upwards)) in [(&up, true), (&down, false)].into_iter().enumerate() {
-            let mut at = side.place[&best.1];
-            while let Some((before, block, arc)) = side.nodes[at].by {
-                arcs.push((upwards, block, arc));
-                at = before;
-            }
-            let end = [from, to][k].labels.iter().find(|l| l.0.0 == side.nodes[at].at);
-            states[k] = end.ok_or(Stop::Damaged)?.1;
-        }
-        Ok(Some(Found { cost: work.expected, arcs, states }))
+        let found = path([from, to], [&up, &down], best)?;
+        work.expected = found.as_ref().map_or(u32::MAX, |f| f.cost);
+        Ok(found)
     }
 
     /// From some nodes of the hierarchy to all above them in the search blocks from number `least` on: a block has a
@@ -817,6 +842,43 @@ fn common(a: &Around, b: &Around, more: usize) -> u32 {
     a.search.intersection(&b.search).copied().collect::<Vec<_>>().into_iter().rev().nth(more).unwrap_or(0)
 }
 
+/// Where the searches from both ends meet: what the best way costs, and the node.
+fn best(up: &Climb, down: &Climb) -> (u32, (u32, u32)) {
+    let mut best = (u32::MAX, (0, 0));
+    for (at, &i) in &up.place {
+        if let Some(&j) = down.place.get(at) {
+            best = best.min((up.nodes[i].cost.saturating_add(down.nodes[j].cost), *at));
+        }
+    }
+    best
+}
+
+/// Whether no way over the blocks that were left out can be as good: it has to go up to them and come down again.
+fn proven(up: &Climb, down: &Climb, best: u32) -> bool {
+    up.out.saturating_add(down.out) > best.min(INF)
+}
+
+/// The way by the node where the searches meet.
+fn path(ends: [&End; 2], sides: [&Climb; 2], best: (u32, (u32, u32))) -> Result<Option<Found>, Stop> {
+    if best.0 >= INF {
+        return Ok(None);
+    }
+    let mut arcs = Vec::new();
+    let mut states = [NONE; 2];
+    for (k, side) in sides.into_iter().enumerate() {
+        let mut at = side.place[&best.1];
+        while let Some((before, block, arc)) = side.nodes[at].by {
+            arcs.push((k == 0, block, arc));
+            at = before;
+        }
+        let end = ends[k].labels.iter().find(|l| l.0.0 == side.nodes[at].at);
+        states[k] = end.ok_or(Stop::Damaged)?.1;
+    }
+    // rounding can take a few metres below zero
+    let cost = best.0.saturating_sub(ZERO / 100).saturating_mul(100);
+    Ok(Some(Found { cost, arcs, states }))
+}
+
 /// A way over the hierarchy.
 struct Found {
     cost: u32,
@@ -837,7 +899,7 @@ struct Climbed {
 }
 
 #[derive(Default)]
-struct Climb {
+pub(crate) struct Climb {
     /// The cheapest way into a block that was left out.
     out: u32,
     arcs: usize,

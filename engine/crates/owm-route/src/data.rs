@@ -1,7 +1,9 @@
 //! The files behind a route: unpacks their blocks and keeps those used last.
 
+use crate::cost::Car;
 use crate::fast::{self, Fast};
 use crate::files::{self, LISTS, Links, Near, PLACES_ZOOM, Part, Places};
+use crate::route::End;
 use crate::snap;
 use crate::states::{BlockKey, Roads};
 use owm_graph::block::{self, Block, Dictionary};
@@ -32,6 +34,8 @@ pub struct Data {
     blocks: Kept<BlockKey, Block>,
     parts: Kept<(bool, u32), Part>,
     fast: Kept<BlockKey, Fast>,
+    /// The searches around destinations that were asked about, `None` where there is no road.
+    ends: Kept<(Point, Car), Option<End>>,
 }
 
 /// All results, or what stopped them. Goes on after a miss, so that everything missing is asked for at once.
@@ -46,6 +50,20 @@ pub fn gather<T>(all: impl IntoIterator<Item = Result<T, Stop>>) -> Result<Vec<T
         }
     }
     out
+}
+
+/// Asks for the pages of a directory with the blocks in some map cells and those next to them.
+fn pages(s: &Store, pack: &Dataset, section: &str, cells: &BTreeSet<(u32, u32)>) {
+    // roads aren't straight: a cell more on each side
+    let beside = cells.iter().flat_map(|&(x, y)| {
+        (0..9).map(move |k| ((x + k % 3).saturating_sub(1), (y + k / 3).saturating_sub(1)))
+    });
+    let keys: BTreeSet<BlockKey> = beside.filter_map(|(x, y)| cell::from_place(x, y, PLACES_ZOOM)).collect();
+    for inside in keys.into_iter().map(cell::inside) {
+        // whether there is a block with these keys or not: the page is the same
+        let _ = s.block_crc(pack, section, *inside.start());
+        let _ = s.block_crc(pack, section, *inside.end());
+    }
 }
 
 fn known<K: Ord + Copy, T>(kept: &Kept<K, T>, key: K, clock: &Cell<u64>) -> Option<Rc<T>> {
@@ -81,6 +99,7 @@ impl Data {
             blocks: Kept::default(),
             parts: Kept::default(),
             fast: Kept::default(),
+            ends: Kept::default(),
         }
     }
 
@@ -124,39 +143,51 @@ impl Data {
         }
     }
 
-    /// Asks for the pages of the directories that say where the blocks around two points and the fast roads on the
-    /// line between them are. Only a hint: a page it leaves out costs another round trip.
-    pub fn prefetch_pages(&self, s: &Store, from: Point, to: Point) {
+    /// Asks for the pages of the directories that say where the blocks around some points are. Only a hint: a page
+    /// it leaves out costs another round trip.
+    pub fn prefetch_ends(&self, s: &Store, points: &[Point]) {
+        let cells = points.iter().map(|&p| snap::cell(p)).collect();
+        for (pack, section) in [(&self.graph, "roads"), (&self.graph, "shapes"), (&self.tree, "links")] {
+            pages(s, pack, section, &cells);
+        }
+    }
+
+    /// The same for the fast roads on the line between two points.
+    pub fn prefetch_line(&self, s: &Store, from: Point, to: Point) {
         let [a, b] = [from, to].map(snap::cell);
         let steps = i64::from(a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)));
-        let mut line = Vec::new();
         if steps <= FAR {
             let at =
                 |a: u32, b: u32, i: i64| (i64::from(a) + (i64::from(b) - i64::from(a)) * i / steps) as u32;
-            line.extend((1..steps).map(|i| (at(a.0, b.0, i), at(a.1, b.1, i))));
+            let line = (1..steps).map(|i| (at(a.0, b.0, i), at(a.1, b.1, i))).collect();
+            pages(s, &self.tree, "fast", &line);
+            pages(s, &self.tree, "fast-shapes", &line);
         }
-        // roads aren't straight: a cell more on each side
-        let beside = |(x, y): (u32, u32)| {
-            (0..9).map(move |k| ((x + k % 3).saturating_sub(1), (y + k / 3).saturating_sub(1)))
+    }
+
+    /// The search around a destination, if it has been made: `None` in it means that there is no road.
+    pub(crate) fn end(&self, at: Point, car: Car) -> Option<Rc<Option<End>>> {
+        known(&self.ends, (at, car), &self.clock)
+    }
+
+    pub(crate) fn keep_end(&self, at: Point, car: Car, end: Option<End>) -> Rc<Option<End>> {
+        keep(&self.ends, (at, car), end, &self.clock)
+    }
+
+    /// How long an arc of the hierarchy takes, in milliseconds.
+    pub fn time(&self, s: &Store, up: bool, block: u32, arc: u32) -> Result<u32, Stop> {
+        let part = self.part(s, up, block)?;
+        let shares = s.block(&self.tree, if up { "times-up" } else { "times-down" }, block.into())?;
+        let shares = shares.ok_or(Stop::Damaged)?;
+        let (Some(a), Some(&share)) = (part.arcs.get(arc as usize), shares.get(arc as usize)) else {
+            return Err(Stop::Damaged);
         };
-        let keys = |cells: Vec<(u32, u32)>| -> BTreeSet<BlockKey> {
-            let cells = cells.into_iter().flat_map(beside);
-            cells.filter_map(|(x, y)| cell::from_place(x, y, PLACES_ZOOM)).collect()
-        };
-        let (ends, line) = (keys(vec![a, b]), keys(line));
-        for (pack, section, keys) in [
-            (&self.graph, "roads", &ends),
-            (&self.graph, "shapes", &ends),
-            (&self.tree, "links", &ends),
-            (&self.tree, "fast", &line),
-            (&self.tree, "fast-shapes", &line),
-        ] {
-            for inside in keys.iter().map(|&k| cell::inside(k)) {
-                // whether there is a block with these keys or not: the page is the same
-                let _ = s.block_crc(pack, section, *inside.start());
-                let _ = s.block_crc(pack, section, *inside.end());
-            }
-        }
+        Ok(files::time(a.1, share))
+    }
+
+    /// Asks for what [`Data::time`] reads.
+    pub fn prefetch_times(&self, s: &Store, up: bool, blocks: impl Iterator<Item = u32>) {
+        s.prefetch(&self.tree, if up { "times-up" } else { "times-down" }, blocks.map(u64::from));
     }
 
     /// Asks for the pages that say where the lists of a search block's arcs are.
