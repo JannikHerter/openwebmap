@@ -33,10 +33,13 @@ function MapLegend({ id }: { id: LegendLayerId }) {
   const [state, retry] = useDrawnState(map, layer);
   const zoom = useWholeZoom(map);
   const dark = useDark();
-  const satellite = useMapLayers()[0].base === "satellite";
+  const [{ base, pistes }] = useMapLayers();
+  const satellite = base === "satellite";
   const look = satellite ? "satellite" : dark ? "dark" : "light";
-  // the hiking map has the lifts too, where there are any (ski/PisteLayer.tsx)
-  const lifts = useDrawnState(map, LIFT_LEGEND, id === "hiking")[0] === undefined;
+  // the hiking map has the lifts too, where there are any (ski/PisteLayer.tsx); with the pistes on,
+  // their legend says it
+  const [lift] = useDrawnState(map, LIFT_LEGEND, id === "hiking");
+  const lifts = !pistes && lift === undefined;
   const items = [...layer.key(look), ...(lifts ? LIFT_LEGEND.key(look) : [])];
   const [icon, title] = NAMES[id];
   if (id === "indoor" && !state) return null;

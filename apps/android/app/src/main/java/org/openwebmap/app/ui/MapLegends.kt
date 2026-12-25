@@ -67,8 +67,9 @@ internal fun MapLegends(
         if (!tiles) return@buildList
         fun keyOf(id: String) = if (id in states) controller.legends[id]?.key?.get(look).orEmpty() else emptyList()
         for ((id, icon, title) in STYLE_LAYERS) {
-            // the hiking map has the lifts too, where there are any (offline only them)
-            val lifts = if (id == "hiking" && layers.hiking && states["lifts"] == null) keyOf("lifts") else emptyList()
+            // the hiking map has the lifts too, where there are any (offline only them); with the
+            // pistes on, their legend says it
+            val lifts = if (id == "hiking" && layers.hiking && !layers.pistes && states["lifts"] == null) keyOf("lifts") else emptyList()
             val key = keyOf(id) + lifts
             // (the floors are plain: only when there are none to see)
             if (key.isEmpty() && states[id] == null) continue
