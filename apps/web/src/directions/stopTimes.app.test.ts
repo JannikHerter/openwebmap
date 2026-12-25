@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { act, button, click, fill, openApp, screen, waitFor, within } from "../test/app.tsx";
+import { act, button, click, fill, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
 import { askedRouter, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 // 60 km/h: 30 min for each of the two legs
@@ -133,4 +133,16 @@ test("times are on the stop's clock", async () => {
     screen.getByLabelText<HTMLInputElement>("Be there by", { selector: "[type=datetime-local]" })
       .value,
   ).toBe("2026-12-28T11:00");
+});
+
+test("the arrival shown while driving has the stays ahead in it", async () => {
+  const { $ } = await openApp(TRIP.replace("?", "?simulate=1&").replace(/&at=.*/, "&stay=1-45"), {
+    now: "2026-12-28T08:00:00Z",
+    timeZone: "Europe/Berlin",
+    routes: straightRoutes(),
+  });
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await tick(1_000);
+  // an hour on the road, 45 min at the shop
+  await waitFor(() => expect($(".nav-eta")?.textContent).toMatch(/^10:4[45] AM(59 min|1 h)/));
 });
