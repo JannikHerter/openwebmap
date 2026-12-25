@@ -242,13 +242,21 @@ impl Found {
                     .collect();
                 // ("Rue de l'Église" in the next town, not "Rue du Champ de l'Église" in this one)
                 if contested.is_empty()
+                    // (no street typed: "60-264 Poznań" isn't Poznańska 60)
+                    || contested.len() == words.len()
                     || h.whole && !whole
                     || levels.iter().zip(&h.levels).any(|(s, h)| s < h || *s == Level::None)
                     || contested.iter().any(|w| by_town(w) == Level::None)
+                    // ("Põhja pst 27a" on Põhja puiestee, not Kolde pst in the same town)
+                    || contested.iter().all(|w| level(w, self.parts.town(&info.a)) == Level::None)
                 {
                     continue;
                 }
                 let (Some(hdoc), Some(hinfo)) = (e.doc(h.street)?, e.info(h.street)?) else { continue };
+                // in the same town
+                if info.a[CITY] != 0 && info.a[CITY] == hinfo.a[CITY] {
+                    continue;
+                }
                 // "Thun" is the start of Thunstetten, but the house's district is called just that
                 let district = |w: &str| hinfo.r.iter().flat_map(|t| t.split(' ')).any(|x| x == w);
                 if contested.iter().any(|w| by_town(w) != Level::Word && district(w)) {

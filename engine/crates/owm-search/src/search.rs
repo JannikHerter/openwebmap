@@ -1862,19 +1862,22 @@ fn score(
     let imp_factor =
         if bias.is_some() && ctx.last_partial && qlen <= w.prefix_len { w.imp_prefix } else { 1.0 };
     let keep = ((p.limit.max(6) as f64) * ext).round() as usize;
-    let keep = keep.max(p.limit);
-    let head = keep.min(cands.len());
+    let mut keep = keep.max(p.limit);
     // the two best-known places of exactly that name are ranked whatever is around the map:
     // "Krakau" isn't crowded out by the streets and stops called so in the next towns
     let mut known: Vec<usize> =
         (0..cands.len()).filter(|&i| cands[i].rr >= 0.95 && cands[i].imp >= w.known_from).collect();
     known.sort_by(|&a, &b| cands[b].imp.total_cmp(&cands[a].imp).then(a.cmp(&b)));
     known.truncate(w.best_known);
-    // … and the best street of the town typed
+    // … and the best street of the town typed, in addition to the others
     let street = (0..cands.len())
         .filter(|&i| matches!(cands[i].target, Target::Doc(id) if before.streets.contains(&id)))
         .max_by(|&a, &b| cands[a].sel.total_cmp(&cands[b].sel).then(b.cmp(&a)));
-    known.extend(street.filter(|i| !known.contains(i)));
+    if let Some(i) = street.filter(|i| !known.contains(i)) {
+        known.push(i);
+        keep += usize::from(i >= keep);
+    }
+    let head = keep.min(cands.len());
     known.sort_unstable();
     for i in known {
         // to the front: the last ones of the head become the first of the reserve

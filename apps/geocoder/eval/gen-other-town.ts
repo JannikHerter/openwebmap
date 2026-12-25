@@ -7,9 +7,9 @@
  * such street.
  *
  *   node apps/geocoder/eval/gen-other-town.ts --url http://localhost:2322 --countries de,it,pl,se \
- *     --out data/geocoder-eval/other-town.jsonl [--n 40] [--seed 42]
+ *     --out data/geocoder-eval/other-town.jsonl [--n 40] [--seed 42] [--bbox 8.3,48.2,9.6,49]
  *
- * --n: queries per country and variant. The addresses come from the running geocoder, but no
+ * --n: queries per country and variant. --bbox: only towns in it (a region of the phone's). The addresses come from the running geocoder, but no
  * answer depends on what it ranks first: a number is missing when none of the 50 best houses for
  * the address, asked for at the street itself, is in the town.
  */
@@ -68,6 +68,9 @@ async function main() {
   const url = one("url", "http://localhost:2322");
   const wanted = Number(one("n", "40"));
   const seed = Number(one("seed", "42"));
+  const [west = 0, south = 0, east = 0, north = 0] = one("bbox", "-180,-90,180,90")
+    .split(",")
+    .map(Number);
   const orders = JSON.parse(
     readFileSync(
       join(import.meta.dirname, "../../../engine/crates/owm-search/src/countries.json"),
@@ -112,6 +115,8 @@ async function main() {
     const towns = new Map<string, PhotonFeature>();
     for (const f of found.flat()) {
       const { name = "", county, state } = f.properties;
+      const [lon, lat] = f.geometry.coordinates;
+      if (lon < west || lon > east || lat < south || lat > north) continue;
       if (name.length > 2 && (calledLike(county, name) || calledLike(state, name)))
         towns.set(name, f);
     }

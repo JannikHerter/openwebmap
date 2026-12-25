@@ -956,6 +956,14 @@ fn a_street_without_the_number_in_the_town_typed() {
         // a street only the village has
         street(50, "Mühlgasse", village),
         house(51, "Mühlgasse", "4", village),
+        // two streets of the town, one of them written with the abbreviation
+        street(60, "Sankt Georgen", town),
+        house(61, "Sankt Georgen", "7", town),
+        street(62, "St. Georgen", town),
+        street(70, "Tübingenstraße", village),
+        house(71, "Tübingenstraße", "9", village),
+        street(72, "Tor nach Tübingen", town),
+        house(73, "Tor nach Tübingen", "8", town),
     ]
     .join("\n")
         + "\n";
@@ -974,6 +982,10 @@ fn a_street_without_the_number_in_the_town_typed() {
         ("Gartenstraße 17, 72119 Tübingen", 21),
         ("Gartenstraße 17 Ammerbuch", 21),
         ("Gartenstraße 17 Landkreis Tübingen", 21),
+        // a house in the town itself, whatever a street's name has of the words
+        ("St. Georgen 7 Tübingen", 61),
+        // no street typed: the one that begins like the town, not any street there
+        ("9 Tübingen", 71),
         // the town has no such street, or it ends long before that number
         ("Mühlgasse 4 Tübingen", 51),
         ("Gartenstraße 300 Tübingen", 23),
