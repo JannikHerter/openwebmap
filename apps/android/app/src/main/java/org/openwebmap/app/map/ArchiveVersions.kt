@@ -128,7 +128,8 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
 
     companion object {
         internal const val SHIELDS_PATH = "/tiles/shields.pmtiles"
-        internal const val PISTES_PATH = "/tiles/pistes.pmtiles"
+        /** The archive of a map layer with tiles of its own ([org.openwebmap.app.core.offline.THEMES]). */
+        internal fun themePath(theme: String) = "/tiles/$theme.pmtiles"
 
         /** The archive's URL without its query: one entry per archive and server. */
         fun archiveKey(url: HttpUrl): String = url.newBuilder().query(null).fragment(null).build().toString()

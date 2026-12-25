@@ -172,6 +172,11 @@ internal fun legendLabel(name: String): Int? = when (name) {
     "legendTour" -> R.string.legendTour
     "legendLift" -> R.string.legendLift
     "legendDragLift" -> R.string.legendDragLift
+    "cycleTrack" -> R.string.cycleTrack
+    "cycleLane" -> R.string.cycleLane
+    "cycleShared" -> R.string.cycleShared
+    "cycleStreet" -> R.string.cycleStreet
+    "cycleNone" -> R.string.cycleNone
     else -> null
 }
 
@@ -213,6 +218,13 @@ private fun KeySwatch(swatch: Swatch, onPhotos: Boolean) {
         }
         return
     }
+    val mark = swatch.mark
+    if (mark != null) {
+        Box(Modifier.size(26.dp, 16.dp).background(ground, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+            Text(mark, Modifier.clearAndSetSemantics {}, color = swatch.color?.let(::cssColor) ?: Color.Unspecified, fontSize = 15.sp, lineHeight = 16.sp)
+        }
+        return
+    }
     val dotColor = if (onPhotos) Color.White else MaterialTheme.colorScheme.onSurface
     Canvas(Modifier.size(26.dp, 16.dp).background(ground, RoundedCornerShape(4.dp))) {
         val dot = swatch.dot
@@ -232,7 +244,7 @@ private fun KeySwatch(swatch: Swatch, onPhotos: Boolean) {
         val round = swatch.dash.firstOrNull()?.let { it < 1 } == true
         val dash = swatch.dash.takeIf { it.isNotEmpty() }?.let { d -> PathEffect.dashPathEffect(FloatArray(d.size) { d[it] * width }) }
         val lines = if (swatch.double) listOf(swatch.line[0], null, swatch.line[0]) else swatch.line
-        lines.forEachIndexed { i, color -> if (color != null) line(middle - all / 2 + (i + 0.5f) * width, cssColor(color), width, dash, round) }
+        lines.forEachIndexed { i, color -> if (color != null) line(middle - all / 2 + (i + 0.5f) * width, cssColor(color).copy(alpha = swatch.opacity), width, dash, round) }
         if (swatch.ticks) for (x in listOf(7.dp, 19.dp)) {
             drawLine(cssColor(swatch.line[0]), Offset(x.toPx(), 4.dp.toPx()), Offset(x.toPx(), 12.dp.toPx()), 1.5.dp.toPx())
         }

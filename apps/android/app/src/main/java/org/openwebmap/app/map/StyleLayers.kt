@@ -9,6 +9,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.offline.CYCLEWAYS
+import org.openwebmap.app.core.offline.PISTES
+import org.openwebmap.app.core.offline.THEMES
 import org.openwebmap.app.core.shields.fillShieldTemplate
 import org.openwebmap.app.core.shields.withLocalShields
 
@@ -19,10 +22,16 @@ internal const val STYLE_LANG = "name:xx"
  * Sources only the optional layers use: left out with them (nothing is fetched for them). Not
  * `owm-overlays`: the extra POIs (`pois_extra`) are always drawn from it.
  */
-private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-pt", "owm-shields", SRC_PISTES)
+private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-pt", "owm-shields") + THEMES.map(::themeSource)
 
-/** Ski pistes and lifts: a server or region from before them has none (web: ski/style.ts). */
-internal const val SRC_PISTES = "owm-pistes"
+/**
+ * The source of a map layer with tiles of its own: a server or region from before it has none
+ * (web: ski/style.ts, cycling/style.ts).
+ */
+internal fun themeSource(theme: String) = "owm-$theme"
+
+/** The style's groups that are drawn from them. */
+private val THEME_GROUPS = mapOf(PISTES to setOf("pistes", "lifts"), CYCLEWAYS to setOf("cycleways"))
 
 /** A download preview must never fill in gaps from the network or another region. */
 internal fun previewStyle(template: String, file: String, language: String): String {
@@ -49,19 +58,19 @@ internal val MapLayers.styleSelection get() = copy(streetPhotos = false, contour
  * own server, language, offline file and current archive versions after this step.
  */
 internal class StyleTemplates {
-    private class Template(val name: String, val layers: MapLayers, val shields: List<String>?, val pistes: Boolean, val json: String)
+    private class Template(val name: String, val layers: MapLayers, val shields: List<String>?, val missing: Set<String>, val json: String)
     private var last: Template? = null
 
     /**
      * `shields`: the countries whose shields the style works out itself, null for the ones from tiles.
-     * `pistes`: there are tiles of them.
+     * `missing`: the themes there are no tiles of.
      */
     @Synchronized
-    fun get(name: String, layers: MapLayers, shields: List<String>?, pistes: Boolean = true, asset: (String) -> String): String {
+    fun get(name: String, layers: MapLayers, shields: List<String>?, missing: Set<String> = emptySet(), asset: (String) -> String): String {
         val selection = layers.styleSelection
-        last?.let { if (it.name == name && it.layers == selection && it.shields == shields && it.pistes == pistes) return it.json }
-        val json = styleWithLayers(asset(name), selection, shields?.let { fillShieldTemplate(asset("local-shields"), it) }, pistes)
-        last = Template(name, selection, shields, pistes, json)
+        last?.let { if (it.name == name && it.layers == selection && it.shields == shields && it.missing == missing) return it.json }
+        val json = styleWithLayers(asset(name), selection, shields?.let { fillShieldTemplate(asset("local-shields"), it) }, missing)
+        last = Template(name, selection, shields, missing, json)
         return json
     }
 }
@@ -71,10 +80,10 @@ internal class StyleTemplates {
  * scripts/export-native-style.ts) with the groups that are off taken out, the POI filter of the
  * public transport map when that is on, and the aerial photos of the chosen year. With
  * `shields`, those draw the road numbers instead of the tiles of the shields (ShieldTemplate.kt).
- * `pistes`: there are tiles of the pistes and lifts.
+ * `missing`: the themes there are no tiles of.
  */
-fun styleWithLayers(json: String, layers: MapLayers, shields: JsonArray? = null, pistes: Boolean = true): String {
-    val groups = if (pistes) layers.styleGroups else layers.styleGroups - setOf("pistes", "lifts")
+fun styleWithLayers(json: String, layers: MapLayers, shields: JsonArray? = null, missing: Set<String> = emptySet()): String {
+    val groups = layers.styleGroups - missing.flatMap { THEME_GROUPS.getValue(it) }.toSet()
     val style = Json.parseToJsonElement(json).jsonObject
     val exported = style.getValue("layers").jsonArray
     val sourceLayers = if (shields == null) exported else withLocalShields(exported, shields)

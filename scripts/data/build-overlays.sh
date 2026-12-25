@@ -20,7 +20,8 @@
 # data/tiles/pois.pmtiles, the `pois` layer alone, for the Android app's offline regions
 # (build-offline.sh), the Overture places included, and
 # the themes (themes.sh), layers with an archive of their own: data/tiles/pistes.pmtiles, ski
-# pistes and lifts (docs/data-sources/pistes.md).
+# pistes and lifts (docs/data-sources/pistes.md), and cycleways.pmtiles, cycle tracks and lanes
+# (docs/data-sources/cycleways.md).
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap); the Overture places in
 # `pois` are a derivative database of it, also ODbL (docs/data-sources/overture-places.md).
 # Traffic lights on a route come from the routing graph (Valhalla), not from these tiles.
@@ -32,7 +33,7 @@
 #       routes indoor junctions pois   each leaves data/overlays/<part>.mbtiles for join
 #                                      (routes also writes hiking-routes.json, junctions the
 #                                      junction files)
-#       carparks boundaries pistes     each writes its own file in data/tiles
+#       carparks boundaries pistes cycleways   each writes its own file in data/tiles
 #       join                           overlays.pmtiles from the four .mbtiles, and pois.pmtiles
 #     No part but join needs another one, so each can have a machine of its own
 #     (.github/workflows/region-data.yml).
@@ -49,8 +50,8 @@ parts=("$@")
 for p in "${parts[@]}"; do
   [[ " ${all[*]} " == *" $p "* ]] || { echo "unknown part: $p" >&2; exit 1; }
 done
-# before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts, pistes.ts and
-# boundary-lines.ts would write nothing and still exit 0
+# before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts, pistes.ts,
+# cycleways.ts and boundary-lines.ts would write nothing and still exit 0
 node --input-type=module -e 'process.exit(import.meta.main ? 0 : 1)' || {
   echo "build-overlays.sh needs Node >= 24.2 (this is $(node --version || echo "no Node"))" >&2
   exit 1
@@ -182,6 +183,34 @@ build_boundaries() {
     --no-tile-size-limit --force boundaries.geojsonl
   publish boundaries
   rm -f "${OUT:?}/boundaries.mbtiles"
+}
+
+# Cycle tracks and lanes, from zoom 11 on (cycleways.ts says what from which zoom), overzoomed
+# beyond 14.
+build_cycleways() {
+  filter_layer "$OUT" "/data/$LAYERS_PBF" w/highway=cycleway w/cycleway w/cycleway:left \
+    w/cycleway:right w/cycleway:both w/bicycle_road=yes w/cyclestreet=yes w/bicycle=designated \
+    w/sidewalk:bicycle=designated w/sidewalk:both:bicycle=designated \
+    w/sidewalk:left:bicycle=designated w/sidewalk:right:bicycle=designated
+  # (the signed routes without their ways: only the numbers count)
+  run osmium tags-filter -R "/data/$LAYERS_PBF" r/route=bicycle,mtb \
+    -f opl,add_metadata=false -o relations.opl --overwrite
+  # (ways cut at the extract's edge name nodes it doesn't have)
+  run osmium add-locations-to-ways -n --ignore-missing-nodes filtered.osm.pbf -o located.osm.pbf \
+    --overwrite
+  run osmium cat -t way -f opl,add_metadata=false,locations_on_ways=true located.osm.pbf \
+    -o ways.opl --overwrite
+  node "$ROOT/scripts/data/cycleways.ts" "$OUT/relations.opl" "$OUT/ways.opl" "$OUT"
+  if [[ ! -s $OUT/cycleways.geojsonl && ! -s $OUT/sides.geojsonl ]]; then
+    echo "no cycle tracks or lanes in this region: no cycleways.pmtiles"
+    rm -f "$DATA/tiles/cycleways.pmtiles"
+    return
+  fi
+  # (nothing dropped: a gap in a track would be wrong)
+  tiles -o cycleways.mbtiles -Z11 -z14 --simplification=4 --force -L cycleways:cycleways.geojsonl \
+    -L sides:sides.geojsonl
+  publish cycleways
+  rm -f "${OUT:?}/cycleways.mbtiles"
 }
 
 # Ski pistes and lifts, from zoom 9 on (pistes.ts says what from which zoom), overzoomed beyond 14.

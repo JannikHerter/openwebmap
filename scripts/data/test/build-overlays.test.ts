@@ -119,6 +119,21 @@ it("goes on without the pistes where the region has none", () => {
   expect(readFileSync(tiles("pistes.pmtiles"), "utf8")).toBe("new\n");
 });
 
+it("goes on without the cycle tracks where the region has none", () => {
+  writeFileSync(tiles("cycleways.pmtiles"), "another region's");
+  const none = build("cycleways");
+  expect(none.code, none.out).toBe(0);
+  expect(existsSync(tiles("cycleways.pmtiles"))).toBe(false);
+
+  writeFileSync(
+    join(root, "data/overlays/ways.opl"),
+    "w1 Thighway=cycleway Nn1x10.0y47.0,n2x10.1y47.1\n",
+  );
+  const some = build("cycleways");
+  expect(some.code, some.out).toBe(0);
+  expect(readFileSync(tiles("cycleways.pmtiles"), "utf8")).toBe("new\n");
+});
+
 it("joins only when every layer is there, and refuses a part it doesn't know", () => {
   stub(join(root, "bin/docker"), "exit 0");
   mkdirSync(join(root, "data/overlays"));

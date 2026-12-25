@@ -77,6 +77,8 @@ const NOTHING: Routes = {
   "/api/search/*": { type: "FeatureCollection", features: [] },
   // a server with older tiles: the region the app was built with
   "/tiles/region.json": () => new Response(null, { status: 204 }),
+  // … and without cycle tracks
+  "/tiles/cycleways.pmtiles": () => new Response(null, { status: 404 }),
 };
 
 export interface AppOptions {

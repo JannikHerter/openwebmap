@@ -46,7 +46,7 @@ it("has only filters osmium understands", () => {
 
 // how many filters each has, at least: a changed way of writing them must not go unseen
 it.each([
-  ["build-overlays.sh", 16],
+  ["build-overlays.sh", 29],
   ["build-venues.sh", 8],
   ["build-transit-lines.sh", 3],
   ["build-overture.sh", 12],

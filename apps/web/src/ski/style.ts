@@ -7,8 +7,7 @@ import type { LegendLayer, MapLook } from "../map/legend.ts";
  * for who can't tell them apart, one to four dots. What nobody has secured is dotted, never a
  * solid line.
  */
-export const PISTE_SOURCE = "owm-pistes";
-export const PISTE_TILES = "/tiles/pistes.pmtiles";
+export const PISTES = { source: "owm-pistes", tiles: "/tiles/pistes.pmtiles" };
 export const PISTES_FROM = 9;
 
 /** The sign's colours, easiest first (`level` 1 to 4), and the one for "nobody mapped it". */
@@ -89,7 +88,7 @@ const layer = (
   ({
     id,
     type,
-    source: PISTE_SOURCE,
+    source: PISTES.source,
     "source-layer": sourceLayer,
     metadata: { "owm:below-labels": true },
     ...rest,
@@ -250,14 +249,14 @@ const lift = (look: MapLook) => ({
 
 /** The lifts on the hiking map: a line more in its legend, where there are any. */
 export const LIFT_LEGEND: LegendLayer = {
-  source: PISTE_SOURCE,
+  source: PISTES.source,
   layers: ["owm-lifts"],
   from: PISTES_FROM,
   key: (look) => [lift(look)],
 };
 
 export const PISTE_LEGEND: LegendLayer = {
-  source: PISTE_SOURCE,
+  source: PISTES.source,
   layers: [
     "owm-pistes-downhill",
     "owm-pistes-nordic",

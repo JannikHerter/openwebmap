@@ -45,12 +45,14 @@ data class MapLayers(
     val pistes: Boolean = false,
     /** The hiking map's lifts without its routes, which a region doesn't have ([offline]). */
     @Transient val lifts: Boolean = false,
+    /** The cycling map's tracks and lanes without its routes, the same way. */
+    @Transient val cycleways: Boolean = false,
 ) {
     /** A stored choice made sound (an older or garbled value). */
     fun checked(): MapLayers = if (imageryYear == 0 || imageryYear in IMAGERY_YEARS) this else copy(imageryYear = 0)
 
     /** What a downloaded region has of them. Relief, routes and the rest come from the server. */
-    fun offline(): MapLayers = copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false, lifts = hiking)
+    fun offline(): MapLayers = copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false, lifts = hiking, cycleways = cycling)
 
     /** The groups of the style's optional layers that are on (`metadata["owm:layer"]`). */
     val styleGroups: Set<String>
@@ -58,6 +60,8 @@ data class MapLayers(
             if (terrain) add("terrain")
             if (hiking) add("hiking")
             if (cycling) add("cycling")
+            // (web: cycling/CyclewayLayer.tsx)
+            if (cycling || cycleways) add("cycleways")
             if (transit) add("transit")
             if (indoor) add("indoor")
             if (pistes) add("pistes")
