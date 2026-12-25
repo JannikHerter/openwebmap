@@ -60,7 +60,7 @@ it("draws every lift once: those for walkers apart", () => {
 it("asks and taps layers there are", () => {
   const ids = all(false).map((l) => l.id);
   for (const id of [
-    ...THEME_CLICK_LAYERS.filter((id) => !id.startsWith("owm-cycleways")),
+    ...THEME_CLICK_LAYERS.filter((id) => !/^owm-(cycleways|trails)/.test(id)),
     ...PISTE_LEGEND.layers,
     ...LIFT_LEGEND.layers,
   ])

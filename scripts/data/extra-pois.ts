@@ -44,7 +44,7 @@ const BASEMAP_TAGS: Record<string, string[]> = {
 /** Areas that are a place without a name too, by tag (the basemap has their points). */
 const UNNAMED_AREAS: Record<string, string> = { amenity: "toilets", leisure: "playground" };
 /** The interface languages' names (web and Android) besides `name`. */
-const NAME_KEYS = [
+export const NAME_KEYS = [
   "name",
   ...["en", "de", "nl", "fr", "tr", "ar", "es", "it", "pl", "pt", "cs", "da", "sv"].map(
     (lang) => `name:${lang}`,

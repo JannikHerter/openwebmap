@@ -20,8 +20,9 @@
 # data/tiles/pois.pmtiles, the `pois` layer alone, for the Android app's offline regions
 # (build-offline.sh), the Overture places included, and
 # the themes (themes.sh), layers with an archive of their own: data/tiles/pistes.pmtiles, ski
-# pistes and lifts (docs/data-sources/pistes.md), and cycleways.pmtiles, cycle tracks and lanes
-# (docs/data-sources/cycleways.md).
+# pistes and lifts (docs/data-sources/pistes.md), cycleways.pmtiles, cycle tracks and lanes
+# (docs/data-sources/cycleways.md), and trails.pmtiles, how hard paths are, huts, shelters and
+# drinking water (docs/data-sources/trails.md).
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap); the Overture places in
 # `pois` are a derivative database of it, also ODbL (docs/data-sources/overture-places.md).
 # Traffic lights on a route come from the routing graph (Valhalla), not from these tiles.
@@ -33,7 +34,7 @@
 #       routes indoor junctions pois   each leaves data/overlays/<part>.mbtiles for join
 #                                      (routes also writes hiking-routes.json, junctions the
 #                                      junction files)
-#       carparks boundaries pistes cycleways   each writes its own file in data/tiles
+#       carparks boundaries pistes cycleways trails   each writes its own file in data/tiles
 #       join                           overlays.pmtiles from the four .mbtiles, and pois.pmtiles
 #     No part but join needs another one, so each can have a machine of its own
 #     (.github/workflows/region-data.yml).
@@ -51,7 +52,7 @@ for p in "${parts[@]}"; do
   [[ " ${all[*]} " == *" $p "* ]] || { echo "unknown part: $p" >&2; exit 1; }
 done
 # before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts, pistes.ts,
-# cycleways.ts and boundary-lines.ts would write nothing and still exit 0
+# cycleways.ts, trails.ts and boundary-lines.ts would write nothing and still exit 0
 node --input-type=module -e 'process.exit(import.meta.main ? 0 : 1)' || {
   echo "build-overlays.sh needs Node >= 24.2 (this is $(node --version || echo "no Node"))" >&2
   exit 1
@@ -211,6 +212,36 @@ build_cycleways() {
     -L sides:sides.geojsonl
   publish cycleways
   rm -f "${OUT:?}/cycleways.mbtiles"
+}
+
+# How hard paths are, huts, shelters and drinking water, from zoom 10 on (trails.ts says what from
+# which zoom), overzoomed beyond 14.
+build_trails() {
+  run osmium tags-filter "/data/$LAYERS_PBF" nwr/tourism=alpine_hut,wilderness_hut \
+    nwr/amenity=shelter,drinking_water nwr/drinking_water=yes -o places.osm.pbf --overwrite
+  run osmium export places.osm.pbf -a type,id -f geojsonseq --geometry-types=point,polygon \
+    -o places.geojsonseq --overwrite
+  filter_layer "$OUT" "/data/$LAYERS_PBF" w/sac_scale w/highway=via_ferrata
+  # (the signed routes without their ways: only the numbers count)
+  run osmium tags-filter -R "/data/$LAYERS_PBF" r/route=hiking,foot \
+    -f opl,add_metadata=false -o relations.opl --overwrite
+  # (ways cut at the extract's edge name nodes it doesn't have)
+  run osmium add-locations-to-ways -n --ignore-missing-nodes filtered.osm.pbf -o located.osm.pbf \
+    --overwrite
+  run osmium cat -t way -f opl,add_metadata=false,locations_on_ways=true located.osm.pbf \
+    -o ways.opl --overwrite
+  node "$ROOT/scripts/data/trails.ts" "$OUT/relations.opl" "$OUT/ways.opl" \
+    "$OUT/places.geojsonseq" "$OUT"
+  if [[ ! -s $OUT/trails.geojsonl && ! -s $OUT/places.geojsonl ]]; then
+    echo "no graded paths, huts or drinking water in this region: no trails.pmtiles"
+    rm -f "$DATA/tiles/trails.pmtiles"
+    return
+  fi
+  # (nothing dropped: a gap in a hard path would be wrong)
+  tiles -o trails.mbtiles -Z10 -z14 -r1 --simplification=4 --force -L trails:trails.geojsonl \
+    -L places:places.geojsonl
+  publish trails
+  rm -f "${OUT:?}/trails.mbtiles"
 }
 
 # Ski pistes and lifts, from zoom 9 on (pistes.ts says what from which zoom), overzoomed beyond 14.

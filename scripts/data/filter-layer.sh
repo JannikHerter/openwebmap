@@ -18,6 +18,8 @@ LAYER_FILTERS=(
   w/bicycle_road=yes w/cyclestreet=yes w/bicycle=designated w/sidewalk:bicycle=designated
   w/sidewalk:both:bicycle=designated w/sidewalk:left:bicycle=designated
   w/sidewalk:right:bicycle=designated
+  # build-overlays.sh trails (its huts, shelters and most of its water: build-overture.sh's)
+  w/sac_scale w/highway=via_ferrata nwr/drinking_water=yes
   # build-venues.sh
   wr/shop=mall,department_store wr/building=train_station wr/public_transport=station
   wr/railway=station wr/aeroway=terminal,aerodrome wr/tourism=museum,zoo,theme_park

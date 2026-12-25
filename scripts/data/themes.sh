@@ -6,5 +6,6 @@
 #
 #   pistes      ski pistes and lifts (docs/data-sources/pistes.md)
 #   cycleways   cycle tracks and lanes (docs/data-sources/cycleways.md)
+#   trails      how hard paths are, huts, shelters, drinking water (docs/data-sources/trails.md)
 # shellcheck disable=SC2034 # used by the scripts that source it
-THEMES=(pistes cycleways)
+THEMES=(pistes cycleways trails)

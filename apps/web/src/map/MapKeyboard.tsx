@@ -8,10 +8,9 @@ import { useAppState } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { isMobile, mapPadding } from "../ui/layout.ts";
 import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
-import { POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { occluded } from "./labelOcclusion.ts";
-import { OVERLAY_LAYERS, poiAt } from "./MapInteractions.tsx";
+import { OVERLAY_LAYERS, PLACES, poiAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import {
   badgePlace,
@@ -61,7 +60,7 @@ export function visibleCentre(map: MapLibreMap): { x: number; y: number } | unde
 function kindOf(layer: string): MapItemKind {
   if (layer === EVENT_LAYER) return "event";
   if (layer === SAVED_LAYER) return "saved";
-  return POI_LAYERS.includes(layer) ? "poi" : "place";
+  return PLACES.includes(layer) ? "poi" : "place";
 }
 
 function toItem(map: MapLibreMap, f: MapGeoJSONFeature): MapItem | undefined {
@@ -143,7 +142,7 @@ function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number })
 
 /** The things drawn in view (traffic reports, places, towns), numbered. */
 function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: string } {
-  const layers = [EVENT_LAYER, SAVED_LAYER, ...POI_LAYERS, ...PLACE_LAYERS].filter((l) =>
+  const layers = [EVENT_LAYER, SAVED_LAYER, ...PLACES, ...PLACE_LAYERS].filter((l) =>
     map.getLayer(l),
   );
   const candidates = map

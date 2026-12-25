@@ -492,7 +492,10 @@ export function poiSprite(category: PoiCategory, icon: string): string {
   return `poi:${category}:${icon}`;
 }
 
-/** Every sprite image the POI layer can ask for (the sprite builder draws these). */
+/** Shelters are on the hiking map only (src/hiking/style.ts). */
+export const SHELTER_ICON = ["nature", "maki:shelter"] as const;
+
+/** Every sprite image a layer of places can ask for (the sprite builder draws these). */
 export function poiSprites(): { id: string; category: PoiCategory; icon: string }[] {
   const out = new Map<string, { id: string; category: PoiCategory; icon: string }>();
   const add = (category: PoiCategory, icon: string) => {
@@ -504,6 +507,7 @@ export function poiSprites(): { id: string; category: PoiCategory; icon: string 
     add(poi.category, poi.icon);
     for (const icon of Object.values(DETAIL_ICONS[kind] ?? {})) add(poi.category, icon);
   }
+  add(...SHELTER_ICON);
   return [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 

@@ -18,7 +18,7 @@ import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
 import { occluded } from "./labelOcclusion.ts";
 import { useMap } from "./MapView.tsx";
-import { THEME_CLICK_LAYERS } from "./themeTap.ts";
+import { HUTS_LAYER, THEME_CLICK_LAYERS } from "./themeTap.ts";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
 /** Town, region and country names of the basemap (Protomaps layers). */
@@ -58,8 +58,11 @@ export const OVERLAY_LAYERS = [
 /** Lines that say in a popup what they are (RoutePopups), unless they give way (`lineYields`). */
 const LINE_LAYERS = [...TRANSIT_CLICK_LAYERS, ...THEME_CLICK_LAYERS];
 
+/** Layers whose features open the card of a place. */
+export const PLACES = [...POI_LAYERS, HUTS_LAYER];
+
 const POINTER_LAYERS = [
-  ...POI_LAYERS,
+  ...PLACES,
   ...OVERLAY_LAYERS,
   ...LINE_LAYERS,
   "owm-nearby-dots",
@@ -68,7 +71,7 @@ const POINTER_LAYERS = [
 ];
 
 /**
- * Public transport lines, pistes and cycle tracks (their popup: RoutePopups) give way to a place under the click,
+ * Public transport lines, pistes, cycle tracks and paths (their popup: RoutePopups) give way to a place under the click,
  * the stops on the track, and in directions to the click that picks a spot: most main roads
  * carry a bus line.
  */
@@ -156,7 +159,7 @@ export function poiAt(map: maplibregl.Map, point: { x: number; y: number }): Map
       [point.x - r, point.y - r],
       [point.x + r, point.y + r],
     ],
-    { layers: POI_LAYERS.filter((l) => map.getLayer(l)) },
+    { layers: PLACES.filter((l) => map.getLayer(l)) },
   );
   let best: MapPoi | undefined;
   let bestD = Number.POSITIVE_INFINITY;

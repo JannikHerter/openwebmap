@@ -2,8 +2,10 @@ import type { LayerSpecification } from "maplibre-gl";
 import { useEffect, useSyncExternalStore } from "react";
 import { fetchPatiently, withTimeout } from "../lib/http.ts";
 import type { LayerState } from "../ui/LayerLegend.tsx";
+import { POI_LAYER } from "./basemap/pois.ts";
 import { useMap } from "./MapView.tsx";
 import { LABELS_START_LAYER } from "./style.ts";
+import { isPlace } from "./themeTap.ts";
 
 /**
  * A theme: a map layer with an archive of its own (scripts/data/themes.sh) that nobody loads who
@@ -52,10 +54,13 @@ export function useThemeState({ tiles }: Theme, on = true): [LayerState | undefi
   return [answer === "here" ? undefined : STATES[answer ?? "asking"], () => ask(tiles)];
 }
 
+const LINES = /^owm-(route|flow|events)/;
+
 /**
  * Has the style layers on the map while `on`, under a route, the waymarked routes and the live
- * traffic, whichever was there first, and under the labels. `layers`: the same array until they
- * change (useMemo).
+ * traffic, whichever was there first, and under the labels. A layer of places (`owm:place` in its
+ * metadata) comes right above the basemap's, so that where both have one, ours is drawn.
+ * `layers`: the same array until they change (useMemo).
  */
 export function useThemeLayers(
   { source, tiles }: Theme,
@@ -73,10 +78,11 @@ export function useThemeLayers(
           attribution:
             '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
         });
-      const before = map
-        .getLayersOrder()
-        .find((id) => id === LABELS_START_LAYER || /^owm-(route|flow|events)/.test(id));
-      for (const layer of layers) if (!map.getLayer(layer.id)) map.addLayer(layer, before);
+      const order = map.getLayersOrder();
+      const line = order.find((id) => id === LABELS_START_LAYER || LINES.test(id));
+      const place = order[order.indexOf(POI_LAYER) + 1];
+      for (const layer of layers)
+        if (!map.getLayer(layer.id)) map.addLayer(layer, isPlace(layer) ? place : line);
     };
     draw();
     // (again after a style swap, e.g. light ↔ dark)

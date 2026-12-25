@@ -79,6 +79,7 @@ const NOTHING: Routes = {
   "/tiles/region.json": () => new Response(null, { status: 204 }),
   // … and without cycle tracks
   "/tiles/cycleways.pmtiles": () => new Response(null, { status: 404 }),
+  "/tiles/trails.pmtiles": () => new Response(null, { status: 404 }),
 };
 
 export interface AppOptions {

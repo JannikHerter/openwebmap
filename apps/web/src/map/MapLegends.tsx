@@ -1,4 +1,5 @@
 import { CYCLEWAY_LEGEND, CYCLEWAYS } from "../cycling/style.ts";
+import { TRAIL_LEGEND, TRAILS } from "../hiking/style.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useDark } from "../lib/theme.ts";
 import { LIFT_LEGEND } from "../ski/style.ts";
@@ -19,6 +20,14 @@ const NAMES: Record<LegendLayerId, [icon: string, title: MessageKey]> = {
   contours: ["contours", "layerContours"],
   indoor: ["indoor", "layerIndoor"],
 };
+/**
+ * The routes' maps have a theme each in the same card, where the server has it: tracks and lanes
+ * (cycling/CyclewayLayer.tsx), and how hard paths are (hiking/TrailLayer.tsx).
+ */
+const THEMES = {
+  cycling: { theme: CYCLEWAYS, legend: CYCLEWAY_LEGEND, note: "cycleNote" },
+  hiking: { theme: TRAILS, legend: TRAIL_LEGEND, note: "trailNote" },
+} as const;
 const IDS = Object.keys(NAMES) as LegendLayerId[];
 
 /** The legends of the layers that are part of the map's style (map/style.ts). */
@@ -42,22 +51,22 @@ function MapLegend({ id }: { id: LegendLayerId }) {
   // their legend says it
   const [lift] = useDrawnState(map, LIFT_LEGEND, id === "hiking");
   const lifts = !pistes && lift === undefined;
-  // the cycling map has tracks and lanes too (cycling/CyclewayLayer.tsx), where the server has them
-  const cycling = id === "cycling";
-  const [missing, askAgain] = useThemeState(CYCLEWAYS, cycling);
-  const [ways, retryWays] = useDrawnState(map, CYCLEWAY_LEGEND, cycling && !missing);
-  const tracks = cycling && !missing && zoom >= CYCLEWAY_LEGEND.from;
-  // (without them it is the routes' card: their failure must not look like "no track here")
-  const failed = cycling && (missing ?? ways) === "failed";
-  const state = failed ? "failed" : tracks && routes === "empty" ? ways : routes;
+  const themed = id === "cycling" || id === "hiking";
+  const { theme, legend, note } = THEMES[id === "hiking" ? id : "cycling"];
+  const [missing, askAgain] = useThemeState(theme, themed);
+  const [ways, retryWays] = useDrawnState(map, legend, themed && !missing);
+  const drawn = themed && !missing && zoom >= legend.from;
+  // (without it it is the routes' card: its failure must not look like "no track here")
+  const failed = themed && (missing ?? ways) === "failed";
+  const state = failed ? "failed" : drawn && routes === "empty" ? ways : routes;
   const items = [
     ...layer.key(look),
     ...(lifts ? LIFT_LEGEND.key(look) : []),
-    ...(cycling && !missing ? CYCLEWAY_LEGEND.key(look) : []),
+    ...(themed && !missing ? legend.key(look) : []),
   ];
   const again = () => {
     retry();
-    if (cycling) (missing ? askAgain : retryWays)();
+    if (themed) (missing ? askAgain : retryWays)();
   };
   const [icon, title] = NAMES[id];
   if (id === "indoor" && !state) return null;
@@ -72,7 +81,7 @@ function MapLegend({ id }: { id: LegendLayerId }) {
       className={satellite && !dark ? "on-photos" : ""}
     >
       <LegendKey items={items} zoom={zoom} />
-      {tracks ? <p className="air-note">{t("cycleNote")}</p> : null}
+      {drawn ? <p className="air-note">{t(note)}</p> : null}
     </LayerLegend>
   );
 }
