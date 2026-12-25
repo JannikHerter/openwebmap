@@ -66,7 +66,7 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     // Croatia's open licence: its address register
     Regex("""\bOtvorena dozvola\b""", I) to { m -> LicensePart.Licence(m.value, "https://data.gov.hr/otvorena-dozvola") },
     // Serbia's and Strætó's in Iceland (their timetables)
-    Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/pages/legal/terms/") },
+    Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/terms/") },
     // Madrid's (its timetables)
     Regex("""\bCRTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.crtm.es/licencia-de-uso") },
     Regex("""\bStrætó open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.straeto.is/en/open-data") },
