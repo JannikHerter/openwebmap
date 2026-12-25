@@ -286,6 +286,7 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
   return { verdict: "unknown" };
 }
 
+const DIET = { vegan: /^vegan/i, vegetarian: /^(vegan|vegetar|veggie)/i };
 /**
  * "Veganer Döner", "vegan cake": a vegan bowl next to a döner with meat is none. One line has to
  * say both, unless there is nothing else at that place.
@@ -297,14 +298,23 @@ function inOne(check: AskCheck, place: Known, { dish, traits }: AskStop, now: Da
   const cake = traits.some((t) => t.id === "cake" && !t.not && !t.optional);
   if (!(dish?.length || cake) || place.tags[`diet:${wish.id}`] === "only") return check;
   const isIt = (text: string) => (dish?.length ? dish.some((w) => serves(text, w)) : isCake(text));
-  if (check.evidence?.quote && !check.detail?.dish && isIt(check.evidence.quote)) return check;
   const diet = wish.id;
-  const line = place.dishes.find(
-    (d) => fresh(d.seen, now) && d[diet] && isIt(`${d.name} ${d.text}`),
+  // (it has to be called that: a soup with a salad on the side is no vegan salad)
+  const called = place.dishes.filter(
+    (d) =>
+      fresh(d.seen, now) &&
+      d[diet] &&
+      isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) &&
+      isIt(d.quote),
   );
-  return line
-    ? { wish, verdict: "yes", evidence: fromSite(line), detail: priced(line) }
-    : { wish, verdict: "unknown" };
+  const line = dish?.length ? withDish(called, dish)[0] : called[0];
+  if (line) return { wish, verdict: "yes", evidence: fromSite(line), detail: priced(line) };
+  // "Wir haben auch veganen Kuchen": the two words side by side
+  const said = (check.detail?.dish ? "" : (check.evidence?.quote ?? "")).split(/[^\p{L}-]+/u);
+  const one = said.some(
+    (w, i) => DIET[diet].test(w) && [said[i - 1], said[i + 1]].some((x) => !!x && isIt(x)),
+  );
+  return one ? { ...check } : { wish, verdict: "unknown" };
 }
 
 /** What "a coffee" is, the plain cup first. */

@@ -1559,3 +1559,70 @@ it("keeps the evening for a cinema after dinner and for a bar after the cinema",
     expect(sure(question, before)?.time, question).toEqual({ day: "today", at: "19:00" });
   expect(sure("und eine Bar?", "Museum morgen um 9 Uhr")?.time).toEqual({ day: "tomorrow" });
 });
+
+it("stays at the café for what is about the café", () => {
+  for (const [before, question, find] of [
+    ["Café", "und wo kann ich draußen sitzen?", "amenity=cafe"],
+    ["pub", "and where can I watch football?", "amenity=pub"],
+    ["café", "waar kan ik buiten zitten?", "amenity=cafe"],
+    ["Café", "und ein italienisches?", "amenity=cafe"],
+    ["café", "en een Italiaans?", "amenity=cafe"],
+    ["café", "and an Italian one?", "amenity=cafe"],
+  ] as const) {
+    const stop = sure(question, before);
+    expect(stop?.find, question).toContain(find);
+    expect(stop?.find, question).not.toContain("amenity=restaurant");
+  }
+  for (const [before, question] of [
+    ["Café", "und eine Pizzeria?"],
+    ["bar", "and a steakhouse?"],
+    ["café", "et une crêperie ?"],
+  ] as const)
+    expect(sure(question, before)?.find, question).toContain("amenity=restaurant");
+});
+
+it("takes no meal and no hour along to another kind of place", () => {
+  for (const [before, question, day] of [
+    ["brunch on Sunday", "and a bar?", "su"],
+    ["Frühstück morgen um 9 Uhr", "und eine Bar?", "tomorrow"],
+    ["breakfast tomorrow", "and where can I get pizza?", "tomorrow"],
+    ["Bäckerei morgen um 8 Uhr", "und wo gibt es Pizza?", "tomorrow"],
+    ["Café morgen um 9 Uhr", "und ein Italiener?", "tomorrow"],
+    ["lunch tomorrow", "and a pub?", "tomorrow"],
+    ["Restaurant heute bis 22 Uhr offen", "und ein Museum?", "today"],
+  ] as const) {
+    const stop = sure(question, before);
+    expect([stop?.traits, stop?.time], `${before}, ${question}`).toEqual([[], { day }]);
+  }
+  expect(sure("und eine Bar?", "Kuchen")?.traits).toEqual([]);
+  // (still for breakfast)
+  expect(sure("lieber ein Café", "Frühstück morgen um 9 Uhr")).toMatchObject({
+    ...{ find: ["amenity=cafe"], traits: [{ id: "breakfast" }], time: { at: "09:00" } },
+  });
+});
+
+it("looks for the café nearby at the museum, and not at the user", () => {
+  const ulm = { kind: "place", text: "Ulm" };
+  for (const question of [
+    "Museum in Ulm und danach ein Café in der Nähe",
+    "museum in Ulm, then a café nearby",
+    "musée à Ulm, puis un café à proximité",
+    "museum in Ulm en daarna een café in de buurt",
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect([left, query?.where, query?.stops[1]?.where], question).toEqual([[], ulm, undefined]);
+  }
+  const after = (question: string) =>
+    parseRules(question, ask("Museum in Ulm"), lexicon).query?.where;
+  expect(after("und ein Café in der Nähe?")).toEqual(ulm);
+  expect(after("und ein Café bei mir in der Nähe?")).toEqual({ kind: "me" });
+  expect(parseRules("museum, then a café nearby", undefined, lexicon).query?.where).toEqual({
+    kind: "map",
+  });
+  const mine = parseRules("Museum in Ulm und danach ein Café in meiner Nähe", undefined, lexicon);
+  expect(mine.query?.stops[1]?.where).toEqual({ kind: "me" });
+  // (nearest to the museum: that no query can say)
+  expect(parseRules("museum in Ulm, then the nearest café", undefined, lexicon).left).toEqual([
+    "nearest",
+  ]);
+});

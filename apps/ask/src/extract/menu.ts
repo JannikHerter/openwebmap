@@ -62,6 +62,8 @@ const SURCHARGE =
 /** "Frühstück Plus 12,50 €" is called that, "Käse plus 1,50 €" costs more. */
 const CALLED_PLUS =
   /(frühstück|brunch|breakfast|ontbijt|menüs?|menu|paket|buffet) plus[\s:]*(€|eur)?\s*$/iu;
+const isPlus = (text: string, price: number) =>
+  CALLED_PLUS.test(text) || (price >= 7.5 && /\p{L} Plus[\s:]*(€|EUR)?\s*$/u.test(text));
 /** "1,50 € mehr", but "12,90 € Mehr erfahren", "8,50 € extra Käse 1,50 €". */
 const MORE_FOR =
   /^\s*(€|euro?)?\s*(mehr|extra|more)\s*([.,;:!)*|]|(für|for|voor|pour|bij)(?!\p{L})|$)/iu;
@@ -230,16 +232,18 @@ export function extractMenu(doc: Doc): Dish[] {
       }
       const rest = line.slice(m.index + m[0].length);
       const following = hits[hits.indexOf(m) + 1];
-      const further = following ? following.index - m.index - m[0].length : 0;
+      const price = Number(m[1] ?? m[3] ?? m[4]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
       const surcharge =
-        (SURCHARGE.test(line.slice(at, m.index)) && !CALLED_PLUS.test(line.slice(at, m.index))) ||
+        (SURCHARGE.test(line.slice(at, m.index)) && !isPlus(line.slice(at, m.index), price)) ||
         MORE_FOR.test(rest) ||
-        // (but "Pizza 8,50 € Aufpreis glutenfrei 2,00 €": that is the next price's)
+        // (but "Pizza 8,50 € Aufpreis glutenfrei 2,00 €", "Pizza 11,00 € Aufpreis 2,00 €": that is
+        // the next price's)
         (ON_TOP.test(rest) &&
-          (ON_WHAT.test(rest) || !/\p{L}{3}/u.test(rest.slice(0, further).replace(ON_TOP, ""))));
+          (!following || ON_WHAT.test(rest) || /^\s*[|,;·•)]/.test(rest.replace(ON_TOP, ""))));
       const before = clean(line.slice(at, m.index));
       at = m.index + m[0].length;
-      const price = Number(m[1] ?? m[3] ?? m[4]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
+      // ("groß 3,00 € Aufpreis | Gulasch 11,00 €": the word belongs to the price in front)
+      if (surcharge) at += (ON_TOP.exec(rest)?.[0] ?? "").length;
       const near = gap.slice(-3);
       const own = before.replace(/[^\p{L}]/gu, "").length >= 3 && !EXTRA.test(before);
       // the name: on the price's line, else the first line since the last price that is short

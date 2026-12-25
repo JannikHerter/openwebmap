@@ -230,7 +230,10 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ["religion=christian", "kirche|kirchen|church|churches|kerk|kerken|église|églises"],
   ["religion=muslim", "moschee|moscheen|mosque|mosques|moskee|moskeeën|mosquée"],
   ["religion=jewish", "synagoge|synagogen|synagogue|synagogues"],
-  ["leisure=indoor_play", "indoorspielplatz|indoor playground|soft play|binnenspeeltuin"],
+  [
+    "leisure=indoor_play",
+    "indoorspielplatz|indoor spielplatz|indoor playground|soft play|binnenspeeltuin",
+  ],
   [
     "shop=second_hand,shop=charity",
     "second hand|secondhand|second hand laden|secondhandladen|gebrauchtwarenladen|thrift store|charity shop|kringloopwinkel|friperie",

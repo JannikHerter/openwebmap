@@ -385,6 +385,18 @@ Gutschein 50,00 €`,
     expect(dishes.map((d) => d.price)).toEqual([9.5, 12, 8, 5]);
   });
 
+  it("takes a room's name for no cosy place, and a question back for no children's menu", () => {
+    const traits = (text: string) =>
+      extractTraits(doc(text)).map((f) => (f.type === "trait" ? f.trait : ""));
+    for (const name of ["Cosy One", "Cosy Einzelzimmer", "Cosy Double Room"])
+      expect(traits(`${name} mit Bad`), name).not.toContain("cozy");
+    expect(traits("Our cosy pub has a fireplace.")).toContain("cozy");
+    expect(
+      traits("Bei Fragen, etwa zu Kinderportionen, lohnt sich eine kurze Rückfrage."),
+    ).not.toContain("kidsMenu");
+    expect(traits("Wir haben Kinderportionen.")).toContain("kidsMenu");
+  });
+
   it("takes what is on top for no dish, whatever stands behind it", () => {
     const lines = ["Pizza Margherita 9,50 €", "Burger 12,00 €", "Salat 8,00 €", "Suppe 5,00 €"];
     const added = [
@@ -397,6 +409,15 @@ Gutschein 50,00 €`,
     const read = (more: string[]) =>
       extractMenu(doc(["Speisekarte", ...lines, ...more].join("\n"))).map((d) => d.price);
     for (const line of added) expect(read([line]), line).toEqual([9.5, 12, 8, 5]);
+    expect(read(["Calzone 9,00 € | groß 3,00 € Aufpreis | Gulasch 11,00 €"])).toEqual([
+      ...[9.5, 12, 8, 5],
+      ...[9, 11],
+    ]);
+    expect(read(["Calzone glutenfrei 11,00 € Aufpreis 2,00 €"])).toContain(11);
+    expect(read(["Lunch Plus 12,50 €", "Bowl Plus 11,50 €"])).toEqual([
+      ...[9.5, 12, 8, 5],
+      ...[12.5, 11.5],
+    ]);
     // (that is the cheese's)
     expect(read(["Döner 6,50 € Aufpreis Käse 1,00 €"])).toContain(6.5);
   });

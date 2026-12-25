@@ -531,6 +531,14 @@ describe("answers come from stored facts only", () => {
     add("n5", [dish("Fischplatte", 20), dish("Salatteller", 8), dish("Rucolablätter", 5)]);
     expect(fits([], "latte")).toEqual([]);
     for (const food of ["fisch", "salat", "fischplatte"]) expect(fits([], food)).toEqual(["n5"]);
+    // called that, and not only served with it or named in the small print
+    add("n6", [
+      dish("Müsli", 8, { vegan: true, text: "Müsli mit Obstsalat, auch vegan" }),
+      dish("Bowl mit Salat", 9, { vegan: true }),
+      dish("Salat", 7),
+    ]);
+    add("n7", [dish("Salat", 7), dish("Linsensalat", 8, { vegan: true })]);
+    expect(fits(["vegan"], "salat")).toEqual(["n7"]);
     db.close();
   });
 
