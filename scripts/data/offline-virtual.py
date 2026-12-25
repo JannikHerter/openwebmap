@@ -463,7 +463,7 @@ def store(tar, out):
     """Packs every tile of the graph once: <out>.packed (each tile's header, bytes and padding as
     gzip members of at most MEMBER bytes each) and <out>.packed.idx (JSON: name → offset,
     length in the packed file, length unpacked)."""
-    if not os.access(tar, os.W_OK):
+    if os.stat(tar).st_uid != os.geteuid() and not os.access(tar, os.W_OK):
         print(f"    {tar} isn't this user's: packing it fills the page cache")
     before = os.stat(tar), fingerprint(tar)
     members = tar_members(tar)

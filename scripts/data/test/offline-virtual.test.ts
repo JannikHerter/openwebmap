@@ -375,10 +375,7 @@ assert sizes == sorted(set(sizes)) and all(sizes), calls
   });
 
   it("leaves no worker behind when the build is killed", async () => {
-    const build = spawn("python3", [
-      "-I",
-      "-c",
-      `${LOAD}
+    const code = `${LOAD}
 import multiprocessing, time
 multiprocessing.set_start_method("fork")
 def block(job):
@@ -386,20 +383,27 @@ def block(job):
     time.sleep(300)
 ov._pack = block
 ov.store(sys.argv[1], sys.argv[2])
-`,
-      GRAPH(),
-      join(dir, "killed"),
-    ]);
-    // the workers have the same output: it ends when the last of them has
-    const over = once(build, "close");
-    let out = "";
-    for await (const text of build.stdout) {
-      out += text;
-      if (out.includes("packing")) build.kill("SIGKILL");
+`;
+    const args = ["-I", "-c", code, GRAPH(), join(dir, "killed")];
+    const build = spawn("python3", args, { detached: true });
+    try {
+      // the workers have the same output: it ends when the last of them has
+      const over = once(build, "close");
+      let out = "";
+      for await (const text of build.stdout) {
+        out += text;
+        if (out.includes("packing")) build.kill("SIGKILL");
+      }
+      await over;
+      expect(out).toContain("packing");
+      expect(build.signalCode).toBe("SIGKILL");
+    } finally {
+      try {
+        process.kill(-(build.pid as number), "SIGKILL");
+      } catch {
+        // none is left
+      }
     }
-    await over;
-    expect(out).toContain("packing");
-    expect(build.signalCode).toBe("SIGKILL");
   });
 
   it("packs the graph once, and each region's packed file unpacks into its tar", () => {
