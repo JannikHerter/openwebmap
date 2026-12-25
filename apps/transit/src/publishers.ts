@@ -1153,6 +1153,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://opendata.bkk.hu/data-sources",
   },
   {
+    name: "Mór helyi járat – M-BUSSAL Kft.",
+    licence: "CC BY 4.0",
+    url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
+  },
+  {
     name: "National Transport Authority (Ireland)",
     licence: "CC BY 4.0",
     url: "https://www.transportforireland.ie/transitData/PT_Data.html",
@@ -1725,6 +1730,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Keolis Menton Riviera",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-reseau-zest",
+  },
+  {
+    name: "Mór helyi járat – M-BUSSAL Kft.",
+    licence: "CC BY 4.0",
+    url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
   },
   {
     name: "ZKM Gdynia",

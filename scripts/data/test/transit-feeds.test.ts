@@ -114,7 +114,7 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."es-metro-bilbao es-renfe es-renfe-cercanias es-valencia".split(" "),
       ..."eu-blablacar-bus eu-flixbus".split(" "),
-      ..."fi hr-zagreb hu-bkk ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
+      ..."fi hr-zagreb hu-bkk hu-mor ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
         " ",
       ),
       ..."it-toscana-tft it-trento lt lv-vivi no".split(" "),
@@ -125,7 +125,7 @@ describe("transit-feeds.jsonl", () => {
       ..."rs-nis se si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
-      ..."pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
       "merged 292",
       "prepare 350",
     ]);
