@@ -242,8 +242,23 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   lacks from another one, with that version's own index (`savedTiles.ts`).
   Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
   or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
-  connection. A change that disallows the download cancels the save and removes its
-  partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  connection. A change that disallows the download pauses the save.
+  Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  A save survives closing the page (`unfinished.ts`): what is there stays in the cache, and the
+  next visit goes on by itself, like after a lost connection. On connections the browser calls mobile,
+  metered or data saving it waits for a tap on Continue. Settings says how much is missing. First
+  it reads both archives' headers from the server. If an archive has another ETag than the
+  interrupted save, all its pieces are deleted and downloaded anew, so two versions of the map
+  never mix. Otherwise each piece's length and ETag are checked, and only missing or damaged ones are
+  downloaded. The cache is called `owm-area-update-…`, which the map and the service worker leave
+  alone until its `/__owm/complete` mark is there. A Web Lock lets one tab download, the others
+  show its progress and take over when it closes. Cancel, or a full disk, deletes the cache.
+  (Chromium writes localStorage to the disk after some seconds. A save that a crash made it forget
+  before that is deleted when Settings opens.)
+  Nothing downloads while the page is closed. Only Chromium has Background Fetch, wants to remove it
+  ([intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/CpXXaJh5Rq8), November 2025),
+  and a site can't keep it off mobile data. An interrupted automatic update isn't resumed: it
+  starts over, and the old map stays usable meanwhile.
   A connection can also be up but stuck. With a saved area, the page and the header of an
   archive wait one second for the server, together, then the saved ones open. The requests
   go on: a late page is cached for the next visit, and a map that turns out to be newer

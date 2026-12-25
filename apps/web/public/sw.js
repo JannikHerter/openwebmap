@@ -175,7 +175,7 @@ async function promotePage(response) {
 }
 
 /**
- * The caches of the saved areas, without an update that isn't complete yet (updates.ts). Read them
+ * The caches of the saved areas, without a download that isn't complete yet (offline.ts). Read them
  * with `cacheName`: `caches.open` would bring back one that an update has just replaced.
  */
 async function savedAreas() {

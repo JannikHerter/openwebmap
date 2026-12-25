@@ -17,7 +17,7 @@ const mapSize = (page: Page) =>
   });
 const drawn = (page: Page) => mapSize(page).toBeGreaterThan(200_000);
 
-test("a saved area opens on a stuck connection and without one, finds places by name, and can be deleted", {
+test("a save goes on after the page was closed; the area opens on a stuck connection and without one, finds places by name, and can be deleted", {
   tag: ["@desktop", "@draws"],
 }, async ({ page, context }) => {
   test.setTimeout(120_000);
@@ -32,9 +32,40 @@ test("a saved area opens on a stuck connection and without one, finds places by 
 
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("checkbox", { name: /only on detected Wi-Fi/ }).uncheck();
+  // nothing after the archives' headers and indexes arrives, until the page has been left
+  const tiles = (url: URL) => url.pathname.endsWith(".pmtiles") && !url.search;
+  let ranges = 0;
+  await context.route(tiles, async (route) => {
+    if (++ranges <= 20) await route.continue();
+  });
   await page.getByRole("button", { name: /^Save this view/ }).click();
+  await expect.poll(() => ranges, { timeout: 60_000 }).toBeGreaterThan(20);
   const saved = page.locator(".offline-areas li");
+  await expect(saved).toHaveCount(0);
+  const pieces = () =>
+    page.evaluate(async () => {
+      const [name = ""] = (await caches.keys()).filter((n) => n.startsWith("owm-area-"));
+      return (await (await caches.open(name)).keys())
+        .map((request) => request.url)
+        .filter((url) => url.includes(".pmtiles?"));
+    });
+  const before = await pieces();
+  expect(before.length).toBeGreaterThan(5);
+  await context.unroute(tiles);
+  const again: string[] = [];
+  context.on("request", (request) => {
+    if (tiles(new URL(request.url())))
+      again.push(`${new URL(request.url()).pathname} ${request.headers().range}`);
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
   await expect(saved).toHaveCount(1, { timeout: 90_000 });
+  // of what was there, only the headers: is it still the same map?
+  const twice = before.filter((url) => {
+    const { pathname, searchParams } = new URL(url);
+    return again.includes(`${pathname} ${searchParams.get("owm-range")}`);
+  });
+  expect(twice.every((url) => url.endsWith("bytes%3D0-16383"))).toBe(true);
 
   // nothing from the HTTP cache: only what the service worker kept
   const cdp = await context.newCDPSession(page);
