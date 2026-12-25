@@ -33,32 +33,23 @@ All other French departments stay sealed.
 - Updates and pieces: 0 of 237,071 (LU), 228,389 (Prague), 80,388 (Waldviertel), 149,418 (Namur) differ. Moonshot 22: after four days of real edits
   206,529 blocks equal a fresh computation.
 
-## Whole countries (run 51633024826, code aa58a18d6, held-back third, dump → ours in %)
-| | POI street | Street postcode | House street | House place | House town shown | House no false place |
-|---|---|---|---|---|---|---|
-| Czechia | 56.4 → 97.3 | 66.9 → 99.7 | 99.83 → 99.88 | 91.2 → 97.9 | 99.62 → 99.74 | 84.6 → 98.5 |
-| Austria | 75.9 → 94.4 | 96.4 → 99.6 | 99.53 → 99.54 | **92.8 → 92.1** | **99.7 → 95.5** | 72.6 → 92.7 |
-| Wallonia | 88.8 → 95.4 | 94.5 → 98.0 | 99.22 → 99.22 | 96.8 → 97.4 | **98.4 → 96.9** (on purpose) | 94.4 → 95.5 |
-| Bretagne | 70.0 → 78.5 | 99.1 → 99.7 | 97.24 → 97.49 | 99.4 → 99.95 | **99.35 → 99.22** | 37.4 → 99.8 |
+## Whole countries (runs 51674670056 and 51697640083, night to 25 Dec, held-back third)
+Table and text: docs/address-rules.md, "Whole countries and states" (branch t3/address-rules-sealed-countries). The dump is better in 6 of 93 numbers:
+town shown in Wallonia (3, on purpose) and for Austria's houses (99.73 → 99.35), Brussels: municipality of roads (98.25 → 98.22), street of houses (< 0.01).
 
-Brussels: all at least equal, except the municipality of streets (98.25 → 98.22). Bold: the dump is better.
-Austria with a8dad228d (run 51653723237): house place 92.76 → 92.81, house town shown 99.73 → 99.31, shops' town 96.09 → 99.70, roads' town 95.05 → 99.42.
-After that: "St. Jakob in Defereggen" is Sankt Jakob; the judge takes "Waidhofen a.d.Thaya" for Waidhofen an der Thaya (it called 482 houses wrong), so
-"place" and "town shown" from before 6724b5791 aren't exactly comparable.
-Rheinland-Pfalz and Nordrhein-Westfalen failed (the runner didn't reach Geofabrik): again after 23:00.
+Importance in the search (run 51683788053): landmarks 86.3 → 88.4 %; other questions a tie (87 won, 80 lost). Sent to Moonshot 22.
 
-## Pull requests
-- #877 (base #814): the rules. Reviewed, green, not merged.
-- **#900** (base #877, tip 8c586ec8d): town names in whole countries; one place, one row (`Answer::same_as`, `seat`). Reviewed in 2 loops, 7 rounds.
-  Moonshot 22 has `same_as`/`seat` built in (`t3/own-addresses-one-row`): Luxembourg, rows only we have: city 107 → 1, district 103 → 4.
+## Pull requests, in merge order (none merged)
+t3/engine-foundation, #814, #877 rules, #900 town names and one row per place, #909 moved borders, #924 postcode areas, #926 long rivers. All green and
+reviewed. Then `t3/address-rules-sealed-countries` (874f6d6be: registers of the sealed countries, the table): no pull request until the run below is read.
 
 ## Running
-- At 23:04 (24 Dec) a scheduled task starts: all seven regions (`t3/address-rules-trial`), and the search evaluation (`t3/address-rules-search-trial`:
-  DE, NL, BE, LU, the dump's importance against ours). Both branches are throwaway, never merged.
+Run 51702600135 on t3/address-rules-trial (3fbb4f1f0 = 874f6d6be + the workflow), started 25 Dec 02:34: the **sealed countries, once**, 11 jobs, 2 at a time.
+Sums only. A job that failed for a technical reason may be repeated ("rerun failed jobs"), the measurement of a region that has a score may not.
+The maps are of 19 Dec; Geofabrik keeps about 7 days. If they are gone: one later day for the regions still missing, and say so.
 
 ## Next
-1. Read both runs; whole-country table into docs/address-rules.md; importance result to Moonshot 22.
-2. If the seven regions show nothing to fix: the sealed countries, once, the same night. Branch `t3/address-rules-sealed-countries` (stacked on #900,
-   c2a8a2dd1) has their registers in `truth.sh`; the workflow is ready in `work/address-rules/ci/sealed.yml` (11 jobs, 2 at a time, put it on
-   `t3/address-rules-trial` in place of the other after that run has ended). It keeps the sums only: no list of misses is uploaded.
-   From France: Alsace (67, 68) and Auvergne (03, 15, 43, 63). Denmark's register has no municipality, so "town shown" there means the post's town.
+1. Read the sums, put them into docs/address-rules.md, open the pull request on #926. Rules aren't changed after it because of single misses there.
+2. Numbers along `addr:interpolation` (238 lines in Belgium, 2,033 numbers only the import has).
+3. Geocoder eval with our addresses; Moonshot 11's register questions; similarity check by somebody who may read both sides.
+4. Delete throwaway branches: t3/address-rules-trial, -trial-ready, -search-trial, -search-ready, -moves-trial, -hide (scores first into a durable place).

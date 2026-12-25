@@ -1,0 +1,115 @@
+seen                          n     dump %     ours %
+  House  street          1537818      99.54      99.55
+  House  postcode        1537818      99.95     100.00
+  House  municipality    1537818      99.61     100.00
+  House  place           1537818      92.58      92.43  <<
+  House  town shown      1537818      99.65      99.42  <<
+  House  no false place  1537818      72.52      92.94
+  Poi    street            56033      74.80      93.12
+  Poi    postcode          62496      97.57      99.73
+  Poi    municipality      62564      97.59      99.74
+  Poi    place             62350      91.14      93.86
+  Poi    town shown        62350      97.68      99.69
+  Poi    no false place    62350      71.59      94.62
+  Poi    number            10765      25.26      40.03
+  Street postcode         209825      97.17      99.54
+  Street municipality     210732      96.25      99.50
+  Street place            203718      89.48      90.52
+  Street town shown       203718      96.63      99.47
+  Street no false place   203718      67.20      91.67
+held back                     n     dump %     ours %
+  House  street           856037      99.53      99.54
+  House  postcode         856037      99.93      99.99
+  House  municipality     856037      99.72     100.00
+  House  place            856037      92.83      93.25
+  House  town shown       856037      99.73      99.35  <<
+  House  no false place   856037      72.59      92.46
+  Poi    street            31003      75.87      94.35
+  Poi    postcode          33988      97.21      99.79
+  Poi    municipality      33986      96.10      99.78
+  Poi    place             33806      91.76      94.21
+  Poi    town shown        33806      96.14      99.75
+  Poi    no false place    33806      69.84      93.04
+  Poi    number             5758      29.65      43.21
+  Street postcode         120225      96.39      99.56
+  Street municipality     120702      94.78      99.51
+  Street place            115977      90.26      91.57
+  Street town shown       115977      95.13      99.50
+  Street no false place   115977      69.31      90.92
+which rule is how often right
+  House  street    denied road                8   12.50 %
+  House  street    house                    132   99.24 %
+  House  street    house and road           189   76.72 %
+  House  street    own                  1793548   99.51 %
+  House  street    own place             599829   99.68 %
+  House  street    road                     149   11.41 %
+  House  postcode  own                  2354736   99.99 %
+  House  postcode  postcode area          39119   99.98 %
+  House  place     municipality           38424   92.35 %
+  House  place     own                  2355431   92.73 %
+  House  no false place city: municipality + other         3    0.00 %
+  House  no false place city: municipality + other + suburb         1    0.00 %
+  House  no false place city: own               5086    0.00 %
+  House  no false place city: own + other         13    0.00 %
+  House  no false place city: own + other + suburb         7    0.00 %
+  House  no false place city: own + suburb        67    0.00 %
+  House  no false place city: own + suburb + suburb        15    0.00 %
+  House  no false place neighbourhood           7015    0.00 %
+  House  no false place neighbourhood + neighbourhood       197    0.00 %
+  House  no false place other                    178    0.00 %
+  House  no false place other + suburb            29    0.00 %
+  House  no false place other + suburb + suburb         5    0.00 %
+  House  no false place suburb                 89166    0.00 %
+  House  no false place suburb + neighbourhood      4187    0.00 %
+  House  no false place suburb + neighbourhood + neighbourhood         1    0.00 %
+  House  no false place suburb + suburb         2567    0.00 %
+  House  no false place suburb + suburb + neighbourhood         1    0.00 %
+  House  no false place suburb + suburb + suburb         2    0.00 %
+  Poi    street    denied road             1156   21.02 %
+  Poi    street    house                  16121   97.54 %
+  Poi    street    house and road         67093   95.70 %
+  Poi    street    none                     373    0.00 %
+  Poi    street    own                      989   84.13 %
+  Poi    street    own place                 88   78.41 %
+  Poi    street    road                    1216   28.62 %
+  Poi    postcode  own                     2111   99.86 %
+  Poi    postcode  postcode area          94372   99.75 %
+  Poi    postcode  same street                1  100.00 %
+  Poi    place     municipality           94274   94.00 %
+  Poi    place     own                     1881   93.46 %
+  Poi    place     same street                1    0.00 %
+  Poi    no false place city: municipality        11    0.00 %
+  Poi    no false place city: municipality + other        62    0.00 %
+  Poi    no false place city: municipality + other + suburb        39    0.00 %
+  Poi    no false place city: municipality + other + suburb + neighbourhood         1    0.00 %
+  Poi    no false place city: municipality + other + suburb + suburb         6    0.00 %
+  Poi    no false place city: own                  4    0.00 %
+  Poi    no false place neighbourhood            262    0.00 %
+  Poi    no false place neighbourhood + neighbourhood        11    0.00 %
+  Poi    no false place other                     19    0.00 %
+  Poi    no false place other + suburb            70    0.00 %
+  Poi    no false place other + suburb + neighbourhood         2    0.00 %
+  Poi    no false place suburb                  2645    0.00 %
+  Poi    no false place suburb + neighbourhood       180    0.00 %
+  Poi    no false place suburb + neighbourhood + neighbourhood         1    0.00 %
+  Poi    no false place suburb + suburb           43    0.00 %
+  Street postcode  postcode area         330050   99.55 %
+  Street place     municipality          319695   90.90 %
+  Street no false place city: municipality        31    0.00 %
+  Street no false place city: municipality + neighbourhood + neighbourhood         1    0.00 %
+  Street no false place city: municipality + other       529    0.00 %
+  Street no false place city: municipality + other + neighbourhood         6    0.00 %
+  Street no false place city: municipality + other + suburb       289    0.00 %
+  Street no false place city: municipality + other + suburb + neighbourhood         7    0.00 %
+  Street no false place city: municipality + other + suburb + suburb        34    0.00 %
+  Street no false place city: municipality + suburb         1    0.00 %
+  Street no false place neighbourhood           1170    0.00 %
+  Street no false place neighbourhood + neighbourhood        24    0.00 %
+  Street no false place other                     16    0.00 %
+  Street no false place other + suburb           160    0.00 %
+  Street no false place other + suburb + neighbourhood         1    0.00 %
+  Street no false place other + suburb + suburb         2    0.00 %
+  Street no false place suburb                 13652    0.00 %
+  Street no false place suburb + neighbourhood       552    0.00 %
+  Street no false place suburb + suburb          493    0.00 %
+  Street no false place suburb + suburb + neighbourhood         1    0.00 %
