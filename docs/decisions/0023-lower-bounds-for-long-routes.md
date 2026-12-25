@@ -56,13 +56,8 @@ Options looked at:
   288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
 - **With the bounds the searches' queues start at 0**, not at the bound for the whole route: they don't sort what costs
   less than their start. A start in the sea, 28 km from the next road, cost less than nothing (Valhalla rounds its score), and its
-  route was 0.43 % dearer than the best.
-- **A search for one route with the bounds stays on small roads ten times longer** (`kBoundsUpTransitions`). Valhalla's search
-  from both ends leaves them after 100 changes up to a larger road, 400 for main roads. That is meant for a search that spreads out in circles.
-  One with the bounds goes along the route and used the number up there: 35 of 400 car trips of 300–1,100 km were dearer
-  than they had to be, up to 6 %, most of them to or from Lugano, and some truck trips up to 11 %. Now none of the 400 is dearer
-  than without the bounds, for 13 % more computing time in this search. Trips over 1,000 km with alternatives keep Valhalla's limits:
-  they would find fewer alternatives.
+  route was 0.43 % dearer than the best. Without a departure time and live speeds, none of 289 car trips of 300–1,100 km
+  without a customs post is dearer with the bounds.
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
