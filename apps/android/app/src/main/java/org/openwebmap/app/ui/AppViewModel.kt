@@ -57,6 +57,7 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.tooManyRequests
 import org.openwebmap.app.core.api.BikeTab
 import org.openwebmap.app.core.api.FlowSegment
+import org.openwebmap.app.core.api.furtherPlaces
 import org.openwebmap.app.core.api.nearbyPlaces
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
@@ -108,7 +109,9 @@ import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.ListedKind
 import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.mediaQuery
+import org.openwebmap.app.core.model.furtherExtra
 import org.openwebmap.app.core.model.movedAway
+import org.openwebmap.app.core.model.notListed
 import org.openwebmap.app.core.model.Cuisine
 import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.Filter
@@ -467,6 +470,8 @@ data class UiState(
     /** The categories of the "nearby" list: one or more, chosen by their chips (web: `categories`). */
     val categories: List<ListedKind> = emptyList(),
     val categoryPlaces: List<Place> = emptyList(),
+    /** More of them further away, for a filter few places pass (see [UiState.categoryListed]). */
+    val categoryFurther: FurtherPlaces? = null,
     val categoryLoad: Load = Load.IDLE,
     val categoryFromPhone: Boolean = false,
     /** A wide parking search also uses stored counts on refresh, even if its rows cluster together. */
@@ -668,12 +673,32 @@ data class UiState(
     /** Notable places first: only where people choose (restaurants, sights), not for a cash machine. */
     val categoryRanked: Boolean get() = categories.isNotEmpty() && categories.all { it.ranked }
 
+    /** What the filters that are on ask for further away; empty: nothing. */
+    val furtherAsk: List<String>
+        get() = if (nearbyFilters.isEmpty()) emptyList() else furtherExtra(nearbyFilters, categoryPlaces)
+
+    /** The answer for this list and these filters, not for those before. */
+    private val furtherAnswer: FurtherPlaces?
+        get() = categoryFurther?.takeIf { it.near === categoryPlaces && it.extra == furtherAsk }
+
+    /** The list is there, and more places are being looked for further away. */
+    val lookingFurther: Boolean
+        get() = categoryLoad == Load.DONE && furtherAsk.isNotEmpty() && furtherAnswer == null
+
+    /** The list's places, with those further away while a filter that few places pass is on. */
+    val categoryListed: List<Place>
+        get() {
+            val more = furtherAnswer?.places.orEmpty()
+            val at = categoryAt
+            return if (more.isEmpty() || at == null) categoryPlaces else (categoryPlaces + more).sortedBy { distanceM(at, it.lngLat) }
+        }
+
     /** The places that pass the hours and plug filters: what the tag chips are made from. */
     val categoryFilterBase: List<Place>
-        get() = if (nearbyHours == null && chargerFilters.isEmpty()) categoryPlaces
+        get() = if (nearbyHours == null && chargerFilters.isEmpty()) categoryListed
         else {
             val at = nearbyHours?.at()
-            categoryPlaces.filter { p ->
+            categoryListed.filter { p ->
                 (at == null || p.isOpenAt(at)) &&
                     // the plug filters are the charging stations': the other kinds stay
                     (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
@@ -692,6 +717,9 @@ data class UiState(
             return if (categoryRanked && !nearestFirst && at != null) byRelevance(shown, { it.tags }, { distanceM(at, it.lngLat) }) else shown
         }
 }
+
+/** Places further away than the list `near` looked, found for `extra` (`osm_extra`). */
+class FurtherPlaces(val near: List<Place>, val extra: List<String>, val places: List<Place>)
 
 enum class LiveViewStatus { LOADING, LIVE, ENDED, INVALID, OTHER_SERVER }
 
@@ -2555,6 +2583,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore && _ui.value.panel == Panel.CATEGORY) {
                     _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
                 }
+                lookFurther(fit = false)
                 if (!answer.fromPhone) {
                     launch { loadCategoryRatings(found) }
                     loadCategoryLive(categories, found, cachedParking)
@@ -2586,8 +2615,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A chip of the nearby list's tags (cuisine, vegan …) on or off. */
-    fun toggleNearbyFilter(filter: NearbyFilter) = _ui.update {
-        it.copy(nearbyFilters = if (filter in it.nearbyFilters) it.nearbyFilters - filter else it.nearbyFilters + filter)
+    fun toggleNearbyFilter(filter: NearbyFilter) {
+        _ui.update {
+            it.copy(nearbyFilters = if (filter in it.nearbyFilters) it.nearbyFilters - filter else it.nearbyFilters + filter)
+        }
+        lookFurther(fit = true)
+    }
+
+    private var furtherJob: Job? = null
+
+    /**
+     * Few places are halal or of one brand: once such a filter is on, look further for more of
+     * them (web: CategoryPanel.tsx `further`), also in a downloaded region.
+     */
+    private fun lookFurther(fit: Boolean) {
+        val s = _ui.value
+        val center = s.categoryAt ?: return
+        if (!s.lookingFurther) return
+        furtherJob?.cancel()
+        val gesturesBefore = userGestures
+        furtherJob = viewModelScope.launch {
+            val ask = s.nearbyAsk
+            val places = try {
+                c.computeForServer(c.settings.serverUrl) {
+                    val at = s.nearbyHours?.at()
+                    val found = c.geocoder.furtherPlaces(
+                        s.categories, center, ask?.activeCuisine, ask?.activeFilters.orEmpty(), s.furtherAsk,
+                        open = at?.let { time -> { p: Place -> p.isOpenAt(time) } },
+                    )
+                    notListed(found, s.categoryPlaces, s.nearbyFilters)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // the list stays what it was
+                emptyList()
+            }
+            _ui.update { it.copy(categoryFurther = FurtherPlaces(s.categoryPlaces, s.furtherAsk, places)) }
+            val now = _ui.value
+            // (another list or filter meanwhile: not for them)
+            if (now.categoryPlaces !== s.categoryPlaces || now.furtherAsk != s.furtherAsk) return@launch
+            val shown = now.categoryFiltered
+            if (fit && shown.isNotEmpty() && userGestures == gesturesBefore && now.panel == Panel.CATEGORY) {
+                _camera.trySend(CameraCommand.Fit(bboxOf(shown.take(12).map { it.lngLat } + center)))
+            }
+            if (places.isEmpty() || now.categoryFromPhone) return@launch
+            launch { loadCategoryRatings(s.categoryPlaces, places) }
+            // the prices of the stations further away (after the list's own: those know only its stations)
+            if (places.any { fuelRow(it, s.categories) }) {
+                categoryJob?.join()
+                loadCategoryLive(s.categories, s.categoryPlaces, s.categoryParkingCachedOnly)
+            }
+        }
     }
 
     fun setNearestFirst(on: Boolean) = _ui.update { it.copy(nearestFirst = on) }
@@ -2651,17 +2730,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The list's open-review summaries ("★ 4.2 (3)"), one request for the list (web: CategoryPanel). */
-    private suspend fun loadCategoryRatings(places: List<Place>) {
+    private suspend fun loadCategoryRatings(places: List<Place>, of: List<Place> = places) {
         // (a list without its ratings is still the list)
         val ratings = try {
-            c.placeInfo.reviewSummaries(places)
+            c.placeInfo.reviewSummaries(of)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             return
         }
         if (ratings.isEmpty()) return
-        _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryRatings = ratings) else it }
+        _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryRatings = it.categoryRatings + ratings) else it }
     }
 
     /**
@@ -2672,7 +2751,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         categoryLiveAt = System.currentTimeMillis()
         val chargers = places.filter { chargingRow(it, categories) }
         val parks = places.filter { parkingRow(it, categories) }
-        val stations = places.filter { fuelRow(it, categories) }
+        // (only prices for those further away: a charging answer has 500 stations at most, the near ones could miss theirs)
+        val stations = _ui.value.let { if (it.categoryPlaces === places) it.categoryListed else places }.filter { fuelRow(it, categories) }
         if (chargers.isEmpty() && parks.isEmpty() && stations.isEmpty()) return
         fun boxOf(list: List<Place>): BBox {
             val pad = 0.002

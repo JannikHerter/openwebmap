@@ -138,6 +138,7 @@ fun osmUrl(place: Place): String =
 
 private val ATTRIBUTE_ICONS = mapOf(
     "leaf" to R.drawable.ic_leaf,
+    "food" to R.drawable.ic_food,
     "sun" to R.drawable.ic_sun,
     "bag" to R.drawable.ic_bag,
     "bike" to R.drawable.ic_bike,

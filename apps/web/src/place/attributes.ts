@@ -50,6 +50,39 @@ export const ATTRIBUTES = {
     tr: "Glütensiz seçenekler",
     ar: "خيارات خالية من الغلوتين",
   },
+  // the kitchen's own claim: "yes" and "only" are not the same
+  halal: {
+    en: "Halal options",
+    de: "Halal-Gerichte",
+    nl: "Halal opties",
+    fr: "Options halal",
+    tr: "Helal seçenekler",
+    ar: "خيارات حلال",
+  },
+  halalOnly: {
+    en: "Halal only",
+    de: "Nur halal",
+    nl: "Alleen halal",
+    fr: "Uniquement halal",
+    tr: "Yalnızca helal",
+    ar: "حلال فقط",
+  },
+  kosher: {
+    en: "Kosher options",
+    de: "Koschere Gerichte",
+    nl: "Koosjere opties",
+    fr: "Options casher",
+    tr: "Koşer seçenekler",
+    ar: "خيارات كوشر",
+  },
+  kosherOnly: {
+    en: "Kosher only",
+    de: "Nur koscher",
+    nl: "Alleen koosjer",
+    fr: "Uniquement casher",
+    tr: "Yalnızca koşer",
+    ar: "كوشر فقط",
+  },
   outdoor: {
     en: "Outdoor seating",
     de: "Außenplätze",
@@ -194,6 +227,11 @@ export function placeAttributes(
   if (tags["diet:vegetarian"] === "only") add("vegetarianOnly", "leaf");
   else if (yes(tags["diet:vegetarian"])) add("vegetarian", "leaf");
   if (yes(tags["diet:gluten_free"])) add("glutenFree", "leaf");
+  for (const diet of ["halal", "kosher"] as const) {
+    const value = tags[`diet:${diet}`];
+    if (value === "only") add(`${diet}Only`, "food");
+    else if (value === "yes") add(diet, "food");
+  }
   // yes, or where: terrace, garden, sidewalk, pedestrian_zone, …
   if (tags.outdoor_seating && tags.outdoor_seating !== "no") add("outdoor", "sun");
   if (tags.takeaway === "only") add("takeawayOnly", "bag");

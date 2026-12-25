@@ -551,6 +551,11 @@
     <string name="filterVegan">Végane</string>
     <string name="filterVegetarian">Végétarien</string>
     <string name="filterGlutenFree">Sans gluten</string>
+    <string name="filterHalal">Halal</string>
+    <string name="filterKosher">Casher</string>
+    <string name="moreBrands">Autres marques (%1$d)</string>
+    <string name="filterUnknown">D’autres lieux ici peuvent convenir : tous ne le précisent pas.</string>
+    <string name="noneMatch">Aucun lieu ici ne correspond à : %1$s</string>
     <string name="filterOutdoor">Terrasse</string>
     <string name="filterWheelchair">Accessible en fauteuil</string>
     <string name="filterTakeaway">À emporter</string>

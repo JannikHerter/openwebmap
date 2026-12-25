@@ -253,3 +253,111 @@ test("'Search this area' in a place's list: a list of the area, Back and Forward
   await shows("Near Gate", near);
   expect(app.$('.nearby-filters [aria-pressed="true"]')).toBeNull();
 });
+
+test("one brand of a fuel list: with open now, in the next area, and why nothing is left", async () => {
+  const app = await openApp("/#map=15/50.941/6.958", {
+    now: "2026-12-13T11:00:00Z",
+    position: null,
+    routes: nearby((params) => {
+      const [lon, lat] = [Number(params.get("lon")), Number(params.get("lat"))];
+      const station = (id: number, name: string, brand?: string, opening_hours = "24/7") =>
+        place(id, name, [lon + id / 5000, lat], "amenity=fuel", {
+          ...(brand ? { brand } : {}),
+          opening_hours,
+        });
+      return lon > 7
+        ? [station(8, "West", "JET"), station(9, "Hof")]
+        : [
+            station(1, "Ring", "ARAL", "Mo-Sa 08:00-20:00"),
+            station(2, "Dom", "Aral"),
+            station(3, "Rhein", "Shell"),
+            station(4, "Express", "Shell Express"),
+            station(5, "Nord", "Esso"),
+            station(6, "Ost", "JET"),
+            station(7, "Freie Tankstelle"),
+            // three more of them further away
+            ...(params.getAll("osm_extra").join().startsWith("brand:shell")
+              ? [101, 102, 103].map((id) => station(id, `Shell ${id}`, "Shell"))
+              : []),
+          ];
+    }),
+  });
+  const chips = () =>
+    [...screen.getByRole("group", { name: "Filters" }).querySelectorAll("button")].map(
+      (chip) => chip.textContent,
+    );
+  await click(button("Gas stations"));
+  await waitFor(() => expect(names(app)).toHaveLength(7));
+  expect(chips()).toEqual(["ARAL", "Shell", "More brands (2)"]);
+  await click(button("More brands (2)"));
+  expect(chips()).toEqual(["ARAL", "Shell", "More brands (2)", "Esso", "JET"]);
+
+  // more of one brand don't move its chip from under the finger
+  await click(button("Shell"));
+  await waitFor(() => expect(names(app)).toHaveLength(5));
+  expect(chips()).toEqual(["ARAL", "Shell", "More brands (2)", "Esso", "JET"]);
+  await click(button("Shell"));
+
+  await click(button("ARAL"));
+  expect(names(app)).toEqual(["Ring", "Dom"]);
+  // the station without a brand may be one
+  screen.getByText("Others here may fit too: not every place says.");
+  await click(button("Open now"));
+  await waitFor(() => expect(names(app)).toEqual(["Dom"]));
+
+  // still on in the next area, which has none: it says so, and takes only that filter off
+  await act(async () => {
+    app.map.jumpTo({ center: [7.1, 50.941], zoom: 15 });
+    const originalEvent = new MouseEvent("mouseup");
+    app.map.fire("movestart", { originalEvent }).fire("moveend", { originalEvent });
+  });
+  await click(button("Search this area"));
+  await screen.findByText("No place here matches: ARAL");
+  expect(names(app)).toEqual([]);
+  await click(button("Remove ARAL"));
+  expect(names(app)).toEqual(["West", "Hof"]);
+  expect(button("Open now").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("halal: the few of the list, then those further away, which stay when another filter goes", async () => {
+  const food = (id: number, name: string, km: number, extra: Record<string, string> = {}) =>
+    place(id, name, [6.958 + km / 70, 50.941], "amenity=restaurant", extra);
+  const near = [
+    food(1, "Ocak", 0.2, { "diet:halal": "yes" }),
+    food(2, "Brauhaus", 0.3, { "diet:halal": "no", outdoor_seating: "yes" }),
+    food(3, "Some Dishes", 0.4, { "diet:halal": "limited" }),
+    // enough within 1 km for the plain list
+    ...Array.from({ length: 20 }, (_, i) => food(i + 10, `Place ${i}`, 0.5 + i / 100)),
+  ];
+  const asked: string[] = [];
+  const app = await openApp("/#map=15/50.941/6.958", {
+    now: "2026-12-13T11:00:00Z",
+    position: null,
+    routes: nearby((params) => {
+      const extra = params.getAll("osm_extra").join();
+      if (!extra) return near;
+      asked.push(`${extra} ${params.get("radius")}`);
+      const far = [
+        food(1, "Ocak", 0.2, { "diet:halal": "yes" }),
+        food(50, "Bosporus", 2, { "diet:halal": "only", outdoor_seating: "yes" }),
+        food(51, "Anadolu", 6, { "diet:halal": "yes", opening_hours: "Mo-Sa 08:00-20:00" }),
+      ];
+      return far.filter((_, i) => i < 1 + Number(params.get("radius")) / 2);
+    }),
+  });
+  await click(button("Restaurants"));
+  await waitFor(() => expect(names(app)).toHaveLength(23));
+  await click(button("Halal"));
+  await waitFor(() => expect(names(app)).toEqual(["Ocak", "Bosporus", "Anadolu"]));
+  expect(new Set(asked)).toEqual(new Set([1, 3, 8, 20].map((r) => `diet:halal:yes,only ${r}`)));
+  screen.getByText("Others here may fit too: not every place says.");
+
+  // the other filters hold for them too, and give them back
+  await click(button("Outdoor seating"));
+  expect(names(app)).toEqual(["Bosporus"]);
+  await click(button("Outdoor seating"));
+  expect(names(app)).toEqual(["Ocak", "Bosporus", "Anadolu"]);
+
+  await click(button("Halal"));
+  expect(names(app)).toHaveLength(23);
+});

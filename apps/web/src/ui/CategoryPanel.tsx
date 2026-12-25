@@ -78,13 +78,18 @@ import {
   type Attr,
   byRelevance,
   creditable,
+  emptiedBy,
   type FilterGroup,
   type FilterKey,
   type FilterOption,
   filterOptions,
+  filterParts,
+  furtherExtra,
   hasMediaTags,
+  hidesUnknown,
   matchesFilters,
   mediaQuery,
+  notListed,
   photoCredit,
   widenUntil,
 } from "./nearbyRank.ts";
@@ -185,6 +190,8 @@ type Nearby = Place & {
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
+  /** Further away than the list looked, found for a filter few places pass (a brand, halal). */
+  further?: true;
 };
 type AreaFeeds = [ChargingResponse?, ParkingResponse?, FuelResponse?];
 
@@ -307,7 +314,8 @@ function stationBounds(stations: Place[]): [number, number, number, number] {
  * every two minutes while the list is shown: the service drops counts that got old.
  */
 function useChargingAvailability(places: Nearby[], tap: PendingTap) {
-  const chargers = places.filter((p) => p.def?.id === "charging");
+  // (not the further ones: an answer has 500 stations at most, the near ones could miss theirs)
+  const chargers = places.filter((p) => p.def?.id === "charging" && !p.further);
   const [byId, setById] = useListAnswer(
     chargers,
     new Map<string, { free: number; total: number; source: ChargeLocation["source"] }>(),
@@ -466,6 +474,8 @@ const ATTR_LABEL: Record<Attr, MessageKey> = {
   vegetarian: "filterVegetarian",
   vegan: "filterVegan",
   glutenFree: "filterGlutenFree",
+  halal: "filterHalal",
+  kosher: "filterKosher",
   outdoor: "filterOutdoor",
   wheelchair: "filterWheelchair",
   takeaway: "filterTakeaway",
@@ -475,8 +485,15 @@ const ATTR_LABEL: Record<Attr, MessageKey> = {
 function filterLabel(group: FilterGroup, value: string): string | undefined {
   if (group === "attr") return t(ATTR_LABEL[value as Attr]);
   if (group === "kind") return kindLabel(`x=${value}`);
+  // a feed may name a company in full
+  if (group === "brand") return value.length > 32 ? `${value.slice(0, 31).trim()}…` : value;
   return cuisineLabel(value);
 }
+
+const labelOf = (key: FilterKey) => {
+  const at = key.indexOf(":");
+  return filterLabel(key.slice(0, at) as FilterGroup, key.slice(at + 1)) ?? key.slice(at + 1);
+};
 
 /** Fuel prices for the stations in the list and the caps of BE and LU. */
 function useFuelPrices(places: Nearby[], tap: PendingTap) {
@@ -509,12 +526,9 @@ function useFuelPrices(places: Nearby[], tap: PendingTap) {
   return state;
 }
 
-const CHARGER_FILTERS: Array<{ id: ChargerFilter; label: string }> = [
-  { id: "type2", label: "Type 2" },
-  { id: "ccs", label: "CCS" },
-  { id: "chademo", label: "CHAdeMO" },
-  { id: "fast", label: "chargerFast" },
-];
+const CHARGER_FILTERS: ChargerFilter[] = ["type2", "ccs", "chademo", "fast"];
+const PLUG_LABEL = { type2: "Type 2", ccs: "CCS", chademo: "CHAdeMO" };
+const chargerLabel = (id: ChargerFilter) => (id === "fast" ? t("chargerFast") : PLUG_LABEL[id]);
 
 /** Below this zoom the map centre is no place to search around. */
 const AREA_MIN_ZOOM = 11;
@@ -642,6 +656,7 @@ export function CategoryPanel() {
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
+  const [allBrands, setAllBrands] = useState(false);
   const [nearestFirst, setNearestFirst] = useState(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
   // notable first only where people choose (restaurants, sights), not for a cash machine
   const ranked = defs.length > 0 && defs.every((d) => d.ranked);
@@ -699,6 +714,11 @@ export function CategoryPanel() {
     [dispatch, rememberList],
   );
 
+  // More places further away, for a filter few places pass (looked up below).
+  const extra = useMemo(() => furtherExtra(filters, results).join("\n"), [filters, results]);
+  const [further, setFurther] = useState<{ places: Nearby[]; states: Map<string, OpenState> }>();
+  const lookingFurther = !!extra && !further && status === "ready" && !brand;
+
   const scroll = useRef(saved);
   const returnRow = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
@@ -706,7 +726,7 @@ export function CategoryPanel() {
     const body = panel?.closest(".panel-body");
     if (!panel || !body || !scroll.current) return;
     const { scrollTop, scrollRow } = scroll.current;
-    if (status === "ready" && (!scrollRow || !returnRow.current)) {
+    if (status === "ready" && !lookingFurther && (!scrollRow || !returnRow.current)) {
       // A pin, or a place no longer listed.
       body.scrollTo(0, scrollTop);
       scroll.current = undefined;
@@ -736,7 +756,7 @@ export function CategoryPanel() {
     for (const event of ["pointerdown", "wheel", "keydown"])
       window.addEventListener(event, moved, { capture: true, passive: true, signal: input.signal });
     return stop;
-  }, [status]);
+  }, [status, lookingFurther]);
 
   // The card moved the map. Resume this search around its original centre.
   useEffect(() => {
@@ -834,7 +854,10 @@ export function CategoryPanel() {
   useEffect(() => {
     const last = previous.current;
     previous.current = { defs, categoryOpens, nearbyIntent, resumeCenter };
-    if (last.defs !== defs) setFilters(saved?.filters ?? new Set());
+    if (last.defs !== defs) {
+      setFilters(saved?.filters ?? new Set());
+      setAllBrands(false);
+    }
     if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent) {
       setNearestFirst(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
       if (nearbyIntent?.nearest && !saved) setCheapestFirst(false);
@@ -1127,15 +1150,90 @@ export function CategoryPanel() {
     return () => controller.abort();
   }, [center, defs, kinds, map, brand, wanted, openOnly, at, tap]);
 
+  // Few places are halal or of one brand: once such a filter is on, look further for more of
+  // them, as "open now" does. They join the list while it is on.
+  const lookedFrom = useRef(results);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `extra` stands for the filters
+  useEffect(() => {
+    setFurther(undefined);
+    // a chip was tapped: show what it finds. A new list was fitted, or is of the user's view.
+    const fit = lookedFrom.current === results;
+    lookedFrom.current = results;
+    if (!extra || !center || !defs.length || brand || status !== "ready") return;
+    const controller = new AbortController();
+    const gesturesBefore = gestures.current;
+    const asked = [...extraParams(wanted), ...extra.split("\n")];
+    widenUntil(
+      RADIUS_STEPS_KM,
+      async (radiusKm, steps) => {
+        const { answer, km, full } = await nearbyStep(
+          center,
+          defs.flatMap((d) => d.osmTags),
+          {
+            radiusKm,
+            limit: LIMIT,
+            signal: controller.signal,
+            extra: asked,
+            widen: { steps, minimum: ENOUGH },
+          },
+        );
+        const states = await openStatesOf(answer, at);
+        const open = answer.filter((p) => states.get(p.id)?.state === "open").length;
+        // (a full answer is the same nearest 50 further away)
+        const count = full ? ENOUGH : openOnly ? open : answer.length;
+        return { answer: { found: answer, states, count }, km };
+      },
+      ({ count }) => count,
+      ENOUGH,
+    )
+      .then(async ({ answer: { found, states } }) => {
+        const places = notListed(found, results, filters)
+          .filter((p) => matchesIntent(p, wanted))
+          .map((p): Nearby => {
+            const tag = (p.category ?? "").replace("=", ":");
+            const def = defs.find((d) => d.osmTags.includes(tag));
+            return { ...p, def, distance: distanceM(center, p.lngLat), further: true };
+          });
+        if (tap.current) await tap.current;
+        if (controller.signal.aborted) return;
+        setFurther({ places, states });
+        if (map && fit && gestures.current === gesturesBefore)
+          showNearest(
+            map,
+            center,
+            [...results, ...places].filter(
+              (p) =>
+                matchesFilters(p, filters) &&
+                fits(p) &&
+                (!openOnly || (states.get(p.id) ?? openStates.get(p.id))?.state === "open"),
+            ),
+          );
+      })
+      // the list stays what it was
+      .catch(() => {
+        if (!controller.signal.aborted) setFurther({ places: [], states: NO_STATES });
+      });
+    return () => controller.abort();
+  }, [extra, results, status, at]);
+  const stateOf = (p: Nearby) => (p.further ? further?.states : openStates)?.get(p.id);
+  const isOpen = (p: Nearby) => stateOf(p)?.state === "open";
+  const fits = (p: Nearby) => p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters);
+  const listed = useMemo(
+    () =>
+      extra && further?.places.length
+        ? [...results, ...further.places].sort((a, b) => a.distance - b.distance)
+        : results,
+    [results, extra, further],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the functions above read these
+  const base = useMemo(
+    () => listed.filter((p) => (!openOnly || isOpen(p)) && fits(p)),
+    [listed, openOnly, openStates, chargerFilters],
+  );
   const visible = useMemo(() => {
-    const shown = results.filter(
-      (p) =>
-        (!openOnly || openStates.get(p.id)?.state === "open") &&
-        (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)) &&
-        matchesFilters(p, filters),
-    );
+    const shown = base.filter((p) => matchesFilters(p, filters));
     return ranked && !nearestFirst ? byRelevance(shown) : shown;
-  }, [results, openOnly, openStates, chargerFilters, filters, ranked, nearestFirst]);
+  }, [base, filters, ranked, nearestFirst]);
   // offered for what the open-now and plug filters leave, so a chip never empties the list
   const options: FilterOption[] = useMemo(() => {
     // not a second chip for what the search asked ("Vegan" twice), its own one on or off
@@ -1143,16 +1241,26 @@ export function CategoryPanel() {
       ...(nearbyIntent?.filters ?? []).map((f) => `attr:${f}`),
       ...(nearbyIntent?.cuisine ? [`cuisine:${nearbyIntent.cuisine}`] : []),
     ]);
+    // (a brand's own chip would move to the front with those found further away)
+    const brandOn = [...filters].some((key) => key.startsWith("brand:"));
     return filterOptions(
-      results.filter(
-        (p) =>
-          (!openOnly || openStates.get(p.id)?.state === "open") &&
-          (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
-      ),
+      brandOn ? base.filter((p) => !p.further) : base,
       filters,
       (group, value) => !!filterLabel(group, value),
+      defs.length > 0 && !ranked,
     ).filter((o) => !asked.has(o.key) || filters.has(o.key));
-  }, [results, openOnly, openStates, chargerFilters, filters, nearbyIntent]);
+  }, [base, filters, nearbyIntent, defs, ranked]);
+  const moreBrands = options.filter((o) => o.more).length;
+  // A chip that is on stays in view while others come and go before it, also after Back.
+  const chipRow = useRef<HTMLFieldSetElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the chips are made from `options`
+  useLayoutEffect(() => {
+    const row = chipRow.current;
+    const on = filters.size && [...(row?.querySelectorAll('[aria-pressed="true"]') ?? [])].at(-1);
+    if (!row || !on) return;
+    const [r, c] = [row.getBoundingClientRect(), on.getBoundingClientRect()];
+    row.scrollLeft += Math.min(0, c.left - r.left) || Math.max(0, c.right - r.right);
+  }, [options, filters]);
   // Only a final list starts lookups. Keep the last answers for rows still on screen
   // while adding a category. Moving to a new area clears results (and these answers).
   const pending = status === "loading" || status === "adding";
@@ -1204,6 +1312,7 @@ export function CategoryPanel() {
     : [];
 
   // result pins with names on the map; click opens the place
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `stateOf` reads the last two
   useEffect(() => {
     if (!map) return;
     ensureLayers(map);
@@ -1220,7 +1329,7 @@ export function CategoryPanel() {
       type: "FeatureCollection",
       features: visible.map((p) => ({
         type: "Feature",
-        properties: { id: p.id, name: p.name, open: openStates.get(p.id)?.state !== "closed" },
+        properties: { id: p.id, name: p.name, open: stateOf(p)?.state !== "closed" },
         geometry: { type: "Point", coordinates: p.lngLat },
       })),
     });
@@ -1235,7 +1344,7 @@ export function CategoryPanel() {
       map.off("style.load", onStyle);
       map.off("click", "owm-nearby-dots", onClick);
     };
-  }, [map, visible, openStates, openResult]);
+  }, [map, visible, openResult, openStates, further]);
 
   // Only MapLibre draws the highlight. Moving across the list shouldn't rerender every row.
   function setHovered(id: string | undefined) {
@@ -1252,6 +1361,49 @@ export function CategoryPanel() {
     },
     [map],
   );
+
+  const hoursLabel =
+    at === undefined ? t("openNow") : t("openAtTime", { time: openTime(at, areaZone) });
+  // what left the list empty, to be named and taken off: only the filters that are to blame
+  const emptied =
+    !visible.length && results.length && !lookingFurther && (chargerFilters.size || filters.size)
+      ? emptiedBy(listed, [
+          ...(openOnly ? [{ name: hoursLabel, test: isOpen, off: () => setHours(false) }] : []),
+          ...(chargerFilters.size
+            ? [
+                {
+                  name: [...chargerFilters].map(chargerLabel).join(" / "),
+                  test: fits,
+                  off: () => setChargerFilters(new Set()),
+                },
+              ]
+            : []),
+          ...filterParts(filters).map((part) => ({
+            name: part.map(labelOf).join(" / "),
+            test: (p: Nearby) => matchesFilters(p, part),
+            off: () => setFilters((prev) => new Set([...prev].filter((k) => !part.includes(k)))),
+          })),
+        ])
+      : [];
+  const emptiedNames = emptied.map(({ name }) => name).join(", ");
+  const chip = (o: FilterOption) => (
+    <button
+      key={o.key}
+      type="button"
+      className={`chip-button${filters.has(o.key) ? " active" : ""}`}
+      aria-pressed={filters.has(o.key)}
+      onClick={() =>
+        setFilters((prev) => {
+          const next = new Set(prev);
+          if (!next.delete(o.key)) next.add(o.key);
+          return next;
+        })
+      }
+    >
+      {labelOf(o.key)}
+    </button>
+  );
+  const kindsAndBrands = options.filter((o) => o.group === "kind" || o.group === "brand");
 
   const title = brand ? brand.name : anchor ? nearbyTitle(anchor) : t("nearby");
   const looking = categories.length > 0 || !!brand;
@@ -1283,7 +1435,7 @@ export function CategoryPanel() {
               onClick={() => setEditingHours(true)}
             >
               <Icon name="calendar" size={16} />
-              {at === undefined ? t("openAt") : t("openAtTime", { time: openTime(at, areaZone) })}
+              {at === undefined ? t("openAt") : hoursLabel}
             </button>
             {nearbyIntent?.cuisine ? (
               <button
@@ -1340,10 +1492,10 @@ export function CategoryPanel() {
             </button>
           ) : null}
           {CHARGER_FILTERS.filter(
-            ({ id }) =>
+            (id) =>
               chargerFilters.has(id) ||
               results.some((p) => p.def?.id === "charging" && hasChargerData(p.tags, id)),
-          ).map(({ id, label }) => (
+          ).map((id) => (
             <button
               key={id}
               type="button"
@@ -1357,13 +1509,17 @@ export function CategoryPanel() {
                 })
               }
             >
-              {label === "chargerFast" ? t("chargerFast") : label}
+              {chargerLabel(id)}
             </button>
           ))}
         </fieldset>
       ) : null}
       {ranked || options.length ? (
-        <fieldset className="nearby-filters">
+        // one row that scrolls; with all brands open they wrap, to be found at a glance
+        <fieldset
+          ref={chipRow}
+          className={allBrands && moreBrands ? "charger-filters" : "nearby-filters"}
+        >
           <legend className="visually-hidden">{t("nearbyFilters")}</legend>
           {ranked ? (
             <button
@@ -1376,23 +1532,19 @@ export function CategoryPanel() {
               {t("sortNearest")}
             </button>
           ) : null}
-          {options.map((o) => (
+          {kindsAndBrands.filter((o) => !o.more).map(chip)}
+          {moreBrands ? (
             <button
-              key={o.key}
               type="button"
-              className={`chip-button${filters.has(o.key) ? " active" : ""}`}
-              aria-pressed={filters.has(o.key)}
-              onClick={() =>
-                setFilters((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(o.key)) next.add(o.key);
-                  return next;
-                })
-              }
+              className="chip-button"
+              aria-expanded={allBrands}
+              onClick={() => setAllBrands((v) => !v)}
             >
-              {filterLabel(o.group, o.value)}
+              {t("moreBrands", { n: moreBrands })}
             </button>
-          ))}
+          ) : null}
+          {allBrands ? options.filter((o) => o.more).map(chip) : null}
+          {options.filter((o) => !kindsAndBrands.includes(o)).map(chip)}
         </fieldset>
       ) : null}
       {categories.includes("fuel") && kind ? (
@@ -1450,14 +1602,32 @@ export function CategoryPanel() {
       {status === "no-location" && !moved ? (
         <p className="muted">{t("locationUnavailable")}</p>
       ) : null}
-      {(status === "loading" && looking) || (status === "adding" && !visible.length) ? (
+      {(status === "loading" && looking) ||
+      ((status === "adding" || lookingFurther) && !visible.length) ? (
         <p className="muted">{t("searching")}</p>
       ) : null}
       {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
       {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
+      {hidesUnknown(base, filters) ? <p className="muted small">{t("filterUnknown")}</p> : null}
+      {status === "ready" && emptiedNames && (!openOnly || openStates !== NO_STATES) ? (
+        <>
+          <p className="muted">{t("noneMatch", { filters: emptiedNames })}</p>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              for (const { off } of emptied) off();
+            }}
+          >
+            {t("removePlace", { name: emptiedNames })}
+          </button>
+        </>
+      ) : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&
+      !emptiedNames &&
+      !lookingFurther &&
       (!openOnly || !results.length || openStates !== NO_STATES) ? (
         <p className="muted">{t(openOnly ? "noKnownOpen" : "noneInView")}</p>
       ) : null}
@@ -1517,10 +1687,10 @@ export function CategoryPanel() {
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
                   </span>
-                  {linesPending && p.tags?.opening_hours && !openStates.has(p.id) ? (
+                  {linesPending && p.tags?.opening_hours && !stateOf(p) ? (
                     <span className="pending-hours" aria-hidden="true" />
                   ) : at === undefined ? (
-                    <OpenLine state={openStates.get(p.id)} />
+                    <OpenLine state={stateOf(p)} />
                   ) : null}
                   {parking.get(p.id) ? (
                     <span

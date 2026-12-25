@@ -19,6 +19,8 @@ import org.openwebmap.app.core.model.widenUntil
 
 private const val LIMIT = 50
 private const val ENOUGH = 3
+private val FURTHER_KM = listOf(1.0, 3.0, 8.0, 20.0)
+private const val FURTHER_ENOUGH = 20
 
 /** The nearby list and, when live feeds can add to it, the radius searched (web: CategoryPanel). */
 internal suspend fun Geocoder.nearbyPlaces(
@@ -98,4 +100,24 @@ internal suspend fun Geocoder.nearbyPlaces(
     val feeds = !answer.fromPhone && extra.isEmpty() &&
         (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories)
     answer to usedKm.takeIf { feeds }
+}
+
+/**
+ * Places further away that have `extra` (halal, a brand: few do), asked for at growing distances
+ * until there are enough of them (web: CategoryPanel.tsx `further`).
+ */
+internal suspend fun Geocoder.furtherPlaces(
+    categories: List<ListedKind>, center: LngLat, cuisine: Cuisine?, filters: List<Filter>, extra: List<String>,
+    open: ((Place) -> Boolean)?,
+): List<Place> {
+    val tags = categories.flatMap { it.osmTags }.distinct()
+    val asked = extraParams(cuisine, filters) + extra
+    val (found, _) = widenUntil(
+        FURTHER_KM,
+        { km, further -> nearbyStep(center, tags, km, LIMIT, asked, further, FURTHER_ENOUGH) },
+        // (a full answer is the same nearest 50 further away)
+        { if (open == null || it.nearbyLimitReached) it.places.size else it.places.count(open) },
+        FURTHER_ENOUGH,
+    )
+    return found.places.filter { matchesIntent(it.name, it.tags, cuisine, filters) }
 }

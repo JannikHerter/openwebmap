@@ -2,6 +2,8 @@ package org.openwebmap.app.core.model
 
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
@@ -49,27 +51,32 @@ fun <T> byRelevance(list: List<T>, tags: (T) -> Map<String, String>, distanceM: 
         .sortedWith(compareByDescending<Triple<T, Double, Double>> { it.second }.thenBy { it.third })
         .map { it.first }
 
-enum class FilterGroup { KIND, ATTR, CUISINE }
+enum class FilterGroup { KIND, BRAND, ATTR, CUISINE }
 
-/** The attribute filters, in the order of their chips (web: `ATTRS`). */
-enum class NearbyAttr(val test: (Map<String, String>) -> Boolean) {
-    VEGETARIAN({ yes(it["diet:vegetarian"]) || yes(it["diet:vegan"]) }),
-    VEGAN({ yes(it["diet:vegan"]) }),
-    GLUTEN_FREE({ yes(it["diet:gluten_free"]) }),
+/** The attribute filters, in the order of their chips (web: `ATTRS`). A place without the tag doesn't say. */
+enum class NearbyAttr(val tag: String, val test: (Map<String, String>) -> Boolean) {
+    VEGETARIAN("diet:vegetarian", { yes(it["diet:vegetarian"]) || yes(it["diet:vegan"]) }),
+    VEGAN("diet:vegan", { yes(it["diet:vegan"]) }),
+    GLUTEN_FREE("diet:gluten_free", { yes(it["diet:gluten_free"]) }),
+
+    // "limited" (some dishes) is not halal or kosher
+    HALAL("diet:halal", { yes(it["diet:halal"]) }),
+    KOSHER("diet:kosher", { yes(it["diet:kosher"]) }),
 
     // "sidewalk", "garden", "terrace" … say where, all mean yes
-    OUTDOOR({ !it["outdoor_seating"].isNullOrEmpty() && it["outdoor_seating"] != "no" }),
-    WHEELCHAIR({ it["wheelchair"] == "yes" || it["wheelchair"] == "designated" }),
-    TAKEAWAY({ yes(it["takeaway"]) }),
-    FREE({ it["fee"] == "no" }),
+    OUTDOOR("outdoor_seating", { !it["outdoor_seating"].isNullOrEmpty() && it["outdoor_seating"] != "no" }),
+    WHEELCHAIR("wheelchair", { it["wheelchair"] == "yes" || it["wheelchair"] == "designated" }),
+    TAKEAWAY("takeaway", { yes(it["takeaway"]) }),
+    FREE("fee", { it["fee"] == "no" }),
 }
 
 private fun yes(v: String?) = v == "yes" || v == "only" || v == "designated"
 
-/** One chip: `value` is the OSM kind ("museum"), cuisine ("pizza") or a [NearbyAttr] name. */
+/** One chip: `value` is the OSM kind ("museum"), brand ("Aral", as spelled in the list), cuisine ("pizza") or a [NearbyAttr] name. */
 data class NearbyFilter(val group: FilterGroup, val value: String)
 
-data class FilterOption(val filter: NearbyFilter, val count: Int)
+/** `more`: a brand behind "More brands". */
+data class FilterOption(val filter: NearbyFilter, val count: Int, val more: Boolean = false)
 
 private fun cuisines(tags: Map<String, String>): List<String> =
     tags["cuisine"].orEmpty().split(";").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
@@ -79,33 +86,144 @@ private fun kindOf(category: String?): String = category?.split("=")?.getOrNull(
 /** All kinds of a place, once each (nearbyRank.ts `kindsOf`). */
 private fun kindsOf(p: Place): List<String> = (listOf(p.category) + p.otherCategories).map { kindOf(it) }.filter { it.isNotEmpty() }.distinct()
 
-private fun has(p: Place, f: NearbyFilter): Boolean = when (f.group) {
-    FilterGroup.KIND -> f.value in kindsOf(p)
-    FilterGroup.CUISINE -> f.value in cuisines(p.tags)
-    FilterGroup.ATTR -> NearbyAttr.entries.firstOrNull { it.name == f.value }?.test?.invoke(p.tags) == true
+/**
+ * Whose place it is: its brand. A charging station's operator first: 85 % of them name it in OSM
+ * and the live feeds name nothing else, half as many have a brand (nearbyRank.ts `brandsOf`).
+ */
+private fun brandsOf(p: Place): List<String> {
+    val operator = p.tags["operator"]?.takeIf { it.isNotEmpty() && p.category == "amenity=charging_station" }
+    return (operator ?: p.tags["brand"].orEmpty()).split(";").filter { brandKeys(it).isNotEmpty() }
 }
 
-/** Any of a group's chips (pizza or burger), and every group (vegan and outdoor seating). */
-fun matchesFilters(p: Place, active: Set<NearbyFilter>): Boolean {
-    if (active.isEmpty()) return true
-    for ((group, filters) in active.groupBy { it.group }) {
-        val pass = if (group == FilterGroup.ATTR) filters.all { has(p, it) } else filters.any { has(p, it) }
-        if (!pass) return false
-    }
-    return true
+private val MARKS = Regex("""[\p{M}'’`]""")
+private val NO_WORD = Regex("""[^\p{L}\p{N}]+""")
+
+/** A list asks for the same few names thousands of times. */
+private val keysOfBrand = ConcurrentHashMap<String, List<String>>()
+
+/**
+ * The names a brand goes by, the whole one last: "EnBW Energie AG" → enbw, enbwenergie,
+ * enbwenergieag. So "ARAL" is "Aral", and "Esso Express", "Aral AG" and "BP FERMIN" (feeds add the
+ * company or the station) are found under the shorter name.
+ */
+private fun brandKeys(name: String): List<String> = keysOfBrand.getOrPut(name) {
+    val words = Normalizer.normalize(name, Normalizer.Form.NFKD).replace(MARKS, "").lowercase().split(NO_WORD).filter { it.isNotEmpty() }
+    val keys = words.indices.map { words.subList(0, it + 1).joinToString("") }
+    keys.filterIndexed { i, key -> key.length > 1 || i == keys.lastIndex }
 }
+
+private fun brandKey(name: String): String = brandKeys(name).lastOrNull().orEmpty()
+
+private fun attrOf(f: NearbyFilter): NearbyAttr? = NearbyAttr.entries.firstOrNull { it.name == f.value }
+
+private fun has(p: Place, f: NearbyFilter): Boolean = when (f.group) {
+    FilterGroup.KIND -> f.value in kindsOf(p)
+    FilterGroup.BRAND -> brandKey(f.value).let { key -> brandsOf(p).any { key in brandKeys(it) } }
+    FilterGroup.CUISINE -> f.value in cuisines(p.tags)
+    FilterGroup.ATTR -> attrOf(f)?.test?.invoke(p.tags) == true
+}
+
+/** Has it, or nobody mapped whether it does. */
+private fun mayHave(p: Place, f: NearbyFilter): Boolean = has(p, f) || when (f.group) {
+    FilterGroup.KIND -> false
+    FilterGroup.BRAND -> brandsOf(p).isEmpty()
+    FilterGroup.CUISINE -> p.tags["cuisine"].isNullOrEmpty()
+    FilterGroup.ATTR -> attrOf(f)?.let { p.tags[it.tag].isNullOrEmpty() } == true
+}
+
+/** What has to hold, each by one of its chips: pizza or burger, vegan, outdoor seating. */
+fun filterParts(active: Set<NearbyFilter>): List<Set<NearbyFilter>> =
+    active.groupBy { if (it.group == FilterGroup.ATTR) it else it.group }.values.map { it.toSet() }
+
+/** Any of a group's chips (pizza or burger), and every group (vegan and outdoor seating). */
+fun matchesFilters(p: Place, active: Set<NearbyFilter>): Boolean = matches(p, active, ::has)
+
+private fun matches(p: Place, active: Set<NearbyFilter>, test: (Place, NearbyFilter) -> Boolean): Boolean =
+    active.isEmpty() || filterParts(active).all { part -> part.any { test(p, it) } }
+
+/** The filters hide places that may well pass: nobody mapped whether they are halal. */
+fun hidesUnknown(places: List<Place>, active: Set<NearbyFilter>): Boolean =
+    active.isNotEmpty() && places.any { !matchesFilters(it, active) && matches(it, active, ::mayHave) }
+
+/**
+ * What to ask the search for (`osm_extra`) to find more places further away that pass the filters
+ * few places do: one restaurant in a hundred says that it is halal, a brand has one or two of the
+ * nearest stations. A brand in the spellings of `places`; empty: nothing to ask.
+ */
+fun furtherExtra(active: Set<NearbyFilter>, places: List<Place>): List<String> = filterParts(active).mapNotNull { part ->
+    val filter = part.first()
+    val attr = if (filter.group == FilterGroup.ATTR) attrOf(filter) else null
+    if (attr == NearbyAttr.HALAL || attr == NearbyAttr.KOSHER) return@mapNotNull "${attr.tag}:yes,only"
+    if (filter.group != FilterGroup.BRAND) return@mapNotNull null
+    val wanted = part.map { brandKey(it.value) }
+    val values = (part.map { it.value } + places.flatMap { brandsOf(it) })
+        .filter { name -> brandKeys(name).any { it in wanted } }
+        .map { it.trim().lowercase() }
+        // the parameter's own signs
+        .filter { name -> name.none { it in ",|:" } }
+        .distinct().take(16).joinToString(",")
+    val charging = places.any { it.category == "amenity=charging_station" }
+    if (values.isEmpty()) null else "brand:$values" + if (charging) "|operator:$values" else ""
+}
+
+/**
+ * The places found further away that the list doesn't have yet. A live feed's station (its id is
+ * "source:…", as an Overture place's) is the same as one of that kind and brand up to 150 m away.
+ */
+fun notListed(found: List<Place>, listed: List<Place>, active: Set<NearbyFilter>): List<Place> {
+    val ids = listed.map { it.id }.toSet()
+    val brands = active.filter { it.group == FilterGroup.BRAND }.toSet()
+    val feed = listed.filter { ":" in it.id && !it.id.startsWith("overture:") && matchesFilters(it, brands) }
+    return found.filter { p -> p.id !in ids && feed.none { it.category == p.category && distanceM(it.lngLat, p.lngLat) < 150 } }
+}
+
+/** Of the filters that left nothing: those no place passes, else all (none passes every one). */
+fun <F> emptiedBy(places: List<Place>, filters: List<F>, test: (F, Place) -> Boolean): List<F> =
+    filters.filter { f -> places.none { test(f, it) } }.ifEmpty { filters }
 
 private const val MAX_CUISINES = 6
 private const val MAX_KINDS = 5
 
+/** Brands with a chip at once; the rest are behind "More brands" (a city has 10 to 40). */
+private const val MAX_BRANDS = 3
+
 /**
- * Chips for the list: kinds (when there are several), attributes, then the most common cuisines.
+ * The brands of the places, the most frequent first, spelled as most of them do. A longer name
+ * joins the shorter one it begins with when the list has that too. None when each has one place:
+ * the list says as much. Chips that are on stay as they are (nearbyRank.ts `brandOptions`).
+ */
+private fun brandOptions(places: List<Place>, active: List<String>): List<FilterOption> {
+    val spelled = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+    for (value in active) spelled[brandKey(value)] = linkedMapOf(value to Int.MAX_VALUE)
+    for (name in places.flatMap { brandsOf(it) }) {
+        val names = spelled.getOrPut(brandKey(name)) { LinkedHashMap() }
+        val trimmed = name.trim()
+        if (names[trimmed] != Int.MAX_VALUE) names[trimmed] = (names[trimmed] ?: 0) + 1
+    }
+    val options = spelled.entries
+        .filter { (key, names) -> names.keys.any { it in active } || brandKeys(names.keys.first()).none { it != key && it in spelled } }
+        .map { (_, names) ->
+            val f = NearbyFilter(FilterGroup.BRAND, names.entries.sortedByDescending { it.value }.first().key)
+            FilterOption(f, places.count { has(it, f) })
+        }
+        .sortedWith(compareByDescending<FilterOption> { it.count }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.filter.value })
+    fun isOn(o: FilterOption) = o.filter.value in active
+    val several = options.any { it.count > 1 && it.count < places.size }
+    val offered = options.filter { isOn(it) || (several && it.count < places.size) }
+    val first = offered.filterIndexed { i, o -> isOn(o) || (i < MAX_BRANDS && o.count > 1) }
+    return if (offered.size - first.size < 2) offered else offered.map { if (it in first) it else it.copy(more = true) }
+}
+
+/**
+ * Chips for the list: kinds (when there are several), `brands` where wanted (not among restaurants:
+ * their kitchen and terrace tell them apart), attributes, then the most common cuisines.
  * Offered when some places have it but not all, and always while it is on. `labelled` drops values
  * with no name in the user's language.
  */
 fun filterOptions(
     places: List<Place>,
     active: Set<NearbyFilter>,
+    brands: Boolean = false,
     labelled: (NearbyFilter) -> Boolean = { true },
 ): List<FilterOption> {
     // each chip counted among the places it would choose from: those of the other chips that are
@@ -131,6 +249,8 @@ fun filterOptions(
     // museums, with no chip left to switch that off)
     for (f in active) if (f.group == FilterGroup.KIND && shownKinds.none { it.filter == f }) shownKinds += FilterOption(f, kinds[f.value] ?: 0)
     out += shownKinds
+    val activeBrands = active.filter { it.group == FilterGroup.BRAND }.map { it.value }
+    if (brands || activeBrands.isNotEmpty()) out += brandOptions(baseOf(FilterGroup.BRAND), activeBrands)
     val attrBase = baseOf(FilterGroup.ATTR)
     for (a in NearbyAttr.entries) {
         val f = NearbyFilter(FilterGroup.ATTR, a.name)

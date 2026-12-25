@@ -170,6 +170,10 @@ private val ATTRIBUTES: Map<String, Map<String, String>> = mapOf(
     "vegan" to mapOf("en" to "Vegan options", "de" to "Vegane Gerichte", "nl" to "Veganistische opties", "fr" to "Options véganes"),
     "veganOnly" to mapOf("en" to "Vegan", "de" to "Rein vegan", "nl" to "Volledig veganistisch", "fr" to "Végane"),
     "glutenFree" to mapOf("en" to "Gluten-free options", "de" to "Glutenfrei", "nl" to "Glutenvrij", "fr" to "Options sans gluten"),
+    "halal" to mapOf("en" to "Halal options", "de" to "Halal-Gerichte", "nl" to "Halal opties", "fr" to "Options halal"),
+    "halalOnly" to mapOf("en" to "Halal only", "de" to "Nur halal", "nl" to "Alleen halal", "fr" to "Uniquement halal"),
+    "kosher" to mapOf("en" to "Kosher options", "de" to "Koschere Gerichte", "nl" to "Koosjere opties", "fr" to "Options casher"),
+    "kosherOnly" to mapOf("en" to "Kosher only", "de" to "Nur koscher", "nl" to "Alleen koosjer", "fr" to "Uniquement casher"),
     "outdoor" to mapOf("en" to "Outdoor seating", "de" to "Außenplätze", "nl" to "Terras", "fr" to "Terrasse"),
     "takeaway" to mapOf("en" to "Takeaway", "de" to "Zum Mitnehmen", "nl" to "Afhalen", "fr" to "À emporter"),
     "takeawayOnly" to mapOf("en" to "Takeaway only", "de" to "Nur zum Mitnehmen", "nl" to "Alleen afhalen", "fr" to "Uniquement à emporter"),
@@ -231,6 +235,10 @@ fun placeAttributes(tags: Map<String, String>, language: String, hasReservationL
     if (tags["diet:vegetarian"] == "only") add("vegetarianOnly", "leaf")
     else if (yes(tags["diet:vegetarian"])) add("vegetarian", "leaf")
     if (yes(tags["diet:gluten_free"])) add("glutenFree", "leaf")
+    for (diet in listOf("halal", "kosher")) when (tags["diet:$diet"]) {
+        "only" -> add("${diet}Only", "food")
+        "yes" -> add(diet, "food")
+    }
     // yes, or where: terrace, garden, sidewalk, pedestrian_zone, …
     tags["outdoor_seating"]?.let { if (it.isNotEmpty() && it != "no") add("outdoor", "sun") }
     if (tags["takeaway"] == "only") add("takeawayOnly", "bag")
