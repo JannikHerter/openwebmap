@@ -2024,6 +2024,12 @@ it("stays at the ice cream parlour, the bakery or the supermarket for one more w
     expect(stop?.find, before).toContain(find);
     expect(query?.where, before).toEqual(earlier?.where);
   }
+  // (nobody asks an electrician for vegan ones)
+  const trade = parseRules("Elektriker", undefined, lexicon).query;
+  expect(trade?.stops[0]?.find).toContain("craft=electrician");
+  expect(parseRules("vegan?", trade, lexicon).query?.stops[0]?.find).not.toContain(
+    "craft=electrician",
+  );
   // (a museum has no vegan ones)
   const museum = parseRules("Museum", undefined, lexicon).query;
   expect(parseRules("vegan?", museum, lexicon).query?.stops[0]?.find).not.toContain(

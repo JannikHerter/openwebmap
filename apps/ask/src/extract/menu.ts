@@ -301,11 +301,15 @@ const TILL_NIGHT = /(?<!\d)(1[6-9]|2[0-4])([.:]\d\d)?\s*(uhr|h)?\s*(-|–|bis|to
 /** What comes behind the lunch menu on a page with both. */
 const NEXT_PART =
   /^\W*((unsere|our|onze|nos) )?(hauptgerichte|hauptspeisen|main (courses|dishes)|mains|hoofdgerechten|plats( principaux)?|diner|d[îi]ners?|abendessen|suppen|vorspeisen|desserts|nachspeisen|getr[äa]nke|soups|starters|drinks|soepen|voorgerechten|nagerechten|dranken|soupes|entr[ée]es|boissons|(speise|abend|haupt)karte|à la carte|dinner)\W*$/iu;
-const IN_THE_EVENING =
-  /^\W*(abends|am abend|le soir|’?'?s avonds|in the evening|evenings?)(?!\p{L})/iu;
-/** "Abends bitten wir um Reservierung" is no heading. */
+/**
+ * "Abends", "Abends Di - Sa 17:30 - 22:00 Uhr", "Unsere Abendkarte ab 17:30 Uhr", "Dinner", "Di - Sa
+ * abends 17:30 - 22:00 Uhr": the evening's dishes follow.
+ */
+const EVENING_HEADING =
+  /^\W*((unsere?|our|onze?|nos|notre) )?(abends|abend(karte|essen|men[uü]|gerichte|angebot)|am abend|(menu |carte )?(du |le )soir|’?'?s avonds|avondkaart|avondmenu|in the evening|evenings?|dinner|diner|d[îi]ners?)(?!\p{L})|^\W*(speise|menü)karte abends?\W*$|(?<!\p{L})(mo|di|mi|do|fr|sa|so|tag|täglich|uhr)\.?,?\s*:?\s*abends(?!\p{L}).{0,30}$/iu;
+/** "Abends bitten wir um Reservierung", "Abends geschlossen" are none. */
 const ABOUT_EVENINGS =
-  /reserv|bitte|geschlossen|closed|gesloten|ferm[ée]|ruhetag|gruppen|[.!?]\s*$/iu;
+  /reserv|bitte|geschlossen|closed|gesloten|ferm[ée]|ruhetag|gruppen|(?<!\d|uhr|h)[.!?]\s*$/iu;
 const EVENING_PART =
   /^\W*((unsere|our|onze|nos) )?((speise|abend|haupt)karte|à la carte|dinner|diner|d[îi]ners?|abendessen)\W*$/iu;
 /** (Nobody asks for lunchtime's soups and puddings: they only don't cost that in the evening.) */
@@ -360,9 +364,11 @@ export function extractMenu(doc: Doc): Dish[] {
         .trimEnd(),
     );
   const priced = lines.map((l) => [...l.matchAll(PRICE)]);
-  const all = priced.flatMap((hits, i) =>
+  // ("11.30 - 14.30" are no prices)
+  const costs = priced.map((hits, i) =>
     hits.filter((m) => !isOther(lines[i] as string, m, (lines[i] as string).slice(0, m.index))),
   );
+  const all = costs.flat();
   const count = all.length;
   // (where nearly all have their "€", what has none is something else)
   const signed = all.filter((m) => MONEY.test(m[0])).length;
@@ -425,24 +431,43 @@ export function extractMenu(doc: Doc): Dish[] {
   /** How many dishes stood under a day's name or a week's dates so far. */
   let ofDay: number | undefined;
   let addOns = false;
-  /** "Mittags 11:30 - 14:00 Uhr"; or "Mo - Fr 11:30 - 14:00 Uhr", where "Abends" follows. */
-  const evening = lines.findLastIndex(
-    (l, i) =>
-      (IN_THE_EVENING.test(l) || /^\W*(unsere )?(abendkarte|dinner( menu)?)\W*$/iu.test(l)) &&
-      l.length < 80 &&
-      !ABOUT_EVENINGS.test(l) &&
-      // (a menu follows)
-      priced.slice(i, i + 12).filter((hits) => hits.length).length > 1,
-  );
-  const isLunchHours = (i: number) => {
+  const isEvening = (i: number) => {
     const line = lines[i] as string;
     return (
+      !costs[i]?.length &&
+      line.length < 80 &&
+      EVENING_HEADING.test(line) &&
+      !ABOUT_EVENINGS.test(line)
+    );
+  };
+  const evenings = lines.flatMap((_, i) => (isEvening(i) ? [i] : []));
+  /** How many lines with a price stand above each line. */
+  const pricedAbove = [0];
+  for (const hits of costs) pricedAbove.push((pricedAbove.at(-1) ?? 0) + (hits.length ? 1 : 0));
+  const pricedIn = (from: number, to: number) =>
+    (pricedAbove[Math.min(to, lines.length)] ?? 0) - (pricedAbove[Math.max(0, from)] ?? 0);
+  /** "17:30 - 22:00 Uhr", but not "21 - Gebratene Nudeln" or "Linsen € 9,20" */
+  const isLate = (l: string, i: number) =>
+    !costs[i]?.length && !isNumbered(l) && !isEvening(i) && TILL_NIGHT.test(l);
+  /**
+   * "Mittags 11:30 - 14:00 Uhr" above a dish; or "Mo - Fr 11:30 - 14:00 Uhr", where the evening's
+   * dishes follow. Hours alone say nothing: "Warme Küche 11:30 - 14:00 Uhr" stands above all of it.
+   */
+  const isLunchHours = (i: number, named: boolean) => {
+    const line = lines[i] as string;
+    const late = (at: number[]) =>
+      at.some((k) => lines[k] !== undefined && isLate(lines[k] as string, k));
+    return (
       LUNCH_HOURS.test(line) &&
-      // ("Mo - Fr 11:30 - 14:00 Uhr", "Mo - Sa 17:30 - 22:00 Uhr": when it is open)
-      !lines.slice(i, i + 3).some((l) => TILL_NIGHT.test(l) && !IN_THE_EVENING.test(l)) &&
       !WHEN_OPEN.test(`${lines[i - 1] ?? ""} ${line}`) &&
-      (/mittags|middag|lunch|(?<!\p{L})midi/iu.test(line) || (evening > i && !priced[i]?.length)) &&
-      [1, 2, 3, 4, 5, 6].some((n) => priced[i + n]?.length)
+      // ("Mo - Fr 11:30 - 14:00 Uhr", "Mo - Sa 17:30 - 22:00 Uhr": when it is open)
+      !TILL_NIGHT.test(line) &&
+      !late([i + 1, i + 2, i + 3]) &&
+      pricedIn(i + 1, i + 7) > 0 &&
+      (/mittags|middag|lunch|(?<!\p{L})midi/iu.test(line) ||
+        (named && !late([i - 3, i - 2, i - 1])) ||
+        (!costs[i]?.length &&
+          evenings.some((e) => e > i && pricedIn(i, e) > 0 && pricedIn(e, e + 13) > 1)))
     );
   };
   const lunchFile = LUNCH_FILE.test(doc.url.slice(doc.url.indexOf("/", 8)));
@@ -450,6 +475,7 @@ export function extractMenu(doc: Doc): Dish[] {
   let noon: { dishes: number; hours: boolean; since: number } | undefined;
   /** And how many of its dishes are for lunch, not soups or drinks. */
   let lunches = 0;
+  let lunchNamed = false;
   /** Where the current part's dishes begin. */
   let part = 0;
   /** Lines since the last price: a heading, a name, a description. */
@@ -457,40 +483,39 @@ export function extractMenu(doc: Doc): Dish[] {
   let afterPrice = false;
   lines.forEach((line, i) => {
     if (SHARED_PLATE.test(line)) {
+      // (nobody knows where the children's dishes begin: those have no price for anybody)
       const above = out.slice(part);
-      const cheap = above.slice(above.findLastIndex((d) => d.price > 12) + 1).slice(-8);
-      // (below the main courses nobody knows where the children's ones begin: no price at all)
-      const theirs = cheap.length === above.length ? "kids" : "special";
-      for (const dish of cheap)
-        if (dish.course !== "drink" && dish.course !== "coffee") dish.course = theirs;
+      for (const dish of above.slice(above.findLastIndex((d) => d.price > 12) + 1).slice(-8))
+        if (!["drink", "coffee", "kids"].includes(dish.course)) dish.course = "special";
     }
     const hits = (priced[i] ?? []).filter((m) => list || bare || MONEY.test(m[0]));
     // (the list goes on in the next line, but a dish below it is one)
     const goesOn = hits.length > 1 || /,\s*$/.test(lines[i - 1] ?? "");
     addOns = ADD_ONS.test(line) || (addOns && hits.length > 0 && goesOn);
-    if ((AT_LUNCH.test(line) || isLunchHours(i)) && line.length < 60) {
+    if (line.length < 60 && AT_LUNCH.test(line)) {
       const hours = i === 0 || lines.slice(i, i + 5).some((l) => LUNCH_HOURS.test(l));
       noon = { dishes: 0, hours, since: 0 };
-      lunches = 0;
-      course = "main";
+      [lunches, course, lunchNamed] = [0, "main", true];
     }
-    // ("Mittagsmenü", the other parts' names, "Dienstag bis Freitag 11:30-14:30", and the dishes.
-    // Hours alone say nothing: "Warme Küche 11:30 - 14:00 Uhr" stands above the whole menu)
-    else if (
-      noon &&
-      !noon.dishes &&
-      LUNCH_HOURS.test(line) &&
-      !WHEN_OPEN.test(`${lines[i - 1] ?? ""} ${line}`) &&
-      !lines.slice(Math.max(0, i - 3), i + 4).some((l) => TILL_NIGHT.test(l)) &&
-      [1, 2, 3, 4, 5, 6].some((n) => priced[i + n]?.length)
-    ) {
+    // ("Mittagsmenü", the other parts' names, "Dienstag bis Freitag 11:30-14:30", and the dishes)
+    else if (!noon?.dishes && isLunchHours(i, !!noon || lunchNamed)) {
       noon = { dishes: 0, hours: true, since: 0 };
-      course = "main";
+      [lunches, course] = [0, "main"];
     }
     // (two dishes for lunch, and then the main courses; soups alone are the lunch menu's own)
     if (noon && lunches > 1 && NEXT_PART.test(line)) noon = undefined;
-    if (noon && ((!noon.dishes && EVENING_PART.test(line)) || IN_THE_EVENING.test(line)))
+    if (noon && (EVENING_PART.test(line) || isEvening(i))) {
+      // (a part of its own from here: what stood above it says nothing about its dishes)
+      if (noon.dishes) course = "main";
       noon = undefined;
+    }
+    // ("Abends" or "Mittags 11:30 - 14:00 Uhr", and then the dishes; but "Abendmenü" right above its
+    // price is one)
+    const noonBegins = noon?.hours && !noon.dishes && !costs[i]?.length && LUNCH_HOURS.test(line);
+    if ((isEvening(i) || noonBegins) && !isBare[i + 1]) {
+      gap = [];
+      return;
+    }
     // (a link to the lunch menu above the usual one)
     if (noon && !noon.dishes && !hits.length && noon.since++ > 8) noon = undefined;
     if (isThatWeek(line)) ofDay = 0;

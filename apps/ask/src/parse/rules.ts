@@ -996,7 +996,10 @@ const FOODISH = new Set([...W.EATING, "shop=bakery", "shop=pastry", "shop=confec
 const cooks = (find: string[]) =>
   find.some(
     (f) =>
-      FOODISH.has(f) || /^(craft|amenity=(ice_cream|marketplace)|shop=(deli|butcher|farm))/.test(f),
+      FOODISH.has(f) ||
+      /^(craft=(bakery|brewery|caterer|confectionery|distillery|winery)|amenity=(ice_cream|marketplace)|shop=(deli|butcher|farm))/.test(
+        f,
+      ),
   );
 /** "Pizza, Restaurant": the same wish in other words. "Pizza, Bar" may be two. */
 const isMeal = (find: string[]) =>
@@ -2527,7 +2530,10 @@ function readSpoken(
   // ("Eisdiele", "vegan?", "Supermarkt", "glutenfrei?")
   const shop = first.traits.length > 0 && first.traits.every((t) => DIETS.has(t.id));
   const guessed =
-    !named && before.some((f) => cooks([f]) || STAYS.test(f) || (shop && GROCERY.test(f)));
+    !named &&
+    (before.some((f) => W.EATING.includes(f) || STAYS.test(f) || (shop && GROCERY.test(f))) ||
+      // ("Bäckerei", "Fußball schauen")
+      (cooks(before) && !first.traits.some((t) => t.id === "sportsTv" || t.id === "beerGarden")));
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more || guessed);
   const next = !!previous && isNext(all);
   // ("Museum in Ulm", "und ein Café in der Nähe?")
