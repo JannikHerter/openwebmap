@@ -71,12 +71,22 @@ export interface MotisPlace {
   /** e.g. "Bahnsteig Gleis 1" (DELFI) */
   description?: string;
   cancelled?: boolean;
-  alerts?: MotisAlert[];
+  /** Ours (apps/transit): about boarding or alighting here. */
+  notices?: MotisNotice[];
 }
 
 export interface MotisAlert {
   headerText?: string;
   descriptionText?: string;
+}
+
+/** Ours (apps/transit/src/notices.ts): MOTIS' alerts that apply then, each once, as plain text. */
+export interface MotisNotice {
+  title: string;
+  text?: string;
+  from?: string;
+  until?: string;
+  general?: boolean;
 }
 
 export interface MotisLeg {
@@ -114,6 +124,8 @@ export interface MotisLeg {
   cancelled?: boolean;
   intermediateStops?: MotisPlace[];
   legGeometry: { points: string; precision: number; length: number };
+  notices?: MotisNotice[];
+  /** Only from a transit service that doesn't send `notices` yet. */
   alerts?: MotisAlert[];
   /** Shared vehicle (GBFS) for a RENTAL leg. */
   rental?: {
@@ -162,6 +174,7 @@ export interface MotisStopTime {
   tripId: string;
   cancelled: boolean;
   tripCancelled: boolean;
+  notices?: MotisNotice[];
 }
 
 export interface MotisStopTimesResponse {
@@ -176,8 +189,21 @@ export interface MotisStopTimesResponse {
 /** Coarse vehicle class for icons and default colours. */
 export type VehicleKind = "train" | "subway" | "tram" | "bus" | "ferry" | "plane" | "cable";
 
+/** A service notice of the operator, in its words. */
+export interface TransitNotice {
+  title: string;
+  text?: string;
+  /** When it applies, epoch ms; no `until`: until further notice. */
+  from?: number;
+  until?: number;
+  /** About many lines, not about this ride. */
+  general: boolean;
+}
+
 export interface TransitStop {
   name: string;
+  /** Only about boarding or alighting here ("tram 26 doesn't stop here"). */
+  notices?: TransitNotice[];
   lngLat: LngLat;
   stopId?: string;
   parentId?: string;
@@ -249,7 +275,7 @@ export interface TransitLeg {
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
-  alerts: string[];
+  notices: TransitNotice[];
 }
 
 export interface TransitItinerary {
@@ -293,6 +319,7 @@ export interface Departure {
   cancelled: boolean;
   /** Name of the stop/platform group it leaves from (stations have several). */
   stopName: string;
+  notices: TransitNotice[];
 }
 
 // ---- Parsing (pure) --------------------------------------------------------------------
@@ -466,17 +493,24 @@ function stopOf(p: MotisPlace): TransitStop {
   if (Number.isFinite(time)) stop.time = time;
   const track = platformOf(p);
   if (track) stop.track = track;
+  if (p.notices?.length) stop.notices = noticesOf(p.notices);
   return stop;
 }
 
-function alertTexts(...lists: Array<MotisAlert[] | undefined>): string[] {
-  const out = new Set<string>();
-  for (const list of lists)
-    for (const a of list ?? []) {
-      const text = (a.headerText || a.descriptionText || "").trim();
-      if (text) out.add(text);
-    }
-  return [...out];
+function noticesOf(list: MotisNotice[] = []): TransitNotice[] {
+  return list.map(({ title, text, from, until, general }) => ({
+    title,
+    ...(text ? { text } : {}),
+    ...(from ? { from: Date.parse(from) } : {}),
+    ...(until ? { until: Date.parse(until) } : {}),
+    general: general === true,
+  }));
+}
+
+/** The headlines alone: all a transit service from before `notices` has that can be shown as it is. */
+function headlines(alerts: MotisAlert[] = []): TransitNotice[] {
+  const titles = alerts.map((a) => (a.headerText || a.descriptionText || "").trim());
+  return [...new Set(titles)].filter(Boolean).map((title) => ({ title, general: false }));
 }
 
 export function parseLeg(leg: MotisLeg): TransitLeg {
@@ -498,7 +532,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
           [leg.to.lon, leg.to.lat],
         ],
     cancelled: leg.cancelled === true,
-    alerts: alertTexts(leg.alerts),
+    notices: leg.notices ? noticesOf(leg.notices) : headlines(leg.alerts),
   };
   if (leg.distance !== undefined) out.distanceM = leg.distance;
   if (leg.steps === true) out.steps = true;
@@ -666,6 +700,7 @@ export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
       trackChanged: Boolean(p.track && p.scheduledTrack && p.track !== p.scheduledTrack),
       cancelled: st.cancelled || st.tripCancelled,
       stopName: p.name,
+      notices: noticesOf(st.notices),
     };
     const track = platformOf(p);
     if (track) dep.track = track;

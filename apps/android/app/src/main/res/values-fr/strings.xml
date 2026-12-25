@@ -223,6 +223,9 @@
     <string name="stopPronunciation">Arrêter</string>
     <string name="placeVoiceError">Lecture impossible. Dans les paramètres de synthèse vocale, vérifiez qu’une voix hors connexion est installée pour cette langue.</string>
     <string name="noResults">Aucun résultat</string>
+    <string name="generalNotices">Infos générales (%1$s)</string>
+    <string name="noticeSince">Depuis le %1$s</string>
+    <string name="noticeUntil">Jusqu’au %1$s</string>
     <string name="noRoute">Aucun itinéraire trouvé.</string>
     <string name="noSavedPlaces">Pas encore de lieux enregistrés.</string>
     <string name="noServerText">OpenWebMap est auto-hébergé : saisissez l\'adresse de votre serveur OpenWebMap dans les paramètres.</string>

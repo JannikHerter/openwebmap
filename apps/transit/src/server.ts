@@ -9,7 +9,7 @@ import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from ".
 import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
-import { readableNotices } from "./notices.ts";
+import { boardNotices, planNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";
 import type { SharingCredits, SharingPublisher } from "./sharing-credits.ts";
@@ -97,6 +97,7 @@ export function createApp(deps: AppDeps): Hono {
       const board = await deps.motis.stopTimes(new URL(c.req.url).search, c.req.raw.signal);
       nameTrains(board.stopTimes); // (first: it finds some trains' numbers)
       const stopTimes = departures(board.stopTimes);
+      boardNotices(stopTimes);
       return c.json({
         ...board,
         stopTimes,
@@ -130,10 +131,8 @@ export function createApp(deps: AppDeps): Hono {
       const turn = turnsIn(searches, reach, until);
       const res = await plan({ ...planDeps, turn }, params, signal);
       deps.addOccupancy?.(res);
-      for (const { legs } of res.itineraries) {
-        nameTrains(legs);
-        readableNotices(legs);
-      }
+      for (const { legs } of res.itineraries) nameTrains(legs);
+      planNotices(res.itineraries);
       const trips = [...res.direct, ...res.itineraries];
       const used = creditVehicles(trips, sharingCredits);
       // Android 0.9 puts the last answer's publishers under every trip on the screen, also one from
