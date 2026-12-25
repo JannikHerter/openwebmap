@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
   OURS_RUN: 51808751189
 jobs:
@@ -53,7 +53,7 @@ jobs:
       - run: cargo build --release --locked
         working-directory: main/apps/geocoder
       - run: |
-          (cd main && git rev-parse HEAD); git rev-parse HEAD
+          git -C ../../../main rev-parse HEAD; git rev-parse HEAD
           set -o pipefail; cargo build --release --locked && cargo test --release --locked 2>&1 | grep -E "^test result|FAILED|panicked|error"
         working-directory: new/apps/geocoder
       # (a publisher's server can be slow: before the long steps)
