@@ -777,16 +777,13 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     };
     let mut of_addresses: Vec<String> = Vec::new();
     for (word, (places, areas)) in address_words {
-        let mut areas: Vec<(u32, u32)> = areas.into_iter().filter(|a| a.1 & STREET == 0).collect();
+        let areas: Vec<(u32, u32)> = areas.into_iter().filter(|a| a.1 & STREET == 0).collect();
         // (some word of a street: a reader has to know that there is one, if no name says so)
         let few = areas.is_empty() && places < FEW;
         if few && words.binary_search(&word).is_ok() {
             continue;
         }
-        let cut = areas.len() > AREAS || areas.is_empty();
-        areas.sort_by_key(|a| (std::cmp::Reverse(a.1), a.0));
-        areas.truncate(if cut { 0 } else { AREAS });
-        areas.sort_unstable();
+        let (areas, cut) = kept(areas);
         let areas: Vec<(u32, u8)> = areas.into_iter().map(|(a, n)| (a, n.max(1).ilog2() as u8)).collect();
         // (they come on top: a reader loads a page or two, and the others in it stay the same)
         if !few {
@@ -906,6 +903,20 @@ struct Sheets {
     first: u32,
     boxes: Vec<[i32; 4]>,
     starts: Vec<Vec<(Vec<String>, u8)>>,
+}
+
+/// The areas of an address's word that a reader gets to know, ascending, and whether there are more.
+fn kept(mut areas: Vec<(u32, u32)>) -> (Vec<(u32, u32)>, bool) {
+    let cut = areas.len() > AREAS || areas.is_empty();
+    areas.sort_by_key(|a| (std::cmp::Reverse(a.1), a.0));
+    // (a big town is there, though some places far away have the word too. "Saint" is anywhere)
+    let all: u64 = areas.iter().map(|a| a.1 as u64).sum();
+    areas.truncate(AREAS);
+    if areas.iter().map(|a| a.1 as u64).sum::<u64>() * 2 < all {
+        areas.clear();
+    }
+    areas.sort_unstable();
+    (areas, cut)
 }
 
 /// Set for the count of a word that only is in the names of streets.
@@ -1491,6 +1502,21 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn a_word_in_many_areas_keeps_those_with_most_of_its_places() {
+        let few: Vec<(u32, u32)> = (0..64).map(|i| (i, 1)).collect();
+        assert_eq!(kept(few.clone()), (few, false));
+        // London: some places far away have the word too
+        let town: Vec<(u32, u32)> = (0..200).map(|i| (i, if i % 4 == 1 { 5000 } else { 2 })).collect();
+        let (areas, cut) = kept(town);
+        assert!(cut && areas.len() == 64 && areas.is_sorted());
+        assert_eq!(areas.iter().filter(|a| a.1 == 5000).count(), 50);
+        // "Saint"
+        assert_eq!(kept((0..200).map(|i| (i, 100)).collect()), (Vec::new(), true));
+        // only streets have it
+        assert_eq!(kept(Vec::new()), (Vec::new(), true));
+    }
+
     /// A place is found with a word that is in no name: its country's, or that of a street which isn't
     /// a place itself.
     #[test]
@@ -1605,6 +1631,121 @@ mod tests {
             }
         }
         assert!(fewer[0] == 0 && fewer[1] > 0 && fewer[2] > 0, "{fewer:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Places whose words are too common to load all with them: by two of them that a hyphen joins, by the
+    /// likeliest town, and by the next one if that has no such place.
+    #[test]
+    fn places_of_a_big_town_are_found() {
+        let ends = ["lan", "mer", "nik", "pol", "rut", "sab"];
+        let words: Vec<String> =
+            ["Ba", "Ce", "Di", "Fo", "Gu"].iter().flat_map(|w| ends.map(|end| format!("{w}{end}"))).collect();
+        let name = |i: usize| (&words[i % 30], &words[i / 30 % 30]);
+        let place = |i: usize| {
+            let (city, north, at) = match i {
+                // (in fewer than the 64 areas that a word keeps)
+                0..300 => ("Riesenstadt", 0.0, i),
+                300..500 => ("Seedorf", 3.0, i),
+                500..560 => ("Kleinstadt", 1.0, i),
+                560..580 => ("Haus am See", 0.001, (i - 560) * 25),
+                _ => ("Seedorf", 0.001, (i - 560) * 3),
+            };
+            let (lon, lat) = (13.0 + 0.01 * (at % 30) as f64, 52.0 + north + 0.01 * (at / 30) as f64);
+            let (id, (a, b)) = (90_000 + i, name(i));
+            let what = r#""osm_key":"tourism","osm_value":"museum","address_type":"other""#;
+            let address = format!(r#""address":{{"city":"{city}"}},"country_code":"de""#);
+            // (hardly known ones, and many better known ones with the same words)
+            let (house, importance) = match i {
+                0..270 | 500..560 => ("Haus", 0.0001),
+                270..300 => ("Kleinstadt", 0.0001),
+                580.. if i.is_multiple_of(2) => ("Kleinstadt", 0.01),
+                _ => ("Haus", 0.01),
+            };
+            let name = format!(r#""importance":{importance},"name":{{"name":"{house} {a}-{b}"}},{address}"#);
+            let place = format!(r#""place_id":{id},"object_type":"N","object_id":{id},{what},{name}"#);
+            format!(r#"{{"type":"Place","content":[{{{place},"centroid":[{lon:.4},{lat:.4}]}}]}}"#) + "\n"
+        };
+        let places = PLACES.to_string() + &(0..4180).map(place).collect::<String>();
+        let dir = packed_of("town", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        // (nor does the search for typos find them)
+        let few = Limits { together: 0, meant_bytes: 0, meant_areas: 0, typo_areas: 0, ..Limits::default() };
+        let few = Limits { anywhere: 0, typing_areas: 64, named_areas: 64, ..few };
+        let found_with = |limits: Limits, places: std::ops::Range<usize>, q: &dyn Fn(usize) -> String| {
+            let mut host = Host::open(file.clone(), 1 << 24, limits).unwrap();
+            let (mut by_pack, mut by_server) = (0, 0);
+            for i in places.step_by(4) {
+                let q: String = q(i).bytes().map(|b| format!("%{b:02X}")).collect();
+                let q = format!("q={q}&limit=5");
+                let id = 90_000 + i as u64;
+                // (not "Haus Balan-Balan")
+                if found(&server::handle_search(&e, &q).unwrap()).contains(&id) {
+                    let (answers, _) = host.round(&[format!("/api?{q}")]).unwrap();
+                    by_pack += u32::from(found(&answers[0].1).contains(&id));
+                    by_server += 1;
+                }
+            }
+            (by_pack, by_server)
+        };
+        let without = |towns: usize| Limits { towns, ..few };
+        // (the places of the joined word fit into fewer bytes than those of any other, and no town is needed)
+        let apart = |i: usize| format!("Haus {} {}, Riesenstadt", name(i).0, name(i).1);
+        let joined = |i: usize| format!("Haus {}-{}, Riesenstadt", name(i).0, name(i).1);
+        let bytes = Limits { anywhere: 3 << 10, ..without(0) };
+        let (n, all) = found_with(bytes, 0..270, &joined);
+        let (less, _) = found_with(bytes, 0..270, &apart);
+        assert!(n == all && all > 60 && less * 10 < all * 9, "{n} of {all}, {less} without a hyphen");
+        // (the likeliest town is the one with many places in few areas, not the first word)
+        let small = |i: usize| format!("Haus {} {} Kleinstadt", name(i).0, name(i).1);
+        let by_first = [1, 0].map(|towns| found_with(without(towns), 500..560, &small));
+        // (a place in the big town whose name has the small one, which comes first)
+        let second = |i: usize| format!("Kleinstadt {} {}, Riesenstadt", name(i).0, name(i).1);
+        let by_second = [2, 1].map(|towns| found_with(without(towns), 270..300, &second));
+        let is_better = |[(n, all), (less, _)]: [(u32, u32); 2]| n == all && all > 5 && less < all;
+        assert!(is_better(by_first) && is_better(by_second), "{by_first:?} {by_second:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Houses of streets that are only in addresses, with a number in their name.
+    #[test]
+    fn houses_on_numbered_roads_are_found() {
+        let house = |i: usize| {
+            let (road, number, id) = (1400 + i / 2, i % 2 + 1, 90_000 + i);
+            let (lon, lat) = (-6.9 - 0.02 * (i / 2) as f64 - 0.001 * number as f64, 42.8);
+            let what =
+                r#""osm_key":"building","osm_value":"yes","address_type":"house","importance":0.00001"#;
+            let address = format!(r#""address":{{"street":"Carretera Lu-P-{road}","city":"Cervantes"}}"#);
+            let place = format!(r#""place_id":{id},"object_type":"N","object_id":{id},{what}"#);
+            let number = format!(r#""housenumber":"{number}",{address},"country_code":"es""#);
+            format!(r#"{{"type":"Place","content":[{{{place},{number},"centroid":[{lon:.4},{lat:.4}]}}]}}"#)
+                + "\n"
+        };
+        let places = PLACES.to_string() + &(0..200).map(house).collect::<String>();
+        let dir = packed_of("roads", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+        let (mut lost, mut by_server) = (Vec::new(), 0);
+        for i in 0..200 {
+            let (road, number) = (1400 + i / 2, i % 2 + 1);
+            for q in [
+                format!("Carretera Lu-P-{road} {number}, Cervantes"),
+                format!("{number} Carretera Lu-P-{road} Cervantes"),
+            ] {
+                let encoded: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
+                let query = format!("q={encoded}&limit=5");
+                if found(&server::handle_search(&e, &query).unwrap()).contains(&(90_000 + i as u64)) {
+                    by_server += 1;
+                    let (answers, _) = host.round(&[format!("/api?{query}")]).unwrap();
+                    if !found(&answers[0].1).contains(&(90_000 + i as u64)) {
+                        lost.push(q);
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty() && by_server > 200, "{} of {by_server}: {lost:?}", lost.len());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
