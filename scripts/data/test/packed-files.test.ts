@@ -385,8 +385,12 @@ describe("swap-staged.sh transit", () => {
       join(root, "bin/docker"),
       `#!/bin/bash
 case "$*" in
-  "up "*) echo "\${MOTIS_IMAGE:-old}" >"${root}/image" ;;
+  "up "*) 
+    if [[ $MOTIS_IMAGE == *:before-switch ]]; then cp "${root}/tagged" "${root}/image"
+    else echo "\${MOTIS_IMAGE:-of infra/.env}" >"${root}/image"; fi ;;
   "image inspect gone") exit 1 ;;
+  "inspect -f {{.Image}} id") cat "${root}/image"; exit ;;
+  "tag "*) cp "${root}/image" "${root}/tagged"; exit ;;
   "restart "*) ;;
   *) echo id; exit ;;
 esac
@@ -398,6 +402,7 @@ echo "docker $*" >>"${root}/calls"
       join(root, "bin/curl"),
       `#!/bin/bash
 case $(cat "${root}/image") in ${cases.join(" ")} esac
+[[ -z $STUB_CUT ]] || kill -9 "$(cat "${root}/swap.pid")"
 [[ $(head -c 8 "${live()}/tt.bin") == "$want" ]] && echo '"itineraries":[{'
 `,
     );
@@ -450,6 +455,48 @@ case $(cat "${root}/image") in ${cases.join(" ")} esac
       "live",
       "live.failed",
     ]);
+  });
+
+  it("puts the image back after a switch that was cut off, also in the next day's run", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    const script = resolve(SCRIPT, "../swap-staged.sh");
+    const cut = spawnSync(
+      "bash",
+      ["-c", `echo $$ >"${root}/swap.pid"; exec bash "${script}" "${root}" transit`],
+      { env: { ...env, STAGED: ".upload", TRANSIT_IMAGE: "new", STUB_CUT: "1" } },
+    );
+    expect(cut.signal).toBe("SIGKILL");
+    expect([image(), text()]).toEqual(["new", "two"]);
+    const repair = spawnSync("bash", [script, root, "transit-repair"], { env, encoding: "utf8" });
+    expect(repair.status, repair.stdout + repair.stderr).toBe(0);
+    expect([image(), text(), text(`${live()}.upload`)]).toEqual(["old", "one", "two"]);
+    expect(existsSync(`${live()}.image`)).toBe(false);
+    // and the switch can be done again
+    expect(switching("new").code).toBe(0);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "two", "one"]);
+  });
+
+  it("finishes a switch that was cut off after its check, and keeps the way back", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    expect(switching("new").code).toBe(0);
+    spawnSync("mv", ["-T", `${live()}.before`, `${live()}.old`]);
+    writeFileSync(
+      `${live()}.image`,
+      "666f726d61742031|localhost/openwebmap-motis:before-switch|docker\n",
+    );
+    stage("six", "format 2");
+    const r = swap();
+    expect(r.code, r.out).toBe(0);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "six", "one"]);
+    // a way back that fails doesn't lose it either
+    expect(switching("wrong", { STAGED: ".before" }).code).toBe(1);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "six", "one"]);
   });
 
   it("doesn't start a switch it couldn't finish", () => {

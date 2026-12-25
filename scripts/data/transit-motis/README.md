@@ -386,23 +386,25 @@ of the new image's import stays in `data/transit/live.upload`, the server goes o
    ```
 
 2. Let the import with the new image upload its timetable: it is refused, and waits in `data/transit/live.upload`.
-3. Switch, in the checkout on the server, with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
+3. Switch, in the checkout on the server (in `tmux`, so that a lost connection doesn't cut it off), with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
    file MOTIS would lose its memory limit):
 
    ```bash
    export COMPOSE="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
-   TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit
+   TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit &&
+     docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap
    ```
 
    It gives MOTIS a new container and asks for a plan. If that fails, the old image and the old timetable are back. If it is cut off, run
-   it again. The previous timetable stays in `data/transit/live.before`.
-4. Only then give the new image the name in `infra/.env`: `docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap`.
+   it again, or the next daily run goes back (`data/transit/live.image` notes the image that ran). The previous timetable stays in
+   `data/transit/live.before`. The last line gives the new image the name in `infra/.env`. Don't deploy anything in between: an `up -d`
+   before it would start the old image on the new timetable.
 
 **The way back** is the old image together with the old timetable, the same way round:
 
 ```bash
-TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit
-docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap
+TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit &&
+  docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap
 ```
 
 The old timetable has the days from its import on, 60 of them. The daily uploads stay refused until the import builds without the patches
