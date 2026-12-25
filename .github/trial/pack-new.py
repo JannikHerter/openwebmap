@@ -51,11 +51,13 @@ import hashlib
 import json
 import math
 import mmap
+import multiprocessing
 import os
 import sqlite3
 import struct
 import sys
 import tarfile
+import threading
 import zlib
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
@@ -226,8 +228,9 @@ def fingerprint(tar):
     """Tells two routing graphs apart, also of one size and time: every tile's name and size and
     its first bytes (its header and nodes)."""
     h = hashlib.sha256()
-    with open(tar, "rb") as f:
-        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)  # (a page per tile, not what follows)
+    # (unbuffered and at random: little per tile goes into the page cache, not what follows too)
+    with open(tar, "rb", buffering=0) as f:
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
         for m in tar_members(tar).values():
             f.seek(m.offset_data)
             h.update(f"{m.name} {m.size}\n".encode())
@@ -310,7 +313,7 @@ def tar_header(member):
 
 
 def tar_members(tar):
-    with open(tar, "rb") as f, tarfile.open(fileobj=f) as src:
+    with open(tar, "rb", buffering=0) as f, tarfile.open(fileobj=f) as src:
         os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
         return {m.name: m for m in src if m.isfile()}
 
@@ -440,6 +443,11 @@ def _pack(job):
     return member.name, length, b"".join(out)
 
 
+def follow_parent():
+    """A worker ends with the build, also when that is killed: it would keep build-offline.sh's lock."""
+    threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(1)), daemon=True).start()
+
+
 def in_order(pool, function, jobs, ahead):
     """The results one after the other, and at most `ahead` of them wait for a slow disk."""
     waiting = deque()
@@ -455,12 +463,14 @@ def store(tar, out):
     """Packs every tile of the graph once: <out>.packed (each tile's header, bytes and padding as
     gzip members of at most MEMBER bytes each) and <out>.packed.idx (JSON: name → offset,
     length in the packed file, length unpacked)."""
+    if os.stat(tar).st_uid != os.geteuid() and not os.access(tar, os.W_OK):
+        print(f"    {tar} isn't this user's: packing it fills the page cache")
     before = os.stat(tar), fingerprint(tar)
     members = tar_members(tar)
     jobs = [(tar, m) for name, m in sorted(members.items(), key=lambda kv: kv[1].offset) if name.endswith(".gph")]
     workers = int(os.environ.get("PACK_JOBS") or max(1, (os.cpu_count() or 2) // 2))
     idx, at, raw = {}, 0, 0
-    with open(out + ".packed.part", "wb") as f, ProcessPoolExecutor(workers) as pool:
+    with open(out + ".packed.part", "wb") as f, ProcessPoolExecutor(workers, initializer=follow_parent) as pool:
         for name, n, packed in in_order(pool, _pack, jobs, 2 * workers):
             f.write(packed)
             if at // DROP != (at + len(packed)) // DROP:

@@ -1,0 +1,79 @@
+name: Trial quiet search
+on:
+  push:
+    branches: [t3/trial-quiet-search]
+permissions:
+  contents: read
+  actions: read
+  packages: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  slots:
+    uses: ./.github/workflows/experiment-slots.yml
+    with: { jobs: 1, minutes: 130 }
+  measure:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GEOCODER: ghcr.io/jannikherter/openwebmap/geocoder:22fffe7d431589bcb3510f304f0d4159c973d392
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Room on the disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          df -h /; free -m
+      - name: The live search
+        run: |
+          mkdir -p data
+          T=.github/trial
+          # what the server's other services hold: on the live server about 12 of 16 GB are left as page cache, and its map and router use some of them
+          sudo mount -o remount,size=12G /dev/shm; head -c 4G /dev/zero >/dev/shm/other-services
+          python3 -I $T/fetch-new.py wait "$GITHUB_REPOSITORY" data-europe48-20261224 data/state.json data/generation.json
+          python3 -I $T/fetch-new.py fetch data/generation.json search data/search
+          python3 -I $T/fetch-new.py fetch data/generation.json routing data/graph
+          # today's search, and the one of pull request #984 that keeps its pages (--keep-mb)
+          git fetch -q --depth 1 origin 4ed57e304eedc28090fc83f533d8bcd52af03fce
+          git worktree add -q --detach data/keep 4ed57e304eedc28090fc83f533d8bcd52af03fce
+          docker build -q -t geocoder:keep -f data/keep/infra/geocoder/Dockerfile data/keep
+          df -h /
+      - name: Measure
+        run: |
+          T=$PWD/.github/trial
+          tar=$(find data/graph -name valhalla_tiles.tar)
+          phase() { echo "$1 $(date +%s.%N)" >>data/phases.log; echo "== $1"; free -m | sed -n 2p
+            docker exec geo cat /sys/fs/cgroup/memory.stat | grep -E '^(anon|file|unevictable|workingset_refault_file) '; }
+          for _ in 1 2; do
+            for keep in off on; do
+              docker rm -f geo >/dev/null 2>&1 || true
+              more=(); [[ $keep == off ]] || more=(--keep-mb 300)
+              docker run -d --name geo --user "$(id -u)" -m 1280m --memory-swap 1280m --ulimit memlock=-1 -p 2322:2322 \
+                -v "$PWD/data/search/geocoder:/data:ro" geocoder:keep serve --index /data/index --listen 0.0.0.0:2322 "${more[@]}"
+              scripts/dev/wait-http.sh http://127.0.0.1:2322/status
+              docker logs geo 2>&1 | grep -i keep || true
+              python3 -I "$T/ask.py" ask "$T/searches.tsv" data/times.log & ask=$!
+              for w in old new; do
+                # each from the same start
+                sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+                phase "warming"; sleep 120
+                phase "idle,keep-$keep"; sleep 60
+                phase "pack-$w,keep-$keep"
+                timeout -k 10 600 nice -n 10 ionice -c3 python3 -I "$T/pack-$w.py" store "$tar" data/packed || echo "stopped with $?"
+                ls -la data/packed* || true
+                phase "after"; rm -f data/packed*; sleep 5
+              done
+              kill $ask; wait $ask || true
+            done
+          done
+          phase end
+      - if: always()
+        run: |
+          python3 -I .github/trial/ask.py sum data/times.log data/phases.log | tee -a "$GITHUB_STEP_SUMMARY"
+          docker logs geo 2>&1 | tail -5
