@@ -103,11 +103,11 @@ it("builds single parts, each without the others' files", () => {
   expect(readFileSync(join(root, "docker.log"), "utf8")).not.toContain("routes");
 });
 
-it("goes on without the pistes where the region has none", () => {
-  writeFileSync(tiles("pistes.pmtiles"), "another region's");
-  const flat = build("pistes", "carparks");
+it("goes on without the pistes and trees where the region has none", () => {
+  for (const f of ["pistes", "trees"]) writeFileSync(tiles(`${f}.pmtiles`), "another region's");
+  const flat = build("pistes", "trees", "carparks");
   expect(flat.code, flat.out).toBe(0);
-  expect(existsSync(tiles("pistes.pmtiles"))).toBe(false);
+  for (const f of ["pistes", "trees"]) expect(existsSync(tiles(`${f}.pmtiles`))).toBe(false);
   expect(existsSync(tiles("carparks.json"))).toBe(true);
 
   writeFileSync(

@@ -33,7 +33,8 @@ and indoor maps the app switches off offline). The monthly update pushes it with
 
 **Themes.** Ski pistes and lifts are not in `overlays.pmtiles` but an archive of their own,
 `data/tiles/pistes.pmtiles`, which nobody loads who hasn't switched them (or the hiking map) on:
-[pistes.md](pistes.md), with what [a second theme](pistes.md#a-second-theme) needs.
+[pistes.md](pistes.md), with what [another theme](pistes.md#another-theme) needs. The mapped trees
+(`data/tiles/trees.pmtiles`, [trees.md](trees.md)) are one too, which only a tilted map from close by loads.
 
 **Car parks.** The same build writes `data/tiles/carparks.json`, the park-and-ride and hikers'
 car parks the transit service drives to (1.2 MB; also served at `/tiles/carparks.json`, ODbL

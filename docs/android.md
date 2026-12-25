@@ -611,6 +611,7 @@ On a trip (phone and Android Auto) the buildings are drawn at 0.4 of their heigh
 driving view: `syncBuildings` in `MapController.kt` replaces the style's two height expressions when
 the trip starts and puts them back when it ends. MapLibre lays all loaded tiles out again for that,
 even for a hidden layer, so it happens only while the map is tilted: a flat trip costs nothing. What else the tilted map does is in docs/map-style.md#the-tilted-map.
+The mapped trees are `map/TreeLayer.kt`.
 
 The tiles don't say which outlines have `building:part`s, so the app looks them up in the tiles
 MapLibre has loaded: an outline has parts if the middle of one lies inside it. The web app
@@ -1482,6 +1483,8 @@ the app's folder on the shared storage (Android removes them with the app):
   ([pistes.md](data-sources/pistes.md)) and listed under `themes` with its size, 0 for a region
   without any (then there is no file). A build from before them doesn't list it, and the layer's
   legend says so. The app downloads only the themes it knows.
+- `<id>.<build>.trees.pmtiles`, the mapped trees of a tilted map, a theme as well
+  ([trees.md](data-sources/trees.md); 1.1 MB for Vienna and around).
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
@@ -1507,7 +1510,7 @@ cached in `data/offline-wiki/`; the first run for a large region takes hours,
 `OFFLINE_WIKI=cached` takes only what is cached and asks nobody, `OFFLINE_WIKI=0` leaves them
 out). The map, POI and routing files are not copies but recipes
 ([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
-ranges of the basemap, of `pois.pmtiles` and `pistes.pmtiles` (all linked into `data/tiles/offline/.sources`) and of the
+ranges of the basemap, of `pois.pmtiles` and the themes (all linked into `data/tiles/offline/.sources`) and of the
 packed copy of Valhalla's tiles there ([below](#packed-routing-tiles)) that make the file, and the places service assembles it
 when the gateway asks for it, byte for byte the file a cut would write, Range requests and all
 (`apps/places/src/offline-files.ts`). A region's map and routing files cost a few hundred kB

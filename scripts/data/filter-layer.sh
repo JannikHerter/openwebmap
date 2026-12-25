@@ -13,6 +13,8 @@ LAYER_FILTERS=(
   # build-overlays.sh pistes
   wr/piste:type r/route=piste,ski w/railway=funicular
   w/aerialway=cable_car,gondola,mixed_lift,chair_lift,drag_lift,t-bar,j-bar,platter,rope_tow,magic_carpet
+  # build-overlays.sh trees
+  n/natural=tree w/natural=tree_row
   # build-venues.sh
   wr/shop=mall,department_store wr/building=train_station wr/public_transport=station
   wr/railway=station wr/aeroway=terminal,aerodrome wr/tourism=museum,zoo,theme_park

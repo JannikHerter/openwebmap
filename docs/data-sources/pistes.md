@@ -117,7 +117,7 @@ Both apps work with a server whose data is older than this layer, and say so:
   yet"). Offline, the hiking switch shows the region's lifts, as its routes come from the server. An
   area picked on the map or kept around a route has no themes.
 
-## A second theme
+## Another theme
 
 `THEMES` in `scripts/data/themes.sh` lists the map layers with an archive of their own. Another one
 (cycle tracks, say) needs:
@@ -127,5 +127,6 @@ Both apps work with a server whose data is older than this layer, and say so:
 2. the monthly build: the `layer` job in `.github/workflows/region-data.yml` builds and keeps what
    it names.
 3. the web layer (`apps/web/src/ski` is an example, [map-layers.md](map-layers.md#legends-and-states)).
-4. Android: its group in `export-native-style.ts`, `THEMES` in `core/offline/OfflineRegions.kt`, and
-   what `MapController` does with `noPistes`.
+4. Android: `THEMES` in `core/offline/OfflineRegions.kt`, `LATER_ARCHIVES` in `data/OkHttpApi.kt`, its
+   group in `export-native-style.ts` and what `MapController` does with `noPistes`. (The
+   [trees](trees.md) are no switch: `map/TreeLayer.kt` adds them while the map is running.)

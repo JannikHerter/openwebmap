@@ -20,6 +20,7 @@
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
 - [data-sources/pistes.md](data-sources/pistes.md) — ski pistes and lifts: tiles, difficulty, coverage by country
+- [data-sources/trees.md](data-sources/trees.md) — the mapped trees of a tilted map: tiles, coverage by country
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text
 - [data-sources/time-zones.md](data-sources/time-zones.md) — which clock a place keeps: source, licence, lookup, how exact
 - [data-sources/coverage.md](data-sources/coverage.md) — which country has which data (timetables, traffic, photos, …), generated from the code

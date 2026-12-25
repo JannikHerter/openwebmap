@@ -342,6 +342,8 @@ Android `syncBuildings`). A flat map doesn't draw the layer at all.
   MapLibre's own `sky` only adds fog together with 3D terrain. MapLibre Native has no `sky`
   (maplibre/maplibre-native#4414) and doesn't tilt far enough to show the horizon, so Android has
   neither.
+- **Trees.** From zoom 17 on the mapped trees lie on the ground as flat crowns, below the streets
+  (data-sources/trees.md). Their source is added only then, so no other view pays for them.
 - **Nothing switches off by itself.** It was built and measured: when frames got slow, the 3D
   buildings went. That hardly helped, because most of the time goes into the rest of the map: with a
   CPU six times slower a frame took 41 ms with buildings and 41 without, with software rendering 74

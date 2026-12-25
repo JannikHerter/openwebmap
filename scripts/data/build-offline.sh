@@ -8,7 +8,7 @@
 #                                                 data/tiles/pois.pmtiles, build-overlays.sh)
 #   data/tiles/offline/<id>.<build>.<theme>.pmtiles  the region's part of each theme there is
 #                                                 (themes.sh, cut from data/tiles/<theme>.pmtiles:
-#                                                 ski pistes), if it has anything of it
+#                                                 ski pistes, trees), if it has anything of it
 #   data/tiles/offline/<id>.<build>.routing.tar   Valhalla's routing tiles of the region
 #   data/tiles/offline/<id>.<build>.routing.tar.gz  the same packed (gzip members, ~42 %): what
 #                                                 the app downloads and unpacks
@@ -550,7 +550,7 @@ while IFS=$'\t' read -r id name bbox country; do
   themes=()
   for theme in "${!THEME_SRC[@]}"; do
     file="$files.$theme.pmtiles"
-    python3 "$scripts/offline-virtual.py" layer "${THEME_SRC[$theme]}" "$bbox" "$MAP_MAXZOOM" "$file.virtual"
+    python3 "$scripts/offline-virtual.py" layer "${THEME_SRC[$theme]}" "$bbox" "${THEME_MAXZOOM[$theme]:-$MAP_MAXZOOM}" "$file.virtual"
     size=0
     if [[ -s $file.virtual ]]; then
       size=$(python3 "$scripts/offline-virtual.py" size "$file.virtual")

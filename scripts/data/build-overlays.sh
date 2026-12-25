@@ -20,7 +20,8 @@
 # data/tiles/pois.pmtiles, the `pois` layer alone, for the Android app's offline regions
 # (build-offline.sh), the Overture places included, and
 # the themes (themes.sh), layers with an archive of their own: data/tiles/pistes.pmtiles, ski
-# pistes and lifts (docs/data-sources/pistes.md).
+# pistes and lifts (docs/data-sources/pistes.md), and data/tiles/trees.pmtiles, the mapped trees
+# (docs/data-sources/trees.md).
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap); the Overture places in
 # `pois` are a derivative database of it, also ODbL (docs/data-sources/overture-places.md).
 # Traffic lights on a route come from the routing graph (Valhalla), not from these tiles.
@@ -32,7 +33,7 @@
 #       routes indoor junctions pois   each leaves data/overlays/<part>.mbtiles for join
 #                                      (routes also writes hiking-routes.json, junctions the
 #                                      junction files)
-#       carparks boundaries pistes     each writes its own file in data/tiles
+#       carparks boundaries pistes trees   each writes its own file in data/tiles
 #       join                           overlays.pmtiles from the four .mbtiles, and pois.pmtiles
 #     No part but join needs another one, so each can have a machine of its own
 #     (.github/workflows/region-data.yml).
@@ -49,7 +50,7 @@ parts=("$@")
 for p in "${parts[@]}"; do
   [[ " ${all[*]} " == *" $p "* ]] || { echo "unknown part: $p" >&2; exit 1; }
 done
-# before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts, pistes.ts and
+# before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts, pistes.ts, trees.ts and
 # boundary-lines.ts would write nothing and still exit 0
 node --input-type=module -e 'process.exit(import.meta.main ? 0 : 1)' || {
   echo "build-overlays.sh needs Node >= 24.2 (this is $(node --version || echo "no Node"))" >&2
@@ -210,6 +211,27 @@ build_pistes() {
     -L areas:areas.geojsonl -L lifts:lifts.geojsonl
   publish pistes
   rm -f "${OUT:?}/pistes.mbtiles"
+}
+
+# Mapped trees and tree rows, all at zoom 15 (the basemap's last), overzoomed beyond.
+build_trees() {
+  filter_layer "$OUT" "/data/$LAYERS_PBF" n/natural=tree w/natural=tree_row
+  # (ways cut at the extract's edge name nodes it doesn't have)
+  run osmium add-locations-to-ways --ignore-missing-nodes filtered.osm.pbf -o located.osm.pbf \
+    --overwrite
+  rm -f "$OUT/filtered.osm.pbf"
+  run osmium cat -t node -t way -f opl,add_metadata=false,locations_on_ways=true located.osm.pbf |
+    node "$ROOT/scripts/data/trees.ts" "$OUT"
+  if [[ ! -s $OUT/trees.geojsonl && ! -s $OUT/rows.geojsonl ]]; then
+    echo "no trees in this region: no trees.pmtiles"
+    rm -f "$DATA/tiles/trees.pmtiles"
+    return
+  fi
+  # (nothing dropped: the fullest tile, in a city with a register of its trees, is small enough)
+  tiles -o trees.mbtiles -Z15 -z15 -r1 --no-feature-limit --no-tile-size-limit \
+    --no-line-simplification -P --force -L trees:trees.geojsonl -L rows:rows.geojsonl
+  publish trees
+  rm -f "${OUT:?}/trees.mbtiles"
 }
 
 build_join() {

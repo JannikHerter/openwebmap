@@ -582,9 +582,10 @@ PY
 `,
       { mode: 0o755 },
     );
-    // the archive of the ski pistes: any with tiles there
+    // the archives of the ski pistes and trees: any with tiles there
     mkdirSync(join(root, "themes"));
-    copyFileSync(join(dir, "basemap.pmtiles"), join(root, "themes/pistes.pmtiles"));
+    for (const theme of ["pistes", "trees"])
+      copyFileSync(join(dir, "basemap.pmtiles"), join(root, `themes/${theme}.pmtiles`));
     const build = (mode: string, searchOnly = false, texts = "0") =>
       spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), "luxembourg"], {
         env: {
@@ -612,8 +613,9 @@ PY
     const pois = join(out, `luxembourg.${entry.built}.pois.pmtiles.virtual`);
     expect(entry.poisBytes).toBeGreaterThan(0);
     expect(Number(tool("size", pois))).toBe(entry.poisBytes);
-    const pistes = join(out, `luxembourg.${entry.built}.pistes.pmtiles.virtual`);
-    expect(entry.themes).toEqual({ pistes: Number(tool("size", pistes)) });
+    const themeBytes = (theme: string) =>
+      Number(tool("size", join(out, `luxembourg.${entry.built}.${theme}.pmtiles.virtual`)));
+    expect(entry.themes).toEqual({ pistes: themeBytes("pistes"), trees: themeBytes("trees") });
     expect(entry.themes.pistes).toBeGreaterThan(0);
     const search = join(out, `luxembourg.${entry.built}.search.sqlite`);
     const hash = sha(search);
