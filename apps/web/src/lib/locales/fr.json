@@ -222,7 +222,7 @@
   "offlineWifiHotspot": "Wi-Fi détecté. Un point d’accès peut utiliser des données mobiles.",
   "offlineAnyNetwork": "L’enregistrement peut utiliser des données mobiles.",
   "offlinePaused": "Enregistrement en pause à cause du réseau. Il reprendra tout seul dès que le réseau le permettra.",
-  "offlineInterrupted": "Enregistrement en pause : les données de la carte ne sont pas arrivées. L’application réessaiera toute seule.",
+  "offlineInterrupted": "Enregistrement en pause : les données de la carte ne sont pas arrivées.",
   "offlineContinue": "Continuer",
   "offlineMissing": "Il manque environ {size}. Cette carte n’est pas encore utilisable hors ligne.",
   "offlineGoesOn": "Si vous fermez la page, l’enregistrement s’arrête. Il reprend quand vous rouvrez la carte, mais pas tout seul sur les réseaux mobiles ou limités détectés.",

@@ -192,9 +192,8 @@ async function run(area: Unfinished, tapped: boolean): Promise<void> {
         note({ done });
         return reason;
       }
-      // no room, or no caches at all (a private window)
-      const hopeless = /Quota|Security/.test((error as Error).name);
-      if (reason || hopeless) {
+      const full = (error as Error).name === "QuotaExceededError";
+      if (reason || full) {
         await discardUnfinished(id);
         return reason ? undefined : "save";
       }

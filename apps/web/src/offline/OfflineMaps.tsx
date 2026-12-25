@@ -179,7 +179,8 @@ export function OfflineMaps() {
           </span>
         </button>
       )}
-      {download?.failed && download.failed !== "closed" ? (
+      {download?.failed === "save" ||
+      (unfinished && download?.failed && download.failed !== "closed") ? (
         <p className="status error" role="alert">
           {t(FAILURES[download.failed])}
         </p>

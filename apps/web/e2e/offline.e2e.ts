@@ -112,7 +112,8 @@ test("a save goes on after the page was closed; the area opens on a stuck connec
       Promise.all(
         ["basemap", "shields"].map(
           async (name) =>
-            (await fetch(`/tiles/${name}.pmtiles`, { headers: { range: "bytes=0-16383" } })).status,
+            (await fetch(`/tiles/${name}.pmtiles?r=`, { headers: { range: "bytes=0-16383" } }))
+              .status,
         ),
       ),
     );

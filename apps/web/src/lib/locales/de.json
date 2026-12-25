@@ -222,7 +222,7 @@
   "offlineWifiHotspot": "WLAN erkannt. Hotspots können trotzdem mobile Daten nutzen.",
   "offlineAnyNetwork": "Beim Speichern können mobile Daten verbraucht werden.",
   "offlinePaused": "Speichern wegen des Netzwerks angehalten. Es geht von selbst weiter, sobald das Netzwerk es erlaubt.",
-  "offlineInterrupted": "Speichern angehalten: Die Kartendaten kamen nicht an. Die App versucht es von selbst erneut.",
+  "offlineInterrupted": "Speichern angehalten: Die Kartendaten kamen nicht an.",
   "offlineContinue": "Fortsetzen",
   "offlineMissing": "Es fehlen etwa {size}. Diese Karte lässt sich noch nicht offline nutzen.",
   "offlineGoesOn": "Wenn du die Seite schließt, hält das Speichern an. Es geht weiter, wenn du die Karte wieder öffnest, in erkannten Mobilfunknetzen und getakteten Verbindungen aber nicht von selbst.",

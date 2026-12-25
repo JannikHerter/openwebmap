@@ -222,7 +222,7 @@
   "offlineWifiHotspot": "Wi-Fi detected. Hotspots may still use mobile data.",
   "offlineAnyNetwork": "Saving a map may use mobile data.",
   "offlinePaused": "Saving paused because of the network. It goes on by itself once the network allows it.",
-  "offlineInterrupted": "Saving paused: the map data didn’t arrive. The app tries again by itself.",
+  "offlineInterrupted": "Saving paused: the map data didn’t arrive.",
   "offlineContinue": "Continue",
   "offlineMissing": "About {size} missing. This map can’t be used offline yet.",
   "offlineGoesOn": "If you close the page, saving stops. It goes on the next time you open the map, but not by itself on known mobile or metered networks.",

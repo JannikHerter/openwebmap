@@ -222,7 +222,7 @@
   "offlineWifiHotspot": "Wi-Fi algılandı. Kişisel erişim noktaları mobil veri kullanabilir.",
   "offlineAnyNetwork": "Harita kaydedilirken mobil veri kullanılabilir.",
   "offlinePaused": "Kayıt, ağ nedeniyle duraklatıldı. Ağ izin verdiğinde kendiliğinden devam eder.",
-  "offlineInterrupted": "Kayıt duraklatıldı: harita verileri ulaşmadı. Uygulama kendiliğinden yeniden dener.",
+  "offlineInterrupted": "Kayıt duraklatıldı: harita verileri ulaşmadı.",
   "offlineContinue": "Devam et",
   "offlineMissing": "Yaklaşık {size} eksik. Bu harita henüz çevrim dışı kullanılamaz.",
   "offlineGoesOn": "Sayfayı kapatırsanız kayıt durur. Haritayı yeniden açtığınızda devam eder, ancak algılanan mobil ve tarifeli ağlarda kendiliğinden devam etmez.",

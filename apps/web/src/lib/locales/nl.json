@@ -222,7 +222,7 @@
   "offlineWifiHotspot": "Wifi gedetecteerd. Hotspots kunnen nog steeds mobiele data gebruiken.",
   "offlineAnyNetwork": "Het opslaan van een kaart kan mobiele data kosten.",
   "offlinePaused": "Opslaan gepauzeerd vanwege het netwerk. Het gaat vanzelf verder zodra het netwerk dat toelaat.",
-  "offlineInterrupted": "Opslaan gepauzeerd: de kaartgegevens kwamen niet aan. De app probeert het vanzelf opnieuw.",
+  "offlineInterrupted": "Opslaan gepauzeerd: de kaartgegevens kwamen niet aan.",
   "offlineContinue": "Doorgaan",
   "offlineMissing": "Er ontbreekt nog ongeveer {size}. Deze kaart is nog niet offline te gebruiken.",
   "offlineGoesOn": "Als je de pagina sluit, stopt het opslaan. Het gaat verder als je de kaart weer opent, maar niet vanzelf op herkende mobiele netwerken en verbindingen met datalimiet.",
