@@ -9,7 +9,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 3
+  asked: 4
   REGION_COUNTRIES: be
   OSM_DATE: 261219
   # the names the two sets of questions know the country by
@@ -41,7 +41,7 @@ jobs:
             engine/target
             apps/geocoder/target
           key: address-search-${{ hashFiles('engine/Cargo.lock', 'apps/geocoder/Cargo.lock') }}
-      - run: cargo build --release --locked -p owm-places
+      - run: cargo build --release --locked -p owm-places -p owm-living
         working-directory: engine
       - run: cargo build --release --locked
         working-directory: apps/geocoder
@@ -71,11 +71,17 @@ jobs:
             apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
               --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
           }
-          p=engine/target/release/owm-places; pbf=data/valhalla/region.osm.pbf
+          # through the store: all in memory was too much for the runner
+          b=engine/target/release; free -g
+          /usr/bin/time -f "%E, %M KB: the store" $b/owm-living build data/valhalla/region.osm.pbf store 1024 | tail -1
+          rm data/valhalla/region.osm.pbf; zcat qrank.csv.gz > qrank.csv; at=$(sed -n 's/^sequence //p' store/manifest)
+          records() {
+            rm -rf fork; $b/owm-living fork store fork "$at" > /dev/null
+            OWM_VIEWS=$1 OWM_IMPORTANCE=$2 /usr/bin/time -f "%E, %M KB: records $1 $2" $b/owm-places records fork ours.jsonl 2>&1 | tail -1
+          }
           zstd -dc "data/photon/$FILES.jsonl.zst" | build dump
           # by kind only; by kind and views; the rules' by kind and population; the rules' with views too
-          echo "id,views" > none.csv
-          $p compute "" ours.jsonl "$pbf"; build kind < ours.jsonl
+          records /dev/null ours; build kind < ours.jsonl
           # which fields and tags do rows have in the dump, and in ours?
           mkdir tools; cat > tools/keys.py <<'E'
           import collections, json, sys
@@ -90,10 +96,10 @@ jobs:
           E
           zstd -dc "data/photon/$FILES.jsonl.zst" | python3 -I tools/keys.py > out/keys-dump.txt &
           python3 -I tools/keys.py < ours.jsonl > out/keys-ours.txt; wait $!
-          $p compute --views <(zcat qrank.csv.gz) "" ours.jsonl "$pbf"; build views < ours.jsonl
-          OWM_IMPORTANCE=rules $p compute --views none.csv "" ours.jsonl "$pbf"; build people < ours.jsonl
-          OWM_IMPORTANCE=rules $p compute --views <(zcat qrank.csv.gz) "" ours.jsonl "$pbf"; build rules < ours.jsonl
-          rm ours.jsonl; du -sh index-*
+          records qrank.csv ours; build views < ours.jsonl
+          records /dev/null rules; build people < ours.jsonl
+          records qrank.csv rules; build rules < ours.jsonl
+          rm -r ours.jsonl store fork; du -sh index-*
       - name: The same questions to all
         run: |
           engines=(); port=2401
