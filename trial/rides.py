@@ -7,7 +7,8 @@ def rows(d, n):
     with open(p, encoding="utf-8-sig", newline="") as f:
         r = csv.reader(f); h = [c.strip() for c in next(r)]
         for x in r:
-            if x: yield dict(zip(h, x))
+            if not x: return  # MOTIS stops reading at an empty line
+            yield dict(zip(h, x))
 def load(d):
     """(day, everything of the ride): a ride is a trip, or the trips of a block that are joined on that day, as MOTIS does it."""
     on = collections.defaultdict(set); D = lambda s: dt.date(int(s[:4]), int(s[4:6]), int(s[6:8]))
@@ -25,7 +26,7 @@ def load(d):
     pts = {}
     for r in rows(d, "shapes.txt"): i = r.pop("shape_id"); pts[i] = hashlib.blake2b(pts.get(i, b"") + repr(sorted(r.items())).encode(), digest_size=8).digest()
     for r in rows(d, "trips.txt"):
-        t = r.pop("trip_id"); s = r.pop("service_id"); [r.pop(c, 0) for c in ("vehicle_journey_code", "x_trip_desc", "x_shape_id_order")]; b = r.pop("block_id", "")
+        t = r.pop("trip_id"); s = r.pop("service_id"); [r.pop(c, 0) for c in ("vehicle_journey_code", "exceptional", "x_trip_desc", "x_shape_id_order")]; b = r.pop("block_id", "")
         if "shape_id" in r: r["shape_id"] = pts.get(r["shape_id"], r["shape_id"] and "none")
         c = sorted(calls.pop(t, []))
         if not c: continue
