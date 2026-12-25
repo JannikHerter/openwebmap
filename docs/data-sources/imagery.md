@@ -274,7 +274,9 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   cookies, referrer or other headers.
 - **Attribution**: `GET /v1/imagery/sources?bbox=w,s,e,n&zoom=z[&tilted=1]` lists the publishers in a
   view (sampled grid + coverage borders in view); the web app shows them in a credit line
-  while the satellite layer is on. Without `bbox` it lists all sources.
+  while the satellite layer is on. Without `bbox` it lists all sources. When the request fails,
+  the apps show a general line that links to this page, and ask again (2 to 32 s later). The
+  legal notice names no imagery publishers, so **keep the table under [Sources](#sources) complete**.
 - Responses carry `x-imagery-source: <id>` (debugging, e2e tests).
 
 ## Several tiles in one request

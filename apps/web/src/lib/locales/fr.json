@@ -611,6 +611,7 @@
   "layersOverlays": "Détails de la carte",
   "imageryNote": "Photos aériennes des instituts géographiques nationaux et régionaux à partir du niveau de zoom 11, images satellite (Copernicus Sentinel-2) en vue plus large. Pas encore de photos aériennes en Sarre.",
   "imageryCredit": "Imagerie",
+  "imageryCreditUnknown": "Photos aériennes et images satellite : voir les crédits",
   "imageryZoomIn": "Zoomez pour voir les images satellite",
   "minutesAgo": "il y a {n} min",
   "justNow": "à l'instant",

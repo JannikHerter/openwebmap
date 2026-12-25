@@ -39,6 +39,18 @@ const coverage = JSON.parse(
 ) as Coverage;
 const sources = resolveSources(IMAGERY_SOURCES, coverage);
 
+it("the page the apps link to when they can't say whose photos show names every publisher", () => {
+  const page = readFileSync(
+    join(import.meta.dirname, "../../../docs/data-sources/imagery.md"),
+    "utf8",
+  );
+  const missing = sources
+    .map(({ source }) => source.id)
+    .filter((id) => !page.includes(`\n| \`${id}\` |`));
+  expect(missing).toEqual([]);
+  expect(page).toContain("European Union, contains modified Copernicus Sentinel data");
+});
+
 /** Tile containing a point. */
 function tileAt(lon: number, lat: number, z: number): [number, number, number] {
   const n = 2 ** z;

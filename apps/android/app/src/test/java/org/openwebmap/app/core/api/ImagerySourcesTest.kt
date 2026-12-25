@@ -1,8 +1,12 @@
 package org.openwebmap.app.core.api
 
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.testing.FakeHttp
@@ -39,9 +43,55 @@ class ImagerySourcesTest {
         http.on("/api/places/v1/imagery/sources") { ok("""{"sources":[],"minZoom":10,"maxZoom":19}""") }
         assertEquals(ImageryNote.NoneHere, imageryNote(http, box, 12.0))
         http.on("/api/places/v1/imagery/sources") { HttpResponse(502, "") }
-        assertNull(imageryNote(http, box, 12.0))
+        assertEquals(ImageryNote.Unknown, imageryNote(http, box, 12.0))
         http.on("/api/places/v1/imagery/sources") { throw ApiException("offline") }
-        assertNull(imageryNote(http, box, 12.0))
+        assertEquals(ImageryNote.Unknown, imageryNote(http, box, 12.0))
+    }
+
+    @Test
+    fun `a failed request is made again until one works`() = runTest {
+        var fails = 2
+        http.on("/api/places/v1/imagery/sources") {
+            if (fails-- > 0) HttpResponse(502, "") else ok("""{"sources":[{"id":"nrw","attribution":"© Geobasis NRW"}],"minZoom":5}""")
+        }
+        assertEquals(
+            listOf(ImageryNote.Unknown, ImageryNote.Unknown, ImageryNote.Credit(listOf("© Geobasis NRW"))),
+            imageryNotes(http, box, 12.0).toList(),
+        )
+        assertEquals(300L + 2_000 + 4_000, currentTime)
+        // … but not for ever
+        http.on("/api/places/v1/imagery/sources") { HttpResponse(502, "") }
+        assertEquals(6, imageryNotes(http, box, 12.0).toList().size)
+    }
+
+    @Test
+    fun `the credit line comes back for a publisher it has not named for its full time`() {
+        val nl = ImageryNote.Credit(listOf("PDOK"))
+        val both = ImageryNote.Credit(listOf("PDOK", "Land NRW"))
+        var line = CreditLine().inView(nl)
+        assertTrue(line.shown)
+        line = line.stood(nl)
+        assertFalse(line.inView(nl).shown)
+        // across the border: the new one stays while the map goes back and forth
+        line = line.inView(both)
+        assertTrue(line.shown)
+        line = line.inView(nl)
+        assertTrue(line.shown)
+        // it left the view too early to count as named
+        line = line.stood(nl)
+        assertFalse(line.inView(nl).shown)
+        assertTrue(line.inView(both).shown)
+        line = line.inView(both).stood(both)
+        // the same in another order, one of them, and none
+        for (note in listOf(ImageryNote.Credit(listOf("Land NRW", "PDOK")), nl, ImageryNote.NoneHere, ImageryNote.ZoomIn, null)) {
+            assertFalse("$note", line.inView(note).shown)
+        }
+        // no answer: a general line, once too, and it gives way to a new publisher
+        line = line.inView(ImageryNote.Unknown)
+        assertTrue(line.shown)
+        line = line.stood(ImageryNote.Unknown)
+        assertFalse(line.inView(ImageryNote.Unknown).shown)
+        assertTrue(line.inView(ImageryNote.Credit(listOf("swisstopo"))).shown)
     }
 
     @Test

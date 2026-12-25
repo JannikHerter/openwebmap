@@ -1045,6 +1045,7 @@
     <string name="networkLocal">Lokale route</string>
     <string name="routesHere">Routes hier</string>
     <string name="imageryCredit">Luchtfoto</string>
+    <string name="imageryCreditUnknown">Lucht- en satellietfoto’s: zie bronvermelding</string>
     <string name="imageryZoomIn">Zoom in voor satellietbeelden</string>
     <string name="imageryNoneHere">Voor dit gebied zijn nog geen open luchtfoto’s.</string>
     <string name="activeNow">Nu</string>

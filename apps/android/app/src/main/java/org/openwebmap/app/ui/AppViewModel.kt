@@ -47,7 +47,7 @@ import org.openwebmap.app.core.api.isSlowSearch
 import org.openwebmap.app.core.api.Geocoder
 import org.openwebmap.app.core.api.RegionSuggestions
 import org.openwebmap.app.core.api.ImageryNote
-import org.openwebmap.app.core.api.imageryNote
+import org.openwebmap.app.core.api.imageryNotes
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.BikeTab
@@ -1248,8 +1248,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val zoom = viewZoom
         val tilted = viewTilted
         imageryJob = viewModelScope.launch {
-            delay(300)
-            _imagery.value = imageryNote(c.http, bounds, zoom, tilted)
+            imageryNotes(c.http, bounds, zoom, tilted).collect { _imagery.value = it }
         }
     }
 
@@ -3710,10 +3709,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Keep the results already shown with the route, but don't mix in late estimates
         // from a different router. Only another explicit plan asks for times again.
         if (modeTimesJob?.isActive == true && _ui.value.modeTimesFor?.routerChanged() == true) modeTimesJob?.cancel()
+        val switched = _ui.value.offline != active
         _ui.update {
             if (it.offline == active && it.canGoOnline == canGoOnline && it.offlineMap == file && it.offlineCovered == covered) it
             else it.copy(offline = active, canGoOnline = canGoOnline, offlineMap = file, offlineCovered = covered)
         }
+        // (the offline map has no photos, and the map may stay where it is)
+        if (switched) refreshImagery()
         syncTraffic()
     }
 
