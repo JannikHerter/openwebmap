@@ -684,7 +684,7 @@ registers.
    the download (`transit-prepare-feed.py`), so unpacking the same feed again on the same
    day doesn't count as a change. No street graph: `street_routing:
    false`, no `osm:` (see [Streets](#streets)).
-3. **Sharing feeds:** `gbfs-feeds.json` (from `TRANSIT_GBFS_FEEDS`) for the transit service.
+3. **Sharing feeds:** `gbfs-feeds.json` (from [`sharing-feeds.jsonl`](#bike-and-scooter-sharing-gbfs)) for the transit service.
 4. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
 5. **Walks between stops** this import lacked, from Valhalla, for the next one
    ([Walks between stops](#walks-between-stops)).
@@ -959,36 +959,145 @@ the list leaves out, count too), so a city with more operators shows only those.
 Operators can report a pickup or a return station. The plan includes no vehicle counts,
 remaining battery ranges or prices.
 
-- [`TRANSIT_GBFS_FEEDS`](../../scripts/data/transit-feeds.sh) lists each system as
-  `id|url|licence|publisher`. `import-transit.sh` writes the IDs and URLs to
-  `data/transit/live/gbfs-feeds.json`. MobiData BW republishes Call a Bike, stadtmobil
-  and the Baden-Württemberg fleets of Dott, Lime and Bolt under DL-DE-BY-2.0.
-  Other sources are nextbike and Donkey Republic (CC0), esel.ac (CC BY 4.0) and
-  JCDecaux Villo/Vel'OH (Licence Ouverte). The transit service polls
-  them (`apps/transit/src/gbfs/`, GBFS v1–v3), honouring each file's `ttl` but at most once
-  a minute, with conditional requests; vehicle and station status is dropped 15 min after
-  it expired (the feed's `ttl` counted up to 5 min), and while a feed's station status is
-  stale none of its stations take returns. Status per feed: `GET :8096/health` (`stale`
-  when its status is too old). Feeds are untrusted: the files a feed lists (and redirects)
-  must be https on the feed's own domain, never an IP address or internal host; responses
-  are capped at 16 MiB; implausible timestamps, coordinates and station areas are dropped.
-- **Memory.** Europe has about a thousand systems, ~0.8 MB each as objects. So the poller, in
-  a thread of its own, packs each parsed file (JSON, zstd), and the store keeps only those
-  bytes (~50 KB per system) with the 0.05° cells that have stations or vehicles
-  (`src/gbfs/packed.ts`). A plan opens the systems within its reach (`GbfsStore.near`): they
-  are built from the packed files in slices of 5 ms and stay built in a cache of bounded size
-  (`MAX_BUILT_BYTES`), where a system is rebuilt right after each of its polls.
-- **Polling.** The first round starts at once, later ones spread over the interval; at most 4
-  requests to one host at a time. A file with the same bytes as last time counts as
-  unchanged, also from publishers without conditional requests.
+- **The list.** [`scripts/data/sharing-feeds.jsonl`](../../scripts/data/sharing-feeds.jsonl) has a line per
+  system: id, country, address, licence and where it was read, whom to name with which page.
+  A system with `off` is known and left out, for the reason given there. `sharing-feeds.py` reads
+  it for the served countries (`REGION_COUNTRIES`), `import-transit.sh` writes the result to
+  `data/transit/live/gbfs-feeds.json`, and an import built elsewhere is refused when it has an
+  address this checkout doesn't list (`refresh-transit.sh`).
+- Feeds are untrusted: the files a feed lists (and redirects) must be https on the feed's own
+  domain, never an IP address or internal host; responses are capped at 16 MiB; implausible
+  timestamps, coordinates and station areas are dropped. Of all the families only Beryl broke
+  the rule: `gbfs.beryl.cc` lists files at `beryl-gbfs-production.web.app`. The list has the
+  latter address, and `web.app`, where anybody can get a name, counts as a public suffix.
 - If a MobiData BW feed returns 404, check the
   [GBFS manifest](https://api.mobidata-bw.de/sharing/gbfs/v3/manifest.json) and
   [change log](https://mobidata-bw.de/pages/breaking-changes) for renames and removals.
-- **Not included:** the operators' own feeds of Lime (own terms), Dott and Zeus (no licence
-  stated) outside Baden-Württemberg, and De Lijn's Blue-bike (no licence stated).
-- Attribution of the sharing operators is shown under results that use them
-  (`sharing` in `packages/shared/src/transit-attribution.ts`, sent with the answers like the
-  timetables' publishers).
+
+**To add a system**, add its line: read the licence at the publisher's page or in the feed
+(`system_information`: `license_id`, `license_url`) and put that address into `licence_at`. Check that
+no system of the list has the same vehicles, that it has some, and that they can be left
+somewhere else than where they were taken. Then
+`node --expose-gc apps/transit/scripts/gbfs-snapshot.ts --query <lat>,<lon>` shows what the service
+makes of it.
+
+### The systems
+
+| Operator | Systems | Countries |
+| --- | ---: | --- |
+| nextbike | 136 | DE 41, HR 21, CZ 16, ES 11, AT 8, RO 6, SI 6, GR 4, SK 4, BA 3, FR 3, CH 2, IT 2, PL 2, SE 2, BE, CY, LV, PT, XK 1 each |
+| Donkey Republic | 52 | GB 14, FI 11, DE 8, CH 6, NL 6, BE 3, DK 3, FR 1 |
+| MobiData BW (Call a Bike, Dott, Bolt, Lime, Voi and others, cars) | 47 | DE |
+| Entur (Ryde, Voi, Bolt, Kolumbus; [off](#entur-norway)) | 36 | NO |
+| Ecovelo | 27 | FR |
+| JCDecaux | 17 | FR 6, BE 2, ES 2, SI 2, IE, LT, LU, NO, SE 1 each |
+| Beryl | 16 | GB |
+| Urban Sharing (Oslo, Bergen, Trondheim, Milano, Rouen) | 5 | NO 3, FR 1, IT 1 |
+| other French systems (Vélib', V'Lille, Le vélo TBM, VélôToulouse, STAR …) | 18 | FR |
+| esel.ac (Aachen) | 1 | DE |
+
+355 systems in 28 countries, 319 of them without Entur (2026-12-25).
+
+Systems of one operator are alike, so a sample of each family is a fixture
+(`apps/transit/test/fixtures/gbfs`, `gbfs-families.test.ts`).
+
+### Licences of the sharing systems
+
+All read on 2026-12-25; for the families by a script in every single feed.
+
+| Systems | Licence | Where it says so |
+| --- | --- | --- |
+| nextbike (`gbfs.nextbike.net`) | CC0 | every feed: `license_id: CC0-1.0` |
+| Donkey Republic | CC0 | every feed: `license_id: CC0-1.0` |
+| MobiData BW (Call a Bike and the fleets of Baden-Württemberg) | DL-DE-BY 2.0 | the records of its catalogue, <https://mobidata-bw.de/dataset/bikesh>, [`escootch`](https://mobidata-bw.de/dataset/escootch), [`cargobike`](https://mobidata-bw.de/dataset/cargobike), [`carsharing`](https://mobidata-bw.de/dataset/carsharing): "Lizenz: Datenlizenz Deutschland Namensnennung 2.0". Half of the feeds say it too, 16 say nothing, 4 say CC0 (nextbike), and those of Bolt, Lime and Hopp name the operator's own terms |
+| Beryl | CDLA-Permissive 2.0 | every feed: `license_url: https://cdla.dev/permissive-2-0/` |
+| JCDecaux | Licence Ouverte 1.0 | every feed: `license_url: https://developer.jcdecaux.com/files/Open-Licence-fr.pdf`: "Mentionner la paternité de « l'Information » : sa source (a minima le nom du « Producteur ») et la date de sa dernière mise à jour" |
+| Oslo, Bergen, Trondheim (Urban Sharing) | NLOD 2.0 | <https://oslobysykkel.no/en/open-data>, <https://bergenbysykkel.no/en/open-data>, <https://trondheimbysykkel.no/en/open-data>: "The data is published under the Norwegian Licence for Open Government Data (NLOD) 2.0" |
+| BikeMi Milano (Urban Sharing) | NLOD 2.0 | <https://bikemi.com/dati-aperti>: "I dati pubblicati ai sensi di Norwegian Licence for Open Government Data (NLOD) 2.0" |
+| Entur (Norway) | NLOD 2.0 | <https://entur.atlassian.net/wiki/spaces/PUBLIC/pages/1883439205>: "All data exchanged with Entur will be distributed as open data under the NLOD-license." |
+| esel.ac | CC BY 4.0 | the feed: `license_id: CC-BY-4.0` |
+| the other French systems | Licence Ouverte 1.0 or 2.0, or ODbL | the record of each on transport.data.gouv.fr (`licence_at`) |
+
+**ODbL.** We take only French systems that transport.data.gouv.fr lists under its
+[conditions for the ODbL](https://doc.transport.data.gouv.fr/le-point-d-acces-national/cadre-juridique/conditions-dutilisation-des-donnees/licence-odbl):
+"L'ensemble des données sous licence ODbL présenté sur le Point d'accès national se voit appliqué les
+conditions particulières susmentionnées". By these, data has to be shared alike only when it is
+"de même nature, de même granularité, de même conditions temporelles et de même emprise
+géographique". We show the data and answer questions with it, and name the source with a link to
+the licence. Each system stays a data set of its own in memory, never merged into a table with others. We
+make no corrected copy: a value that is wrong stays as it is or is left out. A new ODbL system
+outside France needs a decision of its own (a test holds the list to that).
+
+**Credits.** An answer names only the publishers of the vehicles in it: the service puts
+`credit` on each rental leg and the publishers used, each once, into `credits.sharing`
+(`apps/transit/src/sharing-credits.ts`). Web and Android go by the legs on screen, with a link to
+the licence. An operator has one credit for all its systems, not one per city. All of them, with the time of
+their newest data (the Licence Ouverte asks for it), are at `/api/transit/v1/credits#sharing`.
+
+### Where a ride may end
+
+`GbfsView.canEndRide` (`store.ts`) decides by the first rule that says something:
+
+1. the feed's own: `return_constraint` of the vehicle type, zones and `global_rules`;
+2. a feed with stations and without such rules: only at a station, or in a zone that allows it. Before,
+   an unknown rule let a bike stay anywhere outside of the zones, so a nextbike could be left at
+   any door of a city whose operator charges for that. In the systems that draw free zones,
+   85 % of the free-standing nextbikes (5,461 of 6,434) stand inside one, and systems without
+   zones have next to none;
+3. a feed without stations: anywhere outside of the forbidden zones.
+
+A car that has to go back to where it was taken (`roundtrip_station`, all of Citiz, stadtmobil and
+teilAuto) is never offered. Bikes that a feed lists both as docked and as vehicles count once.
+
+### On demand
+
+**A system is asked at the pace of its own `ttl` while somebody plans near it and for 20 minutes
+after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL_S`).
+
+- A plan near a system that has been idle waits for its fresh numbers, at most 4 s, and goes
+  without that system if they don't come. Only the live files (stations' status, vehicles) are waited for.
+- Files are never asked for before their `ttl` is over, and at most once a minute; the ones that hardly
+  change (stations, types, zones) at most once an hour. Conditional requests where the
+  publisher has them. Vélib' in Paris says an hour for its live numbers too, so these are up to an hour old.
+- One host gets at most 4 requests at a time and one every 200 ms: nextbike and Donkey Republic have a hundred
+  systems on one server each. The first round after a start therefore takes some minutes.
+- Status is dropped 15 min after it expired (the `ttl` counted up to an hour). While a feed's station
+  status is stale none of its stations take returns.
+- **Memory.** The poller, in a thread of its own, packs each parsed file (JSON, zstd), and the store
+  keeps only those bytes with the 0.05° cells that have stations or vehicles
+  (`src/gbfs/packed.ts`). A plan opens the systems within its reach (`GbfsStore.near`): they
+  are built from the packed files in slices of 5 ms and stay built in a cache of bounded size
+  (`MAX_BUILT_BYTES`), where a system is rebuilt right after each of its polls.
+- Status per feed: `GET :8096/health` (`idle`: nobody plans there; `stale`: its status is too old; `error`).
+  `/v1/sources` has a line per operator for the monitor
+  ([hosting](../hosting.md#feeds-that-are-too-old)).
+
+MEASURE
+
+### Entur (Norway)
+
+The scooters and bikes of 36 systems (Voi, Ryde, Bolt and Kolumbus' bikes) come from Entur, which asks every
+client for a name in the header `ET-Client-Name`, as "company-application". They are in the list with
+`header`, and are **off until `TRANSIT_ENTUR_CLIENT_NAME` is set** in `infra/.env`: without it
+the service sends Entur nothing. No request was made with a name so far, so look at `/health`
+after setting it, and at the return rules of its three car systems, which are `off`. Oslo, Bergen and Trondheim's city bikes come from Urban Sharing itself.
+
+### Not included
+
+- **ODbL outside France:** City Bikes Helsinki, swabi Augsburg and MugiBIKE Vitoria-Gasteiz.
+- **sharedmobility.ch** (Switzerland, one feed for all operators): its vehicles and stations of
+  dozens of operators are in one GBFS system. The service takes a feed for one system with one
+  set of rules and one credit, so it would have to split the files by `provider_id` first, each part
+  with the rules of its provider, and the licence of each has to be read.
+- **NS OV-fiets** (CC BY-SA 4.0), **De Lijn's Blue-bike**, **Lime** (own terms) and **Getaround**; **Dott**, **Zeus**, **Voi**, **Bird** and others
+  outside of Baden-Württemberg and Norway: no licence stated.
+- **French systems whose licence isn't clear:** the feed says ODbL and the record
+  Licence Ouverte 2.0 (Épinal, Annecy, Grand Est, Brest, Avignon, Pau, Pompey, Auray, Sens, Vichy,
+  Auxerre, Saint-Étienne), or the record says none (Caen, Metz).
+- **Cars** that go back to where they were taken (17 of Citiz, and others), and cars without stations
+  (Leo&Go): no trip can use them, or it can't say where to leave them.
+- Copies of another system, company fleets, test systems and systems without any vehicle: `off` in
+  the list, each with its reason.
 
 ## Memory
 
