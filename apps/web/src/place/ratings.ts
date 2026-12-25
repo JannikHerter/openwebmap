@@ -70,7 +70,7 @@ export function rememberRated(osm: string | undefined): void {
 }
 
 export const promptOff = (): boolean => readStored<boolean>(PROMPT_OFF, false);
-export const turnPromptOff = (): void => writeStored(PROMPT_OFF, true);
+export const turnPromptOff = (): void => void writeStored(PROMPT_OFF, true);
 
 /**
  * Ask after a trip to this place? A reviewable place of OSM, not rated here before. Not a

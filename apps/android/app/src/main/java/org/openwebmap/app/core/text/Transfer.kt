@@ -17,7 +17,13 @@ import java.util.zip.Inflater
 
 const val TRANSFER_PARAM = "import"
 
-/** Far more than 1000 saved places need; a crafted link can't exhaust the memory. */
+/**
+ * The longest transfer link, for some 1000 places: chat apps cut longer texts, and Android can't
+ * pass much more to another app (it would crash the share). More places go by file.
+ */
+const val MAX_TRANSFER_LENGTH = 100_000
+
+/** In bytes, more than such a link holds: a crafted one can't exhaust the memory. */
 private const val MAX_UNPACKED = 2_000_000
 
 private val VALUE = Regex("^[A-Za-z0-9_-]{8,2000000}$")
@@ -61,8 +67,12 @@ fun unpackText(value: String): String? {
     }
 }
 
-fun transferLink(places: List<SavedPlace>, origin: String): String =
-    "${origin.trimEnd('/')}/#$TRANSFER_PARAM=${packText(toGeoJSON(places))}"
+/** Null for more places than a link can carry (MAX_TRANSFER_LENGTH, or `unpackText` refuses it). */
+fun transferLink(places: List<SavedPlace>, origin: String): String? {
+    val text = toGeoJSON(places)
+    if (text.toByteArray().size > MAX_UNPACKED) return null
+    return "${origin.trimEnd('/')}/#$TRANSFER_PARAM=${packText(text)}".takeIf { it.length <= MAX_TRANSFER_LENGTH }
+}
 
 /** The places in a transfer value; empty for anything broken (it's user input). */
 fun readTransfer(value: String): List<SavedPlace> = unpackText(value)?.let(::parsePlaces) ?: emptyList()
