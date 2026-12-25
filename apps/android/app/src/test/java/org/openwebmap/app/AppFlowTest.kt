@@ -3755,6 +3755,15 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { shapes("owm-warnings") == null && shown("legend-warnings") == 0 }
         tapMap(COLOGNE)
         compose.onNodeWithTag("warningsAt").assertDoesNotExist()
+
+        // the map to pick an offline area on is plain, and the layer is back after it
+        toggle()
+        compose.waitUntil(5_000) { levels() == listOf(2) }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.pickOfflineArea() }
+        waitForTag("offlineAreaPicker")
+        compose.waitUntil(5_000) { shapes("owm-warnings") == null }
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { levels() == listOf(2) }
     }
 
     @Test
