@@ -21,6 +21,7 @@ import {
   mphAt,
   type Route,
 } from "../directions/valhalla.ts";
+import { arrivalAhead } from "../directions/visits.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration, formatTime, isElsewhere } from "../lib/format.ts";
 import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
@@ -117,6 +118,7 @@ type Guidance = Pick<
   | "shape"
   | "maneuvers"
   | "timeS"
+  | "legTimesS"
   | "lengthM"
   | "costing"
   | "mph"
@@ -134,6 +136,7 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.shape,
       selected?.maneuvers,
       selected?.timeS,
+      selected?.legTimesS,
       selected?.lengthM,
       selected?.costing,
       selected?.mph,
@@ -1316,7 +1319,11 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   const destination = waypoints[waypoints.length - 1];
   const zoneAt = useZoneAt();
   // on the clock of the destination: a drive to Finland arrives on Finnish time
-  const etaMs = progress ? Date.now() + progress.remainingS * 1000 : 0;
+  // with the stays at the stops ahead
+  const behind = reached.current.shape === route?.shape ? reached.current.n : 0;
+  const later = (route?.legTimesS ?? []).slice(behind + 1).map((s) => s ?? 0);
+  const visits = waypoints.slice(1 + behind, -1).map((w) => w?.visit);
+  const etaMs = progress ? arrivalAhead(progress.remainingS, later, visits, Date.now()) : 0;
   const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
   const etaTime = progress ? formatTime(etaMs, etaZone) : "";
   const eta =
