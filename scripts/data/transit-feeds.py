@@ -47,6 +47,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   everybody (transit-prepare-feed.py, 6.)
     filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
                   bus poles next to each other (transit-prepare-feed.py, 8.)
+    not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
+                  that one are left out here, while it's good enough to replace them (see replaces)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -236,6 +238,9 @@ def shell():
             print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
         if f.get("filler_transfer"):
             print("prepare", f"{f['id']}|--filler-transfer|{f['filler_transfer']}")
+        other = next((g for g in feeds if g["id"] == f.get("not_in")), None)
+        if other and replaces(other, state):
+            print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])

@@ -25,11 +25,11 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A zip of these files (written with python's zipfile, like the feeds are read). */
-function feed(files: Record<string, string>): string {
-  const src = join(dir, "src");
+function feed(files: Record<string, string>, id = "feed"): string {
+  const src = join(dir, id);
   mkdirSync(src);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(src, name), text);
-  const zip = join(dir, "feed.gtfs.zip");
+  const zip = join(dir, `${id}.gtfs.zip`);
   execFileSync("python3", [
     "-I",
     "-c",
@@ -724,6 +724,61 @@ describe("transit-prepare-feed.py", () => {
           : trips.replace("105241", ""),
     );
     expect(log.includes("trip_headsign stays")).toBe(railClass === "sncf" && !renamed);
+  });
+
+  it("trims trip ids that only one file pads", () => {
+    const trips = "route_id,service_id,trip_id\nr1,now,t1  \nr1,past,t2 \nr2,extra,t3\n";
+    const stopTimes =
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+      "t1,08:00:00,08:00:00,s1,1\nt2,08:00:00,08:00:00,s1,1\nt3,08:00:00,08:00:00,s1,1\n";
+    const zip = feed({ ...FILES, "trips.txt": trips, "stop_times.txt": stopTimes });
+    run(zip, "--first-day", "2026-12-10", "--days", "10");
+    expect(out("trips.txt")).toBe(trips.replaceAll(/ +\n/g, "\n"));
+    expect(out("stop_times.txt")).toBe(stopTimes);
+  });
+
+  it("leaves out the trips that another file of the publisher has whole", () => {
+    const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";
+    const calls = (trip: string, ...at: string[]) =>
+      at.map((c, i) => `${trip},${c.replace("-", ",")},${i + 1}\n`).join("");
+    const other = feed(
+      {
+        "calendar.txt": FILES["calendar.txt"],
+        "trips.txt": "route_id,service_id,trip_id\nr,now,long\nr,extra,once\n",
+        "stop_times.txt":
+          head +
+          calls("long", "7:50:00-7:50:00,s0", "8:00:00-8:01:00,s1", "8:10:00-8:12:00,s2") +
+          calls("once", "9:00:00-9:00:00,s1", "9:10:00-9:10:00,s2"),
+        "calendar_dates.txt": "service_id,date,exception_type\nextra,20261224,1\n",
+      },
+      "other",
+    );
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id\nr1,now,part\nr1,now,longer\nr1,now,later\n" +
+        "r1,now,daily\nr1,extra,onceToo\n",
+      "stop_times.txt":
+        head +
+        // (the other train waits at s2, this one ends there)
+        calls("part", "08:01:00-08:01:00,s1", "08:10:00-08:10:00,s2") +
+        calls("longer", "08:01:00-08:01:00,s1", "08:10:00-08:12:00,s2", "08:20:00-08:20:00,s3") +
+        calls("later", "08:02:00-08:02:00,s1", "08:10:00-08:10:00,s2") +
+        // (the other one runs on one of its days only)
+        calls("daily", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2") +
+        calls("onceToo", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2"),
+    });
+    const days = ["--first-day", "2026-12-10", "--days", "10"];
+    const log = run(zip, ...days, "--not-in", other);
+    expect(log).toContain("2 trips left out: other.gtfs.zip has them");
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id\nr1,now,longer\nr1,now,later\nr1,now,daily\n",
+    );
+    expect(out("stop_times.txt")).not.toMatch(/^(part|onceToo),/m);
+    // without the other file all stay
+    rmSync(other);
+    run(zip, ...days, "--not-in", other);
+    expect(out("trips.txt").trim().split("\n")).toHaveLength(6);
   });
 
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
