@@ -116,6 +116,7 @@ scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may ov
 scripts/dev/wait-stack.sh [service …]    # wait until the Docker stack answers (exit 0/1 timeout/2 failed)
 scripts/dev/update-stack.sh              # the shared Docker stack to origin/main, CI's images (docs/development.md#the-docker-stack)
 scripts/backup.sh server|key|check|restore   # encrypted copy of the few files that can't be rebuilt (docs/hosting.md#backup)
+scripts/deploy.sh [check|back|<version>] # on the server only: deploy with checks, goes back by itself (docs/hosting.md#what-a-deploy-does)
 scripts/dev/stack-version.sh             # which commit the stack runs, how far behind origin/main
 scripts/dev/wait-device.sh <serial>      # wait until an emulator/device has booted
 scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's log (--fail, --pid)
@@ -321,6 +322,9 @@ pass, not an up-to-date branch. If you merge by hand and main changed the code y
 its CI ran, `gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
 but its fix (`merge-train` may be set: the train waits). Never `--admin`
 (docs/development.md#merging).
+
+A change that asks something of whoever runs a server (a setting, a data update) needs a line in
+`docs/server-updates.md`: `scripts/deploy.sh` shows it to them.
 
 After merging a PR that touches `apps/geocoder`, `apps/places`, `apps/traffic`,
 `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`, run `scripts/dev/update-stack.sh` (from any checkout;

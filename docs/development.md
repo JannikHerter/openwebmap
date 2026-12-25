@@ -198,8 +198,8 @@ evening on the desktop. `wait-stack.sh` and the e2e tests print a notice when th
 behind origin/main there (as of the last fetch), or runs images of unknown version: ones that
 `pnpm infra:up` or a data script built (`import-geocoder.sh` recreates the geocoder from the
 checkout with `docker-compose.yml` alone); the next `update-stack.sh` replaces them. A service
-needs new data, or data in a new format? Add its check to `update-stack.sh`'s data list in
-the same pull request.
+needs new data, or data in a new format? Add its check to `data_needs` in
+`scripts/dev/lib/switch.sh` in the same pull request: the server's `deploy.sh` asks it too.
 
 To recreate a service with a setting of your own in `infra/.env`, use the files the stack runs
 with: `docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f

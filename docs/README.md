@@ -3,6 +3,7 @@
 - [architecture.md](architecture.md) — components and data flow
 - [development.md](development.md) — local setup, data, troubleshooting
 - [hosting.md](hosting.md) — cheap and scalable public deployment, costs
+- [server-updates.md](server-updates.md) — updating your own server: what you must do, releases
 - [rollout-europe.md](rollout-europe.md) — putting the changes of 2026-12-23 into service, adding a country, what fits on the server
 - [android.md](android.md) — the Android app and Android Auto: structure, building, tests
 - [accessibility.md](accessibility.md) — the map by keyboard and screen reader (web), what TalkBack would need
