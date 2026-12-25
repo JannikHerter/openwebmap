@@ -1,4 +1,4 @@
-# Europe 38: equal arrival columns once. New and old nigiri: tests, tools, random comparison; then the image.
+# Europe 38 (final code): equal arrival columns once. New and old nigiri: tests, tools, random comparison; then the image.
 name: Trial - stop times once
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
       # main's: the same tree without this patch, so only what reads the timetable is compiled again
       - name: The old image
         run: |
-          cp -a new old; git -C old/motis/deps/nigiri apply -R "$PWD/scripts/data/transit-motis/nigiri-times.patch"; rm -f old/motis/build/motis
+          cp -a new old; git -C old/motis/deps/nigiri apply -R "$PWD/scripts/data/transit-motis/nigiri-times.patch"; git -C old/motis apply -R "$PWD/scripts/data/transit-motis/motis.times.patch"; rm -f old/motis/build/motis
           ./run.sh old "cmake -G Ninja -S . -B build --preset=linux-amd64-release >/dev/null && cmake --build build --target motis -j5" >bo.log 2>&1 || { tail -20 bo.log; exit 1; }
           mkdir ctx; cp old/motis/build/motis ctx/; printf 'FROM %s\nCOPY motis /motis\n' "$(sed -n 's/^UPSTREAM_IMAGE="\(.*\)"$/\1/p' scripts/data/build-transit-motis.sh | sed 's/\$VERSION/2.11.4/')" >ctx/Dockerfile
           docker build -q -t localhost/motis:old ctx; for i in old new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done
@@ -92,11 +92,16 @@ jobs:
           run=$GITHUB_RUN_ID; gh run download "$run" -R "$GITHUB_REPOSITORY" -n image-new -D dl; gh run download "$run" -R "$GITHUB_REPOSITORY" -n tools -D bin; chmod +x bin/*
           zstd -dc dl/image.tar.zst | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new; for i in old new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done
           mkdir -p w/old w/new logs dl2; gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p 'set-same.tar.zst*' -D dl2; cat dl2/* | tar -C dl2 --zstd -x; mv "$(dirname "$(find dl2 -name tt.bin)")"/* w/old/; rm -r dl2 dl
-          bin/convert-new w/old/tt.bin w/new/tt.bin; cp w/old/config.yml w/new/; ls -l w/*/tt.bin; bin/ttmap-old w/old/tt.bin | grep stop_; bin/ttmap-new w/new/tt.bin | grep stop_
+          cat w/old/meta/tt.json; for f in w/old/*; do case $f in */tt.bin|*/meta) ;; *) cp -al "$f" w/new/ ;; esac; done; cp -a w/old/meta w/new/
+          sed -i 's/"nigiri_bin_ver":37\b/"nigiri_bin_ver":37001/' w/new/meta/tt.json; grep 37001 w/new/meta/tt.json
+          bin/convert-new w/old/tt.bin w/new/tt.bin; ls -l w/*/tt.bin; bin/ttmap-old w/old/tt.bin | grep stop_; bin/ttmap-new w/new/tt.bin | grep stop_
       - name: Each image refuses the other's file
         run: |
           for x in "old new" "new old"; do read -r i f <<<"$x"; code=0; docker run --rm -v "$PWD/w/$f:/data:ro" localhost/motis:$i timeout 60 /motis server -d /data >"logs/refuse-$i.log" 2>&1 || code=$?
-            echo "== $i image, $f file: exit $code"; tail -4 "logs/refuse-$i.log" | cut -c1-300; [[ $code != 0 && $code != 124 ]] || bad=1; done; [[ -z ${bad:-} ]]
+            echo "== $i image, $f file: exit $code"; tail -4 "logs/refuse-$i.log" | cut -c1-300; [[ $code != 0 && $code != 124 ]] && grep -q 'version mismatch' "logs/refuse-$i.log" || bad=1
+            # and with the other's version number: the file itself
+            cp -al "w/$f" w/x; rm -r w/x/meta; cp -a "w/$i/meta" w/x/; code=0; docker run --rm -v "$PWD/w/x:/data:ro" localhost/motis:$i timeout 60 /motis server -d /data >"logs/refuse2-$i.log" 2>&1 || code=$?; rm -r w/x
+            echo "== the same with the version number changed: exit $code"; tail -4 "logs/refuse2-$i.log" | cut -c1-300; [[ $code != 0 && $code != 124 ]] && grep -q 'invalid static version' "logs/refuse2-$i.log" || bad=1; done; [[ -z ${bad:-} ]]
       - name: Ask in turns
         run: |
           args=(); serve() { docker run -d --name "$1" --cpus 3 --memory 2500m --memory-swap 2500m -v "$PWD/w/$2:/data" -p "127.0.0.1:$3:8080" "localhost/motis:$2" /motis server -d /data >/dev/null
