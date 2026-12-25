@@ -90,8 +90,8 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/v6/stoptimes", async (c) => {
     try {
       const board = await deps.motis.stopTimes(new URL(c.req.url).search, c.req.raw.signal);
+      nameTrains(board.stopTimes); // (first: it finds some trains' numbers)
       const stopTimes = departures(board.stopTimes);
-      nameTrains(stopTimes);
       return c.json({
         ...board,
         stopTimes,

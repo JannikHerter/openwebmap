@@ -41,6 +41,7 @@ import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.MapController
@@ -123,9 +124,10 @@ internal fun TerrainViewer(
                     val zoom = camera?.zoom ?: controller.zoom
                     val bearing = camera?.bearing ?: controller.map.cameraPosition.bearing
                     val pitch = camera?.pitch ?: 61.0
+                    val region = servedRegion.value.bounds
                     TerrainClient(
                         context.assets, app, prefs.serverUrl, kind, language, prefs.layers, center,
-                        "${center.lon},${center.lat},$zoom,$bearing,$pitch",
+                        "${center.lon},${center.lat},$zoom,$bearing,$pitch,${region.west},${region.south},${region.east},${region.north}",
                         onView = { data ->
                             if (data == "moved") moved = true
                             else terrainView(data)?.let { camera = it; ready = true }
