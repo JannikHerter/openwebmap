@@ -26,7 +26,8 @@ function requests(q, p) {
   const out = [url(biased)];
   if (n >= 3) out.push(url({ q, limit: "5", lang: p.lang, lon: p.lon.toFixed(1), lat: p.lat.toFixed(1), zoom: "4" }), url({ ...biased, lang: "default" }));
   if (n >= 5) out.push(url({ q, limit: "1", lang: p.lang, osm_tag: "aeroway:aerodrome" }));
-  return out;
+  // DETAILS: an answer without websites and the like, and the whole one when the last letter's list is there
+  return process.env.DETAILS ? out.map((u) => u + "&details=0") : out;
 }
 
 async function engine() {
@@ -130,6 +131,7 @@ async function run(pair, net, slow) {
     // key, by a letter that says nothing), and with the first letter, whose answer nobody sees
     const early = { trips: {}, cpu: 0, steps: 0, bytes: 0, requests: 0 };
     if (process.env.FOCUS) for (const [t, l] of [[begun - 800, "e"], [begun, letters[0]]]) at(t, () => ask(requests(l, pair)[0], early, () => {}));
+    const later = { trips: {}, cpu: 0, steps: 0, bytes: 0, requests: 0 };
     letters.forEach((_, i) => {
       const text = letters.slice(0, i + 1).join("").trim();
       if ([...text].length < 2) return;
@@ -138,7 +140,10 @@ async function run(pair, net, slow) {
         const s = { text, at: now, shown: null, trips: {}, cpu: 0, steps: 0, bytes: 0, requests: 0, answers: [] };
         list.push(s); running.push(s);
         const urls = requests(text, pair); let left = urls.length, local = false;
-        const show = () => { if (!s.cancelled && s.shown === null && local && (!left || now >= s.at + 1200)) { s.shown = now; running.splice(running.indexOf(s), 1); } };
+        const show = () => { if (!s.cancelled && s.shown === null && local && (!left || now >= s.at + 1200)) {
+          s.shown = now; running.splice(running.indexOf(s), 1);
+          if (process.env.DETAILS && i === letters.length - 1) ask(requests(text, pair)[0].replace("&details=0", ""), later, () => { later.ms = now - s.shown; });
+        } };
         s.urls = urls;
         // POLICY=first: the other questions wait until the one near the map is answered. near: … until there is
         // nothing to load for it, and not at all when another letter was typed
@@ -150,7 +155,7 @@ async function run(pair, net, slow) {
     drain();
     const last = list.at(-1);
     out.push({
-      q, by: list.map((s) => s.by ?? {}), near: list.map((s, i) => Math.min(...list.slice(i).filter((o) => o.near).map((o) => o.near)) - s.at), early: early.bytes, memory: e.memory(), last: last.shown - last.at,
+      later: later.ms, laterBytes: later.bytes, q, by: list.map((s) => s.by ?? {}), near: list.map((s, i) => Math.min(...list.slice(i).filter((o) => o.near).map((o) => o.near)) - s.at), early: early.bytes, memory: e.memory(), last: last.shown - last.at,
       each: list.map((s, i) => { const done = list.slice(i).filter((o) => o.shown !== null && !(o.cancelled && o.shown === null)).map((o) => o.shown); return Math.min(...done) - s.at; }),
       trips: list.map((s) => Math.max(0, ...Object.values(s.trips))), cpu: list.map((s) => s.cpu), steps: list.map((s) => s.steps), bytes: list.map((s) => s.bytes), requests: list.map((s) => s.requests),
       cancelled: list.filter((s) => s.shown === null).length, answers: createHash("sha1").update(JSON.stringify(last.answers.map((a) => JSON.parse(a).features?.map((f) => ({ ...f, properties: { ...f.properties, extra: 0 } }))))).digest("hex"),
@@ -187,6 +192,7 @@ for (const k of [0, 1]) {
   row("letter 2", (l) => l.slice(0, 1)); row("letter 3", (l) => l.slice(1, 2)); row("letter 4 and 5", (l) => l.slice(2, 4)); row("later letters", (l) => l.slice(4)); row("the whole search", (l) => [l.reduce((a, b) => a + b, 0)]);
 }
 for (const k of [0, 1]) { const cpu = all[`${NET ?? "slow"}/as it is`].map((x) => x[k].cpu.reduce((a, b) => a + b, 0) / x[k].cpu.length); console.log(`CPU a letter, search ${k + 1}, ${SLOW}x: ${p(cpu, 0.5)} / ${p(cpu, 0.95)} ms`); }
+if (process.env.DETAILS) for (const k of [0, 1]) { const l = all[`${NET ?? "slow"}/as it is`].map((x) => x[k]); console.log(`details after the last letter, search ${k + 1}: ${p(l.map((x) => x.later), 0.5)} / ${p(l.map((x) => x.later), 0.95)} ms, ${p(l.map((x) => x.laterBytes / 1000), 0.5)} / ${p(l.map((x) => x.laterBytes / 1000), 0.95)} kB`); }
 const what = {}; const r = all[`${NET ?? "fast"}/only round trips`];
 for (const x of r) for (const k of [0, 1]) x[k].by.forEach((by, i) => { for (const [w, b] of Object.entries(by)) { const [q, section] = w.split(" "), row = (what[`${["near", "far", "local names", "airports"][q]}, ${section}`] ??= [0, 0, 0, 0]); row[k * 2 + (i ? 1 : 0)] += b / 1000 / r.length; } });
 console.log("\n### What is loaded, kB in the mean\n\n| | 1st search: letter 2 | later letters | 2nd search: letter 2 | later letters |\n|---|---|---|---|---|");

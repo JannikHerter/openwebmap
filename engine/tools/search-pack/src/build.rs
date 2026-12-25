@@ -129,22 +129,6 @@ impl Input<'_> {
         let address = self.address(i, &info, &doc);
         doc.kv = self.kv[doc.kv as usize];
         info.h = info.h.and_then(|h| Some((*self.houses.get(&i)?, h.1)));
-        // the trial: which details stay with the place
-        static LEAVE: std::sync::LazyLock<String> =
-            std::sync::LazyLock::new(|| std::env::var("OWM_LEAVE").unwrap_or_default());
-        const TYPING: [&str; 5] = ["name", "brand", "wikidata", "iata", "icao"];
-        const FILTERS: [&str; 12] = [
-            "cuisine", "diet", "wheelchair", "toilets", "outdoor_seating", "indoor_seating",
-            "internet_access", "takeaway", "delivery", "smoking", "payment", "socket",
-        ];
-        match LEAVE.as_str() {
-            "" => {}
-            "all" => info.x.clear(),
-            "most" => info.x.retain(|k, _| {
-                TYPING.contains(&k.as_str()) || FILTERS.iter().any(|f| k.split(':').next() == Some(*f))
-            }),
-            other => panic!("OWM_LEAVE={other}"),
-        }
         Source { doc, info, address }
     }
 }
