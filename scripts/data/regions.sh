@@ -145,7 +145,7 @@ xk 2088990 kosovo                       kosovo                    20.0,41.8,21.8
 # only their box adds: there the tiles below zoom 10 are left out, and the apps enlarge the coarser
 # ones (docs/map-style.md#tiles-left-out). What the other countries' box covers stays whole. It does
 # nothing until such a country is served. COARSE_AROUND="" for the whole map everywhere.
-COARSE_AROUND="${COARSE_AROUND-tr}"
+COARSE_AROUND="${COARSE_AROUND-tr ge am}"
 # Everything the other scripts read. OWM_COUNTRIES="de fr" (or "all") previews another set
 # without editing the list, for tests and checks: set it for every script of a build or for none.
 # REGION_COUNTRIES="be lu" does the same for a run of .github/workflows/region-data.yml and the
