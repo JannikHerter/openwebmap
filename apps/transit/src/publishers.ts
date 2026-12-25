@@ -1198,6 +1198,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.gov.lv/dati/lv/dataset?q=gtfs",
   },
   {
+    name: "Compagnie des Autobus de Monaco",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-3",
+  },
+  {
     name: "Entur",
     licence: "NLOD 2.0",
     url: "https://developer.entur.org/stops-and-timetable-data",
@@ -1218,6 +1223,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
   },
   {
+    name: "Carris",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10217",
+  },
+  {
     name: "Carris Metropolitana (TML)",
     licence: "CC BY 4.0",
     url: "https://github.com/carrismetropolitana/gtfs",
@@ -1226,6 +1236,21 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Cascais Próxima",
     licence: "CC BY 4.0",
     url: "https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/",
+  },
+  {
+    name: "Fertagus",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/185",
+  },
+  {
+    name: "Rede SIGA, Madeira",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10228",
+  },
+  {
+    name: "CIM do Tâmega e Sousa",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/195",
   },
   {
     name: "S.C. Informatică Feroviară S.A.",
@@ -1241,6 +1266,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Grad Beograd",
     licence: "SODL",
     url: "https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/",
+  },
+  {
+    name: "Grad Kragujevac",
+    licence: "SODL",
+    url: "https://data.gov.rs/sr/datasets/gtfs-kragujevats/",
   },
   {
     name: "Grad Niš",

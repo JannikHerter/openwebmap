@@ -407,7 +407,7 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
   biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
   A trial import together with today's four: [France](data-sources/transit.md#feeds).
-- **Nothing usable yet**, because of the licence or an account: AT but ÖBB's trains, BE, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
+- **Nothing usable yet**, because of the licence or an account: AT but ÖBB's trains, BE and others (`off` in `scripts/data/transit-feeds.jsonl`).
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
   import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).

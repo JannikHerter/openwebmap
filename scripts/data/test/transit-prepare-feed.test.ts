@@ -570,6 +570,16 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("gives the trams of a file of buses their class", () => {
+    const routes = (types: number[]) =>
+      "route_id,route_short_name,route_type\n" +
+      ["28E", "53E", "728", "28E"].map((name, i) => `r${i + 1},${name},${types[i]}\n`).join("");
+    const zip = feed({ ...FILES, "routes.txt": routes([3, 3, 3, 700]) });
+    run(zip, "--bus-lines", "28E=0,53E=7");
+    // (only plain buses: if the file has a class itself one day, that one stays)
+    expect(out("routes.txt")).toBe(routes([0, 7, 3, 700]));
+  });
+
   it("classes trains whose line has the train's number in its name", () => {
     const routes = (types: number[]) =>
       "route_id,route_short_name,route_type\n" +

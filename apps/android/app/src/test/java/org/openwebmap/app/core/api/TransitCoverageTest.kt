@@ -53,10 +53,10 @@ class TransitCoverageTest {
         assertEquals(null, outsideTransitCoverage(listOf(sofia)))
         assertEquals("bg" to TransitGap.NO_TRAINS, partialTransitCoverage(listOf(sofia)))
         assertEquals("tr", outsideTransitCoverage(listOf(LngLat(32.8597, 39.9334)))) // Ankara: no feed with a usable licence
-        // Helsinki, Oslo, Stockholm, Dublin, Copenhagen, Vilnius, Nicosia (Cyprus has no trains): the whole country
+        // Helsinki, Oslo, Stockholm, Dublin, Copenhagen, Vilnius, Nicosia (Cyprus has no trains), Monaco: the whole country
         val whole = listOf(
             LngLat(24.9414, 60.1713), LngLat(10.7523, 59.9109), LngLat(18.0581, 59.3301), LngLat(-6.2471, 53.3532),
-            LngLat(12.5683, 55.6761), LngLat(25.2797, 54.6872), LngLat(33.3823, 35.1656),
+            LngLat(12.5683, 55.6761), LngLat(25.2797, 54.6872), LngLat(33.3823, 35.1656), LngLat(7.4197, 43.7389),
         )
         assertEquals(null, outsideTransitCoverage(whole))
         assertEquals(null, partialTransitCoverage(whole))

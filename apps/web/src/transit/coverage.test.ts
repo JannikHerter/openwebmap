@@ -61,6 +61,7 @@ describe("outsideTransitCoverage", () => {
       [12.5683, 55.6761], // Copenhagen
       [25.2797, 54.6872], // Vilnius
       [33.3823, 35.1656], // Nicosia (Cyprus has no trains)
+      [7.4197, 43.7389], // Monaco (its buses, and the French trains that call there)
     ];
     expect(outsideTransitCoverage(wholeCountry)).toBeUndefined();
     expect(partialTransitCoverage(wholeCountry)).toBeUndefined();
@@ -80,7 +81,7 @@ describe("outsideTransitCoverage", () => {
     const bucharest: LngLat = [26.0745, 44.4467];
     expect(partialTransitCoverage([bucharest])).toEqual({ country: "ro", gap: "noCities" }); // trains only
     expect(partialTransitCoverage([paris, milan])).toEqual({ country: "it", gap: "noTrains" });
-    expect(partialTransitCoverage([madrid, lisbon])).toEqual({ country: "pt", gap: "noTrains" });
+    expect(partialTransitCoverage([madrid, lisbon])).toEqual({ country: "pt", gap: "noTrains" }); // Fertagus only, not CP
     expect(partialTransitCoverage([paris, madrid])).toEqual({ country: "fr", gap: "some" });
   });
 

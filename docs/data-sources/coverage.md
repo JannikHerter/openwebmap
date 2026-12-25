@@ -39,7 +39,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Luxembourg | ✅ | – | ◐ | ◐ | ◐ | ✅ | ✅ | ◐ | – | – | ✅ | ✅ |
 | Malta | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Moldova | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Monaco | – | – | – | – | – | ✅ | – | – | – | – | – | ✅ |
+| Monaco | ✅ | – | – | – | – | ✅ | – | – | – | – | – | ✅ |
 | Montenegro | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Netherlands | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | – | ◐ | – | ✅ | ✅ |
 | North Macedonia | – | – | – | – | – | – | – | – | – | – | – | – |
@@ -56,7 +56,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 48** | 12 ✅ 16 ◐ | 1 ✅ 5 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
+| **All 48** | 13 ✅ 16 ◐ | 1 ✅ 5 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
 
 <!-- /table -->
 

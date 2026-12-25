@@ -45,6 +45,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   people know
     bus_class     the same for its plain buses (route_type 3): "200" for coaches, which are
                   otherwise local transport
+    bus_lines     the class of single lines that are plain buses in the file: "28E=0" (a tram), "53E=7"
+                  (a funicular)
     headsigns     "none": they are codes, MOTIS shows the last stop instead
     trip_transfers "drop": its transfers between two trips would change the time to change for
                   everybody (transit-prepare-feed.py, 6.)
@@ -239,6 +241,8 @@ def shell():
             print("prepare", f"{f['id']}|--rail-lines|{f['rail_lines']}")
         if f.get("bus_class"):
             print("prepare", f"{f['id']}|--bus-class|{f['bus_class']}")
+        if f.get("bus_lines"):
+            print("prepare", f"{f['id']}|--bus-lines|{f['bus_lines']}")
         if f.get("headsigns"):
             print("prepare", f"{f['id']}|--headsigns|{f['headsigns']}")
         if f.get("trip_transfers"):
