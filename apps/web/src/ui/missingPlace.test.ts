@@ -13,6 +13,7 @@ const labels = {
   title: "Missing place",
   kind: "Kind",
   hours: "Opening hours",
+  unknown: "Opening hours not known for",
   tags: "Suggested tags",
 };
 const kind = (id: string): MissingKind => {
@@ -60,6 +61,32 @@ describe("missingPlaceNoteText", () => {
     ).toBe("Missing place: Repair café\nRepair café\n\nSuggested tags:\nname=Repair café");
     expect(missingPlaceNoteText({ name: "Dr. Kaya", kind: kind("doctor") }, labels)).toBe(
       "Missing place: Dr. Kaya\nKind: Doctor's practice\n\nSuggested tags:\nname=Dr. Kaya\namenity=doctors\nhealthcare=doctor",
+    );
+  });
+
+  it("suggests picked hours as a tag, beside what was typed about them", () => {
+    expect(
+      missingPlaceNoteText(
+        {
+          name: "Bäcker Peter",
+          kind: kind("bakery"),
+          hours: "closed in August",
+          picked: { value: "Mo-Fr 08:00-18:00", unknown: "Sat, Sun" },
+        },
+        labels,
+      ),
+    ).toBe(
+      [
+        "Missing place: Bäcker Peter",
+        "Kind: Bakery",
+        "Opening hours: closed in August",
+        "Opening hours not known for: Sat, Sun",
+        "",
+        "Suggested tags:",
+        "name=Bäcker Peter",
+        "shop=bakery",
+        "opening_hours=Mo-Fr 08:00-18:00",
+      ].join("\n"),
     );
   });
 

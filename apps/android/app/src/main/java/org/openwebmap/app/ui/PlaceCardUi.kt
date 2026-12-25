@@ -2,14 +2,20 @@ package org.openwebmap.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import org.openwebmap.app.core.api.NOTE_LIMIT
 import org.openwebmap.app.core.api.ReviewSummary
+import org.openwebmap.app.core.api.hasHours
 import org.openwebmap.app.core.api.hotelClass
+import org.openwebmap.app.core.api.noteText
+import org.openwebmap.app.core.api.osmRef
 import org.openwebmap.app.core.api.starsOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -79,8 +85,13 @@ import org.openwebmap.app.core.place.VisitorAccess
 import org.openwebmap.app.core.place.overtureCredit
 import org.openwebmap.app.core.place.overtureSource
 import org.openwebmap.app.core.place.visitorAccess
+import org.openwebmap.app.core.text.HoursBlock
+import org.openwebmap.app.core.text.HoursLabels
 import org.openwebmap.app.core.text.cuisineLabel
+import org.openwebmap.app.core.text.hoursNoteText
 import org.openwebmap.app.core.text.kindLabel
+import org.openwebmap.app.core.text.noteHours
+import org.openwebmap.app.core.text.pickedHours
 import org.openwebmap.app.core.text.placeAttributes
 import java.text.NumberFormat
 import java.time.OffsetDateTime
@@ -617,6 +628,7 @@ fun PlaceFooter(vm: AppViewModel, place: Place) {
         ReportDialog(
             vm, place.lngLat, place.name.takeIf { !place.isPin && !place.isMyLocation },
             overture = overture?.let { place.tags[OVERTURE_ID].orEmpty() },
+            hoursOf = place.takeIf(::hasHours),
         ) { reporting = false }
     }
 }
@@ -625,7 +637,7 @@ fun PlaceFooter(vm: AppViewModel, place: Place) {
  * "Report a problem": the text becomes a public, anonymous OpenStreetMap note at this spot,
  * which local mappers read and fix; sent through the places service (web: ReportDialog, ADR 0006).
  * With `menuFor` it asks only for the link to that place's menu, which a mapper then adds as
- * `website:menu`.
+ * `website:menu`. With `hoursOf` that place's opening hours can be picked instead of described.
  */
 @Composable
 fun ReportDialog(
@@ -635,6 +647,7 @@ fun ReportDialog(
     menuFor: Place? = null,
     /** A place from Overture Maps: its id ("" when not known), named in the note. */
     overture: String? = null,
+    hoursOf: Place? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -642,14 +655,27 @@ fun ReportDialog(
     var text by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<NoteResult?>(null) }
+    var blocks by rememberSaveable { mutableStateOf<List<HoursBlock>?>(null) }
     val length = text.trim().length
-    val valid = if (menuFor != null) parseMenuLink(text) != null else length >= NOTE_MIN
-    LaunchedEffect(text) { if (result !is NoteResult.Sent) result = null }
+    val before = hoursOf?.tags["opening_hours"]
+    val hours = noteHours(blocks, before, rememberDayNames())
+    val labels = HoursLabels(
+        hours = stringResource(R.string.openingHours),
+        before = stringResource(R.string.hoursBefore),
+        unknown = stringResource(R.string.hoursUnknown),
+        tags = stringResource(R.string.addPlaceNoteTags),
+    )
+    val words = if (hours == null) text else hoursNoteText(text, hours, hoursOf?.let(::osmRef), labels)
+    // picked hours say it all, without a word
+    val enough = if (menuFor != null) parseMenuLink(text) != null else !hours?.value.isNullOrEmpty() || length >= NOTE_MIN
+    val tooLong = menuFor == null && noteText(name, words, overture).length > NOTE_LIMIT
+    val valid = enough && !tooLong && pickedHours(blocks.orEmpty(), before).problem == null
+    LaunchedEffect(text, blocks) { if (result !is NoteResult.Sent) result = null }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(if (menuFor != null) R.string.menuAddTitle else R.string.reportProblem)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 name?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 when (val r = result) {
                     is NoteResult.Sent -> {
@@ -682,14 +708,17 @@ fun ReportDialog(
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
                             )
                         }
+                        if (hoursOf != null) Column(Modifier.padding(top = 8.dp)) {
+                            HoursPicker(blocks, before, enabled = !sending) { blocks = it }
+                        }
                         Text(
                             stringResource(if (menuFor != null) R.string.menuAddHint else R.string.reportHint),
                             Modifier.padding(top = 6.dp),
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        if (length > 0 && !valid) {
+                        if ((length > 0 && !enough) || tooLong) {
                             Text(
-                                stringResource(if (menuFor != null) R.string.menuAddInvalid else R.string.reportTooShort),
+                                stringResource(if (tooLong) R.string.noteTooLong else if (menuFor != null) R.string.menuAddInvalid else R.string.reportTooShort),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -714,7 +743,7 @@ fun ReportDialog(
                     onClick = {
                         sending = true
                         scope.launch {
-                            result = if (menuFor != null) vm.reportMenu(menuFor, text, menuNote) else vm.reportProblem(at, name, text, overture)
+                            result = if (menuFor != null) vm.reportMenu(menuFor, text, menuNote) else vm.reportProblem(at, name, words, overture)
                             sending = false
                         }
                     },

@@ -62,13 +62,15 @@ data class MissingPlace(
     val name: String,
     val kind: MissingKind?,
     val hours: String = "",
+    /** Hours from the picker, beside the words or instead of them. */
+    val picked: NoteHours? = null,
     val website: String = "",
     val phone: String = "",
     val note: String = "",
 )
 
 /** The words around the user's, in their language. */
-data class MissingNoteLabels(val title: String, val kind: String, val hours: String, val tags: String)
+data class MissingNoteLabels(val title: String, val kind: String, val hours: String, val unknown: String, val tags: String)
 
 enum class MissingProblem { NAME, KIND, NOTE, WEBSITE, PHONE }
 
@@ -106,8 +108,8 @@ fun missingPlaceProblem(place: MissingPlace): MissingProblem? {
 
 /**
  * The note: what the user said, in their words and language (a local mapper reads it), then
- * the tags it suggests, one per line as an editor's text view takes them. Opening hours stay
- * words: "Mo–Fr 8–18 Uhr" isn't the tag's syntax, a mapper writes that.
+ * the tags it suggests, one per line as an editor's text view takes them. Typed opening hours stay
+ * words ("Mo–Fr 8–18 Uhr" isn't the tag's syntax, a mapper writes that), picked ones are a tag.
  */
 fun missingPlaceNoteText(place: MissingPlace, kind: MissingKind, labels: MissingNoteLabels, language: String): String {
     val name = line(place.name).take(MissingMax.NAME)
@@ -119,6 +121,7 @@ fun missingPlaceNoteText(place: MissingPlace, kind: MissingKind, labels: Missing
         "${labels.title}: $name",
         if (kind.tags.isNotEmpty()) "${labels.kind}: ${kind.name(language)}" else null,
         if (hours.isNotEmpty()) "${labels.hours}: $hours" else null,
+        place.picked?.unknown?.ifEmpty { null }?.let { "${labels.unknown}: $it" },
         note.ifEmpty { null },
     )
     val tags = listOfNotNull(
@@ -126,6 +129,7 @@ fun missingPlaceNoteText(place: MissingPlace, kind: MissingKind, labels: Missing
         *kind.tags.map { (k, v) -> "$k=$v" }.toTypedArray(),
         website?.let { "website=$it" },
         phone?.let { "phone=$it" },
+        place.picked?.let { "opening_hours=${it.value}" },
     )
     return (told + "" + "${labels.tags}:" + tags).joinToString("\n")
 }

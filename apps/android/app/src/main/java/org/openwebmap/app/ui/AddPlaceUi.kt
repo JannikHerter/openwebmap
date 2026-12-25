@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.NOTE_LIMIT
 import org.openwebmap.app.core.api.NoteResult
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.KindGroup
@@ -47,6 +48,8 @@ import org.openwebmap.app.core.text.MissingPlace
 import org.openwebmap.app.core.text.MissingProblem
 import org.openwebmap.app.core.text.missingPlaceNoteText
 import org.openwebmap.app.core.text.missingPlaceProblem
+import org.openwebmap.app.core.text.noteHours
+import org.openwebmap.app.core.text.pickedHours
 import java.util.Locale
 
 /**
@@ -62,14 +65,19 @@ fun AddPlacePanel(vm: AppViewModel, form: AddPlaceUi) {
     val language = vm.strings.language
     var choosing by remember { mutableStateOf(false) }
     val kind = MISSING_KINDS.firstOrNull { it.id == form.kindId }
-    val place = MissingPlace(form.name, kind, form.hours, form.website, form.phone, form.note)
+    val picked = pickedHours(form.hoursBlocks.orEmpty())
+    val dayName = rememberDayNames()
+    val place = MissingPlace(form.name, kind, form.hours, noteHours(form.hoursBlocks, null, dayName), form.website, form.phone, form.note)
     val problem = missingPlaceProblem(place)
     val labels = MissingNoteLabels(
         title = stringResource(R.string.addPlaceNoteTitle),
         kind = stringResource(R.string.addPlaceKind),
         hours = stringResource(R.string.openingHours),
+        unknown = stringResource(R.string.hoursUnknown),
         tags = stringResource(R.string.addPlaceNoteTags),
     )
+    val note = kind?.let { missingPlaceNoteText(place, it, labels, language) }
+    val tooLong = (note?.length ?: 0) > NOTE_LIMIT
     val savedNote = stringResource(R.string.addPlaceSavedNote)
 
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("addPlacePanel")) {
@@ -157,6 +165,7 @@ fun AddPlacePanel(vm: AppViewModel, form: AddPlaceUi) {
                 enabled = !form.sending,
                 modifier = Modifier.fillMaxWidth().testTag("addPlaceHours"),
             )
+            HoursPicker(form.hoursBlocks, enabled = !form.sending) { blocks -> vm.editAddPlace { it.copy(hoursBlocks = blocks) } }
             OutlinedTextField(
                 value = form.website,
                 onValueChange = { v -> vm.editAddPlace { it.copy(website = v.take(MissingMax.WEBSITE)) } },
@@ -192,6 +201,7 @@ fun AddPlacePanel(vm: AppViewModel, form: AddPlaceUi) {
                 modifier = Modifier.fillMaxWidth().testTag("addPlaceNote"),
             )
             Text(stringResource(R.string.addPlaceHint), style = MaterialTheme.typography.bodySmall)
+            if (tooLong) Text(stringResource(R.string.noteTooLong), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
             form.result?.let { r ->
                 Text(
                     stringResource(if (r is NoteResult.TooMany) R.string.reportTooMany else R.string.reportFailed),
@@ -204,11 +214,8 @@ fun AddPlacePanel(vm: AppViewModel, form: AddPlaceUi) {
                 // is still possible, the note goes out anyway)
                 TextButton(onClick = { vm.back() }, enabled = !form.sending) { Text(stringResource(R.string.cancel)) }
                 Button(
-                    onClick = {
-                        val chosen = kind ?: return@Button
-                        vm.sendMissingPlace(missingPlaceNoteText(place, chosen, labels, language))
-                    },
-                    enabled = !form.sending && problem == null && form.placed,
+                    onClick = { note?.let(vm::sendMissingPlace) },
+                    enabled = !form.sending && problem == null && picked.problem == null && !tooLong && form.placed,
                     modifier = Modifier.testTag("addPlaceSend"),
                 ) { Text(stringResource(if (form.sending) R.string.reportSending else R.string.reportSend)) }
             }

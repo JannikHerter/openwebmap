@@ -198,6 +198,7 @@ import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
+import org.openwebmap.app.core.text.HoursBlock
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.MAX_VIA_STOPS
 import org.openwebmap.app.core.text.NavigationMode
@@ -341,6 +342,8 @@ data class AddPlaceUi(
     val placed: Boolean = true,
     val kindId: String? = null,
     val hours: String = "",
+    /** Hours in the picker; null while it is closed. */
+    val hoursBlocks: List<HoursBlock>? = null,
     val website: String = "",
     val phone: String = "",
     val note: String = "",

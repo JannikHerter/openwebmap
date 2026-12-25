@@ -378,7 +378,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   OpenStreetMap's editor, and links to it. "Add a missing place" (a dropped pin's card, the end of the
   search results) sends such a note with the place's name, kind and suggested tags
   (`ui/AddPlaceUi.kt`, `core/text/MissingPlace.kt`, the web app's `ui/AddPlacePanel.tsx`); a
-  tap on the map moves its pin. Directions show the warnings
+  tap on the map moves its pin. In both, opening hours can be picked instead of typed: the note gets the
+  tag (`ui/HoursPickerUi.kt`, `core/text/PickedHours.kt`, the web app's `ui/HoursPicker.tsx`). Directions show the warnings
   along the route (60 points of it, as the web app's `samplesAlong`).
 - **Admission** on attraction cards comes from OpenStreetMap (ODbL) via Photon
   (`core/place/Admission.kt`, web: `place/admission.ts`, change both). A single mapped EUR or CHF

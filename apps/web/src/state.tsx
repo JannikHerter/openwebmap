@@ -91,6 +91,8 @@ export interface Report {
   kind?: "menu";
   /** A place from Overture Maps, not in OSM (place/overture.ts): its Overture id, if known. */
   overture?: string;
+  /** For a place that can have opening hours: the `opening_hours` the map has, "" without any. */
+  hours?: string;
 }
 
 /** A Stage carries its trail name with its geometry. Imported tracks have no trail name. */
@@ -981,6 +983,7 @@ export function reducer(state: AppState, action: Action): AppState {
           ...(action.osm ? { osm: action.osm } : {}),
           ...(action.kind ? { kind: action.kind } : {}),
           ...(action.overture !== undefined ? { overture: action.overture } : {}),
+          ...(action.hours !== undefined ? { hours: action.hours } : {}),
         },
       };
     case "closeReport": {
