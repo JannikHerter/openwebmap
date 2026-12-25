@@ -5,7 +5,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { request as httpRequest, type IncomingMessage } from "node:http";
 import type { Http2ServerRequest } from "node:http2";
+import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 
@@ -14,9 +16,11 @@ export const BACKEND = /^\/(api|tiles|map-assets)\//;
 const PUBLIC_WRITES = /^\/api\/places\/v1\/(notes|reviews|fuel\/complaints)$/;
 /** Content-hashed files: cached for good, as the gateway does (infra/caddy/Caddyfile). */
 const IMMUTABLE = /^\/(assets|map-sprites)\//;
-/** Headers of an upstream answer the browser gets too (not its encoding: fetch decodes it). */
+/** Headers of an upstream answer the browser gets too. */
 const KEEP = [
   "content-type",
+  "content-encoding",
+  "vary",
   "cache-control",
   "content-range",
   "accept-ranges",
@@ -64,31 +68,40 @@ export const requestKey = (req: Http2ServerRequest, payload: Buffer) =>
     req.method,
     req.url,
     req.headers.range ?? "",
+    req.headers["accept-encoding"] ?? "",
     payload.length ? createHash("sha256").update(payload).digest("hex") : "",
   ].join(" ");
 
+/** Its bytes as they came, still compressed if they were (`fetch` would unpack them). */
 export async function askUpstream(
   upstream: string,
   req: Http2ServerRequest,
   payload: Buffer,
 ): Promise<Answer> {
   const headers: Record<string, string> = { "user-agent": "openwebmap-bench" };
-  for (const name of ["range", "accept", "accept-language", "content-type"]) {
+  for (const name of ["range", "accept", "accept-encoding", "accept-language", "content-type"]) {
     const value = req.headers[name];
     if (typeof value === "string") headers[name] = value;
   }
-  const res = await fetch(`${upstream}${req.url}`, {
-    method: req.method,
-    headers,
-    body: payload.length ? new Uint8Array(payload) : undefined,
-    redirect: "manual",
+  if (payload.length) headers["content-length"] = `${payload.length}`;
+  const url = new URL(`${upstream}${req.url}`);
+  const res = await new Promise<IncomingMessage>((resolve, reject) => {
+    const ask = url.protocol === "https:" ? httpsRequest : httpRequest;
+    ask(url, { method: req.method, headers }, resolve)
+      // for `localhost` Node's error has no message
+      .on("error", (e: NodeJS.ErrnoException) =>
+        reject(new Error(`${upstream} doesn't answer (${e.code ?? e.message})`, { cause: e })),
+      )
+      .end(payload);
   });
+  const chunks: Buffer[] = [];
+  for await (const chunk of res) chunks.push(chunk as Buffer);
   const kept: Record<string, string> = {};
   for (const name of KEEP) {
-    const value = res.headers.get(name);
-    if (value) kept[name] = value;
+    const value = res.headers[name];
+    if (typeof value === "string") kept[name] = value;
   }
-  return { status: res.status, headers: kept, body: Buffer.from(await res.arrayBuffer()) };
+  return { status: res.statusCode ?? 502, headers: kept, body: Buffer.concat(chunks) };
 }
 
 /** A file of the build, like the gateway's try_files {path} {path}.html /index.html. */

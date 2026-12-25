@@ -12,11 +12,12 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **Search**: addresses and places with autocomplete, categories ("cafés nearby"),
   place details with opening hours ("open now · closes 18:00"), phone, website.
 - **Directions**: car, motorcycle, moped, truck (height/weight), bike (city, road, mountain,
-  e-bike) and walking (incl. wheelchair-accessible routes); alternative routes; stops with
+  e-bike) and walking (incl. a wheelchair option that avoids steps); alternative routes; stops with
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein and parts of Czechia (Prague, Brno, Plzeň).
+  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Ireland and parts of fourteen more countries
+  (listed below).
   Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
 - **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
@@ -61,13 +62,15 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
   and Arabic.
 
-Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
-🇨🇭 Switzerland, 🇱🇮 Liechtenstein, 🇫🇷 France (without its overseas territories), 🇲🇨 Monaco,
-🇩🇰 Denmark, 🇨🇿 Czechia and 🇸🇮 Slovenia (map, search, and routing by car, bike and on foot
-everywhere; public transport in Germany, the Netherlands, Luxembourg, Switzerland,
-Liechtenstein and parts of France (not the local transport of Paris, Lyon and Toulouse) and Czechia; live traffic in Germany, the Netherlands, Belgium (Flanders), Luxembourg and on
-France's toll-free national roads, **much better in the Netherlands than in Germany for now**,
-see below).
+Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
+routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
+Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden and Ireland, and parts of Austria (ÖBB's trains), France (not the local transport of
+Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (Bratislava), Slovenia (not the city
+buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon's region), Italy and Poland (some cities, no trains), and long-distance
+coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
+(Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
+**much better in the Netherlands than in Germany for now**, see below.
 
 ## How the traffic works
 
@@ -80,7 +83,7 @@ the routing engine's live traffic memory.
 | Source | Country | What |
 |---|---|---|
 | Die Autobahn GmbH des Bundes | DE | Closures and roadworks on motorways (no formal licence: see [ADR 0010](docs/decisions/0010-autobahn-traffic-feed.md); INRIX jam warnings off by default) |
-| NDW loop detectors | NL | Measured speeds every minute (~1.5k of ~20k sites matched so far, mostly motorways) |
+| NDW loop detectors | NL | Measured speeds every minute (~20k sites, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
 | NDW bridge openings | NL | Movable bridges open for shipping right now, every minute |
@@ -130,19 +133,32 @@ More in [docs/architecture.md](docs/architecture.md).
 
 ## Getting started
 
-Requirements: Node ≥ 24, pnpm, Docker with Compose, ~75 GB free disk (~100 GB with public
-transport), 16 GB RAM (32 GB with public transport).
+**To change the web app** you need Node ≥ 24 and pnpm, no Docker and no map data. The app on your
+machine asks openwebmap.org for the map, search and routes:
 
 ```bash
 pnpm install
-scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, terrain, fonts (~20 GB)
-scripts/data/import-geocoder.sh # build the search index (~20 min)
-scripts/data/build-routing.sh   # build the routing graph (~25 min) and start Valhalla
-pnpm infra:up                   # Valhalla, geocoder, MOTIS + transit service, gateway
-pnpm dev:traffic                # traffic service
-pnpm dev:places                 # places service (photos, imagery, radar, EV, live sharing)
-pnpm dev:web                    # http://localhost:5173
+OWM_GATEWAY=https://openwebmap.org pnpm dev:web   # http://localhost:5173
 ```
+
+It is one small server for everybody: fine for looking at your change, not for load tests or
+downloads in bulk.
+
+**To run all of it yourself, start with one small country.** This needs Linux on x86-64, Docker with
+Compose, 5 GB of free disk and 4 GB of free memory for Luxembourg. It downloads 2 GB and takes about
+5 minutes on four cores with a fast connection:
+
+```bash
+scripts/quickstart.sh lu        # http://localhost:8080
+```
+
+It says first how much it will download, and stops when disk or memory are too small. Any country in
+[scripts/data/regions.sh](scripts/data/regions.sh) works (`si`, `be`, …); add `--dry-run` to see only the sizes.
+Public transport isn't part of it ([what is, and how to go on](docs/development.md#one-country)).
+
+**All 48 countries** are more than 100 GB of downloads and several times that on the disk while the data
+is built: too much for most PCs. `scripts/data/download.sh` without `OWM_COUNTRIES` starts exactly that
+([several countries, step by step](docs/development.md#first-time-setup)).
 
 Full guide: [docs/development.md](docs/development.md). Hosting it publicly:
 [docs/hosting.md](docs/hosting.md).

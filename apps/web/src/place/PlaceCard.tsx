@@ -1,6 +1,7 @@
 import type { PlaceDescription } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
+import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { formatTime } from "../lib/format.ts";
@@ -46,7 +47,8 @@ import { PlaceTime } from "./PlaceTime.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
-import { useSaved, withSaved } from "./saved.ts";
+import { withSaved } from "./saved.ts";
+import { useSaved } from "./savedStore.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
 import { VenueBusyness } from "./VenueBusyness.tsx";
 import { visitorAccess } from "./visitorAccess.ts";
@@ -199,6 +201,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
     };
   }, [tags.opening_hours, place.lngLat, place.country, place.state]);
 
+  // opened while a trip is planned
+  const stop = useAddStop(place);
+
   const [qr, setQr] = useState(false);
   const [embed, setEmbed] = useState(false);
   const [streetPhotos, setStreetPhotos] = useState(false);
@@ -296,9 +301,10 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       </header>
 
       <ScrollRow className="place-actions">
+        {stop ? <AddStopButton {...stop} /> : null}
         <button
           type="button"
-          className="action primary"
+          className={`action${stop ? "" : " primary"}`}
           onClick={() => dispatch({ type: "openDirections", to: place })}
         >
           <Icon name="directions" />

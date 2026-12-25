@@ -11,6 +11,7 @@
 //!   maplibre-contour and its Kotlin port count a height exactly on a line as below it.
 
 use crate::convert::{self, Job, Result};
+use crate::leave_out::{self, Rule};
 use crate::pmtiles::Reader;
 use libwebp_sys as webp;
 use std::path::Path;
@@ -36,15 +37,16 @@ const FLAT_STEPS: [i32; 10] =
 /// In the metadata of a converted archive (download-terrain.sh looks for it).
 const MARK: &str = r#""owm:height_steps":"coarse""#;
 
-pub fn run(input: &Path, output: &Path, threads: usize) -> Result<()> {
+pub fn run(input: &Path, output: &Path, threads: usize, leave_out: Option<&Rule>) -> Result<()> {
     let reader = Reader::open(input)?;
     if reader.header().0[99] != WEBP {
         return Err(format!("{}: not WebP tiles", input.display()).into());
     }
     let recipe = format!("terrain 1: z{ZOOM}, webp q{QUALITY} m{METHOD}");
-    let metadata = mark(&reader.metadata()?)?;
+    let metadata = mark(&reader.metadata()?, leave_out)?;
     let kept = AtomicU64::new(0);
-    convert::run(&Job { output, metadata, recipe: &recipe, threads }, &reader, |z, _, _, bytes| {
+    let job = Job { output, metadata, recipe: &recipe, threads, leave_out };
+    convert::run(&job, &reader, |z, _, _, bytes| {
         if z != ZOOM {
             return Ok(bytes.to_vec());
         }
@@ -61,14 +63,15 @@ pub fn run(input: &Path, output: &Path, threads: usize) -> Result<()> {
 }
 
 /// The metadata object with our mark in front of its other fields.
-fn mark(json: &[u8]) -> Result<Vec<u8>> {
+fn mark(json: &[u8], leave_out: Option<&Rule>) -> Result<Vec<u8>> {
     let text = std::str::from_utf8(json)?.trim_start();
     let rest = text.strip_prefix('{').ok_or("the metadata isn't a JSON object")?;
     if text.contains(MARK) {
         return Err("the archive is converted already".into());
     }
     let comma = if rest.trim_start().starts_with('}') { "" } else { "," };
-    Ok(format!("{{{MARK}{comma}{rest}").into_bytes())
+    let areas = leave_out.map(|r| format!(r#","{}":"{}""#, leave_out::KEY, r.text)).unwrap_or_default();
+    Ok(format!("{{{MARK}{areas}{comma}{rest}").into_bytes())
 }
 
 /// The tile in coarser steps, or None if its heights aren't multiples of half a metre.
@@ -226,9 +229,9 @@ mod tests {
 
     #[test]
     fn marks_the_metadata() {
-        assert_eq!(mark(b"{}").unwrap(), br#"{"owm:height_steps":"coarse"}"#);
-        let marked = mark(br#"{"a":1}"#).unwrap();
+        assert_eq!(mark(b"{}", None).unwrap(), br#"{"owm:height_steps":"coarse"}"#);
+        let marked = mark(br#"{"a":1}"#, None).unwrap();
         assert_eq!(marked, br#"{"owm:height_steps":"coarse","a":1}"#);
-        assert!(mark(&marked).is_err());
+        assert!(mark(&marked, None).is_err());
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -201,6 +202,8 @@ internal fun PanelContent(
                 vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
                 tour = ui.tourDesign?.takeIf { it.goal.id == place.id },
+                // (public transport goes from start to destination only)
+                stops = ui.via.size.takeIf { ui.takesCardStop && !prefs.transit },
             )
         }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
@@ -208,7 +211,7 @@ internal fun PanelContent(
         Panel.RENTALS -> RentalsPanel(vm, ui)
         Panel.STEPS -> steps?.let { StepsPanel(vm, it, ui, prefs, legLabels(ui, vm.strings)) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
-            key(trip) { TransitTripPanel(vm, trip, ui) }
+            key(trip) { TransitTripPanel(vm, trip, ui, prefs.regionalOnly) }
         }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
@@ -642,6 +645,8 @@ private fun PlacePanel(
     nearbyChips: Boolean,
     extras: PlaceExtras?,
     tour: TourDesign?,
+    /** The stops of the trip under the card, if it can take this place as one. */
+    stops: Int?,
 ) {
     val context = LocalContext.current
     val serverUrl = prefs.serverUrl
@@ -699,7 +704,7 @@ private fun PlacePanel(
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
         val reservation = remember(place) { reservationUrl(place) }
         PlaceKind(place, language, hasReservationLink = reservation != null)
-        PlaceActions(vm, place, entry, tour != null, serverUrl)
+        PlaceActions(vm, place, entry, tour != null, serverUrl, stops)
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
         // the list and a private note, once it is saved (web: SavedDetails)
@@ -879,7 +884,7 @@ private fun PlacePanel(
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
         extras?.warnings?.let { WeatherWarnings(it, language, zoneAt(place.lngLat)) }
-        extras?.forecast?.let { forecast -> ForecastSection(forecast) }
+        extras?.forecast?.let { forecast -> ForecastSection(forecast, place.id, zoneAt(place.lngLat)) }
         extras?.air?.let { AirQualityRow(it, locale, zoneAt(place.lngLat)) }
         // the shops and services inside (web: AtThisPlace)
         extras?.inside?.let { inside ->
@@ -900,15 +905,30 @@ private fun PlacePanel(
 /** Photos, weather, departures and GPS fixes can arrive independently. None changes these buttons. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, designingTour: Boolean, serverUrl: String) {
+private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, designingTour: Boolean, serverUrl: String, stops: Int?) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Button(onClick = { vm.directionsTo(place) }, Modifier.testTag("directionsButton")) {
+        val directions: @Composable RowScope.() -> Unit = {
             OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
             Text(stringResource(R.string.directions), Modifier.padding(start = 8.dp))
+        }
+        // opened while a trip is planned: a stop of it (web: PlaceCard's "Add stop")
+        if (stops != null) {
+            Button(onClick = { vm.addCardStop(place) }, Modifier.testTag("addCardStop"), enabled = stops < MAX_STOPS) {
+                OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
+                Text(stringResource(R.string.addStop), Modifier.padding(start = 8.dp))
+            }
+            OutlinedButton(
+                onClick = { vm.directionsTo(place) },
+                Modifier.testTag("directionsButton"),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                content = directions,
+            )
+        } else {
+            Button(onClick = { vm.directionsTo(place) }, Modifier.testTag("directionsButton"), content = directions)
         }
         if (place.id == PARKED_ID) {
             OutlinedButton(
@@ -1414,7 +1434,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OwmIcon(maneuverIcon(step.type), null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
+                OwmIcon(maneuverIcon(step.type, step.driveOnLeft), null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         tidyInstruction(withOneLanguage(step.instruction, step.streetNames, strings.language), strings.language),
@@ -1473,7 +1493,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     }.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OwmIcon(maneuverIcon(m.type), null, size = 26.dp)
+                    OwmIcon(maneuverIcon(m.type, m.driveOnLeft), null, size = 26.dp)
                     val leg = if (m.isArrival) legs.getOrNull((m.stop ?: legs.size) - 1) else null
                     val instruction = tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
                     Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
@@ -1604,6 +1624,7 @@ private fun sourceName(id: String): String = when (id) {
     "vegagerdin" -> "Vegagerðin"
     "a22" -> "Autostrada del Brennero"
     "barcelona-flow" -> "Ajuntament de Barcelona"
+    "sct" -> "Servei Català de Trànsit"
     else -> id
 }
 

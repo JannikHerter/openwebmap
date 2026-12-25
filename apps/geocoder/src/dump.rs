@@ -296,9 +296,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for ExtraValue<'a> {
     }
 }
 
-/// Localized names: "default", a language code, or one of Photon's extra name kinds
-/// ("alt", "int", "loc", "old", "reg", "housename").
-pub type Names = BTreeMap<String, String>;
+pub use owm_search::model::Names;
 
 #[derive(Debug, Default, Clone)]
 pub struct Place {

@@ -13,6 +13,8 @@
 #   scripts/data/import-transit.sh build    only build into data/transit/build
 #   scripts/data/import-transit.sh swap     only swap a finished build in (checked with a
 #                                           plan, put back if that fails: swap-staged.sh)
+#   scripts/data/import-transit.sh walks    only ask Valhalla for the walks between stops the
+#                                           last import lacked, for the next one
 #   scripts/data/import-transit.sh osr      only MOTIS' street graph (TRANSIT_STREET_GRAPH=1)
 #
 # Resumable: MOTIS remembers which import steps are done (hashes of their inputs in
@@ -35,13 +37,17 @@
 #   TRANSIT_DAYS        days of timetable to import, from today (default 60)
 #   TRANSIT_FEED_WINDOW=0  import every trip of the feeds, also those that run on none of
 #                       these days (default: left out before the import, see prepare_feed)
+#   TRANSIT_WALKS_URL   the Valhalla that knows the walks between stops (default
+#                       http://localhost:8002; empty: don't ask)
+#   TRANSIT_WALKS_MINUTES  how long to ask it at most (default 20)
 #   TRANSIT_IMPORT_CONTAINER  the import container's name (default owm-transit-import)
 #   TRANSIT_STREET_GRAPH=1  MOTIS with its own street graph and GBFS (the setup before
 #                       apps/transit; ~5.5 GB more RAM for the motis service: 7 GB limit;
 #                       stop the transit service then, gbfs-feeds.json is written empty)
 #   MOTIS_IMAGE         MOTIS image: the shell variable, else MOTIS_IMAGE= in infra/.env (what
 #                       compose uses for the motis service), else the upstream release
-#                       (patched build: build-transit-motis.sh)
+#                       (patched build: build-transit-motis.sh; only that one adds walks
+#                       between stops)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -69,6 +75,10 @@ if [[ "${TRANSIT_RT_RELAY:-1}" == 0 || $STREET_GRAPH == 1 ]]; then RT_RELAY=0; f
 # the datasets the last write_config named (write_rt_feeds relays realtime only for those)
 CONFIG_DATASETS=()
 RT_RELAY_URL="${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
+# the walks between stops that are known, and the pairs the last import lacked
+# (transit-walks.py, docs/data-sources/transit.md#walks-between-stops)
+WALKS="$T/walks.txt"
+WALKS_WANTED="$T/build/walks-wanted.txt"
 what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
@@ -82,9 +92,9 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
   echo "  update_interval: 60"
   echo "  http_timeout: 30"
   echo "  feeds:"
-  local line id url licence publisher
+  local line id url
   for line in "${TRANSIT_GBFS_FEEDS[@]}"; do
-    IFS='|' read -r id url licence publisher <<<"$line"
+    IFS='|' read -r id url _ <<<"$line"
     echo "    $id:"
     echo "      url: $url"
   done
@@ -154,7 +164,7 @@ print()' >"$out"
 # zip itself if the feed can't be unpacked: that import needs more memory, but works). Fails when
 # a feed with stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it
 # can't unroll too (the Swiss feed: an hour and 10 GB instead of a minute). Likewise one with
-# options of its own (TRANSIT_PREPARE). Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
+# options of its own (TRANSIT_PREPARE), but for --same-trips, which only makes it smaller. Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
 # when the disk is full.
 FIRST_DAY="$(date -u +%F)"
 # Whether a feed's zip has stay-seated transfers (transfer_type 4 in transfers.txt).
@@ -184,11 +194,16 @@ prepare_feed() { # feed id
   # on the same day reuses it)
   stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
   if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
-  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() line rest rc=0
+  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() must=0 line rest rc=0
   if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then options=(); fi
   for line in "${TRANSIT_PREPARE[@]}"; do
     rest="${line#*|}"
-    if [[ ${line%%|*} == "$id" ]]; then own+=("${rest%%|*}" "${rest#*|}"); fi
+    if [[ ${line%%|*} == "$id" ]]; then
+      own+=("${rest%%|*}" "${rest#*|}")
+      # (only makes the import smaller)
+      if [[ ${rest%%|*} != --same-trips ]]; then must=1; fi
+    fi
+    if [[ $line == "$id|--not-in|"* ]]; then stamp+=" $(stat -c '%s %Y' "${rest#*|}" 2>/dev/null || true)"; fi
   done
   stamp+="${own[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"
@@ -199,7 +214,7 @@ prepare_feed() { # feed id
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
-  elif [[ ${#own[@]} -gt 0 ]] || seated_transfers "$src"; then
+  elif [[ $must == 1 ]] || seated_transfers "$src"; then
     echo "    could not unpack $id, and it must not be imported from the zip (stay-seated transfers, or options of its own)" >&2
     return 1
   else
@@ -212,12 +227,12 @@ prepare_feed() { # feed id
   fi
 }
 
-# Unpacks the feeds, as many at once as there are cores (a core and up to 0.4 GB each), each
+# Unpacks the feeds, as many at once as there are cores (a core and up to 2 GB each, for Finland), each
 # with its log in one piece. A feed that fails is broken (transit-feeds.py): its older file is
 # unpacked instead, or it is left out. Fails when a required one can't be replaced, or when
 # the disk is full.
 prepare_feeds() {
-  local line id ids=() again
+  local line id ids=() again=()
   for line in "${TRANSIT_FEEDS[@]}"; do
     id="${line%%|*}"
     if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); else echo "    (feed $id not downloaded, left out)" >&2; fi
@@ -240,9 +255,19 @@ prepare_feeds() {
     for id in "${ids[@]}"; do
       [[ -e "$T/build/feeds/$id.failed" ]] || continue
       feed_broken "$id" "could not be unpacked" || return 1
-      if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then again+=("$id"); fi
+      again+=("$id")
+      # a feed that left out trips because this one has them (not_in): with what is there now
+      for line in "${TRANSIT_PREPARE[@]}"; do
+        if [[ $line == *"|--not-in|"*"/$id.gtfs.zip" ]]; then again+=("${line%%|*}"); fi
+      done
     done
-    ids=("${again[@]}")
+    # Each once (two at a time would write the same folder), and those that still have a file
+    ids=()
+    if [[ ${#again[@]} -gt 0 ]]; then
+      while read -r id; do
+        if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); fi
+      done < <(printf '%s\n' "${again[@]}" | sort -u)
+    fi
   done
 }
 
@@ -350,10 +375,10 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url licence publisher rt rt_id rt_url rt_gap n
+    local line id url rt rt_id rt_url n
     CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
-      IFS='|' read -r id url licence publisher <<<"$line"
+      IFS='|' read -r id url _ <<<"$line"
       [[ -s "$T/feeds/$id.gtfs.zip" ]] || continue
       CONFIG_DATASETS+=("$id")
       echo "    $id:"
@@ -367,7 +392,7 @@ YAML
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
         for rt_line in "${TRANSIT_RT_FEEDS[@]}"; do
-          IFS='|' read -r rt_id rt_url rt_gap <<<"$rt_line"
+          IFS='|' read -r rt_id rt_url _ <<<"$rt_line"
           [[ $rt_id == "$id" ]] || continue
           n=$((n + 1))
           # the same ids as write_rt_feeds
@@ -461,6 +486,7 @@ run_import() { # config file name (in data/transit/build), extra args...
   start=$(date +%s)
   # shellcheck disable=SC2086 # (options, split on purpose)
   docker run -d --name "$IMPORT_NAME" $limit --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
+    -e NIGIRI_WALKS=/transit/walks.txt -e NIGIRI_WALKS_WANTED=/transit/build/walks-wanted.txt \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build -e NIGIRI_MERGE_KEEP="${TRANSIT_KEEP[*]}" \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null ||
     { echo "the import container didn't start" >&2; exit 1; }
@@ -519,12 +545,15 @@ build() {
   # refresh imports again instead of skipping
   local feeds_used failed id new tries=0
   python3 -I "$ROOT/scripts/data/transit-feeds.py" required || exit 1
+  # (MOTIS doesn't count this file among the timetable's inputs)
+  touch -a "$WALKS"
+  if [[ $WALKS -nt $T/build/data/meta/tt.json ]]; then rm -f "$T/build/data/meta/tt.json"; fi
   while true; do
     feeds_used="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
     prepare_feeds
     write_config "$T/build/config.yml" 1
     grep -E '^    [a-z0-9-]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
-    rm -f "$T/build/data/logs/tt.txt"
+    rm -f "$T/build/data/logs/tt.txt" "$WALKS_WANTED"
     if run_import config.yml; then break; fi
     if disk_full "$T/build"; then no_room "the import"; fi
     [[ $KILLED == 0 ]] || { echo "the import was killed (out of memory? limit $MEM)" >&2; exit 1; }
@@ -585,6 +614,18 @@ build() {
   date -Is >"$T/build/data/.import-done"
 }
 
+# Asks for the walks the last import lacked. The next import adds them: a day later is soon
+# enough for a new stop, and Valhalla isn't needed for an import. Never fails: an import
+# without some walks is still a good one.
+walks() {
+  local url="${TRANSIT_WALKS_URL-http://localhost:8002}"
+  # (MOTIS without our patch lists none, nor does an import that had nothing to do)
+  [[ -n $url && -s $WALKS_WANTED ]] || return 0
+  echo "==> Walks between stops, for the next import"
+  python3 -I "$ROOT/scripts/data/transit-walks.py" "$WALKS" "$WALKS_WANTED" --url "$url" \
+    --minutes "${TRANSIT_WALKS_MINUTES:-20}" || echo "    failed: the walks stay as they are" >&2
+}
+
 swap() {
   [[ -f "$T/build/data/.import-done" ]] || { echo "no finished build in $T/build/data" >&2; exit 1; }
   echo "==> Swapping the new transit data in (data/transit/live)"
@@ -606,10 +647,12 @@ case "$what" in
   osr) build_osr ;;
   build) build ;;
   swap) swap ;;
+  walks) walks ;;
   # (not `build && swap`: errexit is off on the left of &&, a failed import would go on)
   all)
     build
     swap
+    walks
     ;;
   *) echo "unknown target: $what" >&2; exit 1 ;;
 esac

@@ -19,6 +19,12 @@ describe("licenseParts", () => {
     expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
   });
 
+  it("knows the Catalan government's licence", () => {
+    const url = "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies";
+    expect(licenseUrl("Llicència oberta d'ús d'informació - Catalunya")).toBe(url);
+    expect(licenseUrl("Llicència oberta d’ús d’informació – Catalunya")).toBe(url);
+  });
+
   it("links each of several licences", () => {
     expect(licenseParts("via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)")).toEqual([
       "via MobiData BW (",
@@ -99,6 +105,10 @@ describe("licenseParts", () => {
     expect(licenseUrl("Estonian open data licence")).toBe(
       "https://geoportaal.maaruum.ee/opendata-licence",
     );
+    expect(licenseParts("Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)")[1]).toEqual({
+      text: "Føroyakort terms",
+      url: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    });
   });
 
   it("knows the address registers' licences", () => {
@@ -107,6 +117,12 @@ describe("licenseParts", () => {
     for (const name of ["Licence Ouverte 2.0", "Licence Ouverte / Open Licence version 2.0"])
       expect(licenseParts(`adresse.data.gouv.fr (${name})`)[1]).toEqual({ text: name, url });
     expect(licenseUrl("Otvorena dozvola")).toBe("https://data.gov.hr/otvorena-dozvola");
+  });
+
+  it("knows the licences of Serbia's, Iceland's and Madrid's timetables", () => {
+    expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
+    expect(licenseUrl("SODL")).toBe("https://data.gov.rs/sr/pages/legal/terms/");
+    expect(licenseUrl("Strætó open data")).toBe("https://www.straeto.is/en/open-data");
   });
 
   it("knows the Overture places' licences", () => {

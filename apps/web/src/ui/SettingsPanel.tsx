@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
-import { download, mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
+import { download, mergePlaces, parsePlaces, toGPX } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import {
   LANGUAGES,
   type LanguageId,
-  language,
   languagePreference,
   type MessageKey,
   setLanguagePreference,
@@ -14,23 +13,27 @@ import {
   tn,
   tSpeech,
 } from "../lib/i18n.ts";
-import { isFollowing } from "../lib/languages.ts";
-import { readStored, useStored } from "../lib/storage.ts";
+import { legalPage } from "../lib/legal.ts";
+import { useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
 import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
+import { downloadBackup } from "../place/SavedNotice.tsx";
 import { MAX_SAVED } from "../place/saved.ts";
-import type { Place } from "../search/photon.ts";
+import { useSaved } from "../place/savedStore.ts";
 import { Icon } from "./Icon.tsx";
 import { QrDialog } from "./QrDialog.tsx";
+
+/** Bigger files are no list of saved places: MAX_SAVED of them with long notes stay below. */
+const MAX_IMPORT_BYTES = 20_000_000;
 
 /** Recent searches and backup/transfer of saved places in this browser. */
 function DataSettings() {
   const [rememberRecent, setRememberRecent] = useStored("remember-recent", true);
-  const [saved, setSaved] = useStored<Place[]>("saved", []);
+  const [saved, setSaved] = useSaved();
   const [message, setMessage] = useState<string | undefined>();
   const [transfer, setTransfer] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
@@ -38,18 +41,22 @@ function DataSettings() {
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
-    // a few MB at most; anything bigger is not a list of saved places
-    const text = file.size < 10_000_000 ? await file.text() : "";
-    const imported = parsePlaces(text);
-    const before = readStored<Place[]>("saved", []);
-    const { added, skipped } = mergePlaces(before, imported);
-    if (added > 0) setSaved((prev) => mergePlaces(prev, imported).saved);
+    const imported = parsePlaces(file.size <= MAX_IMPORT_BYTES ? await file.text() : "");
+    let added = 0;
+    let skipped = 0;
+    const kept = setSaved((prev) => {
+      const merged = mergePlaces(prev, imported);
+      ({ added, skipped } = merged);
+      return added ? merged.saved : prev;
+    });
     setMessage(
-      skipped > 0
-        ? t("importFull", { n: added, skipped, max: MAX_SAVED })
-        : added > 0
-          ? tn("importedN", added)
-          : t("importNone"),
+      !kept
+        ? undefined
+        : skipped > 0
+          ? t("importFull", { n: added, skipped, max: MAX_SAVED })
+          : added > 0
+            ? tn("importedN", added)
+            : t("importNone"),
     );
     if (input.current) input.current.value = "";
   };
@@ -63,9 +70,7 @@ function DataSettings() {
           type="button"
           className="link-button"
           disabled={!saved.length}
-          onClick={() =>
-            download(`openwebmap-places-${date}.geojson`, toGeoJSON(saved), "application/geo+json")
-          }
+          onClick={downloadBackup}
         >
           {t("exportGeoJSON")}
         </button>
@@ -85,7 +90,8 @@ function DataSettings() {
           disabled={!saved.length}
           onClick={() => {
             void transferLink(saved).then((link) => {
-              if (link.length <= MAX_QR_LENGTH) setTransfer(link);
+              if (!link) setMessage(t("transferTooLong"));
+              else if (link.length <= MAX_QR_LENGTH) setTransfer(link);
               else
                 navigator.clipboard
                   ?.writeText(link)
@@ -234,15 +240,6 @@ const themes: Array<{ id: ThemeChoice; label: MessageKey }> = [
   { id: "light", label: "themeLight" },
   { id: "dark", label: "themeDark" },
 ];
-
-/**
- * The imprint and privacy pages in the UI language (apps/web/public; German is the original), in
- * English for the languages without a translation of them.
- */
-function legalPage(page: "legal-notice" | "privacy"): string {
-  if (language === "de") return page === "privacy" ? "/datenschutz" : "/impressum";
-  return language === "en" || isFollowing(language) ? `/${page}` : `/${language}/${page}`;
-}
 
 export function SettingsPanel() {
   const current = languagePreference();

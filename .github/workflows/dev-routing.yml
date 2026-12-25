@@ -9,27 +9,56 @@ on:
         description: Single country extract
         type: choice
         options: [luxembourg, belgium, netherlands, austria, switzerland]
+  # (once it has the `ready-to-merge` label, before that by hand)
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/dev-routing.yml
       - scripts/data/build-routing-valhalla.sh
       - scripts/data/valhalla-build/**
       - infra/valhalla/**
+      - scripts/ci/router-work.ts
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  # A pull request's run that skips its jobs (the `if:` of the first one, keep the two alike) has a
+  # group of its own, as in web-e2e.yml: it must not cancel one that builds.
+  group: >-
+    dev-routing-${{ (github.event_name != 'pull_request'
+    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && (github.event_name == 'pull_request' && github.ref || github.run_id) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
+  # a run by hand is an experiment (docs/development.md#experiments-on-githubs-runners)
+  slots:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/experiment-slots.yml
+    with: { minutes: 25 }
+
   routing:
+    needs: slots
+    if: >-
+      !cancelled() && needs.slots.result != 'failure' && (
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    concurrency:
+      group: ${{ needs.slots.outputs.slots && fromJSON(needs.slots.outputs.slots)[0] || format('routing-{0}', github.run_id) }}
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       COUNTRY: ${{ inputs.country || 'luxembourg' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Compiling our Valhalla for builds takes ~6 min: keep the image.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: valhalla-build.tar.zst
           key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch') }}
@@ -63,7 +92,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/valhalla-next:/custom_files:ro" -v "$PWD/check:/check" \
             --entrypoint valhalla_build_lower_bounds "$(docker compose -f infra/docker-compose.yml config --images valhalla)" \
             --check /custom_files/valhalla.json /check 4 road bicycle-city
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: routing-${{ env.COUNTRY }}
           path: |
@@ -75,3 +104,22 @@ jobs:
             data/valhalla-next/lower-bounds
           retention-days: 1
           if-no-files-found: error
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.COUNTRY == 'luxembourg'
+        with:
+          node-version: 24
+      - name: A trip that can't end doesn't look at the whole country
+        if: env.COUNTRY == 'luxembourg'
+        run: |
+          # (Luxembourg has fewer roads than the limit for whole countries)
+          python3 -I - data/valhalla-next/valhalla.json <<'PY'
+          import json, sys
+          c = json.load(open(sys.argv[1]))
+          c["thor"]["one_way_patience"] = 20000
+          json.dump(c, open(sys.argv[1], "w"))
+          PY
+          docker run -d --name router --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla-next:/custom_files" \
+            -e use_tiles_ignore_pbf=True -e build_elevation=False -e use_default_speeds_config=False -e traffic_name=traffic \
+            "$(docker compose -f infra/docker-compose.yml config --images valhalla)"
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs router; exit 1; }
+          node scripts/ci/router-work.ts http://127.0.0.1:8002 49.6116,6.1319 49.6095,5.99

@@ -10,7 +10,7 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
-import { optionsQuery, planTransit, TransitError } from "../transit/motis.ts";
+import { optionsQuery, planTransit, TransitError, withWalk } from "../transit/motis.ts";
 import {
   fetchRoutes,
   fetchTrackRoute,
@@ -33,14 +33,12 @@ export function RouteController() {
   const track = mode === "transit" ? undefined : activeTrack(state);
   useEffect(() => rememberTrack(state.track), [state.track]);
   const dispatch = useDispatch();
-  // Inspecting a place along the route keeps the trip active. Fetching it again on Back
+  // Inspecting a place on the map keeps the trip active. Fetching it again on Back
   // would replace the user's chosen alternative with the first route. The same under
   // "Add a missing place" opened from such a view.
   const shown = view === "addPlace" ? (state.addPlace?.from ?? "home") : view;
   const active =
-    shown === "directions" ||
-    shown === "navigating" ||
-    (shown === "place" && !!state.fromAlongRoute);
+    shown === "directions" || shown === "navigating" || (shown === "place" && !!state.overTrip);
   const filled = waypoints.length >= 2 && !waypoints.includes(null);
   const complete = filled && !invalidTruck(mode, options);
   const key = routeRequestKey(state);
@@ -132,6 +130,7 @@ export function RouteController() {
           from: pts[0] as LngLat,
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
+          missedChanges: true,
           ...(time !== undefined ? { time } : {}),
           ...optionsQuery(opts),
         },
@@ -141,7 +140,7 @@ export function RouteController() {
           commit({
             type: "itinerariesLoaded",
             requestedAt,
-            itineraries: plan.itineraries,
+            itineraries: withWalk(plan),
             cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           }),
         )

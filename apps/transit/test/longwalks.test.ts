@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onCall, worthWalking } from "../src/longwalks.ts";
 import type { MotisItinerary, MotisLeg, PlanOffset } from "../src/motis.ts";
 import { plan } from "../src/plan.ts";
@@ -177,6 +177,10 @@ describe("plans with longer walks", () => {
       { stopId: "near", duration: 540, mode: "WALK" },
       { stopId: "far", duration: 35 * 60, mode: "WALK" },
     ]);
+    // without the walks between stops: MOTIS would drop trips for ones that walk even more
+    expect(asked.map((a) => a.query.get("useRoutedTransfers"))).toEqual(["true", "false"]);
+    // one change more than the plain trips have
+    expect(asked[1]?.query.get("maxTransfers")).toBe("1");
     expect(times(res.itineraries)).toEqual(["08:18-09:38", "11:18-12:35"]);
     expect(res.itineraries[0]?.legs[0]).toMatchObject({ duration: 1500, distance: 1800 });
     // only the plain search for the duration on the app's tab, and in a wheelchair
@@ -191,28 +195,24 @@ describe("plans with longer walks", () => {
     }
   });
 
-  it("offers the same on two pages as on one, however they are cut", async () => {
-    // the bus at 18:50 isn't worth the walk next to the one at 18:27, which is on the first page
+  it("offers no trip twice or not at all where a page ends", async () => {
     const { ask } = setup(
       [
         ["18:27", "19:34"],
         ["19:27", "20:34"],
       ],
-      [["18:50", "19:41"]],
+      [["18:50", "19:20"]],
       ["18:00", "20:00"],
     );
     const q = { time: time("18:00") };
     const one = times((await ask(q)).itineraries);
-    expect(one).toEqual(["18:18-19:38", "19:18-20:38"]);
+    expect(one).toEqual(["18:18-19:38", "18:25-19:24", "19:18-20:38"]);
     const first = await ask(q, ["18:00", "18:19"]);
     const second = await ask({ ...q, pageCursor: `LATER|${at("18:19") / 1000}` }, [
       "18:19",
       "20:00",
     ]);
     expect([...times(first.itineraries), ...times(second.itineraries)]).toEqual(one);
-    // but a trip before the time asked for can't be taken: then the walk is worth it
-    const later = await ask({ time: time("18:19") }, ["18:19", "19:00"]);
-    expect(times(later.itineraries)).toEqual(["18:25-19:45"]);
   });
 
   it("doesn't drop a walk for a bus that an on-call one hides", async () => {
@@ -263,26 +263,113 @@ describe("plans with longer walks", () => {
     expect(by.previousPageCursor).toBe(`EARLIER|${at("12:30") / 1000}`);
   });
 
-  it("doesn't keep a plan waiting for them", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout"] });
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-      const c = new AbortController();
-      setTimeout(() => c.abort(new DOMException("too slow", "TimeoutError")), ms);
-      return c.signal;
+  describe("when MOTIS is slow", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const c = new AbortController();
+        setTimeout(() => c.abort(new DOMException("too slow", "TimeoutError")), ms);
+        return c.signal;
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
     });
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const { motis, ask } = setup([["11:27", "12:31"]], [["08:43", "09:34"]], ["08:00", "13:00"]);
-      const answer = motis.plan;
-      motis.plan = (query, from, to) =>
-        query.get("numItineraries") === "0" ? new Promise(() => {}) : answer(query, from, to);
-      const res = ask({ time: time("08:00") });
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(times((await res).itineraries)).toEqual(["11:18-12:35"]);
-    } finally {
-      timeout.mockRestore();
-      log.mockRestore();
+    afterEach(() => {
+      vi.restoreAllMocks();
       vi.useRealTimers();
-    }
+    });
+
+    /** MOTIS takes this long for the plain search, and for those for longer walks. */
+    const slow = (plainMs: number, longMs: number, until = "13:00") => {
+      const s = setup([["11:27", "12:31"]], [["08:43", "09:34"]], ["08:00", until]);
+      const answer = s.motis.plan;
+      s.motis.plan = async (query, from, to) => {
+        const res = answer(query, from, to);
+        const ms = query.get("numItineraries") === "0" ? longMs : plainMs;
+        await new Promise((done) => setTimeout(done, ms));
+        return res;
+      };
+      return s;
+    };
+
+    it("doesn't keep a plan waiting for them, nor MOTIS searching", async () => {
+      const { asked, ask } = slow(1500, 60_000);
+      const res = ask({ time: time("08:00") });
+      await vi.advanceTimersByTimeAsync(4_500);
+      expect(times((await res).itineraries)).toEqual(["11:18-12:35"]);
+      expect(asked[1]?.query.get("timeout")).toBe("3");
+    });
+
+    it("doesn't look for them after a slow plain search", async () => {
+      const { asked, ask } = slow(2500, 0);
+      const res = ask({ time: time("08:00") });
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(times((await res).itineraries)).toEqual(["11:18-12:35"]);
+      expect(asked).toHaveLength(1);
+    });
+
+    it("looks for them where the plain search took long because little runs", async () => {
+      // (a page of ten days: they are looked for in the first one)
+      const { ask } = slow(6000, 100, "7 08:00");
+      const res = ask({ time: time("08:00") });
+      await vi.advanceTimersByTimeAsync(6_500);
+      expect(times((await res).itineraries)).toEqual(["08:18-09:38", "11:18-12:35"]);
+    });
+
+    it("looks at one day only after a slow search, at the others after a quick one", async () => {
+      for (const [plainMs, days] of [
+        [2000, 6],
+        [6000, 1],
+      ] as const) {
+        const { asked, motis, ask } = setup([["11:27", "12:31"]], [], ["08:00", "2 08:00"]);
+        const answer = motis.plan;
+        motis.plan = async (query, from, to) => {
+          const wait = query.get("numItineraries") === "0" ? 0 : plainMs;
+          await new Promise((done) => setTimeout(done, wait));
+          return answer(query, from, to);
+        };
+        const res = ask({ time: time("08:00") });
+        await vi.advanceTimersByTimeAsync(plainMs + 100);
+        expect((await res).itineraries).toHaveLength(1);
+        const starts = asked.slice(1).map((a) => Date.parse(a.query.get("time") ?? ""));
+        const last = Math.max(...starts) - Math.min(...starts);
+        expect(Math.floor(last / (21 * 3600_000)) + 1).toBe(days);
+      }
+    });
+
+    it("gives the searches after a slow first one 30 % of its time", async () => {
+      for (const [plainMs, doneMs, timeout] of [
+        [2000, 4000, null],
+        [6000, 7800, "2"],
+      ] as const) {
+        const { asked, motis, ask } = setup([["11:27", "12:31"]], [], ["08:00", "13:00"]);
+        const answer = motis.plan;
+        motis.plan = async (query, from, to) => {
+          const first = query.get("useRoutedTransfers") === "true";
+          const res = await answer(query, from, to);
+          // (a walk of 10 minutes to another stop: that is looked at without the walks)
+          const bus = res.itineraries[0]?.legs[1];
+          if (first && bus)
+            res.itineraries[0]?.legs.splice(2, 0, {
+              ...bus,
+              mode: "WALK",
+              duration: 600,
+              from: { ...bus.from, name: "A", stopId: "a" },
+              to: { ...bus.to, name: "B", stopId: "b", lat: bus.to.lat + 0.005 },
+            });
+          await new Promise((done) => setTimeout(done, first ? plainMs : 2000));
+          return res;
+        };
+        let done = 0;
+        const began = Date.now();
+        const res = ask({ time: time("08:00"), numItineraries: "1" }).then((r) => {
+          done = Date.now() - began;
+          return r;
+        });
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(times((await res).itineraries)).toEqual(["11:18-12:35"]);
+        expect(done).toBe(doneMs);
+        expect(asked.map((a) => a.query.get("timeout"))).toEqual([null, timeout]);
+      }
+    });
   });
 });

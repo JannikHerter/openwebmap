@@ -1,6 +1,6 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { decodePolyline } from "@openwebmap/shared/polyline";
+import { decodePolyline, encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { lineLengthM } from "./polyline.ts";
 
 export interface MatchedEdge {
@@ -292,6 +292,16 @@ export function connectedParts(match: MatchResult, joinM = 30): Position[][] {
   }
   if (current.length >= 2) parts.push(current);
   return parts.length ? parts : [match.shape];
+}
+
+/** The stretches of `edges` (some of the match's), as `TrafficEvent.closedRoads` has them. */
+export function closedRoadsOf(match: MatchResult, edges: readonly MatchedEdge[]): string[] {
+  const drawn = edges.filter((e) => e.endShapeIndex > e.beginShapeIndex);
+  if (!drawn.length) return [];
+  // (half a metre: far less than two roads are apart, and half the points)
+  return connectedParts({ ...match, edges: drawn }).map((part) =>
+    encodePolyline(simplifyLine(part, 0.5), 6),
+  );
 }
 
 /** A flow segment per connected piece (`id~1`, `id~2` … when there are several). */

@@ -12,6 +12,10 @@
         <item>Kaartstijl van OpenWebMap</item>
         <item>Routeberekening met Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Reliëf en hoogtelijnen</string>
+    <string name="aboutTerrainMerged">Hoogtemodellen van veel uitgevers, samengevoegd door Mapterhorn en gewijzigd door OpenWebMap (grovere hoogtes)</string>
+    <string name="aboutTerrainLiability">De organisaties die krachtens de wet of door delegatie verantwoordelijk zijn voor het Copernicus-programma, zijn niet aansprakelijk voor enig gebruik van de Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">Alle uitgevers en licenties van de hoogtes</string>
     <string name="aboutImageryTitle">Luchtfoto’s en satellietbeelden</string>
     <string name="attrAerial">Luchtfoto’s van nationale en regionale karteringsdiensten</string>
     <string name="attrImagery">Satellietbeeld – Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens (%1$d)</string>
@@ -23,6 +27,11 @@
         <item>Luxemburg – CITA</item>
         <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
         <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole en Eurométropole de Strasbourg</item>
+        <item>Finland – Fintraffic</item>
+        <item>Litouwen – Via Lietuva</item>
+        <item>IJsland – Vegagerðin</item>
+        <item>Italië – Autostrada del Brennero</item>
+        <item>Spanje – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">Huisnummers in zoekresultaten</string>
     <string name="aboutAddressesIntro">Waar huisnummers in OpenStreetMap ontbreken, zet OpenWebMap gegevens uit officiële adresregisters om en voegt de ontbrekende nummers toe aan de zoekindex.</string>
@@ -131,6 +140,7 @@
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
     <string name="droppedPin">Gemarkeerde locatie</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Hoogteprofiel</string>
     <string name="elevationRange">Laagste punt %1$s m, hoogste %2$s m</string>
     <string name="exitNumber">Afrit %1$s</string>
@@ -141,6 +151,9 @@
     <string name="shortest">Kortste</string>
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
+    <string name="forecastHours">Komende uren</string>
+    <string name="forecastRain">Neerslag</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Verwachting: gebaseerd op gegevens van MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Vertrekpunt</string>
@@ -286,6 +299,8 @@
     <string name="photoCredit">Foto: %1$s</string>
     <string name="photoOf">Foto van %1$s</string>
     <string name="placeRemoved">%1$s verwijderd</string>
+    <string name="savedFull">Niet bewaard: je hebt al %1$s bewaarde plaatsen, meer passen er niet. Verwijder eerst een plaats die je niet meer nodig hebt.</string>
+    <string name="savedNotStored">Je bewaarde plaatsen konden niet worden opgeslagen: de opslag van deze telefoon is vol. De laatste wijzigingen gaan verloren als de app sluit. Maak ruimte vrij en bewaar daarna opnieuw.</string>
     <string name="platform">Spoor %1$s</string>
     <string name="platformChanged">Spoor %1$s (gewijzigd)</string>
     <string name="pointMoved">%1$s verplaatst naar positie %2$s van %3$s</string>
@@ -348,6 +363,7 @@
     <string name="skySnow">sneeuw</string>
     <string name="skyThunder">onweer</string>
     <string name="speedLimit">Maximumsnelheid %1$s km/u</string>
+    <string name="speedLimitMph">Maximumsnelheid %1$s mijl per uur</string>
     <string name="spokenMetres">%1$s meter</string>
     <string name="distanceUnits">Afstandseenheden</string>
     <string name="kilometres">Kilometers</string>
@@ -360,6 +376,14 @@
     <string name="start">Starten</string>
     <string name="startSimulated">Start (gesimuleerd)</string>
     <string name="stayOn">Blijf zitten</string>
+    <string name="recommendedConnection">Aanbevolen</string>
+    <string name="riskyChange">Krappe overstap in %1$s (%2$s): mis je die, dan kom je %3$s later aan.</string>
+    <string name="riskyLastChange">Krappe overstap in %1$s (%2$s): mis je die, dan is er binnen een dag geen andere verbinding.</string>
+    <string name="ifMissedLater">Als je %1$s mist: aankomst %2$s, %3$s later</string>
+    <string name="ifMissedOnTime">Als je %1$s mist: met een andere verbinding ben je er toch om %2$s</string>
+    <string name="ifMissedNone">Als je %1$s mist: geen andere verbinding binnen een dag</string>
+    <string name="ifMissedMidnight">Geen latere verbinding komt nog voor middernacht aan.</string>
+    <string name="ifMissedLongDistance">Komt dat door vertraging of uitval, dan mag je ook met een ticket voor alleen regionaal vervoer, zoals het Deutschlandticket, verder met een IC of ICE: koop een kaartje en vraag tot € 120 terug.</string>
     <string name="stepFree">Traploos</string>
     <string name="regionalOnly">Alleen streekvervoer</string>
     <string name="fewerTransfers">Minder overstappen</string>
@@ -526,7 +550,7 @@
     <string name="bikeRoad">Racefiets</string>
     <string name="bikeMountain">Mountainbike</string>
     <string name="bikeEbike">E-bike</string>
-    <string name="wheelchairRoute">Rolstoeltoegankelijke route</string>
+    <string name="wheelchairAvoidSteps">Rolstoel: trappen vermijden</string>
     <string name="walkTypeWalk">Lopen</string>
     <string name="walkTypeHike">Bergwandeling</string>
     <string name="hikeDifficulty">Moeilijkste paden</string>
@@ -548,7 +572,9 @@
     <string name="routeShortHike">De weg erheen is misschien moeilijker dan je wandelgrens toestaat.</string>
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
+    <string name="wheelchairUnchecked">Stoepranden, breedte en helling zijn niet gecontroleerd: delen van deze weg kunnen met een rolstoel onbegaanbaar zijn.</string>
     <string name="wheelchairStepsShort">Deze route heeft trappen of een roltrap</string>
+    <string name="wheelchairUncheckedShort">Stoepranden, breedte, helling ongecontroleerd</string>
     <string name="motorwaySpeed">Snelheid op snelwegen zonder snelheidslimiet (km/u)</string>
     <string name="cyclingSpeed">Fietssnelheid (km/u)</string>
     <string name="walkingSpeed">Loopsnelheid (km/u)</string>
@@ -737,6 +763,7 @@
     <string name="exportGeoJSON">Bewaarde plaatsen exporteren (GeoJSON)</string>
     <string name="exportGPX">Bewaarde plaatsen exporteren (GPX)</string>
     <string name="transferSend">Naar ander apparaat sturen</string>
+    <string name="transferTooLong">Te veel plaatsen voor een link. Gebruik in plaats daarvan de export als bestand.</string>
     <string name="importPlaces">Plaatsen importeren (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s plaatsen geïmporteerd.</string>
     <string name="importNone">Geen nieuwe plaatsen gevonden in dit bestand.</string>
@@ -752,6 +779,7 @@
     <string name="shareListNoHome">Thuis en werk worden weggelaten.</string>
     <string name="shareListNotes">Mijn notities meesturen</string>
     <string name="shareListLong">Deze link is lang: sommige apps knippen lange berichten af (Telegram, sms). Laat de notities weg of stuur de lijst als bestand.</string>
+    <string name="shareListTooMany">Deze lijst heeft %1$s plaatsen, in een link passen er hoogstens %2$s. Splits de lijst of exporteer je plaatsen als bestand in de instellingen.</string>
     <string name="sharedList">Gedeelde lijst</string>
     <string name="sharedListPlaces">%1$s plaatsen</string>
     <string name="sharedListOnePlace">1 plaats</string>
@@ -1011,8 +1039,10 @@
     <string name="avoidsClosure">Vermijdt een afsluiting op %1$s</string>
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
     <string name="transitNotIn">%1$s: openbaar vervoer is nog niet beschikbaar, de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen.</string>
-    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen de dienstregelingen van enkele regio\'s en steden opgenomen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen en enkele langeafstandsbussen.</string>
+    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen sommige dienstregelingen opgenomen, vaak die van enkele regio\'s en steden of alleen die van de treinen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitNoTrains">%1$s: de meeste treinen ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
+    <string name="transitNoCities">%1$s: de meeste treinen zijn opgenomen, maar in veel steden ontbreken bussen, trams en metro\'s nog. Er kan een betere verbinding zijn dan de getoonde.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>
@@ -1038,6 +1068,7 @@
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
     <string name="localTime">%1$s plaatselijke tijd</string>
+    <string name="localTimeLabel">plaatselijke tijd</string>
     <string name="localTimes">Tijden in de plaatselijke tijd van elke halte.</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

@@ -1,8 +1,9 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
+import type { LngLat } from "../lib/geo.ts";
 import { type App, box, button, click, openApp, option, waitFor } from "../test/app.tsx";
 import { bodyOf } from "../test/drive.ts";
-import { askedRouter, straightRoutes } from "../test/router.ts";
+import { askedRouter, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const START: [number, number] = [6.9603, 50.9375];
 const TRIP = "/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto";
@@ -35,6 +36,49 @@ test("navigation shows the speed limit and the current speed", async () => {
   // where the limit ends
   await device.move([6.93, 50.98458], { speed: 20, accuracy: 5 });
   await waitFor(() => expect($(".speed-sign")?.getAttribute("aria-label")).toBe("No speed limit"));
+});
+
+test("the sign and the speed are in mph where the signs say that, without a turn at the border", async () => {
+  // Newry to Dundalk, laid along the road above: 30 mph, then 50 km/h
+  const line: LngLat[] = [START, [6.93, 50.98458], [6.929, 50.98614], [6.7735, 51.2277]];
+  const app = await openApp(TRIP, {
+    position: START,
+    routes: {
+      ...straightRoutes((body) => {
+        if (body.exclude_locations) return noPath();
+        const trip = straightTrip(stopsOf(body), { lines: [line] });
+        const summary = {
+          ...trip.legs[0]?.summary,
+          admins: [{ country_code: "GB" }, { country_code: "IE" }],
+          admin_crossings: [
+            {
+              ...{ from_admin_index: 0, to_admin_index: 1 },
+              ...{ begin_shape_index: 1, end_shape_index: 2 },
+            },
+          ],
+        };
+        return { trip: { ...trip, legs: [{ ...trip.legs[0], summary }] } };
+      }),
+      "/api/route/trace_attributes": {
+        edges: [
+          { speed_limit: 48, length: 5.65 },
+          { speed_limit: 50, length: 100 },
+        ],
+      },
+    },
+  });
+  const { $, device } = app;
+  await drive(app);
+  await waitFor(() => expect($(".speed-sign")?.textContent).toBe("30"));
+  expect($(".speed-sign")?.getAttribute("aria-label")).toBe("Speed limit 30 mph");
+  await device.move([6.96, 50.93797], { speed: 13.5, accuracy: 5 });
+  await waitFor(() => expect($(".speedometer")?.textContent).toBe("30mph"));
+  expect($(".speedometer.over")).toBeNull();
+  await device.move([6.9597, 50.93843], { speed: 20, accuracy: 5 });
+  await waitFor(() => expect($(".speedometer.over")?.textContent).toBe("45mph"));
+  await device.move([6.92, 51.00013], { speed: 13.5, accuracy: 5 });
+  await waitFor(() => expect($(".speedometer")?.textContent).toBe("49km/h"));
+  expect($(".speed-sign")?.getAttribute("aria-label")).toBe("Speed limit 50 km/h");
 });
 
 test("navigation keeps the speed limit when the exact route match fails", async () => {
