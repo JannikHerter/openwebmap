@@ -308,10 +308,17 @@ const NEXT_PART =
  * abends 17:30 - 22:00 Uhr": the evening's dishes follow.
  */
 const EVENING_HEADING =
-  /^\W*((unsere?|our|onze?|nos|notre) )?(abends|abend(karte|essen|men[uü]|gerichte|angebot)|am abend|(menu |carte )?(du |le )soir|’?'?s avonds|avondkaart|avondmenu|in the evening|evenings?|(tous )?les soirs|(f[üu]r|zu|zum) (den )?abend|dinerkaart|((täglich|tägl\.?|daily|dagelijks|(warme )?küche|(mo|di|mi|do|fr|sa|so|montags?|dienstags?|mittwochs?|donnerstags?|freitags?|samstags?|sonntags?)(\s?[-–]\s?|\s?bis\s?|\s?,\s?|\s?&\s?|\s|$))\s?:?,?\s?){0,4}(ab|vanaf|dès|à partir de) (1[6-9]|2[01])([.:]\d\d)?\s?(uhr|uur|h|(bis|tot|à|[-–])\s?\d)|from [4-9]([.:]\d\d)?\s?pm|dinner|diner|d[îi]ners?)(?!\p{L})|^\W*(speise|menü)karte abends?\W*$|(?<!\p{L})(mo|di|mi|do|fr|sa|so|tag|täglich|uhr)\.?,?\s*:?\s*abends(?!\p{L}).{0,30}$/iu;
-/** "Abends bitten wir um Reservierung", "Abends geschlossen" are none. */
+  /^\W*((unsere?|our|onze?|nos|notre) )?(abends|abend(karte|essen|men[uü]|gerichte|angebot)|am abend|(menu |carte )?(du |le )soir|’?'?s avonds|avondkaart|avondmenu|in the evening|evenings?|(tous )?les soirs|(f[üu]r|zu|zum) (den )?abend|dinerkaart|dinner|diner|d[îi]ners?)(?!\p{L})|^\W*(speise|menü)karte abends?\W*$|(?<!\p{L})(mo|di|mi|do|fr|sa|so|tag|täglich|uhr)\.?,?\s*:?\s*abends(?!\p{L}).{0,30}$/iu;
+/** "Di - Sa", "Von Dienstag bis Samstag", "Täglich", "Warme Küche", "Du mardi au samedi" */
+const DAYS_FIRST =
+  /^\W*((montags?|dienstags?|mittwochs?|donnerstags?|freitags?|sams?tags?|sonntags?|(mon|tues|wednes|thurs|fri|satur|sun)days?|(maan|dins|woens|donder|vrij|zater|zon)dag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|mon|tues?|wed|thur?s?|fri|sat|sun|mo|di|mi|do|fr|sa|so|ma|wo|vr|za|zo|lun|mar|mer|jeu|ven|sam|dim|t[äa]gl(ich)?|daily|every (day|evening)|dagelijks|tous les (jours|soirs)|jeden (tag|abend)|(warme )?k[üu]che|von|vom|bis|to|t\/m|tot|du|au|le|und|and|en|et)(?!\p{L})[\s.,:;&|()/–-]*)+/iu;
+/** "ab 17 Uhr", "17:00 - 22:00 Uhr", "from 5 pm", "à partir de 18h" */
+const EVENING_TIME =
+  /^\W*((ab|vanaf|dès|à partir de|from)\s+(1[6-9]|2[01])([.:h]\d\d)?\s?(uhr|uur|h(?!\p{L})|heures|(bis|tot|to|à|[-–])\s?\d)|(1[6-9]|2[01])([.:h]\d\d)?\s?(uhr|uur|h)?\s?(bis|tot|to|à|[-–])\s?\d|(from )?[4-9]([.:]\d\d)?\s?p\.?m)/iu;
+const isEveningTime = (line: string) => EVENING_TIME.test(line.replace(DAYS_FIRST, ""));
+/** "Abends bitten wir um Reservierung", "Abends geschlossen", "Ab 19 Uhr Livemusik" are none. */
 const ABOUT_EVENINGS =
-  /reserv|bitte|ge[öo]ffnet|\bopen|ouvert|geschlossen|closed|gesloten|ferm[ée]|ruhetag|gruppen|(?<!\d|uhr|h)[.!?]\s*$/iu;
+  /happy hour|musi[ck]|party|karaoke|quiz|konzert|concert|reserv|bitte|ge[öo]ffnet|\bopen|ouvert|geschlossen|closed|gesloten|ferm[ée]|ruhetag|gruppen|(?<!\d|uhr|h)[.!?]\s*$/iu;
 const EVENING_PART =
   /^\W*((unsere|our|onze|nos) )?((speise|abend|haupt)karte|à la carte|dinner|diner|d[îi]ners?|abendessen)\W*$/iu;
 /** (Nobody asks for lunchtime's soups and puddings: they only don't cost that in the evening.) */
@@ -438,7 +445,7 @@ export function extractMenu(doc: Doc): Dish[] {
     return (
       !costs[i]?.length &&
       line.length < 80 &&
-      EVENING_HEADING.test(line) &&
+      (EVENING_HEADING.test(line) || isEveningTime(line)) &&
       !ABOUT_EVENINGS.test(line)
     );
   };
@@ -512,7 +519,9 @@ export function extractMenu(doc: Doc): Dish[] {
     // (two dishes for lunch, and then the main courses; soups alone are the lunch menu's own)
     const above = noon;
     if (noon && lunches > 1 && NEXT_PART.test(line)) noon = undefined;
-    if (above && (EVENING_PART.test(line) || isEvening(i))) {
+    // ("Mo - Fr 11:30 - 14:00 Uhr", "Di - Sa ab 17 Uhr" below "Mittagstisch" and above its dishes)
+    const goesOnBelow = above && !above.dishes && /\d/.test(line);
+    if (above && !goesOnBelow && (EVENING_PART.test(line) || isEvening(i))) {
       // (a part of its own from here: what stood above it says nothing about its dishes)
       if (above.dishes) course = "main";
       noon = undefined;

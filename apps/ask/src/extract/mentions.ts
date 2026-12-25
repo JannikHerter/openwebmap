@@ -100,14 +100,17 @@ const isAllergens = (s: string) =>
 
 /** The fourteen that have to be named, with fish, milk, eggs and nuts, that are also food. */
 const ALLERGEN =
-  "krebstiere?n?|schalenfr[üu]chten?|weichtiere?n?|lupinen?|schwefeldioxid|sulfite?n?|farbstoffe?n?|konservierungsstoffe?n?|erdn[üu]sse?n?|sesam|sellerie|senf|soja(bohnen?)?|gluten|weizen|getreide|crustaceans?|crustac[ée]s|mollus[ck]s?|mollusques|celery|mustard|peanuts?|arachides?|moutarde|c[ée]leri|selderij|mosterd|pinda.?s?|schaaldieren|weekdieren|fisch|fish|poissons?|vis|(kuh)?milch|milk|lait|melk|laktose|lactose|eiern?|eggs?|[œo]e?ufs?|eieren|n[üu]ssen?|nuts?|noten|soya?|bl[ée]|wheat|tarwe";
+  "krebstiere?n?|schalenfr[üu]chten?|weichtiere?n?|lupinen?|schwefeldioxid|sulfite?n?|farbstoffe?n?|konservierungsstoffe?n?|erdn[üu]sse?n?|sesam|sellerie|senf|soja(bohnen?)?|gluten|weizen|getreide|crustaceans?|crustac[ée]s|mollus[ck]s?|mollusques|celery|mustard|peanuts?|arachides?|moutarde|c[ée]leri|selderij|mosterd|pinda.?s?|schaaldieren|weekdieren|fisch|fish|poissons?|vis|(kuh)?milch|milk|lait|melk|laktose|lactose|ei(er)?n?|eggs?|[œo]e?ufs?|eieren|n[üu]ssen?|nuts?|noten|soya?|bl[ée]|wheat|tarwe";
 const SAID = new RegExp(`(?<!\\p{L})(${ALLERGEN})(?!\\p{L})`, "giu");
 /** What else stands on such a line: "h/ Nüsse (Schalenfrüchte)", "Fi mit Fisch", "SEL mit Sellerie". */
 const BESIDE =
   /(?<!\p{L})(\p{L}{1,2}|\p{Lu}{3}|und|and|oder|mit|with|avec|met|inkl|incl|einschlie(ß|ss)lich|including|haltig\p{L}*|[Ss][üu](ß|ss)ungsmittel\p{L}*|[Pp]hosphate?|[Tt]aurin|[Kk]offein|[Cc]hinin)(?!\p{L})/gu;
 /** Words only the law uses: a menu says "Muscheln" and "Meeresfrüchte". */
 const LEGAL =
-  /(?<!\p{L})(krebstier|weichtier|schwefeldioxid|sul(ph|f)ur dioxide|glutenhaltig|lupine|allerg[eè]n|zusatzstoff|weekdier|schaaldier|mollus[ck]s?(?!\p{L}))|(?<!\p{L})(daraus|hieraus|davon|(gewonnene |hergestellte )?erzeugnisse?|products? thereof|(producten )?(daarvan|op basis van)|(produits )?(à base de|dérivés)|(spuren|verzicht) (von|auf)|traces of|sporen van|traces de)(?!\p{L})|(und|&) \p{L}+erzeugnisse|gesundheitlich|undercooked|^\W*(enth[äa]lt|contains|contient|bevat)(?!\p{L}).{0,30}$/iu;
+  /(?<!\p{L})(krebstier|weichtier|schwefeldioxid|sul(ph|f)ur dioxide|lupine|allerg|zusatzstoff|weekdier|schaaldier|mollus[ck]s?(?!\p{L})|spuren von|traces of|sporen van|traces de|verzicht auf)|products? thereof|gesundheitlich|undercooked|kann .{0,40}enthalten|^\W*(enth[äa]lt|contains|contient|bevat)(?!\p{L}).{0,30}$/iu;
+/** The same beside one of them: "Fisch und daraus gewonnene Erzeugnisse". */
+const OF_THEM =
+  /(?<!\p{L})(daraus|hieraus|davon|erzeugnisse?|thereof|daarvan|op basis van|à base de|dérivés|glutenhaltig\p{L}*)(?!\p{L})|\p{L}erzeugnisse/iu;
 /** "i) Sellerie", "D Fisch", "4. Fisch" */
 const LETTERED = /^\W*[a-z\d]{1,2}(?!\p{L})\W*\p{L}+/iu;
 /**
@@ -117,13 +120,14 @@ const LETTERED = /^\W*[a-z\d]{1,2}(?!\p{L})\W*\p{L}+/iu;
 function isLegend(all: string[], at: number): boolean {
   const own = all[at] as string;
   if (own.length > 400) return false;
-  if (LEGAL.test(own)) return true;
+  if (LEGAL.test(own) || (OF_THEM.test(own) && own.search(SAID) >= 0)) return true;
   const said = (line: string) => {
     const kinds = [...line.matchAll(SAID)].map((m) => m[0].toLowerCase());
     return /\p{L}/u.test(line.replace(SAID, " ").replace(BESIDE, " ")) ? [] : kinds;
   };
   const kinds = new Set(said(own));
-  if (!kinds.size) return false;
+  const inOne = kinds.size;
+  if (!inOne) return false;
   for (const step of [-1, 1])
     for (let i = at + step, seen = 0; seen < 5; i += step) {
       const line = all[i];
@@ -132,7 +136,8 @@ function isLegend(all: string[], at: number): boolean {
       if (line.length > 2) seen++;
       for (const word of said(line)) kinds.add(word);
     }
-  return kinds.size > (LETTERED.test(own) ? 2 : 3);
+  // ("i) Sellerie", or "Fisch D, Milch G, Ei C" in one line)
+  return kinds.size > (LETTERED.test(own) || inOne > 2 ? 2 : 3);
 }
 
 /** A house or a song that is called like a dish: "das Restaurant Zur Forelle", "„Die Forelle“". */

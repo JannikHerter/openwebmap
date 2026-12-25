@@ -479,6 +479,8 @@ Gutschein 50,00 €`,
       ...["Abends Di - Sa 17:30 - 22:00 Uhr", "Abends von Dienstag bis Samstag", "Abendkarte"],
       ...["Abends: Di - Sa ab 17:30 Uhr", "Abends (Di-Sa 17:30-22 Uhr)", "Abends à la carte"],
       ...["Am Abend servieren wir", "Evenings from Tuesday to Saturday", "Tous les soirs"],
+      ...["Di - Sa 17:00 - 22:00 Uhr", "Von Dienstag bis Samstag ab 17:30 Uhr"],
+      ...["Wo - zo vanaf 17 uur", "Daily from 5 pm", "Du mardi au samedi à partir de 18h"],
       ...["Di - Sa ab 17 Uhr", "Täglich ab 17 Uhr", "Warme Küche ab 17:30 Uhr"],
       ...["ab 17:00 bis 22:00 Uhr"],
       ...["Ab 17 Uhr", "Ab 17:30 Uhr servieren wir", "From 5 pm", "Dinerkaart", "Für den Abend"],
@@ -512,6 +514,14 @@ Gutschein 50,00 €`,
     );
     const parts = `Karte\nMittagstisch 11:30 - 14:00 Uhr\n${four}\nCurry\nChicken Korma 9,50 €\nVorspeisen\nBruschetta 7,50 €\nHauptgerichte\nRostbraten 24,50 €`;
     expect(read(parts).slice(4)).toEqual(["lunch", "starter", "main"]);
+    // (when it is open in the evening, above the lunch dishes, or what goes on then)
+    for (const hours of ["Di - Sa ab 17 Uhr", "Abends ab 17:30 Uhr", "Täglich 17:00 - 22:00 Uhr"])
+      for (const noon of ["Mittagstisch", "Mittagstisch\nMo - Fr 11:30 - 14:00 Uhr"])
+        expect(read(`Karte\n${noon}\n${hours}\n${four}`), hours).toEqual(all("lunch"));
+    for (const event of ["Freitag ab 19 Uhr Livemusik", "Täglich ab 17 Uhr Happy Hour"])
+      expect(read(`Karte\nMittagstisch\n${four}\n${event}\nRostbraten 24,90 €`)).not.toContain(
+        "dinner",
+      );
     // (one of the menu's tabs)
     expect(read(`Start\nMittags\nPizza\nPasta\nSalate\nKontakt\nPizza\n${four}`)).toEqual(
       all("main"),
@@ -1600,9 +1610,20 @@ describe("dishes a page names", () => {
       "Allergene\nA Gluten\nC Eier\nD Fisch\nG Milch",
       "R Weichtiere (z.B. Muscheln, Fisch)",
       "Enthält Fisch",
+      "Kann Fisch enthalten",
+      "Bei Allergien gegen Nüsse, Fisch oder Milch sprechen Sie uns an",
+      "Please tell us if you are allergic to Fisch or nuts",
+      "Fisch D, Milch G, Ei C",
+      "Fisch und daraus gewonnene Erzeugnisse",
       "Der Verzehr von rohem Fisch und Eiern kann ein gesundheitliches Risiko darstellen",
     ])
       expect(found(list), list).toEqual([]);
+    for (const text of [
+      "Hausgemachtes Curry und regionale Erzeugnisse",
+      "Die Gewürze mahlen wir selbst und daraus entsteht unser Curry",
+      "Curry (glutenhaltig) mit Reis",
+    ])
+      expect(found(text), text).toEqual(["curry"]);
     // (dishes with the same words, on a menu without prices)
     const dishes =
       "Sushi mit Sesam\nTofu mit Sesam\nLachs mit Senf\nCurry mit Milch\nEnte mit Soja";

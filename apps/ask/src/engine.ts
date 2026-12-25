@@ -134,6 +134,23 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
   return weigh(site, site && tags?.likely ? undefined : tags);
 }
 
+const EVENINGS =
+  /täglich|jeden (tag|abend)|every (day|night|evening)|nightly|daily|dagelijks|elke (dag|avond)|tous les (jours|soirs)/iu;
+const WEEKDAY = [
+  ...["montag|monday|maandag|lundi", "dienstag|tuesday|dinsdag|mardi"],
+  ...["mittwoch|wednesday|woensdag|mercredi", "donnerstag|thursday|donderdag|jeudi"],
+  ...["freitag|friday|vrijdag|vendredi", "samstag|saturday|zaterdag|samedi"],
+  "sonntag|sunday|zondag|dimanche",
+];
+/** Whether "Jeden Freitag Live-Musik" is about then; the first Friday of a month may be another. */
+function isOnThen(quote: string, time: AskTime, now: Date): boolean {
+  if (EVENINGS.test(quote)) return true;
+  if (/monat|month|maand|mois|\d\.\s?\d|\d{4}/iu.test(quote)) return false;
+  return spansOf(time, now).every(({ from }) =>
+    new RegExp(`(?<!\\p{L})(${WEEKDAY[(from.getDay() + 6) % 7]})s?(?!\\p{L})`, "iu").test(quote),
+  );
+}
+
 function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean): Says {
   const read = (value: string, evidence: AskEvidence): Says => {
     const then = openThen(
@@ -210,7 +227,7 @@ const MADE_WITH =
   /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
 const NAMESAKE =
-  /seelachs|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
+  /seelachs|(wal|gold)fisch(?!\p{L})|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|fior di latte|(?<=\p{L}{3}["“”„»«' ]+)\p{L}+[- ]style(?!\p{L}|\s*bowl)|\p{L}+[- ]style(?=\s+(?!bowl)\p{L})|linsenwaffeln?|\p{L}+(alternative|ersatz)(?!\p{L})/giu;
 /** Nor are "Maultaschen" what a "Maultaschensuppe" is. */
 const IN_A_SOUP = /(?<!\p{L})(maultaschen|nudel|kn[öo]del|sp[äa]tzle)-?(?=suppe)/giu;
 /** No coffee is in a "Matcha Latte", but matcha is. */
@@ -327,12 +344,15 @@ const isEarly = (place: Known, stop: AskStop, clock: Clock) =>
  * "Linsenmayer" or "im Fischerviertel".
  */
 const SELLS =
-  "s|n|e|en|es|(er|r)?ia|(er)?ei|haus|house|hutte|stube|stuble|laden|imbiss|express|service|lieferservice|lieferdienst|rausch|liebhaber|bar|markt|braterei|bude|box|blitz|grill|kuche|kitchen|restaurant|lokal|manufaktur|bistro|cafe|eck|ecke|station|welt|world|king|factory|lounge|shop|werk|werkstatt|zeit|meister|mobil|truck|theke|kiosk|backerei|gerichte?n?|spezialitaten|variationen|teller|platten?|salate?|suppen?|kreationen";
+  "s|n|e|en|es|(er|r)?ia|(er)?ei|haus|house|hutte|stube|stuble|laden|imbiss|express|service|lieferservice|lieferdienst|rausch|liebhaber|bar|braterei|bude|box|blitz|grill|kuche|kitchen|restaurant|lokal|manufaktur|bistro|cafe|eck|ecke|station|welt|world|king|factory|lounge|shop|werk|werkstatt|zeit|meister|mobil|truck|theke|kiosk|backerei|gerichte?n?|spezialitaten|variationen|teller|platten?|salate?|suppen?|kreationen|rie|huis|boerderij|wirt|paradies|taxi|halle|heart|ista|palast|corner|point|garten|hut|company|club|ya";
 function promises(text: string, dish: string): boolean {
   const w = words(dish).trim();
   return (
     serves(text, dish) &&
-    new RegExp(`(?<! zu[rm]) (${w}(${SELLS})?|\\p{L}{3,}${w}(s|n|e|en)?) `, "u").test(words(text))
+    new RegExp(
+      `(?<! (zu[rm]|zu[rm] \\p{L}+en|a[mn]|gasthaus|gasthof|hotel|pension)) ((ham)?${w}(n?(${SELLS}))?|\\p{L}{3,}${w}(s|n|e|en)?) `,
+      "u",
+    ).test(words(text))
   );
 }
 
@@ -953,9 +973,18 @@ export class Engine {
     };
   }
 
-  private traits(place: Known, traits: AskTrait[], clock: Clock, look: Lookups): AskCheck[] {
+  private traits(
+    place: Known,
+    traits: AskTrait[],
+    clock: Clock,
+    look: Lookups,
+    time?: AskTime,
+  ): AskCheck[] {
     return traits.map(({ id, optional, not }) => {
       let says = checkTrait(place, id, clock.now);
+      // "live music tonight": somebody has to say that it is tonight
+      if (id === "liveMusic" && time && !time.optional && says.verdict === "yes")
+        if (!isOnThen(says.evidence?.quote ?? "", time, clock.now)) says = { verdict: "unknown" };
       const outdoors = kindsOf(place.tags).includes("amenity=biergarten");
       const beside = BESIDE[id]?.[outdoors ? "outdoors" : "indoors"];
       if (says.verdict === "unknown" && beside) {
@@ -986,7 +1015,7 @@ export class Engine {
         wish: { type: "dish", dish: stop.dish },
         ...checkDish(place, stop.dish, stop, clock),
       });
-    for (const trait of this.traits(place, stop.traits, clock, look)) {
+    for (const trait of this.traits(place, stop.traits, clock, look, stop.time)) {
       const check = inOne(trait, place, stop, clock.now);
       out.push(check);
       // (and the döner's proof is that line, too)
