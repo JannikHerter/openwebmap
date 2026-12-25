@@ -41,6 +41,9 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
   "barcelona-flow": "Barcelona",
   sct: "Catalonia",
+  saxony: "Saxony",
+  brandenburg: "Brandenburg",
+  "schleswig-holstein": "Schleswig-Holstein",
 };
 
 /**
@@ -100,6 +103,14 @@ const RADAR_GAPS: Record<string, Cell> = {
   cy: undefined, // outside the composite
   fo: undefined,
   va: undefined,
+};
+
+/**
+ * Served countries whose aerial photos `imagery-coverage.json` alone would get wrong: it only has
+ * outlines of areas with photos, and a source's area can take in a neighbour.
+ */
+const PHOTO_NOTES: Record<string, Cell> = {
+  va: "whole", // in Lazio's
 };
 
 function regionLists(): { served: string[]; timetables: string[] } {
@@ -182,6 +193,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     resolveSources(IMAGERY_SOURCES, outlines).flatMap((s) => s.source.regions),
   );
   const photos = (c: string): Cell => {
+    if (c in PHOTO_NOTES) return PHOTO_NOTES[c];
     const areas = Object.keys(outlines).filter((a) => a.slice(0, 2).toLowerCase() === c);
     const have = areas.filter((a) => withPhotos.has(a));
     return have.length ? (have.length === areas.length ? "whole" : "part") : undefined;
