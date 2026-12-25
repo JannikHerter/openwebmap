@@ -21,6 +21,11 @@ export interface IfMissed {
   stranded?: "midnight" | "night";
   /** The way on from this stop, without shapes. None: there is no way on within a day. */
   itinerary?: MotisItinerary;
+  /**
+   * With stops on the way (chain.ts) `itinerary` goes to the next of them. When the whole trip then
+   * arrives, all that comes after it included; none: that isn't known.
+   */
+  endTime?: string;
 }
 
 /**
@@ -38,13 +43,13 @@ const ms = (iso: string) => Date.parse(iso);
 /** Looked at per plan: a list of five connections has five to ten changes that can go wrong. */
 const MAX_CHANGES = 12;
 /** A change that fails less often than this isn't looked at: each search costs the server. */
-const MIN_CHANCE = 0.03;
+export const MIN_CHANCE = 0.03;
 /** Minutes after the trip's own arrival in which a way on is looked for first. */
 const FIRST_LOOK_MIN = 120;
 /** To another platform after missing a train; the search starts everywhere in the station. */
 const OTHER_PLATFORM_S = 120;
 /** What a lost connection counts at most, also with no way on at all. */
-const MAX_LOSS_MIN = 240;
+export const MAX_LOSS_MIN = 240;
 
 const LONG_DISTANCE = new Set([
   "HIGHSPEED_RAIL",
@@ -82,7 +87,7 @@ interface Change {
   slackMin: number;
 }
 
-const chanceOf = (c: Change) => lateChance(c.arriving.mode, c.slackMin);
+export const chanceOf = (c: Change) => lateChance(c.arriving.mode, c.slackMin);
 const runs = (it: MotisItinerary) => !it.legs.some((l) => l.cancelled === true);
 const isRide = (l: MotisLeg) => !!l.tripId;
 
@@ -125,7 +130,7 @@ export function stationOffsets({
 }
 
 /** The trip without what only the map needs: a plan has a dozen of them. */
-function compact(it: MotisItinerary): MotisItinerary {
+export function compact(it: MotisItinerary): MotisItinerary {
   const legs =
     it.legs[0]?.from.name === "START" && !it.legs[0].from.stopId ? it.legs.slice(1) : it.legs;
   const start = legs[0]?.startTime ?? it.startTime;
@@ -285,10 +290,10 @@ function lossMin(it: MotisItinerary, change: Change, ways: WaysOn): number | und
  * three changes of 3, 8 and 10 minutes lose an hour in one of four trips, none of them does
  * alone. One that hardly ever fails counts too when there is no way on before the next day.
  */
-const RISKY_MIN = 10;
-const COSTLY_LOSS_MIN = 30;
+export const RISKY_MIN = 10;
+export const COSTLY_LOSS_MIN = 30;
 /** A loss that wasn't looked at. */
-const UNKNOWN_LOSS_MIN = 30;
+export const UNKNOWN_LOSS_MIN = 30;
 
 /** The minutes missed changes cost on average. */
 export function expectedLoss(it: MotisItinerary, ways: WaysOn): number {
@@ -356,7 +361,10 @@ function localTime(at: number, timeZone: string): string {
 }
 
 /** See `IfMissed.stranded`. `way` null: there is no way on within a day. */
-function stranded(it: MotisItinerary, way: MotisItinerary | null): IfMissed["stranded"] {
+export function stranded(
+  it: MotisItinerary,
+  way: Pick<MotisItinerary, "endTime"> | null,
+): IfMissed["stranded"] {
   // MOTIS names the time zone of every stop, but not of the destination
   const tz = it.legs.findLast(isRide)?.to.tz;
   if (typeof tz !== "string" || !tz) return undefined;

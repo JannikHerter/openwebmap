@@ -2,9 +2,11 @@ import type { FeedsResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
+import { MAX_CHAIN_MS, planChain, type Trip, tripOf } from "./chain.ts";
 import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
+import type { LatLon } from "./geo.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
@@ -57,6 +59,14 @@ function remoteOf(c: { env?: unknown }): string | undefined {
 /** A plan waits this long at most, then 503: the apps say so, and give up by themselves at 15 s. */
 const MAX_WAIT_MS = 10_000;
 
+/**
+ * Trips with stops at once, and those across a country among them: each asks for up to 14 plans, one after the other. Ten at once made
+ * everyone else's plans four to six times as slow for 10 s
+ * (docs/data-sources/transit.md, "Stops on the way").
+ */
+const MAX_CHAINS = 4;
+const MAX_FAR_CHAINS = 2;
+
 /** A Tour to a goal starts at most this far (hiking time) from it: 4 h up, 4 h down. */
 const MAX_TOUR_HALF_S = 4 * 3600;
 /** A Stage's length (DIN time) asked for: from 1 h to a long day. */
@@ -70,6 +80,7 @@ export function createApp(deps: AppDeps): Hono {
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
   const maxPlans = deps.maxPlans ?? 16;
   const plans = new Line(maxPlans, Math.ceil(maxPlans / 2), deps.maxQueued ?? 64);
+  const chains = new Line(MAX_CHAINS, MAX_FAR_CHAINS, 16);
   // (no limit on those waiting: only the plans above ask)
   const searches = new Line(
     deps.maxSearches ?? MAX_SEARCHES,
@@ -103,18 +114,42 @@ export function createApp(deps: AppDeps): Hono {
     const sharing = ["preTransitModes", "postTransitModes", "directModes"].some((p) =>
       (params.get(p) ?? "").toUpperCase().includes("RENTAL"),
     );
-    if (!limits.plans.take(client) || (sharing && !limits.sharing.take(client)))
-      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
-    const from = parsePlace(params.get("fromPlace"));
-    const to = parsePlace(params.get("toPlace"));
-    const reach = from && to ? reachOf(from, to) : "near"; // (without both: a 400 at once)
-    const until = Date.now() + MAX_WAIT_MS;
     const { signal } = c.req.raw;
-    let leave: (() => void) | undefined;
+    const single = async (params: URLSearchParams, signal: AbortSignal) => {
+      const from = parsePlace(params.get("fromPlace"));
+      const to = parsePlace(params.get("toPlace"));
+      const reach = from && to ? reachOf(from, to) : "near"; // (without both: a 400 at once)
+      const until = Date.now() + MAX_WAIT_MS;
+      const leave = await plans.enter(reach, until, signal);
+      try {
+        return await plan({ ...deps, turn: turnsIn(searches, reach, until) }, params, signal);
+      } finally {
+        leave();
+      }
+    };
+    const chain = async (params: URLSearchParams, trip: Trip) => {
+      const { points } = trip;
+      const far = points.some((p, i) => i > 0 && reachOf(points[i - 1] ?? p, p) === "far");
+      const reach = far ? "far" : "near";
+      const inTime = AbortSignal.any([signal, AbortSignal.timeout(MAX_CHAIN_MS)]);
+      const leave = await chains.enter(reach, Date.now() + MAX_WAIT_MS, inTime);
+      const driveS = async (from: LatLon, to: LatLon, signal: AbortSignal) =>
+        (await deps.valhalla.route(from, to, "auto", signal))?.timeS;
+      try {
+        return await planChain({ plan: single, driveS }, params, trip, inTime);
+      } finally {
+        leave();
+      }
+    };
     try {
-      leave = await plans.enter(reach, until, signal);
-      const turn = turnsIn(searches, reach, until);
-      const res = await plan({ ...deps, turn }, params, signal);
+      const trip = tripOf(params);
+      // (a trip with stops is a plan per section, and counts as many)
+      const taken = Array.from({ length: trip ? trip.points.length - 1 : 1 }, () =>
+        limits.plans.take(client),
+      );
+      if (taken.includes(false) || (sharing && !trip && !limits.sharing.take(client)))
+        return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+      const res = await (trip ? chain(params, trip) : single(params, signal));
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) nameTrains(legs);
       planNotices(res.itineraries);
@@ -129,8 +164,6 @@ export function createApp(deps: AppDeps): Hono {
       console.error(`${new Date().toISOString()} plan failed:`, e instanceof Error ? e.message : e);
       const status = e instanceof ValhallaError || e instanceof MotisError ? 502 : 500;
       return c.json({ error: "plan failed" }, status);
-    } finally {
-      leave?.();
     }
   });
 
@@ -306,6 +339,7 @@ export function createApp(deps: AppDeps): Hono {
       // plans, and their searches in MOTIS
       plans: plans.status(),
       searches: searches.status(),
+      chains: chains.status(),
       sharing: deps.sharingStatus?.(),
       realtime: deps.realtime?.status(),
     });

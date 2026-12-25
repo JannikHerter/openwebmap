@@ -1742,6 +1742,80 @@ risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24
 A second search with 5 minutes more at every change found a better
 trip in 1 of 30 regional plans.
 
+## Stops on the way
+
+"To the doctor's, an hour there, then to the shop and home": `GET /api/transit/v6/plan` takes the stops
+between `fromPlace` and `toPlace` and answers whole trips (`src/chain.ts`).
+
+- `stops=lat,lon;lat,lon`: at most 4, more are refused with 422.
+- By a stop's number, in the format of the apps' links: `stay=1-60,2-20` (minutes),
+  `after=1-2026-12-28T10:00Z` (not leaving before), `by=…` (to be there by).
+- Each itinerary has all legs in one list and `sections: [{ legs, startTime, endTime, missing? }]`: that
+  many of the legs belong to the section to the next stop. `transfers` are the sections' together.
+- `missing`: no connection for this section. It has no legs, and the trip goes on after the time a car
+  takes. The other sections are planned as always, and the apps say which one is missing. Only a trip
+  without any connection is "no route".
+- A service from before it ignores `stops` and answers without `sections`: the apps see that and say that
+  the stops are left out.
+
+**One plan per section.** Each section is a plan like that of a trip without stops, with the same options
+(step-free, regional only, bikes aboard, fewer changes), from the time the first connection before it
+goes on until the last does. All connections of a section are used for all of the one before it, and only
+trips that no other beats stay (leaves later, arrives earlier, fewer changes). So the work grows with the
+stops and not with the combinations. "Arrive by" does the same from the destination backwards. If nothing
+can be there in time, or one had to leave before now, the trip is planned forwards and is late.
+Times are instants (UTC) all the way, so midnight and a change of the clock need no rule.
+
+- **Earlier and later** move the first section with a connection (the last one for "arrive by"), and the others are planned
+  from it. The cursor is `<section>[l]~<MOTIS' cursor>` (`l`: with walks up to 45 min).
+- **Missed changes** are followed to the destination: a missed train makes one late at the next stop, the
+  stay there moves, and with it the train after that. The first ride after a stop can be missed too.
+  `ifMissed.itinerary` is the way on to the next stop, `ifMissed.endTime` the arrival of the whole trip then
+  (none: not known). A long stay or a wait before the next train may take the delay in: then it costs nothing.
+- **Only walks to and from the stops.** Nobody knows whether a shared bike stands there in two hours, and a car left at
+  a station isn't at the next stop. The apps say so when such options are on.
+
+### Why not MOTIS' `via`
+
+MOTIS has `via` and `viaMinimumStay`. Measured against sections on 8 real trips (2026-12-28, 10:00, local stack):
+
+- It takes stop ids, not places: we would have to choose the station near the doctor's before we know what goes there,
+  and MOTIS doesn't know the walk to the door, which the stay then has to pay for.
+- It has no "not before" and no "be there by", and no answer when a single section has no connection.
+- It costs more: 330 to 6,090 ms of MOTIS' computing time per trip, sections 65 to 1,103 ms.
+- It arrived at the same time or later on 7 of the 8. On the eighth it was earlier only because it took
+  6 minutes off the stay for the walk.
+
+### What it costs
+
+One trip each on a busy 12-core PC, 2026-12-25, by `node apps/transit/scripts/chain.ts`. "Without" is the same trip without its stops,
+the rest with them, leaving at 9:00 and arriving by 18:00:
+
+| Trip | Without: MOTIS requests, its computing time | Leaving at | Arriving by |
+|---|---|---|---|
+| Bonn, 2 stops | 2, 0 ms (a walk) | 3 plans, 18, 123 ms | 5 plans, 26, 234 ms |
+| Berlin, 4 stops | 7, 183 ms | 5 plans, 31, 356 ms | 9 plans, 47, 806 ms |
+| Hamburg–Basel, 4 stops | 6, 499 ms | 8 plans, 44, 1,427 ms | 8 plans, 43, 1,810 ms |
+
+The Berlin trip took the service 0.9 s, Hamburg–Basel 1.6 s, and "arrive by" 1.7 and 2.1 s. The limits:
+
+- 4 stops, 14 plans and 25 s for one trip, 8 trips in an answer. What missed changes cost is only
+  looked up in the first 12 s. The work stops when the client is gone.
+- Each plan and search waits [in the same line](#how-many-searches-at-once) as everyone's, one at a time for a trip, and
+  each section counts as a plan of [the client's limit](../decisions/0030-limits-per-client.md).
+- 4 trips with stops at once, 2 of them across a country. 16 of each kind wait, up to 10 s ("busy", 503).
+
+Ten trips with 4 stops at the same moment, and what 16 plans without stops (12 near, 4 far) took meanwhile, one
+every 250 ms. One round each, so only the big differences mean something:
+
+| Meanwhile | All others, median / slowest 10 % from | The trips with stops, median / slowest |
+|---|---|---|
+| nothing | 0.2 / 0.5 s | |
+| 10 far trips without stops | 1.1 / 1.8 s | |
+| 10 in Berlin | 0.6 / 0.9 s | 5.9 / 8.1 s |
+| 10 from Hamburg to Basel | 0.4 / 0.9 s | 9.9 / 13.1 s, 2 of the 10 "busy" |
+| 10 in Berlin, without the limit of 4 at once | 2.8 / 3.7 s | 10.0 / 10.2 s |
+
 ## Bikes
 
 "Take my bike along" (web `bikes=1`, the same label on Android) asks MOTIS for trips that carry
@@ -2098,7 +2172,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   Baden-Württemberg 542 of 57,724 such pairs are more than 400 s apart by street. Wheelchair
   plans, hikes and Tours only have these and the feeds' links. A change the feed forbids
   (`transfer_type` 3, none in the files of DE, NL, LU and CH) isn't known to MOTIS and may get a walk.
-- **Via points** are ignored for public transport (start → destination only).
+- **[Stops on the way](#stops-on-the-way):** at most 4, and without shared vehicles or park and ride.
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.
 - **Fares:** a label or an estimate only (see "Fares and every N min"); German single fares
