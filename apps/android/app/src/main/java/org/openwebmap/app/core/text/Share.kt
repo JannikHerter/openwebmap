@@ -12,6 +12,7 @@ import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingSettings
 import org.openwebmap.app.core.place.overtureParams
@@ -103,6 +104,10 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
         val w = params["tw"]?.toDoubleOrNull()
         val ev = params["ev"]?.toIntOrNull()
         val vehicle = Vehicle.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["veh"] } ?: Vehicle.CAR
+        val range = ev?.takeIf { it in 50..1000 } ?: 0
+        // a link with another range is about another car: ours says nothing about its battery
+        // (a truck's link has no range to compare)
+        if (vehicle != o.vehicle || (vehicle == Vehicle.CAR && range != o.evRangeKm)) o = o.anyVehicle(vehicle)
         o = o.copy(
             vehicle = vehicle,
             avoidTolls = "tolls" in avoid,
@@ -110,7 +115,7 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
             avoidPlanned = "planned" in avoid,
             truckHeightM = h?.takeIf { it in 1.5..5.0 } ?: o.truckHeightM,
             truckWeightT = w?.takeIf { it in 2.0..60.0 } ?: o.truckWeightT,
-            evRangeKm = ev?.takeIf { it in 50..1000 } ?: 0,
+            evRangeKm = range,
             eco = vehicle != Vehicle.SCOOTER && params["eco"] == "1",
         )
         if (o.evRangeKm > 0) {

@@ -419,19 +419,24 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   both when they differ from these (`evs=`, `evr=`), as its stops were planned with them.
 - A stop is looked for in the last 40 % of the way the car gets without touching the reserve. It
   counts on charging to 80 %, because every car gets slow above that. Where there is no charger
-  on that stretch, it looks as far as a full battery goes, and then for an earlier one. The last
-  stop charges above 80 % too when that saves another stop.
+  on that stretch, it looks as far as a full battery goes, and then for an earlier one (for the
+  first stop the other way round: getting further then uses up the reserve). The last stop
+  charges above 80 % too when that saves another stop.
 - With less than twice the reserve at the start, up to half of the charge may be used to get to
   the first charger, if there is none before. The plan says when the charge drops below the
   reserve.
 - Each stop shows the charge on arrival and when driving on, in steps of 5 %: the plan knows the
-  range the driver typed, not the car. Charging takes what the next leg needs, at the charger's
-  power up to 150 kW, above 80 % at 50 kW at most.
+  range the driver typed, not the car's use on this road. Charging takes what the next leg needs,
+  at the charger's power up to 150 kW, above 80 % at 50 kW at most.
 - Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)
   within 1.5 km of the route, the most powerful first, then the nearest; ones the live
   feeds report as fully taken only as a last resort.
+- An [own electric car](#own-vehicles) changes three things. Only chargers with one of its plugs
+  count (a car with nothing but Type 2: from 11 kW). The size of its battery replaces the assumed
+  20 kWh per 100 km in the charging time. And it charges at 70 % of its fastest charging, since
+  that is reached only for a while.
 - That endpoint has a per-client rate limit of its own (60 at once, then one a second), not
   shared with the place cards' lookups: browsing places doesn't stop a trip from being planned.
 - The suggested stops are drawn on the map, numbered as in the list.
@@ -444,3 +449,31 @@ for charging stops and shows kWh. The fuel selection stays on the device. Both c
 apply the [same assumptions](../android.md#car-energy-estimates) to the distance and
 duration of each manoeuvre. The separate fuel-saving option caps speed at 100 km/h
 (Valhalla `top_speed`).
+
+### Own vehicles
+
+"Add your vehicle" in the route options saves a car, motorcycle, moped or truck by name (web
+`directions/vehicles.ts`, Android `core/model/OwnVehicle.kt`): a car with its engine, an electric
+one also with its range, plugs, and if the driver knows them the usable battery and the fastest
+charging, a truck with its height and weight. Choosing it fills in the route options, so the rest
+of the app needs to know nothing about it. The list of charging stations offers a filter for its
+plugs. It isn't on from the start, because it hides stations whose plugs OSM doesn't say.
+
+Vehicles stay on the device (`localStorage`, Android's settings). A link has only what it had
+before, the range or a truck's size. Opening one with another range is about someone else's car:
+the plan then uses the usual plug and battery.
+
+### Why there is no list of car models
+
+A list to choose the car from would save typing, but only if its figures can be trusted. Checked
+in December 2026:
+
+- [open-ev-data](https://github.com/open-ev-data/open-ev-data-dataset) 1.24.0 has a fitting
+  licence (CDLA-Permissive-2.0) but not the coverage. Of its 1,189 vehicles 781 are marked as sold
+  in one of nine large European markets, of 151 models. There is no Kia and no Opel among them, and
+  707 have a WLTP range. It doesn't say where a single figure is from: 262 vehicles name nothing but
+  a manufacturer's home page. All its changes are by one author, from one week in December 2025.
+- The EEA's [monitoring of new cars' CO₂ emissions](https://www.eea.europa.eu/en/datahub/datahubitem-view/fa8b1229-3db6-495d-b18e-9c9b3267c02b)
+  (Regulation (EU) 2019/631) covers the cars really registered in the EU, and the EEA's legal
+  notice allows reuse with attribution. It was not reachable on 25 December 2026 (HTTP 503), so
+  what it says about consumption and range, and for how many models, is still to be measured.

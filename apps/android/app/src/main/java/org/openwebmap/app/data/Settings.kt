@@ -14,7 +14,9 @@ import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.model.CarFuel
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.chosen
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.text.DistanceUnits
@@ -58,6 +60,8 @@ data class Prefs(
     val routeOptions: RouteOptions = RouteOptions(),
     /** For local estimates only. An electric range takes precedence. */
     val carFuel: CarFuel = CarFuel.PETROL,
+    /** The user's own cars and other vehicles. */
+    val vehicles: List<OwnVehicle> = emptyList(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
     /** Follow the position from above with north at the top during guidance. */
@@ -80,6 +84,9 @@ data class Prefs(
     /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
     val updateCheck: Boolean = true,
 ) {
+    /** The chosen one of [vehicles]; null: any of a kind. */
+    val vehicle: OwnVehicle? get() = vehicles.chosen(routeOptions, carFuel)
+
     /** The options a route is asked for with (the step-free setting included). */
     val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
 
@@ -202,6 +209,8 @@ class Settings(context: Context) {
             fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
             carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
+            vehicles = store.getString("vehicles", null)
+                ?.let { runCatching { Json.decodeFromString<List<OwnVehicle>>(it) }.getOrNull() }.orEmpty(),
             simulate = store.getBoolean("simulate", false),
             navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
@@ -253,6 +262,7 @@ class Settings(context: Context) {
             putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putString("carFuel", p.carFuel.name)
+            putString("vehicles", Json.encodeToString(p.vehicles))
             putBoolean("simulate", p.simulate)
             putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)
