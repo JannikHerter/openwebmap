@@ -84,8 +84,14 @@ describe("outsideTransitCoverage", () => {
       country: "pl",
       gap: "noTrainsOrWarsawMetro",
     });
-    expect(partialTransitCoverage([paris, milan])).toEqual({ country: "it", gap: "noTrains" });
-    expect(partialTransitCoverage([madrid, lisbon])).toEqual({ country: "pt", gap: "noTrains" });
+    expect(partialTransitCoverage([paris, milan])).toEqual({
+      country: "it",
+      gap: "noTrainsOrMetros",
+    });
+    expect(partialTransitCoverage([madrid, lisbon])).toEqual({
+      country: "pt",
+      gap: "noTrainsOrMetros",
+    });
     expect(partialTransitCoverage([paris, madrid])).toEqual({ country: "fr", gap: "some" });
   });
 

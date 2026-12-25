@@ -136,7 +136,7 @@ describe("transit-feeds.jsonl", () => {
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
       "merged 328",
-      "prepare 386",
+      "prepare 388",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -501,8 +501,16 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { url: `${host}/old.zip`, format: "GTFS", last_modified: "2026-11-02" },
       { url: `${host}/doc.pdf`, format: "PDF", last_modified: "2026-12-20" },
     ];
+    // the portal's own zip of them all, and a file without an address
+    const all = {
+      url: `${host}/all.zip`,
+      format: "ZIP",
+      last_modified: "2026-12-03",
+      downloadall_metadata_modified: "2026-12-02",
+    };
+    const gone = { url: "", format: "ZIP", last_modified: "2026-12-04" };
     files["/api/3/action/package_show?id=set"] = {
-      body: Buffer.from(JSON.stringify({ result: { resources } })),
+      body: Buffer.from(JSON.stringify({ result: { resources: [...resources, all, gone] } })),
     };
     files["/api/1/datasets/set/"] = { body: Buffer.from(JSON.stringify({ resources })) };
     // (no folder for December yet)

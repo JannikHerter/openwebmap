@@ -46,8 +46,8 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    another name behind it "rail=2 Irish Rail", for a file that names its lines "rail".
    **Coaches coded as plain buses** (route_type 3, local transport too) likewise: an operator's file
    with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
-   headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column a name
-   MOTIS doesn't read, and it shows the last stop. In every file, a trip whose headsign is a code by
+   headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column and the
+   stops' own headsigns a name MOTIS doesn't read, and it shows the last stop. In every file, a trip whose headsign is a code by
    its shape ("5802", "R462-03-R", "310_1-4_Retour": is_code) loses it, for the same reason.
    **DELFI codes the long-distance trains of small operators as regional rail** (106), all on a
    line "DRF" (DELFI_LONG_DISTANCE). They get their operator's class, or 102, and its name:
@@ -634,14 +634,14 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
     them), as blanks around one and the line in front of it with an arrow ("197 -> Cm. Wolski", all of
     Warsaw's; `line_names`: route_id → name). A stop's own headsign that is only blanks goes too: MOTIS shows it instead of
-    the trip's (all of Rome's metro). `headsigns`: another name for that column. Adds the stops of the trips in
+    the trip's (all of Rome's metro). `headsigns`: a column's name and another one for it. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
     around them, which MOTIS takes for a part of the id: Renfe pads those of trips.txt, but not the
     same ones in stop_times.txt (15 % of its trains had no stops). Line ids lose them always, as in
     classify_routes: Renfe pads those of routes.txt, and MOTIS had 78 of its 130,290 trains.
     Returns (rows, kept)."""
     first = src.readline()
-    dst.write(first.replace(b"trip_headsign", headsigns) if headsigns else first)
+    dst.write(first.replace(*headsigns) if headsigns else first)
     head = header(first)
     col = head.index("trip_id")
     sign = head.index("trip_headsign") if codes is not None and "trip_headsign" in head else None
@@ -1153,6 +1153,9 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                   else "    not every headsign is a train number any more: trip_headsign stays")
         # (a column name MOTIS doesn't know: it then shows the last stop)
         headsigns = b"trip_short_name" if numbers else b"trip_headsign_code" if no_headsigns else None
+        renamed = {"trips.txt": (b"trip_headsign", headsigns)} if headsigns else {}
+        if no_headsigns:
+            renamed["stop_times.txt"] = (b"stop_headsign", b"stop_headsign_code")
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
@@ -1176,7 +1179,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     print(f"    {white} white lines have no colour now")
             elif (keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt")
                   or name == "trips.txt"
-                  or not_by_bus and name == "stop_times.txt"):
+                  or (not_by_bus or no_headsigns) and name == "stop_times.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     src = io.BufferedReader(raw, 1 << 20)
                     # SNCF's numbers are the trains' names: better as a headsign than nowhere
@@ -1185,7 +1188,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                                   for r in read_rows(z, "routes.txt")} if codes is not None else None
                     rows, kept = filter_rows(
                         src, dst, lambda t: keep is None or t in keep,
-                        moved if name == "trips.txt" else None, headsigns if name == "trips.txt" else None,
+                        moved if name == "trips.txt" else None, renamed.get(name),
                         not_by_bus if name == "stop_times.txt" else (), not_bus, codes,
                         # (both files, or the ids no longer match; of a frequencies row MOTIS trims it)
                         keep is not None and name != "frequencies.txt", line_names)
