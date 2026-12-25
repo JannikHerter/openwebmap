@@ -2590,8 +2590,12 @@ open class AppFlowTest : AppTest() {
         waitForTag("filePanel")
         // nothing is sent before the user asks for it
         assertEquals(0, fakeHttp().trackRequests.size)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.locate() }
+        compose.waitUntil(5_000) { vm.ui.value.following }
         tap("fileFollow:BIKE")
         waitForTag("routeSummary")
+        // the map shows the route, and the next position doesn't pull it away
+        assertFalse(vm.ui.value.following)
         assertEquals(TravelMode.BIKE, vm.prefs.value.mode)
         assertTrue(fakeHttp().trackRequests.any { "\"costing\":\"bicycle\"" in it })
         // the file stays: under the trip, and one step back
@@ -2686,6 +2690,22 @@ open class AppFlowTest : AppTest() {
         waitForText("Mail")
         pressBack()
         waitForTag("fileCard")
+        // that was in the other app's task: it is also there when the app is opened from its icon
+        scenario!!.close()
+        launch()
+        waitForTag("fileCard")
+        waitForText("Mail")
+    }
+
+    @Test
+    fun aFileWithoutPositionsIsReviewedAlsoOverALongList() {
+        val many = List(40) { SavedPlace(Place("node/$it", "Place $it", LngLat(6.9 + it / 1000.0, 50.9))) }
+        app.container.places.update { it.copy(saved = many) }
+        launch()
+        vm().open("Köln.csv" to "Title,Note,URL\nNirgendwo,,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x2")
+        waitForTag("importDialog")
+        assertEquals(Panel.SAVED, vm().ui.value.panel)
+        assertEquals(0, shown("filePanel"))
     }
 
     @Test

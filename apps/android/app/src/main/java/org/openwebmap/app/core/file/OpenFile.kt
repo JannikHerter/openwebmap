@@ -25,6 +25,9 @@ class OpenFile(val read: Imported, val name: String, val places: List<Place>) {
     fun numberOf(shape: Shape): Int = drawing.filter { it.isTrack == shape.isTrack }.indexOf(shape) + 1
 }
 
+/** The opened file and the track or area that is selected in it. */
+data class OpenedFile(val file: OpenFile, val shape: Int?)
+
 val Shape.isTrack: Boolean get() = lines.isNotEmpty()
 
 private val ENDING = Regex("\\.\\w+$")

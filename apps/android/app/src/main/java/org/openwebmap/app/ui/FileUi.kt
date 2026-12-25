@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -135,8 +136,6 @@ internal fun OpenFileButton(vm: AppViewModel) {
             Text(stringResource(R.string.openFile), Modifier.padding(start = 8.dp))
         }
         Hint(stringResource(R.string.fileHint))
-        // (a list without positions was opened: the importer reviews it)
-        FileImportStatus(vm)
     }
 }
 
@@ -197,6 +196,8 @@ private val NO_FILE = org.maplibre.geojson.FeatureCollection.fromFeatures(emptyL
 @Composable
 fun FilePanel(vm: AppViewModel) {
     val shown by vm.file.collectAsStateWithLifecycle()
+    // (the app can be open twice, in another app's task too: closed in the other one)
+    if (shown == null) LaunchedEffect(Unit) { vm.closeFile() }
     val (file, selected) = shown ?: return
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val drawing = file.drawing
@@ -205,6 +206,8 @@ fun FilePanel(vm: AppViewModel) {
         PanelHeader(file.name, onBack = { vm.back() }, actions = {
             IconButton(onClick = vm::closeFile, Modifier.testTag("fileClose")) { OwmIcon(R.drawable.ic_close, stringResource(R.string.fileClose)) }
         })
+        // (not in the list, which drops what is scrolled out of view)
+        Box(Modifier.padding(horizontal = 16.dp)) { FileImportStatus(vm) }
         LazyColumn(Modifier.fillMaxWidth().testTag("fileContents")) {
             item(key = "summary") {
                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -231,7 +234,6 @@ fun FilePanel(vm: AppViewModel) {
                         OwmIcon(R.drawable.ic_star, null, size = 18.dp)
                         Text(stringResource(R.string.fileSavePlaces), Modifier.padding(start = 8.dp))
                     }
-                    FileImportStatus(vm)
                 }
             }
             if (drawing.size > 1) {

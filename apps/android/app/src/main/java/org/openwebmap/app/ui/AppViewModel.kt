@@ -213,7 +213,9 @@ import org.openwebmap.app.core.trip.parseJunctionNumbers
 import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.openwebmap.app.core.file.OpenFile
+import org.openwebmap.app.core.file.OpenedFile
 import org.openwebmap.app.core.file.TrackProfile
 import org.openwebmap.app.core.file.boundsOf
 import org.openwebmap.app.core.file.followable
@@ -3020,13 +3022,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- a file to look at (web: src/file) -------------------------------------------------------
 
-    /** The opened file and the track or area that is selected in it. */
-    data class FileUi(val file: OpenFile, val shape: Int?)
-
-    private val _file = MutableStateFlow<FileUi?>(null)
-
-    /** Stays on the map until it is closed. Not stored: gone when the app is ended. */
-    val file: StateFlow<FileUi?> = _file.asStateFlow()
+    private val _file = c.openedFile
+    val file: StateFlow<OpenedFile?> = _file.asStateFlow()
 
     /** A file on its way: being read, or why it can't be shown. */
     sealed interface FileOpening {
@@ -3070,15 +3067,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Looks at what an import has read, instead of saving its places. */
     fun showImported(read: Imported) {
-        val opened = openFile(importNames, read, places.value.saved) ?: return
-        closeImport()
-        show(opened)
+        show(openFile(importNames, read, places.value.saved) ?: return)
     }
 
     private fun show(opened: OpenFile) {
-        forgetImport()
+        // (also a review that was left open: it is of other files)
+        closeImport()
         forgetHeights()
-        _file.value = FileUi(opened, opened.firstTrack)
+        _file.value = OpenedFile(opened, opened.firstTrack)
         showFile()
     }
 
@@ -3086,12 +3082,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showFile() {
         val shown = _file.value?.file ?: return
         push(Panel.FILE)
-        // the file, not where the phone is: no longer following it
-        _ui.update { it.copy(following = false) }
         fitFile(shown.drawing, shown.places.map { it.lngLat })
     }
 
     private fun fitFile(shapes: List<Shape>, points: List<LngLat> = emptyList()) {
+        // the file, not where the phone is: no longer following it
+        _ui.update { it.copy(following = false) }
         boundsOf(shapes, points)?.let { _camera.trySend(CameraCommand.Fit(it)) }
     }
 
@@ -3128,11 +3124,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _fileHeights = MutableStateFlow<Map<Shape, TrackHeights>>(emptyMap())
     val fileHeights: StateFlow<Map<Shape, TrackHeights>> = _fileHeights.asStateFlow()
-    private var heightsWork = SupervisorJob()
+    private var heightsWork = heightsScope()
+
+    private fun heightsScope() = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
 
     private fun forgetHeights() {
         heightsWork.cancel()
-        heightsWork = SupervisorJob(viewModelScope.coroutineContext[Job])
+        heightsWork = heightsScope()
         _fileHeights.value = emptyMap()
     }
 
@@ -3142,7 +3140,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (known != null && known.load != Load.ERROR) return
         fun set(heights: TrackHeights) = _fileHeights.update { it + (shape to heights) }
         set(TrackHeights(Load.LOADING, known?.own))
-        viewModelScope.launch(heightsWork) {
+        heightsWork.launch {
             val samples = withContext(c.compute) { sample(shape.lines) }
             val own = withContext(c.compute) { samples.heightsM?.let { profileOf(samples, it) } }
             set(TrackHeights(Load.LOADING, own))
@@ -3171,6 +3169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 tripTime = null, arriveBy = false, linkOptions = null, tripOnly = false, outing = null,
+                following = false, // a moving position must not pull the map away from the route
             )
         }
         push(Panel.DIRECTIONS)

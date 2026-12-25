@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -24,6 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import okhttp3.Call
 import org.openwebmap.app.core.api.FileDownloads
+import org.openwebmap.app.core.file.OpenedFile
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.withRecent
@@ -274,6 +276,11 @@ class AppContainer(
     /** The maps on the screens, for landmarks at turns. */
     val mapPois = org.openwebmap.app.map.MapPois()
     private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }
+    /**
+     * The file somebody looks at (ui/FileUi.kt). Not an activity's: another app opens a file in its own
+     * task, and it is still there when the app is opened from its icon. Not stored: gone when the app is ended.
+     */
+    val openedFile = MutableStateFlow<OpenedFile?>(null)
     val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
 
     /** The live location share this phone runs (ADR 0009). */
