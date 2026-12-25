@@ -128,10 +128,12 @@ describe("CIFS", () => {
   });
 
   it("leaves out a line it can't read", () => {
-    expect(parse({ ...closed, polyline: "45.6 -0.8 x 45.7 -0.8" })).toEqual([]);
-    expect(parse({ ...closed, polyline: undefined })).toEqual([]);
+    const ids = (polyline?: string) =>
+      parse({ ...closed, polyline }, { ...closed, id: "good" }).map((s) => s.id);
+    expect(ids("45.6 -0.8 x 45.7 -0.8")).toEqual(["good"]);
+    expect(ids(undefined)).toEqual(["good"]);
     // one number missing: the rest would be read as "lon lat"
-    expect(parse({ ...closed, polyline: "45.60 -0.80 45.601 45.602 -0.80" })).toEqual([]);
+    expect(ids("45.60 -0.80 45.601 45.602 -0.80")).toEqual(["good"]);
     expect(() => parseCifs(Buffer.from('{"error":"gone"}'))).toThrow("no incidents");
   });
 
@@ -149,6 +151,21 @@ describe("CIFS", () => {
     expect(parseCifs(body).map((s) => s.id)).toEqual(["good"]);
   });
 
+  it("fails for a file in which no record can be read", () => {
+    const { polyline: line, ...renamed } = closed;
+    const jam = { ...closed, type: "JAM" };
+    const body = (...list: unknown[]) => Buffer.from(JSON.stringify(list));
+    expect(() => parseCifs(body({ ...renamed, line }, null, jam))).toThrow("none of 2 incidents");
+    // nothing is closed, or drivers' reports only
+    expect(parseCifs(body())).toEqual([]);
+    expect(parseCifs(body(jam))).toEqual([]);
+  });
+
+  it("takes a number as an id", () => {
+    const body = Buffer.from(JSON.stringify([{ ...closed, id: 7 }]));
+    expect(parseCifs(body)).toEqual(parse(closed));
+  });
+
   it("tells works, hazards and what drivers report apart", () => {
     const kind = (i: CifsIncident) => parse({ ...closed, ...i })[0]?.kind;
     // (a collapsed roof, 1633_1)
@@ -159,11 +176,16 @@ describe("CIFS", () => {
     for (const type of ["JAM", "POLICE", "CHIT_CHAT"]) expect(kind({ type })).toBeUndefined();
   });
 
-  it("goes by a different road number, not by a street's name", () => {
+  it("goes by the road's number or the street's name", () => {
     const road = (street: string) =>
       siteItems("charente-maritime", parse({ ...closed, street }), NOW)[0]?.road;
     expect(road("D225e2")).toEqual({ number: "D225E2" });
-    expect(road("Rue de la Barbotière")).toEqual({});
+    // a slip road: no name of a street, and the map may not number it
+    expect(road("D735eb1")).toEqual({});
+    expect(road("Rue de la Barbotière")).toEqual({ text: "Rue de la Barbotière" });
+    expect(siteItems("zagreb", parseCifs(fixture("zagreb.json")), NOW)[0]?.road).toEqual({
+      text: "Velika cesta",
+    });
   });
 
   it("fails a poll of a department file that stopped", async () => {
@@ -183,8 +205,13 @@ describe("CIFS", () => {
     expect((await poll("2026-12-26T07:00:00Z", written)).itemCount).toBeGreaterThan(0);
     await expect(poll("2026-12-26T09:00:00Z", written)).rejects.toThrow("last written");
     // without the header nobody knows
-    const undated = await poll("2027-01-20T12:00:00Z", {});
+    stubFetch(() => new Response(new Uint8Array(fixture("zagreb.json"))));
+    const { ctx, logs } = pollContext("2027-01-20T12:00:00Z");
+    const source = createZagrebSource();
+    const undated = await source.poll(ctx);
     expect(undated.itemCount).toBeGreaterThan(0);
     expect(undated.dataAt).toBeUndefined();
+    await source.poll(ctx);
+    expect(logs.filter((l) => l.includes("no date"))).toHaveLength(1);
   });
 });

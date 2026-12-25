@@ -636,14 +636,13 @@ another number (the Velika cesta twice, the D735eb1, D225e2 and D226e2, the Rue 
 None is on a wrong road. The one that isn't placed is the Rue de Saintonge in Les Églises-d'Argenteuil: its middle is
 missing among the map's open roads, a match would lead round it.
 
-What closes a road: `ROAD_CLOSED` with a direction, a line and an end. Shown only: every other type,
+What closes a road: `ROAD_CLOSED` with a direction, a line, a start and an end. Shown only: every other type,
 a `schedule` (some hours of the day), a direction that is neither `BOTH_DIRECTIONS` nor
 `ONE_DIRECTION`. A penalty only: a text with "Phase" and a number (phases 1, 2 and 3 of "Travaux réseaux
 eaux potables" had the same dates, though they follow each other), and pipes or cables along more than
-a kilometre. What drivers report (`JAM`, `POLICE`, `CHIT_CHAT`) is left out, and so is a malformed record.
-A different road number contradicts a match (["The road's name and number"](#the-roads-name-and-number)), a
-different street name doesn't: the lines are exact, and by name six right closures would go (the ones
-above) and no wrong one.
+a kilometre. What drivers report (`JAM`, `POLICE`, `CHIT_CHAT`) is left out, and so is a malformed record;
+when no record can be read, the poll fails. A different street name or road number contradicts a match
+(["The road's name and number"](#the-roads-name-and-number)): none of the 37 goes.
 
 Quirks:
 
@@ -657,7 +656,8 @@ Quirks:
   much older: the penalty for a record untouched for a year hardly works there. The D152e1, closed
   since February 2025, is closed for the router.
 - Charente-Maritime's streets carry the part of the road: "D212e2" is a road of its own, "D735eb1"
-  a slip road of the D735.
+  a slip road of the D735. Only the number before the "e" is compared with the map's: a D226e2 on
+  the "D 226E3" counts as the same road.
 
 ### Traffic state of Barcelona (ES) — `barcelona-flow`
 
@@ -1140,10 +1140,10 @@ compares the matched edges with the record, and a closure on another road is sho
 (`notPlaced`):
 
 - **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
-  three German states and Berlin, and Charente-Maritime. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
+  three German states, Berlin and Charente-Maritime. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
   Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
   no number or the other road's. A ramp in the other sources can only speak for a closure.
-- **A different street name** contradicts for the three states and Berlin, unless the number, or its letter where
+- **A different street name** contradicts for the three states, Berlin, Zagreb and Charente-Maritime, unless the number, or its letter where
   the record has only that, agrees or any edge of the line carries the name. The comparison is loose:
   case, accents, "Str.", "Alte" and "Verlängerte", initials and one wrong letter don't matter
   ("Moorchausee"). A record without a street name, or a road without one, contradicts nothing.

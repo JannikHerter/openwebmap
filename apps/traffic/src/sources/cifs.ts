@@ -23,8 +23,8 @@ import type { SourceInfo, SourceSnapshot, TrafficSource } from "./types.ts";
  *   the same dates ("Travaux réseaux eaux potables Phase 2") though they follow each other, and a
  *   road's number may carry the part it is of ("D212e2", "D735eb1"). 46 of 65 records had the same
  *   `updatetime`: "untouched for a year" (`siteItems`) says little here.
- * - The lines are exact, and many roads have no name in the map or another one: only a different
- *   road number speaks against a match (`contradicts`), not a street's name.
+ * - Zagreb's records name the street only, Charente-Maritime's the street or the road's number:
+ *   either can speak against a match (`contradicts`).
  */
 
 export interface CifsIncident {
@@ -50,11 +50,14 @@ const TEXTS = [
   ...["starttime", "endtime", "expectedStartTime", "expectedEndTime"],
 ];
 
-/** Whether a record is one: a single malformed one must not cost all the others. */
-function isIncident(i: unknown): i is CifsIncident {
-  if (typeof i !== "object" || i === null) return false;
-  const record = i as Record<string, unknown>;
-  return TEXTS.every((key) => record[key] == null || typeof record[key] === "string");
+/** The record, undefined for a malformed one: a single one must not cost all the others. */
+function incidentOf(entry: unknown): CifsIncident | undefined {
+  const i = (entry as { incident?: unknown } | null)?.incident ?? entry;
+  if (typeof i !== "object" || i === null) return undefined;
+  const record: Record<string, unknown> = { ...i };
+  if (typeof record.id === "number") record.id = String(record.id);
+  const readable = TEXTS.every((key) => record[key] == null || typeof record[key] === "string");
+  return readable ? (record as CifsIncident) : undefined;
 }
 
 /** Water, power and gas are laid metre by metre: nobody digs up more than this at once. */
@@ -110,11 +113,15 @@ export function parseCifs(body: Buffer): Site[] {
   const feed = JSON.parse(body.toString("utf8")) as unknown;
   const list = Array.isArray(feed) ? feed : (feed as { incidents?: unknown })?.incidents;
   if (!Array.isArray(list)) throw new Error("no incidents in the answer");
-  return list.flatMap((entry): Site[] => {
-    const i: unknown = entry?.incident ?? entry;
-    if (!isIncident(i) || REPORTS.has(i.type ?? "")) return [];
-    const line = lineOf(i.polyline);
-    if (line.length === 0) return [];
+  let unreadable = 0;
+  const sites = list.flatMap((entry): Site[] => {
+    const i = incidentOf(entry);
+    if (i && REPORTS.has(i.type ?? "")) return [];
+    const line = lineOf(i?.polyline);
+    if (!i || line.length === 0) {
+      unreadable++;
+      return [];
+    }
     const start = Date.parse(i.starttime ?? i.expectedStartTime ?? "");
     const end = Date.parse(i.endtime ?? i.expectedEndTime ?? "");
     const street = i.street?.trim() ?? "";
@@ -139,8 +146,12 @@ export function parseCifs(body: Buffer): Site[] {
     if (i.subtype === "ROAD_CLOSED_CONSTRUCTION") site.cause = "constructionWork";
     // ("D212e2" is a road of its own, "D735eb1" only a slip road of the D735)
     if (/^[DN]\d+(e\d+)?$/i.test(street)) site.road = street.toUpperCase();
+    else if (street && !/^[DN]\d+\w*$/i.test(street)) site.street = street;
     return [site];
   });
+  // the format has changed: an empty answer would open every closed road
+  if (unreadable && !sites.length) throw new Error(`none of ${unreadable} incidents is readable`);
+  return sites;
 }
 
 /** Zagreb writes its file every 3 minutes, changed or not. */
@@ -160,12 +171,17 @@ function cifsSource(
   verify: (file: SiteFile, sites: readonly Site[], now: number) => number | undefined,
 ): TrafficSource {
   const file = new SiteFile(url, parseCifs);
+  let toldUndated = false;
   return {
     info: { ...info, provides: ["events", "closures"] },
     async poll(ctx): Promise<SourceSnapshot> {
       const sites = await file.read(ctx.userAgent);
       const now = ctx.now();
       const dataAt = verify(file, sites, now);
+      if (dataAt === undefined && !toldUndated) {
+        toldUndated = true;
+        ctx.log(`${info.id}: the file has no date, nobody would notice that it stopped`);
+      }
       const snapshot = await applyItems(siteItems(info.id, sites, now), ctx, info.id);
       return dataAt === undefined ? snapshot : { ...snapshot, dataAt };
     },
