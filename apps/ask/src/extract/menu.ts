@@ -18,7 +18,7 @@ const MONEY = /€|\beur(o)?\b|£|\bchf\b|\bsfr\./i;
 
 /** "Kinderkarte", "Für unsere Kleinen", "Kleine Gäste", "Pour les petits", "For the little ones" */
 const KIDS_PART =
-  /kinder|\bkids\b|children|enfants?(?!\p{L})|bambin[io]|\bjunior|kleine[nr]? (g[äa]st|esser|leute|racker|feinschmecker)|(f[üu]r|unsere) (die |unsere |alle )?kleine?n?(?!\p{L})(?! (hunger|appetit))\W*$|little (ones|guests)|(pour|nos) (les )?petits(?!\p{L})\W*$|kleintjes|kleine gasten/iu;
+  /kinder|\bkids\b|children|enfants?(?!\p{L})|bambin[io]|\bbimb[io]|\bjunior|j[üu]ngste|jongsten|(f[üu]r|voor|unsere|onze) (die |de |unsere |onze |alle )?kleine?n?( (?!hunger|appetit|portion|gericht|preis|karte|speise|geld|gruppe|gesellschaft|feier|runde|pause|snack|fest|k[üu]che|trek|honger|gerecht)\p{L}+)?\W*$|kleine[nr]? (g[äa]st|gasten|esser|eters|leute|racker|feinschmecker|freunde)|little (ones|guests)|(pour|nos|les) (les )?(plus )?petits(?!\p{L})\W*$|petits (gourmets|gourmands|bouts|loups|monstres|convives)|kleintjes/iu;
 
 /** Headings of a menu's parts, in the languages menus here are printed in. */
 const COURSES: Array<[RegExp, Course]> = [
@@ -27,7 +27,7 @@ const COURSES: Array<[RegExp, Course]> = [
     "coffee",
   ],
   [
-    /getr[äa]nke|alkohol|wein|weine\b|bier|drinks|cocktail|longdrink|spirituosen|limonad|s[äa]fte|softdrink|aperitif|aperitivo|spritz|whisk|\bgin\b|\brum\b|vodka|schn[äa]ps|digestif|\btee\b|dranken|bieren|wijn|boissons|\bvins?\b|bevande|\bvini\b|birr[ae]|sekt|champagn|shots|mineralwasser|smoothie|milkshake/i,
+    /getr[äa]nke|alkohol|(?<!sch)wein|bier|drinks|cocktail|longdrink|spirituosen|limonad|s[äa]fte|softdrink|aperitif|aperitivo|spritz|whisk|\bgin\b|\brum\b|vodka|schn[äa]ps|digestif|\btee\b|dranken|bieren|(?<!z)wijn|boissons|\bvins?\b|bevande|\bvini\b|birr[ae]|sekt|champagn|shots|mineralwasser|smoothie|milkshake/i,
     "drink",
   ],
   [KIDS_PART, "kids"],
@@ -49,7 +49,7 @@ const COURSES: Array<[RegExp, Course]> = [
     "party",
   ],
   [
-    /hauptgericht|hauptspeise|main (course|dish)|mains\b|hoofdgerecht|\bplats\b|secondi|\bprimi\b|pizz|pasta|nudel|burger|schnitzel|fleisch|fisch|steak|curry|curries|gerichte|salate|insalat|pinsa|bowls?\b|flammkuchen|wok|sushi|d[öo]ner|vom grill|schw[äa]bisch|maultaschen|sp[äa]tzle|vegetarisch|vegan|speisen|mittagstisch|tagesessen|reisgerichte|spezialit/i,
+    /hauptgericht|hauptspeise|main (course|dish)|mains\b|hoofdgerecht|\bplats\b|secondi|\bprimi\b|pizz|pasta|nudel|burger|schnitzel|vom (schwein|lamm|rind|kalb|huhn|gefl[üu]gel|grill)|schwein(e(gerichte|fleisch))?$|fleisch|fisch|steak|curry|curries|gerichte|salate|insalat|pinsa|bowls?\b|flammkuchen|wok|sushi|d[öo]ner|vom grill|schw[äa]bisch|maultaschen|sp[äa]tzle|vegetarisch|vegan|speisen|mittagstisch|tagesessen|reisgerichte|spezialit/i,
     "main",
   ],
 ];
@@ -142,6 +142,14 @@ const around = (text: string, at: number) => {
 
 /** What is in a dish rather than what it is called. */
 const DESCRIPTION = /^(mit|with|met|avec|aus|auf|dazu|serviert|\p{Ll}|\d+ )|,.*,|.{60}/u;
+/** "Butter Chicken G, E" and "v Knoblauchbrot" without what the law wants said about them. */
+const bare = (line: string) =>
+  line
+    .replace(/^\(?v[eg]?g?\)?\s+(?=\p{Lu})/iu, "")
+    .replace(/[\s(]+(\d{1,2}|[a-zA-Z])(\s?[,;+]\s?(\d{1,2}|[a-zA-Z]))*\s?\)?$/u, "");
+const isNumbered = (line: string) => NUMBERED.test(line) || TWO_DIGITS.test(line);
+const isDescription = (line: string) => !isNumbered(line) && DESCRIPTION.test(bare(line));
+const saysWhatsIn = (line: string) => !isNumbered(line) && WHATS_IN.test(bare(line));
 /** The same, also as "Mit Reis", "Maronen | Sahne | Zwiebeln", "(scharf)", "Serviert mit Reis". */
 const WHATS_IN = new RegExp(
   `${DESCRIPTION.source}|^(Mit|With|Met|Avec|Aus|Auf|Dazu|Serviert|Served|Servi)\\s|^\\(|\\s[|·.]\\s.*\\s[|·.]\\s`,
@@ -155,18 +163,21 @@ const NUMBERED =
  * 8,50 €"), or the last, below what is in the dish before. `undefined`: they don't say.
  */
 function nameAt(between: string[]): "first" | "last" | undefined {
-  const [a, z] = [between[0] ?? "", between.at(-1) ?? ""];
-  for (const is of [NUMBERED, IN_CAPITALS, CODED, TWO_DIGITS])
+  // (the letters for allergens stand behind the name here, and behind what is in it there)
+  const [a, z] = [bare(between[0] ?? ""), bare(between.at(-1) ?? "")];
+  for (const is of [NUMBERED, TWO_DIGITS, IN_CAPITALS])
     if (is.test(a) !== is.test(z)) return is.test(a) ? "first" : "last";
-  if (WHATS_IN.test(a) !== WHATS_IN.test(z)) return WHATS_IN.test(a) ? "last" : "first";
+  if (saysWhatsIn(a) !== saysWhatsIn(z)) return saysWhatsIn(a) ? "last" : "first";
   const [short, long] = a.length < z.length ? [a, z] : [z, a];
   if (long.length < 30 || long.length < 1.8 * short.length) return undefined;
   return short === a ? "first" : "last";
 }
-/** "Butter Chicken G, E", "Bruschetta 2,a,d,g": what the law wants said about a dish. */
-const CODED = /[\s,(](\d{1,2}|[a-zA-Z])(\s?[,;+]\s?(\d{1,2}|[a-zA-Z]))+\s?\)?$/u;
 /** "11 Tandoori Mushrooms", but not "10 Stück" */
-const TWO_DIGITS = /^\d{2,3}\s+(?!st(ü|k|\.)|scheiben|personen|teile|pcs|pieces)\p{Lu}/iu;
+const TWO_DIGITS =
+  /^\d{2,3}\s+(?!St(ü|k|\.)|Scheiben|Personen|Teile|Pcs|Pieces|ML|CL|CM|KG)(?=\p{Lu}\p{L}{2})/u;
+/** "30 cm", "ca. 250 g", "0,5 l", "6 Stück" */
+const HOW_MUCH =
+  /^\W*(ca\.?\s*|je\s*|[øØ]\s*)?\d+([.,]\d+)?\s?(cm|g|gr|gramm|kg|ml|cl|l|ltr|liter|st|stk|stück|stücke|pcs|pieces|scheiben|teile)\.?\W*$/iu;
 const IN_CAPITALS = /^[^\p{Ll}]*\p{Lu}{4}[^\p{Ll}]*$/u;
 
 /** "klein 2,50 €" under "Kaffee": the heading is the name. */
@@ -240,6 +251,9 @@ const ADD_ONS =
 /** "Mittags-Menü", "Mittagstisch / Business Lunch", "HAUPTGERICHTE MITTAGS": what follows is lunch. */
 const AT_LUNCH =
   /^\W*(alle |unsere? ?|each |weekday |week ?day |daily |our )?(mittags?[- ]?(tisch|karte|men[uü]s?|angebote?|gerichte?|speisen?|essen)|business[- ]lunch|lunch[- ]?(menus?|specials?|deals?|time|karte|kaart|gerechten)?|(menu|formules?|plats?) (du |de )?midi|midi(?=\s*(\W*$|(du|de|en) )))(?!\p{L})(?!\s*(und|and|en|et|&|\+|\/|-)\s*(abend|dinner|diner|d[îi]ner))|\smittags:?$/iu;
+/** "/uploads/Weinkarte.pdf", "getraenke-11-22.pdf" */
+const DRINKS_FILE =
+  /(?<!sch)wein(karte|e\b|liste)|getr(ae|a|%c3%a4|a%cc%88|ä)nke|drinks|wine-?(list|card)|cocktail|dranken|boissons|vins\b/i;
 const LUNCH_FILE = /(mittag|lunch(?!room)|(?<![a-z])midi(?![a-z]))(?!.{0,8}(abend|dinner|diner))/i;
 /** "11:30 - 14:30", "11.00 bis 15 Uhr" */
 const LUNCH_HOURS =
@@ -251,6 +265,8 @@ const TILL_NIGHT = /(?<!\d)(1[6-9]|2[0-4])([.:]\d\d)?\s*(uhr|h)?\s*(-|–|bis|to
 /** What comes behind the lunch menu on a page with both. */
 const NEXT_PART =
   /^\W*((unsere|our|onze|nos) )?(hauptgerichte|hauptspeisen|main (courses|dishes)|mains|hoofdgerechten|plats( principaux)?|diner|d[îi]ners?|abendessen|suppen|vorspeisen|desserts|nachspeisen|getr[äa]nke|soups|starters|drinks|soepen|voorgerechten|nagerechten|dranken|soupes|entr[ée]es|boissons|(speise|abend|haupt)karte|à la carte|dinner)\W*$/iu;
+const IN_THE_EVENING =
+  /^\W*(abends|am abend|le soir|’?'?s avonds|in the evening|evenings?)(?!\p{L})/iu;
 const EVENING_PART =
   /^\W*((unsere|our|onze|nos) )?((speise|abend|haupt)karte|à la carte|dinner|diner|d[îi]ners?|abendessen)\W*$/iu;
 /** (Nobody asks for lunchtime's soups and puddings: they only don't cost that in the evening.) */
@@ -282,9 +298,9 @@ export const outdated = (doc: Pick<Doc, "url" | "fetchedAt">) =>
 
 /** Where the name begins, below what is in the dish before: "Mit Reis / #M18 Fisch Badami / scharf" */
 function lastName(gap: string[]): number {
-  const numbered = gap.findLastIndex((l) => NUMBERED.test(l));
+  const numbered = gap.findLastIndex(isNumbered);
   if (numbered >= 0) return numbered;
-  const named = gap.findLastIndex((l) => !WHATS_IN.test(l));
+  const named = gap.findLastIndex((l) => !saysWhatsIn(l));
   return named >= 0 ? named : gap.length - 1;
 }
 const onlyPrice = (line: string) =>
@@ -296,7 +312,13 @@ export function extractMenu(doc: Doc): Dish[] {
   const lines = doc.text
     .split("\n")
     .filter((l) => !TO_TOP.test(l))
-    .map((l) => l.slice(0, 1000));
+    // (PDFs leave control characters behind)
+    .map((l) =>
+      l
+        .slice(0, 1000)
+        .replace(/\p{Cc}+/gu, " ")
+        .trimEnd(),
+    );
   const priced = lines.map((l) => [...l.matchAll(PRICE)]);
   const all = priced.flatMap((hits, i) =>
     hits.filter((m) => !isOther(lines[i] as string, m, (lines[i] as string).slice(0, m.index))),
@@ -314,21 +336,36 @@ export function extractMenu(doc: Doc): Dish[] {
   for (const l of lines) times.set(l, (times.get(l) ?? 0) + 1);
   const isLabel = (l: string) =>
     NOISE.test(l) ||
+    HOW_MUCH.test(l) ||
     ALLERGENS.test(l) ||
     ((times.get(l) ?? 0) >= Math.max(6, count / 10) && !SIZE.test(l) && !courseOf(l));
   // a menu is printed one way: what is in a dish stands before its price, or behind it
   const votes = { first: 0, last: 0 };
+  let alone = 0;
+  const isBare = priced.map((hits, i) => hits.length > 0 && onlyPrice(lines[i] as string));
+  /** How many prices stand below each other there, "18,90", "20,80", "21,90". */
+  const run = (i: number) => {
+    let n = 0;
+    while (isBare[i + n] && n < 9) n++;
+    return n;
+  };
+  const runs = isBare.flatMap((is, i) => (is && !isBare[i - 1] ? [run(i)] : []));
+  // ("8,50 €", "10,50 €" below each pizza: a small and a large one)
+  const bySize = runs.filter((n) => n === 2).length > 2 && !runs.some((n) => n > 2);
   let from = -1;
   priced.forEach((hits, i) => {
     if (!hits.length) return;
     const between = from < 0 ? [] : lines.slice(from, i).filter((l) => !isLabel(l));
     from = i + 1;
-    if (between.length < 2 || between.length > 6 || !onlyPrice(lines[i] as string)) return;
+    // (only a line between two prices: that is a name)
+    if (between.length === 1 && isBare[i] && !saysWhatsIn(between[0] as string)) alone++;
+    if (between.length < 2 || between.length > 6 || !isBare[i]) return;
+    if (run(i) > 1 && !bySize) return;
     const at = nameAt(between);
     if (at) votes[at]++;
   });
   const layout =
-    votes.last > 2 && votes.last >= 4 * votes.first
+    (votes.last > 2 && votes.last >= 4 * votes.first) || (!votes.first && votes.last + alone > 2)
       ? "last"
       : votes.first > 1 && votes.first >= 2 * votes.last
         ? "first"
@@ -336,11 +373,26 @@ export function extractMenu(doc: Doc): Dish[] {
   const out: Dish[] = [];
   const seen = new Set<string>();
   let course: Course = "other";
+  // (growers and grapes aren't dishes, whatever stands above them)
+  const file = (doc.url.split(/[?#]/)[0] ?? "").split("/").slice(3).at(-1) ?? "";
+  const drinks = DRINKS_FILE.test(file) && !/speise|food|essen/i.test(file);
   let heading = "";
   const weekly = WEEKLY_FILE.test(doc.url);
   /** How many dishes stood under a day's name or a week's dates so far. */
   let ofDay: number | undefined;
   let addOns = false;
+  /** "Mittags 11:30 - 14:00 Uhr"; or "Mo - Fr 11:30 - 14:00 Uhr", where "Abends" follows. */
+  const evening = lines.findLastIndex((l) => IN_THE_EVENING.test(l));
+  const isLunchHours = (i: number) => {
+    const line = lines[i] as string;
+    return (
+      LUNCH_HOURS.test(line) &&
+      !TILL_NIGHT.test(line) &&
+      !WHEN_OPEN.test(`${lines[i - 1] ?? ""} ${line}`) &&
+      (/mittags|middag|lunch|(?<!\p{L})midi/iu.test(line) || (evening > i && !priced[i]?.length)) &&
+      [1, 2, 3, 4, 5, 6].some((n) => priced[i + n]?.length)
+    );
+  };
   const lunchFile = LUNCH_FILE.test(doc.url.slice(doc.url.indexOf("/", 8)));
   /** Under a heading for lunch: the dishes so far, and whether it says from when to when. */
   let noon: { dishes: number; hours: boolean; since: number } | undefined;
@@ -348,12 +400,13 @@ export function extractMenu(doc: Doc): Dish[] {
   let lunches = 0;
   /** Lines since the last price: a heading, a name, a description. */
   let gap: string[] = [];
+  let afterPrice = false;
   lines.forEach((line, i) => {
     const hits = (priced[i] ?? []).filter((m) => list || bare || MONEY.test(m[0]));
     // (the list goes on in the next line, but a dish below it is one)
     const goesOn = hits.length > 1 || /,\s*$/.test(lines[i - 1] ?? "");
     addOns = ADD_ONS.test(line) || (addOns && hits.length > 0 && goesOn);
-    if (AT_LUNCH.test(line) && line.length < 60) {
+    if ((AT_LUNCH.test(line) || isLunchHours(i)) && line.length < 60) {
       const hours = i === 0 || lines.slice(i, i + 5).some((l) => LUNCH_HOURS.test(l));
       noon = { dishes: 0, hours, since: 0 };
       lunches = 0;
@@ -374,7 +427,8 @@ export function extractMenu(doc: Doc): Dish[] {
     }
     // (two dishes for lunch, and then the main courses; soups alone are the lunch menu's own)
     if (noon && lunches > 1 && NEXT_PART.test(line)) noon = undefined;
-    if (noon && !noon.dishes && EVENING_PART.test(line)) noon = undefined;
+    if (noon && ((!noon.dishes && EVENING_PART.test(line)) || IN_THE_EVENING.test(line)))
+      noon = undefined;
     // (a link to the lunch menu above the usual one)
     if (noon && !noon.dishes && !hits.length && noon.since++ > 8) noon = undefined;
     if (isThatWeek(line)) ofDay = 0;
@@ -389,25 +443,23 @@ export function extractMenu(doc: Doc): Dish[] {
       }
     }
     if (!hits.length) {
-      let found = courseOf(line);
+      let found = isNumbered(line) ? undefined : courseOf(line);
       // ("Frittierter Tintenfisch mit Chili-Dip", below the price of that)
-      if (layout === "last" && priced[i - 1]?.length && WHATS_IN.test(line)) found = undefined;
-      if (layout === "last" && priced[i - 1]?.length && /\smit\s/.test(line)) found = undefined;
+      if (layout === "last" && priced[i - 1]?.length && saysWhatsIn(line)) found = undefined;
+      // ("Maultaschen mit hausgemachtem", and the next line goes on)
+      if (layout && /\s(mit|with|met|avec)\s/.test(line)) found = undefined;
       // ("Beilage zu allen Gerichten: Reis" above the first lunch)
       if (found === "side" && noon && !noon.dishes) found = undefined;
-      const next = lines[i + 1] ?? "";
+      // (below "Pizza Salami" stands "30 cm", and then its price)
+      let below = i + 1;
+      while (below < i + 4 && !priced[below]?.length && isLabel(lines[below] ?? "")) below++;
+      const next = lines[below] ?? "";
       // "Pizza Salami" right above its price is a dish, "Pizza" above dishes a heading
-      if (found && !(priced[i + 1]?.length && !clean(next.replace(PRICE, "")))) {
+      if (found && !(priced[below]?.length && !clean(next.replace(PRICE, "")))) {
         // "Veggieburger", then what is on it, then the price: a dish, not a heading
         // (but "Rindfleisch" above "60 Rindfleisch Sichuan" is a heading)
-        if (
-          DESCRIPTION.test(next) &&
-          !NUMBERED.test(next) &&
-          !TWO_DIGITS.test(next) &&
-          !priced[i + 1]?.length &&
-          gap.length < 2
-        )
-          gap = [line];
+        if (isDescription(next) && !priced[below]?.length && gap.length < 2)
+          [gap, afterPrice] = [[line], false];
         else {
           course = found;
           heading = line;
@@ -415,7 +467,7 @@ export function extractMenu(doc: Doc): Dish[] {
           if (ofDay) ofDay = undefined;
           // (a lunch menu has its duck and its chicken, and then come the evening's soups)
           if (noon?.dishes && !(noon.hours && found === "main")) noon = undefined;
-          gap = [];
+          [gap, afterPrice] = [[], false];
         }
       } else if (!isLabel(line)) gap.push(line);
       return;
@@ -442,6 +494,12 @@ export function extractMenu(doc: Doc): Dish[] {
       // ("groß 3,00 € Aufpreis | Gulasch 11,00 €": the word belongs to the price in front)
       if (surcharge) at += (ON_TOP.exec(rest)?.[0] ?? "").length;
       const own = before.replace(/[^\p{L}]/gu, "").length >= 3 && !EXTRA.test(before);
+      // (a column of names beside one of prices: whose is the first?)
+      const names = gap.filter((l) => !saysWhatsIn(l)).length;
+      if (!own && names > 1 && run(i) > 1 && !bySize) {
+        gap = [];
+        continue;
+      }
       const nameIs =
         layout ?? (gap.length < 2 ? "first" : gap.length > 6 ? undefined : nameAt(gap));
       // (one dish's words and the next one's price, or a column of names beside one of prices)
@@ -450,13 +508,17 @@ export function extractMenu(doc: Doc): Dish[] {
         continue;
       }
       const last = own || nameIs === "first" ? -1 : lastName(gap);
-      const near = last < 0 ? gap.slice(-3) : gap.slice(last);
+      const near =
+        last < 0
+          ? gap.slice(afterPrice && (layout === "first" || gap.length < 7) ? 0 : -3)
+          : gap.slice(last);
       // the name: on the price's line, else the first line since the last price that is short
       let name = clean(
         own
           ? before
           : ((last < 0 ? undefined : near[0]) ??
-              near.find((l) => !DESCRIPTION.test(l) && !/^(?!#\w)\W/.test(l)) ??
+              near.findLast((l) => isNumbered(l)) ??
+              near.find((l) => !isDescription(l) && !/^(?!#\w)\W/.test(l)) ??
               near.find((l) => l.length <= 70) ??
               near.at(-1) ??
               ""),
@@ -465,8 +527,8 @@ export function extractMenu(doc: Doc): Dish[] {
       const words = own ? before : near.join(" ");
       const text = clean(`${words} ${after}`);
       // (the next line belongs to this dish only if it says what is in it)
-      const itself = DESCRIPTION.test(after) ? `${words} ${after}` : words;
-      gap = [];
+      const itself = isDescription(after) ? `${words} ${after}` : words;
+      [gap, afterPrice] = [[], true];
       // ("9,50 € Zuschlag glutenfrei 2,00 €")
       if (surcharge || ON_TOP.test(before)) continue;
       if (TIME_OR_DATE.test(name)) continue;
@@ -495,11 +557,13 @@ export function extractMenu(doc: Doc): Dish[] {
             ? "coffee"
             : DRINK.test(`${name} ${line}`)
               ? "drink"
-              : weekly || ofDay !== undefined || DEAL.test(name)
-                ? "special"
-                : lunchFile || noon
-                  ? (AT_NOON[course] ?? course)
-                  : course;
+              : drinks && (course === "main" || course === "other")
+                ? "drink"
+                : weekly || ofDay !== undefined || DEAL.test(name)
+                  ? "special"
+                  : lunchFile || noon
+                    ? (AT_NOON[course] ?? course)
+                    : course;
       // "Cola 0,33" is how much, not how dear
       if (kind === "drink" && price < 1) continue;
       const key = `${name.toLowerCase()} ${price}`;
@@ -576,6 +640,23 @@ const FILLING =
 /** And what only goes with it, comes before or behind it, or is sold by the piece. */
 const LITTLE =
   /suppe|soup|zuppa|br[üu]he|salat|salad|insalata|\bsla\b|carpaccio|tat[aä]r\b|cocktail|so(ß|ss)e|sauce|salsa|\bdips?\b|dressing|vorspeise|antipast|bruschett|brot\b|br[öo]tchen|\bpane\b|consomm|zwiebelring|onion ring|bread|\bnaan|baguette|beilage|\bextra|portion|zuschlag|(?<!pfann|flamm|fleisch)kuchen|torte\b|(?<!fleisch)k[üu]chle|mousse|\beis\b|croissant|crostin|rolls?\b|röllchen|\bteig|knusper|(?<!and)chips$|nuggets?\b|wings|\bstück|scheibe|platte\b|personen|frühstück|breakfast|edamame|samosa|pakor|pakod|chaat|\bmaki|nigiri|aburi|^(unsere?|our|alle|wahlweise)\s|^(eier)?sp[äa]tzle$|^(h[üu]hnerfleisch|garnelen|tofu|rind(fleisch)?|beef|chicken|lachs)$/iu;
+/** Whether a word out of a dish's description is food by itself: "Rostbraten", "Glasnudeln". */
+export const isFood = (word: string) =>
+  /r[üu]hrei|spiegelei|krapfen|gem[üu]se(?!\p{L}*(art|stre))/iu.test(word) ||
+  FILLING.test(word) ||
+  MEAT.test(word);
+/** "Schweinebraten", "Lammhaxe": a dish by its last part, even if only one menu here has it. */
+export const isDish = (word: string) =>
+  word.length > 7 &&
+  /(braten|haxen?|nudeln|krapfen|schnitzel|suppe|sp[äa]tzle|kn[öo]del|w[üu]rst(e|chen)?|salat|steak|gulasch|geschnetzeltes|auflauf|curry|ragout|roulade|(maul|teig)taschen|frikadellen?|(?<!abend)brot|muffins?|waffeln|lasagne|burger)$/iu.test(
+    word,
+  ) &&
+  !/[a-zäöü]{3}s?burger$/iu.test(
+    word.replace(
+      /(cheese|ham|chicken|veggie|vegan|beef|fisch|falafel|lachs|crispy|bacon)burger$/iu,
+      "",
+    ),
+  );
 const headOf = (name: string) =>
   (
     name

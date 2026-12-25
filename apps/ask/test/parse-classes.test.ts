@@ -1979,3 +1979,13 @@ it("goes on beside and near what was asked before", () => {
   for (const question of ["a bar for cocktails", "un bar pour des cocktails"])
     expect(sure(question)?.find, question).toContain("amenity=bar");
 });
+
+it("looks for no terrace at a table tennis table in the open", () => {
+  for (const question of ["Tischtennisplatte im Freien", "Kino im Freien", "Klettern im Freien"])
+    expect(parseRules(question, undefined, lexicon).left, question).toEqual(["im Freien"]);
+  for (const question of ["Restaurant im Freien", "Eisdiele draußen", "Museum mit Terrasse"])
+    expect(
+      sure(question)?.traits.map((t) => t.id),
+      question,
+    ).toEqual(["outdoorSeating"]);
+});

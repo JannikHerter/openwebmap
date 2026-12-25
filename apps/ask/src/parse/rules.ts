@@ -671,6 +671,8 @@ const DRINK =
   /^(kaffee|coffee|koffie|((einen )?kaffee|koffie) (trinken|drinken)|drink (a )?coffee|boire un cafe)$/;
 const POURED =
   /^(cocktails?|longdrinks?|drinks?|bier|biere|beers?|biertje|pints?|wein|weine|wines?|vin|vins|wijn|wijntje|aperol|spritz)$/;
+const IN_THE_OPEN = /^(im freien|drau(ss|ß)en|outside|outdoors?|buiten|dehors|en plein air)$/;
+const SEATED = /ice_cream|bakery|pastry|confectionery|biergarten|coffee/;
 const COCKTAILS = /^(cocktails?|longdrinks?)$/;
 const FED = /mittag|abend|lunch|dinner|diner|d[eé]jeuner|food|essen|\beat\b|eten|manger/i;
 /** "my hotel", "unserer Kita": one of them, and only the user knows which. */
@@ -1588,6 +1590,17 @@ function readStop(
       const target = about(trait.id, i);
       // "See mit Frühstück", "Spielplatz mit Kuchen": there is none
       if (EATEN.has(trait.id) && target.find.length && target.find.every((f) => OUTSIDE.test(f))) {
+        left.push(rawOf([p]));
+        continue;
+      }
+      // ("Tischtennisplatte im Freien", "Kino im Freien": where it is, not where one sits)
+      if (
+        trait.id === "outdoorSeating" &&
+        IN_THE_OPEN.test(word) &&
+        target.find.length &&
+        !cooks(target.find) &&
+        !target.find.some((f) => STAYS.test(f) || SEATED.test(f) || f === "sport=swimming")
+      ) {
         left.push(rawOf([p]));
         continue;
       }

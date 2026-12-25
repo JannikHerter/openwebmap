@@ -1,7 +1,7 @@
 import type { Doc } from "../crawl/site.ts";
 import { type Dish, quote, type Source } from "../facts.ts";
 import { fold } from "./match.ts";
-import { outdated } from "./menu.ts";
+import { isDish, isFood, outdated } from "./menu.ts";
 import { shown } from "./site.ts";
 import { NEGATED, sentences } from "./traits.ts";
 
@@ -17,9 +17,9 @@ const NOT_A_DISH =
 
 /** What a dish is like, not what it is: "gebratene" fits any plate. */
 const LIKE =
-  /^((ge(back|brat|grill|koch|full|rost|schmor|topp)|frittiert|mariniert|paniert|uberback|eingelegt|flambiert|karamellisiert|ummantelt|luftgetrocknet|knusprig|wurzig|pikant|fruchtig|kraftig|ofenfrisch|exotisch|doppelt|griechisch|indisch|irisch|japanisch|vietnamesisch|mediterran|klassisch|zubereitet|zubuchbar)\p{L}*|(gross|klein|bunt|braun|grun|weiss|schwarz|rot|heiss|suss|sauer|saur|zart|wild|normal|schweizer|elsasser|wiener)(e[mnrs]?|er)?)$/u;
+  /^((angebraten|gratiniert|ge(back|brat|grill|koch|full|rost|schmor|topp)|frittiert|mariniert|paniert|uberback|eingelegt|flambiert|karamellisiert|ummantelt|luftgetrocknet|knusprig|wurzig|pikant|fruchtig|kraftig|ofenfrisch|exotisch|doppelt|griechisch|indisch|irisch|japanisch|vietnamesisch|mediterran|klassisch|traditionell|lecker|getrocknet|zubereitet|zubuchbar)\p{L}*|(gross|klein|bunt|braun|grun|weiss|schwarz|rot|heiss|suss|sauer|saur|zart|wild|normal|schweizer|elsasser|wiener)(e[mnrs]?|er)?)$/u;
 const NO_FOOD = new Set(
-  "alice alternative aurora backofen baked basic before beilage beilagen black breaded brown crispy crunchy deluxe double dream french fried fullung getrank gewurzen gourmet greek green grill grilled grillen hanoi italia italian kannchen klassiker konventbau kugel kugeln large lehmofen lover mafia meistens mexican mildly mixed nature paris peking pfanne piccolo platte power prime pulled rings roast royal saigon scheiben siciliana small sonderfuhrungen spicy split spring stagione stagioni sticks streifen style summer swabian sweet swiss taglich tasse teller tender vietnam wahlweise white wings zweierlei".split(
+  "alice alternative apple aurora backofen baked basic before beilage beilagen black breaded brown buddha crispy crunchy deluxe double dream french fried fruity fullung getrank gewurzen glass golden gourmet greek green grill grilled grillen hanoi heaven honey hunger italia jahreszeit italian kannchen klassiker konventbau kugel kugeln large lehmofen lollipop lover lucky mafia meistens mexican mildly mixed nature ochsen paris phong peking pfanne piccolo platte power prime pulled rinder rings roast rohgewicht royal saigon scheiben schweine siciliana small sonderfuhrungen spicy split spring stagione stagioni sticks streifen style summer swabian sweet swiss taglich tasse teller tender vanilla vietnam vietnamese wahlweise white wings zweierlei".split(
     " ",
   ),
 );
@@ -29,6 +29,9 @@ const umlaut = (word: string) => {
   const small = word.toLowerCase().normalize("NFC");
   return /[äöü]/.test(small) ? small : undefined;
 };
+
+/** "Für die kalte Jahreszeit oder den kleinen Hunger empfehlen wir …" above a price is no name. */
+const isSentence = (name: string) => name.length > 60 || /\p{Ll}{2}[.!?]$/u.test(name);
 
 /**
  * Words that stand on the menus of at least two places, folded; those with an umlaut are in it
@@ -41,7 +44,11 @@ export function dishWords(menus: Dish[][]): Set<string> {
     const own = new Set(
       menu
         .filter((d) => d.course !== "drink" && d.course !== "party")
-        .flatMap((d) => wordsOf(d.name))
+        .flatMap((d) => [
+          ...(isSentence(d.name) ? [] : wordsOf(d.name)),
+          // (what is in a dish names spices and moods too)
+          ...(d.text.match(/\p{L}+/gu) ?? []).filter(isFood).flatMap(wordsOf),
+        ])
         .filter((w) => w.length >= 5 && !NOT_A_DISH.test(w) && !LIKE.test(w) && !NO_FOOD.has(w)),
     );
     for (const w of own) seen.set(w, (seen.get(w) ?? 0) + 1);
@@ -51,7 +58,7 @@ export function dishWords(menus: Dish[][]): Set<string> {
         if (spelled) umlauts.set(spelled, fold(word));
       }
   }
-  const known = new Set([...seen].filter(([, n]) => n > 1).map(([w]) => w));
+  const known = new Set([...seen].filter(([w, n]) => n > 1 || isDish(w)).map(([w]) => w));
   const spelled = [...umlauts].filter(([, w]) => known.has(w)).map(([word]) => word);
   return new Set([...known, ...spelled]);
 }
