@@ -4,6 +4,10 @@
  * list doesn't: whether a source is for a whole country. After a new source or country:
  *
  *   node scripts/data/coverage.ts
+ *
+ * Two pull requests with a new source each must merge without a conflict in the table: git needs
+ * an unchanged line between two changed ones. So there is a line between the rows (which only an
+ * HTML table allows), and the sum, which every source changes, is printed instead of written.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -208,22 +212,34 @@ const SIGN = { whole: "✅", part: "◐" } as const;
 const START = "<!-- table: node scripts/data/coverage.ts -->";
 const END = "<!-- /table -->";
 
-export function table(): string {
+/** Between two rows, always the same. */
+const GAP = "<!-- -->";
+
+export function table(rows = coverage()): string {
   const names = new Intl.DisplayNames(["en"], { type: "region" });
-  const rows = coverage();
-  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
-  const count = (i: number, kind: Cell) => rows.filter((r) => r.cells[i] === kind).length;
+  const line = (tag: string, cells: string[]) =>
+    `<tr>${cells.map((c) => `<${tag}>${c}</${tag}>`).join("")}</tr>`;
   return [
-    line(["Country", ...COLUMNS]),
-    line(["---", ...COLUMNS.map(() => ":-:")]),
+    "<table>",
+    line("th", ["Country", ...COLUMNS]),
     ...rows
       .map((r) => ({ name: names.of(r.country.toUpperCase()) ?? r.country, cells: r.cells }))
       .sort((a, b) => a.name.localeCompare(b.name, "en"))
-      .map((r) => line([r.name, ...r.cells.map((c) => (c ? SIGN[c] : "–"))])),
-    line([
-      `**All ${rows.length}**`,
-      ...COLUMNS.map((_, i) => `${count(i, "whole")} ✅ ${count(i, "part")} ◐`),
-    ]),
+      .flatMap((r) => [
+        GAP,
+        line("td", [r.name.replace("&", "&amp;"), ...r.cells.map((c) => (c ? SIGN[c] : "–"))]),
+      ]),
+    "</table>",
+  ].join("\n");
+}
+
+/** How many countries have what. */
+function sum(): string {
+  const rows = coverage();
+  const count = (i: number, kind: Cell) => rows.filter((r) => r.cells[i] === kind).length;
+  return [
+    `Of ${rows.length} countries:`,
+    ...COLUMNS.map((c, i) => `  ${c}: ${count(i, "whole")} ✅ ${count(i, "part")} ◐`),
   ].join("\n");
 }
 
@@ -235,4 +251,7 @@ export function withTable(doc: string): string {
   return `${before}${START}\n\n${table()}\n\n${END}${after}`;
 }
 
-if (import.meta.main) writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));
+if (import.meta.main) {
+  writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));
+  console.log(sum());
+}
