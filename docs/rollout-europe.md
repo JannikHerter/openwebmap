@@ -372,23 +372,37 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
    cp -al data/tiles/{basemap,shields,world-low}.pmtiles data/tiles/region.json data/keep/tiles/
    ```
 
-4. Name the steps, and never `start`: that is another build on GitHub.
+4. Name the steps, and never `start`: that is another build on GitHub. After 07:00, with somebody watching the site check, and as a service of `owm` with a memory limit.
+   What the script reads and writes then stays within 2 GB, page cache included. Without it 27 GB of raw terrain and 55 GB of graph push out what search and routes need.
 
    ```bash
-   GENERATION=data-europe49-… scripts/data/region-update.sh wait
-   scripts/data/region-update.sh disk
-   scripts/data/region-update.sh search layers terrain
-   scripts/data/region-update.sh graph      # needs ~75 GB free e: the server keeps the graph unpacked (PACK_GRAPH=0)
+   quiet() {   # a service doesn't get the shell's variables: name the release here
+     systemctl --user reset-failed owm-update 2>/dev/null
+     systemd-run --user --unit=owm-update --same-dir --remain-after-exit -p MemoryMax=2G -p MemorySwapMax=0 \
+       --setenv=GENERATION=data-europe49-… scripts/data/region-update.sh "$@"
+   }
+   quiet wait search layers terrain
+   journalctl --user -u owm-update -f     # Ctrl-C only stops watching
+   systemctl --user show owm-update -p SubState -p ExecMainStatus   # exited, 0: done. running. failed
+   systemctl --user stop owm-update       # stops it, and frees the name for the next step
+   GENERATION=data-europe49-… scripts/data/region-update.sh disk
+   quiet graph      # needs ~75 GB free e: the server keeps the graph unpacked (PACK_GRAPH=0)
    ```
 
    Now look at routes and load for some hours: the new graph is live, with the old map. Then:
 
    ```bash
-   scripts/data/region-update.sh basemap    # deletes the previous graph first, once the new one answers
+   systemctl --user stop owm-update
+   quiet basemap    # deletes the previous graph first, once the new one answers
    ```
 
-   Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on
-   (`terrain` from the start: 26 GB). `basemap` asks for more than it leaves: the whole 50 GB before slimming, 5 % and the reserve, ~63 GB e, with the previous graph counted as free.
+   - `terrain` takes over 2 hours, 2 h 10 min on a GitHub runner m. Most of it is rewriting the tiles, in a container with 1 GB of memory at ~6 MB/s.
+   - The disk's speed can't be limited this way: users' services have the controllers `cpu`, `memory` and `pids` there, not `io`. If searches get slow, stop the service.
+     Nothing is swapped before its files are complete, so that is safe during a download, but the step under way then starts it again. Only not in the minute after
+     `swapping the new graph in`: Valhalla could stay stopped until the step runs again.
+
+   Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on.
+   `basemap` asks for more than it leaves: the whole 50 GB before slimming, 5 % and the reserve, ~63 GB e, with the previous graph counted as free.
 5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job can go on now, with Türkiye's region.
 6. Once all is well, delete `data/keep`.
 7. A newer search index, if there is a release of it alone (built with `parts: search`, for the same countries). It touches neither the graph nor the map:
