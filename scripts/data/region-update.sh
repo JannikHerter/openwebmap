@@ -193,8 +193,6 @@ start() {
   release start "$repo" "$new" "$STATE/$new/state.json" "${inputs[@]}"
   generation=$new RUN="$STATE/$new"
   echo "$generation" >"$STATE/current"
-  # (after it: a cut between the two must not leave the graph they left current and unmarked)
-  rm -f "$STATE/went-back"
 }
 
 wait_for_it() {
@@ -343,7 +341,8 @@ plain_next() { echo "Run this again: the graph then arrives plain (to try packin
 can_pack() { [[ ! -e $RUN/routing.plain ]] && "$SCRIPTS/packed-files.sh" can "$DATA/valhalla-next"; }
 PREVIOUS="$DATA/valhalla-previous"
 BACK="$STATE/graph-back"      # (going back is under way)
-WENT_BACK="$STATE/went-back"  # (and done: a run without a step must not put the newer one in again)
+FORGET="A new update instead: rm $STATE/current, then a run without a step"
+WENT_BACK="$STATE/went-back"  # (from which generation: a run without a step must not put it in again)
 # (between a swap's two renames Docker can make an empty one at a reboot, for the traffic container)
 no_empty_graph() { rmdir "$DATA/valhalla" 2>/dev/null || true; }
 graph() {
@@ -384,7 +383,8 @@ graph_back() {
     [[ -d $PREVIOUS ]] ||
       fail "no data/valhalla-previous (the step basemap deletes it). From its release: GENERATION=<the one before> $0 wait graph"
     clear_stage valhalla-next
-    touch "$BACK" "$WENT_BACK"
+    echo "$generation" >"$WENT_BACK"
+    touch "$BACK"
   fi
   no_empty_graph
   [[ ! -d $PREVIOUS ]] || mv -T "$PREVIOUS" "$DATA/valhalla-old"
@@ -398,7 +398,7 @@ graph_back() {
   rm -f "$RUN/graph.done"
   bash "$SCRIPTS/swap-staged.sh" "$ROOT" check-routing || fail "the previous graph is back in data/valhalla, but Valhalla doesn't answer"
   rm -f "$BACK"
-  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): the step graph puts it in again, the step start begins a new update"
+  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): the step graph puts it in again. $FORGET"
 }
 
 # The room that deleting it gives back: not that of files with another link (a copy in data/keep)
@@ -460,8 +460,8 @@ if [[ ${1:-} == disk ]]; then disk; exit; fi
 
 steps=("$@")
 ((${#steps[@]})) || steps=("${STEPS[@]}")
-if [[ $# == 0 && -e $WENT_BACK ]]; then
-  fail "you went back to the previous graph. The newer one again: the step graph. A new update: the step start"
+if [[ $# == 0 && -n $generation && -s $WENT_BACK && $(<"$WENT_BACK") == "$generation" ]]; then
+  fail "you went back to the graph before $generation. The newer one again: the step graph. $FORGET"
 fi
 log "${generation:-a new generation}: ${steps[*]}"
 for step in "${steps[@]}"; do
