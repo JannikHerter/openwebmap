@@ -70,6 +70,24 @@ it("reads the lists of tiles of all lower bounds, and the arcs of the cars'", ()
   expect(warmUp(100 * MB)).toBe("Warm-up: 10 MB read in … s");
 });
 
+it("finds the same parts in packed lower bounds", () => {
+  graph([2], MB);
+  mkdirSync(join(dir, "lower-bounds"));
+  // tiles 1 MB, groups of nodes 0.5 MB and their data 3 MB, of vertices 0.25 MB and theirs 4 MB,
+  // turns 7 MB
+  const parts = [0, 20_833, 4_000_000, 7 * MB, 2_000_000, 500_000];
+  const bounds = Buffer.alloc(16 * MB);
+  parts.forEach((n, i) => {
+    bounds.writeBigUInt64LE(BigInt(n), i * 8);
+  });
+  bounds.write("WBOUNDS3");
+  bounds.writeBigUInt64LE(BigInt(3 * MB), 64);
+  bounds.writeBigUInt64LE(BigInt(4 * MB), 72);
+  writeFileSync(join(dir, "lower-bounds/road.bounds"), bounds);
+  // (1 + 0.25 + 4 MB)
+  expect(warmUp(100 * MB)).toBe("Warm-up: 5 MB read in … s");
+});
+
 it("stops at its share of the memory", () => {
   graph([0, 0, 0, 0, 0, 0], 2 * MB);
   expect(warmUp(5 * MB)).toBe("Warm-up: 4 MB read in … s, all it may");

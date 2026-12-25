@@ -28,8 +28,10 @@ import time
 SHARE = 0.4  # of the container's memory limit, at most
 READERS = 4
 BLOCK = 1 << 20
-# lower_bounds.h: the file's header (magic, tiles, nodes, edges, vertices, arcs, …), then its parts
+# lower_bounds_format.h: the file's header (magic, tiles, nodes, edges, vertices, arcs, …), in a packed
+# file the bytes of its packed nodes and arcs, then its parts
 BOUNDS = struct.Struct("<8Q")
+PACKED, SIZES, GROUP = int.from_bytes(b"WBOUNDS3", "little"), struct.Struct("<2Q"), 64
 
 
 def limit():
@@ -71,6 +73,20 @@ def blocks(start, end):
     return [(at, min(BLOCK, end - at)) for at in range(start, end, BLOCK)]
 
 
+def bounds_parts(fd):
+    """Where a file of lower bounds has its list of tiles, and its vertices' arcs."""
+    magic, count, nodes, _, vertices, arcs, _, _ = BOUNDS.unpack(os.pread(fd, BOUNDS.size, 0))
+    if magic != PACKED:
+        tiles_end = BOUNDS.size + count * 48
+        first_arcs = tiles_end + nodes * 4
+        return tiles_end, first_arcs, first_arcs + (vertices + 1) * 4 + arcs * 12
+    node_bytes, arc_bytes = SIZES.unpack(os.pread(fd, SIZES.size, BOUNDS.size))
+    tiles_end = BOUNDS.size + SIZES.size + count * 48
+    # (each part: where its groups start, then the groups)
+    arcs_start = tiles_end + (-(-nodes // GROUP) + 1) * 8 + node_bytes
+    return tiles_end, arcs_start, arcs_start + (-(-vertices // GROUP) + 1) * 8 + arc_bytes
+
+
 def warm(folder, reader):
     graph = os.open(f"{folder}/valhalla_tiles.tar", os.O_RDONLY)
     # (only the page asked for, without the ones after it)
@@ -82,12 +98,9 @@ def warm(folder, reader):
     for name in sorted(os.listdir(bounds)) if os.path.isdir(bounds) else []:
         if name.endswith(".bounds"):
             files[name] = os.open(f"{bounds}/{name}", os.O_RDONLY)
-            header = BOUNDS.unpack(os.pread(files[name], BOUNDS.size, 0))
-            reader.take(files[name], blocks(0, BOUNDS.size + header[1] * 48))
+            reader.take(files[name], blocks(0, bounds_parts(files[name])[0]))
     if "road.bounds" in files:
-        _, count, nodes, _, vertices, arcs, _, _ = BOUNDS.unpack(os.pread(files["road.bounds"], BOUNDS.size, 0))
-        first_arcs = BOUNDS.size + count * 48 + nodes * 4
-        reader.take(files["road.bounds"], blocks(first_arcs, first_arcs + (vertices + 1) * 4 + arcs * 12))
+        reader.take(files["road.bounds"], blocks(*bounds_parts(files["road.bounds"])[1:]))
     os.posix_fadvise(graph, 0, 0, os.POSIX_FADV_NORMAL)
     motorways = [(offset, offset + size) for offset, tile, size in index if tile & 7 == 0]
     if motorways:

@@ -246,7 +246,8 @@ std::shared_ptr<const LowerBoundsFile> LowerBoundsFile::Get(const std::string& d
   std::shared_ptr<LowerBoundsFile> file(new LowerBoundsFile());
   const auto problem = file->Open(path, metric, reader);
   if (problem.empty()) {
-    LOG_INFO("Lower bounds " + path + ": " + std::to_string(file->vertices_) + " vertices");
+    LOG_INFO("Lower bounds " + path + ": " + std::to_string(file->tables_.header->vertices) + " vertices" +
+             (file->tables_.packed ? ", packed" : ""));
   } else {
     LOG_WARN("No lower bounds, long routes will be slow: " + path + " " + problem);
     file.reset();
@@ -285,29 +286,17 @@ LowerBoundsFile::Open(const std::string& path, const LowerBoundsMetric& metric, 
   // pages for ones that nobody reads twice, and drops them first when memory is short. So the
   // queries fetch small blocks themselves before they read them (LowerBounds::Fetch).
 
-  const auto* header = static_cast<const Header*>(map_);
-  if (header->magic != kMagic) {
-    return "is no file of this version";
+  if (const std::string problem = tables_.Open(map_, size_); !problem.empty()) {
+    return problem;
   }
+  const auto* header = tables_.header;
   if (header->costs != Costs(metric)) {
     return "was made for other costs";
   }
-  const uint64_t expected = sizeof(Header) + header->tiles * sizeof(Tile) +
-                            (header->nodes + header->vertices + 1) * sizeof(uint32_t) +
-                            header->arcs * sizeof(Arc) + header->edges;
-  if (size_ != expected) {
-    return "is cut off";
-  }
-  const auto* tiles = reinterpret_cast<const Tile*>(header + 1);
-  vertex_ = reinterpret_cast<const uint32_t*>(tiles + header->tiles);
-  first_arc_ = vertex_ + header->nodes;
-  arcs_ = reinterpret_cast<const Arc*>(first_arc_ + header->vertices + 1);
-  turns_ = reinterpret_cast<const uint8_t*>(arcs_ + header->arcs);
-  vertices_ = header->vertices;
 
   // Node ids are only the same within one build of the graph.
   tiles_.reserve(header->tiles);
-  for (const auto* tile = tiles; tile != tiles + header->tiles; ++tile) {
+  for (const auto* tile = tables_.tiles; tile != tables_.tiles + header->tiles; ++tile) {
     const auto graph_tile = reader.GetGraphTile(GraphId(tile->id));
     if (!graph_tile || Fingerprint(*graph_tile) != tile->fingerprint) {
       return "belongs to another road graph";
@@ -339,25 +328,21 @@ void LowerBounds::Fetch(const void* from, size_t bytes) {
 
 template <typename Reach>
 void LowerBounds::FetchUpwards(std::vector<uint32_t>& vertices, const Reach& reach) {
-  const auto* first_arc = file_->first_arc_;
+  const auto& tables = file_->tables_;
   for (size_t next = 0; next < vertices.size();) {
     const auto last = vertices.size();
     for (auto i = next; i < last; ++i) {
-      Fetch(first_arc + vertices[i], 2 * sizeof(*first_arc));
+      Fetch(tables.ArcIndex(vertices[i]));
     }
     for (auto i = next; i < last; ++i) {
-      const auto from = first_arc[vertices[i]], to = first_arc[vertices[i] + 1];
-      if (from != to) {
-        Fetch(file_->arcs_ + from, (to - from) * sizeof(LowerBoundsFile::Arc));
-      }
+      Fetch(tables.ArcData(vertices[i]));
     }
     for (; next < last; ++next) {
-      const auto vertex = vertices[next];
-      for (auto arc = first_arc[vertex]; arc < first_arc[vertex + 1]; ++arc) {
-        if (reach(file_->arcs_[arc])) {
-          vertices.push_back(file_->arcs_[arc].head);
+      tables.Arcs(vertices[next], [&](const LowerBoundsFile::Arc& arc) {
+        if (reach(arc)) {
+          vertices.push_back(arc.head);
         }
-      }
+      });
     }
   }
 }
@@ -375,7 +360,7 @@ void LowerBounds::Init(const LowerBoundsFit& fit, bool to, const std::vector<End
   file_ = fit.file;
   seconds_per_unit_ = fit.scale / LowerBoundsFile::kUnitsPerSecond;
   to_ = to;
-  pages_.resize((file_->vertices_ >> kPageBits) + 1);
+  pages_.resize((file_->tables_.header->vertices >> kPageBits) + 1);
   fetched_.resize((file_->size_ >> kBlockBits) + 1);
 
   // The search space upwards from the ends, against the direction of travel for the way to them.
@@ -401,13 +386,12 @@ void LowerBounds::Init(const LowerBoundsFit& fit, bool to, const std::vector<End
   std::sort(found.begin(), found.end(), std::greater<uint32_t>());
   for (const auto vertex : found) {
     const auto cost = from_ends_[vertex];
-    for (auto i = file_->first_arc_[vertex]; i < file_->first_arc_[vertex + 1]; ++i) {
-      const auto& arc = file_->arcs_[i];
+    file_->tables_.Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
       if (weight(arc) != kNone) {
         auto& reached = from_ends_[arc.head];
         reached = std::min(reached, cost + weight(arc));
       }
-    }
+    });
   }
 }
 
@@ -436,7 +420,7 @@ float LowerBounds::Turn(const GraphId& edge) {
   if (!tile || edge.id() >= tile->edges) {
     return 0.f;
   }
-  const auto* turn = file_->turns_ + tile->first_edge + edge.id();
+  const auto* turn = file_->tables_.turns + tile->first_edge + edge.id();
   Fetch(turn, sizeof(*turn));
   return LowerBoundsFile::TurnCost(*turn) * seconds_per_unit_;
 }
@@ -458,9 +442,10 @@ uint32_t LowerBounds::VertexOf(const GraphId& node) {
   if (!tile || node.id() >= tile->nodes) {
     return kNone;
   }
-  const auto* vertex = file_->vertex_ + tile->first_node + node.id();
-  Fetch(vertex, sizeof(*vertex));
-  return *vertex;
+  const auto n = tile->first_node + node.id();
+  Fetch(file_->tables_.NodeIndex(n));
+  Fetch(file_->tables_.NodeData(n));
+  return file_->tables_.Vertex(n);
 }
 
 uint32_t& LowerBounds::Slot(uint32_t vertex) {
@@ -481,17 +466,16 @@ uint32_t LowerBounds::Evaluate(uint32_t vertex) {
   }
   const auto end = from_ends_.find(vertex);
   uint32_t best = end == from_ends_.end() ? kNone : end->second;
-  const auto* last = file_->arcs_ + file_->first_arc_[vertex + 1];
-  for (const auto* arc = file_->arcs_ + file_->first_arc_[vertex]; arc != last; ++arc) {
-    const auto weight = to_ ? arc->out : arc->in;
+  file_->tables_.Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
+    const auto weight = to_ ? arc.out : arc.in;
     if (weight >= best) {
-      continue; // also when closed in that direction
+      return; // also when closed in that direction
     }
-    const auto rest = Evaluate(arc->head);
+    const auto rest = Evaluate(arc.head);
     if (rest != kNone && rest + weight < best) {
       best = rest + weight;
     }
-  }
+  });
   return slot = best;
 }
 

@@ -15,6 +15,7 @@
 #include <valhalla/baldr/graphid.h>
 #include <valhalla/baldr/graphreader.h>
 #include <valhalla/proto/options.pb.h>
+#include <valhalla/thor/lower_bounds_format.h>
 #include <valhalla/thor/pathinfo.h>
 
 #include <boost/property_tree/ptree_fwd.hpp>
@@ -47,24 +48,10 @@ const std::vector<LowerBoundsMetric>& LowerBoundsMetrics();
 // The costing of a profile with all defaults filled in, as a request's would be.
 Costing LowerBoundsCosting(const LowerBoundsProfile& profile);
 
-// A memory-mapped file.
-class LowerBoundsFile {
+// A memory-mapped file, plain or packed (lower_bounds_format.h).
+class LowerBoundsFile : public LowerBoundsFormat {
 public:
-  static constexpr uint64_t kMagic = 0x3253444e554f4257; // "WBOUNDS2"
-  static constexpr uint32_t kNone = std::numeric_limits<uint32_t>::max();
   static constexpr float kUnitsPerSecond = 100.f;
-
-  struct Header {
-    uint64_t magic, tiles, nodes, edges, vertices, arcs, costs, unused;
-  };
-  // Where a tile's nodes and edges start in their tables, and what the tile must look like.
-  struct Tile {
-    uint64_t id, first_node, nodes, first_edge, edges, fingerprint;
-  };
-  // From a vertex to one that was contracted later. kNone: closed in that direction.
-  struct Arc {
-    uint32_t head, out, in;
-  };
 
   // The cheapest turn into an edge, in a byte per edge: steps of 0.05 s up to 10 s, then of 10 %.
   // The code for the next lower cost, and that cost in units.
@@ -99,11 +86,7 @@ private:
   void* map_ = nullptr;
   size_t size_ = 0;
   std::unordered_map<uint64_t, const Tile*> tiles_;
-  const uint32_t* vertex_ = nullptr; // per node; its copies on the hierarchy levels share one
-  const uint8_t* turns_ = nullptr;   // per edge
-  const uint32_t* first_arc_ = nullptr;
-  const Arc* arcs_ = nullptr;
-  uint64_t vertices_ = 0;
+  LowerBoundsTables tables_;
 };
 
 // The file for a request's costs, and how much of its costs the request's are at least: less
@@ -153,6 +136,11 @@ private:
   // Everything in the file but the small table of tiles has to be fetched before it is read (see
   // LowerBoundsFile::Open).
   void Fetch(const void* from, size_t bytes);
+  void Fetch(const LowerBoundsTables::Span& span) {
+    if (span.bytes) {
+      Fetch(span.from, span.bytes);
+    }
+  }
   // The arcs of these vertices and of all that `reach` adds while it looks at them, the whole way
   // up. In rounds, so that the disk has many blocks to fetch at the same time.
   template <typename Reach> void FetchUpwards(std::vector<uint32_t>& vertices, const Reach& reach);
