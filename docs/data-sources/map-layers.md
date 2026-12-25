@@ -210,3 +210,53 @@ is drawn larger (coarser), never empty.
 - **Other sizes** of the same extract: zoom 7 190 MB, zoom 9 1.6 GB; all of Europe at full
   detail would be 49 GB. (Merging region and world into one archive with `pmtiles merge`
   needs about as much memory as the 9 GB basemap.)
+
+## Legends and states
+
+A layer has to say what its colours mean, and why the map shows nothing of it. Every layer
+does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
+
+- **`LayerLegend`**, the card: the layer's icon and name, its state in words, "Try again", and
+  the legend (its children) while there is something to explain. With an `id` it folds to a
+  round button, and stays folded on this device (`owm:legends-folded`). A folded button turns
+  red when the layer failed. A `note` stands in the card in every state. A credit the
+  licence asks for goes there, and the card gets no `id`: sun and shade doesn't fold.
+- **`LayerState`**, one of `loading`, `failed`, `zoom` (drawn further in only), `empty` (we have
+  data for this area, and there is nothing), `notHere` (we have no data for this area) or
+  `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.
+  Each has one wording for all layers, which follows the layer's name.
+- **`LegendKey`** (`ui/LegendKey.tsx`) for lines, dots and boxes with a name, **`LegendScale`** for an ordered scale:
+  steps with names (air quality), or a band of colours between two words (rain).
+
+A card may be rendered anywhere in the tree. It appears in the one stack at the bottom of the
+map (`LayerStack`, once in `App.tsx`), so cards never cover each other. Something of another
+shape goes in with `InLayerStack` (the radar's time bar, the card of a place opened beside the
+directions).
+
+**A layer of tiles** gets its state from `useDrawnState(map, { source, layers, from })`
+(`map/layerState.ts`): it asks the map what it has drawn, once after each move. Is nothing of it
+in view, the country decides between `empty` and `notHere`. **A layer of our own requests** knows
+better itself: `airState` (`weather/air.ts`) and `stateOf` (`weather/RadarLayer.tsx`). Sun and
+shade (`sky/SkyLayer.tsx`) needs both: its table first, then what the map has drawn.
+
+**A layer of the map's style** needs only an entry in `LEGEND_LAYERS` (`map/legend.ts`: source,
+style layers, first zoom, key) and its icon and title in `map/MapLegends.tsx`. The key takes its
+colours from the constants the style draws with, and `legend.test.ts` compares the two in the
+light, dark and satellite look. A key lists what is drawn at the current zoom only.
+
+**A new layer with a component of its own**, all of it:
+
+```tsx
+const [state, retry] = useDrawnState(map, { source: "owm-pistes", layers: ["owm-pistes"], from: 9 });
+return (
+  <LayerLegend id="pistes" icon="ski" title={t("layerPistes")} state={state} onRetry={retry}>
+    <LegendKey items={PISTE_KEY} />
+  </LayerLegend>
+);
+```
+
+On purpose without one: live traffic has its legend in the traffic panel, and only its failure is
+a card. The credit of the aerial photos (`ImageryCredit`) is not a legend: the licences ask for
+it at all times, so it doesn't fold. Relief, globe and 3D buildings explain themselves. While
+navigating, only the rain radar, the air quality and failures are shown, never folded, each in
+its own place on the screen (`.view-navigating .radar-bar` in `styles.css`).
