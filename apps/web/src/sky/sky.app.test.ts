@@ -1,4 +1,5 @@
 // @vitest-environment page
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test, vi } from "vitest";
 import { act, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
 
@@ -56,7 +57,7 @@ test("sun and shade on the streets, now and later", async () => {
       "pmtiles://http://localhost:5173/tiles/sky-1a2b3c4d.pmtiles",
     );
     const bar = screen.getByRole("region", { name: "Sun and shade" });
-    // under the live traffic, which was there first
+    // under the live traffic's lines, which were there first (hidden now)
     const order = app.map.getLayersOrder();
     expect(order).toContain("owm-flow-line");
     for (const id of LAYERS)
@@ -145,6 +146,48 @@ test("a town the data leaves out, inside its bounds: no legend without lines", a
   } finally {
     real();
   }
+});
+
+test("not together with the live traffic, whose green looks like tree shade", async () => {
+  const flow = "/api/traffic/v1/flow";
+  const road = encodePolyline(
+    [
+      [7.62, 51.96],
+      [7.64, 51.96],
+    ],
+    5,
+  );
+  const app = await openApp(AT, {
+    routes: {
+      [PATH]: SKY,
+      [`${flow}/shapes`]: {
+        epoch: "e",
+        precision: 5,
+        sources: ["ndw-speed"],
+        features: [[1, 0, road]],
+      },
+      [`${flow}/speeds`]: { epoch: "e", speeds: [[1, 50, 50, 0]], measuredAt: {} },
+    },
+  });
+  const traffic = () => button("Show live traffic").getAttribute("aria-pressed");
+  const sky = () => screen.queryByRole("region", { name: "Sun and shade" });
+  const lines = () => app.map.getLayoutProperty("owm-flow-line", "visibility");
+  await waitFor(() => expect(lines()).toBe("visible"));
+  expect(traffic()).toBe("true");
+
+  await click(button("Map layers"));
+  await click(await screen.findByRole("button", { name: "Sun and shade" }));
+  await waitFor(() => expect(sky()).toBeTruthy());
+  expect([traffic(), lines()]).toEqual(["false", "none"]);
+  // off again: the traffic is back, as it was
+  await click(button("Sun and shade"));
+  expect([sky(), traffic(), lines()]).toEqual([null, "true", "visible"]);
+
+  // asking for the traffic ends sun and shade
+  await click(button("Sun and shade"));
+  await waitFor(() => expect(traffic()).toBe("false"));
+  await click(button("Show live traffic"));
+  expect([sky(), traffic(), lines()]).toEqual([null, "true", "visible"]);
 });
 
 test("a failed request can be tried again", async () => {

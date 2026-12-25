@@ -33,6 +33,7 @@ import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
+import { useTrafficShown } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
@@ -590,9 +591,10 @@ function StreetSky() {
 }
 
 export function App() {
-  const { view, trafficVisible, measure, report, mode, tripImport } = useAppState();
+  const { view, measure, report, mode, tripImport } = useAppState();
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
+  const [trafficShown] = useTrafficShown();
   const watchingLive = useViewingLive();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
@@ -637,7 +639,7 @@ export function App() {
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
           <TrafficLayer
-            visible={trafficVisible && !unmotorised && !watchingLive}
+            visible={trafficShown && !unmotorised && !watchingLive}
             driving3d={driving3d}
           />
           <RouteLayer driving3d={driving3d} />

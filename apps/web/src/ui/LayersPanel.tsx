@@ -6,7 +6,7 @@ import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { IMAGERY_FROM } from "../map/style.ts";
 import { useSky } from "../sky/table.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { useTrafficShown } from "../traffic/shown.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
 
@@ -24,10 +24,9 @@ export function LayersPanel({
   onToggle3d: () => void;
 }) {
   const [layers, setLayers] = useMapLayers();
-  const { trafficVisible } = useAppState();
+  const [trafficShown, showTraffic] = useTrafficShown();
   // only a server with the tiles offers it
   const sky = typeof useSky(true) === "object";
-  const dispatch = useDispatch();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -112,8 +111,8 @@ export function LayersPanel({
       id: "traffic",
       icon: "traffic",
       label: t("layerTraffic"),
-      on: trafficVisible,
-      toggle: () => dispatch({ type: "setTrafficVisible", visible: !trafficVisible }),
+      on: trafficShown,
+      toggle: () => showTraffic(!trafficShown),
     },
     { id: "3d", icon: "cube", label: t("layer3d"), on: tilted, toggle: onToggle3d },
     {

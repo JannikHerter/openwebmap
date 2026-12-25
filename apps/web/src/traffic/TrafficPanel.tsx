@@ -4,7 +4,6 @@ import { formatAgo, formatCount } from "../lib/format.ts";
 import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
-import { useAppState, useDispatch } from "../state.tsx";
 import { useSettledView, useTrafficSummary } from "../ui/AreaCard.tsx";
 import { AREA_MIN_ZOOM } from "../ui/area.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -12,6 +11,7 @@ import { LicensedText } from "../ui/LicensedText.tsx";
 import { mapPadding } from "../ui/layout.ts";
 import { fetchSources } from "./api.ts";
 import { eventTitle } from "./labels.ts";
+import { useTrafficShown } from "./shown.ts";
 import { FLOW_COLORS } from "./TrafficLayer.tsx";
 
 /** Source names in the UI language (the service names them in the publisher's). */
@@ -34,8 +34,7 @@ const sourceLicense = (s: SourceStatus) =>
 
 /** Shows where traffic data comes from and how fresh it is ("transparent traffic"). */
 export function TrafficPanel() {
-  const { trafficVisible } = useAppState();
-  const dispatch = useDispatch();
+  const [trafficShown, showTraffic] = useTrafficShown();
   const [data, setData] = useState<SourcesResponse | undefined>();
   const [error, setError] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -71,8 +70,8 @@ export function TrafficPanel() {
       <label className="check-row toggle">
         <input
           type="checkbox"
-          checked={trafficVisible}
-          onChange={(e) => dispatch({ type: "setTrafficVisible", visible: e.target.checked })}
+          checked={trafficShown}
+          onChange={(e) => showTraffic(e.target.checked)}
         />
         {t("trafficLayer")}
       </label>
@@ -136,7 +135,7 @@ export function TrafficPanel() {
  */
 function AreaReports() {
   const map = useMap();
-  const dispatch = useDispatch();
+  const [, showTraffic] = useTrafficShown();
   // watching someone's live location: no request may name the area in view (ADR 0009), also
   // not the sharer's area just after closing it
   const watchingLive = useViewingLive();
@@ -168,7 +167,7 @@ function AreaReports() {
                     onClick={() => {
                       if (!map) return;
                       // the layer turned off meanwhile: there would be nothing to see there
-                      dispatch({ type: "setTrafficVisible", visible: true });
+                      showTraffic(true);
                       flying.current = true;
                       map.flyTo({
                         center: e.point,
