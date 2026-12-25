@@ -64,7 +64,7 @@ export function takeOver(map: MapLibreMap): void {
 
 /**
  * The app's search box takes over from the start page's, in the same place: with what is typed,
- * the cursor and the results until it has its own.
+ * and the cursor.
  */
 export function takeOverSearch(): void {
   const search = firstMap()?.search;
@@ -85,18 +85,7 @@ export function takeOverSearch(): void {
       }
       input.setSelectionRange(...selection);
     }
-    search.removeBar();
+    search.remove();
     if (pressed !== undefined) bar?.querySelectorAll<HTMLElement>(".icon-button")[pressed]?.click();
-    if (!text) return search.remove();
-    const done = () => {
-      clearTimeout(late);
-      observer.disconnect();
-      search.remove();
-    };
-    const observer = new MutationObserver(() => {
-      if (document.querySelector(".place-results [role=option]")) done();
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-    const late = setTimeout(done, 3000);
   });
 }

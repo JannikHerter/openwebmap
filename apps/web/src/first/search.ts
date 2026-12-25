@@ -9,15 +9,17 @@ export interface FirstSearch {
     /** The button that was pressed: 0 settings, 1 directions. */
     pressed?: number;
   };
-  /** Not while somebody types: a phone's keyboard loses the key that comes as the box changes. */
+  /**
+   * When somebody has left the box, or has nothing to choose there and doesn't type: a phone's
+   * keyboard loses the key that comes as the box changes, and a tap would hit another list.
+   */
   whenQuiet(run: () => void): void;
-  removeBar(): void;
   remove(): void;
 }
 
 interface Found {
   geometry: { coordinates: [number, number] };
-  properties: Record<string, string | number | undefined>;
+  properties: Record<string, string | number | undefined> & { extent?: number[] };
 }
 
 const DEBOUNCE_MS = 120;
@@ -32,7 +34,6 @@ export function startSearch(
   const form = document.getElementById("first-search") as HTMLFormElement;
   const input = form.querySelector("input") as HTMLInputElement;
   const list = document.getElementById("first-list") as HTMLElement;
-  const bar = document.getElementById("first-bar") as HTMLElement;
   const buttons = [...form.querySelectorAll("button")];
   input.placeholder = texts.searchPlaceholder;
   input.ariaLabel = texts.searchPlaceholder;
@@ -56,7 +57,6 @@ export function startSearch(
   let shown = 0;
   let timer = 0;
   let typed = Number.NEGATIVE_INFINITY;
-  let composing = false;
   const search = async () => {
     const q = input.value.trim();
     const id = ++sent;
@@ -77,6 +77,7 @@ export function startSearch(
         found = (await answer.json()).features ?? [];
       } catch {
         asked = "";
+        entered = false;
         return; // the app's search says what is wrong
       }
     }
@@ -85,7 +86,10 @@ export function startSearch(
     shown = id;
     listed = q;
     show(found.map(row));
-    if (entered && q === input.value.trim()) choose();
+    if (entered && q === input.value.trim()) {
+      entered = false; // also with nothing to choose
+      choose();
+    }
   };
   const show = (rows: HTMLElement[]) => {
     list.replaceChildren(...rows);
@@ -118,6 +122,7 @@ export function startSearch(
       const place = new URLSearchParams({ place: `${lon},${lat}`, name });
       if (p.osm_id) place.set("osm", `${String(p.osm_type).toLowerCase()}${p.osm_id}`);
       if (p.osm_key) place.set("cat", `${p.osm_key}=${p.osm_value}`);
+      if (p.extent) place.set("extent", p.extent.join());
       const url = `/?${place}`;
       if (document.querySelector(".app")) {
         // it is there already, and opens the address as after the browser's Back
@@ -140,12 +145,6 @@ export function startSearch(
     clearTimeout(timer);
     timer = window.setTimeout(search, DEBOUNCE_MS);
   };
-  input.addEventListener("compositionstart", () => {
-    composing = true;
-  });
-  input.addEventListener("compositionend", () => {
-    composing = false;
-  });
   // a tap on the map: the list goes, and comes back with the cursor
   input.onblur = drop;
   input.onfocus = () => {
@@ -170,17 +169,9 @@ export function startSearch(
       ...(pressed === undefined ? {} : { pressed }),
     }),
     whenQuiet(run) {
-      const typing = composing || performance.now() < typed + QUIET_MS;
-      if (typing && document.activeElement === input) setTimeout(() => this.whenQuiet(run), 100);
-      else {
-        // the cursor moves on to the app's box, the list stays until that has its own
-        input.onblur = null;
-        run();
-      }
-    },
-    // its place stays: the list would move up over the app's box
-    removeBar() {
-      bar.style.visibility = "hidden";
+      const busy = entered || list.firstChild || performance.now() < typed + QUIET_MS;
+      if (busy && document.activeElement === input) setTimeout(() => this.whenQuiet(run), 100);
+      else run();
     },
     remove() {
       drop();

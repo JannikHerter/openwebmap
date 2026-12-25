@@ -160,6 +160,7 @@ const COLOGNE = {
         osm_id: 62578,
         osm_key: "place",
         osm_value: "city",
+        extent: [6.77, 51.08, 7.16, 50.83],
       },
     },
   ],
@@ -248,18 +249,24 @@ test("an answer that comes after the choice brings no list", async () => {
 test("a place chosen in the old list opens in the app that has arrived meanwhile", async () => {
   await openPage();
   type("Köln");
-  // the keyboard is still at the word: the box stays
-  field()?.dispatchEvent(new Event("compositionstart"));
   const app = await openApp("/", { mobile: true, routes: { "/api/search/*": COLOGNE } });
   const option = await waitFor(() => {
     const found = document.querySelector<HTMLElement>("#first-list [role=option]");
     expect(found).not.toBeNull();
     return found as HTMLElement;
   });
+  // the list stays while somebody may be about to tap it, however long ago they typed
+  const later = performance.now() + 10_000;
+  vi.spyOn(performance, "now").mockImplementation(() => later);
+  const change = vi.fn();
+  window.__owmFirst?.search.whenQuiet(change);
+  expect(change).not.toHaveBeenCalled();
   await act(async () => option.click());
   await waitFor(() => expect(app.$(".place-card")?.textContent).toContain("Köln"));
   await waitFor(() => expect(app.map.getCenter().lng).toBeCloseTo(6.95, 0));
-  field()?.dispatchEvent(new Event("compositionend"));
+  await waitFor(() => expect(location.search).not.toContain("extent"));
+  // all of the town, as from the app's own list
+  expect(app.map.moves.map(({ kind }) => kind)).toContain("fitBounds");
   await waitFor(() => expect(app.$("#first-search")).toBeNull());
 });
 
@@ -288,7 +295,9 @@ test.each([
   type("Kö");
   now.mockRestore();
   const fades = vi.spyOn(Element.prototype, "animate");
-  const app = await openApp("/", { mobile: true, routes: { "/api/search/*": COLOGNE } });
+  // the start page's box finds nothing: it has no list to stay for
+  const answer = (request: Request) => (request.url.includes("limit=5") ? {} : COLOGNE);
+  const app = await openApp("/", { mobile: true, routes: { "/api/search/*": answer } });
   const { lng, lat } = app.map.getCenter();
   expect(lng).toBeCloseTo(seen.center[0], 6);
   expect(lat).toBeCloseTo(seen.center[1], 6);
