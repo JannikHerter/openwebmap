@@ -337,12 +337,11 @@ fun MapButtons(
     offlineNote: String? = null,
     /** A tap on that note switches offline mode off (null: it can't, there is no connection). */
     onGoOnline: (() -> Unit)? = null,
-    streetHint: @Composable () -> Unit = {},
     onRadar: (Boolean) -> Unit = {},
     /** The rain radar's time bar, while the radar is on. */
     radarBar: @Composable () -> Unit = {},
-    /** The air quality layer's legend, while it is on. */
-    airLegend: @Composable () -> Unit = {},
+    /** The other layers' legends and states (MapLegends.kt). */
+    legends: @Composable () -> Unit = {},
     onLayers: (MapLayers) -> Unit = {},
     /** The map is tilted: buildings in 3D. */
     tilted: Boolean = false,
@@ -366,6 +365,8 @@ fun MapButtons(
     layersMaxHeight: Dp? = Dp.Infinity,
     /** Space inside the map padding. Above a sheet the whole stack can fade away instead. */
     availableHeight: Dp? = null,
+    /** Too narrow for a legend beside the buttons. */
+    narrow: Boolean = false,
 ) {
     var layersOpen by remember(exploring) { mutableStateOf(false) }
     // (not while the layers' sheet covers it: it stays open when the satellite map is switched on)
@@ -393,11 +394,10 @@ fun MapButtons(
     }
     val details: @Composable ColumnScope.() -> Unit = {
         if (compact) imageryLine()
-        // (above the radar's bar, as the web app's)
-        if (prefs.layers.air) airLegend()
+        // (first: it is for use, and the legends below may need scrolling)
         if (prefs.radar) radarBar()
+        legends()
         if (indoorLevels.size >= 2 && indoorLevel != null) IndoorLevelPicker(indoorLevels, indoorLevel, onIndoorLevel)
-        streetHint()
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
         var tappable by remember { mutableStateOf(onGoOnline != null) }
@@ -449,7 +449,7 @@ fun MapButtons(
     val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) Box(Modifier.weight(1f, fill = false)) { imageryLine() }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, imagery = imagery)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, warnings = layers.warnings, imagery = imagery)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
@@ -491,7 +491,7 @@ fun MapButtons(
         )
     }
     // Reserve the buttons first. A stack of layer legends scrolls independently of them.
-    if (compact && !showZoom) {
+    if (compact && !showZoom && !narrow) {
         Row(modifier, horizontalArrangement = spacing, verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), spacing, Alignment.End, details)
             controls()
@@ -502,28 +502,6 @@ fun MapButtons(
             else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), spacing, Alignment.End, details)
             if (compact) Row(horizontalArrangement = spacing, verticalAlignment = Alignment.Bottom) { controls() }
             else controls()
-        }
-    }
-}
-
-@Composable
-internal fun StreetPhotoHint(zoomedOut: Boolean, onDismiss: () -> Unit) {
-    Surface(
-        Modifier.widthIn(max = 240.dp),
-        shape = LabelShape,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-        shadowElevation = 2.dp,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(if (zoomedOut) R.string.streetPhotosZoomIn else R.string.streetPhotosHint),
-                Modifier.weight(1f).padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
-                style = MaterialTheme.typography.labelMedium,
-            )
-            IconButton(onClick = onDismiss, Modifier.testTag("dismissStreetHint")) {
-                OwmIcon(R.drawable.ic_close, stringResource(R.string.close))
-            }
         }
     }
 }
@@ -558,7 +536,7 @@ internal fun NavigationMapButtons(
             }
         }
     }
-    MapCreditsButton(satellite, radar = prefs.radar, air = prefs.layers.air, imagery = imageryNote)
+    MapCreditsButton(satellite, radar = prefs.radar, air = prefs.layers.air, warnings = prefs.layers.warnings, imagery = imageryNote)
 }
 
 @Composable
@@ -611,6 +589,7 @@ private fun LayerList(
     SatelliteSwitch(satellite, onBaseLayer)
     LayerSwitch(R.string.layerRadar, R.drawable.ic_rain, prefs.radar, "layerRadar") { onRadar(!prefs.radar) }
     LayerSwitch(R.string.airQuality, R.drawable.ic_wind, layers.air, "layerAir") { onLayers(layers.copy(air = !layers.air)) }
+    LayerSwitch(R.string.wxWarnings, R.drawable.ic_warning, layers.warnings, "layerWarnings") { onLayers(layers.copy(warnings = !layers.warnings)) }
     if (satellite) {
         // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
         Text(
@@ -732,10 +711,11 @@ fun MapCreditsButton(
     modifier: Modifier = Modifier,
     radar: Boolean = false,
     air: Boolean = false,
+    warnings: Boolean = false,
     imagery: ImageryNote? = null,
 ) {
     var open by remember { mutableStateOf(false) }
-    if (open) MapCreditsDialog(satellite, radar, air, imagery) { open = false }
+    if (open) MapCreditsDialog(satellite, radar, air, warnings, imagery) { open = false }
     val label = stringResource(R.string.mapCredits)
     Box(
         modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
@@ -754,7 +734,7 @@ fun MapCreditsButton(
 
 /** The sources of what the map shows now; with aerial photos, their publishers too. */
 @Composable
-private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, imagery: ImageryNote?, onClose: () -> Unit) {
+private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, warnings: Boolean, imagery: ImageryNote?, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
@@ -767,6 +747,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, i
                 MapCredits(satellite)
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
+                if (warnings) Text(licensed("${stringResource(R.string.wxWarnings)}: Deutscher Wetterdienst (CC BY 4.0), KNMI (CC BY 4.0), GeoSphere Austria (CC BY 4.0), MeteoLux (CC0), EUMETNET – MeteoAlarm (www.meteoalarm.org)"))
             }
         },
     )

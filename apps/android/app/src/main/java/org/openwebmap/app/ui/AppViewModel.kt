@@ -1089,6 +1089,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun retryAir() = syncAir(keep = true)
 
+    /** The weather warnings layer (WarningsLayer.kt). */
+    val warnings = WarningsFeed(c.placeInfo, viewModelScope, c.compute, ::now)
+
     /**
      * The app is on the screen again: stations of more than a quarter hour ago are asked for
      * again (the loop's delay doesn't count while the phone sleeps).
@@ -2243,7 +2246,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onMapTapped(at: LngLat) {
         if (_ui.value.measure != null) return measureAdd(at)
         if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
-        if (nav.value != null || viewZoom < 9.0) return
+        if (nav.value != null) return
+        // (zoomed out: the weather warnings there, when their layer is on)
+        if (viewZoom < 9.0) return warnings.tap(at)
+        warnings.tap(at, open = false)
         showPlace(pin(at), moveMap = false)
     }
 
@@ -4854,6 +4860,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(layers = layers.checked()) }
         if (layers.air != air) syncAir()
     }
+    fun foldLegend(id: String, folded: Boolean) =
+        c.settings.update { it.copy(foldedLegends = if (folded) it.foldedLegends + id else it.foldedLegends - id) }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
     fun setRememberRecent(on: Boolean) = c.settings.update { it.copy(rememberRecent = on) }
 

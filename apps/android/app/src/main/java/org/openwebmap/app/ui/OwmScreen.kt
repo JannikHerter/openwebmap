@@ -99,7 +99,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.CreditLine
-import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
@@ -115,11 +114,13 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.RouteKind
 import org.openwebmap.app.core.model.RouteNetwork
 import org.openwebmap.app.core.model.WaymarkedRoute
+import org.openwebmap.app.core.model.radarState
 import org.openwebmap.app.core.model.shownLevel
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.outing.HikesRoute
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
+import org.openwebmap.app.map.STREET_LEGEND
 import org.openwebmap.app.map.INDOOR_MIN_ZOOM
 import org.openwebmap.app.core.model.IndoorFeature
 import kotlinx.coroutines.flow.emptyFlow
@@ -203,8 +204,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
     var photoArea by remember { mutableStateOf<StreetArea?>(null) }
-    // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
-    var showStreetHint by rememberSaveable { mutableStateOf(false) }
+    var view by remember { mutableStateOf<BBox?>(null) }
     // Explain a gap once, even when panning around outside the downloaded regions.
     val missingRegion = ui.offline && !ui.offlineCovered
     var coverageHintDone by rememberSaveable(missingRegion) { mutableStateOf(false) }
@@ -220,6 +220,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         ) { tappedRoutes = null }
     }
     val air by vm.air.collectAsStateWithLifecycle()
+    val warnings by vm.warnings.ui.collectAsStateWithLifecycle()
+    val warningsLegend = { view: BBox?, center: LngLat ->
+        warningsCard(warnings, view, center, vm.strings.language, vm.warnings::pick, vm.warnings::retry)
+    }.takeIf { prefs.layers.warnings }
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
@@ -342,11 +346,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.Routes -> if (!navigating) tappedRoutes = tap
                     is MapTap.Air -> if (!navigating) tappedAir = vm.air.value.stations?.firstOrNull { it.id == tap.stationId }
                     MapTap.StreetPhoto -> {
-                        showStreetHint = false
+                        vm.foldLegend(STREET_LEGEND, true)
                         vm.openStreetPhotos(at)
                     }
                     is MapTap.Viewpoint -> {
-                        showStreetHint = false
+                        vm.foldLegend(STREET_LEGEND, true)
                         vm.openViewpoint(tap.picture, tap.server)
                     }
                     MapTap.Nothing -> vm.onMapTapped(at)
@@ -364,6 +368,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 bearing = camera.bearing
                 tilted = controller.tilted
                 zoom = camera.zoom
+                view = controller.visibleBounds
                 photoArea = streetArea(controller.center, camera.zoom)
                 vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0)
             }
@@ -376,6 +381,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         LaunchedEffect(layout is PaneLayout.Side) { vm.setSidePanel(layout is PaneLayout.Side) }
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val windowHeight = maxHeight
+        val windowWidth = maxWidth
         val windowWidthPx = constraints.maxWidth
         val windowHeightPx = constraints.maxHeight
         var sheetHeightPx by remember { mutableIntStateOf(0) }
@@ -439,6 +445,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             if (!ui.offline) vm.refreshRegion()
         }
         MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
+        // (a route has its own warnings, and the road should stay clear)
+        WarningsOnMap(controller, vm.warnings, prefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
         LaunchedEffect(controller, streetServer, streetView) {
@@ -632,7 +640,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 val line = creditLine.inView(imagery)
                 if (!previewing) SideEffect { creditLine = line }
                 if (previewing) {
-                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, imagery)
+                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, imagery)
                 } else MapButtons(
                     modifier = modifier,
                     covered = covered,
@@ -645,6 +653,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         layout is PaneLayout.Side -> windowHeight - insets.calculateTopPadding() - insets.calculateBottomPadding() - 32.dp
                         else -> null
                     },
+                    narrow = windowWidth < 480.dp,
                     // the layers: a menu at the button beside a side panel, a sheet kept in the
                     // lower half in tabletop, a sheet from below on the phone
                     layersMaxHeight = when (layout) {
@@ -660,7 +669,6 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onBaseLayer = vm::setBaseLayer,
                     onRadar = vm::setRadar,
                     onLayers = { layers ->
-                        if (layers.streetPhotos != prefs.layers.streetPhotos) showStreetHint = layers.streetPhotos
                         if (canExplore && tilted && layers.terrain && !prefs.layers.terrain) exploring = true
                         vm.setMapLayers(layers)
                     },
@@ -673,18 +681,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     indoorLevels = indoorLevels,
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
-                    radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
-                    // (offline the dots aren't drawn: no legend for them either)
-                    airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
+                    radarBar = { RadarBar(radar, radarState(radar.frames, radar.failed, view, zoom, vm.now()), vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
+                    // (offline these layers aren't drawn: no legends for them either)
+                    legends = {
+                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, warningsLegend, vm::foldLegend)
+                    },
                     imagery = imagery,
                     imageryCreditShown = line.shown,
                     onImageryCreditSeen = { creditLine = line.stood(imagery) },
-                    streetHint = {
-                        // Leave the map clear for a place, directions or the area reachable from a place.
-                        if (showStreetHint && prefs.layers.streetPhotos && !ui.offline && ui.panel == Panel.HOME) {
-                            StreetPhotoHint(zoom < STREET_TILES_MIN_ZOOM) { showStreetHint = false }
-                        }
-                    },
                     offlineNote = when {
                         !ui.offline -> null
                         explainGap -> stringResource(R.string.offlineNoMapHere)
