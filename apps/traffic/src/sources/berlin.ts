@@ -107,7 +107,7 @@ const NEXT_PHASE = /,? ?\bim Anschluss folgen weitere Arbeiten[^.]*\.?/i;
  */
 const withoutDirection = (text: string) =>
   text.replace(
-    /\b(Fahrtrichtung|Richtungsfahrbahn|Einbahnstraßenregelung|Richtung(?=[^.,]*gesperrt))\b/g,
+    /\b(Fahrtrichtung|Richtungsfahrbahn|Einbahnstraße(nregelung)?|Richtung(?=[^.,]*gesperrt))\b/g,
     "",
   );
 
