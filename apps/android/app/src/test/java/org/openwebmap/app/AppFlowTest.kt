@@ -3935,7 +3935,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aGeneralLineStandsInForTheSatelliteCreditUntilARequestWorks() {
         val general = app.getString(R.string.imageryCreditUnknown)
-        app.container.settings.update { it.copy(baseLayer = BaseLayer.SATELLITE) }
+        app.container.settings.update { it.copy(baseLayer = BaseLayer.SATELLITE, camera = Triple(COLOGNE.lon, COLOGNE.lat, 14.0)) }
         launch()
         waitForTag("imageryCredit")
         val line = compose.onNodeWithTag("imageryCredit").onChildren().onFirst()
