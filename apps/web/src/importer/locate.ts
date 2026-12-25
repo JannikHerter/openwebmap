@@ -102,17 +102,26 @@ export async function indexed(place: Place, signal: AbortSignal): Promise<Place 
   return placeNamed(place.name, place.lngLat, here);
 }
 
-/** The house an address names: the street, the number and the town or postcode are all in it. */
+/**
+ * The house an address names: the street, the number and the postcode are all in it, or the town
+ * if the address has no postcode. Undefined if there are several (towns of one name).
+ */
 export function houseAt(address: string, found: Place[]): Place | undefined {
   const wanted = new Set(words(address));
   const has = (text: string | undefined) => {
     const all = words(text);
     return all.length > 0 && all.every((w) => wanted.has(w));
   };
-  return found.find(
-    ({ addr }) =>
-      has(addr?.housenumber) && has(addr?.street) && (has(addr?.postcode) || has(addr?.city)),
-  );
+  const houses = found.filter(({ addr }) => {
+    if (!has(addr?.housenumber) || !has(addr?.street)) return false;
+    if (has(addr?.postcode)) return true;
+    const number = words(addr?.housenumber);
+    const coded = [...wanted].some((w) => /^\d{4,}$/.test(w) && !number.includes(w));
+    return has(addr?.city) && !(addr?.postcode && coded);
+  });
+  const [first] = houses;
+  const one = houses.every((p) => first && distanceM(p.lngLat, first.lngLat) < ONE_PLACE_M);
+  return one ? first : undefined;
 }
 
 async function locateOne(item: ImportItem, signal: AbortSignal): Promise<ImportItem> {

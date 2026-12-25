@@ -274,6 +274,8 @@ function Lookup({
       setState("done");
     } catch {
       setState(controller.signal.aborted ? undefined : "failed");
+      // (what is still being asked must not start the progress anew)
+      controller.abort();
     }
     show();
   };

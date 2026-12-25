@@ -81,7 +81,7 @@ export function mergePlaces(
   const ids = new Set(saved.map(key));
   for (const p of imported) {
     const id = key(p);
-    if (!ids.has(id) && !fresh.has(id)) fresh.set(id, p);
+    if (!ids.has(id)) fresh.set(id, withMissing(fresh.get(id) ?? p, p));
     const into = lists.get(id) ?? [];
     lists.set(id, into);
     for (const typed of listsOf(p)) {
@@ -111,6 +111,15 @@ export function mergePlaces(
     added: added.length,
     updated,
     skipped: fresh.size - added.length,
+  };
+}
+
+/** The place with the note and label of another copy of it, where it has none. */
+function withMissing(p: SavedPlace, { note, label, ownLabel }: SavedPlace): SavedPlace {
+  return {
+    ...p,
+    ...(!p.note && note ? { note } : {}),
+    ...(p.label || p.ownLabel ? {} : label ? { label } : ownLabel ? { ownLabel } : {}),
   };
 }
 

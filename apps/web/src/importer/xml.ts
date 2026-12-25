@@ -96,8 +96,8 @@ export function plainText(html: string): string {
   if (!/[<&]/.test(html)) return html;
   const lines = html
     .replace(/<(script|style)\b[\s\S]*?(?:<\/\1>|$)/gi, "")
-    .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, "\n")
-    .replace(/<\/?[a-z][^>]*>/gi, "");
+    .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h\d)\b[^<>]*>/gi, "\n")
+    .replace(/<\/?[a-z][^<>]*>/gi, "");
   return unescapeXml(lines)
     .replace(/[^\S\n]+/g, " ")
     .replace(/ ?\n ?/g, "\n")

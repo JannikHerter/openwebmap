@@ -6,7 +6,7 @@ import type { SavedPlace } from "../place/saved.ts";
 import { readRows } from "./csv.ts";
 import { cellCenter, isMapsLink, readLink } from "./google.ts";
 import { type ImportItem, osmId, toSaved } from "./item.ts";
-import { MAX_FILE_BYTES, readFiles, readText } from "./readFiles.ts";
+import { MAX_FILE_BYTES, MAX_ITEMS, readFiles, readText } from "./readFiles.ts";
 import { plainText, readXml } from "./xml.ts";
 
 const FIXTURES = `${import.meta.dirname}/fixtures`;
@@ -69,6 +69,25 @@ describe("files of other apps", () => {
   it("has an expectation for every file", () => {
     const files = readdirSync(FIXTURES).filter((f) => !/^(README\.md|expected\.json)$/.test(f));
     expect(files.toSorted()).toEqual(Object.keys(expected).toSorted());
+  });
+
+  it("reads them in Safari too, whose streams can't be iterated", async () => {
+    const stream = ReadableStream.prototype as { [Symbol.asyncIterator]?: unknown };
+    const iterator = stream[Symbol.asyncIterator];
+    delete stream[Symbol.asyncIterator];
+    try {
+      const { items } = await read("table.csv", new Blob([fixture("table.csv")]));
+      expect(items).toHaveLength(3);
+    } finally {
+      stream[Symbol.asyncIterator] = iterator;
+    }
+  });
+
+  it("reads no more places than could be meant, and says so", async () => {
+    const rows = "A,50,6\n".repeat(MAX_ITEMS + 1);
+    const { items, tooBig } = await read("x.csv", new Blob([`name,lat,lon\n${rows}`]));
+    expect(items).toHaveLength(MAX_ITEMS);
+    expect(tooBig).toBe(true);
   });
 
   it("knows a file by its content, not by its name", () => {
@@ -181,6 +200,10 @@ describe("ZIP files", () => {
     const limited = await read("many.zip", many, { file: 1000, total: 60 });
     expect(limited.items).toHaveLength(3);
     expect(limited.tooBig).toBe(true);
+    // also of what was not taken: a ZIP can list one huge file thousands of times
+    const big = `name,lat,lon\n${"A,50,6\n".repeat(50)}`;
+    const after = zip([["1.csv", big], ["2.csv", big], good]);
+    expect((await read("again.zip", after, { file: 100, total: 200 })).items).toEqual([]);
   });
 });
 
@@ -275,6 +298,16 @@ describe("what is saved", () => {
     ];
     const imported = toSaved([item("Café Beispiel", { extra: { list: "Food" } })], saved);
     expect(mergePlaces(saved, imported).saved).toEqual([{ ...saved[0], list: "Food" }]);
+  });
+
+  it("is a place of its own next to one of another name that is saved at the same spot", () => {
+    const saved: SavedPlace[] = [
+      { id: "pin:6.500000,50.500000", name: "Muster GmbH", lngLat: [6.5, 50.5] },
+    ];
+    const work = item("Musterstr. 7", { extra: { list: "L", label: "work" } });
+    const merged = mergePlaces(saved, toSaved([work], saved)).saved;
+    expect(merged).toMatchObject([saved[0], { name: "Musterstr. 7", list: "L", label: "work" }]);
+    expect(merged[0]?.list).toBeUndefined();
   });
 
   it("keeps two places at one spot apart, the same way each time", () => {

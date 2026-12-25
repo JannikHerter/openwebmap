@@ -10,8 +10,7 @@ export interface ZipEntry {
   chunks(): AsyncGenerator<Uint8Array>;
 }
 
-const MAX_ENTRIES = 200_000;
-/** The list of contents of so many files, with long names. */
+/** The list of contents of as many files as a ZIP can have (65,535), with long names. */
 const MAX_DIRECTORY = 50_000_000;
 
 const slice = async (file: Blob, from: number, to: number) =>
@@ -28,11 +27,12 @@ export async function zipEntries(file: Blob): Promise<ZipEntry[]> {
   const count = tail.getUint16(end + 10, true);
   const size = tail.getUint32(end + 12, true);
   const from = tail.getUint32(end + 16, true);
-  if (count > MAX_ENTRIES || size > MAX_DIRECTORY || from + size > file.size)
+  if (size > MAX_DIRECTORY || from + size > file.size)
     throw new Error("ZIP: unreadable list of contents");
   const list = await slice(file, from, from + size);
   const entries: ZipEntry[] = [];
-  for (let at = 0; at + 46 <= list.byteLength && list.getUint32(at, true) === 0x02014b50; ) {
+  for (let n = 0, at = 0; n < count && at + 46 <= size; n++) {
+    if (list.getUint32(at, true) !== 0x02014b50) break;
     const packed = list.getUint32(at + 20, true);
     const nameLength = list.getUint16(at + 28, true);
     const local = list.getUint32(at + 42, true);
@@ -52,9 +52,12 @@ async function* unpack(file: Blob, local: number, packed: number, deflated: bool
     throw new Error("ZIP: damaged");
   const from = local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
   const data = file.slice(from, from + packed).stream();
-  const reader = (
-    deflated ? data.pipeThrough(new DecompressionStream("deflate-raw")) : data
-  ).getReader();
+  yield* chunksOf(deflated ? data.pipeThrough(new DecompressionStream("deflate-raw")) : data);
+}
+
+/** A stream piece by piece. (Safari can't `for await` over the stream itself before version 27.) */
+export async function* chunksOf(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = stream.getReader();
   try {
     for (;;) {
       const { done, value } = await reader.read();

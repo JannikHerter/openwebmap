@@ -167,8 +167,9 @@ export function googleFeature(props: Json, lngLat: LngLat | undefined): ImportIt
   });
 }
 
+/** (not the Polish "dom": a German's "Dom" is a cathedral) */
 const HOME =
-  /^(?:home|zuhause|zu hause|thuis|domicile|maison|ev|المنزل|casa|hogar|dom|domov|hjem|hem)$/i;
+  /^(?:home|zuhause|zu hause|thuis|domicile|maison|ev|المنزل|casa|hogar|domov|hjem|hem)$/i;
 const WORK =
   /^(?:work|arbeit|werk|travail|bureau|iş|العمل|lavoro|trabajo|trabalho|praca|práce|arbejde|arbete)$/i;
 

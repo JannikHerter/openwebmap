@@ -274,7 +274,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Importing places** (`src/importer`): Settings → "Import places" reads a Google Takeout ZIP or
   its files, KML/KMZ, GPX, GeoJSON and CSV, in the browser. `readFiles.ts` looks at the content,
   not the file's name, limits what a file may unpack to (20 MB each, 100 MB in all, which stops a
-  ZIP bomb while it unpacks) and gives each file to its format's reader. The readers only turn
+  ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader. The readers only turn
   text into places, and count the lines and areas they leave out. Everything in a file is text to
   show, HTML in a description included. Nothing is saved before the review
   (`ImportDialog.tsx`), which sorts the places into three groups:

@@ -154,7 +154,7 @@ describe("lists on their way to other devices", () => {
     const imported = [
       place("b", { list: "holiday", note: "theirs" }),
       place("d", { list: "holiday" }),
-      place("d", { list: "New" }),
+      place("d", { list: "New", note: "of the second copy", label: "work" }),
       place("e", { list: "new" }),
     ];
     const merged = mergePlaces(saved, imported);
@@ -167,6 +167,7 @@ describe("lists on their way to other devices", () => {
       "e New",
     ]);
     expect(merged.saved[1]?.note).toBeUndefined();
+    expect(merged.saved[3]).toMatchObject({ note: "of the second copy", label: "work" });
     // a second time there is nothing to do
     expect(mergePlaces(merged.saved, imported).saved).toBe(merged.saved);
     // a full list takes no new place, but those it has go on the lists

@@ -666,6 +666,8 @@ export function reducer(state: AppState, action: Action): AppState {
         resolvedFrom: _resolved,
         ...rest
       } = state;
+      // the same card, now with more in it: it closes to where it was opened from
+      if (action.resolves) return { ...rest, place: action.place, resolvedFrom: action.resolves };
       return {
         ...rest,
         view: "place",
@@ -676,7 +678,6 @@ export function reducer(state: AppState, action: Action): AppState {
         searched: action.searched ?? false,
         nearbyList: state.view === "category" ? action.fromNearby : undefined,
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
-        ...(action.resolves ? { resolvedFrom: action.resolves } : {}),
       };
     }
     case "closePlace": {

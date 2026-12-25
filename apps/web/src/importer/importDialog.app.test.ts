@@ -6,7 +6,6 @@ import {
   act,
   button,
   click,
-  goBack,
   openApp,
   screen,
   waitFor,
@@ -130,7 +129,7 @@ test("an imported place becomes the one of the index when its card opens", async
     expect(saved()).toMatchObject([{ id: "N9", note: "nice", list: "Food" }, other]),
   );
   await screen.findByRole("button", { name: "Saved" });
-  // the same card: Back leaves it
-  await goBack();
-  await screen.findByRole("heading", { name: "Food" });
+  // the same card: closed, it leads back to the list
+  await click(screen.getAllByRole("button", { name: "Back" })[0]);
+  await screen.findByRole("button", { name: "Rename" });
 });

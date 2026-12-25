@@ -3,12 +3,14 @@ import { readGeoJson } from "./geojson.ts";
 import { readGpx } from "./gpx.ts";
 import type { Contents, ImportItem } from "./item.ts";
 import { readKml } from "./kml.ts";
-import { zipEntries } from "./zip.ts";
+import { chunksOf, zipEntries } from "./zip.ts";
 
 /** Bigger ones are no list of places: 3,000 (MAX_SAVED) with long notes take a few megabytes. */
 export const MAX_FILE_BYTES = 20_000_000;
 /** All files of one import together, unpacked. */
 export const MAX_TOTAL_BYTES = 100_000_000;
+/** So many places are read: no more than 3,000 can be saved, but a file can have one several times. */
+export const MAX_ITEMS = 10_000;
 /** What a file is shows at its beginning: so much is read of the others in a ZIP. */
 const HEAD_BYTES = 4096;
 
@@ -97,6 +99,8 @@ export async function readFiles(
       }
       if (size > Math.min(limits.file, left)) {
         tooBig = true;
+        // (a small ZIP can list the same huge file thousands of times)
+        left -= Math.min(size, left);
         return undefined;
       }
     }
@@ -110,7 +114,9 @@ export async function readFiles(
     const bytes = await collect(chunks, (head) => formatOf(head) !== undefined);
     if (!bytes) return;
     const read = readText(decode(bytes), name);
-    items.push(...read.items);
+    const room = MAX_ITEMS - items.length;
+    if (read.items.length > room) tooBig = true;
+    items.push(...read.items.slice(0, room));
     shapes ||= read.shapes ?? false;
   };
 
@@ -133,7 +139,7 @@ export async function readFiles(
     try {
       const start = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
       if (start[0] === 0x50 && start[1] === 0x4b) await unzip(blob, false);
-      else await add(name, blob.stream());
+      else await add(name, chunksOf(blob.stream()));
     } catch {
       // not readable: says so by having no places
     }

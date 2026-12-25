@@ -44,6 +44,8 @@ export const osmId = (osm: NonNullable<Place["osm"]>) => `${OSM_LETTERS[osm.type
 /** A plain decimal ("50.94", "-1e-3"); not what `Number` reads too ("", "0x1f"). */
 export function number(text: string | undefined): number {
   const t = text?.trim() ?? "";
+  // (the pattern takes ages for a megabyte of digits)
+  if (t.length > 40) return Number.NaN;
   return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(t) ? Number(t) : Number.NaN;
 }
 
@@ -135,7 +137,7 @@ function idOf({ extra }: ImportItem, [lon, lat]: LngLat): string {
  * name at the same spot there is the one that is meant, under whatever id.
  */
 export function toSaved(items: ImportItem[], saved: SavedPlace[] = []): SavedPlace[] {
-  const names = new Map<string, string>();
+  const names = new Map(saved.map((p) => [p.id, p.name]));
   return items.flatMap((item) => {
     const { name, extra, found, lngLat } = item;
     if (found) {

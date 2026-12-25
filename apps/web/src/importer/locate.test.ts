@@ -79,6 +79,12 @@ it("finds a house only with its street, number and town", () => {
   expect(houseAt(address, [elsewhere, house])).toBe(house);
   expect(houseAt("Musterstraße 40, 50001 Beispielstadt", [house])).toBeUndefined();
   expect(houseAt("Musterstraße 4", [house])).toBeUndefined();
+  // two towns of one name: the postcode says which, and without one it isn't guessed
+  const namesake = at(9000, "Musterstraße 4", { addr: { ...addr, postcode: "60001" } });
+  expect(houseAt(address, [namesake])).toBeUndefined();
+  expect(houseAt(address, [namesake, house])).toBe(house);
+  expect(houseAt("Musterstraße 4, Beispielstadt", [house])).toBe(house);
+  expect(houseAt("Musterstraße 4, Beispielstadt", [house, namesake])).toBeUndefined();
 });
 
 describe("looking up", () => {
