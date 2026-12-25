@@ -844,7 +844,6 @@
   "evStopsN": "Postoje na ładowanie: {n}",
   "evAfter": "po {distance}",
   "evAddStops": "Dodaj je do trasy",
-  "evNote": "Szacunki zakładają pełny akumulator na starcie i na każdym postoju ładowanie wystarczające na następny odcinek. Przed wyjazdem sprawdź dostępność.",
   "evRange": "Samochód elektryczny: zasięg ({unit})",
   "motorwaySpeed": "Prędkość na autostradach bez ograniczeń (km/h)",
   "cyclingSpeed": "Prędkość jazdy rowerem (km/h)",

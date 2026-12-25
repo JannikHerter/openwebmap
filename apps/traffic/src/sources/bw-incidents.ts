@@ -189,6 +189,7 @@ export function parseBwIncident(situation: XmlNode, now: number): Classified | u
       rampOnly,
       oneWay: true,
       ...(closes ? { closure: trust } : {}),
+      ...(text.road ? { road: { number: text.road } } : {}),
     };
   }
   const speeds = jams
