@@ -24,6 +24,7 @@ export interface FeedStation {
 
 /** One feed: where it is, how it is read, and what the apps need to credit and name it. */
 export interface FuelFeed {
+  /** `fuel-<id>` is its line in `/v1/sources` (../feeds.ts). */
   id: string;
   /** ISO code in lower case. */
   country: string;
