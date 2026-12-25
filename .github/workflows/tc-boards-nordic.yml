@@ -1,4 +1,4 @@
-name: Trial - timetables of groups 2 and 3, boards of the first pull request
+name: Trial - timetables of groups 2 and 3, boards of a set
 on:
   push:
     branches: [t3/transit-countries-trial]
@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 40
     # drafts (the kept feeds, the trial's timetables) can't be read or written with less
     permissions: { contents: write }
-    strategy: { fail-fast: false, matrix: { set: [nordic] } }
+    strategy: { fail-fast: false, matrix: { set: [southwest] } }
     env: { TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}", SET: "${{ matrix.set }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +32,7 @@ jobs:
           # (fails here rather than after the downloads)
           node -e 'import("./apps/transit/src/departures.ts")'
           docker load -qi motis.tar; rm motis.tar
-          p=8096; for s in now nordic; do
+          p=8096; for s in now "$SET"; do
             gh release download trial-transit-countries -p "set-$s.tar.zst.*" -D n; cat n/* | tar -C kept --zstd -x; rm -r n
             python3 -I - "kept/$s/config.yml" <<'P'
           import re, sys
@@ -41,8 +41,8 @@ jobs:
             docker run -d --name $s -u "$(id -u):$(id -g)" -p 127.0.0.1:$p:8080 -v "$PWD/kept/$s:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
             scripts/dev/wait-http.sh http://127.0.0.1:$p/api/v1/health --timeout 200; p=8095
           done
-          timeout 1200 node trial/boards.ts 8096 8095 trial/zone-nordic.json out/boards.json 2027-01-05 2027-01-12 >out/boards.txt 2>&1 || { tail -5 out/boards.txt; exit 1; }
+          timeout 1200 node trial/boards.ts 8096 8095 "trial/zone-$SET.json" out/boards.json 2027-01-05 2027-01-12 >out/boards.txt 2>&1 || { tail -5 out/boards.txt; exit 1; }
           cut -c1-300 out/boards.txt | head -30
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with: { name: boards-nordic, path: out, retention-days: 1 }
+        with: { name: "boards-${{ matrix.set }}", path: out, retention-days: 1 }
