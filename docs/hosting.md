@@ -1920,8 +1920,9 @@ transit import is the exception: it fits a runner
   `packages/shared/src/limits.ts`, `apps/places/src/notes.ts`), container logs capped at 30 MB
   per service, the services fetching media for the browser, notes to OSM and reviews to
   Mangrove, and netcup as the processor. A new request to a third party, a log line with an
-  IP, a CDN in front (Cloudflare sees everything) or another host means updating both
-  languages. The address `hello@openwebmap.org` must forward somewhere (Porkbun's email
+  IP, a CDN in front (Cloudflare sees everything) or another host means updating all six
+  languages. [data-sources/hosts.md](data-sources/hosts.md) lists every outside host the services
+  contact and what they send there; a test compares it with the code. The address `hello@openwebmap.org` must forward somewhere (Porkbun's email
   forwarding).
 - Attribution: OpenStreetMap (ODbL), Protomaps, each traffic publisher (the app shows them).
 - Licences of the libraries we ship (MIT, BSD, ISC and Apache want their notices in every

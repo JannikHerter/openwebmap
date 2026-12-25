@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A mistake in the map (a wrong street, a missing shop)
+    url: https://github.com/JannikHerter/openwebmap/blob/main/CONTRIBUTING.md#mistakes-in-the-map
+    about: The map is OpenStreetMap. You can correct it there yourself, or leave a note from the app.
+  - name: A security hole
+    url: https://github.com/JannikHerter/openwebmap/security/advisories/new
+    about: Report it privately, not as an issue.

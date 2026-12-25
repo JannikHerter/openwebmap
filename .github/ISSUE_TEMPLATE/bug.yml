@@ -1,0 +1,50 @@
+name: Something doesn't work
+description: A bug in the web app, the Android app or the server
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** A link, a screenshot or a video from OpenWebMap can show where you live
+        or where you are going. If the bug is near your home, show it at another place or describe it.
+        Never post a live location link, or the link or code that takes your saved places to another device.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, step by step, what did you see, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: "Copy it from the address bar or from Share: it opens the same part of the map, place or route. Leave it empty if it shows something private."
+      placeholder: https://openwebmap.org/…
+  - type: dropdown
+    id: app
+    attributes:
+      label: Where?
+      options:
+        - Website
+        - Android app
+        - Android Auto
+        - Map embedded in another website
+        - My own server
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: Pixel 9, Android 16, Firefox 145
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: 'In the settings under "About", after the name OpenWebMap.'
+      placeholder: b87204e31 (website) or 0.9.0 (Android)
+    validations:
+      required: true

@@ -10,6 +10,7 @@ import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { REGION_CODES } from "../../packages/shared/src/region.ts";
+import { appVersion } from "./app-version.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
 import { firstMap } from "./first-plugin.ts";
@@ -306,6 +307,7 @@ export default defineConfig({
     compactDictionaries(),
     shortIconKeys(),
     coveredCountries(),
+    appVersion(),
     parallelDownloads(),
     listAppFiles(),
     firstMap(),

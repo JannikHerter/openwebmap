@@ -373,6 +373,8 @@ export function SettingsPanel() {
       <ReviewKeySettings />
       <AndroidDownload />
       <nav className="settings-about" aria-label={t("about")}>
+        {/* written by the build (app-version.ts) */}
+        <span>OpenWebMap {document.documentElement.dataset.version}</span>
         {/* static pages of the gateway (apps/web/public), in the UI language */}
         <a href={legalPage("legal-notice")}>{t("legalNotice")}</a>
         <a href={legalPage("privacy")}>{t("privacyPolicy")}</a>

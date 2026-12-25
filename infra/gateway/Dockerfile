@@ -15,6 +15,8 @@ RUN pnpm install --frozen-lockfile --filter @openwebmap/web...
 
 COPY packages/shared packages/shared
 COPY apps/web apps/web
+# the commit, for Settings (apps/web/app-version.ts)
+ARG OWM_COMMIT
 RUN pnpm --filter @openwebmap/web build
 
 # the same Caddy as infra/docker-compose.yml (2.11 or newer: `precompressed` in the Caddyfile)
