@@ -295,6 +295,80 @@ Rules (`src/sources/bw-roadworks.ts`):
 - The same data as GeoJSON (`roadworks_geojson.json`, 0.8 MB) has no `validPeriod`s: a night
   closure would be closed all day. Hence DATEX II.
 
+### Closures of three German states (DE) — `saxony`, `brandenburg`, `schleswig-holstein`
+
+Roadworks and closures on all roads but the motorways, from the systems in which the road
+authorities enter them. Asked hourly.
+
+| Source | Publisher and licence, as the publisher states it (2026-12-25) | File |
+|---|---|---|
+| `saxony` | Baustelleninformationssystem Sachsen, **CC BY 4.0**: "Der Dienst kann gemäß den Nutzungsbestimmungen von Creatice Commons Lizenz - Namensnennung 4.0 International (…) unter Angabe des Quellenvermerks: "Baustelleninformationssystem Sachsen" genutzt werden." ([WMS capabilities](https://geodienste.sachsen.de/wms_list_baustellen/guest?service=wms&request=GetCapabilities)) | [ZIP with GeoJSON](https://www.list.smwa.sachsen.de/gdi/download/baustelleninfo/Baustelleninfo_Sachsen_geojson.zip), written every night, 499 KB, answers conditional requests |
+| `brandenburg` | Landesbetrieb Straßenwesen Brandenburg, **dl-de/by-2-0**: "Die Daten können gemäß der "Datenlizenz Deutschland - Namensnennung - Version 2.0" (…) genutzt werden. Namensnennung: "Landesbetrieb Straßenwesen Brandenburg"" ([WFS capabilities](https://isk.geobasis-bb.de/ows/baustelleninfo_wfs?SERVICE=WFS&REQUEST=GetCapabilities)) | [OGC API, GeoJSON](https://ogc-api.geobasis-bb.de/datasets/baustelleninfo), daily, 109 KB gzipped |
+| `schleswig-holstein` | LBV.SH, **CC BY 4.0** (`dcat-ap.de/def/licenses/cc-by/4.0` in the record ["Baustellen Schleswig-Holstein"](https://opendata.schleswig-holstein.de/dataset/baustellen-schleswig-holstein)) | WFS `WFS_SH_Baustelleninformationen`, layer `Baustellen_SH` as GeoJSON, 752 KB |
+
+How many closures there are, on 25 December 2026:
+
+| Area | Records | "Vollsperrung" in force, without motorways | Closed for the router (+ penalty only) | Line / only a point | Placed on a road | On another road: not placed |
+|---|---|---|---|---|---|---|
+| Saxony | 335 | 146 | 111 (+ 11) | 122 / 0 | 90 | 6 |
+| Brandenburg | 198 | 60 (30 sections, once per direction) | 19 (+ 2) | 21 / 0 | 17 | 0 |
+| Schleswig-Holstein | 545 | 115 current | 61 (+ 20) | 81 / 0 | 56 | 2 |
+
+(The columns behind the second count pieces after joining the two directions of a closure.) The
+other 53 that couldn't be placed are mostly roads the map has closed already: 44 have no road open to
+cars within 10 m at two of three points along the line (the Carolabrücke in Dresden, the B 5 near
+Heide, the B 76 in Plön). Eight lie on a street with another name than the record's
+([below](#the-roads-name-and-number)): Hohe Straße, Brandsteig, Ziegenberg, Alte Gohrischer Straße,
+Marktsteig and Traugoth-Schmiedgen-Straße in Saxony, Alter Postweg and Alte Dorfstraße in
+Schleswig-Holstein, all of them small side streets. The one through road whose street name differs is
+the S 45 near Klinga ("Staudnitzstraße"): the record's class is S and its line lies on the S 45, so it
+is closed.
+
+What closes a road (`src/closure-text.ts`, `src/sources/{saxony,brandenburg,schleswig-holstein}.ts`,
+shared in `src/sources/sites.ts`). The category "Vollsperrung" isn't enough in any of the three:
+
+- **Saxony**: `Sperrung_Art_Klartext` "Vollsperrung" and nothing in the free texts against it. Of
+  the ones left open, one had been closed until October and had traffic lights since, one closed a
+  street "temporarily", others were about a crane, a car park or a cycle path. "Sperrung einer
+  Fahrtrichtung" doesn't say which direction: shown only.
+- **Brandenburg**: the section's `Status_Fahrstreifen` "gesperrt", the text's "VOLLSPERRUNG" on the
+  record's own road (often it is a side street: "Abzweig von der L863"), and the text's dates,
+  which end before the works do. The closure's own paragraph goes through the same check as Saxony's
+  texts. A penalty only: a date without its other end ("ab dem …") or that can't be read, a sentence
+  further down that takes the closure back ("wieder frei", "Anlieger frei", "nur nachts"), and a
+  section along which another one of the same road is open (the L 96 in Milow: "offen in positive
+  Richtung" on 532 m of 1.9 km). A section with a partial reopening or a provisional road beside it
+  stays open, also when a second record on it says otherwise (the L 70 near Sperenberg).
+- **Schleswig-Holstein**: "Vollsperrung" and a cross-section code (`Fahrbahnquerschnitt`) in which
+  every lane is closed: `x2x` both ways, `2x` one carriageway. The code isn't documented; it was
+  read off 545 records. `Aktualität` other than 0 (73 records) is what the publisher no longer
+  holds for current: left out.
+
+The free text keeps a road open when it speaks of lorries only, one direction, a one-way street,
+one lane, traffic lights, hours, nights or weekends, or says that the closure is over. Dates in it
+("vom 12.10.26 bis 23.10.26") limit the closure where they are narrower than the record's.
+
+In all three, only a penalty: open to residents or farmers, a site that moves along the road or is
+built in phases, pipe or cable works over more than a kilometre, day sites with hours, a record
+nobody has touched for a year. Short pieces (under 50 m) of a longer closure are left out: they are
+the mouths of its side roads, and a closed mouth would close the side road to its next junction.
+
+Quirks:
+
+- Lines have no driving direction (`maxSnapM`, [below](#lines-without-a-driving-direction)).
+- Dates are local days in Saxony and Brandenburg, UTC in Schleswig-Holstein; the last day counts to
+  its end.
+- **Motorways are left out**: the `autobahn` source has them, and Saxony's file doesn't say when
+  traffic is led over the other carriageway.
+- Schleswig-Holstein's service has more layers. `Verkehrsstoerungen` had four reports, all on the A1
+  and A23: two works we have from the `autobahn` source, two disturbances minutes old. Lower
+  Saxony's and Mecklenburg-Vorpommern's are not what the licence record is about.
+- `/v1/sources` has the newest change in the file as `dataAt`, and the monitor reports a source
+  after 14 days without one (Brandenburg's newest was a week old on 25 December). A file without a
+  change for three weeks fails the poll (`verifyAlive`), so its closures expire. Dates in the future
+  don't count. The older event sources have no `dataAt`: several have nothing new for days
+  (`verkeerscentrum` 21, `bw-incidents` 6), and the monitor would take them for dead.
+
 ### Verkehrslage Hamburg (DE) — `hamburg-flow`
 
 | | |
@@ -786,6 +860,75 @@ have. The 358 different stretches take 887 edges: all motorway, none for both di
 time through the service, 14 closures (12 different stretches) sent a trip from before them to after them off
 the motorway and back (8 to 38 min and at most 8 km longer), and the other direction stayed open.
 
+### Closures in Berlin (DE) — `berlin`
+
+Closures and roadworks in Berlin's streets, from the city's traffic information centre (VIZ) and the
+state's reporting office (Landesmeldestelle, "TIC"). Two files of the same reports, asked hourly
+with conditional requests.
+
+| | |
+|---|---|
+| Files | [`tic3/baustellen_sperrungen_tic.json`](https://api.viz.berlin.de/tic3/baustellen_sperrungen_tic.json) (reporting office, 578 KB), [`daten/baustellen_sperrungen_viz.json`](https://api.viz.berlin.de/daten/baustellen_sperrungen_viz.json) (editors, 356 KB). GeoJSON, no registration, written every few minutes |
+| Licence | **dl-de/by-2-0** (`dcat-ap.de/def/licenses/dl-by-de/2.0` on both files in the [official record](https://data.europa.eu/data/datasets/06371f92-ebef-4769-a402-467e036c7a82), read 2026-12-25). The record prescribes the credit "Digitale Plattform Stadtverkehr Berlin / [Titel des Datensatzes]", here "Baustellen, Sperrungen und sonstige Störungen von besonderem verkehrlichem Interesse" |
+| Referencing | A point and, for nearly all, lines on the road |
+
+**These are not the dead file.** `daten/baustellen_sperrungen.json` stopped in July 2025. On
+25 December 2026:
+
+| File | `Last-Modified` | Newest change | Newest start |
+|---|---|---|---|
+| `daten/baustellen_sperrungen.json` (not used) | 2025-07-02 13:43 UTC | | |
+| `tic3/baustellen_sperrungen_tic.json` | 2026-12-25 08:20 UTC | 2026-12-25 06:59 UTC | 2026-12-23 |
+| `daten/baustellen_sperrungen_viz.json` | 2026-12-25 08:05 UTC | **2026-12-08** | 2026-12-08 |
+
+The editors' file is written anew all the time, but nothing in it had changed for 17 days, and it
+still had 11 reports the other had dropped. The record explains the pair: the editors' file is "a
+subset" of the other, "supplemented with details".
+
+**A road is closed only where both agree** (`src/sources/berlin.ts`), because each lacks what the
+other has:
+
+- The reporting office drops a report when it is over, but writes "gesperrt" for one direction as well as for both
+  (22 of the 42 closures that both files have are one direction only), and
+  "Vollsperrung" on the Heerstraße, one of the city's main roads, without saying which carriageway.
+- The editors say which direction (`direction`, "Richtung …" or "in beiden Richtungen", the text),
+  but nobody ends their reports in time.
+
+So: the report must still be a `Sperrung` for the reporting office, and all of the editors' fields
+must say the same part of the road. The office's own text must still say "gesperrt" and nothing that
+speaks against it (lorries only, narrowed, at night, "wieder frei"): its `tstore` is when a report began
+(it equals `validity.from` in 87 of 102 reports), so a change since the editors described the closure
+shows only there. The editors' "Vollsperrung" on a street that their own text calls
+narrowed, a closed ramp or turn, and closures on some nights don't count. For one direction the
+two files must also draw the line the same way. (Of the editors' 30 such lines, 26 run towards the place
+named after "Richtung", a 27th as the other file's "stadtauswärts" says. The other three close
+nothing.) The rest is shown on the map and doesn't change routes.
+
+| On 25 December 2026 | |
+|---|---|
+| Reports, without motorways | 297 |
+| Of them closed now ("Sperrung") | 126 |
+| … with a line / only a point | 126 / 0 |
+| … whose extent the editors give too | 48 |
+| … closed for the router | 37, in 43 pieces |
+| Pieces placed on a road | 33 |
+
+All 33 were compared by hand with the street in the report and lie on it. One piece lies on another
+street, the Margarete-Steffin-Straße beside the Luisenstraße, and isn't placed
+([below](#the-roads-name-and-number)). The other 9 are streets that OpenStreetMap has already closed,
+or made one-way in the direction that is left.
+
+Quirks:
+
+- A closure ends at the first of the two files' ends and is shown until the reporting office's: they
+  differ by up to a year (Johanniterstraße 28 December 2026 and 15 July 2027), and the editors' often
+  ends a phase ("Im Anschluss folgen weitere Arbeiten"). On 2 January 2027 that leaves 21 placed.
+- Times are local, "05.10.2026 07:00" in one file and "2026-10-05T07:00" in the other. Nothing is
+  announced in advance.
+- **Motorways are left out**: the `autobahn` source has them.
+- The office gets new reports every day: after a week without one the poll fails (`verifyAlive`), so the
+  closures expire, however new the editors' file is.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -980,6 +1123,22 @@ placed: a tunnel OSM already has as closed (Vuosaari, twice), a street drawn as 
 from the road (Tampere), a phase outside its roadwork's line (Pori), and three ends of roads at the
 Lithuanian border.
 
+### The road's name and number
+
+A closure's line can lie on another road than the one the record names: drawn over a side street, or
+snapped to it because the map has the closed road closed already. `contradicts` (`src/road-names.ts`)
+compares the matched edges with the record, and a closure on another road is shown but not placed
+(`notPlaced`):
+
+- **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
+  three German states and Berlin. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
+  Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
+  no number or the other road's. A ramp in the other sources can only speak for a closure.
+- **A different street name** contradicts for the three states and Berlin, unless the number, or its letter where
+  the record has only that, agrees or any edge of the line carries the name. The comparison is loose:
+  case, accents, "Str.", "Alte" and "Verlängerte", initials and one wrong letter don't matter
+  ("Moorchausee"). A record without a street name, or a road without one, contradicts nothing.
+
 ## Observability
 
 `/v1/sources` reports per source `matchedCount`, `unmatchedCount` and `unmatchedSample`
@@ -1039,11 +1198,12 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (HH) | Hamburg "Verkehrsdaten Kfz (Infrarotdetektoren)" (iot.hamburg.de SensorThings) | Vehicle counts every 5–15 min | dl-de/by-2-0; counts only, Verkehrslage covers the same streets |
 | DE (BW) | MobiData BW "Verkehrsmeldungen" (Landesmeldestelle BW) | Closures, jams, accidents | ✅ in use (`bw-incidents`) |
 | DE (BW) | MobiData BW roadworks | Roadworks and closures on B/L/K roads | ✅ in use (`bw-roadworks`) |
+| DE (SN, BB, SH) | Closures of Saxony, Brandenburg, Schleswig-Holstein | Closures and roadworks on all roads but the motorways | ✅ in use (`saxony`, `brandenburg`, `schleswig-holstein`) |
 | DE (HH) | Polizei Hamburg, api.hamburg.de `verkehrsinformation` | Closures, jams, accidents | ✅ in use (`hamburg`) |
 | DE (HH) | Hamburg "Baustellen" (Bauweiser, api.hamburg.de `baustellen`) | Planned roadworks (~135, plus ~540 of the grid operator), **points** with texts | Open, dl-de/by-2-0; points only, the closures are in the police reports: not read |
 | DE (BW) | MobiData BW `rerouting_management_svzbw.datex2.xml` | The signposted detours of the roadworks (34 MB) | Open; detours are routes, nothing to close |
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
-| DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
+| DE (BE) | Berlin VIZ, `baustellen_sperrungen_viz.json` and `…_tic.json` | Closures and roadworks | ✅ in use (`berlin`). An earlier note here, "not updated since 2025-07-02", was about the old file `daten/baustellen_sperrungen.json` |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | ES | DGT | Closures, queues, works | ✅ written, needs its licence confirmed (`dgt`) |
 | ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |

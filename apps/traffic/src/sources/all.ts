@@ -1,8 +1,10 @@
 import { createA22Source } from "./a22.ts";
 import { createAutobahnSource } from "./autobahn.ts";
 import { createBarcelonaFlowSource } from "./barcelona-flow.ts";
+import { createBerlinSource } from "./berlin.ts";
 import { createBisonFuteSource } from "./bison-fute.ts";
 import { createBisonFuteFlowSource } from "./bison-fute-flow.ts";
+import { createBrandenburgSource } from "./brandenburg.ts";
 import { createBwIncidentsSource } from "./bw-incidents.ts";
 import { createBwRoadworksSource } from "./bw-roadworks.ts";
 import { createCharenteMaritimeSource, createZagrebSource } from "./cifs.ts";
@@ -25,6 +27,8 @@ import { createMivSource } from "./miv.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./ndw.ts";
 import { createNdwBridgesSource } from "./ndw-bridges.ts";
 import { createNdwClosuresSource } from "./ndw-closures.ts";
+import { createSaxonySource } from "./saxony.ts";
+import { createSchleswigHolsteinSource } from "./schleswig-holstein.ts";
 import { createSctSource } from "./sct.ts";
 import type { TrafficSource } from "./types.ts";
 import { createVegagerdinSource } from "./vegagerdin.ts";
@@ -42,6 +46,7 @@ export const createSources = (): TrafficSource[] => [
   createGipodSource(),
   createBwRoadworksSource(),
   createBwIncidentsSource(),
+  createBerlinSource(),
   createHamburgSource(),
   createHamburgFlowSource(),
   createMivSource(),
@@ -62,4 +67,7 @@ export const createSources = (): TrafficSource[] => [
   createA22Source(),
   createBarcelonaFlowSource(),
   createSctSource(),
+  createSaxonySource(),
+  createBrandenburgSource(),
+  createSchleswigHolsteinSource(),
 ];

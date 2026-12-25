@@ -1591,6 +1591,7 @@ private fun sourceName(id: String): String = when (id) {
     "verkeerscentrum" -> "Vlaams Verkeerscentrum"
     "gipod" -> "GIPOD"
     "bw-roadworks", "bw-incidents" -> "MobiData BW"
+    "berlin" -> "Verkehrsinformationszentrale Berlin"
     "hamburg" -> "Polizei Hamburg"
     "hamburg-flow" -> "Stadt Hamburg"
     "miv" -> "Meten-in-Vlaanderen"
@@ -1607,6 +1608,9 @@ private fun sourceName(id: String): String = when (id) {
     "a22" -> "Autostrada del Brennero"
     "barcelona-flow" -> "Ajuntament de Barcelona"
     "sct" -> "Servei Català de Trànsit"
+    "saxony" -> "Baustelleninformationssystem Sachsen"
+    "brandenburg" -> "Landesbetrieb Straßenwesen Brandenburg"
+    "schleswig-holstein" -> "LBV.SH"
     else -> id
 }
 

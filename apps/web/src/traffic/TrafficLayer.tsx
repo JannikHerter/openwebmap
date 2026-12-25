@@ -59,6 +59,7 @@ const SOURCE_NAMES: Record<string, string> = {
   gipod: "Digitaal Vlaanderen (GIPOD)",
   "bw-roadworks": "Verkehrsministerium Baden-Württemberg (MobiData BW)",
   "bw-incidents": "Landesmeldestelle Baden-Württemberg (MobiData BW)",
+  berlin: "Verkehrsinformationszentrale Berlin",
   hamburg: "Polizei Hamburg",
   "hamburg-flow": "Freie und Hansestadt Hamburg (BVM)",
   miv: "Agentschap Wegen en Verkeer (Meten-in-Vlaanderen)",
@@ -79,6 +80,9 @@ const SOURCE_NAMES: Record<string, string> = {
   a22: "Autostrada del Brennero (A22)",
   "barcelona-flow": "Ajuntament de Barcelona",
   sct: "Servei Català de Trànsit",
+  saxony: "Baustelleninformationssystem Sachsen",
+  brandenburg: "Landesbetrieb Straßenwesen Brandenburg",
+  "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
