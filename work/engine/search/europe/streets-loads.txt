@@ -1,0 +1,282 @@
+## new 
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     8.0  max    14.0  mean     5.2
+  requests     p50    63.0  p95   184.0  max   265.0  mean    81.6
+  kB           p50   820.5  p95  2093.3  max  2921.7  mean  1014.1
+  CPU ms       p50    58.0  p95   262.9  max   726.5  mean    91.0
+  work         p50 11762.0  p95 100928.0  max 394405.0  mean 28173.0
+  7 round trips, 2921 kB: 211 "Carretera Ba-053 3, La Codosera"
+  7 round trips, 2780 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  6 round trips, 2701 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  7 round trips, 2622 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  7 round trips, 2527 kB: 111 "Route de la Font 1235, Rocles"
+  7 round trips, 2372 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  7 round trips, 2369 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  7 round trips, 2283 kB: 153 "6 Contrada Pietra del Gaveto Conza della Campania"
+  6 round trips, 2193 kB: 271 "Bishop's Island, West Clare Municipal District"
+## streets-32 --streets 32
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     8.0  max    14.0  mean     5.2
+  requests     p50    63.0  p95   184.0  max   265.0  mean    81.7
+  kB           p50   825.5  p95  2093.3  max  2921.7  mean  1014.6
+  CPU ms       p50    62.7  p95   278.0  max   680.2  mean    95.2
+  work         p50 11762.0  p95 100928.0  max 394405.0  mean 28173.0
+  7 round trips, 2921 kB: 211 "Carretera Ba-053 3, La Codosera"
+  7 round trips, 2780 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  6 round trips, 2701 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  7 round trips, 2622 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  7 round trips, 2527 kB: 111 "Route de la Font 1235, Rocles"
+  7 round trips, 2372 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  7 round trips, 2369 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  7 round trips, 2283 kB: 153 "6 Contrada Pietra del Gaveto Conza della Campania"
+  6 round trips, 2193 kB: 271 "Bishop's Island, West Clare Municipal District"
+## streets-64 --streets 64
+pasted, nothing loaded (296 rounds)
+  round trips  p50     5.0  p95     8.0  max    14.0  mean     5.2
+  requests     p50    63.0  p95   184.0  max   265.0  mean    81.8
+  kB           p50   825.5  p95  2093.3  max  2921.7  mean  1014.9
+  CPU ms       p50    50.7  p95   254.6  max   553.4  mean    80.3
+  work         p50 11762.0  p95 100928.0  max 394405.0  mean 28173.0
+  7 round trips, 2921 kB: 211 "Carretera Ba-053 3, La Codosera"
+  7 round trips, 2780 kB: 265 "Largo 1º de Maio 6 A, Santa Bárbara de Padrões"
+  6 round trips, 2701 kB: 6 "6 ancien chemin envahi par la végétation Marmanhac"
+  7 round trips, 2622 kB: 8 "Rua da Lama Verde 12, Soutelo"
+  7 round trips, 2527 kB: 111 "Route de la Font 1235, Rocles"
+  7 round trips, 2372 kB: 103 "32 Finca Sin Via Talavera de la Reina"
+  7 round trips, 2369 kB: 132 "16 Carretera a-3100 Villanueva de Córdoba"
+  4 round trips, 2287 kB: 281 "Ribeira das Lourenças (Fonte do Junco), Alfândega da Fé"
+  7 round trips, 2283 kB: 153 "6 Contrada Pietra del Gaveto Conza della Campania"
+  6 round trips, 2193 kB: 271 "Bishop's Island, West Clare Municipal District"
+## typed: new 
+pasted, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     7.0  max    11.0  mean     5.0
+  requests     p50    63.0  p95   186.0  max   248.0  mean    84.7
+  kB           p50   831.1  p95  2068.9  max  2622.4  mean  1008.7
+  CPU ms       p50    59.6  p95   302.4  max   722.9  mean   102.9
+  work         p50 11530.0  p95 168995.0  max 361635.0  mean 34101.4
+first letter, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     6.0  max     7.0  mean     5.2
+  requests     p50    25.0  p95    31.0  max    37.0  mean    23.8
+  kB           p50   393.8  p95   458.2  max   501.2  mean   396.8
+  CPU ms       p50    16.7  p95    22.5  max    25.8  mean    16.1
+  work         p50  2201.0  p95  2850.0  max  3482.0  mean  2264.7
+each further letter (1992 rounds)
+  round trips  p50     1.0  p95     6.0  max    15.0  mean     1.9
+  requests     p50     5.0  p95    43.0  max   289.0  mean    11.9
+  kB           p50    54.1  p95   469.3  max  2838.5  mean   117.8
+  CPU ms       p50    18.4  p95   149.1  max   716.7  mean    41.3
+  work         p50 10378.0  p95 121164.0  max 403969.0  mean 28008.4
+a whole search, all letters (74 rounds)
+  round trips  p50    50.0  p95   101.0  max   118.0  mean    56.0
+  requests     p50   253.0  p95   893.0  max  1119.0  mean   343.2
+  kB           p50  2806.7  p95  8563.0  max 10943.8  mean  3568.0
+  CPU ms       p50   615.2  p95  3709.7  max  8498.0  mean  1126.8
+  work         p50 36357.0  p95 291667.0  max 403969.0  mean 69626.4
+unpacked MB at the end: p50     5.1  p95    16.2  max    20.1  mean     6.5
+answers that depend on what was loaded: 0 of 74 []
+each further letter, by category
+  address        kB p50    54.1  p95   469.3  max  2838.5  mean   117.8   >1 round trip 47.5 %  >50 kB 51.6 %
+what the round trips of a further letter load (letters, kB each)
+    674     0.0  
+    127   143.1  areas+tree > areas
+    127    21.7  tree
+    110    87.3  pages+tree
+     89   168.7  areas+pages+tree
+     75   161.9  areas+pages+tree > areas > areas > areas
+     55    77.9  tree > areas > areas > areas
+     44   322.8  areas+pages+tree > areas
+     34   200.9  pages+tree > areas > areas
+     33   126.4  pages+tree > areas > areas > areas
+     32   200.7  areas+pages+tree > areas > areas
+     30    43.6  areas+tree
+     25    78.1  areas > areas
+     24   145.9  areas+tree > areas > houses
+     21   144.6  pages+tree > pages+tree
+     19   119.2  areas+tree > areas > areas > areas
+     19    89.0  pages+tree > areas+tree > areas > areas
+     18   101.8  pages+tree > tree
+     16   128.4  tree > areas > areas
+     15    50.3  areas
+a whole search, by section (blocks, kB)
+  areas         286.2   1904.8
+  houses         29.2    119.5
+  pages          37.9    176.1
+  root            1.0    213.0
+  slips           2.9     12.0
+  tree          118.1   1141.7
+  15 round trips, 2838 kB: 212 "6 Ronda Vie"
+  15 round trips, 1317 kB: 124 "1N Strada Croa"
+  15 round trips, 1100 kB: 124 "1N Str"
+  13 round trips, 1145 kB: 76 "2F Tat"
+  11 round trips, 2084 kB: 124 "1N Strada Cro"
+  11 round trips, 1918 kB: 72 "15 Impasse Tug"
+  10 round trips, 1228 kB: 236 "80 Kle"
+  10 round trips, 1224 kB: 212 "6 Ronda Vien"
+  10 round trips, 1066 kB: 108 "Lepolantie 141"
+  10 round trips, 918 kB: 248 "Strada C"
+  10 round trips, 720 kB: 140 "15h Sappe Bru"
+  10 round trips, 617 kB: 8 "Rua da L"
+  10 round trips, 593 kB: 96 "221 Lap"
+  10 round trips, 525 kB: 20 "Strada Provinciale Bie"
+  10 round trips, 494 kB: 104 "Carretera Cr-613"
+  9 round trips, 1077 kB: 124 "1N Strada C"
+  9 round trips, 983 kB: 24 "8b Ken"
+  9 round trips, 937 kB: 116 "Strada provinciale Le"
+  9 round trips, 695 kB: 40 "20A Ks"
+  9 round trips, 669 kB: 132 "16 C"
+## typed: streets-32 --streets 32
+pasted, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     7.0  max    11.0  mean     5.0
+  requests     p50    63.0  p95   186.0  max   248.0  mean    84.8
+  kB           p50   831.1  p95  2068.9  max  2622.4  mean  1009.1
+  CPU ms       p50    59.8  p95   337.6  max   701.5  mean   102.1
+  work         p50 11530.0  p95 168995.0  max 361635.0  mean 34101.4
+first letter, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     6.0  max     7.0  mean     5.2
+  requests     p50    25.0  p95    31.0  max    37.0  mean    23.8
+  kB           p50   393.8  p95   458.2  max   501.2  mean   396.8
+  CPU ms       p50    17.0  p95    23.0  max    36.2  mean    16.4
+  work         p50  2201.0  p95  2850.0  max  3482.0  mean  2264.7
+each further letter (1992 rounds)
+  round trips  p50     1.0  p95     6.0  max    15.0  mean     1.9
+  requests     p50     5.0  p95    46.0  max   289.0  mean    12.2
+  kB           p50    54.1  p95   472.6  max  2838.5  mean   119.3
+  CPU ms       p50    18.5  p95   152.9  max   706.2  mean    40.7
+  work         p50 10378.0  p95 120286.0  max 403969.0  mean 27598.6
+a whole search, all letters (74 rounds)
+  round trips  p50    50.0  p95    98.0  max   117.0  mean    55.8
+  requests     p50   271.0  p95   918.0  max  1161.0  mean   352.2
+  kB           p50  2818.8  p95  8970.2  max 11155.5  mean  3609.5
+  CPU ms       p50   674.3  p95  3342.5  max  8268.7  mean  1111.4
+  work         p50 33956.0  p95 291667.0  max 403969.0  mean 69080.4
+unpacked MB at the end: p50     5.1  p95    16.9  max    20.5  mean     6.6
+answers that depend on what was loaded: 0 of 74 []
+each further letter, by category
+  address        kB p50    54.1  p95   472.6  max  2838.5  mean   119.3   >1 round trip 47.2 %  >50 kB 51.6 %
+what the round trips of a further letter load (letters, kB each)
+    674     0.0  
+    128    21.6  tree
+    127   141.5  areas+tree > areas
+    113    88.9  pages+tree
+     90   165.6  areas+pages+tree
+     76   161.4  areas+pages+tree > areas > areas > areas
+     55    77.9  tree > areas > areas > areas
+     43   322.1  areas+pages+tree > areas
+     34   200.9  pages+tree > areas > areas
+     32   201.3  areas+pages+tree > areas > areas
+     32   122.4  pages+tree > areas > areas > areas
+     30    43.6  areas+tree
+     25    78.1  areas > areas
+     24   169.1  areas+tree > areas > houses
+     21   144.6  pages+tree > pages+tree
+     19   119.2  areas+tree > areas > areas > areas
+     19    89.0  pages+tree > areas+tree > areas > areas
+     17    97.0  pages+tree > tree
+     16   128.4  tree > areas > areas
+     15    50.3  areas
+a whole search, by section (blocks, kB)
+  areas         285.5   1900.8
+  houses         41.2    168.7
+  pages          37.8    175.9
+  root            1.0    213.0
+  slips           2.8     11.4
+  tree          117.7   1138.7
+  15 round trips, 2838 kB: 212 "6 Ronda Vie"
+  15 round trips, 1317 kB: 124 "1N Strada Croa"
+  13 round trips, 1174 kB: 76 "2F Tat"
+  12 round trips, 1170 kB: 124 "1N Str"
+  11 round trips, 2096 kB: 124 "1N Strada Cro"
+  11 round trips, 1927 kB: 72 "15 Impasse Tug"
+  10 round trips, 1305 kB: 236 "80 Kle"
+  10 round trips, 1224 kB: 212 "6 Ronda Vien"
+  10 round trips, 918 kB: 248 "Strada C"
+  10 round trips, 792 kB: 180 "7 C"
+  10 round trips, 720 kB: 140 "15h Sappe Bru"
+  10 round trips, 617 kB: 8 "Rua da L"
+  10 round trips, 593 kB: 96 "221 Lap"
+  10 round trips, 572 kB: 104 "Carretera Cr-613"
+  10 round trips, 525 kB: 20 "Strada Provinciale Bie"
+  9 round trips, 1061 kB: 108 "Lepolantie 141"
+  9 round trips, 983 kB: 24 "8b Ken"
+  9 round trips, 937 kB: 116 "Strada provinciale Le"
+  9 round trips, 695 kB: 40 "20A Ks"
+  9 round trips, 636 kB: 124 "1N Strad"
+## typed: streets-64 --streets 64
+pasted, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     7.0  max    11.0  mean     5.0
+  requests     p50    63.0  p95   186.0  max   248.0  mean    84.8
+  kB           p50   831.1  p95  2068.9  max  2622.4  mean  1009.1
+  CPU ms       p50    55.1  p95   392.6  max   499.1  mean    97.5
+  work         p50 11530.0  p95 168995.0  max 361635.0  mean 34101.4
+first letter, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     6.0  max     7.0  mean     5.2
+  requests     p50    25.0  p95    31.0  max    37.0  mean    23.8
+  kB           p50   393.8  p95   458.2  max   501.2  mean   396.8
+  CPU ms       p50    14.2  p95    21.2  max    26.6  mean    15.2
+  work         p50  2201.0  p95  2850.0  max  3482.0  mean  2264.7
+each further letter (1992 rounds)
+  round trips  p50     1.0  p95     6.0  max    15.0  mean     1.9
+  requests     p50     5.0  p95    48.0  max   289.0  mean    12.4
+  kB           p50    54.1  p95   482.4  max  2838.5  mean   120.3
+  CPU ms       p50    16.5  p95   151.6  max   952.8  mean    38.8
+  work         p50 10378.0  p95 120286.0  max 403969.0  mean 27598.6
+a whole search, all letters (74 rounds)
+  round trips  p50    50.0  p95    98.0  max   117.0  mean    55.8
+  requests     p50   277.0  p95   926.0  max  1169.0  mean   357.8
+  kB           p50  2818.8  p95  9269.3  max 11290.4  mean  3636.1
+  CPU ms       p50   614.7  p95  3364.8  max  6750.3  mean  1058.4
+  work         p50 33956.0  p95 291667.0  max 403969.0  mean 69080.4
+unpacked MB at the end: p50     5.1  p95    17.3  max    20.8  mean     6.6
+answers that depend on what was loaded: 0 of 74 []
+each further letter, by category
+  address        kB p50    54.1  p95   482.4  max  2838.5  mean   120.3   >1 round trip 47.2 %  >50 kB 51.6 %
+what the round trips of a further letter load (letters, kB each)
+    674     0.0  
+    128    21.6  tree
+    126   141.4  areas+tree > areas
+    113    88.9  pages+tree
+     90   165.6  areas+pages+tree
+     76   161.2  areas+pages+tree > areas > areas > areas
+     55    77.9  tree > areas > areas > areas
+     42   327.2  areas+pages+tree > areas
+     34   200.9  pages+tree > areas > areas
+     32   201.3  areas+pages+tree > areas > areas
+     32   122.4  pages+tree > areas > areas > areas
+     30    43.6  areas+tree
+     25    78.1  areas > areas
+     25   178.2  areas+tree > areas > houses
+     22   146.2  pages+tree > pages+tree
+     19   119.2  areas+tree > areas > areas > areas
+     19    89.0  pages+tree > areas+tree > areas > areas
+     17    97.0  pages+tree > tree
+     16   128.4  tree > areas > areas
+     15    50.3  areas
+a whole search, by section (blocks, kB)
+  areas         285.4   1900.7
+  houses         47.7    195.5
+  pages          37.8    175.9
+  root            1.0    213.0
+  slips           2.8     11.4
+  tree          117.7   1138.7
+  15 round trips, 2838 kB: 212 "6 Ronda Vie"
+  15 round trips, 1317 kB: 124 "1N Strada Croa"
+  13 round trips, 1199 kB: 76 "2F Tat"
+  12 round trips, 1244 kB: 124 "1N Str"
+  11 round trips, 2096 kB: 124 "1N Strada Cro"
+  11 round trips, 1927 kB: 72 "15 Impasse Tug"
+  10 round trips, 1350 kB: 236 "80 Kle"
+  10 round trips, 1224 kB: 212 "6 Ronda Vien"
+  10 round trips, 918 kB: 248 "Strada C"
+  10 round trips, 817 kB: 180 "7 C"
+  10 round trips, 720 kB: 140 "15h Sappe Bru"
+  10 round trips, 617 kB: 8 "Rua da L"
+  10 round trips, 593 kB: 96 "221 Lap"
+  10 round trips, 588 kB: 104 "Carretera Cr-613"
+  10 round trips, 525 kB: 20 "Strada Provinciale Bie"
+  9 round trips, 1061 kB: 108 "Lepolantie 141"
+  9 round trips, 983 kB: 24 "8b Ken"
+  9 round trips, 937 kB: 116 "Strada provinciale Le"
+  9 round trips, 695 kB: 40 "20A Ks"
+  9 round trips, 668 kB: 124 "1N Strad"

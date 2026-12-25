@@ -147,8 +147,11 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
   | + up to 64 | 13 | 51 | 1387 / 4261 |
   | + up to 32 of any other town too | 11 | 53 | 1441 / 4404 |
 
-  **More areas don't pay, that part is out again.** Two towns at once instead of small ones first lost 16 / 53 (run 51783500060), one town 36 / 52. Being measured: the second town only if the first has no place with all words (run 51805307725).
-- Still open: Spanish road codes ("Carretera Lu-P-1412 1, Cervantes", 5 questions). The street is found (its "1412" is rare, all places with it are loaded), so it is lost after that; a test with 100 such roads doesn't show it. Guess: `Limits::work`.
+  **More areas don't pay, that part is out again.** Two towns at once instead of small ones first lost 16 / 53 (run 51783500060), one town 36 / 52. **The second town only if the first has no place with all words** loses as few (13 / 44) and loads less: 1029 / 2158 kB (run 51805307725).
+- **Spanish road codes ("Carretera Lu-P-1412 1, Cervantes") were lost because only 16 streets (32 without a map) were asked for the house number.** `Limits::streets` is 32 now: 8 correct questions lost instead of 13, misspelt 43 instead of 44, pasted the same,
+  typing +1 % (run 51808134605, `streets.md`, `streets-loads.txt`; 64 is no better). It wasn't `Limits::work`: ten times as much changes nothing for correct questions.
+- **What typing costs in Europe** (74 addresses and names all over Europe, letter by letter, nothing loaded before, same run): first letter 394 kB (contract 325; the root is 213 of it), each further letter 54 kB in the middle and 473 at 95 %, a whole search 2.8 MB in the middle, 9.0 at 95 %.
+  For Benelux with the small pack a first search was 638 kB. **Traffic is what is left to do for Europe, not quality.**
 - Module: 198,719 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
 - `main` moved on: #884 has it since 25 December (0 of 35,611 answers differ, run 51796544815). For the pack that means new names (`short`, `official`) and `house_parts` for Turkish quarters: check the reader and writer when the stack follows.
 
