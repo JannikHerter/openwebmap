@@ -1,8 +1,8 @@
 //! Queries that read less than tantivy's own do on a large index. Both give the same matches.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use tantivy::index::{SegmentId, SegmentReader};
+use tantivy::index::SegmentReader;
 use tantivy::query::{ConstScorer, EmptyScorer, EnableScoring, Explanation, Query, Scorer, Weight};
 use tantivy::{DocId, DocSet, Score, TERMINATED, TantivyError};
 
@@ -51,7 +51,7 @@ impl Weight for AnyWeight {
     }
 }
 
-struct Union<T> {
+pub struct Union<T> {
     parts: Vec<T>,
     /// the document each part is at
     at: Vec<DocId>,
@@ -59,7 +59,7 @@ struct Union<T> {
 }
 
 impl<T: DocSet> Union<T> {
-    fn new(parts: Vec<T>) -> Union<T> {
+    pub fn new(parts: Vec<T>) -> Union<T> {
         let at: Vec<DocId> = parts.iter().map(|p| p.doc()).collect();
         let doc = at.iter().copied().min().unwrap_or(TERMINATED);
         Union { parts, at, doc }
@@ -109,67 +109,16 @@ impl<T: DocSet> DocSet for Union<T> {
     }
 }
 
-/// A query whose matches are collected once and then shared by its clones.
-///
-/// tantivy's fuzzy query walks the word list with an automaton and reads the postings of every
-/// word that fits, each time it is used. The typo search asks for the same words up to three
-/// times: everywhere, and in the map cells around the user.
-#[derive(Clone, Debug)]
-pub struct Once<Q> {
-    query: Q,
-    /// the matching documents of the segments asked so far, ascending
-    matches: Matches,
-}
-
-type Matches = Arc<Mutex<Vec<(SegmentId, Arc<Vec<DocId>>)>>>;
-
-impl<Q: Query> Once<Q> {
-    pub fn new(query: Q) -> Once<Q> {
-        Once { query, matches: Matches::default() }
-    }
-}
-
-impl<Q: Query + Clone> Query for Once<Q> {
-    fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
-        Ok(Box::new(OnceWeight { weight: self.query.weight(scoring)?, matches: self.matches.clone() }))
-    }
-}
-
-struct OnceWeight {
-    weight: Box<dyn Weight>,
-    matches: Matches,
-}
-
-impl Weight for OnceWeight {
-    fn scorer(&self, segment: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn Scorer>> {
-        let id = segment.segment_id();
-        let mut matches = self.matches.lock().unwrap();
-        let docs = match matches.iter().find(|m| m.0 == id) {
-            Some((_, docs)) => docs.clone(),
-            None => {
-                let mut scorer = self.weight.scorer(segment, boost)?;
-                let mut docs = Vec::new();
-                let mut doc = scorer.doc();
-                while doc != TERMINATED {
-                    docs.push(doc);
-                    doc = scorer.advance();
-                }
-                let docs = Arc::new(docs);
-                matches.push((id, docs.clone()));
-                docs
-            }
-        };
-        Ok(Box::new(ConstScorer::new(Docs { docs, at: 0 }, boost)))
-    }
-
-    fn explain(&self, _: &SegmentReader, _: DocId) -> tantivy::Result<Explanation> {
-        Err(TantivyError::InvalidArgument("not needed".into()))
-    }
-}
-
-struct Docs {
+/// Documents that are at hand, ascending.
+pub struct Docs {
     docs: Arc<Vec<DocId>>,
     at: usize,
+}
+
+impl Docs {
+    pub fn new(docs: Arc<Vec<DocId>>) -> Docs {
+        Docs { docs, at: 0 }
+    }
 }
 
 impl DocSet for Docs {
