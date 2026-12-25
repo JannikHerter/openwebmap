@@ -1261,7 +1261,8 @@ while all 250 live delay feeds are relayed; the last two minutes without plans. 
 | Highest RSS of the process | 426 MB | 443 MB |
 | Requests to publishers a minute, from the sixth on | 280 | 80 |
 
-Plans need some 35 MB more: more of them find a vehicle for the whole way (719 of 780, before 318 of 795).
+Plans take some 35 MB more, probably as more of them find a vehicle for the whole way (719 of 780, before 318
+of 795).
 The poller and store alone, with 319 systems polled all the time, stayed below 192 MB (RSS, without a
 container). The container's limit and the heap cap (256 MB) stay.
 
