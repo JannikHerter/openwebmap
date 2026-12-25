@@ -893,7 +893,7 @@ box: region-update.sh ──start──► GitHub: region-data.yml
                                             └─► search (with "places" and the job "registers")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
-     search → layers → terrain → basemap + graph → offline regions
+     search → layers → terrain → graph → (you look at it) → basemap → offline regions
 ```
 
 - **One generation.** The job `plan` picks the newest day of which Geofabrik has every
@@ -943,11 +943,30 @@ look at the disk:
 
 ```bash
 rm -rf data/keep
-df -h data    # with the 48 countries in service: 110 GB free for a plain graph (PACK_GRAPH=0), 90 for a packed one
+df -h data    # with the 48 countries in service: 75 GB free (estimate; the table below)
 ```
 
 With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
 as they were, those swapped in before it are new ([what each step needs](#disk-during-an-update)).
+
+A copy of links (`cp -al`) of the live graph in `data/keep` holds the previous graph on the disk after its step: then the
+basemap has no room. The graph needs no such copy, the update keeps the previous one itself (next paragraph).
+
+**The update stops once, for you.** After the step `graph` the new routing graph is live and the previous one waits in
+`data/valhalla-previous`. A run without a step then ends with exit code 10. Look at routes and load for some hours, then one of:
+
+```bash
+scripts/data/region-update.sh basemap offline   # goes on: deletes the previous graph, then downloads the basemap
+scripts/data/region-update.sh graph-back        # back to the previous graph, no download
+```
+
+`basemap` deletes the previous graph only when Valhalla answers a route on the new one, everything the download needs is there,
+and the basemap fits after the deletion. It says what it deletes and how much that frees. `DROP_PREVIOUS_GRAPH=1` in the settings file: a run doesn't stop
+(for the timer).
+
+From the graph's swap to the basemap's, the new graph and the old map are live together. Nothing reads both by id: the apps draw
+routes, traffic and junctions by their coordinates, live traffic and rental walks follow the graph's build, the shields come with
+the basemap, and the offline regions read their own copies until the step `offline`. A road that is new in OSM can be in a route before the map shows it.
 
 **Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
 again unless it was complete, and a swap that was cut before its health check is taken back and
@@ -956,11 +975,19 @@ graph's swap can leave Valhalla stopped until then. When the run on GitHub faile
 (after two restarts of its failed jobs), the update stops and the next start begins a new run.
 
 **Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
-itself. Later, fetch the release before (they are at `/releases` on GitHub):
+itself. The graph: `region-update.sh graph-back`, until the step `basemap`. Later, fetch the release before (they are at
+`/releases` on GitHub, the newest two), all of it or named steps:
 
 ```bash
 GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh
+GENERATION=data-20261203-2004 scripts/data/region-update.sh wait graph   # only the routing graph
 ```
+
+Afterwards the next run without a step would go on with that older release. Begin a new update instead:
+`region-update.sh start`. (After `graph-back` a run without a step refuses by itself.)
+
+The graph alone needs the free disk of its row in the table below, because the graph you leave stays until the end. The previous basemap isn't in a release. Until the step `offline` has
+listed new regions, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
 
 **What the token can do**: start, cancel and delete this repository's workflow runs and
 caches and turn workflows off. No code, no secrets. The run it starts is main's workflow.
@@ -1014,19 +1041,18 @@ generation under way.
 | `search` | the index | 4 GB | 20 GB, measured |
 | `layers` | our layers | 1 GB | 4 GB, measured (3.8 GB) |
 | `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
-| `map`, first | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields | 11 GB | 39 GB |
-| `map`, then | the same still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 38 GB (the graph's measured) |
-| the same with `PACK_GRAPH=0` | the graph and its bounds plain | 11 + 19 GB | 39 + 60 GB (the graph's measured) |
-| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 11 + 22 GB | 39 + 85 GB (without that room they stay plain) |
+| `graph` | the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 10 GB (measured) | 38 GB (measured) |
+| the same with `PACK_GRAPH=0` | the graph and its bounds plain | 19 GB | 60 GB (measured) |
+| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 22 GB | 85 GB (without that room they stay plain) |
+| `basemap` | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields; the previous graph is deleted before | 11 GB | 39 GB |
 | `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
 
 (Seven countries: the box on 2026-12-23. Europe: the sizes in
 [rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).)
 
-The peak is in `map`, while the graph arrives next to the new basemap and both live ones: for Europe ~250 of
-the 323 GB that can be used _(estimate)_. The Android app's offline regions are recipes that read the
-basemap they were made from through a hard link, so the previous one stays until `offline` has
-listed the new regions. Taken all at once, as `remote-build.sh` stages them, it would be ~330 GB.
+Until December 2026 the graph arrived next to the new basemap, which took 39 GB more. Now the peak is in `graph` with a plain graph, and in `offline`: the Android app's offline
+regions are recipes that read the basemap they were made from through a hard link, so the previous one (38 GB) stays until `offline` has
+listed the new regions. Taken all at once, as `remote-build.sh` stages them, the disk would hold ~330 GB.
 The sum, part by part, and what to leave out if it gets too tight:
 [rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).
 
