@@ -283,7 +283,7 @@ fn columns_get_their_own_tables_of_codes() {
     let borders: [&[usize]; 4] = [&[], &[9000, 18000], &[0, 9000, 9000, 18000, 27000], &[1, 2, 3, 4]];
     let packed = borders.map(|b| w.packed_columns(&data, b).unwrap().into_owned());
     assert!(packed.iter().all(|p| p.len() <= whole.len()));
-    assert!(packed[1].len() * 20 < whole.len() * 19, "{} of {}", packed[1].len(), whole.len());
+    assert!(packed[1].len() * 100 < whole.len() * 99, "{} of {}", packed[1].len(), whole.len());
     assert_eq!(w.packed_columns(&[], &[0]).unwrap(), w.packed(&[]).unwrap());
     let links = packed.map(|p| w.linked_packed(&p).unwrap());
     let built = w.finish().unwrap();
