@@ -472,6 +472,10 @@ export function routeRequestKey(state: AppState): string {
     evRangeKm: _range,
     evStartPct: _start,
     evReservePct: _reserve,
+    evBatteryKwh: _battery,
+    evMaxKw: _maxKw,
+    evPlugs: _plugs,
+    ownVehicle: _own,
     carFuel: _fuel,
     ...street
   } = options;

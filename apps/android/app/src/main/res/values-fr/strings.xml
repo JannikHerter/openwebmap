@@ -536,6 +536,16 @@
     <string name="offRoute">à %1$s de l\'itinéraire</string>
     <string name="addAsStop">Ajouter comme étape</string>
     <string name="addListOrNote">Ajouter une liste ou une note</string>
+    <string name="ownVehicle">Votre véhicule</string>
+    <string name="addVehicle">Ajouter votre véhicule</string>
+    <string name="changeVehicle">Modifier %1$s</string>
+    <string name="deleteVehicle">Supprimer le véhicule</string>
+    <string name="vehicleName">Nom</string>
+    <string name="vehicleOnDevice">Reste sur ce téléphone. Vos liens ne contiennent que l’autonomie ou les dimensions.</string>
+    <string name="evBattery">Batterie utilisable (kWh)</string>
+    <string name="evMaxKw">Puissance de recharge maximale (kW)</string>
+    <string name="evPlugs">Prises</string>
+    <string name="chargerFits">Compatible avec %1$s</string>
     <string name="vehicleCar">Voiture</string>
     <string name="vehicleMotorcycle">Moto</string>
     <string name="vehicleScooter">Cyclomoteur / scooter (45 km/h)</string>

@@ -52,6 +52,8 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
+import org.openwebmap.app.core.model.EvPlug
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
@@ -2541,6 +2543,42 @@ open class AppFlowTest : AppTest() {
         tap("carEngine")
         tap("carEngine-DIESEL")
         estimate(R.string.energyDiesel, 1.9, "5")
+    }
+
+    @Test
+    fun anOwnElectricCarIsSavedOnThePhoneAndFillsInTheOptions() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("optionsChip")
+        val asked = fakeHttp().routeRequests.size
+        tap("vehicle")
+        tap("vehicle-add")
+        enterText("vehicleName", "Leaf")
+        tap("vehicleEngine")
+        tap("vehicleEngine-null")
+        enterText("vehicleRange", "240")
+        enterText("vehicleBattery", "39")
+        tap("vehiclePlug-CCS")
+        // a car without a plug can't charge anywhere
+        compose.onNodeWithTag("vehicleSave").assertIsNotEnabled()
+        tap("vehiclePlug-CHADEMO")
+        saveScreen("own-vehicle", "vehicleDialog")
+        compose.onNodeWithTag("vehicleSave").performClick()
+        // the car knows its engine and range, the charge is the trip's
+        waitForTag("evStart")
+        assertEquals(listOf(0, 0), listOf(shown("carEngine"), shown("evRange")))
+        waitForTag("evNote")
+        assertEquals(asked, fakeHttp().routeRequests.size)
+        val leaf = Settings(app).prefs.value.vehicle!!
+        assertEquals(listOf("Leaf", 240, 39.0, setOf(EvPlug.CHADEMO)), listOf(leaf.name, leaf.rangeKm, leaf.batteryKwh, leaf.plugs))
+
+        tap("vehicle")
+        tap("vehicle-change")
+        tap("vehicleDelete")
+        waitForTag("carEngine")
+        assertEquals(emptyList<OwnVehicle>(), Settings(app).prefs.value.vehicles)
     }
 
     @Test

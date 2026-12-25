@@ -1271,22 +1271,24 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val prefs by vm.prefs.collectAsStateWithLifecycle()
+            prefs.vehicle?.takeIf { it.electric }?.let { car ->
+                val fits = car.plugs.map { it.filter }.toSet()
+                val on = ui.chargerFilters == fits
+                FilterChip(
+                    selected = on,
+                    onClick = { vm.setChargerFilters(if (on) emptySet() else fits) },
+                    label = { Text(stringResource(R.string.chargerFits, car.name)) },
+                    modifier = Modifier.testTag("charger_own"),
+                )
+            }
             for (filter in ChargerFilter.entries) {
                 val on = filter in ui.chargerFilters
                 if (!on && ui.categoryPlaces.none { hasChargerData(it.tags, filter) }) continue
                 FilterChip(
                     selected = on,
                     onClick = { vm.toggleChargerFilter(filter) },
-                    label = {
-                        Text(
-                            when (filter) {
-                                ChargerFilter.TYPE2 -> stringResource(R.string.plugType2)
-                                ChargerFilter.CCS -> stringResource(R.string.plugCcs)
-                                ChargerFilter.CHADEMO -> stringResource(R.string.plugChademo)
-                                ChargerFilter.FAST -> stringResource(R.string.chargerFast)
-                            },
-                        )
-                    },
+                    label = { Text(stringResource(filter.label)) },
                     modifier = Modifier.testTag("charger_${filter.name.lowercase()}"),
                 )
             }

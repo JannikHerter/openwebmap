@@ -679,7 +679,7 @@ internal val BikeType.label: Int
         BikeType.EBIKE -> R.string.bikeEbike
     }
 
-private val CarFuel.label: Int
+internal val CarFuel.label: Int
     get() = when (this) {
         CarFuel.PETROL -> R.string.enginePetrol
         CarFuel.DIESEL -> R.string.engineDiesel
@@ -717,16 +717,16 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
     ) {
         if (prefs.transit) TransitOptions(vm, prefs) else when (prefs.mode) {
             TravelMode.CAR -> {
-                ChoiceChip(stringResource(o.vehicle.label), o.vehicle != Vehicle.CAR, Vehicle.entries.map { it to stringResource(it.label) }, "vehicle") {
-                    vm.setOptions(o.copy(vehicle = it))
-                }
-                if (o.vehicle == Vehicle.TRUCK) {
+                VehicleChip(vm, prefs)
+                // an own vehicle knows its engine, range and size
+                val own = prefs.vehicle != null
+                if (o.vehicle == Vehicle.TRUCK && !own) {
                     FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${number(o.truckHeightM)}") }, Modifier.testTag("truckHeight"))
                     FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${number(o.truckWeightT)}") }, Modifier.testTag("truckWeight"))
                 }
                 FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
                 FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
-                if (o.vehicle == Vehicle.CAR) {
+                if (o.vehicle == Vehicle.CAR && !own) {
                     val engine = stringResource(if (o.electric) R.string.engineElectric else prefs.carFuel.label)
                     ChoiceChip<CarFuel?>(
                         stringResource(R.string.carEngine, engine),
@@ -743,17 +743,17 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                         Modifier.testTag("evRange"),
                         leadingIcon = { OwmIcon(R.drawable.ic_charging, null, size = 16.dp) },
                     )
-                    if (o.electric) {
-                        val locale = LocalLocale.current.platformLocale
-                        ChoiceChip(
-                            "${stringResource(R.string.evStart)}: ${percent(o.evStartPct, locale)}", o.evStartPct != 100,
-                            EV_START_PCT.reversed().map { it to percent(it, locale) }, "evStart",
-                        ) { vm.setOptions(o.copy(evStartPct = it)) }
-                        ChoiceChip(
-                            "${stringResource(R.string.evReserve)}: ${percent(o.evReservePct, locale)}", o.evReservePct != 20,
-                            EV_RESERVE_PCT.map { it to percent(it, locale) }, "evReserve",
-                        ) { vm.setOptions(o.copy(evReservePct = it)) }
-                    }
+                }
+                if (o.electric) {
+                    val locale = LocalLocale.current.platformLocale
+                    ChoiceChip(
+                        "${stringResource(R.string.evStart)}: ${percent(o.evStartPct, locale)}", o.evStartPct != 100,
+                        EV_START_PCT.reversed().map { it to percent(it, locale) }, "evStart",
+                    ) { vm.setOptions(o.copy(evStartPct = it)) }
+                    ChoiceChip(
+                        "${stringResource(R.string.evReserve)}: ${percent(o.evReservePct, locale)}", o.evReservePct != 20,
+                        EV_RESERVE_PCT.map { it to percent(it, locale) }, "evReserve",
+                    ) { vm.setOptions(o.copy(evReservePct = it)) }
                 }
                 if (o.vehicle.supportsEco) {
                     FilterChip(
@@ -846,11 +846,11 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
 private fun percent(n: Int, locale: Locale): String = NumberFormat.getPercentInstance(locale).format(n / 100.0)
 
 /** "4" or "3.8": a dimension as typed. */
-private fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+internal fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
 
 /** A chip that opens a menu of choices (the vehicle, the kind of bike). */
 @Composable
-private fun <T> ChoiceChip(label: String, selected: Boolean, choices: List<Pair<T, String>>, tag: String, onChoice: (T) -> Unit) {
+internal fun <T> ChoiceChip(label: String, selected: Boolean, choices: List<Pair<T, String>>, tag: String, onChoice: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(

@@ -550,6 +550,16 @@
     <string name="offRoute">%1$s off the route</string>
     <string name="addAsStop">Add as stop</string>
     <string name="addListOrNote">Add a list or a note</string>
+    <string name="ownVehicle">Your vehicle</string>
+    <string name="addVehicle">Add your vehicle</string>
+    <string name="changeVehicle">Change %1$s</string>
+    <string name="deleteVehicle">Delete vehicle</string>
+    <string name="vehicleName">Name</string>
+    <string name="vehicleOnDevice">Stays on this phone. Your links carry only the range or the size.</string>
+    <string name="evBattery">Usable battery (kWh)</string>
+    <string name="evMaxKw">Fastest charging (kW)</string>
+    <string name="evPlugs">Plugs</string>
+    <string name="chargerFits">Fits %1$s</string>
     <string name="vehicleCar">Car</string>
     <string name="vehicleMotorcycle">Motorcycle</string>
     <string name="vehicleScooter">Moped / scooter (45 km/h)</string>

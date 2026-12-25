@@ -1615,6 +1615,23 @@ details[open] > summary:not(.plain)::after {
   width: 100%;
 }
 
+.own-vehicle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+
+.own-vehicle-plugs legend {
+  padding: 0;
+}
+
+.own-vehicle-plugs {
+  border: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
 .route-list {
   list-style: none;
   margin: 14px 0 0;
