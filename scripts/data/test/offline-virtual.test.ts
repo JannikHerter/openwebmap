@@ -3,8 +3,9 @@
 // build-offline.sh wrote before (Python's tarfile, the tiles taken out of the archive), the
 // packed one unpacks into it, and the map has the tiles `pmtiles extract --bbox` takes (compared
 // with the real tool where data/bin/pmtiles is installed).
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
   existsSync,
   linkSync,
@@ -301,8 +302,14 @@ with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as t:
         info.size = n
         t.addfile(info, io.BytesIO(b"x" * n))
 empty, tile = ov.tar_members(path).values()
-with open(path, "rb") as f:
-    assert len(ov.cached(f, 0, 3 * P + 1)) == 4
+with open(path + ".sparse", "wb") as f:
+    f.truncate(4 * P)
+    f.seek(2 * P)
+    f.write(b"x" * P)
+with open(path + ".sparse", "rb") as f:
+    # only the written page has ever been in the memory
+    assert [b & 1 for b in ov.cached(f, 0, 4 * P)] == [0, 0, 1, 0]
+    assert [b & 1 for b in ov.cached(f, 2 * P, 3 * P + 1)] == [1, 0]
 dropped, ahead = [], []
 def advise(fd, start, length, advice):
     if advice == os.POSIX_FADV_DONTNEED:
@@ -349,7 +356,7 @@ def limited(pool, function, jobs, ahead):
     limits.append(ahead)
     return in_order(pool, function, jobs, ahead)
 ov.in_order = limited
-ov.ProcessPoolExecutor = ThreadPoolExecutor
+ov.ProcessPoolExecutor = lambda workers, initializer: ThreadPoolExecutor(workers)
 ov.passing = lambda f, start, length: ov.closing(open(os.devnull))
 ov.os.fdatasync = lambda fd: calls.append(("disk", os.fstat(fd).st_size))
 ov.os.posix_fadvise = lambda fd, start, length, advice: (
@@ -365,6 +372,34 @@ assert sizes == sorted(set(sizes)) and all(sizes), calls
       GRAPH(),
       join(dir, "waiting"),
     );
+  });
+
+  it("leaves no worker behind when the build is killed", async () => {
+    const build = spawn("python3", [
+      "-I",
+      "-c",
+      `${LOAD}
+import multiprocessing, time
+multiprocessing.set_start_method("fork")
+def block(job):
+    print("packing", flush=True)
+    time.sleep(300)
+ov._pack = block
+ov.store(sys.argv[1], sys.argv[2])
+`,
+      GRAPH(),
+      join(dir, "killed"),
+    ]);
+    // the workers have the same output: it ends when the last of them has
+    const over = once(build, "close");
+    let out = "";
+    for await (const text of build.stdout) {
+      out += text;
+      if (out.includes("packing")) build.kill("SIGKILL");
+    }
+    await over;
+    expect(out).toContain("packing");
+    expect(build.signalCode).toBe("SIGKILL");
   });
 
   it("packs the graph once, and each region's packed file unpacks into its tar", () => {
