@@ -604,16 +604,18 @@ describe("transit-prepare-feed.py", () => {
     const numbers = {
       ...{ t1: "RJX 662", t2: "RJ 110", t3: "NJ 40420", t4: "EC 85", t5: "D 733" }, // one line's
       ...{ t6: "S 1827", t7: "REX 4512", t8: "IC 512", t9: "XY 1", t10: "", t11: "RJ 1" },
+      ...{ t12: "IR 585", t13: "R 5432" },
     };
     const line = {
       ...{ t1: "A", t2: "A", t3: "A", t4: "A", t5: "A" },
       ...{ t6: "S", t7: "X", t8: "X", t9: "X", t10: "X", t11: "B" }, // B: a bus
+      ...{ t12: "A", t13: "N" }, // N: no line, only a code
     };
     const zip = feed({
       ...FILES,
       "routes.txt":
         "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
-        'A,A,A3,"Wien, Bregenz",2\nS,A,S1,,2\nX,A,REX1,,2\nB,A,SV1,,3\n',
+        'A,A,A3,"Wien, Bregenz",2\nS,A,S1,,2\nX,A,REX1,,2\nB,A,SV1,,3\nN,A,202-T,,2\n',
       "trips.txt":
         "route_id,service_id,trip_id,trip_headsign,trip_short_name\n" +
         Object.entries(line)
@@ -623,8 +625,9 @@ describe("transit-prepare-feed.py", () => {
     run(zip, "--rail-class", "numbers");
     expect(out("routes.txt")).toBe(
       "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
-        'A,A,,"Wien, Bregenz",101\nA:102,A,,"Wien, Bregenz",102\nA:105,A,,"Wien, Bregenz",105\n' +
-        "S,A,S1,,2\nX,A,REX1,,2\nX:102,A,,,102\nB,A,SV1,,3\n",
+        'A,A,,"Wien, Bregenz",101\nA:102,A,,"Wien, Bregenz",102\nA:103,A,,"Wien, Bregenz",103\n' +
+        'A:105,A,,"Wien, Bregenz",105\n' +
+        "S,A,S1,,2\nX,A,REX1,,2\nX:102,A,,,102\nB,A,SV1,,3\nN,A,,,2\n",
     );
     const trips = out("trips.txt");
     for (const row of ["A,now,t1", "A,now,t2", "A:105,now,t3", "A:102,now,t4", "A:102,now,t5"])
@@ -636,6 +639,8 @@ describe("transit-prepare-feed.py", () => {
       "X,now,t9",
       "X,now,t10",
       "B,now,t11",
+      "A:103,now,t12",
+      "N,now,t13",
     ])
       expect(trips).toContain(`${row},`);
   });
