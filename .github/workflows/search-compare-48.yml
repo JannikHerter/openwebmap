@@ -1,0 +1,45 @@
+name: Search compare 48
+# a trial: main's geocoder, #803's and #840's on the 48 countries' index of the data release
+on: { push: { branches: [t3/search-compare-48] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 35 }
+  compare:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { GH_TOKEN: "${{ github.token }}", OLD: ac7a7d9cf6e565ab7e1be3a9845746cec374a8f1, MOVED: 350e448d6e775559b04b727ca5c103bfeb913b96, TYPOS: 350e448d6e775559b04b727ca5c103bfeb913b96 }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: The index and the three servers, at the same time
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup
+          mkdir -p data bin && df -h . | tail -1
+          (set -euo pipefail
+           for i in 0 1 2 3 4 5; do
+             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
+           done | zstd -dc --long=31 | tar -x -C data; echo "unpacked: $(du -sh data)") & load=$!
+          for v in OLD MOVED TYPOS; do
+            git worktree add -q "src-$v" "${!v}"
+            (cd "src-$v/apps/geocoder" && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target cargo build --release --locked 2>&1 | tail -2)
+            cp target/release/geocoder "bin/$v"
+          done
+          wait $load
+          sha256sum bin/*; find data -maxdepth 3; df -h . | tail -1; free -g
+      - name: Compare
+        run: |
+          index=$(dirname "$(find data -name docs.bin | head -1)")
+          p=2331
+          for v in OLD MOVED TYPOS; do bin/$v serve --index "$index" --listen 127.0.0.1:$p --workers 4 2> "$v.log" & p=$((p+1)); done
+          for p in 2331 2332 2333; do scripts/dev/wait-http.sh http://127.0.0.1:$p/status --timeout 300; done
+          time node trial/compare.mjs scripts/data/regions.sh http://127.0.0.1:2331 http://127.0.0.1:2332 http://127.0.0.1:2333 | tee result.txt
+          exit ${PIPESTATUS[0]}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: compare-48, path: result.txt }
