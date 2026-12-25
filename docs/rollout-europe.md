@@ -378,7 +378,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 | `search`, `layers` | `GENERATION=data-europe48-20261224 ALLOW_SHRINK=1 scripts/data/region-update.sh search layers`. That release stays until the one after the 49 countries' | 9 + 4 min m |
 | `terrain` | not needed: the new one has the old area as it was. The release doesn't have it | |
 | `map`, before `data/keep` is deleted | the graph: `scripts/data/swap-staged.sh "$PWD" routing` with `data/keep/valhalla` moved to `data/valhalla-next`. The map: `cp -alf data/keep/tiles/. data/tiles/` | minutes e |
-| `map`, later | the command of the first row with `map`. It cuts the basemap out of Protomaps' file again, and needs the code from before `tr` was served | a few hours e |
+| `map`, later | the command of the first row with `map`: the graph comes from that release, the basemap is cut out of Protomaps' file again | a few hours e |
 
 **What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_, before the tiles left out below:
 
