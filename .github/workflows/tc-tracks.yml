@@ -1,0 +1,37 @@
+name: Trial - timetables of groups 2 and 3, the same trips as one, platforms at the borders
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/tracks.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+  NOW: de nl be lu at ch li cz fr eu sk si hr rs al lv is
+  NEW: fi no se ie gb pt es it pl
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 25 }
+  tracks:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - run: |
+          mkdir -p out kept node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared; docker load -qi motis.tar; rm motis.tar; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          port=8095; for s in southwest same; do
+            gh release download trial-transit-countries -p "set-$s.tar.zst.*" -D n; cat n/* | tar -C kept --zstd -x; rm -r n
+            sed -i '/^      rt:$/,/^      [a-z]/{/^      rt:$/d;/^        /d}' "kept/$s/config.yml"
+            docker run -d --name $s -u "$(id -u):$(id -g)" -p 127.0.0.1:$port:8080 -v "$PWD/kept/$s:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:$port/api/v1/health --timeout 200; port=$((port + 1)); done
+          node trial/tracks.ts 8095 8096 trial/zone-dach.json out/tracks.json 2026-12-28 2027-01-05 2027-01-09 >out/tracks.txt; head -c 6000 out/tracks.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tracks, path: out, retention-days: 1 }

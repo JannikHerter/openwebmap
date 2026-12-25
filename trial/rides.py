@@ -21,14 +21,15 @@ def load(d):
     for r in rows(d, "calendar_dates.txt"):
         i = (D(r["date"]) - LO).days
         if 0 <= i <= (HI - LO).days: (on[r["service_id"]].add if r["exception_type"].strip() == "1" else on[r["service_id"]].discard)(i)
-    calls = collections.defaultdict(list)
+    calls = collections.defaultdict(list); stops = {r["stop_id"] for r in rows(d, "stops.txt")}
     for r in rows(d, "stop_times.txt"):
-        t = r.pop("trip_id"); s = int(r.pop("stop_sequence")); calls[t].append((s, r["stop_id"], r["departure_time"].strip().zfill(8), hashlib.blake2b(repr(sorted(r.items())).encode(), digest_size=8).digest()))
+        if r["stop_id"] not in stops: continue  # MOTIS leaves such a call out
+        t = r.pop("trip_id"); s = int(r.pop("stop_sequence")); calls[t].append((s, r["stop_id"], (r["departure_time"].strip() or r["arrival_time"].strip()).zfill(8), hashlib.blake2b(repr(sorted(r.items())).encode(), digest_size=8).digest()))
     out = collections.Counter(); block = collections.defaultdict(list)
     pts = {}
     for r in rows(d, "shapes.txt"): i = r.pop("shape_id"); pts[i] = hashlib.blake2b(pts.get(i, b"") + repr(sorted(r.items())).encode(), digest_size=8).digest()
     for r in rows(d, "trips.txt"):
-        t = r.pop("trip_id"); s = r.pop("service_id"); b = r.pop("block_id", ""); r = {c: v for c, v in r.items() if c in READ}
+        t = r.pop("trip_id"); s = r.pop("service_id"); b = r.pop("block_id", "").strip(" \t\n"); r = {c: v for c, v in r.items() if c in READ}
         if "shape_id" in r: r["shape_id"] = pts.get(r["shape_id"], r["shape_id"] and "none")
         c = sorted(calls.pop(t, []))
         if not c: continue
