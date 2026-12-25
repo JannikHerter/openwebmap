@@ -99,8 +99,9 @@ describe("Saxony", () => {
     // the closure's own clause counts, not what stands beside it
     const works = "Vorarbeiten vom 01.12.2026 bis 31.12.2026";
     expect(saying(`${works}, Vollsperrung vom 05.01.2027 bis 09.01.2027`)).toBe("shown");
+    // (the works' period is the record's own: nothing in doubt)
     expect(saying("Ausbau vom 03.11.26 bis 28.02.27, Vollsperrung vom 01.02.27 bis 10.02.27")).toBe(
-      "shown",
+      "later",
     );
     const more = "vom 11.12.2026 bis 31.01.2027 Restarbeiten";
     expect(saying(`Vollsperrung vom 01.12.2026 bis 10.12.2026, ${more}`)).toBe("shown");
