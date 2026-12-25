@@ -808,7 +808,6 @@
   "evStopsN": "Paradas de recarga: {n}",
   "evAfter": "tras {distance}",
   "evAddStops": "Añadirlas a la ruta",
-  "evNote": "Las estimaciones de recarga suponen una batería llena al salir y carga suficiente para el siguiente tramo en cada parada. Comprueba la disponibilidad antes de salir.",
   "evRange": "Coche eléctrico: autonomía ({unit})",
   "motorwaySpeed": "Velocidad en autopistas sin límite (km/h)",
   "cyclingSpeed": "Velocidad en bici (km/h)",

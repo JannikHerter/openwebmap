@@ -162,6 +162,35 @@ const kx = (lat: number) => 111_320 * Math.cos((lat * Math.PI) / 180);
 /** Grid cell of the route index, in metres (larger than SAME_ROAD_M: neighbours suffice). */
 const CELL_M = 250;
 
+/**
+ * Longest straight piece of the route index. A segment runs straight in longitude and latitude
+ * (`samples`, `pointAt`), but the index is flat, each point scaled by its own latitude: there
+ * the same segment is a curve. A ferry's 200 km lie a kilometre beside the straight line
+ * between their ends, 2 km some centimetres.
+ */
+const MAX_PIECE_M = 2_000;
+
+/** The shape with its long segments cut into pieces, and the metres along it at each point. */
+function inPieces(shape: LngLat[], metres: number[]): { points: LngLat[]; along: number[] } {
+  const points = shape.slice(0, 1);
+  const along = metres.slice(0, 1);
+  for (let i = 1; i < shape.length; i++) {
+    const a = shape[i - 1] as LngLat;
+    const b = shape[i] as LngLat;
+    const m0 = metres[i - 1] ?? 0;
+    const m1 = metres[i] ?? m0;
+    const n = Math.ceil((m1 - m0) / MAX_PIECE_M);
+    for (let k = 1; k < n; k++) {
+      const f = k / n;
+      points.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+      along.push(m0 + (m1 - m0) * f);
+    }
+    points.push(b);
+    along.push(m1);
+  }
+  return { points, along };
+}
+
 /** Where the line from `w` east to `e` is at `x`, or its nearer end. */
 function yAt(w: readonly [number, number], e: readonly [number, number], x: number): number {
   if (x <= w[0]) return w[1];
@@ -176,8 +205,9 @@ function yAt(w: readonly [number, number], e: readonly [number, number], x: numb
 export function routeIndex(shape: LngLat[], metres: number[]) {
   const cells = new Map<number, number[]>();
   const key = (cx: number, cy: number) => cx * 1_000_000 + cy;
-  const xy = shape.map(([lon, lat]) => [lon * kx(lat), lat * KY] as const);
-  for (let i = 0; i < shape.length - 1; i++) {
+  const { points, along } = inPieces(shape, metres);
+  const xy = points.map(([lon, lat]) => [lon * kx(lat), lat * KY] as const);
+  for (let i = 0; i < xy.length - 1; i++) {
     const a = xy[i] as readonly [number, number];
     const b = xy[i + 1] as readonly [number, number];
     const x0 = Math.floor(Math.min(a[0], b[0]) / CELL_M);
@@ -222,8 +252,8 @@ export function routeIndex(shape: LngLat[], metres: number[]) {
           if (Math.abs(x) > maxM || Math.abs(y) > maxM) continue;
           const d = Math.hypot(x, y);
           if (d > maxM || (best && d >= best.distanceM)) continue;
-          const m0 = metres[i] ?? 0;
-          best = { distanceM: d, alongM: m0 + ((metres[i + 1] ?? m0) - m0) * t };
+          const m0 = along[i] ?? 0;
+          best = { distanceM: d, alongM: m0 + ((along[i + 1] ?? m0) - m0) * t };
         }
     return best;
   };

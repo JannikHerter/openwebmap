@@ -349,6 +349,8 @@ export class TrafficState {
       this.shapesVersion++;
       this.checkSegmentIds();
     }
+    if (snapshot.dataAt !== undefined)
+      s.status.dataAt = new Date(Math.min(snapshot.dataAt, at)).toISOString();
     this.noteNews(s, at);
     s.status.itemCount = snapshot.itemCount;
     s.status.matchedCount = snapshot.matchedCount;

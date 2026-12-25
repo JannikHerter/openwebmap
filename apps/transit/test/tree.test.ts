@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { distanceM } from "../src/geo.ts";
-import { ExpansionTree } from "../src/tree.ts";
-import { offset, star } from "./fakes.ts";
+import { ExpansionTree, parseExpansion } from "../src/tree.ts";
+import { compactFromGeoJson, expansionPbf, offset, star } from "./fakes.ts";
 
 const O = { lat: 52.52, lon: 13.4 };
 
@@ -21,7 +21,7 @@ describe("ExpansionTree", () => {
     const a = offset(O, 0, 300);
     const b = offset(O, 400, 300);
     const t = new ExpansionTree(
-      {
+      compactFromGeoJson({
         features: [
           {
             geometry: {
@@ -42,7 +42,7 @@ describe("ExpansionTree", () => {
             properties: { duration: 583, distance: 700, edge_id: 2, pred_edge_id: 1 },
           },
         ],
-      },
+      }),
       O,
       false,
       1.2,
@@ -89,12 +89,40 @@ describe("ExpansionTree", () => {
 });
 
 describe("parseExpansion", () => {
-  it("reads Valhalla's layout like JSON.parse would", async () => {
-    const { compactFromGeoJson, parseExpansion } = await import("../src/tree.ts");
-    const text =
-      '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[[13.413644,52.52192],[13.413191,52.521666]]},"properties":{"duration":15,"distance":17,"edge_status":"s","edge_id":19158446393898,"pred_edge_id":70368744177663}},{"type":"Feature","geometry":{"type":"LineString","coordinates":[[13.413191,52.521666],[13.413191,52.521621],[1.5e1,-5.2E1]]},"properties":{"duration":18.5,"distance":22,"edge_id":19156634454570,"pred_edge_id":19158446393898}}]}';
-    expect(parseExpansion(text)).toEqual(compactFromGeoJson(JSON.parse(text)));
-    expect(parseExpansion('{"type":"FeatureCollection","features":[]}').n).toBe(0);
-    expect(() => parseExpansion('{"features":[{"geometry":{"coordinates":[[1,x]]}}]}')).toThrow();
+  it("reads Valhalla's protocol buffer as its GeoJSON has it", () => {
+    const edge = (coordinates: number[][], duration: number, edge_id: number, pred: number) => ({
+      geometry: { coordinates },
+      properties: { duration, distance: 2 * duration, edge_id, pred_edge_id: pred },
+    });
+    const json = {
+      features: [
+        edge(
+          [
+            [13.413644, 52.52192],
+            [13.413191, 52.521666],
+          ],
+          15,
+          19158446393898,
+          70368744177663,
+        ),
+        edge(
+          [
+            [13.413191, 52.521666],
+            [0, 0],
+            [-15.5, -52.000001],
+          ],
+          300,
+          5,
+          19158446393898,
+        ),
+      ],
+    };
+    const pbf = expansionPbf(json);
+    expect(parseExpansion(pbf)).toEqual(compactFromGeoJson(json));
+    expect(parseExpansion(expansionPbf({ features: [] })).n).toBe(0);
+    expect(() => parseExpansion(pbf.subarray(0, 40))).toThrow("expansion");
+    expect(() => parseExpansion(new TextEncoder().encode(JSON.stringify(json)))).toThrow(
+      "expansion",
+    );
   });
 });

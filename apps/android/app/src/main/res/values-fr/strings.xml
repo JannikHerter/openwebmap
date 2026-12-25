@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Sources des images et licences</string>
     <string name="aboutTraffic">Les gestionnaires routiers publient les informations de trafic en temps réel sous forme de données ouvertes.</string>
     <string-array name="aboutTrafficSources">
-        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg et la ville de Hambourg</item>
+        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg, la ville de Hambourg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg et LBV.SH</item>
         <item>Pays-Bas – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
@@ -468,6 +468,7 @@
     <string name="transit">Transports en commun</string>
     <string name="transitEarlier">Plus tôt</string>
     <string name="transitError">Les transports en commun ne sont pas disponibles pour le moment.</string>
+    <string name="transitBusy">De nombreux trajets sont recherchés en ce moment. Réessayez dans un instant.</string>
     <string name="transitLater">Plus tard</string>
     <string name="transitNone">Aucun trajet trouvé.</string>
     <string name="transitSearching">Recherche de trajets…</string>
@@ -625,7 +626,13 @@
     <string name="evChargeMin">≈ %1$s min de recharge</string>
     <string name="evTotal">Environ %1$s de recharge : %2$s avec les arrêts.</string>
     <string name="evAddStops">Les ajouter à l\'itinéraire</string>
-    <string name="evNote">Bornes rapides (50 kW et plus) le long de l\'itinéraire, en repartant chaque fois avec une batterie pleine. Vérifiez la disponibilité avant de partir.</string>
+    <string name="evAssumes">Suppose %1$s de batterie au départ, au moins %2$s restants à chaque borne et à destination, et l’autonomie saisie. La vitesse, le froid et le relief la modifient. Vérifiez la disponibilité avant de partir.</string>
+    <string name="evStart">Batterie au départ</string>
+    <string name="evReserve">Garder au moins</string>
+    <string name="evFromTo">batterie %1$s → %2$s</string>
+    <string name="evArrive">Arrivée avec ≈ %1$s de batterie.</string>
+    <string name="evBelowReserve">La batterie descend sous ce que vous voulez garder.</string>
+    <string name="evTimeUnknown">Temps de recharge et durée totale inconnus. La puissance de recharge manque.</string>
     <string name="evNoStop">L\'autonomie couvre ce trajet sans recharge.</string>
     <string name="evPlanning">Recherche de bornes sur le trajet…</string>
     <string name="evUnavailable">Les bornes ne peuvent pas être recherchées pour le moment. Réessayez plus tard.</string>
@@ -1118,6 +1125,7 @@
     <string name="networkLocal">Itinéraire local</string>
     <string name="routesHere">Itinéraires ici</string>
     <string name="imageryCredit">Imagerie</string>
+    <string name="imageryCreditUnknown">Photos aériennes et images satellite : voir les crédits</string>
     <string name="imageryZoomIn">Zoomez pour voir les images satellite</string>
     <string name="imageryNoneHere">Pas encore de photos aériennes ouvertes pour cette zone.</string>
     <string name="activeNow">En cours</string>
