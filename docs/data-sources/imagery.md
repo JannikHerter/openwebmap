@@ -312,6 +312,8 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   while the satellite layer is on. Without `bbox` it lists all sources. When the request fails,
   the apps show a general line that links to this page, and ask again (2 to 32 s later). The
   legal notice names no imagery publishers, so **keep the table under [Sources](#sources) complete**.
+  A printed route asks again for the area of its picture and prints them under it, with the licences'
+  addresses (`apps/web/src/directions/printCredits.ts`); if it gets no answer it prints without the picture.
 - Responses carry `x-imagery-source: <id>` (debugging, e2e tests).
 
 ## Several tiles in one request
