@@ -5,7 +5,9 @@ import type { Position } from "../../../packages/shared/src/index.ts";
 import { zoneLookup } from "../../../packages/shared/src/zone.ts";
 import { ZONE_BORDERS } from "../../../packages/shared/src/zone-borders.ts";
 import { GRID_ROWS, GRID_ZONES } from "../../../packages/shared/src/zone-grid.ts";
+import { countryTable } from "../offline-areas.ts";
 import {
+  BOX,
   borderLines,
   encodeBorders,
   encodeGrid,
@@ -117,4 +119,12 @@ describe("the time zone borders", () => {
 it("the Android app has the same borders", () => {
   const file = readFileSync(join(import.meta.dirname, "../../..", KOTLIN_DATA), "utf8");
   expect(file === kotlinData(ZONE_BORDERS, GRID_ZONES, GRID_ROWS)).toBe(true);
+});
+
+it("covers every country a build can take: outside it a place would get Berlin's clock", () => {
+  for (const { code, box } of countryTable()) {
+    const [west, south, east, north] = box;
+    const inside = west >= BOX.west && south >= BOX.south && east <= BOX.east && north <= BOX.north;
+    expect([code, inside]).toEqual([code, true]);
+  }
 });
