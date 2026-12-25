@@ -713,6 +713,41 @@ fn house_whose_city_is_not_its_streets() {
     }
 }
 
+/// A house in a village of Seraing whose address has the village for its city: found first with the
+/// municipality typed, as official registers write it, before a house in the town of Seraing whose
+/// address has the word of the street's name.
+#[test]
+fn the_municipality_of_a_village_is_typed() {
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België / Belgique"}}]}"#.to_string(),
+    ];
+    for (id, street, hn, address, lon) in [
+        (1, "Rue de Boncelles", "84", r#""city":"Ougrée","other":["BE-WAL","Seraing"]"#, 5.53),
+        (2, "Rue de Fraigneux", "84", r#""city":"Seraing","suburb":"Boncelles","other":["BE-WAL"]"#, 5.52),
+        (3, "Rue Abel", "11", r#""city":"Morlanwelz-Mariemont","other":["BE-WAL","Morlanwelz"]"#, 4.24),
+        (4, "Rue Abel Hélin", "11", r#""city":"Morlanwelz-Mariemont","suburb":"Morlanwelz""#, 4.25),
+    ] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{street}",{address},"county":"Hainaut","state":"Wallonie"}},"country_code":"be","centroid":[{lon},50.6]}}]}}"#
+        ));
+    }
+    let dump = dump.join("\n") + "\n";
+    let dir = TempDir::new("municipality");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("q=Rue+de+Boncelles+84+Seraing", 1),
+        ("q=Rue+de+Fraigneux+84+Seraing", 2),
+        ("q=Rue+Abel+11+Morlanwelz", 3),
+        ("q=Rue+Abel+H%C3%A9lin+11+Morlanwelz", 4),
+    ] {
+        let p = first(&e, q, false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+}
+
 /// What `countries.json` adds, on one index of four countries: another script, a flat, a street
 /// word written apart, an abbreviation, the country in a language only towns have names in.
 #[test]
