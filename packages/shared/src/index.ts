@@ -875,7 +875,7 @@ export type WeatherMapField = "temperature" | "wind" | "direction";
  * The hours of the newest run of DWD's model ICON-EU that are ahead. An hour's values are
  * `/v1/weather-map/<id>/<field>`: PNGs with a palette, over `bounds` in Web Mercator, whose
  * pixels' palette index is the value itself (0: no data). So the colours and the numbers on the
- * map are the same file (web weather/forecastValues.ts, Android core/model/ForecastMap.kt):
+ * map are the same file (web weather/forecastMap.ts, Android core/model/ForecastMap.kt):
  *
  * - `temperature`: °C + 100, two metres above the ground
  * - `wind`: m/s + 1, the mean at ten metres
