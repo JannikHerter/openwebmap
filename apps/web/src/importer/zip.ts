@@ -1,0 +1,68 @@
+/*
+ * Reads the files in a ZIP (Google Takeout, KMZ, OsmAnd's exports) with the browser's own
+ * `DecompressionStream`. Only the list of contents and the wanted files are read from the disk: an
+ * export of a whole Google account has gigabytes of photos next to the saved places.
+ */
+
+/** A file in a ZIP. `chunks` unpacks it piece by piece, so that the reader can stop. */
+export interface ZipEntry {
+  name: string;
+  chunks(): AsyncGenerator<Uint8Array>;
+}
+
+const MAX_ENTRIES = 200_000;
+/** The list of contents of so many files, with long names. */
+const MAX_DIRECTORY = 50_000_000;
+
+const slice = async (file: Blob, from: number, to: number) =>
+  new DataView(await file.slice(from, to).arrayBuffer());
+
+/** The files in a ZIP; throws if it is none, or damaged. */
+export async function zipEntries(file: Blob): Promise<ZipEntry[]> {
+  // the end record has a comment of up to 64 kB behind it
+  const tailAt = Math.max(0, file.size - 65_557);
+  const tail = await slice(file, tailAt, file.size);
+  let end = tail.byteLength - 22;
+  while (end >= 0 && tail.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error("ZIP: no end record");
+  const count = tail.getUint16(end + 10, true);
+  const size = tail.getUint32(end + 12, true);
+  const from = tail.getUint32(end + 16, true);
+  if (count > MAX_ENTRIES || size > MAX_DIRECTORY || from + size > file.size)
+    throw new Error("ZIP: unreadable list of contents");
+  const list = await slice(file, from, from + size);
+  const entries: ZipEntry[] = [];
+  for (let at = 0; at + 46 <= list.byteLength && list.getUint32(at, true) === 0x02014b50; ) {
+    const packed = list.getUint32(at + 20, true);
+    const nameLength = list.getUint16(at + 28, true);
+    const local = list.getUint32(at + 42, true);
+    const encrypted = list.getUint16(at + 8, true) & 1;
+    const method = list.getUint16(at + 10, true);
+    const name = new TextDecoder().decode(new Uint8Array(list.buffer, at + 46, nameLength));
+    at += 46 + nameLength + list.getUint16(at + 30, true) + list.getUint16(at + 32, true);
+    if (encrypted || (method !== 0 && method !== 8)) continue;
+    entries.push({ name, chunks: () => unpack(file, local, packed, method === 8) });
+  }
+  return entries;
+}
+
+async function* unpack(file: Blob, local: number, packed: number, deflated: boolean) {
+  const head = await slice(file, local, local + 30);
+  if (head.byteLength < 30 || head.getUint32(0, true) !== 0x04034b50)
+    throw new Error("ZIP: damaged");
+  const from = local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+  const data = file.slice(from, from + packed).stream();
+  const reader = (
+    deflated ? data.pipeThrough(new DecompressionStream("deflate-raw")) : data
+  ).getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    // (the reader stopped early, or the data is damaged)
+    await reader.cancel().catch(() => {});
+  }
+}
