@@ -1666,8 +1666,10 @@ open class AppFlowTest : AppTest() {
         tap("navLayers")
         tap("layerStreetPhotos")
         tap("layerTraffic")
-        tap("layerSatellite")
+        // (flat before the satellite style comes, however fast that is)
         tap("layer3d")
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.tilt < 0.1 } }
+        tap("layerSatellite")
         saveScreen("drive-layers")
         Espresso.pressBack()
         compose.waitUntil(15_000) {
