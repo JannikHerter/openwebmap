@@ -9,7 +9,7 @@ use crate::evidence::{
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::{abbreviates, alike, extends, key, numbered};
 use crate::reach::{ALONG, CITY, FAR, SEAT};
-use crate::thing::{Id, Shape, Tags, Thing, uses};
+use crate::thing::{Id, Shape, Tags, Thing, area_postcode, uses};
 
 /// Something with a name: the object that carries it, or only the text somebody wrote.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -178,6 +178,9 @@ struct Case<'a> {
 /// The [`Why`] of answers that the object gives itself.
 const OWN: [Why; 3] = ["own", "relation", "own place"];
 
+/// Metres. A river or a forest that is longer mostly lies outside the municipality its middle is in.
+const LONG: f64 = 10_000.0;
+
 /// Metres. Most questions are answered by the first houses around.
 const STEPS: [f64; 3] = [60.0, 200.0, 500.0];
 
@@ -236,6 +239,12 @@ impl Evidence {
         if matches!(answer.kind, Kind::City | Kind::County | Kind::State | Kind::Country) {
             // a town has more postcodes than the one at its centre
             answer.postcode = answer.postcode.filter(|(_, why)| OWN.contains(why));
+        }
+        let size = thing.bounds().map_or(0, Bounds::size);
+        if answer.kind == Kind::Other && f64::from(size) * metres > LONG && !case.is_local_border() {
+            answer.town = answer.town.filter(|(_, why)| OWN.contains(why) || case.is_city_state(&parts));
+            answer.postcode = answer.postcode.filter(|(_, why)| OWN.contains(why));
+            answer.parts.retain(|(role, _)| *role < Role::Municipality);
         }
         Some(answer)
     }
@@ -478,7 +487,8 @@ impl<'a> Case<'a> {
     fn postcode(&self, street: &[Word], around: &[&Area]) -> Option<(String, Why)> {
         let valid = |text: &str| country::postcode(&self.country, text);
         let word = |w: Word| valid(self.e.words.text(w));
-        if let Some(own) = self.own(&["addr:postcode", "postal_code"]).and_then(valid) {
+        let own = self.own(&["addr:postcode", "postal_code"]).or(area_postcode(&self.thing.tags));
+        if let Some(own) = own.and_then(valid) {
             return Some((own, "own"));
         }
         if let Some(code) = around.iter().find_map(|a| word(a.postcode?)) {
@@ -734,7 +744,7 @@ impl<'a> Case<'a> {
             Some("county" | "district") => return Kind::County,
             Some("state" | "province" | "region") => return Kind::State,
             Some("country") => return Kind::Country,
-            Some("postcode") => return Kind::Other,
+            Some("postcode" | "island" | "islet" | "archipelago") => return Kind::Other,
             _ => {}
         }
         let green = |v| ["park", "garden", "nature_reserve", "common"].contains(&v);
@@ -796,6 +806,21 @@ impl<'a> Case<'a> {
             && s.called == area.called
             && distance2(s.at, area.middle) <= units(area.middle, SEAT).powi(2)
             && self.e.is_in(s.at, area)
+    }
+
+    /// Whether the object is the border of something in a municipality, one that nobody writes in an address included. (Not
+    /// one line of a border: that runs between two.)
+    fn is_local_border(&self) -> bool {
+        let level = self.own(&["admin_level"]).and_then(|l| l.parse().ok());
+        self.thing.tags.get("boundary") == Some("administrative")
+            && matches!(self.thing.shape, Shape::Area(_))
+            && level.is_some_and(|l| country::is_local(&self.country, l))
+    }
+
+    /// Whether the municipality is a state or a county itself.
+    fn is_city_state(&self, borders: &[(Role, &Area)]) -> bool {
+        self.municipality
+            .is_some_and(|m| borders.iter().any(|(r, a)| a.id == m.id && *r < Role::Municipality))
     }
 
     /// Whether a border is the one of a city or town with its name.
