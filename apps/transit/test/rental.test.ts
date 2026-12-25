@@ -41,7 +41,7 @@ function fakeStore(
   stations: ReturnStation[] = [],
   noParking: LatLon[] = [],
   noRide: LatLon[] = [],
-): { near: () => Promise<GbfsView> } {
+): { freshen: () => Promise<void>; near: () => Promise<GbfsView> } {
   const view = {
     pickupsNear: (lat: number, lon: number, r: number) =>
       pickups
@@ -58,7 +58,7 @@ function fakeStore(
     rideThroughAllowed: (_f: string, _t: string, lat: number, lon: number) =>
       !noRide.some((z) => distanceM(z, { lat, lon }) < 100),
   } as unknown as GbfsView;
-  return { near: async () => view };
+  return { freshen: async () => {}, near: async () => view };
 }
 
 describe("choosePickups", () => {

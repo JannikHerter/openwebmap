@@ -271,13 +271,18 @@ interface DestTarget {
 }
 
 export class RentalPlanner {
-  private readonly store: Pick<GbfsStore, "near">;
+  private readonly store: Pick<GbfsStore, "freshen" | "near">;
   private readonly motis: Motis;
   private readonly valhalla: Valhalla;
   private readonly gate: Limiter;
   private readonly paths: RentalPathCache;
 
-  constructor(store: Pick<GbfsStore, "near">, motis: Motis, valhalla: Valhalla, concurrency = 3) {
+  constructor(
+    store: Pick<GbfsStore, "freshen" | "near">,
+    motis: Motis,
+    valhalla: Valhalla,
+    concurrency = 3,
+  ) {
     this.store = store;
     this.motis = motis;
     this.valhalla = valhalla;
@@ -290,8 +295,11 @@ export class RentalPlanner {
    * at most `gate` of them at once (the rest wait).
    */
   async plan(q: RentalTripInput): Promise<RentalTrip> {
+    const reach = this.reach(q);
+    // (outside the gate: a publisher that doesn't answer must not hold up plans elsewhere)
+    await this.store.freshen(reach);
     return this.gate.run(async () => {
-      const near = await this.store.near(this.reach(q));
+      const near = await this.store.near(reach);
       return new TripPlan(near, this.motis, this.valhalla, this.paths).plan(q);
     });
   }

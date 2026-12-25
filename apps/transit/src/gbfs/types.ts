@@ -92,6 +92,8 @@ export interface FeedStatus {
    * its vehicles count as 0 and its stations are offered neither for pickups nor for returns.
    */
   stale?: true;
+  /** A file with its rules hasn't been read yet: nothing of it is offered. */
+  incomplete?: true;
   /** Nobody asked for a plan near it lately: its files are looked at a few times a day only. */
   idle?: true;
   error?: string;
@@ -107,6 +109,10 @@ export interface FeedConfig {
   credit?: Credit;
   /** Where it is, a lower case ISO code. */
   country?: string;
+  /** Its stations' num_docks_available is right: 0 means nothing can be returned there. */
+  docks?: true;
+  /** How often its publisher says the live files are made (s), where their ttl says something else. */
+  everyS?: number;
 }
 
 // ---- normalised GBFS data (output of ./parse.ts) ----
@@ -176,6 +182,8 @@ export interface StationStatus {
   vehicleTypesAvailable?: Array<{ vehicleTypeId: string; count: number }>;
   /** vehicle_docks_available; undefined when the feed has none. */
   vehicleDocksAvailable?: Array<{ vehicleTypeIds: string[]; count: number }>;
+  /** num_docks_available, only of feeds where it can be believed (FeedConfig.docks). */
+  numDocksAvailable?: number;
   isInstalled: boolean;
   isRenting: boolean;
   isReturning: boolean;
@@ -242,6 +250,8 @@ export interface ParsedFeed {
   stationStatus?: StationStatus[];
   vehicleStatus?: VehicleStatus[];
   geofencingZones?: GeofencingZones;
+  /** The files with rules that gbfs.json lists: without one of them the others can mislead. */
+  rules?: string[];
   /** ms: newest last_updated of the files. */
   lastUpdated?: number;
   /** ms: how current station_status is (min of fetch time and its last_updated). */

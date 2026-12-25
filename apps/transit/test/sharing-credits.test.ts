@@ -62,6 +62,12 @@ describe("the credits of shared vehicles", () => {
     };
     expect((await ask({ sharingCredits: credits })).sharing).toEqual([paris]);
     expect((await ask({})).sharing).toEqual(TRANSIT_CREDITS.sharing);
+    // without a vehicle: an app can still show one of the answer before, whose licence is the ODbL
+    const none = { sharingCredits: credits, rental: { plan: async () => ({ direct: [] }) } };
+    expect((await ask(none as unknown as Partial<AppDeps>)).sharing).toEqual([
+      ...TRANSIT_CREDITS.sharing,
+      paris,
+    ]);
   });
 
   it("are all on the page, with the day of the newest data, in each language", () => {

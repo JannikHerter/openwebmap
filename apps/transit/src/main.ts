@@ -41,6 +41,10 @@ let store: GbfsStore | undefined;
 let sharingFeeds: FeedConfig[] = [];
 if (existsSync(config.gbfsFeeds)) {
   sharingFeeds = await loadFeedList(config.gbfsFeeds, config.gbfsHeaders);
+  // (apart, so that a service from before the headers never asks these publishers without)
+  const withHeader = join(dirname(config.gbfsFeeds), "gbfs-header-feeds.json");
+  if (existsSync(withHeader))
+    sharingFeeds.push(...(await loadFeedList(withHeader, config.gbfsHeaders)));
   store = new GbfsStore();
   pollInWorker({ feeds: sharingFeeds, store, userAgent: config.userAgent, log });
   log(`GBFS: ${sharingFeeds.length} feeds, polled while somebody plans near them`);

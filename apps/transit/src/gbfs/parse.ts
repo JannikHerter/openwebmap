@@ -22,6 +22,7 @@ import { distanceLonLatM } from "@openwebmap/shared/geo";
 import type {
   BBox,
   Discovery,
+  FeedConfig,
   FormFactor,
   GbfsFile,
   GeofencingRule,
@@ -478,7 +479,11 @@ export function parseVehicleTypes(root: unknown): GbfsFile<VehicleType[]> {
   return envelope(root, out, skipped);
 }
 
-export function parseStationInformation(root: unknown): GbfsFile<StationInformation[]> {
+/** `decode`: make names readable that are encoded for an address. */
+export function parseStationInformation(
+  root: unknown,
+  decode = true,
+): GbfsFile<StationInformation[]> {
   const out: StationInformation[] = [];
   let skipped = 0;
   for (const s of arrayAt(dataOf(root), "stations")) {
@@ -504,7 +509,7 @@ export function parseStationInformation(root: unknown): GbfsFile<StationInformat
     const uris = rentalUris(s);
     out.push({
       id,
-      name: decoded(localized(s.name)),
+      name: decode ? decoded(localized(s.name)) : localized(s.name),
       lat: la,
       lon: lo,
       ...(uris && { rentalUris: uris }),
@@ -515,7 +520,8 @@ export function parseStationInformation(root: unknown): GbfsFile<StationInformat
   return envelope(root, out, skipped);
 }
 
-export function parseStationStatus(root: unknown): GbfsFile<StationStatus[]> {
+/** `docks`: num_docks_available can be believed. */
+export function parseStationStatus(root: unknown, docks = false): GbfsFile<StationStatus[]> {
   const out: StationStatus[] = [];
   let skipped = 0;
   for (const s of arrayAt(dataOf(root), "stations")) {
@@ -540,6 +546,8 @@ export function parseStationStatus(root: unknown): GbfsFile<StationStatus[]> {
       isRenting: bool(s, "is_renting", true),
       isReturning: bool(s, "is_returning", true),
     };
+    const free = docks ? asCount(s.num_docks_available) : undefined;
+    if (free !== undefined) st.numDocksAvailable = free;
     if (Array.isArray(s.vehicle_types_available)) {
       st.vehicleTypesAvailable = [];
       for (const vt of s.vehicle_types_available) {
@@ -693,13 +701,15 @@ export function isFeedFile(name: string): name is FeedFileName {
 
 /**
  * Parses one file of a feed into (a copy of) `feed`. `fetchedAt` (ms) is when we received it;
- * a status file counts as current as of min(fetchedAt, its last_updated).
+ * a status file counts as current as of min(fetchedAt, its last_updated). `cfg`: what we know about
+ * the feed that it doesn't say itself.
  */
 export function applyFile(
   feed: ParsedFeed,
   name: FeedFileName,
   root: unknown,
   fetchedAt: number,
+  cfg: Pick<FeedConfig, "docks" | "everyS" | "credit"> = {},
 ): { feed: ParsedFeed; ttlS?: number; lastUpdated?: number; skipped: number } {
   let file: GbfsFile<unknown>;
   const next: ParsedFeed = { ...feed };
@@ -717,13 +727,15 @@ export function applyFile(
       break;
     }
     case "station_information": {
-      const f = parseStationInformation(root);
+      // (the ODbL's conditions here: no corrected copy, docs/data-sources/transit.md)
+      const f = parseStationInformation(root, !cfg.credit?.licence.startsWith("ODbL"));
       next.stationInformation = f.data;
       file = f;
       break;
     }
     case "station_status": {
-      const f = parseStationStatus(root);
+      const f = parseStationStatus(root, cfg.docks);
+      if (cfg.everyS) f.ttlS = cfg.everyS;
       next.stationStatus = f.data;
       next.stationStatusAt = Math.min(
         fetchedAt,
@@ -737,6 +749,7 @@ export function applyFile(
     case "vehicle_status":
     case "free_bike_status": {
       const f = parseVehicleStatus(root);
+      if (cfg.everyS) f.ttlS = cfg.everyS;
       next.vehicleStatus = f.data;
       next.vehicleStatusAt = Math.min(
         fetchedAt,

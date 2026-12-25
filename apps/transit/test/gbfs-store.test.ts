@@ -2,7 +2,7 @@ import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { describe, expect, it, vi } from "vitest";
 import { bboxContains } from "../src/gbfs/geofence.ts";
 import { packFeed } from "../src/gbfs/packed.ts";
-import { parseMultiPolygon } from "../src/gbfs/parse.ts";
+import { applyFile, parseMultiPolygon } from "../src/gbfs/parse.ts";
 import { buildSystem, circleBox, GbfsStore, GbfsView } from "../src/gbfs/store.ts";
 import type { ParsedFeed, StationInformation, VehicleStatus } from "../src/gbfs/types.ts";
 import { FIXTURE_FEEDS, fixtureSystem, parsedFixture } from "./gbfs-fixtures.ts";
@@ -123,6 +123,21 @@ describe("GbfsView.pickupsNear", () => {
     // … nor a free-floating end in a station_area (32097, in the business area)
     expect(later.canEndRide("nextbikele", "196", 51.3446, 12.3796)).toBe(false);
     expect(store.canEndRide("nextbikele", "196", 51.3446, 12.3796)).toBe(true);
+  });
+
+  it("a station without a free dock takes no return, where the feed's docks can be believed", () => {
+    const [root] = [
+      { data: { stations: [0, 3].map((n) => ({ station_id: `${n}`, num_docks_available: n })) } },
+    ];
+    const at = (n: number) => ({ id: `${n}`, name: "", lat: 51, lon: 12, isVirtual: false });
+    const returns = (docks: boolean) => {
+      const { feed } = applyFile({}, "station_status", root, NOW, docks ? { docks } : {});
+      const sys = buildSystem("x", { ...feed, stationInformation: [at(0), at(3)] });
+      const view = new GbfsView([sys], { now: () => NOW });
+      return view.returnStationsNear("x", "", 51, 12, 100).map((s) => s.stationId);
+    };
+    expect(returns(true)).toEqual(["3"]);
+    expect(returns(false)).toEqual(["0", "3"]);
   });
 
   it("a feed without station_status accepts returns at every station (MOTIS)", () => {
@@ -457,6 +472,64 @@ describe("GbfsStore.status", () => {
   });
 });
 
+describe("a system whose rules aren't all known", () => {
+  const PLACE = { lat: 51.3446, lon: 12.3796, radiusM: 300 };
+  const rules = ["vehicleTypes", "stationInformation", "stationStatus", "geofencingZones"];
+  const offered = async (store: GbfsStore) =>
+    (await store.near([PLACE])).pickupsNear(PLACE.lat, PLACE.lon, PLACE.radiusM).length;
+
+  it.each(rules)("offers nothing until %s was read once", async (missing) => {
+    const store = new GbfsStore({ now: () => NOW });
+    const feed = { ...parsedFixture("nextbikele", NOW), rules };
+    const part = packFeed(feed).parts[missing as "vehicleTypes"];
+    const without = { ...feed, [missing]: undefined };
+    if (missing === "stationStatus") delete without.stationStatusAt;
+    store.update("nextbikele", packFeed(without));
+    expect(await offered(store)).toBe(0);
+    expect(store.status()[0]?.incomplete).toBe(true);
+    const { times } = packFeed(feed);
+    store.update("nextbikele", { parts: { [missing]: part }, times });
+    expect(await offered(store)).toBe(7);
+    expect(store.status()[0]?.incomplete).toBeUndefined();
+  });
+
+  it("an empty list of stations doesn't mean that a vehicle may stay anywhere", () => {
+    const { geofencingZones: _, ...feed } = parsedFixture("nextbikele", NOW);
+    const ends = (f: ParsedFeed) =>
+      new GbfsView([buildSystem("x", f)], { now: () => NOW }).canEndRide("x", "196", 51.3, 12.3);
+    const { stationInformation: _i, stationStatus: _s, stationStatusAt: _a, ...free } = feed;
+    expect(ends(free)).toBe(true);
+    expect(ends({ ...feed, stationInformation: [] })).toBe(false);
+    const rule = { vehicleTypeIds: [], rideStartAllowed: true, rideThroughAllowed: true };
+    const says = (rideEndAllowed: boolean) => ({
+      zones: [],
+      globalRules: [{ ...rule, rideEndAllowed }],
+    });
+    expect(ends({ ...feed, stationInformation: [], geofencingZones: says(true) })).toBe(true);
+    expect(ends({ ...feed, stationInformation: [], geofencingZones: says(false) })).toBe(false);
+  });
+});
+
+describe("GbfsStore.freshen", () => {
+  it("waits for a publisher that hangs once, not in every plan", async () => {
+    const opts = { now: () => NOW, maxWaitMs: 1 };
+    const store = new GbfsStore(opts);
+    const place = { lat: 51.3446, lon: 12.3796, radiusM: 300 };
+    store.update("nextbikele", packFeed(parsedFixture("nextbikele", NOW)));
+    let answer = () => {};
+    const want = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+    store.pollOnDemand(want, 1200);
+    await store.freshen([place]);
+    // the next plan asks too, but doesn't wait: that would be until the test times out
+    opts.maxWaitMs = 1e9;
+    await store.freshen([place]);
+    expect(want).toHaveBeenCalledTimes(2);
+    expect(store.status()[0]?.idle).toBe(true);
+    answer();
+    await vi.waitFor(() => expect(store.status()[0]?.idle).toBeUndefined());
+  });
+});
+
 describe("GbfsStore.dropOld", () => {
   const PLACE = { lat: 51.3446, lon: 12.3796, radiusM: 300 };
 
@@ -513,7 +586,9 @@ describe("GbfsStore.dropOld", () => {
     store.dropOld();
     expect(store.status()[0]).toMatchObject({ vehicles: 0, idle: true, liveAt });
     const v = feed.vehicleStatus?.find((x) => x.lat !== undefined);
-    const view = await store.near([{ lat: v?.lat ?? 0, lon: v?.lon ?? 0, radiusM: 300 }]);
+    const place = { lat: v?.lat ?? 0, lon: v?.lon ?? 0, radiusM: 300 };
+    await store.freshen([place]);
+    const view = await store.near([place]);
     expect(wanted).toEqual([["nextbikele"]]);
     expect(view.pickupsNear(v?.lat ?? 0, v?.lon ?? 0, 300).length).toBeGreaterThan(0);
   });

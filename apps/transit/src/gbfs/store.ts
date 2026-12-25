@@ -23,7 +23,10 @@
 // Stations accept returns when is_returning (and installed) and, if the station lists
 // vehicle_docks_available, that list has free docks for the vehicle type. A feed without
 // station_status accepts returns at all stations (MOTIS); when its station_status is stale,
-// no station is offered, neither for pickups nor for returns.
+// no station is offered, neither for pickups nor for returns. A station without a free dock takes
+// none, where the feed's numbers can be believed (FeedConfig.docks).
+// A system is only offered once every file with rules that its gbfs.json lists was read: without
+// its zones or stations, its vehicles would seem to be allowed to stay anywhere.
 
 import { setTimeout as delay, setImmediate } from "node:timers/promises";
 import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
@@ -71,7 +74,7 @@ const CELL_DEG = 0.01; // ≈1.1 km north–south
 const RAD = Math.PI / 180;
 /** Grid cell entries of all station areas of a feed; areas beyond are checked linearly. */
 const MAX_AREA_CELL_ENTRIES = 200_000;
-/** A plan waits this long for feeds nobody asked for lately, then it takes what is there. */
+/** GbfsStoreOptions.maxWaitMs */
 const MAX_WAIT_MS = 4000;
 /** Feeds without a recent look at them may have vehicles this much further away. */
 const COLD_MARGIN_DEG = 0.05;
@@ -251,7 +254,12 @@ function returnRules(feed: ParsedFeed, geofence: Geofence): GbfsSystem["returns"
       const rc = type.returnConstraint;
       return { rc, known: true, stationParking: rc !== "NONE" };
     }
-    if (!feed.stationInformation?.length)
+    // Without stations it may stay anywhere. An empty list of them can also be a mistake: then only
+    // if the feed says itself that rides may end outside of its zones.
+    const anywhere = feed.geofencingZones?.globalRules.some(
+      (r) => r.rideEndAllowed && (!r.vehicleTypeIds.length || r.vehicleTypeIds.includes(type.id)),
+    );
+    if (!feed.stationInformation || (!feed.stationInformation.length && anywhere))
       return { rc: "NONE", known: false, stationParking: false };
     const rc =
       homeTypes.has(type.id) || type.formFactor === "CAR"
@@ -453,6 +461,8 @@ export interface GbfsStoreOptions {
   rentalAppFallback?: boolean;
   /** Bound on the built systems, by the unpacked size of their files. */
   maxBuiltBytes?: number;
+  /** How long a plan waits for feeds nobody asked for lately; then it takes what is there. */
+  maxWaitMs?: number;
 }
 
 export interface PickupQueryOptions {
@@ -587,7 +597,7 @@ export class GbfsView {
     const s = sys.status[i];
     if (s && (!s.isInstalled || !s.isReturning)) return false;
     const d = s ? sys.docks.get(i) : undefined;
-    return !d || (d.get(vehicleTypeId) ?? 0) > 0;
+    return d ? (d.get(vehicleTypeId) ?? 0) > 0 : s?.numDocksAvailable !== 0;
   }
 
   /** Stations of a feed that accept returns of the vehicle type, nearest first. */
@@ -661,6 +671,12 @@ interface Feed {
   liveAt?: number | undefined;
 }
 
+/** Whether every file with rules that the feed lists was read (a status that got too old was). */
+const complete = ({ parts, times }: Feed): boolean =>
+  (times.rules ?? []).every(
+    (p) => parts[p as Part] || (p === "stationStatus" && times.stationStatusAt !== undefined),
+  );
+
 /** When the numbers of a feed are from that has any; the empty lists of a dead one are no news. */
 function newsAt({ parts, times }: Feed): number | undefined {
   const at = [
@@ -698,6 +714,8 @@ export class GbfsStore {
   private hotMs = 0;
   /** Feeds the poller keeps up to date, until when (ms). */
   private readonly hot = new Map<string, number>();
+  /** Feeds a plan gave up waiting for: the next ones don't wait until they have answered. */
+  private readonly late = new Set<string>();
 
   constructor(opts: GbfsStoreOptions = {}) {
     this.opts = opts;
@@ -766,21 +784,33 @@ export class GbfsStore {
     return !this.want || (this.hot.get(feedId) ?? 0) > (this.opts.now ?? Date.now)();
   }
 
-  /** Has the poller look at the feeds, and waits for those it didn't keep up to date. */
-  private async refresh(feedIds: string[]): Promise<void> {
+  /**
+   * Has the poller look at the systems near the circles, and waits for those it didn't keep up to
+   * date (MAX_WAIT_MS at most). Before near(), and before the plan takes a place that others wait for.
+   */
+  async freshen(circles: Circle[]): Promise<void> {
+    const feedIds = this.touching(circles, (id) => (this.isHot(id) ? 0 : COLD_MARGIN_DEG));
     if (!this.want || !feedIds.length) return;
     const until = (this.opts.now ?? Date.now)() + this.hotMs;
-    const cold = feedIds.some((id) => !this.isHot(id));
-    const ready = this.want(feedIds).then(() => {
-      for (const id of feedIds) this.hot.set(id, until);
-    });
-    if (!cold) return;
-    const late = new AbortController();
-    await Promise.race([
-      ready,
-      delay(MAX_WAIT_MS, undefined, { signal: late.signal }).catch(() => {}),
+    const cold = feedIds.filter((id) => !this.isHot(id) && !this.late.has(id));
+    const asked = (ids: string[]) =>
+      this.want?.(ids).then(() => {
+        for (const id of ids) {
+          this.hot.set(id, until);
+          this.late.delete(id);
+        }
+      });
+    // (apart: a publisher that hangs doesn't make a plan wait that only needs the others)
+    const warm = feedIds.filter((id) => !cold.includes(id));
+    if (warm.length) void asked(warm);
+    if (!cold.length) return;
+    const stop = new AbortController();
+    const inTime = await Promise.race([
+      Promise.all(cold.map((id) => asked([id]))).then(() => true),
+      delay(this.opts.maxWaitMs ?? MAX_WAIT_MS, false, { signal: stop.signal }).catch(() => false),
     ]);
-    late.abort();
+    stop.abort();
+    if (!inTime) for (const id of cold) if (!this.isHot(id)) this.late.add(id);
   }
 
   /** The feeds with stations or vehicles in one of the circles. */
@@ -805,8 +835,9 @@ export class GbfsStore {
 
   /** The systems with stations or vehicles in one of the circles, ready for queries. */
   async near(circles: Circle[]): Promise<GbfsView> {
-    await this.refresh(this.touching(circles, (id) => (this.isHot(id) ? 0 : COLD_MARGIN_DEG)));
-    const systems = this.touching(circles, () => 0).map((id) => this.system(id));
+    const systems = this.touching(circles, () => 0)
+      .filter((id) => complete(this.feeds.get(id) as Feed))
+      .map((id) => this.system(id));
     return new GbfsView(
       (await Promise.all(systems)).filter((s) => s !== undefined),
       this.opts,
@@ -915,6 +946,7 @@ export class GbfsStore {
           feed && this.age.vehiclesFresh(feed.times) ? (feed.parts.vehicleStatus?.count ?? 0) : 0,
         stations: feed?.parts.stationInformation?.count ?? 0,
         zones: feed?.parts.geofencingZones?.count ?? 0,
+        ...(feed && !complete(feed) && { incomplete: true as const }),
         ...(!this.isHot(feedId)
           ? { idle: true as const }
           : feed && this.age.stale(feed.times) && { stale: true as const }),

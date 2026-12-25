@@ -12,6 +12,8 @@
 //   once it parsed, so a broken file is fetched again in full instead of answered with 304.
 //   Many servers never answer 304: a file with the same bytes as before counts as one.
 // - Responses are capped (maxBytes) and time out (timeoutMs).
+// - What it knows of each feed (when which file may be asked for again, its validators) goes to
+//   remember() after every update: the next poller goes on from there (polling.ts).
 // - File URLs from gbfs.json and redirect targets must pass feedUrlProblem() (./urls.ts: same
 //   registrable domain as the configured URL, https, no IPs); redirects are followed by hand,
 //   at most MAX_REDIRECTS.
@@ -59,6 +61,11 @@ export interface GbfsPollerOptions {
   hostConcurrency?: number;
   /** How often start() checks for due files. */
   tickMs?: number;
+  /** What an earlier poller knew of the feeds (remember()), by id. */
+  memory?: ReadonlyMap<string, FeedMemory>;
+  remember?: (feedId: string, memory: FeedMemory) => void;
+  /** Called with a feed's id before its files are parsed or packed, and without one after that. */
+  parsing?: (feedId?: string) => void;
   log?: (msg: string) => void;
 }
 
@@ -78,9 +85,8 @@ interface FileState {
   error?: string;
 }
 
-interface FeedState {
-  cfg: FeedConfig;
-  host: string;
+/** What the poller knows of a feed between two updates. Plain data: it goes from thread to thread. */
+export interface FeedMemory {
   discovery: FileState;
   files: Map<FeedFileName, FileState>;
   /** The times of all files, and while the feed is updated the new files. */
@@ -94,10 +100,39 @@ interface FeedState {
   rejected?: string;
   /** Polled at its ttl until then (ms). */
   hotUntil: number;
-  /** Who waits for its live files (want()). */
-  waiting: Array<() => void>;
   /** The error text last logged ("" = none). */
   logged: string;
+}
+
+interface FeedState extends FeedMemory {
+  cfg: FeedConfig;
+  host: string;
+  /** Who waits for its live files (want()). */
+  waiting: Array<() => void>;
+}
+
+const newMemory = (cfg: FeedConfig): FeedMemory => ({
+  discovery: { url: cfg.url, failures: 0 },
+  files: new Map(),
+  parsed: {},
+  gone: new Set(PARTS),
+  hotUntil: 0,
+  logged: "",
+});
+
+/** The memory of a feed that is to be left alone until then (ms). */
+export function leftOut(
+  cfg: FeedConfig,
+  memory: FeedMemory | undefined,
+  until: number,
+): FeedMemory {
+  const m = memory ?? newMemory(cfg);
+  const wait = (s: FileState): FileState => ({ ...s, retryAt: until, failures: s.failures + 1 });
+  return {
+    ...m,
+    discovery: wait(m.discovery),
+    files: new Map([...m.files].map(([name, s]) => [name, wait(s)])),
+  };
 }
 
 interface Fetched {
@@ -113,6 +148,13 @@ const MAX_TTL_S = 7 * 86_400;
 const EXTRA = 4;
 /** The files that say what can be rented now. */
 const LIVE = new Set<FeedFileName>(["station_status", "vehicle_status", "free_bike_status"]);
+/** Without one of these it isn't known where a vehicle may be left, or what kind it is. */
+const RULES = new Set<FeedFileName>([
+  "vehicle_types",
+  "station_information",
+  "station_status",
+  "geofencing_zones",
+]);
 const MAX_REDIRECTS = 5;
 /** The store deletes a status a little early (DROP_EVERY_S), and an answer takes its time. */
 const FORGET_MARGIN_S = 30;
@@ -185,6 +227,8 @@ export function validateFeedList(
       throw new Error(`feed list: ${id}: url must be http(s)`);
     }
     const feed: FeedConfig = { id, url: u.href };
+    if (o?.docks === true) feed.docks = true;
+    if (typeof o?.every === "number" && o.every >= 60) feed.everyS = o.every;
     if (o?.header !== undefined) {
       // without its header the publisher doesn't want to be asked at all
       const name = String(o.header);
@@ -199,11 +243,13 @@ export function validateFeedList(
   });
 }
 
+type Hooks = "memory" | "remember" | "parsing" | "log";
+
 class NotModified {}
 class Gone extends Error {}
 
 export class GbfsPoller {
-  private readonly opts: Required<Omit<GbfsPollerOptions, "log">> & Pick<GbfsPollerOptions, "log">;
+  private readonly opts: Required<Omit<GbfsPollerOptions, Hooks>> & Pick<GbfsPollerOptions, Hooks>;
   private readonly feeds = new Map<string, FeedState>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private abort = new AbortController();
@@ -224,7 +270,8 @@ export class GbfsPoller {
       staticIntervalS: 0,
       hostGapMs: 0,
       timeoutMs: 30_000,
-      maxBytes: 16 * 1024 * 1024, // the largest real file is ~2.3 MB
+      // the largest real file is 4.5 MB (nextbike's zones in Zürich)
+      maxBytes: 8 * 1024 * 1024,
       // a thousand feeds need ~20 at 0.2–0.5 s per file; always more than one host may take
       concurrency: Math.min(32, Math.max(8, Math.ceil(opts.feeds.length / 32))),
       hostConcurrency: 4,
@@ -233,15 +280,10 @@ export class GbfsPoller {
     };
     for (const cfg of opts.feeds) {
       this.feeds.set(cfg.id, {
+        ...(opts.memory?.get(cfg.id) ?? newMemory(cfg)),
         cfg,
         host: new URL(cfg.url).host,
-        discovery: { url: cfg.url, failures: 0 },
-        files: new Map(),
-        parsed: {},
-        gone: new Set(PARTS),
-        hotUntil: 0,
         waiting: [],
-        logged: "",
       });
     }
     opts.store.registerFeeds(opts.feeds.map((f) => f.id));
@@ -473,10 +515,13 @@ export class GbfsPoller {
       if (file.data.feeds.size === 0) throw new Error("discovery lists no files");
       // free_bike_status only when there is no vehicle_status (MOTIS tries 3.x first)
       const urls = new Map<FeedFileName, string>();
+      const rules = new Set<string>();
       const rejected: string[] = [];
       for (const name of FEED_FILES) {
         const url = file.data.feeds.get(name);
         if (!url) continue;
+        // (also one we mustn't fetch: its rules are missing all the same)
+        if (RULES.has(name)) rules.add(PART_OF[name]);
         const problem = feedUrlProblem(f.cfg.url, url);
         if (problem) {
           rejected.push(`${name} (${problem})`);
@@ -497,6 +542,7 @@ export class GbfsPoller {
           dropFile(f, name);
         }
       }
+      f.parsed = { ...f.parsed, rules: [...rules] };
       for (const [name, url] of urls) {
         const old = f.files.get(name);
         if (!old || old.url !== url) f.files.set(name, { url, failures: 0 });
@@ -531,7 +577,9 @@ export class GbfsPoller {
           throw new NotModified();
         }
         const fetchedAt = this.opts.now();
-        const r = applyFile(f.parsed, name, parseJson(res.text), fetchedAt);
+        this.opts.parsing?.(f.cfg.id);
+        const r = applyFile(f.parsed, name, parseJson(res.text), fetchedAt, f.cfg);
+        this.opts.parsing?.();
         keepValidators(s, res);
         f.parsed = r.feed;
         s.digest = digest;
@@ -549,6 +597,7 @@ export class GbfsPoller {
           changed = true;
           continue;
         }
+        this.opts.parsing?.();
         if (this.abort.signal.aborted) break;
         this.failed(s, e);
         // moved? gbfs.json says where to
@@ -556,9 +605,13 @@ export class GbfsPoller {
       }
     }
     if (!changed) return;
+    this.opts.parsing?.(f.cfg.id);
     const { parts, times } = packFeed(f.parsed);
+    this.opts.parsing?.();
     f.parsed = times;
-    for (const part of f.gone) parts[part] ??= null;
+    // (what is listed but couldn't be read isn't gone: the store may have it from before)
+    const listed = new Set([...f.files.keys()].map((name) => PART_OF[name]));
+    for (const part of f.gone) if (!listed.has(part)) parts[part] ??= null;
     f.gone.clear();
     this.opts.store.update(f.cfg.id, { parts, times });
   }
@@ -566,16 +619,18 @@ export class GbfsPoller {
   private async updateFeed(f: FeedState): Promise<void> {
     try {
       const before = f.files.size;
+      const rules = f.parsed.rules?.join();
       if (before) await this.updateFiles(f, true);
       this.ready(f);
       let changed = false;
       if (this.dueAt(f, f.discovery, false) <= this.opts.now() && !this.abort.signal.aborted) {
         await this.updateDiscovery(f);
-        changed = f.files.size !== before;
+        changed = f.files.size !== before || f.parsed.rules?.join() !== rules;
       }
       // (all of them: discovery may have named new live ones)
       await this.updateFiles(f, false, changed);
     } catch (e) {
+      this.opts.parsing?.();
       f.discovery.error = `pack: ${errorText(e)}`;
     } finally {
       this.ready(f);
@@ -591,6 +646,8 @@ export class GbfsPoller {
         this.opts.log?.(`[gbfs] ${f.cfg.id}: ${text || "ok again"}`);
         f.logged = text;
       }
+      const { cfg: _, host: _h, waiting: _w, ...memory } = f;
+      this.opts.remember?.(f.cfg.id, memory);
     }
   }
 }

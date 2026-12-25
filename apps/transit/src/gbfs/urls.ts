@@ -36,7 +36,10 @@ const SECOND_LEVEL = new Set([
 ]);
 
 /** Domains under which everybody can get a name: each name is a domain of its own. */
-const SHARED_DOMAINS = new Set(["web.app"]); // Firebase, where Beryl's feeds are
+const SHARED_DOMAINS = new Set([
+  "web.app", // Firebase, where Beryl's feeds are
+  "opendatasoft.com", // a portal per customer: STAR in Rennes
+]);
 
 const SPECIAL_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa", ".arpa", ".lan"];
 

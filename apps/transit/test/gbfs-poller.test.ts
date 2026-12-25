@@ -2,7 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { GbfsPoller, loadFeedList, validateFeedList } from "../src/gbfs/poller.ts";
+import {
+  type FeedMemory,
+  GbfsPoller,
+  leftOut,
+  loadFeedList,
+  validateFeedList,
+} from "../src/gbfs/poller.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { FeedConfig } from "../src/gbfs/types.ts";
 import { fixtureText } from "./gbfs-fixtures.ts";
@@ -62,8 +68,10 @@ function setup(feeds = FEEDS, extra: Partial<ConstructorParameters<typeof GbfsPo
 }
 
 /** What a plan at the place sees. */
-const pickups = async (store: GbfsStore, lat: number, lon: number, radiusM: number) =>
-  (await store.near([{ lat, lon, radiusM }])).pickupsNear(lat, lon, radiusM);
+const pickups = async (store: GbfsStore, lat: number, lon: number, radiusM: number) => {
+  await store.freshen([{ lat, lon, radiusM }]);
+  return (await store.near([{ lat, lon, radiusM }])).pickupsNear(lat, lon, radiusM);
+};
 
 describe("GbfsPoller", () => {
   it("fetches discovery and the files we use, with our User-Agent", async () => {
@@ -537,6 +545,72 @@ describe("GbfsPoller", () => {
     await poller.pollDue();
     expect(conditional("free_bike_status")).toEqual([false, true]);
     expect(store.status()[0]?.vehicles).toBe(12);
+  });
+
+  it("tells the store which rules a feed has, also one it can't read or mustn't fetch", async () => {
+    const { clock, server, store, poller } = setup([FEEDS[1] as FeedConfig]);
+    server.overrides.set("nextbikele/geofencing_zones", () => new Response("", { status: 500 }));
+    await poller.pollDue();
+    expect(store.status()[0]).toMatchObject({ vehicles: 12, incomplete: true });
+    expect(await pickups(store, 51.3446, 12.3796, 300)).toEqual([]);
+    server.overrides.clear();
+    clock.advance(61);
+    await poller.pollDue();
+    expect(store.status()[0]?.incomplete).toBeUndefined();
+    expect((await pickups(store, 51.3446, 12.3796, 300)).length).toBeGreaterThan(0);
+
+    const gbfs = JSON.parse(fixtureText("nextbikele", "gbfs"));
+    const lang = Object.values(gbfs.data)[0] as { feeds: Array<{ name: string; url: string }> };
+    for (const f of lang.feeds)
+      if (f.name === "geofencing_zones") f.url = "https://elsewhere.example/geofencing_zones.json";
+    const other = setup([FEEDS[1] as FeedConfig]);
+    other.server.overrides.set("nextbikele/gbfs", () => new Response(JSON.stringify(gbfs)));
+    await other.poller.pollDue();
+    expect(other.store.status()[0]?.incomplete).toBe(true);
+  });
+
+  it("the next poller asks nobody sooner than the last one would have, and leaves a feed out", async () => {
+    const memory = new Map<string, FeedMemory>();
+    const [, nextbike, esel] = FEEDS as [FeedConfig, FeedConfig, FeedConfig];
+    const feeds = [nextbike, esel];
+    const a = setup(feeds, { remember: (id, m) => memory.set(id, structuredClone(m)) });
+    await a.poller.pollDue();
+    memory.set(esel.id, leftOut(esel, memory.get(esel.id), a.clock.now() + 3_600_000));
+    const { clock, server, store } = a;
+    const n = server.calls.length;
+    const b = new GbfsPoller({
+      feeds,
+      store,
+      userAgent: "OpenWebMap-test",
+      fetch: server.fetch,
+      now: clock.now,
+      memory,
+    });
+    await b.pollDue();
+    expect(server.calls.length).toBe(n);
+    clock.advance(61);
+    await b.pollDue();
+    expect(server.calls.length).toBeGreaterThan(n);
+    expect(server.calls.slice(n).every((c) => c.url.includes("nextbike"))).toBe(true);
+    // it still knows the validators, and what the store has
+    expect(server.calls.at(-1)?.headers["If-None-Match"]).toBeDefined();
+    expect(store.status().map((s) => s.incomplete)).toEqual([undefined, undefined]);
+    // a feed that was never read can be left out as well
+    const fresh = leftOut(esel, undefined, clock.now() + 60_000);
+    const c = setup([esel], { memory: new Map([[esel.id, fresh]]) });
+    await c.poller.pollDue();
+    expect(c.server.calls).toEqual([]);
+  });
+
+  it("asks for live files as often as the publisher says, where their ttl says something else", async () => {
+    const feed = { ...(FEEDS[0] as FeedConfig), everyS: 60 };
+    const { clock, server, poller } = setup([feed]);
+    await poller.pollDue();
+    const n = server.calls.length;
+    clock.advance(61);
+    await poller.pollDue();
+    const again = server.calls.slice(n).map((c) => c.url.split("/").pop());
+    expect(again).toEqual(["station_status", "vehicle_status"]); // (ttl 240)
   });
 
   it("start/stop", async () => {

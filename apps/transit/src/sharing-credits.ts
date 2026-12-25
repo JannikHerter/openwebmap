@@ -1,7 +1,7 @@
 // Whom to name for the shared bikes, scooters and cars. The systems come from dozens of publishers
 // (scripts/data/sharing-feeds.jsonl), so an answer names only those whose vehicles are in it, and
 // the page of all publishers (credits.ts) the rest.
-import type { Credit } from "@openwebmap/shared/transit-attribution";
+import { type Credit, TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import type { FeedConfig, FeedStatus } from "./gbfs/types.ts";
 import type { MotisItinerary } from "./motis.ts";
 
@@ -33,6 +33,17 @@ export function creditVehicles(
     } else unknown = true;
   }
   return unknown || !used.size ? undefined : [...used.values()];
+}
+
+/**
+ * Whom an answer without shared vehicles names. An app released before the credits were on each leg
+ * (Android 0.9) puts the last answer's publishers under any trip on the screen, one from before
+ * included. So also those whose licence, the ODbL, asks for the name wherever the data is shown.
+ */
+export function creditsWithoutVehicles(credits: SharingCredits): Credit[] {
+  const odbl = new Map<string, Credit>();
+  for (const c of credits.values()) if (c.licence.startsWith("ODbL")) odbl.set(same(c), c);
+  return [...TRANSIT_CREDITS.sharing, ...odbl.values()];
 }
 
 export interface SharingPublisher extends Credit {
