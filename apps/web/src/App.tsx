@@ -657,7 +657,9 @@ export function App() {
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>
           <IndoorLevels />
-          <StyleLegends />
+          <ErrorBoundary>
+            <StyleLegends />
+          </ErrorBoundary>
           <LayerStack />
           <RoutePopups />
           <LiveViewer />

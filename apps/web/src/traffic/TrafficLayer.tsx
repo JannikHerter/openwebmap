@@ -816,6 +816,7 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
       state="failed"
       onRetry={() => refreshRef.current()}
       className="traffic-alert"
+      alert
     />
   );
 }

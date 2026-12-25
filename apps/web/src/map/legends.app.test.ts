@@ -1,6 +1,15 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { type AppOptions, act, button, click, openApp, screen, waitFor } from "../test/app.tsx";
+import {
+  type AppOptions,
+  act,
+  button,
+  click,
+  openApp,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 
 const OVERLAYS = "owm-overlays";
 const VIEW = "/#map=14/50.94/6.96";
@@ -46,7 +55,7 @@ test("a layer's legend names the lines of its zoom, and only them", async () => 
 });
 
 test("a layer says why the map shows nothing of it", async () => {
-  const { draw, move, fail, map } = await open({ hiking: true });
+  const { draw, move, fail, map } = await open({ hiking: true, cycling: true });
   await waitFor(() => expect(card("Hiking routes")).not.toBeNull());
   await draw();
   await waitFor(() => expect(text("Hiking routes")).toContain("Nothing in this part of the map"));
@@ -67,13 +76,21 @@ test("a layer says why the map shows nothing of it", async () => {
   expect(text("Hiking routes")).not.toContain("Can't be loaded");
   await fail(OVERLAYS);
   expect(text("Hiking routes")).toContain("Can't be loaded right now");
-  let asked = 0;
-  const source = map.getSource(OVERLAYS);
-  source.setUrl = source.setTiles = () => asked++;
-  await click(button("Try again"));
-  expect(asked).toBe(1);
+  // (the archive is the cycle routes' too: their card starts over with it)
+  expect(text("Cycle routes")).toContain("Can't be loaded right now");
+  await click(within(card("Hiking routes") as HTMLElement).getByText("Try again"));
   expect(text("Hiking routes")).toContain("Loading…");
+  expect(text("Cycle routes")).toContain("Loading…");
   await draw("owm-routes-hiking");
+  expect(text("Hiking routes")).toContain("Local route");
+});
+
+test("back over tiles that are there already, an old failure is over", async () => {
+  const { draw, move, fail } = await open({ hiking: true });
+  await draw("owm-routes-hiking");
+  await fail(OVERLAYS);
+  expect(text("Hiking routes")).toContain("Can't be loaded right now");
+  await move({ center: [7, 51] });
   expect(text("Hiking routes")).toContain("Local route");
 });
 

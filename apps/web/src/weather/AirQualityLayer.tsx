@@ -238,7 +238,8 @@ export function AirQualityLayer() {
     if (map.getSource(SOURCE)) map.removeSource(SOURCE);
   }, [map, on]);
 
-  const settled = useSettledView(map, on);
+  // (the camera hardly rests while navigating, and stations are kilometres apart)
+  const settled = useSettledView(map, on && view !== "navigating");
   if (!on) return null;
   const state = !stations
     ? failed

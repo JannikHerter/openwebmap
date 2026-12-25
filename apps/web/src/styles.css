@@ -4042,7 +4042,11 @@ details[open] > summary:not(.plain)::after {
   pointer-events: auto;
 }
 
-.app:not(.view-navigating) > .layer-stack > .radar-bar {
+.stack-alerts {
+  display: contents;
+}
+
+.app:not(.view-navigating) .layer-stack .radar-bar {
   position: static;
   order: 1;
   flex: 1 0 100%;
@@ -4057,11 +4061,11 @@ details[open] > summary:not(.plain)::after {
   display: contents;
 }
 
-.app:not(.view-navigating) > .layer-stack > .layer-legend:not(.radar-state) {
+.app:not(.view-navigating) .layer-stack .layer-legend:not(.radar-state) {
   order: 0;
 }
 
-.app:not(.view-navigating) > .layer-stack > .layer-legend {
+.app:not(.view-navigating) .layer-stack .layer-legend {
   flex-wrap: wrap;
   gap: 2px 8px;
   padding-inline: 12px 6px;
@@ -4239,14 +4243,16 @@ details[open] > summary:not(.plain)::after {
   }
 
   /* Map notices can fill the space beside the button. Keep the accuracy under its icon. */
-  .app:has(> .radar-bar, > .layer-stack:not(:empty))
+  .app:has(> .radar-bar, .layer-stack :is(.radar-bar, .legend-folded))
     > .map-controls
     .locate:has(.location-accuracy) {
     padding: 2px 0;
     grid-template-columns: 100%;
   }
 
-  .app:has(> .radar-bar, > .layer-stack:not(:empty)) > .map-controls .location-accuracy {
+  .app:has(> .radar-bar, .layer-stack :is(.radar-bar, .legend-folded))
+    > .map-controls
+    .location-accuracy {
     position: static;
     padding: 0;
     box-shadow: none;
@@ -6126,7 +6132,7 @@ details[open] > summary:not(.plain)::after {
     overflow-wrap: normal;
   }
 
-  .view-navigating > .layer-stack:where(:has(.traffic-alert)) > .radar-bar.air-legend {
+  .view-navigating :where(.layer-stack:has(.traffic-alert)) > .radar-bar.air-legend {
     --notice-top: 112px;
     inset-block-start: calc(anchor(--traffic-warning bottom) + 8px);
   }

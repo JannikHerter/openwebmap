@@ -51,13 +51,19 @@ const setStack = (el: HTMLElement | null) => {
 
 /** Where the cards go, above each other at the bottom of the map. Once, in App. */
 export function LayerStack() {
-  return <div className="layer-stack" ref={setStack} />;
+  return (
+    <div className="layer-stack" ref={setStack}>
+      {/* cards are appended as they come: this one is before all (CSS anchors need it) */}
+      <div className="stack-alerts" />
+    </div>
+  );
 }
 
-/** Puts a card (`.radar-bar`) into the stack. */
-export function InLayerStack({ children }: { children: ReactNode }) {
+/** Puts a card (`.radar-bar`) into the stack, an `alert` before all others. */
+export function InLayerStack({ alert, children }: { alert?: boolean; children: ReactNode }) {
   const el = useSyncExternalStore(subscribe, () => stack);
-  return el && createPortal(children, el);
+  const place = alert ? el?.firstElementChild : el;
+  return place && createPortal(children, place);
 }
 
 /** Which legends are folded to a button, remembered on this device. */
@@ -75,6 +81,7 @@ export function LayerLegend({
   state,
   onRetry,
   className = "",
+  alert = false,
   children,
 }: {
   id?: string;
@@ -84,6 +91,8 @@ export function LayerLegend({
   /** Offered when the layer failed to load. */
   onRetry?: (() => void) | undefined;
   className?: string;
+  /** Before all other cards. */
+  alert?: boolean;
   children?: ReactNode;
 }) {
   const [folded, setFolded] = useFolded();
@@ -109,7 +118,7 @@ export function LayerLegend({
   const body = !state || state === "loading" || typeof state === "object" ? children : null;
   if (navigating && !text && !body) return null;
   return (
-    <InLayerStack>
+    <InLayerStack alert={alert}>
       <section className={`radar-bar layer-legend ${className}`} aria-label={title}>
         {navigating ? null : <Icon name={icon} size={18} />}
         {navigating && body && !text ? null : (

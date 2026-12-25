@@ -8,14 +8,15 @@ test("short landscape screens keep both turns, speed and position in view", {
   tag: "@phone",
 }, async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
-  // with both warnings, the traffic and the street photos: the least room
+  // with both warnings, the traffic and the street photos, and a legend: the least room
   await page.route(/\/api\/traffic\/v1\/(events\?|flow\/)/, (route) =>
     route.fulfill({ status: 503 }),
   );
   await page.addInitScript(() =>
-    localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true })),
+    localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true, air: true })),
   );
   await page.route("**/api/places/v1/street/tiles/**", (route) => route.fulfill({ status: 503 }));
+  await page.route("**/api/places/v1/air/stations", (r) => r.fulfill({ json: { stations: [] } }));
   // Keep the exit within 600 m so its sign and the following turn show together.
   const shape = encodePolyline(
     [
@@ -122,6 +123,14 @@ test("short landscape screens keep both turns, speed and position in view", {
     await alert.locator("span").click({ trial: true });
     await alert.getByRole("button").click({ trial: true });
     await page.locator(".street-alert > span").click({ trial: true });
+    // The legend keeps its place below the turn and the warning.
+    const legend = await page.locator(".air-legend").boundingBox();
+    const traffic = await alert.boundingBox();
+    if (!legend || !traffic) throw new Error("Missing legend or warning");
+    for (const over of [banner, traffic]) {
+      const beside = legend.x >= over.x + over.width || legend.x + legend.width <= over.x;
+      expect(beside || legend.y >= over.y + over.height, "the legend is covered").toBe(true);
+    }
   }
   await overviewFits();
 });

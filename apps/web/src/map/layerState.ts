@@ -39,9 +39,7 @@ export function useDrawnState(
   on = true,
 ): [LayerState | undefined, () => void] {
   const [state, setState] = useState<LayerState | undefined>("loading");
-  const [again, setAgain] = useState(0);
   const ids = layers.join();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `again` starts over
   useEffect(() => {
     if (!map || !on) return;
     let failed = false;
@@ -55,9 +53,12 @@ export function useDrawnState(
       setState(next);
     };
     const look = (done: boolean) => {
-      if (map.getZoom() < from) show("zoom");
-      else if (failed) show("failed");
-      else if (anythingDrawn(map, ids.split(","))) show(undefined);
+      if (map.getZoom() < from) return show("zoom");
+      if (failed && !stale) return show("failed");
+      if (anythingDrawn(map, ids.split(","))) {
+        failed = false;
+        show(undefined);
+      } else if (failed) show("failed");
       else if (done) {
         // the source comes with the style: the contour lines' code may still be on its way
         const tiles = map.getSource<VectorTileSource>(source);
@@ -74,9 +75,11 @@ export function useDrawnState(
     // tiles that come after all, with something in them? (Drawn before: most likely still, no
     // flash of "loading" at every move)
     const onLoading = (e: MapSourceDataEvent) => {
-      if (!empty || e.sourceId !== source || !e.tile) return;
+      if (e.sourceId !== source || (e.tile && !empty)) return;
+      // without a tile the whole source starts over ("Try again", for all layers that share it)
       asked = empty = false;
-      setState("loading");
+      if (!e.tile) failed = false;
+      setState((was) => (was && was !== "zoom" ? "loading" : was));
     };
     const onIdle = () => !asked && look(true);
     const onError = (e: object) => {
@@ -86,7 +89,13 @@ export function useDrawnState(
       look(false);
     };
     const onData = (e: MapSourceDataEvent) => {
-      if (e.sourceId !== source || !e.tile || e.sourceDataType === "visibility") return;
+      if (!e.tile || e.sourceDataType === "visibility") return;
+      if (e.sourceId !== source) {
+        // a layer may draw from a second source of its own (the street photos' dots)
+        if (empty && ids.split(",").some((id) => map.getLayer(id)?.source === e.sourceId))
+          look(false);
+        return;
+      }
       if (failed && stale) {
         failed = false;
         asked = false;
@@ -108,10 +117,9 @@ export function useDrawnState(
       map.off("sourcedata", onData);
       map.off("sourcedataloading", onLoading);
     };
-  }, [map, on, source, ids, from, again]);
+  }, [map, on, source, ids, from]);
 
   const retry = useCallback(() => {
-    setAgain((n) => n + 1);
     const tiles = map?.getSource<VectorTileSource>(source);
     // the archive's index too, when that was what failed
     if (tiles?.url) tiles.setUrl(tiles.url);

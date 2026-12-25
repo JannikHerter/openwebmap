@@ -283,6 +283,8 @@ export class FakeMap extends Evented {
   areTilesLoaded = () => true;
   isSourceLoaded = () => true;
   private source(id: string, spec: Any) {
+    // (the source loads again, whole)
+    const started = () => this.fire("sourcedataloading", { sourceId: id });
     const changed = () => queueMicrotask(() => this.fire("sourcedata", { sourceId: id }));
     const source = {
       ...spec,
@@ -314,10 +316,12 @@ export class FakeMap extends Evented {
       },
       setTiles(tiles: string[]) {
         source.tiles = tiles;
+        started();
         return source;
       },
       setUrl(url: string) {
         source.url = url;
+        started();
         return source;
       },
       async getClusterExpansionZoom() {

@@ -7,6 +7,7 @@ import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
+import { useAppState } from "../state.tsx";
 import { useSettledView } from "../ui/AreaCard.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
@@ -307,7 +308,9 @@ export function RadarLayer() {
   }, [playing, map, list, frame, frames?.now]);
 
   const index = useMemo(() => list.findIndex((f) => f.id === frame), [list, frame]);
-  const view = useSettledView(map, layers.radar);
+  const navigating = useAppState().view === "navigating";
+  // (while navigating the camera is the drive's: its zoom says nothing about the radar)
+  const view = useSettledView(map, layers.radar && !navigating);
   if (!layers.radar) return null;
   const state = stateOf(frames, framesFailed, view);
   // (DWD's frame list can take seconds: "loading" instead of an empty map)
