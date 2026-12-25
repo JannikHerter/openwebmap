@@ -391,7 +391,9 @@ it("goes back to the previous graph, also after a cut, and forward again", async
   expect(read("valhalla-next/valhalla_tiles.tar")).toBe("new graph");
   expect((await run(["basemap"], wait)).out).toContain("the step graph comes first");
   // a run without a step (the timer) must not undo it
-  expect((await run([], { GENERATION })).out).toContain("you went back to the previous graph");
+  const timer = await run([], { GENERATION });
+  expect(timer.code).toBe(1);
+  expect(timer.out).toContain(`you went back to the graph before ${GENERATION}`);
   expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
   writeFileSync(join(root, "log"), "");
   expect((await run(["graph"], wait)).code).toBe(0);
@@ -399,6 +401,21 @@ it("goes back to the previous graph, also after a cut, and forward again", async
   expect(forward.code, forward.out).toBe(0);
   expectInService();
   expect(log()).not.toContain("GET");
+});
+
+it("begins a new update after going back, once the left one is forgotten", async () => {
+  publish();
+  await run([], { GENERATION, DROP_PREVIOUS_GRAPH: "" });
+  expect((await run(["graph-back"], { GENERATION })).code).toBe(0);
+  rmSync(data("jobs/region-update/current"));
+  await run([], { RERUNS: "0" });
+  expect(log()).toContain("dispatch");
+  // another release than the one they left isn't refused either
+  const next = "data-20270123-1200";
+  publish(next);
+  const taken = await run([], { GENERATION: next });
+  expect(taken.code, taken.out).toBe(0);
+  expectInService();
 });
 
 it("goes back to the previous release's graph once the previous one is deleted", async () => {
