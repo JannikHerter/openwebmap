@@ -19,7 +19,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Czechia | ◐ | – | – | – | – | ✅ | – | – | – | – | – | ✅ |
 | Denmark | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Estonia | – | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
-| Faroe Islands | – | – | – | – | – | – | – | – | – | – | – | – |
+| Faroe Islands | – | – | – | – | – | ✅ | – | – | – | – | – | – |
 | Finland | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
 | France | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | ◐ | ✅ |
 | Germany | ✅ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | – | ◐ | ✅ | ✅ | ✅ |
@@ -56,7 +56,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 48** | 9 ✅ 14 ◐ | 1 ✅ 4 ◐ | 0 ✅ 3 ◐ | 4 ✅ 7 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
+| **All 48** | 9 ✅ 14 ◐ | 1 ✅ 4 ◐ | 0 ✅ 3 ◐ | 4 ✅ 7 ◐ | 3 ✅ 5 ◐ | 13 ✅ 1 ◐ | 4 ✅ 2 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
 
 <!-- /table -->
 
@@ -75,8 +75,8 @@ What the columns mean, and what ◐ stands for:
 - **Closures**: closures, queues and roadworks that the router knows; **Speeds**: measured speeds or
   traffic states. ◐ some roads, regions or cities ([traffic.md](traffic.md)).
 - **Aerial photos** from zoom 11 on ([imagery.md](imagery.md)). Further out, Sentinel-2
-  shows a box around all of them, up to a degree beyond: nothing north of about 60.7° N
-  (Iceland, the Faroe Islands, most of Norway, Sweden and Finland), and not Cyprus.
+  shows a box around all of them, up to a degree beyond: nothing north of about 63.4° N
+  (Iceland, the north of Norway, Sweden and Finland), and not Cyprus.
 - **Charging**: ✅ says whether a charger is free, ◐ only some of them do (Germany) or none (Belgium)
   ([charging.md](charging.md)).
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).

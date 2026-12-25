@@ -141,6 +141,7 @@
     <string name="destinationRight">sur la droite</string>
     <string name="directions">Itinéraire</string>
     <string name="droppedPin">Repère placé</string>
+    <string name="placeDetails">Détails</string>
     <string name="elevationProfile">Dénivelé</string>
     <string name="elevationRange">Point bas %1$s m, point haut %2$s m</string>
     <string name="exitNumber">Sortie %1$s</string>

@@ -155,6 +155,7 @@
     <string name="destinationRight">on the right</string>
     <string name="directions">Directions</string>
     <string name="droppedPin">Dropped pin</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Elevation</string>
     <string name="elevationRange">Lowest %1$s m, highest %2$s m</string>
     <string name="exitNumber">Exit %1$s</string>
