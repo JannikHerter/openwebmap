@@ -22,7 +22,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Faroe Islands | – | – | – | – | – | – | – | – | – | – | – | – |
 | Finland | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
 | France | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | ◐ | ✅ |
-| Germany | ✅ | ◐ | ◐ | ◐ | ◐ | ◐ | ✅ | – | ◐ | ✅ | ✅ | ✅ |
+| Germany | ✅ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | – | ◐ | ✅ | ✅ | ✅ |
 | Gibraltar | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Greece | – | – | – | – | – | – | – | – | – | – | – | – |
 | Guernsey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
@@ -36,12 +36,12 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Latvia | ◐ | – | – | – | – | – | – | – | – | – | ◐ | ✅ |
 | Liechtenstein | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | Lithuania | – | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
-| Luxembourg | ✅ | – | ◐ | ✅ | ◐ | ✅ | ✅ | ◐ | – | – | ✅ | ✅ |
+| Luxembourg | ✅ | – | ◐ | ◐ | ◐ | ✅ | ✅ | ◐ | – | – | ✅ | ✅ |
 | Malta | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Moldova | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Monaco | – | – | – | – | – | ✅ | – | – | – | – | – | ✅ |
 | Montenegro | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Netherlands | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | – | ✅ | – | ✅ | ✅ |
+| Netherlands | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | – | ◐ | – | ✅ | ✅ |
 | North Macedonia | – | – | – | – | – | – | – | – | – | – | – | – |
 | Norway | ✅ | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Poland | ◐ | ◐ | – | – | – | – | – | – | – | – | – | ✅ |
@@ -56,7 +56,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 48** | 9 ✅ 14 ◐ | 1 ✅ 4 ◐ | 0 ✅ 3 ◐ | 5 ✅ 5 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 5 ✅ 1 ◐ | 3 ✅ 2 ◐ | 1 ✅ 2 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
+| **All 48** | 9 ✅ 14 ◐ | 1 ✅ 4 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 3 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
 
 <!-- /table -->
 
@@ -67,16 +67,19 @@ source for the whole country?) is noted in that script.
 What the columns mean, and what ◐ stands for:
 
 - **Timetables**: ◐ trains, cities or regions are missing; the apps say so under a result
-  ([transit.md](transit.md)). Trains across a border come from the neighbour's file too.
+  ([transit.md](transit.md)). Trains and coaches across a border come from other files too,
+  also where the table has nothing.
 - **Delays**: live times from the operators (GTFS-RT). ◐ some networks only, or (Germany) notices without delays.
 - **Shared bikes**: also scooters and cars ([GBFS](transit.md#bike-and-scooter-sharing-gbfs)).
   Always ◐: an operator is in or not.
 - **Closures**: closures, queues and roadworks that the router knows; **Speeds**: measured speeds or
   traffic states. ◐ some roads, regions or cities ([traffic.md](traffic.md)).
-- **Aerial photos** from zoom 11 on ([imagery.md](imagery.md)). Further out, Sentinel-2 shows all of Europe.
-- **Charging**: ✅ says whether a charger is free, ◐ where it is and what it costs ([charging.md](charging.md)).
+- **Aerial photos** from zoom 11 on ([imagery.md](imagery.md)). Further out, Sentinel-2
+  shows a box around all of them, up to a degree beyond: not Iceland, Cyprus or the north of Scandinavia.
+- **Charging**: ✅ says whether a charger is free, ◐ only some of them do (Germany) or none (Belgium)
+  ([charging.md](charging.md)).
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).
-- **Parking**: free spaces in car parks ([parking.md](parking.md)).
+- **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
   the country ([weather.md](weather.md)). For warnings, ◐ only some of them say where they hold.
 

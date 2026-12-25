@@ -31,6 +31,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   verkeerscentrum: "Flanders",
   gipod: "Flanders",
   miv: "Flanders",
+  cita: "motorways",
   "cita-flow": "motorways",
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
@@ -44,14 +45,15 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
 
 /**
  * What only the services' own code knows. A country that isn't named has nothing.
- * charging: `part` = places, plugs and prices, but not whether one is free.
+ * charging: `part` = only some of the chargers say whether they are free, or none does.
  * fuel: `part` = the state's maximum prices.
+ * parking: `part` = some cities, or only some of the car parks of a national source.
  */
 const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
   sharing: { de: "part", be: "part", lu: "part" },
-  charging: { nl: "whole", lu: "whole", de: "whole", ch: "whole", li: "whole", be: "part" },
+  charging: { nl: "whole", lu: "whole", de: "part", ch: "whole", li: "whole", be: "part" },
   fuel: { be: "part", lu: "part" },
-  parking: { de: "part", nl: "whole", be: "part" },
+  parking: { de: "part", nl: "part", be: "part" },
   air: { de: "whole", be: "whole" },
 };
 
@@ -72,7 +74,10 @@ const WARNING_OUTLINES: Record<string, Cell> = {
   lv: "part",
 };
 
-/** Served countries whose land the radars see only partly or not (OPERA, measured 2026-12-25). */
+/**
+ * Served countries whose land the radars see only partly or not (OPERA, measured 2026-12-25).
+ * Less than a tenth missing doesn't count (Serbia, Moldova).
+ */
 const RADAR_GAPS: Record<string, Cell> = {
   it: "part",
   bg: "part",
@@ -102,7 +107,16 @@ const ALERTS_ONLY = new Set(["de"]);
 interface Feed {
   country: string;
   off?: string;
+  waits_for?: string;
   rt?: string[];
+  /** Without one the importer leaves `rt` out (transit-feeds.py). */
+  rt_licence?: string;
+}
+
+/** The open questions that have a yes: feeds waiting for another one aren't imported. */
+function answered(): Set<string | undefined> {
+  const script = readFileSync(join(import.meta.dirname, "transit-feeds.py"), "utf8");
+  return new Set([...script.matchAll(/^ {4}"([\w-]+)": True,$/gm)].map((m) => m[1]));
 }
 
 const COLUMNS = [
@@ -122,11 +136,13 @@ const COLUMNS = [
 
 export function coverage(): { country: string; cells: Cell[] }[] {
   const { served, timetables } = regionLists();
+  const yes = answered();
   const feeds = readFileSync(join(import.meta.dirname, "transit-feeds.jsonl"), "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Feed)
-    .filter((f) => !f.off);
+    .filter((f) => !f.off && (!f.waits_for || yes.has(f.waits_for)));
+  const live = (f: Feed) => Boolean(f.rt?.length && f.rt_licence);
   const timetable = (c: string): Cell => {
     // the Swiss file has Liechtenstein's buses
     const from = c === "li" ? "ch" : c;
@@ -135,8 +151,8 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   };
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
-    if (!timetables.includes(c) || !own.some((f) => f.rt?.length)) return undefined;
-    return own.every((f) => f.rt?.length) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    if (!timetables.includes(c) || !own.some(live)) return undefined;
+    return own.every(live) && !ALERTS_ONLY.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {
