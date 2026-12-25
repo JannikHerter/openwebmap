@@ -4107,6 +4107,37 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun wherePublicTransportGetsOneInTime() {
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tap("reachChip")
+        waitForTag("reachPanel")
+        tap("reach-TRANSIT")
+        waitForText(app.getString(R.string.reachTitle, 30))
+        tap("reach-60")
+        compose.waitUntil(10_000) { vm.ui.value.reach?.transitArea?.steps?.map { it.minutes } == listOf(60, 40, 20) }
+        assertEquals("20,40,60", fakeHttp().reachQueries.last()["contours"])
+        // each step is named on the map: not by colour alone
+        val names = vm.sketch.value.getValue("reach").filterIsInstance<org.openwebmap.app.map.Sketch.Label>().map { it.text }
+        assertEquals(listOf("60 min", "40 min", "20 min"), names)
+        compose.onNodeWithTag("reach-time").assertExists()
+        saveScreen("reach-transit")
+        // a Sunday nothing leaves on: said, instead of an empty map
+        scenario!!.onActivity { vm.setReachTime(java.time.Instant.parse("2027-01-17T08:00:00Z").toEpochMilli()) }
+        waitForText(app.getString(R.string.reachNoDepartures))
+        assertEquals(null, vm.sketch.value["reach"])
+        // a server from before there was this
+        fakeHttp().noReach = true
+        scenario!!.onActivity { vm.setReachTime(java.time.Instant.parse("2027-01-18T08:00:00Z").toEpochMilli()) }
+        waitForText(app.getString(R.string.reachNoTransit))
+        tap("reach-WALK")
+        waitForText(app.getString(R.string.reachHint))
+    }
+
+    @Test
     fun aPlacesReachableAreaAndADistanceMeasuredFromAPin() {
         launch()
         lateinit var vm: AppViewModel

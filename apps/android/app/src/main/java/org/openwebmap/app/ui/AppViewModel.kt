@@ -42,6 +42,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
+import org.openwebmap.app.core.api.leavingFrom
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
@@ -54,6 +55,7 @@ import org.openwebmap.app.core.api.AlongQuery
 import org.openwebmap.app.core.api.alongQuery
 import org.openwebmap.app.core.api.findDetours
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.reachChoice
 import org.openwebmap.app.core.api.tooManyRequests
 import org.openwebmap.app.core.api.BikeTab
 import org.openwebmap.app.core.api.FlowSegment
@@ -79,6 +81,7 @@ import org.openwebmap.app.core.api.StreetPicture
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.api.StreetResult
+import org.openwebmap.app.core.api.TransitArea
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
@@ -374,6 +377,14 @@ data class ReachUi(
     val minutes: Int = REACH_DEFAULT_MINUTES,
     val load: Load = Load.LOADING,
     val area: List<Rings> = emptyList(),
+    /** By public transport (`mode` is then the one for the other tabs): the time chosen to leave at, null: now. */
+    val transit: Boolean = false,
+    val time: Long? = null,
+    /** From when one leaves, for an hour, and where that gets one. */
+    val leaving: Long = 0,
+    val transitArea: TransitArea? = null,
+    /** What else than an error it was: a busy server, or one that doesn't know this yet. */
+    @param:StringRes val refusal: Int? = null,
 )
 
 /** What a search result is used for (`VIA`: a stop on the way, see `UiState.viaIndex`). */
@@ -828,6 +839,12 @@ internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, 
 /** The reachable area's colours and the measured line's (web: ReachPanel.tsx, MeasureTool.tsx). */
 private const val REACH_FILL = "#16a34a"
 private const val REACH_LINE = "#15803d"
+
+/** One area lies in the other (the closer, the darker), each with its minutes on the edge: not by colour alone. */
+private fun reachSketch(step: TransitArea.Step, minutes: Int, label: String): List<Sketch> =
+    step.polygons.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE, width = if (step.minutes < minutes) 1f else 2f) } +
+        Sketch.Label(step.label, label, "reach", REACH_LINE)
+
 private const val MEASURE_COLOR = "#111827"
 
 sealed interface CameraCommand {
@@ -3757,10 +3774,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var reachJob: Job? = null
 
-    /** The area reachable from a place; by foot for someone who plans by public transport (isochrones are streets only). */
+    /** The area reachable from a place, the way one travels. */
     fun showReach(place: Place) {
         val p = prefs.value
-        _ui.update { it.copy(reach = ReachUi(place, if (p.transit) TravelMode.WALK else p.mode, it.reach?.minutes ?: REACH_DEFAULT_MINUTES)) }
+        _ui.update { it.copy(reach = ReachUi(place, p.mode, it.reach?.minutes ?: if (p.transit) 60 else REACH_DEFAULT_MINUTES, transit = p.transit)) }
         push(Panel.REACH)
         loadReach()
     }
@@ -3773,14 +3790,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** As the web app's mode tabs: the app's travel mode, directions included. */
     fun setReachMode(mode: TravelMode) {
         c.settings.update { it.copy(mode = mode, transit = false) }
-        _ui.update { it.copy(reach = it.reach?.copy(mode = mode)) }
+        _ui.update { it.copy(reach = it.reach?.copy(mode = mode, transit = false)) }
+        loadReach()
+    }
+
+    fun setReachTransit() {
+        c.settings.update { it.copy(transit = true) }
+        _ui.update { it.copy(reach = it.reach?.copy(transit = true)) }
+        loadReach()
+    }
+
+    fun setReachTime(time: Long) {
+        _ui.update { it.copy(reach = it.reach?.copy(time = time)) }
         loadReach()
     }
 
     private fun loadReach() {
         val reach = _ui.value.reach ?: return
         reachJob?.cancel()
-        _ui.update { it.copy(reach = it.reach?.copy(load = Load.LOADING)) }
+        val leaving = leavingFrom(reach.time, System.currentTimeMillis())
+        _ui.update { it.copy(reach = it.reach?.copy(load = Load.LOADING, leaving = leaving, refusal = null)) }
+        if (reach.transit) {
+            loadTransitReach(reach, leaving)
+            return
+        }
         val options = routing
         reachJob = viewModelScope.launch {
             val area = try {
@@ -3795,6 +3828,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, area = area)) }
             setSketch("reach", area.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE) })
             _camera.trySend(CameraCommand.Fit(bboxOf(area.flatMap { it.first() } + reach.place.lngLat)))
+        }
+    }
+
+    private fun loadTransitReach(reach: ReachUi, leaving: Long) {
+        val server = c.settings.serverUrl
+        val minutes = reachChoice(true, reach.minutes).second
+        val regionalOnly = prefs.value.regionalOnly
+        reachJob = viewModelScope.launch {
+            val area = try {
+                c.computeForServer(server) { c.transit.area(reach.place.lngLat, minutes, leaving, regionalOnly) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val refusal = (e as? TransitException)?.let { if (it.busy) R.string.transitBusy else if (it.noRoute) R.string.reachNoTransit else null }
+                setSketch("reach", emptyList())
+                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, transitArea = null, refusal = refusal)) }
+                return@launch
+            }
+            _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, transitArea = area)) }
+            setSketch("reach", area.steps.flatMap { step -> reachSketch(step, minutes, c.strings.minutesShort(step.minutes)) })
+            val edges = area.steps.flatMap { step -> step.polygons.flatMap { it.first() } }
+            if (edges.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(edges + reach.place.lngLat)))
         }
     }
 

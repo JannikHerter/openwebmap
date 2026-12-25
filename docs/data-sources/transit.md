@@ -2003,6 +2003,78 @@ after another in 7.8 s, the service at 430 MB at most.
 The Eifelsteig picked near Gerolstein: Kerpen → Roth, 16 km, 5.0 h, in 0.3 s. Without a
 band for the trip there the nearest Stages come first, which in a city are walks through it.
 
+## Where one gets to in time
+
+`GET /api/transit/v1/reach?lat&lon[&time]` (`apps/transit/src/reach.ts`) says where public transport
+takes one from a place, leaving at any time within an hour from `time`:
+
+- with `max` (seconds): the stops, each with the metres one can still walk from it;
+- with `contours=20,40,60` (minutes, up to 4 of 5 to 90, `transitModes` as for plans): the area on the
+  map per time, as GeoJSON. "Reachable within" shows it in the web and Android apps
+  (`reach/transitArea.ts`, `core/api/TransitArea.kt`), three steps in one another.
+
+Without an answer to draw, `none` says why: `no-stops`, `no-departures`, or `outside-timetable`
+with the days the import has (MOTIS itself answers a day it has no timetable of with the stops one can
+walk to, which would look like an answer).
+
+**How.** MOTIS' `one-to-all` gives every stop reached in time after leaving *one* stop at *one*
+time. So the service takes what really leaves the stops within a 20 min walk in that hour, one departure per
+line and direction from the stop nearest for it, trains first, and searches from up to 24 of them,
+spread over the hour. Around each stop reached there is a circle, as far as one can walk in the time that is
+left: 20 min at most, the way taken as the straight line and 30 % (`DETOUR`). The circles are
+merged (`reach-area.ts`); pieces under 0.25 km² and gaps under 1 km² are left out, and all areas
+together have at most 12,000 corners, which a phone draws at once.
+
+Leaving at four fixed times from the two nearest stops, the first idea, needs fewer searches and
+finds only 42–92 % of the stops that 150 searches find in 60 min. 24 departures find 82–100 %
+(89–100 % in 90 min).
+
+**It is an estimate**, and the apps say so. Checked with `apps/transit/scripts/reach-check.ts` (2026-12-25): points
+on streets, against the quickest real plan of that hour. "Too slow": in the area, but the trip
+takes over 2 min longer. "In time": up to 1.5 km outside, and reached all the same.
+
+| From, Wednesday 9:00 | 30 min: too slow | in time | 60 min: too slow | in time |
+| --- | --- | --- | --- | --- |
+| Berlin Neukölln | 5 % | 0 % | 0 % | 13 % |
+| Hamburg Teufelsbrück (on the Elbe) | 5 % | 0 % | 0 % | 10 % |
+| Köln Hbf | 0 % | 10 % | 3 % | 5 % |
+| Stuttgart Schlossplatz | 0 % | 13 % | 3 % | 23 % |
+| Zürich HB | 5 % | 3 % | 19 % | 3 % |
+| Ulm Hbf | 8 % | 10 % | 3 % | 10 % |
+| Marburg | 13 % | 13 % | 8 % | 20 % |
+| Rheinbach (small town) | 3 % | 3 % | 3 % | 10 % |
+| St. Goar (no bridge over the Rhine) | 33 % | 0 % | 25 % | 0 % |
+
+40 points per number (120 for Stuttgart and Zürich at 60 min). Over all of them 8 % of the
+points inside are too slow. A Sunday and a night (Berlin, Rheinbach) are no worse. The circles
+are the reason, not the stops: they know no river, motorway or hill. Longer detours (50 or 70 %)
+weren't clearly better. Asking the router for the way from every stop would be up to 14,000 searches per area.
+Not counted: delays (MOTIS searches the timetable only) and whether a way is step-free.
+
+**What it costs.** One search takes MOTIS 1–2 ms from a village, 5–30 ms from Ulm and 15–60 ms from
+Berlin Hbf (4 MB of answer for 90 min, read as a stream). All of it, on the development PC:
+
+| | 30 min | 60 min | 90 min |
+| --- | --- | --- | --- |
+| Berlin Hbf | 0.9 s, 14 kB | 2.2 s, 42 kB | 2.4 s, 60 kB |
+| Frankfurt Hbf | 0.6 s, 10 kB | 1.3 s, 54 kB | 2.4 s, 61 kB |
+| Ulm Hbf | 0.3 s, 4 kB | 0.6 s, 37 kB | 1.2 s, 62 kB |
+| Marburg | 0.2 s, 2 kB | 0.3 s, 11 kB | 0.4 s, 32 kB |
+| Rheinbach | 0.3 s, 5 kB | 0.5 s, 17 kB | 0.7 s, 40 kB |
+
+(Compressed. Other threads kept the PC busy.) Limits, so that other people's trips don't wait for it:
+
+- The searches stand in the same line as those of plans ([How many searches at once](#how-many-searches-at-once)).
+- One area at a time, and hikes in the same row. Who waited 15 s for it gets 503, and the apps say that much is going on.
+- After 6 s no further searches start (8 are always done), and nothing goes on for a client that has left.
+- It counts as a plan and as walks for the limits per client. The last 20 answers are kept for
+  10 min, under a salted hash instead of the place.
+- 90 min is the longest area: with more, most of a country is in reach and the answer says little.
+
+Ten areas asked at once (Berlin, Hamburg, München …) while others plan trips: their plans took 196 ms
+(median) and 350 ms (90 %), against 181 and 290 ms without. With ten 90-min areas it was 242
+and 423 ms, and half of the ten were refused after 15 s. The service took 471 MB at most (limit 768 MB).
+
 ## Fares and "every N min"
 
 **None of the timetables has fare data** (checked 2026-12-06): DELFI, OpenOV and ATP ship no
@@ -2117,6 +2189,8 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   plans, hikes and Tours only have these and the feeds' links. A change the feed forbids
   (`transfer_type` 3, none in the files of DE, NL, LU and CH) isn't known to MOTIS and may get a walk.
 - **Via points** are ignored for public transport (start → destination only).
+- **Reachable within** by public transport is [an estimate](#where-one-gets-to-in-time): walks are circles
+  there, and a river without a bridge isn't known.
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.
 - **Fares:** a label or an estimate only (see "Fares and every N min"); German single fares

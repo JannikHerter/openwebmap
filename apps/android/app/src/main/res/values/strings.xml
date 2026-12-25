@@ -1188,6 +1188,12 @@
     <string name="reachError">Couldn\'t calculate the area.</string>
     <string name="reachHint">The coloured area shows how far you get from here.</string>
     <string name="reachHintCar">The coloured area shows how far you get from here. Car times include live traffic.</string>
+    <string name="reachHintTransit">Leaving %1$s, by the timetable: where you can be from door to door if you leave at the best minute. An estimate, with up to 20 min on foot at each end: a river or motorway in between can make it longer.</string>
+    <string name="reachNoStops">No stop within 20 min on foot that we have a timetable of.</string>
+    <string name="reachNoDepartures">By our timetables nothing leaves near here in this hour. Try another time.</string>
+    <string name="reachNoTimetable">Our timetables only go from %1$s to %2$s.</string>
+    <string name="reachNoTransit">This server can\'t show the area for public transport yet.</string>
+    <string name="reachSteps">Steps and lifts aren\'t checked for this area.</string>
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">at %1$s</string>
     <string name="landmarkSpoken">Near %1$s.</string>

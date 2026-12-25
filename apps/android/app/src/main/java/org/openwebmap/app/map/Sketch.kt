@@ -12,6 +12,9 @@ sealed interface Sketch {
 
     data class Path(val points: List<LngLat>, override val kind: String, override val color: String = "#2563eb", val width: Float = 3f) : Sketch
 
+    /** A word of the map: a time beside its area's edge. */
+    data class Label(val at: LngLat, val text: String, override val kind: String, override val color: String) : Sketch
+
     /** `rings`: the outline, then holes; `outline`: the border's colour (else `color`). */
     data class Area(
         val rings: List<List<LngLat>>,
@@ -19,5 +22,6 @@ sealed interface Sketch {
         override val color: String,
         val opacity: Float = 0.25f,
         val outline: String? = null,
+        val width: Float = 2f,
     ) : Sketch
 }

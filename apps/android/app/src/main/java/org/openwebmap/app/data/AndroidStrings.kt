@@ -95,6 +95,9 @@ class AndroidStrings(private val context: Context, private val settings: Setting
         return context.getString(label, distance.number(Locale.forLanguageTag(locale)))
     }
 
+    /** "20 min", on the map. */
+    fun minutesShort(minutes: Int): String = context.getString(R.string.minutesShort, minutes)
+
     override fun stopReached(name: String): String = context.getString(R.string.stopReached, name)
 
     override fun trafficAhead(what: String, distance: String): String =

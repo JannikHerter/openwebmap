@@ -511,7 +511,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Reachable area and measuring** (the web app's `reach/` and `measure/`): every card has
   "Reachable within" (`Router.isochrone`, `core/api/Isochrone.kt`: the area reachable in 10,
   15, 30 or 60 minutes by car, bike or on foot, with the route options and, by car, live
-  traffic); a pin's card also has "Directions from here" and "Measure distance" (what the web
+  traffic; by public transport `core/api/TransitArea.kt`, 30 to 90 minutes from a time one chooses, in three
+  labelled steps: [an estimate](data-sources/transit.md#where-one-gets-to-in-time)); a pin's card also has "Directions from here" and "Measure distance" (what the web
   app's map menu offers at a spot: the phone's long press opens that pin's card). While
   measuring, drag the map to preview the total distance to the target. "Add point" fixes
   that point on the dashed line. Tapping the map adds a point directly. Undo removes the

@@ -77,7 +77,9 @@ function useReachLayer(data: FeatureCollection | undefined, at: LngLat | undefin
           "text-field": ["get", "label"],
           "text-font": ["Noto Sans Medium"],
           "text-size": 14,
-          "text-anchor": "bottom",
+          // (beside its point where another label is above it)
+          "text-variable-anchor": ["bottom", "right", "left", "top"],
+          "text-radial-offset": 0.3,
           "text-padding": 4,
         },
         paint: { "text-halo-width": 2 },

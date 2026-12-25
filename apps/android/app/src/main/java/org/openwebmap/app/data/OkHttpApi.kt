@@ -217,7 +217,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
             "/api/search/api", "/api/search/reverse", "/api/search/brand", "/api/search/along" -> foreground
             // Only the selected card. A list can request dozens of brief thumbnails.
             "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
-            "/api/transit/v6/plan" -> planClient
+            "/api/transit/v6/plan", "/api/transit/v1/reach" -> planClient
             else -> if (path.startsWith("/api/places/v1/live/")) liveViewer else client
         }
         val request = Request.Builder().url(url(path, query, server)).header("Accept", "application/json")
