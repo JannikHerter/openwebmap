@@ -354,6 +354,17 @@ Gutschein 50,00 €`,
     { url: "https://gasthof.example/speisekarte" },
   );
 
+  it("takes no side dish and no scrap for what a main dish costs", () => {
+    const names = ["Süßkartoffel-Fritten", "nach", "Burger mit Pommes", "Schnitzel", "Rostbraten"];
+    const text = `Speisekarte\nHauptgerichte\n${names.map((n, i) => `${n} ${9 + i},90 €`).join("\n")}`;
+    const dishes = extractMenu(doc(text, { url: "https://gasthof.example/speisekarte" }));
+    expect(mains(dishes).map((d) => d.name)).toEqual([
+      "Burger mit Pommes",
+      "Schnitzel",
+      "Rostbraten",
+    ]);
+  });
+
   it("takes a litre of beer for a drink", () => {
     const lines =
       "Speisekarte\nHauptgerichte\nKäsespätzle 12,90 €\nMaß 10,00 €\nSchnitzel 15,90 €\nRostbraten 24,50 €";

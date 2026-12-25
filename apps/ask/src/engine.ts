@@ -356,6 +356,9 @@ const ENOUGH = 3;
 
 const SIDES =
   /^(salat|salad|sla$|pommes|frites|fries|reis$|rice|rijst|riz$|brot$|bread|pain$|curr(y|ys|ies)$)|\p{L}(salate?|salade|salad)$/iu;
+/** A price for some days or for lunchtime only. */
+const ON_DAYS =
+  /(?<!\p{L})(mon|diens|donners|frei|sams|sonn)tags?(?!\p{L})|(?<!\p{L})mittwochs?(?!\p{L})|(?<!\p{L})(mon|tues|wednes|thurs|fri|satur|sun)days?(?!\p{L})|(?<!\p{L})(maan|dins|woens|donder|vrij|zater|zon)dag|(?<!\p{L})(lun|mar|mercre|jeu|vendre|same)di(?!\p{L})|dimanche|^(mo|di|mi|do|fr|sa|so)\.?\s*[-–&+]|^mittags/iu;
 const AS_SIDE =
   /(?<!\p{L})(als|as a|comme) (beilage|side|bijgerecht|accompagnement)|^(reis|pommes|brot|rice|fries) ?\//iu;
 
@@ -381,7 +384,8 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
   }
   const paidIn = currencyAt(place.lon, place.lat);
   if (!paidIn || paidIn !== price.currency) return { verdict: "unknown" };
-  const menu = place.dishes.filter((d) => fresh(d.seen, now));
+  // ("DONNERSTAG . Schnitzel 12,90 €" is no price for a Sunday)
+  const menu = place.dishes.filter((d) => fresh(d.seen, now) && !ON_DAYS.test(d.name));
   if (price.of === "coffee") {
     const cups = menu.filter((d) => d.course === "coffee" && d.price >= 1 && d.price < 12);
     // ("cappuccino under €4": a plain coffee's price says nothing about that)

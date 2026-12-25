@@ -1097,10 +1097,13 @@ function readStop(
       !nearHas && between.some((q) => AND.test(q.words[0]?.text ?? "") || q.words[0]?.sign);
     const [one, other] = comma || and ? [stop, target] : [target, stop];
     // ("a restaurant near a playground, vegan", "a playground near a café, vegan")
-    const able = (s: typeof target) =>
-      FOOD_TRAITS.has(id)
-        ? s.find.some((f) => W.EATING.includes(f) || STAYS.test(f))
-        : OUTSIDE_TRAITS.has(id) || !s.find.every((f) => OUTSIDE.test(f));
+    const able = (s: typeof target) => {
+      // ("am See mit Terrasse" after a restaurant: the terrace is the restaurant's)
+      const find = s === stop && !s.find.length ? before : s.find;
+      return FOOD_TRAITS.has(id)
+        ? find.some((f) => W.EATING.includes(f) || STAYS.test(f))
+        : OUTSIDE_TRAITS.has(id) || !find.every((f) => OUTSIDE.test(f));
+    };
     const to = able(one) || !able(other) ? one : other;
     nearHas = to === target;
     return to;
@@ -2391,12 +2394,26 @@ function readSpoken(
   // nothing about them
   const wished = first.traits.length + first.nearby.length > 0 || !!first.not;
   const about =
-    wished || !!first.time || !!first.price || !!sort || !!than || !!back.back || comparing;
+    wished ||
+    !!(first.time || first.price || sort || than || back.back) ||
+    comparing ||
+    (!!where.is && where.is.kind !== "me" && !WHAT_IS.test(talk)) ||
+    // ("und mit Kindern?", "where is one nearby?")
+    WITH_IT.test(talk) ||
+    /(^| )(ones?|eins|eines|welche)( |$)/.test(talk);
+  const sleeps = before.some((f) => STAYS.test(f));
+  const eatsOut = before.some((f) => FOODISH.has(f));
   const vain =
     DO_WHAT.test(talk) ||
-    (!wished && GO_WHERE.test(talk)) ||
+    // (a restaurant that takes dogs is one to go to, a hotel isn't)
+    ((!wished || !eatsOut) && GO_WHERE.test(talk)) ||
+    (sleeps && first.traits.some((t) => t.id === "indoor")) ||
     (!!previous && !about && (!where.is || ASKS_WHAT.test(talk)));
   if (!named && vain && !left.length) left.push(question);
+  // "with a view of the lake" looks for no lake, and "etwas mit Terrasse am See" neither
+  if (VIEW_OF.test(talk) && kind && !left.length) left.push(question);
+  else if (!previous && first.traits.some((t) => INDOORS.has(t.id)) && isPlaced(groups[0] ?? []))
+    left.push(question);
   // "Restaurant, das nach zehn noch offen hat" is about the evening. A bakery isn't, and what has
   // lunch may not be
   const late = clock.still && clock.at && stops.find((s) => s.time?.at === clock.at);
@@ -2408,7 +2425,7 @@ function readSpoken(
     ];
     const dines =
       kinds.join() === W.EATING.join() || (kinds.length > 0 && kinds.every((f) => DINES.test(f)));
-    if (!dines || traits.some((t) => DAYTIME.has(t.id))) {
+    if (!dines || LUNCH.test(talk) || traits.some((t) => DAYTIME.has(t.id))) {
       left.push(clock.still);
       const { at: _at, ...rest } = late.time ?? { day: "today" };
       late.time = rest;
@@ -2437,7 +2454,9 @@ function readSpoken(
     next ||
     RIGHT_THERE.test(question) ||
     (SOMEWHERE.test(talk) && (kind || all.some((p) => isFare(p, words))))
-      ? previous?.where
+      ? goesOn || next
+        ? previous?.where
+        : (previous?.stops.at(-1)?.where ?? previous?.where)
       : undefined);
   if (back.back && aim?.kind !== "reach") left.push(back.words ?? back.back);
   if (previous && next) {
@@ -2553,7 +2572,7 @@ const RIGHT_THERE =
 
 /** "und wo gibt es Pizza?" */
 const SOMEWHERE =
-  /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|bekomm|krieg|find|ist)|where (can|could|do|is|to)|waar (kan|kunnen|is|vind)|ou (trouver|manger|prendre|acheter|peut|puis))/;
+  /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|bekomm|krieg|find|ist|sind|essen)|where (can|could|do|is|s|are|to)|waar (kan|kunnen|is|vind)|ou (trouver|manger|prendre|acheter|peut|puis))/;
 const HAS = /(^| )(hat|haben|has|have|heeft|hebben)( |$)/i;
 const TO_DO =
   "machen|mache|unternehmen|sehen|anschauen|ansehen|angucken|besichtigen|besuchen|erleben|do|see|visit|explore|faire|voir|visiter|doen|zien|bezoeken|bekijken";
@@ -2575,6 +2594,18 @@ const ASKS_WHAT = folded(
 );
 /** Where one eats in the evening. */
 const DINES = /^amenity=(restaurant|fast_food|food_court|biergarten)$/;
+/** "was gibt es in Ulm?", "what's near the station?" asks for anything, "gibt es was in Ulm?" doesn't. */
+const WHAT_IS = folded(
+  /^((und|and|en|et) )*(was (gibt|ist(?! mit)|hat|kann|konnen)|what (s|is|are|can|could)|wat (is|kan|kunnen|zijn)|qu y|que) /,
+);
+const VIEW_OF = folded(
+  /(^| )(view|views|\p{L}*blick|aussicht|vue|uitzicht) (of|on|over|onto|auf|uber|zum|sur|op) /u,
+);
+const LUNCH = folded(/(^| )(mittag\p{L}*|lunch\p{L}*|midi|(?<!petit )dejeuner|middageten)( |$)/u);
+/** What no lake and no park has. */
+const INDOORS = new Set<TraitId>([
+  ...(["outdoorSeating", "wifi", "cozy", "view", "highchair", "kidsMenu", "lunchMenu"] as const),
+]);
 const DAYTIME = new Set<TraitId>(["breakfast", "brunch", "lunchMenu", "cake"]);
 /** "is there a playground nearby?" */
 const IS_THERE = folded(
@@ -2641,9 +2672,36 @@ function isToo(all: Piece[]): boolean {
   return too.test(one ?? "") && !/^(doch|lieber|rather|liever|plutot)$/.test(two ?? "");
 }
 
+/**
+ * "mit Terrasse am See", "dog friendly near a playground": where it is, and no lake with a terrace.
+ * (But "mit Hund in den Park".)
+ */
+function isPlaced(all: Piece[]): boolean {
+  const kindAt = all.findIndex((p) => has(p, "kind"));
+  const at = all.findLastIndex(
+    (p, i) =>
+      i < kindAt &&
+      (has(p, "beside") || has(p, "loc") || ON.test(p.words.map((w) => w.text).join(" "))),
+  );
+  if (at < 1) return false;
+  const traits = all.slice(0, at).map((p) => has(p, "trait")?.id as TraitId | undefined);
+  const between = all.slice(at + 1, kindAt);
+  return (
+    traits.some((id) => !!id) &&
+    !traits.some((id) => id && EATEN.has(id)) &&
+    !all
+      .slice(0, at)
+      .some((p) => has(p, "cuisine") || has(p, "dish") || has(p, "not") || has(p, "then")) &&
+    !all.some((p, i) => i > kindAt && (has(p, "kind") || has(p, "cuisine"))) &&
+    between.every((p) => !speaks(p)) &&
+    !(has(all[at], "loc") && /^(den|die|das)$/.test(between[0]?.words[0]?.text ?? "")) &&
+    (!!has(all[at], "beside") || !!has(all[kindAt], "kind")?.find.every((f) => OUTSIDE.test(f)))
+  );
+}
+
 /** "ohne Hunde", "mit Spielplatz": nobody begins with that. (But "mit Kindern ins Museum".) */
 function addsOn(pieces: Piece[]): boolean {
-  if (isToo(pieces)) return true;
+  if (isToo(pieces) || isPlaced(pieces)) return true;
   // "am liebsten am See", "something by the lake": the small words in front say nothing
   const begins = pieces.findIndex(
     (p) =>

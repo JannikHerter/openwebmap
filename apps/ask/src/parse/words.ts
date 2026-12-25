@@ -256,10 +256,9 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ["asian,chinese,japanese,thai,vietnamese", "asiate|asiatisch|asian|aziatisch|asiatique"],
   ["french", "franzose|französisch|french|frans|français"],
   ["spanish,tapas", "spanier|spanisch|spanish|spaans|espagnol"],
-  [
-    "regional,german,swabian,bavarian",
-    "schwäbisch|schwäbische küche|deutsche küche|gutbürgerlich|bayrisch|bayerisch|swabian|german food|german",
-  ],
+  ["regional,german,swabian,bavarian", "deutsche küche|gutbürgerlich|german food|german"],
+  ["regional,swabian", "schwäbisch|schwäbische küche|swabian"],
+  ["bavarian", "bayrisch|bayerisch|bavarian"],
   ["steak_house", "steakhaus|steakhouse"],
   ["burger", "burgerladen|burger restaurant"],
   ["kebab,doner", "dönerladen|dönerbude|dönerimbiss|kebab shop|kebab house|kebabzaak|dönerzaak"],

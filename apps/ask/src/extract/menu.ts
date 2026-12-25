@@ -320,11 +320,18 @@ export function extractMenu(doc: Doc): Dish[] {
   return out.length >= 4 ? out : [];
 }
 
+const ONLY_SIDE =
+  /^(?!.*(mit |with |avec |met |und |and |et |en |&|,|\+)).*(fritten|pommes|frites|fries|wedges)$/iu;
+/** What is left of "nach … € 9,95". */
+const NO_NAME = /^(nach|von|ab|bis|für|pro|je|nur|statt|and|for|from|per|pour|voor|vanaf)$/iu;
+
 /** Main dishes: what stands under a main heading, or what is priced like one on a plain list. */
 export function mains(dishes: Dish[]): Dish[] {
-  const main = dishes.filter((d) => d.course === "main" && d.price >= 5 && d.price <= 60);
+  // ("Süßkartoffel-Fritten" are none, wherever they stand)
+  const own = dishes.filter((d) => !ONLY_SIDE.test(d.name) && !NO_NAME.test(d.name));
+  const main = own.filter((d) => d.course === "main" && d.price >= 5 && d.price <= 60);
   if (main.length >= 3) return main;
-  return dishes.filter(
+  return own.filter(
     (d) => (d.course === "main" || d.course === "other") && d.price >= 7 && d.price <= 60,
   );
 }

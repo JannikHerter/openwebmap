@@ -545,6 +545,56 @@ describe("answers come from stored facts only", () => {
     db.close();
   });
 
+  it("proves no price by another day's, and nothing Bavarian by 'german'", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const tags = { amenity: "restaurant", name: "Hof", cuisine: "french;german" };
+    db.add(
+      { id: "hof", lon: 10, lat: 48.4, tags },
+      [],
+      [
+        dish("DONNERSTAG . Schnitzel", 12.9),
+        dish("Mittagsschnitzel", 8.5),
+        dish("Schnitzel", 18.9),
+      ],
+    );
+    const answer = (question: string) => {
+      const { query, left } = parseRules(
+        question,
+        undefined,
+        new Store(":memory:", true).lexicon(),
+      );
+      expect(left, question).toEqual([]);
+      const { stops } = new Engine(db).answer(
+        { query: query as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      return stops[0]?.fits.map((p) => p.id);
+    };
+    expect(answer("Restaurant unter 20 €")).toBeDefined();
+    const priced = (max: number) => {
+      const price = { max, of: "main", currency: "EUR" };
+      const stop = {
+        find: ["amenity=restaurant"],
+        traits: [],
+        nearby: [],
+        dish: ["schnitzel"],
+        price,
+      };
+      const query = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer(
+        { query: query as unknown as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      return stops[0]?.fits.map((p) => p.id);
+    };
+    expect(priced(13)).toEqual([]);
+    expect(priced(19)).toEqual(["hof"]);
+    expect(answer("bayerisches Restaurant")).toEqual([]);
+    expect(answer("Restaurant deutsche Küche")).toEqual(["hof"]);
+    db.close();
+  });
+
   it("proves a vegetarian burger by its own words, and by no list it stands in", () => {
     const db = new Store(":memory:", true);
     db.setMeta("area", "[9.9,48.3,10.1,48.5]");

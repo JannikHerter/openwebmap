@@ -1731,6 +1731,18 @@ it("means the evening by 'still open after ten'", () => {
     ["waar kan ik na 10 uur nog eten?", "22:00"],
     ["où peut-on encore manger après 10h ?", "22:00"],
     ["noch ein Café nach 10 Uhr", "10:00"],
+    ["Still open after 10 o'clock restaurant", "22:00"],
+    ["Noch was essen nach 10 Uhr", "22:00"],
+    ["ist nach 10 Uhr noch ein Restaurant offen?", "22:00"],
+    ["waar is na 10 uur nog een restaurant open?", "22:00"],
+    ["où trouver encore un restaurant après 10h ?", "22:00"],
+    ["Noch offene Restaurants nach 10 Uhr", "22:00"],
+    // (that "still" is about something else)
+    ["Restaurant am Sonntag nach 11 Uhr, danach noch ein Museum", "11:00"],
+    ["Restaurant on Sunday after 11:30, then still a park", "11:30"],
+    ["restaurant zondag na 11 uur, daarna nog een museum", "11:00"],
+    ["restaurant dimanche après 11h, puis encore un musée", "11:00"],
+    ["Restaurant am Samstag nach 10 Uhr, am besten noch mit Terrasse", "10:00"],
     ["Bar, die heute Abend nach 11 Uhr noch offen hat", "23:00"],
     ["bakery still open after 11 am", "11:00"],
     ["Frühstück, das nach 11 Uhr noch offen ist", "11:00"],
@@ -1747,11 +1759,21 @@ it("means the evening by 'still open after ten'", () => {
     "Café mit Mittagstisch, das sonntags nach 11 Uhr noch offen hat",
     "Bäckerei neben einem Restaurant, die sonntags nach 11 Uhr noch offen hat",
     "Bäckerei in Essen, die sonntags nach 11 Uhr noch offen hat",
+    "wo gibt es nach 11 Uhr noch Mittagessen?",
   ])
     expect(sure(question), question).toBeUndefined();
   const again = "und nach 11 Uhr noch offen?";
   expect(sure(again, "Restaurant in Ulm")?.time?.at).toBe("23:00");
   expect(sure(again, "Bäckerei in Ulm")).toBeUndefined();
+  for (const [question, before] of [
+    ["still open after 10 o'clock?", "restaurant in Ulm"],
+    ["still open after 10 o'clock?", "restaurant tonight"],
+    ["und noch offen nach 10 Uhr?", "Restaurant in Ulm"],
+    ["nog open na 10 uur?", "restaurant in Gent"],
+    ["encore ouvert après 10h ?", "restaurant à Metz"],
+  ] as const)
+    expect(sure(question, before)?.time?.at, `${before} > ${question}`).toBe("22:00");
+  expect(sure("still open after 11 o'clock?", "bakery")).toBeUndefined();
   expect(
     sure("und eine Bäckerei, die nach 10 Uhr noch offen hat?", "Restaurant heute Mittag"),
   ).toBeUndefined();
@@ -1809,8 +1831,55 @@ it("takes 'what can we do there?' for no question about the same places", () => 
       [trait],
     ]);
   }
+  for (const question of [
+    ...["where can we go if it rains?", "something for a rainy day"],
+    ...["where can we go with a dog?", "wo kann man draußen was machen?"],
+    ...["was gibt es in Neu-Ulm?"],
+  ])
+    expect(sure(question, "Hotel in Ulm"), question).toBeUndefined();
+  for (const [question, text] of [
+    ["gibt es was am Bahnhof?", "Bahnhof"],
+    ["anything near the station?", "station"],
+    ["gibt es auch was in Neu-Ulm?", "Neu-Ulm"],
+  ] as const) {
+    const { query, left } = parseRules(question, ask("Hotel in Ulm"), lexicon);
+    expect([left, query?.stops[0]?.find, query?.where], question).toEqual([
+      [],
+      ["tourism=hotel"],
+      { kind: "place", text },
+    ]);
+  }
+  expect(sure("where can we go with a dog?", "Restaurant in Ulm")?.traits[0]?.id).toBe("dogs");
   for (const question of ["in der Nähe?", "gibt es was Günstigeres in der Nähe?", "ist offen?"])
     expect(sure(question, "Hotel in Ulm")?.find, question).toEqual(["tourism=hotel"]);
+});
+
+it("looks for the same places by the lake, and for no lake with a terrace", () => {
+  for (const [question, before, trait, near] of [
+    ["mit Terrasse am See", "Restaurant in Ulm", "outdoorSeating", "water=lake"],
+    ["am See mit Terrasse", "Restaurant in Ulm", "outdoorSeating", "water=lake"],
+    ["with a terrace near a park", "restaurant in Ulm", "outdoorSeating", "leisure=park"],
+    ["dog friendly near a playground", "restaurant in Ulm", "dogs", "leisure=playground"],
+    ["mit Parkplatz am See", "Hotel in Ulm", "parking", "water=lake"],
+  ] as const) {
+    const { query, left } = parseRules(question, ask(before), lexicon);
+    const stop = query?.stops[0];
+    expect([left, stop?.find, query?.where], question).toEqual([
+      [],
+      ask(before)?.stops[0]?.find,
+      { kind: "place", text: "Ulm" },
+    ]);
+    expect([stop?.traits, stop?.nearby.map((n) => [n.find, n.traits])], question).toEqual([
+      [{ id: trait }],
+      [[[near], []]],
+    ]);
+  }
+  for (const question of ["etwas mit Terrasse am See", "with a view of the lake"]) {
+    expect(sure(question), question).toBeUndefined();
+    expect(sure("with a view of the lake", "restaurant in Ulm")).toBeUndefined();
+  }
+  expect(sure("ruhiger See")?.find).toEqual(["water=lake"]);
+  expect(sure("mit Hund in den Park", "Restaurant in Ulm")?.find).toEqual(["leisure=park"]);
 });
 
 it("asks where to eat in the town the question before was about", () => {
@@ -1820,6 +1889,8 @@ it("asks where to eat in the town the question before was about", () => {
     ["wo gibt es Pizza?", "Hotel in Ulm", "Ulm"],
     ["où peut-on manger ?", "hôtel à Metz", "Metz"],
     ["waar kunnen we eten?", "hotel in Gent", "Gent"],
+    ["where's a good bar?", "hotel in Ulm", "Ulm"],
+    ["wo kann ich essen?", "Frühstück in Ulm, dann ein Museum in Blaubeuren", "Blaubeuren"],
   ] as const) {
     const { query, left } = parseRules(question, ask(before), lexicon);
     expect([left, query?.where], question).toEqual([[], { kind: "place", text: town }]);

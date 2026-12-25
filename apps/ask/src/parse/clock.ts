@@ -118,12 +118,29 @@ export const FOR_MANY =
   /(?<!\p{L})(?:for|für|voor|pour)\s+(?:um|gegen|etwa|around|about|rond|vers)\s*$/iu;
 /** With one of these a twelve may be midnight. */
 const EVENING = /abend|nacht(?!isch|smarkt)|avond|evening|night(?!club)|soir|nuit|dinner|dîner/iu;
-/** "das nach zehn noch offen hat", "where can I still eat after ten?", but "noch ein Café" */
-const STILL = /(?<!^\P{L}*(?:(?:und|and|en|et)\s+)?)(?<!\p{L})(?:noch|nog|still|encore)(?!\p{L})/iu;
-const isStill = (before: string, text: string) =>
-  /(?<!\p{L})(nach|na|after|past|après)\s*$/iu.test(before) &&
-  STILL.test(text) &&
-  !BRUNCH.test(text);
+/** Where another thought begins; behind "danach" it is about another place. */
+const CLAUSE =
+  /([,;!?]|[.:](?=\s)|(?<!\p{L})(?:danach|dann|anschließend|then|afterwards|daarna|dan|puis|ensuite)(?!\p{L}))/iu;
+const THEN = /^\p{L}/u;
+/** "das nach zehn noch offen hat", "where can I still eat after ten?" */
+const STILL =
+  /(?<!\p{L})(?:noch|nog|still|encore)(?!\p{L})(?!\s+(?:kurz|mit|with|met|avec|ins?|zum|zur|to)(?!\p{L}))/iu;
+/** "noch ein Café", "und noch ein Museum": another one. (But "wo ist noch ein Café offen?".) */
+const ANOTHER =
+  /(?:^\s*|(?<!\p{L})(?:und|and|en|et)\s+)(?:noch|nog|still|encore)\s+(?:ein\p{L}*|an?|another|een|une?)(?!\p{L})/iu;
+const STILL_OPEN =
+  /(?<!\p{L})(?:noch|nog|still|encore)\s+(?:auf(?!\p{L})|offen|geöffnet|open|ouvert|warm|etwas|was(?!\p{L})|serv)/iu;
+function isStill(before: string, after: string): boolean {
+  if (!/(?<!\p{L})(nach|na|after|past|après)\s*$/iu.test(before) || BRUNCH.test(before + after))
+    return false;
+  const [front, back] = [before.split(CLAUSE), after.split(CLAUSE)];
+  // ("Restaurant nach 11 Uhr, danach noch ein Museum": that isn't about the restaurant)
+  const own = `${front.at(-1)} ${back[0]}`;
+  if (STILL.test(own) && !ANOTHER.test(own)) return true;
+  return [front, back].some((parts) =>
+    parts.some((part, i) => STILL_OPEN.test(part) && !THEN.test(parts[i - 1] ?? "")),
+  );
+}
 /** Nothing is open from nine until five the next morning. */
 const LONG_MIN = 16 * 60;
 
@@ -256,7 +273,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
         h = wait(typed) <= wait(typed + 12) ? typed : typed + 12;
       } else if (BREAKFAST.test(after))
         h = (part && part !== "morning") || typed < 5 ? undefined : typed;
-      else if (!until && !part && typed > 4 && typed < 12 && isStill(before, text)) {
+      else if (!until && !part && typed > 4 && typed < 12 && isStill(before, after)) {
         h = typed + 12;
         if (!EVENING.test(text) && (talked ?? "") < "18:00") out.still = m[0].trim();
       }
