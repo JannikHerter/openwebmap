@@ -613,6 +613,9 @@ it("goes forward again after steps of an older release in between", async () => 
   const back = await run(["graph-back"], kept);
   expect(back.code, back.out).toBe(0);
   expect(back.out).toContain(`GENERATION=${GENERATION} `);
+  const timer = await run([], kept);
+  expect(timer.code).toBe(1);
+  expect(timer.out).toContain(`you went back to the graph before ${GENERATION}`);
   // the shields' builder came with the layers, into a folder that is gone since
   const forward = await run([], { GENERATION, DROP_PREVIOUS_GRAPH: "1" });
   expect(forward.code, forward.out).toBe(0);

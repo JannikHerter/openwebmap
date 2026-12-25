@@ -362,7 +362,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 1. Deploy first: the update asks the web app whether it [knows left-out tiles](map-style.md#tiles-left-out), and it needs this version's `tiles` image.
    Until the data is in, the apps offer today's 48 countries. Only the page's text for search engines names Türkiye already.
 2. Stop the job that loads Wikipedia's texts (`data/jobs/offline-texts*.sh`), and see that no timetable import runs. The monthly timer isn't installed there
-   (2026-12-25). If it is by now: `systemctl disable --now owm-region-update.timer`, and on again at the end. The monitor can report `disk` meanwhile: above 85 % in
+   (2026-12-25). If it is by now: `systemctl --user disable --now owm-region-update.timer` as `owm`, and on again at the end. The monitor can report `disk` meanwhile: above 85 % in
    use, ~50 GB free.
 3. Delete the old `data/keep`, then keep the map's files. Links take no room, and the offline regions hold the basemap anyway until step 8. **Not the graph:**
    the update keeps that itself, and a copy here would hold its 60 GB when the basemap needs them.
@@ -397,8 +397,8 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
    GENERATION=<the search release> scripts/data/region-update.sh wait search
    ```
 
-   The way back is the same command with the big release's name. From here on name every step: a run without one would go on with the search release, and fetch the
-   basemap again.
+   The way back is the same command with the big release's name. From here on name every step: a run without one would go on with the search release, and
+   stop at `basemap`.
 8. Later: stop the texts job, `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`. It needs ~27 GB free right before it e, the 10 GB reserve included, and took
    3 h 40 min for 48 countries. The app offers each new region as soon as it is built, and the region's old files go then. The regions still to come stay complete:
    their recipes read the previous basemap through hard links in `data/tiles/offline/.sources`. That one (38 GB) and the old packed routing tiles go at the very end.
@@ -417,6 +417,8 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
   GENERATION=data-europe48-20261224 scripts/data/region-update.sh wait graph
   ```
 
+  Right after `basemap` that is the tightest moment: ~76 GB e are free then, because the offline regions hold the old basemap until step 8. Look with `df` first, and don't
+  start it near a timetable import (05:05 UTC).
   The graph that was live stays next to it (~60 GB): `scripts/data/packed-files.sh drop data/valhalla-previous` once the old one is good.
 - **Search and layers** (9 + 4 min m), from the release of the 48:
 
@@ -426,20 +428,22 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
 - **Terrain:** not needed, the new one has the old area as it was. But a web app from before 2026-12-25 shows its left-out tiles as errors, so while it is
   there, don't deploy an older one.
-- **The map while `data/keep` is there** (seconds): `cp -alf data/keep/tiles/. data/tiles/`.
+- **The map while `data/keep` is there** (seconds): `cp -alf data/keep/tiles/. data/tiles/`. Later there is no copy, so the map of the 48 is cut again, after its graph:
+  `GENERATION=data-europe48-20261224 ALLOW_SHRINK=1 scripts/data/region-update.sh wait layers graph basemap`.
 - **The offline regions** need nothing: each reads the archives it was cut from. To take Türkiye's off the app's list, delete its files and build a small region
-  anew, which writes the whole list:
+  anew, which writes the whole list. If step 8 is done and the graph changed after it, this packs the whole graph's tiles first (~14 GB, so drop
+  `data/valhalla-previous` before it):
 
   ```bash
   rm data/tiles/offline/turkey.*
-  OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
+  DISK_MARGIN_GB=10 OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
   ```
 
 - **Forward again:** `GENERATION=data-europe49-…` with `wait` and the steps, as in step 4. What isn't in service any more is downloaded again.
 - **To stay with the 48:** `rm data/jobs/region-update/current`, or a run without a step goes on with that release. And `REGION_UPDATE_COUNTRIES` with the 48 in
   `~/.config/openwebmap/region-update.env`, or the next monthly update has Türkiye again.
 
-GitHub keeps the newest three releases. If a build of the 49 is rejected, delete its release before the next one: with three newer ones the 48's is gone.
+GitHub keeps the newest three releases, one with only the search included. If a build of the 49 is rejected, delete its release before the next one: with three newer ones the 48's is gone.
 
 **What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_, before the tiles left out below:
 
