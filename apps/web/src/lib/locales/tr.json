@@ -132,6 +132,7 @@
   "directionsToHere": "Buraya yol tarifi",
   "whatsHere": "Burada ne var?",
   "droppedPin": "Bırakılan iğne",
+  "placeDetails": "Ayrıntılar",
   "save": "Kaydet",
   "saved": "Kaydedildi",
   "savedFull": "Kaydedilmedi: zaten {max} kayıtlı yeriniz var, daha fazlası sığmıyor. Önce artık ihtiyaç duymadığınız bir yeri kaldırın.",
