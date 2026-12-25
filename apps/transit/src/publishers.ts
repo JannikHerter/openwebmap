@@ -63,6 +63,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs",
   },
   {
+    name: "Regionaal- ja Põllumajandusministeerium",
+    licence: "CC BY-SA 3.0",
+    url: "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed",
+  },
+  {
     name: "Eusko Jaurlaritza – Gobierno Vasco (Moveuskadi)",
     licence: "CC BY 4.0",
     url: "https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/",

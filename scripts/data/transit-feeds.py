@@ -102,6 +102,7 @@ LICENCES = {
     "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
     "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
     "CC-BY-3.0-IT": ("CC BY 3.0 IT", "https://creativecommons.org/licenses/by/3.0/it/"),
+    "CC-BY-SA-3.0": ("CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"),
     "CC-BY-SA-4.0": ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
     "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
     "etalab-2.0": ("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"),
@@ -115,8 +116,6 @@ LICENCES = {
     "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
     # "an open licence, for commercial use too, if the source is named", without a name of its own
     "Lodz-open-data": ("open data", "https://otwarte.miasto.lodz.pl/"),
-    # Estonia's ministry: open data "without restrictions that hinder use and distribution"
-    "EE-open-data": ("open data", "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)

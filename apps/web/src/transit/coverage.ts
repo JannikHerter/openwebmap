@@ -31,6 +31,7 @@ const TIMETABLES: ReadonlySet<string> = new Set([
   "bg",
   "cy",
   "hu",
+  "ee",
   "gr",
 ]);
 

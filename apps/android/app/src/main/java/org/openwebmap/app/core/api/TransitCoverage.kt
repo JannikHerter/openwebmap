@@ -9,7 +9,7 @@ private val TIMETABLES = setOf(
     "sk", "si", "hr", "rs", "al", "lv", "is",
     "fi", "no", "se", "ie", "at",
     "es", "pt", "it", "pl",
-    "dk", "lt", "bg", "cy", "hu", "gr",
+    "dk", "lt", "bg", "cy", "hu", "ee", "gr",
 )
 
 /**
