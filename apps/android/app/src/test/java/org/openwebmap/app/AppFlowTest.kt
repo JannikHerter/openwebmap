@@ -1521,8 +1521,19 @@ open class AppFlowTest : AppTest() {
             Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-route-traveled")).shown?.features().orEmpty().size
         }
         compose.waitUntil(15_000) { driven() == 1 }
+        // Low buildings don't hide the streets behind them.
+        val low = buildingHeight()
+        assertTrue(low, low.orEmpty().contains("0.4"))
         compose.onNodeWithTag("navStop").performClick()
         compose.waitUntil(15_000) { !rides() && driven() == 0 }
+        onMap { map, _ -> map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.tiltTo(50.0)) }
+        compose.waitUntil(15_000) { buildingHeight()?.contains("0.4") == false }
+    }
+
+    /** What the app has set (null: the style's own height). */
+    private fun buildingHeight() = onMap { map, _ ->
+        val height = Shadow.extract<ShadowLayer>(map.style!!.getLayer("owm-buildings-3d")).paint["fill-extrusion-height"]
+        (height as? Array<*>)?.contentDeepToString()
     }
 
     @Test
@@ -1652,14 +1663,6 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) {
             onMap { map, _ -> map.cameraPosition.tilt >= 49.9 && map.style?.getSource("owm-street-photos") != null }
         }
-        // Low buildings don't hide the streets behind them (null: the style's own height).
-        fun buildingHeight() = onMap { map, _ ->
-            val height = Shadow.extract<ShadowLayer>(map.style!!.getLayer("owm-buildings-3d")).paint["fill-extrusion-height"]
-            (height as? Array<*>)?.contentDeepToString()
-        }
-        val low = buildingHeight()
-        assertTrue(low, low.orEmpty().contains("0.4"))
-
         tap("navLayers")
         tap("layerStreetPhotos")
         tap("layerTraffic")
@@ -1675,7 +1678,7 @@ open class AppFlowTest : AppTest() {
             }
         }
         assertFalse(app.container.settings.prefs.value.showTraffic)
-        assertEquals("the satellite style's buildings", low, buildingHeight())
+        assertNull("other heights lay the tiles of a flat map out again", buildingHeight())
 
         // A new fix must move the camera without undoing the driver's choice of a flat map.
         val ahead = route.shape.first { distanceM(COLOGNE, it) > 100 }
@@ -1689,9 +1692,6 @@ open class AppFlowTest : AppTest() {
         assertTrue(onMap { map, _ -> map.cameraPosition.tilt < 0.1 })
         assertSame(route, navigation.value!!.route)
         compose.onNodeWithTag("navFooter").assertIsDisplayed()
-
-        compose.onNodeWithTag("navStop").performClick()
-        compose.waitUntil(15_000) { buildingHeight()?.contains("0.4") == false }
     }
 
     @Test

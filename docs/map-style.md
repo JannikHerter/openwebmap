@@ -328,7 +328,8 @@ Android `syncBuildings`). A flat map doesn't draw the layer at all.
   MapLibre draws the distance of a tilted map from coarser tiles, and asks a filter with the *tile's*
   zoom. So this also decides what stands on the horizon of a map that is closer in. It needs no new
   tiles: the basemap has the heights at 13. A tall building with `building:part`s is one plain block
-  there, because those tiles have no ids to mark its outline with.
+  there, because slim tiles of 13 have no ids to mark its outline with. Labels are hidden behind what is
+  drawn, by the same rule (`labelOcclusion.ts`).
 - **Solid walls.** Below an opacity of 1 MapLibre draws every building twice (first only its depth),
   and the streets shine through the houses. So the normal map's are solid. That took 24 % of all
   triangles off a tilted city (Frankfurt, zoom 15: 710,000 to 541,000) and paid for the skyline (at

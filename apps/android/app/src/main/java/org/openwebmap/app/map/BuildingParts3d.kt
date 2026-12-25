@@ -34,7 +34,7 @@ import kotlin.math.tan
 /** The basemap's tiles end here: closer up the same ones are drawn larger. */
 private const val TILES_MAX_ZOOM = 15
 
-/** Extruded only from here on (the layer's own minzoom in the exported styles). */
+/** From here on all buildings stand up, not only the skyline (web: style.ts `buildings3d`); slim tiles of 13 have no ids to mark. */
 private const val BUILDINGS_MIN_ZOOM = 14.0
 
 /** The lookups hold the main thread at most about this long, then a tap or a swipe gets its turn. */

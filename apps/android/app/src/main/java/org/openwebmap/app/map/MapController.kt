@@ -1931,12 +1931,13 @@ class MapController(
     /** Extruded buildings only while the map is tilted (flat, the outlines are enough), low ones on a trip. */
     private fun syncBuildings() {
         val style = style ?: return
+        val tilted = map.cameraPosition.tilt > TILT_3D
+        // (other heights lay all loaded tiles out again, also of a hidden layer: not on a flat map)
         val low = driven.first != null
-        if (low != buildingsLow) {
+        if (tilted && low != buildingsLow) {
             buildingsLow = low
             style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(*buildingHeights(if (low) LOW_BUILDINGS else 1.0))
         }
-        val tilted = map.cameraPosition.tilt > TILT_3D
         if (tilted == buildingsShown) return
         buildingsShown = tilted
         if (!tilted) buildingParts.stop()

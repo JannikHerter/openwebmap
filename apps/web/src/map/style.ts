@@ -325,7 +325,7 @@ const imageryAttribution = (): string =>
   `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
 /** Buildings this tall (about ten storeys) are seen from further away. */
-const SKYLINE_FROM_M = 30;
+export const SKYLINE_FROM_M = 30;
 
 function buildings3d(dark: boolean, satellite: boolean, driving: boolean): LayerSpecification {
   // Low while driving, or the houses at the next corner hide the way behind them. All by the same

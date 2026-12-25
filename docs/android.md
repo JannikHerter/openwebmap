@@ -602,8 +602,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 
 On a trip (phone and Android Auto) the buildings are drawn at 0.4 of their height, as in the web app's
 driving view: `syncBuildings` in `MapController.kt` replaces the style's two height expressions when
-the trip starts and puts them back when it ends. MapLibre lays the loaded tiles out again for that,
-once each time. What else the tilted map does is in docs/map-style.md#the-tilted-map.
+the trip starts and puts them back when it ends. MapLibre lays all loaded tiles out again for that,
+even for a hidden layer, so it happens only while the map is tilted: a flat trip costs nothing. What else the tilted map does is in docs/map-style.md#the-tilted-map.
 
 The tiles don't say which outlines have `building:part`s, so the app looks them up in the tiles
 MapLibre has loaded: an outline has parts if the middle of one lies inside it. The web app
