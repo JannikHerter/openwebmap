@@ -193,8 +193,9 @@ page cache for the routing tiles).
 | places | 768 MB | `PLACES_MEMORY` |
 | transit | 768 MB | `TRANSIT_MEMORY` |
 | gateway | 128 MB | `GATEWAY_MEMORY` |
+| limits | 32 MB | `LIMITS_MEMORY` |
 
-Together 15.45 GB, ~0.55 GB for the OS. Transit needs the 768 MB for the hiking routes of
+Together 15.47 GB, ~0.53 GB for the OS. Transit needs the 768 MB for the hiking routes of
 hikes by public transport: with the earlier, larger route index it took 344 MB at start and
 430 MB with three discoveries at once ([memory](data-sources/transit.md#hikes)). Why hard limits: a container's limit covers its
 process memory and the page cache **it brought in**, so a service that reads a lot can only
@@ -316,7 +317,7 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   elevation profiles come from the graph, not from the elevation tiles; since ADR 0017 the
   box has none. The hiking Stages of hikes by public transport take their heights from the
   terrain archive, like the weather card; `/height` only where it has none.) The
-  file now gives Valhalla 2.94 GB, transit 768 MB (the hiking routes) and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
+  file now gives Valhalla 2.94 GB, transit 768 MB (the hiking routes) and traffic 768 MB (7.5 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
 
@@ -843,15 +844,14 @@ top-level site, so our app's visitors don't bring these along, but further views
 site reuse them (bundle and sprite immutable, tiles a day, fonts a week). At 1 Gbit/s that is
 well over a million cold embed views a day; the route in an embed costs nothing (its line is in
 the snippet, no Valhalla request). The snippet asks for `loading="lazy"`, so a map below the
-fold isn't loaded until it is scrolled to. There's no per-IP limit on `/tiles` yet: if one
-embed draws a lot of traffic, a rate limit on `/tiles` (Caddy or Cloudflare) or a CDN in front
-of the static files is the answer.
+fold isn't loaded until it is scrolled to. The [limits per client](#limits-per-client) count its
+visitors one by one: if one embed draws a lot of traffic, a CDN in front of the static files is the answer.
 
 ## Protecting the free service
 
-- Behind Cloudflare: a rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan
-  has one rule; e.g. 240 requests / minute / IP: a search round is up to three requests, one per keystroke pause). This is the real protection against people
-  using our servers as a free API.
+- Routing, search and tiles have [limits per client](#limits-per-client), counted by the `limits` container.
+  They stop one script, not an attack from many addresses: that needs something in front of the server
+  (Cloudflare's rate-limiting rule, one on the free plan, for `/api/route`, `/api/search` and `/api/transit`).
 - The places service limits each client itself (`apps/places/src/limits.ts`, by the same
   client key as notes and live sharing, see below): place lookups (media,
   reviews, street photos) to a burst of 60 then 1 / s, tiles and images to a burst of 1,200
@@ -860,7 +860,7 @@ of the static files is the answer.
 - The traffic service limits each client the same way (`apps/traffic/src/server.ts`): its
   `/v1` requests to a burst of 180 then 3 / s, and the sources list (the Traffic panel) on its
   own to 60 then 1 / s, so map moves don't take the panel's list away.
-- These per-client limits (places, traffic, transit) count clients on the local or private
+- These per-client limits (`limits`, places, traffic, transit) count clients on the local or private
   network too. Never set `RATE_LIMIT_PRIVATE_CLIENTS=0` on a server: it is for development
   machines, whose e2e tests are all one client. On a box with Docker's userland proxy, every
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
@@ -889,6 +889,29 @@ of the static files is the answer.
   vehicles costs Valhalla a few seconds of CPU: the transit service runs at most three at a
   time and 16 plans overall (64 more wait, then 503); a rate limit on `/api/transit` still
   helps.
+
+### Limits per client
+
+Before the gateway passes on a request to `/api/route`, `/api/search` or `/tiles`, it asks the `limits`
+container ([ADR 0030](decisions/0030-limits-per-client.md), `apps/geocoder/src/limits.rs`) whether this client may. Each client has three
+buckets of points that fill up again by the second, and a request costs more the more work it is:
+
+| Variable (`infra/.env`) | Default: points at once / back per second | A point is about |
+|---|---|---|
+| `LIMIT_ROUTE` | `3000/100` | 20 ms of one of the router's threads (a short route: 5) |
+| `LIMIT_SEARCH` | `2400/80` | one search |
+| `LIMIT_TILES` | `10000/200` | one tile, or 1 MB of a download |
+
+After a change: `docker compose … up -d limits`. All clients then start with full buckets.
+
+- **Is somebody being refused?** `docker compose … logs limits` has a line for every minute in which it happened:
+  `refused in the last minute: route 412, search 0, tiles 0 (clients: 1)`. Never an address: one that the server
+  never writes down can't leak. One client with hundreds is a script. Many clients with a few each means that the limits are
+  too low, or that the gateway takes many visitors for one ([below](#client-addresses-behind-a-cdn)).
+- **Without the container** the map works, without limits: the gateway goes on when it gets no answer. To switch the
+  limits off, stop it (`docker compose … stop limits`).
+- `scripts/ci/smoke-limits.ts` checks what the gateway asks and does (CI runs it), `node scripts/bench/limits.ts` lets a
+  script loose on a gateway on your machine, with and without the limits. Never try that on openwebmap.org.
 
 ## Updating data
 
